@@ -63,6 +63,8 @@ const (
 	architecturePathLimit    = 4096
 	architectureAnswerBytes  = 6000
 	architectureAnswerItems  = 24
+	architectureAnswerTitle  = 80
+	architectureFollowUp     = 200
 	architectureDefaultLines = 200
 )
 
@@ -261,11 +263,16 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			map[string]any{
 				"text": map[string]any{"type": "string", "minLength": 1, "maxLength": architectureAnswerBytes,
 					"description": "The answer in plain language, at most 6,000 bytes."},
-				"items": list(architectureAnswerItems, answerItem, "The items to highlight, at most 24. "+
-					"For a walkthrough they are the steps in order."),
+				"items": list(architectureAnswerItems, answerItem, "The items to highlight: 3 to 14 that the graph holds, the most "+
+					"important first. For a walkthrough they are the steps in order."),
 				"walkthrough": map[string]any{"type": "boolean",
 					"description": "True when the items are the steps of a path, in order. The graph then walks through them."},
-			}, "text")},
+				"title": map[string]any{"type": "string", "minLength": 1, "maxLength": architectureAnswerTitle,
+					"description": "A short title of the answer, at most 80 bytes."},
+				"follow_ups": map[string]any{"type": "array", "minItems": 2, "maxItems": 3,
+					"items":       map[string]any{"type": "string", "minLength": 1, "maxLength": architectureFollowUp},
+					"description": "Two or three questions that the person may ask next, each at most 200 bytes."},
+			}, "text", "title", "items", "follow_ups")},
 	}
 }
 
@@ -364,8 +371,10 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 				LineCount: read.whole("line_count", 1, architectureSourceLines, architectureDefaultLines),
 			}}}
 	case architectureAnswerTool:
-		draft := &linkv1.ArchitectureAnswerDraft{Text: read.text("text", architectureAnswerBytes, true), Walkthrough: read.flag("walkthrough")}
+		draft := &linkv1.ArchitectureAnswerDraft{Text: read.text("text", architectureAnswerBytes, true), Walkthrough: read.flag("walkthrough"),
+			Title: read.text("title", architectureAnswerTitle, false)}
 		draft.Items = read.answerItems()
+		draft.FollowUps = read.texts("follow_ups", 3, architectureFollowUp)
 		request = &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Answer{Answer: draft}}
 	default:
 		return nil, fmt.Sprintf("The tool %q does not exist.", strings.ToValidUTF8(truncateUTF8(name, 128), ""))
@@ -454,6 +463,33 @@ func (r *architectureReader) flag(key string) bool {
 
 // answerItems reads the items of an answer. An item may be an object with item_id and note, or
 // the identifier alone.
+// texts reads an optional list of short texts.
+func (r *architectureReader) texts(key string, most, limit int) []string {
+	value, present := r.arguments[key]
+	if !present || value == nil {
+		return nil
+	}
+	list, isList := value.([]any)
+	if !isList {
+		r.refuse(fmt.Sprintf("The argument %s must be a list of texts.", key))
+		return nil
+	}
+	if len(list) > most {
+		r.refuse(fmt.Sprintf("The argument %s holds more than %d texts.", key, most))
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for i, entry := range list {
+		text, isText := entry.(string)
+		if !isText || len(text) > limit {
+			r.refuse(fmt.Sprintf("%s[%d] must be a text of at most %d bytes.", key, i+1, limit))
+			return nil
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
 func (r *architectureReader) answerItems() []*webv1.ArchitectureAnswerItem {
 	value, present := r.arguments["items"]
 	if !present || value == nil {

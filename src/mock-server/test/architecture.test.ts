@@ -530,6 +530,9 @@ test('a question goes to the dedicated conversation, which is listed only for it
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(order.every((at) => at >= 0));
   assert.match(answer!.text, /1\. \*\*Import review screen\*\*/);
+  // An answer has a short title and two or three questions to ask next, as Floorplan's answers do.
+  assert.equal(answer!.title, 'Approving an import');
+  assert.equal(answer!.followUps.length, 3);
   // The conversation is a global chat of the repository. The ordinary global list never holds it.
   assert.deepEqual((await chats.listChats({ scope: ChatScope.GLOBAL })).chats, []);
   assert.deepEqual((await chats.listChats({ scope: ChatScope.GLOBAL, architectureRepositoryId: sample.small.id })).chats, []);
@@ -605,8 +608,9 @@ test('a fixture file in the JSON form of the messages is served as the graph of 
 });
 
 test('a screen walks from its first request to the code that answers and the data where it ends', () => {
-  const g = graph();
-  const screens = g.summary().screens;
+  type Step = { itemId: string; basis: number; evidence: unknown[] };
+  type Screen = { itemId: string; path: string; behind: string[]; walkthrough?: { origin: string; steps: Step[] } };
+  const screens = graph().summary().screens as Screen[];
   assert.ok(screens.length > 0);
   for (const screen of screens) {
     const walk = screen.walkthrough;
@@ -621,5 +625,8 @@ test('a screen walks from its first request to the code that answers and the dat
   }
   // The import approval: the screen, the request that approves, the handler, and the table it writes.
   const review = screens.find((screen) => screen.path === 'web/src/screens/import-review.tsx')!;
-  console.log(review.walkthrough!.steps.map((s) => `${s.itemId} (${s.linkKind})`).join(' > '));
+  assert.deepEqual(review.walkthrough!.steps.map((s) => s.itemId), [
+    'f:web/src/screens/import-review.tsx', 's:web/src/api/imports.ts#getImport', 'e:GET /api/imports/{id}', 's:server/http/imports.go#handleGetImport',
+    's:store/imports.go#GetImport', 't:imports',
+  ]);
 });

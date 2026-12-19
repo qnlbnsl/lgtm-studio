@@ -18,14 +18,22 @@ import (
 
 // The bounds of what a tool call may carry and return.
 const (
-	maxToolText     = 48 << 10
-	maxLookupQuery  = 400
-	maxSourceLines  = 400
-	sourceLines     = 200
-	maxPlanBytes    = 512 << 10
-	maxAnswerBytes  = 6000
-	maxAnswerItems  = 24
-	maxAnswerNote   = 600
+	maxToolText    = 48 << 10
+	maxLookupQuery = 400
+	maxSourceLines = 400
+	sourceLines    = 200
+	maxPlanBytes   = 512 << 10
+	maxAnswerBytes = 6000
+	maxAnswerItems = 24
+	maxAnswerNote  = 600
+	// An answer shows 3 to 14 items of the graph, as Floorplan's answers do, under a short title,
+	// with 2 or 3 questions that the person may ask next.
+	minAnswerShown  = 3
+	maxAnswerShown  = 14
+	maxAnswerTitle  = 80
+	maxFollowUp     = 200
+	minFollowUps    = 2
+	maxFollowUps    = 3
 	maxPlanProblems = 40
 	// maxPlanAttempts bounds the repairs of a plan in one job, as Floorplan gives the model four
 	// attempts at its boundaries.
@@ -50,6 +58,7 @@ const (
 	toolSummaryOnly  = "The newest graph no longer holds its scan, so it cannot be drawn again. Ask the person to refresh the graph."
 	toolBadAnswer    = "The answer is not valid. Give a text of at most 6,000 bytes and at most 24 items, each with a reference and a note of at most 600 bytes."
 	toolAnswerNoSave = "The graph is not saved yet, so an answer cannot be shown on it. Answer after the analysis ends."
+	toolAnswerShape  = "The answer was not shown. Give it a short title of at most 80 bytes, 2 or 3 questions that the person may ask next, each at most 200 bytes, and 3 to 14 items that the graph holds, the most important first."
 )
 
 // toolRefusal refuses a tool call that the caller may not make.
@@ -443,6 +452,17 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 			return toolText(toolBadAnswer, false)
 		}
 	}
+	title := strings.TrimSpace(draft.GetTitle())
+	followUps := make([]string, 0, len(draft.GetFollowUps()))
+	for _, question := range draft.GetFollowUps() {
+		if question = strings.TrimSpace(question); question != "" && len(question) <= maxFollowUp && validText(question) {
+			followUps = append(followUps, question)
+		}
+	}
+	if title == "" || len(title) > maxAnswerTitle || !validText(title) || len(followUps) < minFollowUps || len(followUps) > maxFollowUps ||
+		len(draft.GetItems()) < minAnswerShown {
+		return toolText(toolAnswerShape, false)
+	}
 	// An answer is shown on a saved graph, because that is the graph that the person sees.
 	entry, err := s.savedGraph(ctx, tx, repo)
 	if err != nil {
@@ -452,16 +472,29 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 		return toolText(toolAnswerNoSave, false)
 	}
 	items, unknown := entry.reader.Answer(draft)
+	known := 0
+	for _, item := range items {
+		if item.GetItemId() != "" {
+			known++
+		}
+	}
+	if known < minAnswerShown {
+		reply := toolAnswerShape
+		if len(unknown) > 0 {
+			reply += " These references matched nothing on the graph: " + cleanSentence(strings.Join(unknown, ", "), 600) + ". Use architecture_find to get the identifiers."
+		}
+		return toolText(reply, false)
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
 	}
 	answer := &lgtmv1.ArchitectureAnswer{
-		Id: id, ChatId: repo.chatID, GraphId: entry.row.id, Text: text,
+		Id: id, ChatId: repo.chatID, GraphId: entry.row.id, Text: text, Title: title, FollowUps: followUps,
 		Walkthrough: draft.GetWalkthrough() && len(items) > 1, CreatedAt: timestamppb.New(s.now()),
 	}
 	for _, item := range items {
-		if len(answer.Items) == maxAnswerItems {
+		if len(answer.Items) == maxAnswerShown {
 			break
 		}
 		if item.GetItemId() != "" {

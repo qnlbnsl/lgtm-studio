@@ -67,7 +67,8 @@ When the plan is accepted, the server saves the graph at once, so the person can
 const answerText = `When the person asks a question about the repository:
 - Look up what you need with the tools above. The graph that the person sees is what the tools read.
 - Answer in plain language first, in a few short paragraphs. Say what you looked at. Keep what the scan observed apart from what you conclude.
-- Then call architecture_answer with the items that your answer is about, so that the page can highlight them. Add a short note to each item. When your answer is a sequence, such as what happens when a request arrives, list the items as ordered steps and mark the answer as a walkthrough.
+- Then call architecture_answer with the items that your answer is about, so that the page can highlight them. Give 3 to 14 items that the graph holds, the most important first, each with a short note. When your answer is a sequence, such as what happens when a request arrives, list the items as ordered steps and mark the answer as a walkthrough.
+- Give the answer a short title of a few words, and 2 or 3 questions that the person may want to ask next. The server refuses an answer without them.
 - Name items by their identifier from the tools, by an area identifier or by a path. The server tells you which references matched nothing. Correct them when it matters.
 - When the graph cannot answer the question, say so, and say what a new analysis or a correction of the person would add.`
 

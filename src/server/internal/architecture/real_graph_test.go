@@ -247,12 +247,12 @@ func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
 		t.Fatalf("The summary does not hold the agent's tour and flow: %v %v", summary, err)
 	}
 	// An answer names an area, a path and something unknown.
-	reply := f.tool("agent-1", f.machine, answer("The storefront calls the order service.", true, "storefront", "server/orders/store.go", "nowhere.go")).GetArchitecture()
+	reply := f.tool("agent-1", f.machine, answer("The storefront calls the order service.", true, "storefront", "server/main.go", "server/orders/store.go", "nowhere.go")).GetArchitecture()
 	if !reply.GetAccepted() || !strings.Contains(reply.GetText(), "nowhere.go") {
 		t.Fatalf("The real graph did not check the answer: %v", reply)
 	}
 	answers := f.state(f.repo).GetAnswers()
-	if len(answers) != 1 || len(answers[0].GetItems()) != 2 || len(answers[0].GetUnknownItems()) != 1 {
+	if len(answers) != 1 || len(answers[0].GetItems()) != 3 || len(answers[0].GetUnknownItems()) != 1 {
 		t.Fatalf("The stored answer is wrong: %v", answers)
 	}
 	for _, item := range answers[0].GetItems() {

@@ -43,7 +43,7 @@ export interface Job {
   failureSentence: string; graphId: string; warnings: string[]; revision: string; filesReused: number;
   analysis: Analysis; incompleteSentence: string; retryAvailable: boolean; retry: boolean; descriptionsDone: number; descriptionsRequired: number;
 }
-export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[] }
+export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[]; title: string; followUps: string[] }
 export interface Account { harness: string; signInId: string; modelId: string; effortId: string; clientId: string }
 
 /** One repository that the service knows from the start. Any other repository starts empty. */
@@ -306,7 +306,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       const text = (approve
         ? 'Approving an import starts in the website, is decided by the server and is finished by the worker. The server does not wait for the worker: the queue of import jobs is the only thing that joins them.'
         : `${flow.description}`) + '\n\n' + lines.join('\n');
-      return { text, items: steps.map((step) => ({ itemId: step.itemId, note: step.note })), walkthrough: true, unknownItems };
+      // As on the server, an answer shows its first 14 items.
+      return { text, items: steps.slice(0, 14).map((step) => ({ itemId: step.itemId, note: step.note })), walkthrough: true, unknownItems,
+        title: approve ? 'Approving an import' : flow.title,
+        followUps: approve ? ['What happens when the worker fails?', 'Where is the approval stored?', 'Who may approve an import?']
+          : [`What starts ${flow.title.toLowerCase()}?`, 'Where does it store its data?'] };
     }
     if (itemIds.length) {
       const items = itemIds.map((id) => reader.item(id)).filter((item) => !!item);
@@ -314,14 +318,17 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         + (item.usedBy.length ? ` It is used by ${item.usedBy.slice(0, 3).map((n) => n.card.label).join(', ')}.` : ''));
       const around = items.flatMap((item) => [...item.usedBy.slice(0, 2), ...item.uses.slice(0, 2)].map((n) => ({ itemId: n.card.id, note: `Connected to ${item.card.label}.` })));
       const named = items.map((item) => ({ itemId: item.card.id, note: item.card.summary }));
-      return { text: lines.join('\n\n') || 'The graph does not hold that item any more.', items: [...named, ...around.filter((one) => !named.some((n) => n.itemId === one.itemId))].slice(0, 12), walkthrough: false, unknownItems: [...unknownItems, ...itemIds.filter((id) => !reader.has(id))] };
+      const first = items[0]?.card.label ?? 'the item';
+      return { text: lines.join('\n\n') || 'The graph does not hold that item any more.', items: [...named, ...around.filter((one) => !named.some((n) => n.itemId === one.itemId))].slice(0, 12), walkthrough: false, unknownItems: [...unknownItems, ...itemIds.filter((id) => !reader.has(id))],
+        title: items.length ? `About ${first}` : 'An item that is gone', followUps: [`What calls ${first}?`, `What does ${first} depend on?`] };
     }
     const hits = words.flatMap((word) => reader.search(word, []).hits.slice(0, 2)).filter((hit, at, list) => list.findIndex((other) => other.card.id === hit.card.id) === at).slice(0, 5);
-    if (!hits.length) return { text: 'I could not find that in the graph. Ask about an area, a file or an address by its name.', items: [], walkthrough: false, unknownItems };
+    if (!hits.length) return { text: 'I could not find that in the graph. Ask about an area, a file or an address by its name.', items: [], walkthrough: false, unknownItems,
+      title: 'Nothing matched', followUps: ['What are the main parts?', 'How is an import approved?'] };
     return {
       text: 'These parts of the repository are the closest match.\n\n' + hits.map((hit) => `- **${hit.card.label}**: ${hit.card.summary}`).join('\n'),
       items: hits.map((hit) => ({ itemId: hit.card.id, note: hit.card.summary })), walkthrough: false, unknownItems,
-    };
+      title: `Closest to ${hits[0]!.card.label}`, followUps: [`What uses ${hits[0]!.card.label}?`, 'How is an import approved?'] };
   };
   const ask = (repo: Repo, text: string, itemIds: string[], graphId: string, posted = false) => {
     const saved = (graphId ? graphs.get(graphId)?.saved : undefined) ?? repo.graphs[0];

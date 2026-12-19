@@ -1532,7 +1532,8 @@ export declare type ArchitectureAnswerDraft = Message<"lgtm.link.v1.Architecture
   text: string;
 
   /**
-   * The items to highlight, at most 24.
+   * The items to highlight, at most 24. The server keeps an answer of 3 to 14 items that the graph
+   * holds, the most important first.
    *
    * @generated from field: repeated lgtm.v1.ArchitectureAnswerItem items = 2;
    */
@@ -1544,6 +1545,20 @@ export declare type ArchitectureAnswerDraft = Message<"lgtm.link.v1.Architecture
    * @generated from field: bool walkthrough = 3;
    */
   walkthrough: boolean;
+
+  /**
+   * A short title of the answer, at most 80 bytes.
+   *
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * Two or three questions that the person may ask next, each at most 200 bytes.
+   *
+   * @generated from field: repeated string follow_ups = 5;
+   */
+  followUps: string[];
 };
 
 /**

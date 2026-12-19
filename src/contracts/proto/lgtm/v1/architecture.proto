@@ -442,6 +442,10 @@ message ArchitectureAnswer {
   google.protobuf.Timestamp created_at = 7;
   // Items that the agent named and the graph does not hold. They are not drawn.
   repeated string unknown_items = 8;
+  // A short title of the answer.
+  string title = 9;
+  // Two or three questions that the person may ask next. Choosing one asks it.
+  repeated string follow_ups = 10;
 }
 
 // ArchitectureState is what the page needs when it opens.

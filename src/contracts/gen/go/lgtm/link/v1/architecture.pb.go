@@ -2966,10 +2966,15 @@ type ArchitectureAnswerDraft struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The answer in plain language, at most 6,000 bytes.
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// The items to highlight, at most 24.
+	// The items to highlight, at most 24. The server keeps an answer of 3 to 14 items that the graph
+	// holds, the most important first.
 	Items []*v1.ArchitectureAnswerItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
 	// True when the items are the steps of a path, in order.
-	Walkthrough   bool `protobuf:"varint,3,opt,name=walkthrough,proto3" json:"walkthrough,omitempty"`
+	Walkthrough bool `protobuf:"varint,3,opt,name=walkthrough,proto3" json:"walkthrough,omitempty"`
+	// A short title of the answer, at most 80 bytes.
+	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	// Two or three questions that the person may ask next, each at most 200 bytes.
+	FollowUps     []string `protobuf:"bytes,5,rep,name=follow_ups,json=followUps,proto3" json:"follow_ups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3023,6 +3028,20 @@ func (x *ArchitectureAnswerDraft) GetWalkthrough() bool {
 		return x.Walkthrough
 	}
 	return false
+}
+
+func (x *ArchitectureAnswerDraft) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArchitectureAnswerDraft) GetFollowUps() []string {
+	if x != nil {
+		return x.FollowUps
+	}
+	return nil
 }
 
 // ArchitectureToolRequest is one call of an Architecture tool. Only the dedicated Architecture
@@ -3576,11 +3595,14 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\n" +
 	"start_line\x18\x02 \x01(\rR\tstartLine\x12\x1d\n" +
 	"\n" +
-	"line_count\x18\x03 \x01(\rR\tlineCount\"\x86\x01\n" +
+	"line_count\x18\x03 \x01(\rR\tlineCount\"\xbb\x01\n" +
 	"\x17ArchitectureAnswerDraft\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x125\n" +
 	"\x05items\x18\x02 \x03(\v2\x1f.lgtm.v1.ArchitectureAnswerItemR\x05items\x12 \n" +
-	"\vwalkthrough\x18\x03 \x01(\bR\vwalkthrough\"\xf1\x02\n" +
+	"\vwalkthrough\x18\x03 \x01(\bR\vwalkthrough\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"follow_ups\x18\x05 \x03(\tR\tfollowUps\"\xf1\x02\n" +
 	"\x17ArchitectureToolRequest\x12:\n" +
 	"\x06lookup\x18\x01 \x01(\v2 .lgtm.link.v1.ArchitectureLookupH\x00R\x06lookup\x12G\n" +
 	"\vread_source\x18\x02 \x01(\v2$.lgtm.link.v1.ArchitectureSourceReadH\x00R\n" +

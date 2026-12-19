@@ -673,7 +673,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} {...stepper} />}
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
     {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
-      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)} {...stepper} />}
+      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)}
+      onFollowUp={(question) => void ask(question)} {...stepper} />}
     {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
         from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
@@ -682,7 +683,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       {chat && narrow && <div class="arch-cover">{chat}</div>}
       {place.list === WHOLE_ANSWER && answer && !(chat && narrow) && <WholeAnswer answer={answer} labels={labels} index={answer.walkthrough ? current : -1}
         onStep={(index) => { step(index); if (narrow) openList(''); }} onItem={pick}
-        onChat={() => setPlace((p) => ({ ...p, chat: true, list: narrow ? '' : p.list }))} onClose={() => openList('')} />}
+        onChat={() => setPlace((p) => ({ ...p, chat: true, list: narrow ? '' : p.list }))} onClose={() => openList('')}
+        onFollowUp={(question) => void ask(question)} />}
       {place.list && place.list !== WHOLE_ANSWER && !(chat && narrow) && <ListPanel name={place.list} graph={graph} error={graphError} graphId={graphId} history={[newest, ...state.history.filter((g) => g.id !== newest.id)]}
         playing={place.flow} search={searchItems} saving={saving} names={memory.names} onPick={pick} onFlow={play} onTrace={trace}
         onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: tight ? '' : p.list }))} onOpenSource={openSource}

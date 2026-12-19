@@ -106,7 +106,7 @@ func TestArchitectureToolSchemas(t *testing.T) {
 	for name, want := range map[string][]string{
 		"architecture_overview": nil, "architecture_find": {"query"}, "architecture_show": {"item"},
 		"architecture_path": {"from", "to"}, "architecture_files": nil, "architecture_read_source": {"path"},
-		"architecture_submit_plan": {"areas", "name", "summary"}, "architecture_answer": {"text"},
+		"architecture_submit_plan": {"areas", "name", "summary"}, "architecture_answer": {"follow_ups", "items", "text", "title"},
 	} {
 		if got := required(schemas[name]); !slices.Equal(got, want) {
 			t.Errorf("the tool %s requires %q, want %q", name, got, want)
@@ -243,8 +243,10 @@ func TestArchitectureToolRequests(t *testing.T) {
 		t.Errorf("a source read with a range became %v", got)
 	}
 	answer := convert("architecture_answer", `{"text":"The order is saved by the store.",
-		"items":[{"item_id":"f:server/orders/store.go","note":"Writes the row."},"a:api"],"walkthrough":true}`).GetAnswer()
+		"items":[{"item_id":"f:server/orders/store.go","note":"Writes the row."},"a:api"],"walkthrough":true,
+		"title":"Saving an order","follow_ups":["Who reads the row?","What fails?"]}`).GetAnswer()
 	if answer.GetText() != "The order is saved by the store." || !answer.GetWalkthrough() || len(answer.GetItems()) != 2 ||
+		answer.GetTitle() != "Saving an order" || !slices.Equal(answer.GetFollowUps(), []string{"Who reads the row?", "What fails?"}) ||
 		answer.GetItems()[0].GetItemId() != "f:server/orders/store.go" || answer.GetItems()[0].GetNote() != "Writes the row." ||
 		answer.GetItems()[1].GetItemId() != "a:api" {
 		t.Errorf("an answer became %v", answer)
@@ -282,6 +284,10 @@ func TestArchitectureToolRequests(t *testing.T) {
 		{"architecture_answer", `{"text":"x","items":[{"id":"a:api"}]}`, "items[1] has no field id. Its fields are item_id and note."},
 		{"architecture_answer", `{"text":"x","items":[{"note":"x"}]}`, "The field items[1].item_id is required."},
 		{"architecture_answer", `{"text":"x","items":[7]}`, "items[1] must be an object with item_id and note."},
+		{"architecture_answer", `{"text":"x","title":"` + strings.Repeat("t", 81) + `"}`, "The argument title is longer than 80 bytes."},
+		{"architecture_answer", `{"text":"x","follow_ups":"Why?"}`, "The argument follow_ups must be a list of texts."},
+		{"architecture_answer", `{"text":"x","follow_ups":["a","b","c","d"]}`, "The argument follow_ups holds more than 3 texts."},
+		{"architecture_answer", `{"text":"x","follow_ups":["a",2]}`, "follow_ups[2] must be a text of at most 200 bytes."},
 	}
 	for _, tc := range refusals {
 		if request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments)); request != nil || refusal != tc.want {

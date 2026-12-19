@@ -2,6 +2,8 @@ message lgtm.link.v1.ArchitectureAnswerDraft
   1 text string
   2 items lgtm.v1.ArchitectureAnswerItem repeated
   3 walkthrough bool
+  4 title string
+  5 follow_ups string repeated
 message lgtm.link.v1.ArchitectureCall
   1 probe lgtm.link.v1.ArchitectureProbe oneof=action
   2 start lgtm.link.v1.ArchitectureScanStart oneof=action

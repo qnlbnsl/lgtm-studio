@@ -2004,7 +2004,11 @@ type ArchitectureAnswer struct {
 	Walkthrough bool                      `protobuf:"varint,6,opt,name=walkthrough,proto3" json:"walkthrough,omitempty"`
 	CreatedAt   *timestamppb.Timestamp    `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Items that the agent named and the graph does not hold. They are not drawn.
-	UnknownItems  []string `protobuf:"bytes,8,rep,name=unknown_items,json=unknownItems,proto3" json:"unknown_items,omitempty"`
+	UnknownItems []string `protobuf:"bytes,8,rep,name=unknown_items,json=unknownItems,proto3" json:"unknown_items,omitempty"`
+	// A short title of the answer.
+	Title string `protobuf:"bytes,9,opt,name=title,proto3" json:"title,omitempty"`
+	// Two or three questions that the person may ask next. Choosing one asks it.
+	FollowUps     []string `protobuf:"bytes,10,rep,name=follow_ups,json=followUps,proto3" json:"follow_ups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2091,6 +2095,20 @@ func (x *ArchitectureAnswer) GetCreatedAt() *timestamppb.Timestamp {
 func (x *ArchitectureAnswer) GetUnknownItems() []string {
 	if x != nil {
 		return x.UnknownItems
+	}
+	return nil
+}
+
+func (x *ArchitectureAnswer) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArchitectureAnswer) GetFollowUps() []string {
+	if x != nil {
+		return x.FollowUps
 	}
 	return nil
 }
@@ -6587,7 +6605,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\rclient_online\x18\a \x01(\bR\fclientOnline\"E\n" +
 	"\x16ArchitectureAnswerItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
-	"\x04note\x18\x02 \x01(\tR\x04note\"\xa5\x02\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\xda\x02\n" +
 	"\x12ArchitectureAnswer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12\x19\n" +
@@ -6597,7 +6615,11 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\vwalkthrough\x18\x06 \x01(\bR\vwalkthrough\x129\n" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12#\n" +
-	"\runknown_items\x18\b \x03(\tR\funknownItems\"\xfd\x02\n" +
+	"\runknown_items\x18\b \x03(\tR\funknownItems\x12\x14\n" +
+	"\x05title\x18\t \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"follow_ups\x18\n" +
+	" \x03(\tR\tfollowUps\"\xfd\x02\n" +
 	"\x11ArchitectureState\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x124\n" +
 	"\x05graph\x18\x02 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x05graph\x12*\n" +

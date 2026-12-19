@@ -375,6 +375,42 @@ test('a definition in the details opens the Files page at its line', async ({ pa
   await expect(page.getByRole('link', { name: 'Back to Architecture', ...exact })).toHaveCount(0);
 });
 
+test('an answer has a short title and offers questions to ask next, and choosing one asks it', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Question', ...exact }).fill('What happens after I approve an import?');
+  await page.getByRole('form', { name: 'Ask the Architecture agent', ...exact }).getByRole('button', { name: 'Ask', ...exact }).click();
+  const chat = page.getByRole('complementary', { name: 'Architecture conversation', ...exact });
+  await expect(chat).toContainText('What happens after I approve an import?');
+  site.control.advance();
+  const answer = page.getByRole('region', { name: 'Answer of the agent', ...exact });
+  await expect(answer).toContainText('Import review screen');
+  await unfold(answer);
+  await expect(answer).toContainText('Approving an import');
+  const next = answer.getByRole('list', { name: 'Questions to ask next', ...exact }).getByRole('button');
+  await expect(next).toHaveText(['What happens when the worker fails?', 'Where is the approval stored?', 'Who may approve an import?']);
+  await shot(page, info, 'answer-follow-ups');
+
+  // The whole answer is headed by its title and offers the same questions.
+  await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
+  await answer.getByRole('button', { name: 'Show the whole answer', ...exact }).click();
+  const whole = page.getByRole('complementary', { name: 'The whole answer', ...exact });
+  await expect(whole.getByRole('heading', { name: 'Approving an import', ...exact })).toBeVisible();
+  await expect(whole.getByRole('list', { name: 'Questions to ask next', ...exact }).getByRole('button')).toHaveCount(3);
+
+  // Choosing a question asks it in the dedicated conversation, and its answer becomes the newest.
+  await whole.getByRole('button', { name: 'Where is the approval stored?', ...exact }).click();
+  await expect(chat).toContainText('Where is the approval stored?');
+  await expect.poll(() => site.control.state(repository).answers.length).toBe(1);
+  site.control.advance();
+  await expect.poll(() => site.control.state(repository).answers.length).toBe(2);
+  await expect(answer).toContainText('Import review');
+  await unfold(answer);
+  const pick = answer.getByRole('combobox', { name: 'Answer to show', ...exact });
+  await expect(pick.locator('option:checked')).not.toContainText('Approving an import');
+  await expect(pick.locator('option').nth(1)).toHaveText('Answer 2 · Approving an import');
+});
+
 test('a question opens the dedicated conversation beside the graph, and the answer is marked on the board', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();

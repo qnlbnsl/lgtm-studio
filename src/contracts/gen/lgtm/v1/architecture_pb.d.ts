@@ -809,6 +809,20 @@ export declare type ArchitectureAnswer = Message<"lgtm.v1.ArchitectureAnswer"> &
    * @generated from field: repeated string unknown_items = 8;
    */
   unknownItems: string[];
+
+  /**
+   * A short title of the answer.
+   *
+   * @generated from field: string title = 9;
+   */
+  title: string;
+
+  /**
+   * Two or three questions that the person may ask next. Choosing one asks it.
+   *
+   * @generated from field: repeated string follow_ups = 10;
+   */
+  followUps: string[];
 };
 
 /**

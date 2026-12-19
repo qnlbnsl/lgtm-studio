@@ -200,25 +200,40 @@ interface AnswerProps extends Stepper {
   onWhole: () => void;
   onAnswer: (id: string) => void;
   onItem: (id: string) => void;
+  /** Asks one of the questions that the agent offered next. */
+  onFollowUp: (question: string) => void;
 }
+
+/** The questions that the agent offered next. Choosing one asks it. */
+function FollowUps({ answer, onFollowUp }: { answer: ArchitectureAnswer; onFollowUp: (question: string) => void }) {
+  if (answer.followUps.length === 0) return null;
+  return <ul class="arch-follow-ups" aria-label={t('architecture.answer.follow_ups')}>
+    {answer.followUps.map((question) => <li key={question}>
+      <button type="button" class="btn sm" onClick={() => onFollowUp(question)}><Icon name="corner-down-right" size={12} />{question}</button>
+    </li>)}
+  </ul>;
+}
+
+/** The name of an answer: its title, or its first words for an answer without one. */
+export const answerName = (answer: ArchitectureAnswer): string => answer.title || firstWords(answer.text).slice(0, 48);
 
 /**
  * One answer of the agent, as the same player as a flow: the first words of the answer, its items in one row, and the
  * current item with its note. The whole text and the whole list open in a panel beside the board, so that a long
  * answer never takes the height of the board.
  */
-export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer, onItem, ...stepper }: AnswerProps) {
+export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer, onItem, onFollowUp, ...stepper }: AnswerProps) {
   const index = stepIn(stepper.index, answer.items.length);
   const steps = answer.walkthrough ? stepper : { ...stepper, total: 1 };
   const item = answer.walkthrough ? answer.items[index] : undefined;
   const nameOf = (id: string) => labels.get(id) ?? id;
-  return <Strip label={t('architecture.answer.title')} icon="sparkles" stepper={steps} title={t('architecture.answer.title')}
+  return <Strip label={t('architecture.answer.title')} icon="sparkles" stepper={steps} title={answer.title || t('architecture.answer.title')}
     counter={t('architecture.answer.counter', { step: index + 1, total: answer.items.length })}
     kind={answers.length > 1
       ? <select class="select arch-answer-pick" aria-label={t('architecture.answer.pick')} value={answer.id} onChange={(e) => onAnswer(e.currentTarget.value)}>
-        {answers.map((a, i) => <option key={a.id} value={a.id}>{i === 0 ? t('architecture.answer.newest') : t('architecture.answer.earlier', { number: i + 1 })}{' · '}{a.text.slice(0, 48)}</option>)}
+        {answers.map((a, i) => <option key={a.id} value={a.id}>{i === 0 ? t('architecture.answer.newest') : t('architecture.answer.earlier', { number: i + 1 })}{' · '}{answerName(a)}</option>)}
       </select>
-      : t('architecture.answer.title')}
+      : <span class="arch-answer-name">{answer.title || t('architecture.answer.title')}</span>}
     action={<button type="button" class="link arch-answer-whole" aria-expanded={whole} onClick={onWhole}>{t('architecture.answer.show_all')}</button>}
     // The strip shows plain words. The panel of the whole answer formats the text of the agent.
     lead={<p class="arch-answer-lead">{firstWords(answer.text)}</p>}
@@ -226,7 +241,8 @@ export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer,
       onPick={(i) => (answer.walkthrough ? stepper.onStep(i) : onItem(answer.items[i]!.itemId))}
       chips={answer.items.map((one) => ({ name: nameOf(one.itemId) }))} />}
     name={item && <button type="button" class="link" onClick={() => onItem(item.itemId)}>{nameOf(item.itemId)}</button>}
-    note={item?.note && <p class="arch-guide-note">{item.note}</p>} />;
+    note={item?.note && <p class="arch-guide-note">{item.note}</p>}
+    more={answer.followUps.length > 0 && <FollowUps answer={answer} onFollowUp={onFollowUp} />} />;
 }
 
 interface WholeAnswerProps {
@@ -238,14 +254,15 @@ interface WholeAnswerProps {
   onItem: (id: string) => void;
   onChat: () => void;
   onClose: () => void;
+  onFollowUp: (question: string) => void;
 }
 
 /** The whole answer beside the board: the text as the agent wrote it, and every item with its note. */
-export function WholeAnswer({ answer, labels, index, onStep, onItem, onChat, onClose }: WholeAnswerProps) {
+export function WholeAnswer({ answer, labels, index, onStep, onItem, onChat, onClose, onFollowUp }: WholeAnswerProps) {
   return <aside class="arch-list arch-whole" aria-label={t('architecture.answer.whole')}>
     <header class="arch-list-head">
       <Icon name="sparkles" size={14} class="faint" />
-      <h3>{t('architecture.answer.whole')}</h3>
+      <h3>{answer.title || t('architecture.answer.whole')}</h3>
       <button type="button" class="btn sm ghost icon" aria-label={t('architecture.answer.close_whole')} onClick={onClose}><Icon name="x" size={14} /></button>
     </header>
     <div class="arch-list-body">
@@ -261,6 +278,7 @@ export function WholeAnswer({ answer, labels, index, onStep, onItem, onChat, onC
         </li>)}
       </ol>}
       {answer.unknownItems.length > 0 && <p class="arch-note warn">{t('architecture.answer.unknown_items', { count: answer.unknownItems.length, items: answer.unknownItems.join(', ') })}</p>}
+      <FollowUps answer={answer} onFollowUp={onFollowUp} />
       <button type="button" class="btn sm arch-more" onClick={onChat}><Icon name="message-square" size={13} />{t('architecture.answer.open_chat')}</button>
     </div>
   </aside>;

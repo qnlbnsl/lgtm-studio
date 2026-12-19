@@ -7087,6 +7087,7 @@
   "architecture.answer.close_whole": "Close the whole answer",
   "architecture.answer.all_items": "Every item of the answer",
   "architecture.answer.open_chat": "Open the conversation",
+  "architecture.answer.follow_ups": "Questions to ask next",
   "architecture.answer.unknown_items": {
     "one": "The agent named {count} item that this graph does not hold: {items}.",
     "other": "The agent named {count} items that this graph does not hold: {items}."
