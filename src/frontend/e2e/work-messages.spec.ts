@@ -6,7 +6,7 @@
 // that the website makes and the records that it shows.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -151,6 +151,10 @@ async function answerBoard(rig: Rig) {
 
 async function openMessages(page: Page, rig: Rig, path: string, empty = false) {
   await page.goto(`${rig.site}/#${root}/${path}`);
+  await answerMessages(rig, empty);
+}
+
+async function answerMessages(rig: Rig, empty = false) {
   await expect.poll(() => rig.channels.attempts.length).toBe(1);
   expect(rig.channels.calls[0]!.body.projectId).toBe(project.id);
   rig.channels.attempts[0]!.send({ change: { case: 'all', value: { channels: [team, direct] } } });
@@ -296,6 +300,24 @@ messageTest('the owner reads, answers and writes posts on the Message board', as
   await stream.getByRole('button', { name: 'Members', ...exact }).click();
   await page.getByRole('menuitem', { name: new RegExp('^' + builder.name) }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/conversation/${builder.id}$`));
+});
+
+messageTest('a compact chat delivery opens the original post without exposing routing instructions', async ({ page, rig }, info) => {
+  await page.goto(`${rig.site}/#${root}/conversation/${builder.id}`);
+  if (info.project.name === 'phone') await page.getByRole('button', { name: /Show the conversation with the builder 1/i }).click();
+  await expect.poll(() => rig.thread.calls.some(({ body }) => body.agentId === builder.id)).toBe(true);
+  const watch = rig.thread.attempts[rig.thread.calls.findIndex(({ body }) => body.agentId === builder.id)]!;
+  watch.send({ change: { case: 'all', value: { threadRevision: 1n, items: [{
+    number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, origin: MessageOrigin.AGENT,
+    originAgentId: lead.id, postId: planned.id, content: { case: 'text', value: 'Internal delivery instructions: reply_to_post_id' },
+  }] } } });
+  const conversation = page.getByRole('region', { name: builder.name, ...exact });
+  const link = conversation.getByRole('link', { name: 'Message from Project lead', ...exact });
+  await expect(link).toBeVisible();
+  await expect(page.getByText(/reply_to_post_id/)).toHaveCount(0);
+  await link.click();
+  await answerMessages(rig);
+  await expect(page.locator('.mb-thread')).toContainText(planned.text!);
 });
 
 messageTest('a message to an agent names a task of its project', async ({ page, rig }, info) => {

@@ -122,6 +122,22 @@ INSERT INTO agents VALUES
 		t.Fatalf("The reply did not wake the original builder: %v", reply)
 	}
 
+	// The lead answered the open question without asking for another reply.
+	// Acknowledging the answer or adding to the closed question stays on the board.
+	for _, target := range []string{reply.PostId, question.PostId} {
+		sender := testWorker
+		if target == question.PostId {
+			sender = teamLead
+		}
+		note := boardCall(sender, "ack-"+target, &linkv1.PostRequest{
+			ReplyToPostId: &target, Kind: linkv1.PostKind_POST_KIND_NOTE, Text: "Understood.",
+		})
+		res, err := f.call(t, note)
+		if err != nil || res.GetPost().GetPostId() == "" || len(res.GetPost().GetWokenAgentIds()) != 0 || len(res.GetPost().GetWakeOutcomes()) != 0 {
+			t.Fatalf("Expected a saved acknowledgement without a wake: %v, %v", res, err)
+		}
+	}
+
 	bind(teamLead, "next-lead")
 	if retry := post(ask); !proto.Equal(retry, question) {
 		t.Fatalf("The retry lost the original receipt: %v", retry)
@@ -133,7 +149,7 @@ INSERT INTO agents VALUES
 		t.Fatalf("An explicit stale binding was replaced: %v", refused)
 	}
 	bind(testWorker, "next-builder")
-	late := post(boardCall(teamLead, "late", &linkv1.PostRequest{ReplyToPostId: &question.PostId, Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "Check the dark theme too."}))
+	late := post(boardCall(teamLead, "late", &linkv1.PostRequest{ReplyToPostId: &question.PostId, Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "Can you check the dark theme too?", NeedsReply: true}))
 	if len(late.WokenAgentIds) != 0 || late.WakeOutcomes[0].Refusal == 0 || late.WakeOutcomes[0].GetBinding().GetAssignmentId() != "builder" {
 		t.Fatalf("The follow-up lost the original assignment: %v", late)
 	}

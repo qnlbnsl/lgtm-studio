@@ -292,6 +292,14 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
       const refs = messageRefs(agent.project, messageReferences(item));
       if (item.kind !== ThreadItemKind.USER) {
         row = { kind: 'agent', key, speaker: agent.id, agent, name: agent.name, text: { mode: 'inert', text: content.value }, ts, everyClock: true, refs };
+      } else if (item.postId) {
+        // Board deliveries carry the model's routing instructions. Link to the original post
+        // without displaying that prompt or interpreting ordinary chat text as a board post.
+        const origin = agentOf(s, item.originAgentId);
+        const sender = origin?.project === agent.project ? origin : undefined;
+        const label = item.origin === MessageOrigin.OWNER ? tx('chat.real_thread.owner_post')
+          : sender ? tx('chat.real_thread.board_message', { name: sender.name }) : tx('chat.real_thread.agent_post');
+        row = { kind: 'post', key, label, project: agent.project, post: item.postId, ts };
       } else if (item.origin === MessageOrigin.NOTICE) {
         row = noticeRow(key, content.value);
       } else if (item.origin === MessageOrigin.LGTM_STUDIO) {

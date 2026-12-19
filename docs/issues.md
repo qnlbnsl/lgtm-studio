@@ -5900,3 +5900,5 @@ The Stall watch check reads 10 where it expects the saved value 15.
 The other failing checks cover agent views, settings, interactive mode, lost agents and the stage-two sprint page.
 
 The failing specs are in `src/frontend/e2e/`: `thread-text`, `sprint-six-thread`, `thread-one-component`, `agent-views`, `workflow-editor`, `settings`, `mock-lines`, `interactive-mode`, `sprint-nine-lost-agents` and `stage-two-leftovers`.
+=======
+>>>>>>> origin/dev

@@ -87,7 +87,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 - A worker that stops or fails keeps its claim. Give the task to another worker with `assign_task`.
 - A build or tests task that finishes as complete goes to review, and LGTM Studio adds a review task, "Review" and the task's label, to the same sprint. Start a reviewer on it with `start_worker` and no harness: LGTM Studio chooses a harness of another vendor than the builder's, and its worktree starts from the builder's commit. When no other vendor is available, the answer says `same_vendor`.
 - The reviewer's pass makes the reviewed task done. Its request for changes returns the task to its builder, who receives the review's summary. You hear both in the notice of the reviewer's turn.
-- A post that needs a reply wakes its agents. A post that needs none is read with `read_posts`. Reply to a worker's question with `post`, answering its post.
+- Set `needs_reply` only when you need an answer. The first reply from a recipient wakes the asker. Keep acknowledgements and progress updates quiet. Read updates with `read_posts`. Use `reply_to_post_id` to answer a worker's question.
 - When the owner moves a sprint or adds a task, you receive a message that says what changed.
 
 ## The build loop
