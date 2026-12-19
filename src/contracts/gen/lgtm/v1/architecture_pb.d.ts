@@ -2318,7 +2318,7 @@ export declare type GetArchitectureBoardRequest = Message<"lgtm.v1.GetArchitectu
   /**
    * A focused board: when set, the board holds exactly these items, in this order, and the
    * connections among them, such as the items of an answer or the steps behind a screen. item_id
-   * and page are then ignored. At most 24 items; references that the graph does not hold are
+   * and page are then ignored. At most 48 items; references that the graph does not hold are
    * left out.
    *
    * @generated from field: repeated string item_ids = 6;

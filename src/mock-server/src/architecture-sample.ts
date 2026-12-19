@@ -71,6 +71,9 @@ export function docksideModel(): GraphModel {
   b.file('web.session', 'web/src/screens/sign-in.tsx', 'Sign-in screen', 'Asks for the work account and signs the person in.', 84, { entry: true });
   b.symbol('web/src/screens/sign-in.tsx', 'SignIn', 'component', 11, 'The sign-in form.');
   b.symbol('web/src/screens/sign-in.tsx', 'onSubmit', 'function', 39, 'Sends the sign-in.');
+  // A static screen: it draws pieces of the kit and makes no request, so it has no walkthrough.
+  b.file('web.session', 'web/src/screens/help.tsx', 'Help screen', 'Explains how an import is checked, with the pages of the guide.', 52, { entry: true });
+  b.symbol('web/src/screens/help.tsx', 'Help', 'component', 8, 'The pages of the guide.');
   b.file('web.session', 'web/src/state/session.ts', 'Session state', 'Remembers who is signed in.', 46);
   b.symbol('web/src/state/session.ts', 'sessionStore', 'constant', 7, 'The signed-in person.');
   b.symbol('web/src/state/session.ts', 'requireSession', 'function', 22, 'Sends a person without a session to the sign-in screen.');
@@ -111,6 +114,8 @@ export function docksideModel(): GraphModel {
     if (name !== 'confetti') imports('web/src/ui/index.ts', path, 3 + at);
   }
   for (const screen of ['import-review', 'import-list', 'import-upload', 'product-list', 'product-detail', 'sign-in']) imports(`web/src/screens/${screen}.tsx`, 'web/src/ui/index.ts', 3);
+  imports('web/src/screens/help.tsx', 'web/src/ui/layout/page.tsx', 2);
+  imports('web/src/screens/help.tsx', 'web/src/ui/layout/panel.tsx', 3);
 
   b.area('web.lab', 'web', 'Bulk approval trial', AreaKind.FEATURE, 'A trial of approving many imports at once. No screen links to it.', { status: Status.EXPERIMENT, path: 'web/src/lab' });
   b.file('web.lab', 'web/src/lab/bulk-approve.tsx', 'Bulk approval screen', 'Approves every import of a supplier with one press.', 91);
@@ -429,6 +434,7 @@ export function docksideModel(): GraphModel {
     { item: file('web/src/screens/import-list.tsx'), route: '/imports' }, { item: file('web/src/screens/import-upload.tsx'), route: '/imports/new' },
     { item: file('web/src/screens/import-review.tsx'), route: '/imports/:id' }, { item: file('web/src/screens/product-list.tsx'), route: '/products' },
     { item: file('web/src/screens/product-detail.tsx'), route: '/products/:id' }, { item: file('web/src/screens/sign-in.tsx'), route: '/sign-in' },
+    { item: file('web/src/screens/help.tsx'), route: '/help' },
   ];
   model.tour = [
     { item: 'a:web', title: 'Where a person works', note: 'Every screen of the product is here. The website keeps nothing of its own: it asks the server for everything.' },

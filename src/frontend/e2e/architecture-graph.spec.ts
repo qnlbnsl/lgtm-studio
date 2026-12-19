@@ -1206,20 +1206,29 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await page.getByRole('menuitemradio', { name: /^Screens/ }).click();
   const list = page.getByRole('complementary', { name: 'Screens', ...exact });
   const row = list.getByRole('button', { name: /^Import review screen/ });
-  await expect(row).toContainText('6 steps behind it · 40 or more items reached');
+  await expect(row).toContainText('6 steps behind it · 24 items reached');
   await row.click();
 
   const player = page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact });
   await expect(player).toContainText('Step 1 of 6');
   await expect(card(page, 'f:web/src/screens/import-review.tsx')).toHaveAttribute('data-mark', 'current');
   expect(place(page).get('flow')).toBe('screen:f:web/src/screens/import-review.tsx');
-  // A screen opens one board of everything behind it: each step is its own card, numbered from the screen to the data,
-  // with the arrows between them, as Floorplan's board of a screen.
+  // A screen opens one board of everything behind it, as Floorplan's board of a screen: each step of the walkthrough is
+  // its own card, numbered from the screen to the data, and the rest behind the screen stands beside them unnumbered.
   expect(place(page).get('one')).toBe('1');
   const walk = ['f:web/src/screens/import-review.tsx', 's:web/src/api/imports.ts#getImport', 'e:GET /api/imports/{id}',
     's:server/http/imports.go#handleGetImport', 's:store/imports.go#GetImport', 't:imports'];
-  await expect(page.locator('.archb-card')).toHaveCount(walk.length);
+  await expect(page.locator('.archb-card')).toHaveCount(25);
   for (const [at, id] of walk.entries()) await expect(card(page, id).locator('.archb-mark')).toHaveText(String(at + 1));
+  // The second request of the screen, approving the import, with the code that answers it and the data it changes, is
+  // on the board although the walkthrough follows the first request. So is the state of the page, which no request
+  // reaches, and the library of components, as one card.
+  for (const id of ['e:POST /api/imports/{id}/approve', 's:server/http/imports.go#handleApprove', 's:server/imports/approve.go#Approve',
+    's:store/imports.go#MarkApproved', 't:import_jobs', 'e:POST /api/imports/{id}/reject', 's:web/src/state/imports.ts#setRows', 'f:web/src/ui/index.ts']) {
+    await expect(card(page, id)).toBeVisible();
+    await expect(card(page, id).locator('.archb-mark')).toHaveCount(0);
+  }
+  await expect(card(page, 'f:web/src/ui/buttons/button.tsx')).toHaveCount(0);
   expect(await page.locator('.archb-link').count()).toBeGreaterThanOrEqual(walk.length - 1);
   await unfold(player);
   await expect(player.getByRole('button', { name: 'Show on the map', ...exact })).toHaveAttribute('aria-pressed', 'true');
@@ -1295,4 +1304,62 @@ test('the owner shares the saved map with leads and builders from the Export men
   await page.reload();
   await expect(card(page, 'a:web')).toBeVisible();
   await expect(await share()).toHaveAttribute('aria-checked', 'false');
+});
+
+test('an item names the screens that it stands behind, and each opens the board of that screen', async ({ page, site }) => {
+  await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go' })));
+  const panel = details(page, 'Import handlers');
+  const screens = panel.getByRole('list', { name: 'On these screens', ...exact });
+  await expect(screens.getByRole('button')).toHaveText([/^Import list screen/, /^Upload screen/, /^Import review screen/]);
+  await screens.getByRole('button', { name: /^Import review screen/ }).click();
+  await expect(page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact })).toContainText('Step 1 of 6');
+  expect(place(page).get('flow')).toBe('screen:f:web/src/screens/import-review.tsx');
+  expect(place(page).get('one')).toBe('1');
+  // The approval's handler is off the walkthrough's path and still names the screen.
+  await card(page, 's:server/http/imports.go#handleApprove').locator('.archb-card-main').click();
+  const handler = page.getByRole('complementary', { name: /^Details of / });
+  await expect(handler.getByRole('list', { name: 'On these screens', ...exact }).getByRole('button')).toHaveText([/^Import review screen/]);
+  // The state module of the page reaches no request and is still behind the screen.
+  await page.goto(site.page(repository, query({ item: 's:web/src/state/imports.ts#setRows' })));
+  await expect(page.getByRole('complementary', { name: /^Details of / }).getByRole('list', { name: 'On these screens', ...exact })
+    .getByRole('button')).toHaveText([/^Import review screen/]);
+});
+
+test('a static screen without a request opens the board of its components, from the list and from a component', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Screens/ }).click();
+  const list = page.getByRole('complementary', { name: 'Screens', ...exact });
+  const row = list.getByRole('button', { name: /^Help screen/ });
+  await expect(row).toContainText('No request or data observed behind it · 2 items reached');
+  // The file of the screen has its own button beside the row.
+  await expect(list.getByRole('button', { name: 'Open web/src/screens/help.tsx in Files', ...exact })).toBeVisible();
+  await row.click();
+
+  // The board holds the screen and the two pieces of the kit that it draws, as Floorplan's board of a screen.
+  // The strip names the screen alone: it has no steps to move between and nothing to save as a flow.
+  const player = page.getByRole('region', { name: 'Flow: Behind Help screen', ...exact });
+  await expect(player).toContainText('Help screen');
+  await expect(player).not.toContainText('Step 1');
+  await expect(player.getByRole('button', { name: 'Save as a flow', ...exact })).toHaveCount(0);
+  expect(place(page).get('flow')).toBe('screen:f:web/src/screens/help.tsx');
+  expect(place(page).get('one')).toBe('1');
+  await expect(page.locator('.archb-card')).toHaveCount(3);
+  await expect(card(page, 'f:web/src/screens/help.tsx')).toHaveAttribute('data-mark', 'current');
+  for (const id of ['f:web/src/ui/layout/page.tsx', 'f:web/src/ui/layout/panel.tsx']) await expect(card(page, id)).toBeVisible();
+
+  // From a piece of the kit back to the screen, and the same board again.
+  await page.goto(site.page(repository, query({ item: 'f:web/src/ui/layout/panel.tsx' })));
+  const screens = page.getByRole('complementary', { name: /^Details of / }).getByRole('list', { name: 'On these screens', ...exact });
+  await expect(screens.getByRole('button')).toHaveText([/^Help screen/]);
+  await screens.getByRole('button', { name: /^Help screen/ }).click();
+  await expect(page.getByRole('region', { name: 'Flow: Behind Help screen', ...exact })).toBeVisible();
+  await expect(page.locator('.archb-card')).toHaveCount(3);
+
+  // The file button opens the source of the screen.
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Screens/ }).click();
+  await page.getByRole('complementary', { name: 'Screens', ...exact }).getByRole('button', { name: 'Open web/src/screens/help.tsx in Files', ...exact }).click();
+  await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
 });

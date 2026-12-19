@@ -744,6 +744,7 @@ func (b *builder) finish() {
 		sum.EntryPoints = append(sum.EntryPoints, &lgtmv1.ArchitectureEntryPoint{ItemId: id, Kind: e.GetKind(), Label: label, Path: e.GetPath(), Line: e.GetLine()})
 	}
 	var screenRouter *router
+	var requests screenRequests
 	for _, s := range b.scan.GetScreens() {
 		fi, ok := g.pathFile[s.GetPath()]
 		if !ok || g.fileNode[fi] < 0 {
@@ -757,11 +758,11 @@ func (b *builder) finish() {
 			label = baseOf(s.GetPath())
 		}
 		if screenRouter == nil {
-			screenRouter = g.newRouter()
+			screenRouter, requests = g.newRouter(), g.requestsByFiles()
 		}
 		at := g.fileNode[fi]
 		sum.Screens = append(sum.Screens, &lgtmv1.ArchitectureScreen{ItemId: g.n[at].id, Route: s.GetRoute(), Label: label, Path: s.GetPath(),
-			Walkthrough: g.screenWalk(screenRouter, at, label), Behind: g.screenBehindOf(at)})
+			Walkthrough: g.screenWalk(screenRouter, at, label), Behind: g.screenBehindOf(at, requests)})
 	}
 
 	// Coverage.

@@ -7,7 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import type {
   ArchitectureBoard, ArchitectureCard, ArchitectureCorrectionKind, ArchitectureHit, ArchitectureItem,
-  ArchitectureLinkKind, ArchitectureStatus, GetArchitectureConnectionResponse,
+  ArchitectureLinkKind, ArchitectureScreen, ArchitectureStatus, GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
 
 /**
@@ -102,6 +102,10 @@ export interface ItemPanelProps {
   loading: boolean;
   /** The titles of the flows of the graph. Without it the panel shows the identifier of a flow. */
   flows?: readonly FlowName[];
+  /** The screens that the item shows up behind, as Floorplan's "Shown on these screens". */
+  screens?: readonly ArchitectureScreen[];
+  /** Open the board of everything behind a screen. */
+  onScreen?(screen: ArchitectureScreen): void;
   /**
    * The cards that a person can choose as the other end of a traced path, a move or a new link.
    * The panel filters them by the typed text. The page can answer `onTargetQuery` with search results here.

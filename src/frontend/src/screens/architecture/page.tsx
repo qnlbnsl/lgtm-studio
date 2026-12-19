@@ -36,7 +36,7 @@ import { setTechnicalWords } from './board/words';
 import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
-import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
+import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
 import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import '../../css/architecture.css';
@@ -74,7 +74,7 @@ const PHONE = '(max-width: 860px)';
 /** The width of the page below which a list and the board together leave too little room to follow a flow. */
 const TIGHT = 900;
 /** The most items of one focused board, as the server draws it. */
-const FOCUSED_CARDS = 24;
+const FOCUSED_CARDS = 48;
 
 /** True when an element is narrower than a width. */
 function useNarrow(element: { current: HTMLElement | null }, width: number): boolean {
@@ -301,14 +301,22 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   // ---- the board of the place ----
   const hidden = place.hiddenKinds.join('.') + '/' + place.hiddenStatuses.join('.');
   // A focused board holds only the items of the playing flow or answer, in order, as Floorplan's boards of an answer and
-  // of a screen do. A tour and a traced path move across the usual boards.
+  // of a screen do. A screen's board holds its walkthrough first and then everything behind it: the components that it
+  // draws, every request that it makes, the code that answers and the data, also off the walkthrough's path. A tour and a
+  // traced path move across the usual boards.
+  // The walkthrough of each screen, made once for each graph. A static screen plays itself alone.
+  const screenFlows = useMemo(() => new Map((graph?.screens ?? []).map((screen) => {
+    const flow = screenFlow(screen);
+    return [flow.id, { screen, flow }] as const;
+  })), [graph]);
   const oneIds = useMemo(() => {
     if (!place.one || place.tour >= 0) return [];
-    const playing = place.flow ? graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough : undefined;
+    const screen = place.flow ? screenFlows.get(place.flow)?.screen : undefined;
+    const playing = place.flow ? graph?.flows.find((f) => f.id === place.flow) ?? screenFlows.get(place.flow)?.flow : undefined;
     const answered = !place.flow && place.answer ? state.answers.find((a) => a.id === place.answer) : undefined;
-    const ids = playing ? playing.steps.map((one) => one.itemId) : answered ? answered.items.map((one) => one.itemId) : [];
+    const ids = playing ? [...playing.steps.map((one) => one.itemId), ...(screen?.behind ?? [])] : answered ? answered.items.map((one) => one.itemId) : [];
     return [...new Set(ids.map((id) => plain(id, rootId)).filter(Boolean))].slice(0, FOCUSED_CARDS);
-  }, [place.one, place.tour, place.flow, place.answer, graph, state.answers, rootId]);
+  }, [place.one, place.tour, place.flow, place.answer, graph, screenFlows, state.answers, rootId]);
   focusedCards.current = new Set(oneIds);
   const query: BoardQuery = useMemo(() => oneIds.length
     ? { itemId: '', page: 0, itemIds: oneIds, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses }
@@ -506,7 +514,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   }, [graph, repositoryId]);
   // A flow is one of the graph, a traced path, or the walkthrough of a screen.
   const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined)
-    : graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough;
+    : graph?.flows.find((f) => f.id === place.flow) ?? (place.flow ? screenFlows.get(place.flow)?.flow : undefined);
   const answers = state.answers.filter((a) => a.graphId === graphId);
   const answer = place.answer ? answers.find((a) => a.id === place.answer) : undefined;
   const finding = place.finding ? graph?.findings.find((f) => f.id === place.finding && !f.dismissed) : undefined;
@@ -713,10 +721,12 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
           onClose={() => setPlace((p) => ({ ...p, from: '', to: '' }))} />
       : place.item
         ? <ItemPanel item={item && plain(item.card?.id ?? '', rootId) === place.item ? item : null} loading={itemBusy} flows={flows}
+            screens={screensOf(graph?.screens ?? [], place.item, rootId)}
             targets={targets} onTargetQuery={onTargetQuery} saving={saving} error={correctError}
             onNavigate={(id) => void showItem(id, true)} onOpenSource={openSource}
             onAsk={(id) => askAbout([id])}
             onTrace={trace} onCorrect={correct} onRemoveCorrection={uncorrect} onFlow={play}
+            onScreen={(screen) => play(screenFlow(screen).id, true)}
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
 
@@ -736,7 +746,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper}
       next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper}
-      onSave={flow!.origin === 'traced' || flow!.origin === 'screen' ? (title) => saveFlow(title, flow!.steps) : undefined}
+      onSave={(flow!.origin === 'traced' || flow!.origin === 'screen') && flow!.steps.length >= 2 ? (title) => saveFlow(title, flow!.steps) : undefined}
       onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
     {kind === 'finding' && <FindingStrip finding={finding!} labels={labels} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper}
       onCopy={() => copyText(fixRequest(finding!, (id) => memory.names.get(plain(id, rootId)) ?? id)).then(() => true, () => false)} />}

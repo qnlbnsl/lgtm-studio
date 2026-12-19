@@ -46,7 +46,7 @@ function correctionText(c: ArchitectureCorrection, name: (id: string) => string)
   return c.text;
 }
 
-export function ItemPanel({ item, loading, flows, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onClose }: ItemPanelProps) {
+export function ItemPanel({ item, loading, flows, screens = [], onScreen, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onClose }: ItemPanelProps) {
   const card = item?.card ?? null;
   // The field for the other end of a traced path is open for one item. Another item starts with it closed.
   const [tracingFor, setTracingFor] = useState<string | null>(null);
@@ -156,6 +156,16 @@ export function ItemPanel({ item, loading, flows, targets = [], onTargetQuery, s
         <MoreList items={item.flowIds} label={t('architecture.board.item.flows')} row={(id) => (onFlow
           ? <button type="button" class="archb-row" onClick={() => onFlow(id)}><Icon name="workflow" size={14} /><span class="archb-row-text"><b>{flowTitle(id)}</b></span><Icon name="chevron-right" size={12} class="archb-row-go" /></button>
           : <span class="archb-row static"><Icon name="workflow" size={14} /><span class="archb-row-text"><b>{flowTitle(id)}</b></span></span>)} />
+      </Section>}
+
+      {screens.length > 0 && <Section title={t('architecture.board.item.screens')} count={screens.length}>
+        <MoreList items={screens} label={t('architecture.board.item.screens')} row={(screen) => {
+          const inner = <><Icon name="monitor" size={14} /><span class="archb-row-text"><b>{screen.label || screen.route || screen.path}</b>
+            {screen.route && <span class="mono">{screen.route}</span>}</span></>;
+          return onScreen
+            ? <button type="button" class="archb-row" onClick={() => onScreen(screen)}>{inner}<Icon name="chevron-right" size={12} class="archb-row-go" /></button>
+            : <span class="archb-row static">{inner}</span>;
+        }} />
       </Section>}
 
       {item.notes.length > 0 && <Section title={t('architecture.board.item.notes')} count={item.notes.length}>

@@ -18,7 +18,7 @@ import {
 /** The most cards inside the focus on one page of a board. */
 export const MAX_BOARD_CARDS = 48;
 /** The most items of one focused board, as on the server. */
-export const MAX_FOCUSED_CARDS = 24;
+export const MAX_FOCUSED_CARDS = 48;
 /** The most cards on each side of the focus. */
 export const MAX_OUTSIDE_CARDS = 12;
 /** The number of own files above which an area groups them into folders. */
@@ -479,13 +479,29 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       steps: stepsOf(ids.map((id) => ({ item: id, note: nodes.get(id)?.summary ?? '' }))),
     };
   };
+  // Everything behind a screen, as on the server: first every request, call, handler and store that its own code
+  // reaches, then each component that it imports with what that component reaches in turn. An import is followed only out
+  // of the screen itself, so that a shared library of components does not crowd out the requests.
   const behindOf = (item: string): string[] => {
     const seen = new Set([item]);
-    const queue = [item];
-    for (let head = 0; head < queue.length && seen.size <= 40; head++) {
-      for (const edge of edges) if (inside(edge.from, queue[head]!) && !seen.has(edge.to) && seen.size <= 40) { seen.add(edge.to); queue.push(edge.to); }
+    const out: string[] = [];
+    const walk = (from: string) => {
+      const queue = [from];
+      for (let head = 0; head < queue.length && out.length < 40; head++) {
+        for (const edge of edges) {
+          if (out.length >= 40) break;
+          if (edge.kind === LinkKind.IMPORT || !inside(edge.from, queue[head]!) || seen.has(edge.to)) continue;
+          seen.add(edge.to); out.push(edge.to); queue.push(edge.to);
+        }
+      }
+    };
+    walk(item);
+    for (const edge of edges) {
+      if (out.length >= 40) break;
+      if (edge.kind !== LinkKind.IMPORT || !inside(edge.from, item) || seen.has(edge.to)) continue;
+      seen.add(edge.to); out.push(edge.to); walk(edge.to);
     }
-    return [...seen].slice(1);
+    return out;
   };
 
   const all = [...nodes.values()];

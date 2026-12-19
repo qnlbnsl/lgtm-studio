@@ -73,7 +73,7 @@ test('opening the tab makes only the watch call, and the start panel says what t
   // Choosing the checkout measures it. The measurement reads no content and starts nothing.
   await chooseCheckout(page);
   const estimate = startPanel(page).getByLabel('Estimate', exact);
-  await expect(estimate).toContainText('592 files');
+  await expect(estimate).toContainText('593 files');
   await expect(estimate).toContainText(/\d+ to \d+ seconds/);
   await expect(estimate).toContainText(/\d+K to \d+K tokens/);
   await expect(startPanel(page).getByRole('combobox', { name: 'Account' })).toHaveValue(sample.account.signInId);
@@ -104,15 +104,15 @@ test('a deliberate start shows progress, survives a reload on the same job, and 
 
   site.control.advance(3);
   const bar = runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact });
-  await expect(bar).toHaveAttribute('aria-valuemax', '592');
-  await expect(bar).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(bar).toHaveAttribute('aria-valuemax', '593');
+  await expect(bar).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   await expect(runningPanel(page)).toContainText('You can leave this page.');
   await shot(page, info, 'running-job');
 
   // A reload returns to the same job. It sends no Start.
   await page.reload();
   await expect(runningPanel(page)).toBeVisible();
-  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   expect(site.control.jobs()).toHaveLength(1);
   expect(site.calls().filter((method) => method === 'StartArchitectureAnalysis')).toHaveLength(1);
 
@@ -144,7 +144,7 @@ test('a running analysis can be cancelled, and nothing is saved from it', async 
   await startPanel(page).getByRole('button', { name: 'Start the scan', ...exact }).click();
   await expect(runningPanel(page)).toBeVisible();
   site.control.advance(2);
-  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   await runningPanel(page).getByRole('button', { name: 'Cancel', ...exact }).click();
 
   const ended = page.getByRole('region', { name: 'The analysis was cancelled', ...exact });

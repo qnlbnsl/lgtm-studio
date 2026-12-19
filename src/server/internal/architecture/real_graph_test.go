@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 )
 
 // The tests of this file run the service with the graph package itself. They check the seam
@@ -350,8 +351,8 @@ func TestAFocusedBoardIsReadOverTheService(t *testing.T) {
 	if _, err := read("nowhere.go"); code(err) != connect.CodeNotFound {
 		t.Errorf("A board of nothing was not refused as not found: %v", err)
 	}
-	if _, err := read(strings.Split(strings.Repeat("f:web/app.ts,", 25), ",")[:25]...); code(err) != connect.CodeInvalidArgument {
-		t.Errorf("A board of 25 items was not refused: %v", err)
+	if _, err := read(strings.Split(strings.Repeat("f:web/app.ts,", graph.MaxFocusedCards+1), ",")[:graph.MaxFocusedCards+1]...); code(err) != connect.CodeInvalidArgument {
+		t.Errorf("A board of %d items was not refused: %v", graph.MaxFocusedCards+1, err)
 	}
 }
 

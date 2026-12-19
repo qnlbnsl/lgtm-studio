@@ -6,9 +6,9 @@ import (
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// MaxFocusedCards is the most items that one focused board holds: an answer shows at most 14, and
-// the walkthrough of a screen or a flow a few more.
-const MaxFocusedCards = 24
+// MaxFocusedCards is the most items that one focused board holds: an answer shows at most 14, a
+// flow its steps, and a screen itself, its walkthrough and the at most 40 items behind it.
+const MaxFocusedCards = 48
 
 // FocusedBoard draws one board that holds exactly the given items, in their order, and the
 // connections among them, as Floorplan's boards of an answer and of a screen do. An item may lie at

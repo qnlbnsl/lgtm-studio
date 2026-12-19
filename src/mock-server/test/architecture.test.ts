@@ -192,7 +192,7 @@ test('the approval flow crosses from the website into the server and back, and t
   const apply = flows[1]!.steps;
   assert.deepEqual([apply[3]!.label, apply[3]!.crossesProcess, apply[3]!.linkKind, apply[3]!.process], ['Run', true, LinkKind.QUEUE, 'Import worker']);
   assert.equal(flows[3]!.steps.find((step) => step.itemId === 'x:identity')!.basis, Basis.INFERRED);
-  assert.deepEqual([tour.length, entryPoints.length, screens.length, processes.map((p) => [p.id, p.label])], [6, 6, 6, [['web', 'Website'], ['server', 'Server'], ['worker', 'Import worker']]]);
+  assert.deepEqual([tour.length, entryPoints.length, screens.length, processes.map((p) => [p.id, p.label])], [6, 6, 7, [['web', 'Website'], ['server', 'Server'], ['worker', 'Import worker']]]);
   assert.deepEqual([...new Set(findings.map((finding) => finding.severity))].sort(), [1, 2, 3]);
   assert.ok(info.counts.files! > 500 && info.counts.areas! >= 17 && info.counts.stores === 5 && info.counts.externals === 3 && info.counts.inferredConnections === 2 && info.counts.processConnections! >= 10);
   assert.equal(info.coverage.filesTracked, info.coverage.filesMapped + 3 + 32);
@@ -234,7 +234,7 @@ test('a graph is exported as JSON and as Markdown, and a source file has each sy
   const json = reader.export(ExportFormat.JSON);
   const document = JSON.parse(new TextDecoder().decode(json.data));
   assert.deepEqual([json.fileName, json.mediaType, document.schemaVersion, document.graph.title], ['dockside-architecture.json', 'application/json', 1, 'Dockside']);
-  assert.deepEqual([document.items.length, document.connections.length], [746, 672]);
+  assert.deepEqual([document.items.length, document.connections.length], [748, 674]);
   const markdown = new TextDecoder().decode(reader.export(ExportFormat.MARKDOWN).data);
   assert.match(markdown, /^# Dockside\n/);
   assert.match(markdown, /### Approve an import/);
@@ -626,6 +626,13 @@ test('a screen walks from its first request to the code that answers and the dat
   const screens = graph().summary().screens as Screen[];
   assert.ok(screens.length > 0);
   for (const screen of screens) {
+    assert.ok(screen.behind.length > 0 && screen.behind.length <= 40, `${screen.path}: ${screen.behind.length} items behind`);
+    // The help screen is static: it draws pieces of the kit and makes no request, so only its components are behind it.
+    if (screen.path === 'web/src/screens/help.tsx') {
+      assert.equal(screen.walkthrough, undefined);
+      assert.deepEqual(screen.behind, ['f:web/src/ui/layout/page.tsx', 'f:web/src/ui/layout/panel.tsx']);
+      continue;
+    }
     const walk = screen.walkthrough;
     assert.ok(walk, `${screen.path} has no walkthrough`);
     assert.equal(walk.origin, 'screen');
@@ -634,7 +641,6 @@ test('a screen walks from its first request to the code that answers and the dat
     for (const step of walk.steps.slice(1)) {
       assert.ok(step.basis === Basis.INFERRED || step.evidence.length > 0, `${screen.path}: ${step.itemId} has no evidence`);
     }
-    assert.ok(screen.behind.length > 0 && screen.behind.length <= 40);
   }
   // The import approval: the screen, the request that approves, the handler, and the table it writes.
   const review = screens.find((screen) => screen.path === 'web/src/screens/import-review.tsx')!;

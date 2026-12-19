@@ -1,6 +1,8 @@
 package graph
 
 import (
+	"slices"
+
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
@@ -69,24 +71,71 @@ func (g *Graph) screenWalk(r *router, at int32, label string) *lgtmv1.Architectu
 	return &lgtmv1.ArchitectureFlow{Id: "screen:" + g.n[at].id, Title: "Behind " + label, Description: description, Steps: steps, Origin: "screen"}
 }
 
-// screenBehindOf lists the items that connections from a screen reach, nearest first.
-func (g *Graph) screenBehindOf(at int32) []string {
+// screenBehindOf lists everything behind a screen, as Floorplan's board of a screen shows it: first
+// every request, call, handler, store and outside service that the screen's own code reaches,
+// nearest first, and then each component that the screen imports, with what that component reaches
+// in turn. A request names its endpoint before the file that answers it, because the walk moves
+// between files and an endpoint lies inside its handler's file. An import is followed only out of
+// the screen itself, so that a shared library of components behind one import does not crowd the
+// requests out of the bound.
+func (g *Graph) screenBehindOf(at int32, requests screenRequests) []string {
 	start := g.level[at]
 	seen := map[int32]bool{start: true}
-	queue := []int32{start}
 	var out []string
-	for len(queue) > 0 && len(out) < screenBehind {
-		node := queue[0]
-		queue = queue[1:]
-		for fi := g.fstart[node]; fi < g.fstart[node]+g.fcount[node] && len(out) < screenBehind; fi++ {
-			to := g.fedges[fi].to
-			if seen[to] {
-				continue
+	add := func(node int32) bool {
+		if seen[node] || len(out) >= screenBehind {
+			return false
+		}
+		seen[node] = true
+		out = append(out, g.n[node].id)
+		return true
+	}
+	endpointsOf := func(from, to int32) []int32 { return requests[[2]int32{from, to}] }
+	walk := func(from int32) {
+		queue := []int32{from}
+		for len(queue) > 0 && len(out) < screenBehind {
+			node := queue[0]
+			queue = queue[1:]
+			for fi := g.fstart[node]; fi < g.fstart[node]+g.fcount[node] && len(out) < screenBehind; fi++ {
+				fe := g.fedges[fi]
+				if fe.kind == linkImport {
+					continue
+				}
+				for _, endpoint := range endpointsOf(node, fe.to) {
+					add(endpoint)
+				}
+				if add(fe.to) {
+					queue = append(queue, fe.to)
+				}
 			}
-			seen[to] = true
-			out = append(out, g.n[to].id)
-			queue = append(queue, to)
+		}
+	}
+	walk(start)
+	for fi := g.fstart[start]; fi < g.fstart[start]+g.fcount[start] && len(out) < screenBehind; fi++ {
+		if fe := g.fedges[fi]; fe.kind == linkImport && add(fe.to) {
+			walk(fe.to)
 		}
 	}
 	return out
+}
+
+// screenRequests holds, for each pair of files that a request joins, the endpoints that the
+// requests reach, in the order of the scan. A connection between two files names only the first
+// request that it gathers, so the walk behind a screen asks here for every endpoint.
+type screenRequests map[[2]int32][]int32
+
+// requestsByFiles makes the endpoints of the requests between files in one pass over the
+// connections. A summary makes it once and shares it among all its screens.
+func (g *Graph) requestsByFiles() screenRequests {
+	requests := screenRequests{}
+	for _, e := range g.edges {
+		if e.flags&edgeRemote == 0 || g.n[e.to].kind != kindEndpoint {
+			continue
+		}
+		key := [2]int32{g.level[e.from], g.level[e.to]}
+		if !slices.Contains(requests[key], e.to) {
+			requests[key] = append(requests[key], e.to)
+		}
+	}
+	return requests
 }

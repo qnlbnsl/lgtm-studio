@@ -12,7 +12,7 @@ import {
 import { ago, cx, Icon, useNow } from '../../lib';
 import { t } from '../../texts';
 import { EvidenceList } from './guide';
-import { originWord, shortRevision } from './logic';
+import { originWord, screenFlow, shortRevision } from './logic';
 import type { ListName } from './place';
 
 /** The name of each list, as the menu and the head of its panel show it. */
@@ -289,15 +289,17 @@ export function ListPanel(props: ListPanelProps) {
       <TraceForm search={props.search} onTrace={props.onTrace} />
     </>;
   } else if (name === 'screens') {
-    // A screen plays the walkthrough of what lies behind it; one without a walkthrough opens its file.
+    // Every screen opens the board of what lies behind it, also a static one without a walkthrough. Its file has its own button.
     body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i}
-      onPick={() => screen.walkthrough ? props.onFlow(screen.walkthrough.id, true) : onPick(screen.itemId)}
-      lead={<Icon name={screen.walkthrough && props.playing === screen.walkthrough.id ? 'play' : 'monitor'} size={13} class="faint" />}
+      onPick={() => props.onFlow(screenFlow(screen).id, true)}
+      lead={<Icon name={props.playing === screenFlow(screen).id ? 'play' : 'monitor'} size={13} class="faint" />}
       title={screen.label || screen.route || screen.path}
       sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span>
         {screen.walkthrough ? ' · ' + t('architecture.screens.steps', { count: screen.walkthrough.steps.length }) : ' · ' + t('architecture.screens.no_walk')}
         {screen.behind.length > 0 && ' · ' + (screen.behind.length >= SCREEN_BEHIND
-          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length }))}</>} />}</Paged>;
+          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length }))}</>}>
+      {screen.path && <button type="button" class="btn sm ghost icon" aria-label={t('architecture.lists.open_file', { path: screen.path })} onClick={() => props.onOpenSource(screen.path, 0)}><Icon name="file-code" size={13} /></button>}
+    </Row>}</Paged>;
   } else if (name === 'entries') {
     body = <Paged rows={graph.entryPoints} empty={t('architecture.entries.none')}>{(entry, i) => <Row key={entry.itemId + i} onPick={() => onPick(entry.itemId)}
       lead={entry.kind && <span class="tag">{entry.kind}</span>} title={entry.label || entry.path}

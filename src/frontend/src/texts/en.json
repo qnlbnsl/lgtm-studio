@@ -7181,6 +7181,8 @@
     "other": "{count} steps behind it"
   },
   "architecture.screens.no_walk": "No request or data observed behind it",
+  "architecture.screens.static_title": "Behind {label}",
+  "architecture.screens.static_description": "What lies behind {label}: the components that it draws. The scan found no request that it makes and no data that it uses.",
   "architecture.screens.behind_many": "{count} or more items reached",
   "architecture.screens.behind": {
     "one": "1 item reached",
@@ -7296,6 +7298,7 @@
   "architecture.export.json": "JSON",
   "architecture.export.json_hint": "The whole graph, for a program",
   "architecture.export.agents": "Leads and builders read this map",
+  "architecture.board.item.screens": "On these screens",
   "architecture.export.agents_hint": "With map_find, map_show and map_path, from the newest saved map",
   "architecture.export.markdown": "Markdown",
   "architecture.export.markdown_hint": "The parts, flows and findings, for reading"

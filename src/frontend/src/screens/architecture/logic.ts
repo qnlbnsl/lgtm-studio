@@ -3,10 +3,11 @@
 // The functions here take the state of the server and the place of the person, and answer one question each:
 // which view the page shows, what a failure says, where an item sits in the graph, and which cards a tour, a flow or
 // an answer marks on the board that is open.
+import { create } from '@bufbuild/protobuf';
 import {
-  ArchitectureAnalysis, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
+  ArchitectureAnalysis, ArchitectureFlowSchema, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
   type ArchitectureAnswer, type ArchitectureBoard, type ArchitectureCrumb, type ArchitectureEstimate, type ArchitectureFlow,
-  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState, type ArchitectureEvidence, type ArchitectureFinding,
+  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState, type ArchitectureEvidence, type ArchitectureFinding, type ArchitectureScreen,
 } from '@lgtm/api/architecture';
 import { formatTokens, formatUsd } from '../../server/usage';
 import { t } from '../../texts';
@@ -406,3 +407,30 @@ export function originWord(origin: string): string {
 
 /** Keeps a step number inside its flow. */
 export const stepIn = (step: number, length: number): number => Math.max(0, Math.min(Math.max(0, length - 1), step));
+
+/**
+ * The walkthrough that the board of a screen plays. A static screen, which draws components and makes no request, has
+ * none, and plays the screen alone, so that its board still holds everything behind it, as Floorplan's board of a
+ * screen opens without a walkthrough. Its identifier is the one that the server gives the walkthrough of a screen.
+ */
+export function screenFlow(screen: ArchitectureScreen): ArchitectureFlow {
+  if (screen.walkthrough) return screen.walkthrough;
+  const label = screen.label || screen.route || screen.path;
+  return create(ArchitectureFlowSchema, {
+    id: 'screen:' + screen.itemId, origin: 'screen', title: t('architecture.screens.static_title', { label }),
+    description: t('architecture.screens.static_description', { label }), steps: [{ itemId: screen.itemId, label }],
+  });
+}
+
+/**
+ * The screens that an item shows up behind, as Floorplan's "Shown on these screens": every screen whose walkthrough or
+ * items behind it hold the item, or a definition of the file. The screen's own file is not behind itself.
+ */
+export function screensOf(screens: readonly ArchitectureScreen[], itemId: string, rootId: string): ArchitectureScreen[] {
+  const id = plain(itemId, rootId);
+  if (!id) return [];
+  const definitions = id.startsWith('f:') ? 's:' + id.slice(2) + '#' : '';
+  const holds = (one: string) => { const other = plain(one, rootId); return other === id || (!!definitions && other.startsWith(definitions)); };
+  return screens.filter((screen) => plain(screen.itemId, rootId) !== id
+    && (screen.behind.some(holds) || !!screen.walkthrough?.steps.some((one) => holds(one.itemId))));
+}

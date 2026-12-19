@@ -4840,7 +4840,7 @@ type GetArchitectureBoardRequest struct {
 	HiddenStatuses []ArchitectureStatus `protobuf:"varint,5,rep,packed,name=hidden_statuses,json=hiddenStatuses,proto3,enum=lgtm.v1.ArchitectureStatus" json:"hidden_statuses,omitempty"`
 	// A focused board: when set, the board holds exactly these items, in this order, and the
 	// connections among them, such as the items of an answer or the steps behind a screen. item_id
-	// and page are then ignored. At most 24 items; references that the graph does not hold are
+	// and page are then ignored. At most 48 items; references that the graph does not hold are
 	// left out.
 	ItemIds       []string `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
