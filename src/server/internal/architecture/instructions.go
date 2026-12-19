@@ -26,7 +26,7 @@ Use only these tools:
 - architecture_files: the files under a folder or inside an area, with their definitions.
 - architecture_read_source: up to 400 lines of one tracked file. Use it when names and connections do not tell you what a part does.
 - architecture_submit_plan: hand in the boundaries of the repository and their explanation.
-- architecture_describe: after the boundaries are accepted, name and describe every file of product code and every route, up to 40 at a time, and write the notes of the cards that changed through a task of a team.
+- architecture_describe: after the boundaries are accepted, name and describe every file of product code and every route, up to 40 at a time, and write the notes of the changed cards that you choose.
 - architecture_answer: show an answer on the person's graph.
 
 Do not run shell commands, do not edit files, and do not use any other tool. Do not ask the person questions while you plan. Private files and assets cannot be read, and you never need them.`
@@ -65,10 +65,12 @@ When the plan is accepted, the server saves the graph at once, so the person can
 - Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.
 - Keep going until the answer says that nothing is missing. Then answer in one short paragraph what you found.
 
-When the answer lists cards that changed through a task of a team, give each its own note in the field notes of architecture_describe:
-- Write one or two plain sentences: what changed on this card, and why the task needed it.
+When the answer lists files and routes that changed through a task of a team, choose the ones whose behaviour changed for the task and give each its own note in the field notes of architecture_describe:
+- Choose usually 3 to 15, at most 15 in all. Skip tests and drive-by edits unless they are the point of the task. A file with a changed route can have a note on both.
+- Write one or two plain sentences on how the card relates to what the task asked for: what changed on it, and why the task needed it.
 - Use the task's title and record, the task's commits that touched the card, and the other paths of those commits, which the answer lists. Read the changed source with architecture_read_source when they do not settle it.
 - Do not copy the task's words, do not give two cards the same note, do not name another file, do not quote source, and never write a secret or a value that the code does not show.
+- An area that holds changed cards needs no note. Give it one only when it says something that the notes of its cards do not.
 - The map is complete without the notes, so a card without a note simply shows none.`
 
 // answerText says how the agent answers questions.

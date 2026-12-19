@@ -122,11 +122,13 @@ type Graph struct {
 	// or -1.
 	nnote []int32
 	work  []Work
-	// noteCards are the changed cards that need a note (notes.go), noteAt the index of each by its
-	// item, and cardNote the accepted note of each card that has one.
+	// noteCards are the changed cards that the agent chooses from (notes.go), noteAt the index of
+	// each by its item, cardNote the accepted note of each card that has one, and noteTests the
+	// changed tests, which carry no note.
 	noteCards []noteCard
 	noteAt    map[int32]int
 	cardNote  map[int32]string
+	noteTests map[int32]bool
 	// dirNames and baseNames are the folders and the file names of the scan in lower case, gathered
 	// once for the check of notes.
 	namesOnce           sync.Once

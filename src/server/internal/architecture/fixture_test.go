@@ -476,21 +476,21 @@ func (r *fakeReader) noted(path string) string {
 	return ""
 }
 
-func (r *fakeReader) ChangeNoteTarget(reference string) (graph.NoteTarget, bool) {
+func (r *fakeReader) ChangeNoteTarget(reference string) (graph.NoteTarget, string) {
 	path := strings.TrimPrefix(reference, "f:")
 	if !slices.Contains(r.changed, path) {
-		return graph.NoteTarget{}, false
+		return graph.NoteTarget{}, "names no card that changed through a task in this graph."
 	}
-	return graph.NoteTarget{Item: "f:" + path, Path: path, TaskID: fakeTask}, true
+	return graph.NoteTarget{Item: "f:" + path, Path: path, TaskID: fakeTask}, ""
 }
 
-func (r *fakeReader) ChangeNoteProgress() (done, required int) {
+func (r *fakeReader) ChangeNoteProgress() (done, wanted int) {
 	for _, path := range r.changed {
 		if r.noted(path) != "" {
 			done++
 		}
 	}
-	return done, len(r.changed)
+	return done, min(graph.MinChangeNotes, len(r.changed))
 }
 
 func (r *fakeReader) PendingChangeNotes(limit int) ([]graph.PendingNote, int) {

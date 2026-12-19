@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -63,9 +64,9 @@ func (f *fixture) savedNotes() int {
 	return f.count(`SELECT count(*) FROM architecture_change_notes WHERE repository_id = $1`, f.repo)
 }
 
-// missingNotes is the warning of a job that ended with cards without a note.
-func missingNotes(missing, required int) string {
-	return fmt.Sprintf(warnNotesMissing, missing, required)
+// missingNotes is the warning of a job that ended with fewer notes than it asked for.
+func missingNotes(done, wanted int) string {
+	return fmt.Sprintf(warnNotesMissing, done, wanted)
 }
 
 // TestNotesAloneAdvanceTheJob checks on SQLite and PostgreSQL that a step that sends only notes,
@@ -82,7 +83,7 @@ func notesAloneAdvanceTheJob(t *testing.T, f *fixture) {
 	if job := f.job(id); job.notesDone != 0 || job.notesNeeded != 2 || !strings.Contains(job.activity, "notes") {
 		t.Fatalf("The job does not wait for the notes: %d of %d, %q", job.notesDone, job.notesNeeded, job.activity)
 	}
-	if text := f.notes(f.agentNow()).GetText(); !strings.Contains(text, "Notes: 0 of 2") || !strings.Contains(text, "f:"+paths[0]) {
+	if text := f.notes(f.agentNow()).GetText(); !strings.Contains(text, "Notes: 0 changed cards carry") || !strings.Contains(text, "f:"+paths[0]) {
 		t.Fatalf("The answer does not list the changed cards: %q", text)
 	}
 	first := noteOf(paths[0])
@@ -108,7 +109,7 @@ func notesAloneAdvanceTheJob(t *testing.T, f *fixture) {
 	}
 	ended := f.ended(id)
 	if ended.state != jobSucceeded || ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ||
-		ended.notesDone != 2 || ended.incompleteSentence != "" || slices.Contains(ended.warnings, missingNotes(0, 2)) {
+		ended.notesDone != 2 || ended.incompleteSentence != "" || slices.Contains(ended.warnings, missingNotes(1, 2)) {
 		t.Fatalf("The notes did not end the job complete: %+v", jobView(ended))
 	}
 	// Nothing waits on the notes again: the agent was never asked, and a late end of a turn sends nothing.
@@ -134,7 +135,7 @@ func agentWithoutNotesEndsAfterBoundedRounds(t *testing.T, f *fixture) {
 	f.until("the job waits for the notes", func() bool { return f.job(id).describing() })
 	f.turnEnds(f.agentNow(), f.machine)
 	f.until("the agent is asked for the notes", func() bool { _, sends := f.chats.counts(); return sends == 1 })
-	if text := f.chats.lastSend().text; !strings.Contains(text, "0 of 2 cards that changed") {
+	if text := f.chats.lastSend().text; !strings.Contains(text, "0 changed cards carry a note") || !strings.Contains(text, "usually 3 to 15 and at least 2") {
 		t.Fatalf("The message does not ask for the notes: %q", text)
 	}
 	f.until("the round is recorded", func() bool { return f.job(id).turnsEnded == 0 })
@@ -144,7 +145,7 @@ func agentWithoutNotesEndsAfterBoundedRounds(t *testing.T, f *fixture) {
 		t.Fatalf("An agent without notes was asked %d times.", sends)
 	}
 	if ended.state != jobSucceeded || ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ||
-		ended.incompleteSentence != "" || !slices.Contains(ended.warnings, missingNotes(2, 2)) {
+		ended.incompleteSentence != "" || !slices.Contains(ended.warnings, missingNotes(0, 2)) {
 		t.Fatalf("The job without notes did not end complete with the notes reported apart: %+v %v", jobView(ended), ended.warnings)
 	}
 	if got := f.savedNotes(); got != 0 {
@@ -171,7 +172,7 @@ func agentWithoutNotesEndsAfterBoundedRounds(t *testing.T, f *fixture) {
 		t.Fatalf("The agent was asked %d times, want %d.", sends-base, maxNoteRounds)
 	}
 	if ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || ended.notesDone != maxNoteRounds ||
-		!slices.Contains(ended.warnings, missingNotes(4-maxNoteRounds, 4)) {
+		!slices.Contains(ended.warnings, missingNotes(maxNoteRounds, graph.MinChangeNotes)) {
 		t.Fatalf("The bounded job ended as %+v %v", jobView(ended), ended.warnings)
 	}
 }
@@ -213,7 +214,7 @@ func notesNeverChangeTheCoverage(t *testing.T, f *fixture) {
 	f.turnEnds(f.agentNow(), f.machine)
 	ended := f.ended(id)
 	if ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || ended.incompleteSentence != "" ||
-		ended.descriptionsDone != 3 || ended.descriptionsNeeded != 3 || !slices.Contains(ended.warnings, missingNotes(1, 1)) {
+		ended.descriptionsDone != 3 || ended.descriptionsNeeded != 3 || !slices.Contains(ended.warnings, missingNotes(0, 1)) {
 		t.Fatalf("A described map without notes is not complete: %+v %v", jobView(ended), ended.warnings)
 	}
 	if info := f.state(f.repo).GetGraph(); info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ||
@@ -297,7 +298,7 @@ INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, n
 	}
 	ended := f.ended(job.GetId())
 	if ended.state != jobSucceeded || ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ||
-		ended.describingStartedAt != nil || !slices.Contains(ended.warnings, missingNotes(2, 2)) {
+		ended.describingStartedAt != nil || !slices.Contains(ended.warnings, missingNotes(0, 2)) {
 		t.Fatalf("The import's analysis waited for the notes: %+v %v", jobView(ended), ended.warnings)
 	}
 	if _, sends := f.chats.counts(); sends != 0 {

@@ -761,7 +761,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 			return nil
 		}
 		if reviewed && notesDone < notesNeeded {
-			j.warn(fmt.Sprintf(warnNotesMissing, notesNeeded-notesDone, notesNeeded))
+			j.warn(fmt.Sprintf(warnNotesMissing, notesDone, notesNeeded))
 		}
 		j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED
 		j.activity, j.finishedAt = "", &now

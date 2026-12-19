@@ -5,25 +5,31 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The notes of changed cards. The owner decided on 2026-12-19 that each changed card needs its own
-// note, as the recent work of Floorplan 0.11.0 has: one or two plain sentences on what changed on
-// that card and why the request needed it. Before, every card repeated the first sentence of the
-// task's summary.
+// The notes of changed cards. Each changed card gets its own distinct note, as the recent work of
+// Floorplan 0.11.0 has. The rules below are the choices of the parity work of 2026-12-19.
 //
-// How the notes are made is the choice of the parity work of 2026-12-19, not a decision of the
-// owner. The dedicated agent writes the notes with architecture_describe, during the analysis or
-// refresh that found the changes. The graph names the cards that need one, gives the agent the
-// evidence of each (the task's words, the task's commits that touched the card's file, and the
-// other paths of those commits), and checks each note. A card without an accepted note shows none;
-// no other sentence takes its place. The graph only applies notes. The server stores them for one
-// graph. The notes never count toward the coverage of the map.
+// The dedicated agent writes the notes with architecture_describe, during the analysis or refresh
+// that found the changes. It chooses the files and routes whose behaviour changed for the task,
+// usually 3 to 15, and skips tests and drive-by edits. The graph lists the candidates with their
+// evidence (the task's words, the task's commits that touched the card's file, and the other paths
+// of those commits), and checks each note. A candidate is a file of product code that changed
+// through a task, or a route whose handler a task's commit changed by its lines. An area that holds
+// changed cards shows their count and carries a note only when the agent writes one for it. A card
+// without an accepted note shows none; no other sentence takes its place. The graph only applies
+// notes. The server stores them for one graph. The notes never count toward the coverage of the map.
 
 const (
-	// MaxChangeNotes is the most changed cards of one graph that need a note. The cards of the
-	// newest tasks come first.
-	MaxChangeNotes = 40
+	// MaxChangeNotes is the most notes of one graph. A note beyond it is refused.
+	MaxChangeNotes = 15
+	// MinChangeNotes is how many notes the job asks for, or fewer when fewer cards changed.
+	MinChangeNotes = 3
+	// maxNoteCandidates is the most changed cards of one graph that the agent chooses from. The cards
+	// of the newest tasks come first.
+	maxNoteCandidates = 40
 	// MaxNoteBytes bounds one note.
 	MaxNoteBytes = 300
 	// minNoteWords is the fewest words of a note.
@@ -34,13 +40,19 @@ const (
 	noteTouched = 10
 )
 
+// The refusals of a reference that names no card that may carry a note.
+const (
+	noteNoCard = "names no card that changed through a task in this graph. Use a path or an identifier from the list of changed cards."
+	noteTest   = "is a test. Leave tests and drive-by edits out of the notes, and note the files and routes whose behaviour changed for the task."
+)
+
 // ChangeNote is one accepted note: the card it belongs to, the task through which the card
 // changed, and the note.
 type ChangeNote struct {
 	Item, TaskID, Note string
 }
 
-// noteCard is one changed card that may carry a note.
+// noteCard is one changed card that the agent may choose to note.
 type noteCard struct {
 	node       int32
 	path, what string
@@ -71,26 +83,40 @@ type PendingNote struct {
 	Commits, Touched []string
 }
 
-// chooseNoteCards picks the changed cards that need a note and applies the saved notes.
+// noteCategory reports whether a changed file of this category may carry a note: product code and
+// the files around it, but no test and nothing that a tool wrote.
+func noteCategory(c linkv1.ArchitectureFileCategory) bool {
+	switch c {
+	case linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST,
+		linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_GENERATED,
+		linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_LOCK,
+		linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_PRIVATE:
+		return false
+	}
+	return true
+}
+
+// chooseNoteCards keeps the changed cards that the agent chooses from and applies the saved notes.
 func (b *builder) chooseNoteCards(cards []noteCard, rank func(int32) int) {
 	g := b.g
 	sort.SliceStable(cards, func(x, y int) bool { return rank(cards[x].task) < rank(cards[y].task) })
-	if len(cards) > MaxChangeNotes {
-		cards = cards[:MaxChangeNotes]
+	if len(cards) > maxNoteCandidates {
+		cards = cards[:maxNoteCandidates]
 	}
-	want := make(map[string]int, len(cards))
+	want := make(map[string][]int, len(cards))
 	for i, c := range cards {
-		want[c.path] = i
+		want[c.path] = append(want[c.path], i)
 	}
 	for ci, commit := range b.scan.GetCommits() {
 		if ci >= len(b.commitOwner) || b.commitOwner[ci] < 0 {
 			continue
 		}
 		for _, path := range commit.GetPaths() {
-			k, ok := want[path]
-			if ok && cards[k].task == b.commitOwner[ci] && len(cards[k].commits) < noteCommits {
-				if n := len(cards[k].commits); n == 0 || cards[k].commits[n-1] != ci {
-					cards[k].commits = append(cards[k].commits, ci)
+			for _, k := range want[path] {
+				if cards[k].task == b.commitOwner[ci] && len(cards[k].commits) < noteCommits {
+					if n := len(cards[k].commits); n == 0 || cards[k].commits[n-1] != ci {
+						cards[k].commits = append(cards[k].commits, ci)
+					}
 				}
 			}
 		}
@@ -100,12 +126,14 @@ func (b *builder) chooseNoteCards(cards []noteCard, rank func(int32) int) {
 	for i, c := range cards {
 		g.noteAt[c.node] = i
 	}
+	// The saved notes apply in their order, up to the bound, each to a card that changed through
+	// the task that the note names.
 	for _, note := range b.in.Notes {
 		at, known := g.byID[note.Item]
-		if !known {
+		if !known || note.Note == "" || len(g.cardNote) >= MaxChangeNotes {
 			continue
 		}
-		if i, ok := g.noteAt[at]; ok && g.work[cards[i].task].TaskID == note.TaskID && note.Note != "" {
+		if task, ok := g.noteTask(at); ok && g.work[task].TaskID == note.TaskID {
 			if g.cardNote == nil {
 				g.cardNote = map[int32]string{}
 			}
@@ -114,29 +142,53 @@ func (b *builder) chooseNoteCards(cards []noteCard, rank func(int32) int) {
 	}
 }
 
-// ChangeNoteTarget resolves a reference of the agent to a card that changed through a task.
-func (g *Graph) ChangeNoteTarget(reference string) (NoteTarget, bool) {
-	at := g.resolve(reference)
-	if at < 0 {
-		return NoteTarget{}, false
+// noteTask returns the task through which a card that may carry a note changed: a chosen
+// candidate, or an area that holds changed cards of a task.
+func (g *Graph) noteTask(at int32) (int32, bool) {
+	if i, ok := g.noteAt[at]; ok {
+		return g.noteCards[i].task, true
 	}
-	i, ok := g.noteAt[at]
-	if !ok {
-		return NoteTarget{}, false
+	if g.n[at].kind == kindArea && g.nnote[at] >= 0 {
+		return g.nnote[at], true
 	}
-	c := g.noteCards[i]
-	w := g.work[c.task]
-	return NoteTarget{Item: g.n[at].id, Path: c.path, TaskID: w.TaskID, g: g, at: at, task: w}, true
+	return -1, false
 }
 
-// ChangeNoteProgress counts the changed cards that need a note and those that carry one.
-func (g *Graph) ChangeNoteProgress() (done, required int) {
-	for _, c := range g.noteCards {
-		if g.cardNote[c.node] != "" {
-			done++
+// ChangeNoteTarget resolves a reference of the agent to a card that may carry a note, or says why
+// the reference names none.
+func (g *Graph) ChangeNoteTarget(reference string) (NoteTarget, string) {
+	at := g.resolve(reference)
+	if at < 0 {
+		// A route may also be named as it reads on its card, such as GET /orders.
+		for _, c := range g.noteCards {
+			if n := g.n[c.node]; n.kind == kindEndpoint && strings.EqualFold(n.label, strings.TrimSpace(reference)) {
+				at = c.node
+				break
+			}
 		}
 	}
-	return done, len(g.noteCards)
+	if at < 0 {
+		return NoteTarget{}, noteNoCard
+	}
+	task, ok := g.noteTask(at)
+	if !ok {
+		if g.noteTests[at] {
+			return NoteTarget{}, noteTest
+		}
+		return NoteTarget{}, noteNoCard
+	}
+	path := g.n[at].path
+	if i, ok := g.noteAt[at]; ok {
+		path = g.noteCards[i].path
+	}
+	w := g.work[task]
+	return NoteTarget{Item: g.n[at].id, Path: path, TaskID: w.TaskID, g: g, at: at, task: w}, ""
+}
+
+// ChangeNoteProgress counts the notes that the cards carry, and how many the job asks for: three,
+// or every candidate when fewer changed.
+func (g *Graph) ChangeNoteProgress() (done, wanted int) {
+	return len(g.cardNote), min(MinChangeNotes, len(g.noteCards))
 }
 
 // ChangeNotes are the applied notes by the identifier of their card.
@@ -148,7 +200,7 @@ func (g *Graph) ChangeNotes() map[string]string {
 	return out
 }
 
-// PendingChangeNotes lists the changed cards without a note, the newest task first.
+// PendingChangeNotes lists the candidates without a note, the newest task first.
 func (g *Graph) PendingChangeNotes(limit int) ([]PendingNote, int) {
 	var out []PendingNote
 	total := 0
@@ -181,6 +233,63 @@ func (g *Graph) PendingChangeNotes(limit int) ([]PendingNote, int) {
 		out = append(out, p)
 	}
 	return out, total
+}
+
+// commitSpans returns the lines that one listed commit changed in path, or nil without evidence.
+func (b *builder) commitSpans(commit int, path string) []uint32 {
+	commits := b.scan.GetCommits()
+	if commit < 0 || commit >= len(commits) {
+		return nil
+	}
+	for _, l := range commits[commit].GetLines() {
+		if l.GetPath() == path {
+			return l.GetSpans()
+		}
+	}
+	return nil
+}
+
+// changedRoutes returns the routes of one changed file whose handler the given lines touch. A route
+// counts only when its handler is a definition of that file with its lines, and the spans overlap
+// those lines; a route without such evidence is never marked.
+func (b *builder) changedRoutes(file int32, path string, spans []uint32) []int32 {
+	g := b.g
+	if len(spans) < 2 {
+		return nil
+	}
+	fi, ok := g.pathFile[path]
+	if !ok {
+		return nil
+	}
+	symbols := g.scan.GetFiles()[fi].GetSymbols()
+	var out []int32
+	for _, kid := range g.kids[file] {
+		n := g.n[kid]
+		if n.kind != kindEndpoint {
+			continue
+		}
+		ep := g.scan.GetEndpoints()[n.ref]
+		if ep.GetPath() != path || ep.GetSymbol() == "" {
+			continue
+		}
+		first, last := uint32(0), uint32(0)
+		for _, s := range symbols {
+			if s.GetName() == ep.GetSymbol() || s.GetReceiver()+"."+s.GetName() == ep.GetSymbol() {
+				first, last = s.GetLine(), s.GetEndLine()
+				break
+			}
+		}
+		if first == 0 || last < first {
+			continue
+		}
+		for i := 0; i+1 < len(spans); i += 2 {
+			if spans[i] <= last && spans[i+1] >= first {
+				out = append(out, kid)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // The patterns of the check of a note.

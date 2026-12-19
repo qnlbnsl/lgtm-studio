@@ -45,8 +45,9 @@ const (
 	warnLate         = "The agent did not submit boundaries in time, so they follow the folders."
 	warnNotPrepared  = "The scan could not be prepared for the agent, so the boundaries follow the folders."
 	warnEarlierPlan  = "The earlier boundaries no longer fit the checkout, so the boundaries follow the folders."
-	// warnNotesMissing reports the changed cards without a note apart from the coverage of the map.
-	warnNotesMissing  = "%d of %d changed cards have no note."
+	// warnNotesMissing reports that the agent wrote fewer notes than the job asked for, apart from
+	// the coverage of the map.
+	warnNotesMissing  = "The changed cards carry %d notes, fewer than the %d asked for."
 	warnKeptPlan      = "The agent ended two turns without new boundaries, also after a reminder, so the graph keeps the earlier ones."
 	warnKeptPlanLate  = "The agent did not submit new boundaries in time, so the graph keeps the earlier ones."
 	warnKeptPlanStart = "The agent could not start, so the graph keeps the earlier boundaries."

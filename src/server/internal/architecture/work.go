@@ -50,10 +50,10 @@ ORDER BY seq DESC LIMIT 1`, repositoryID).Scan(&revision)
 // The newest finishes are read first only to bound the read. Which change a task explains is
 // decided by its commits alone, in the graph.
 //
-// The owner decided on 2026-12-19 that what the person asked for stays empty unless the records
-// hold the person's own words, so the sprint goal, which is the lead's words, never stands for it.
-// The parity work of 2026-12-19 chose the one record that holds such words today: the brief of a
-// task that the person added on the Board. A task that a lead planned has no request, and the page
+// What the person asked for stays empty unless the records hold the person's own words, so the
+// sprint goal, which is the lead's words, never stands for it. The parity work of 2026-12-19 reads
+// the one record that holds such words today: the brief of a task that the person added on the
+// Board. A task that a lead planned has no request, and the page
 // shows no line for it. The goal and the whole summary are read only so that a note of a card that
 // copies them is refused.
 func readWork(ctx context.Context, q querier, repositoryID string) ([]graph.Work, error) {

@@ -30,12 +30,12 @@ const (
 	describeBatch = 40
 	describeShown = 40
 	// maxNoteRounds bounds the messages that ask for the notes of the changed cards once the
-	// descriptions are complete. An agent that sends no notes, such as one whose tool has no field
-	// for them, ends the job after these rounds, and its cards show no note. A turn that ends
-	// without a new note ends the job at once.
+	// descriptions are complete and fewer than graph.MinChangeNotes cards carry one. An agent that
+	// sends no notes, such as one whose tool has no field for them, ends the job after these rounds,
+	// and its cards show no note. A turn that ends without a new note ends the job at once.
 	maxNoteRounds = 2
-	// notesShown is the most changed cards without a note that one answer lists.
-	notesShown = 20
+	// notesShown is the most changed cards without a note that one answer lists: every candidate.
+	notesShown = 40
 	// maxDescribeRounds bounds the messages that ask the agent to continue, and describeStalls the
 	// ends of turns in a row without a new description, after which the job ends incomplete.
 	maxDescribeRounds = 80
@@ -45,12 +45,13 @@ const (
 const (
 	activityDescribing  = "The agent describes the files and routes: %d of %d."
 	activityDescribeAsk = "The agent was asked to continue the descriptions: %d of %d."
-	activityNoting      = "The agent writes the notes of the changed cards: %d of %d."
-	activityNoteAsk     = "The agent was asked to continue the notes of the changed cards: %d of %d."
+	activityNoting      = "The agent writes the notes of the changed cards: %d, of at least %d."
+	activityNoteAsk     = "The agent was asked for more notes of the changed cards: %d, of at least %d."
 	toolDescribeLater   = "The server is still saving the graph with your boundaries. Call architecture_describe again in a moment with the same batch."
 	toolDescribeNoPlan  = "No graph with accepted boundaries exists yet. Submit the boundaries with architecture_submit_plan first."
 	toolDescribeTooMany = "The batch holds more than 40 descriptions. Send at most 40 per call."
 	toolNotesTooMany    = "The batch holds more than 40 notes. Send at most 40 per call."
+	toolNotesFull       = "The graph already carries 15 notes, the most. Keep the notes for the files and routes whose behaviour changed most for the task."
 )
 
 // The sentences of an analysis that ended incomplete.
@@ -196,17 +197,23 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	}
 	notesSaved := 0
 	if len(batch.GetNotes()) > 0 {
-		// A note belongs to a card that changed through a task in this graph, and no other card
-		// carries the same words.
+		// A note belongs to a card that changed through a task in this graph and is no test, no
+		// other card carries the same words, and the graph carries at most graph.MaxChangeNotes.
 		taken := map[string]string{}
-		for item, note := range entry.reader.ChangeNotes() {
+		noted := entry.reader.ChangeNotes()
+		for item, note := range noted {
 			taken[graph.NoteKey(note)] = item
 		}
+		count := len(noted)
 		for index, n := range batch.GetNotes() {
 			place := fmt.Sprintf("notes[%d] (%s)", index+1, cleanSentence(n.GetItem(), 200))
-			target, ok := entry.reader.ChangeNoteTarget(n.GetItem())
-			if !ok {
-				refused = append(refused, place+": names no card that changed through a task in this graph. Use a path or an identifier from the list of changed cards.")
+			target, why := entry.reader.ChangeNoteTarget(n.GetItem())
+			if why != "" {
+				refused = append(refused, place+": "+why)
+				continue
+			}
+			if _, has := noted[target.Item]; !has && count >= graph.MaxChangeNotes {
+				refused = append(refused, place+": "+toolNotesFull)
 				continue
 			}
 			note := cleanSentence(n.GetNote(), 4096)
@@ -230,6 +237,10 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 				}
 			}
 			taken[key] = target.Item
+			if _, has := noted[target.Item]; !has {
+				noted[target.Item] = note
+				count++
+			}
 			notesSaved++
 		}
 	}
@@ -307,12 +318,12 @@ func noteAnswer(saved, done, required int, reader graph.Reader) string {
 	if saved > 0 {
 		fmt.Fprintf(&out, "Saved %d notes of changed cards. ", saved)
 	}
-	fmt.Fprintf(&out, "Notes: %d of %d cards that changed through a task of a team have an accepted note.", done, required)
+	fmt.Fprintf(&out, "Notes: %d changed cards carry an accepted note, of at most %d.", done, graph.MaxChangeNotes)
 	pending, total := reader.PendingChangeNotes(notesShown)
-	if total == 0 {
+	if total == 0 || done >= graph.MaxChangeNotes {
 		return out.String()
 	}
-	fmt.Fprintf(&out, "\nThe next %d of %d changed cards that need a note. Write each its own note of one or two plain sentences: what changed on this card and why the task needed it. Copy no words of the task, name no other file, and quote no source. Read the changed source with architecture_read_source when the evidence does not settle it. Send the notes in the field notes.\n", len(pending), total)
+	fmt.Fprintf(&out, "\nThe %d of %d changed files and routes without a note that you may choose from. Choose the ones whose behaviour changed for the task, usually 3 to 15, and skip tests and drive-by edits. Write each its own note of one or two plain sentences on how this card relates to what the task asked for: what changed on it and why the task needed it. Copy no words of the task, name no other file, and quote no source. Read the changed source with architecture_read_source when the evidence does not settle it. Send the notes in the field notes. An area that holds changed cards may get a note too, but needs none.\n", len(pending), total)
 	for _, p := range pending {
 		fmt.Fprintf(&out, "- %s (%s, %s)\n", p.Item, nonEmpty(p.Label, p.Path), p.Change)
 		fmt.Fprintf(&out, "  task: %s\n", clip(p.Task, 300))
@@ -397,7 +408,7 @@ func describeMessage(j jobRow, first bool) string {
 Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required)
 	if j.notesDone < j.notesNeeded {
 		text += fmt.Sprintf(`
-%d of %d cards that changed through a task of a team have a note. The answer of architecture_describe lists each changed card with its task and the task's commits that touched it. Give each card its own note in the field notes: one or two plain sentences on what changed on that card and why the task needed it.`, j.notesDone, j.notesNeeded)
+%d changed cards carry a note. The answer of architecture_describe lists the files and routes that changed through a task of a team, with the task and its commits that touched each. Choose the ones whose behaviour changed for the task, usually 3 to 15 and at least %d, and skip tests and drive-by edits. Give each chosen card its own note in the field notes: one or two plain sentences on how the card relates to what the task asked for.`, j.notesDone, j.notesNeeded)
 	}
 	return fit(text)
 }
@@ -702,7 +713,7 @@ func (s *Service) closeDescribing(ctx context.Context, tx *store.Tx, j *jobRow, 
 		j.notesDone, j.notesNeeded = int64(notesDone), int64(notesNeeded)
 		if notesDone < notesNeeded {
 			// The missing notes are reported apart from the coverage, which only the descriptions decide.
-			j.warn(fmt.Sprintf(warnNotesMissing, notesNeeded-notesDone, notesNeeded))
+			j.warn(fmt.Sprintf(warnNotesMissing, notesDone, notesNeeded))
 		}
 		if err := settle(entry.reader, &row, entry.scan); err != nil {
 			return err

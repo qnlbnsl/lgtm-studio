@@ -33,10 +33,10 @@ func TestEachChangedCardCarriesItsOwnNote(t *testing.T) {
 		!slices.Equal(store.Commits, []string{workC2[:12]}) || !slices.Equal(store.Touched, []string{"worker/retry.go"}) {
 		t.Errorf("the evidence of the store = %+v", store)
 	}
-	if _, ok := g.ChangeNoteTarget("web/src/new.tsx"); ok {
+	if _, why := g.ChangeNoteTarget("web/src/new.tsx"); why == "" {
 		t.Error("a card that changed through no task takes a note")
 	}
-	if _, ok := g.ChangeNoteTarget("server/orders/handler.go"); ok {
+	if _, why := g.ChangeNoteTarget("server/orders/handler.go"); why == "" {
 		t.Error("a card that did not change takes a note")
 	}
 
@@ -93,9 +93,9 @@ func TestEachChangedCardCarriesItsOwnNote(t *testing.T) {
 // than two sentences, a copy of the task's words, a path outside the card, a secret and source.
 func TestCheckChangeNote(t *testing.T) {
 	g := recentWorkGraph(t, strings.Repeat("e", 40), nil)
-	target, ok := g.ChangeNoteTarget("server/orders/store.go")
-	if !ok {
-		t.Fatal("the changed store takes no note")
+	target, why := g.ChangeNoteTarget("server/orders/store.go")
+	if why != "" {
+		t.Fatalf("the changed store takes no note: %s", why)
 	}
 	good := "Now records every shipping attempt, so that a failed shipment can be tried again."
 	if reason := CheckChangeNote(target, good); reason != "" {

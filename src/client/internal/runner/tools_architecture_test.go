@@ -469,7 +469,7 @@ func TestArchitectureDescribeRequest(t *testing.T) {
 		t.Fatalf("a batch of notes was read as %v, %q", notes, refusal)
 	}
 	many = many[:0]
-	for i := range architectureDescribeBatch + 1 {
+	for i := range architectureNotes + 1 {
 		many = append(many, fmt.Sprintf(`{"item":"f%d.go","note":"Changed for the task."}`, i))
 	}
 	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[`+strings.Join(many, ",")+`]}`)); refusal == "" {

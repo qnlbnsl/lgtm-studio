@@ -139,12 +139,13 @@ type Reader interface {
 	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
 	// items without a saved description.
 	PlanDescriptions() []Description
-	// ChangeNoteTarget resolves a reference to a card that changed through a task and may carry a note.
-	ChangeNoteTarget(reference string) (NoteTarget, bool)
-	// ChangeNoteProgress counts the changed cards that need a note and those that have one.
-	ChangeNoteProgress() (done, required int)
-	// PendingChangeNotes lists up to limit changed cards without a note, with the evidence of
-	// their task, and how many there are in all.
+	// ChangeNoteTarget resolves a reference to a card that changed through a task and may carry a
+	// note, or says why the reference names none, such as for a test.
+	ChangeNoteTarget(reference string) (NoteTarget, string)
+	// ChangeNoteProgress counts the notes that the cards carry and how many the job asks for.
+	ChangeNoteProgress() (done, wanted int)
+	// PendingChangeNotes lists up to limit changed cards that the agent may note and that have no
+	// note yet, with the evidence of their task, and how many there are in all.
 	PendingChangeNotes(limit int) ([]PendingNote, int)
 	// ChangeNotes are the notes that the graph applied, by the identifier of their card.
 	ChangeNotes() map[string]string
