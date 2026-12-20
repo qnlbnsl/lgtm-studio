@@ -5,6 +5,8 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
     requestMicrophone: () => ipcRenderer.invoke('studio:microphone'),
     finish: () => ipcRenderer.invoke('studio:microphone-finished'),
   });
+  const server = process.argv?.find(argument => argument.startsWith('--studio-server='))?.slice(16);
+  if (server) contextBridge.exposeInMainWorld('studioServer', { host: server });
   contextBridge.exposeInMainWorld('studioBrowserAgent', {
     canOpen: true, connected: true,
     command(action, value) {

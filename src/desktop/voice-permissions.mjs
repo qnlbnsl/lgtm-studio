@@ -1,6 +1,6 @@
 // The Mac app asks explicitly before getUserMedia. A denied Chromium check
 // need not lead to a request, so the request handler alone cannot start consent.
-export function limitPermissions(session, currentWindow, ownAddress, dialog, clipboard = false, macMedia) {
+export function limitPermissions(session, currentWindow, ownAddress, dialog, clipboard = false, macMedia, shown = origin => origin) {
   const canCopy = (contents, permission) => clipboard && permission === 'clipboard-sanitized-write'
     && !!contents && ownAddress(contents.getURL());
   let prompting = false, generation = 0, approval;
@@ -39,7 +39,7 @@ export function limitPermissions(session, currentWindow, ownAddress, dialog, cli
     try {
       const { response } = await dialog.showMessageBox(win, {
         type: 'question', message: 'Allow microphone access for this voice call?',
-        detail: new URL(frame.url).origin, buttons: ['Cancel', 'Allow microphone'],
+        detail: shown(new URL(frame.url).origin), buttons: ['Cancel', 'Allow microphone'],
         defaultId: 0, cancelId: 0, noLink: true,
       });
       if (response !== 1) return 'canceled';

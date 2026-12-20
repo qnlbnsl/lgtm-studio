@@ -47,8 +47,14 @@ export function serverUrl(text: string, page: { protocol: string; hostname: stri
   if (!hasScheme && (LOOPBACK.test(url.hostname) || /:80$/.test(typed.split('/')[0]!))) url.protocol = 'http:';
   return url.origin + url.pathname.replace(/\/+$/, '');
 }
+declare global { interface Window { studioServer?: { host: string } } }
+/**
+ * The host the page names as its own. The desktop loads a server at a plain HTTP network address
+ * from a loopback address, and passes the server's own host.
+ */
+export function pageHost(): string { return window.studioServer?.host || location.host; }
 /** The address as the page shows it: the host, and the port when it is not the usual one. */
 export function addressLabel(url: string): string {
   if (url === SAMPLE) return t('server.address.address_label.sample_data');
-  try { const u = new URL(url); return u.host + u.pathname.replace(/\/+$/, ''); } catch { return url; }
+  try { const u = new URL(url); return (u.origin === location.origin ? pageHost() : u.host) + u.pathname.replace(/\/+$/, ''); } catch { return url; }
 }

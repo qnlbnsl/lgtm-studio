@@ -110,10 +110,10 @@ function createWindow(show, launch) {
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
   if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia,
-    attachBrowser(child, matches, target) {
+    attachBrowser(child, matches, target, loopback = () => false) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
-        matches, url => blocked(url) || connectedStudio(url));
+        matches, url => blocked(url) || connectedStudio(url) || loopback(url));
     },
   }, ownAddress, stopping.signal);
   debug.attach(win);

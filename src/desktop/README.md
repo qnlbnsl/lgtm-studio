@@ -158,9 +158,15 @@ If you signed out of Personal, use “Sign in to local Studio” in the desktop 
 Connecting the website does not enroll the laptop as a worker.
 Use Machines to add a worker.
 
-For voice in Connect mode, use the server’s secure website address (HTTPS) with a certificate this computer trusts.
-If the server runs on this computer, you can also use `http://localhost` with the website port.
-An ordinary network address over plain HTTP lets you type, but the desktop cannot ask for microphone access.
+Voice works in Connect mode over HTTPS and over plain HTTP.
+A server over HTTPS needs a certificate this computer trusts.
+Chromium offers the microphone only to a secure page, and a plain HTTP network address is not one.
+The desktop therefore opens such a server from a loopback address on this computer.
+Each port of the server's host gets a loopback port of its own, so preview frames stay on the same site as the website and keep their cookies.
+The server still receives its own address, and the window title, the sidebar and the microphone prompt name the server.
+The loopback ports close with the connected window.
+This applies to a server on the local network in multi node local mode.
+A hosted server uses HTTPS and opens at its own address.
 Keep the connected window in focus when you start the call and approve the microphone prompt.
 On a Mac, approve Studio’s prompt and the separate macOS microphone request.
 If macOS has already refused access, enable LGTM Studio in System Settings under Privacy & Security, Microphone.
@@ -267,6 +273,8 @@ Connecting only lets Studio list the tabs on this computer.
 Disconnect in Settings and close the test profile when finished.
 
 To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
+To check Connect's loopback address, run `node_modules/.bin/electron acceptance/loopback.mjs` on a computer with a network address besides loopback.
+Add `--ozone-platform=headless` on a Linux computer without a display.
 The check uses disposable pages, a scripted approval and a substitute clipboard.
 
 ## Debug log shipping
