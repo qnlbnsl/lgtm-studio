@@ -143,6 +143,16 @@ A running test keeps its assignment.
 
 ## Verifying interactive imports
 
+- **Use project reviews for imports** (agreed, 2026-12-20).
+  In Personal and Connect, an import is a project with a shorter workflow.
+  Keep the import inventory, parallel tasks, integration and evidence checks.
+  Use the existing project review service for each deliverable's independent review.
+  Record the reviewer, findings, risk scores and decisions in the same review history that feeds the project graphs.
+  Use the workflow's reviewer policy, full review rounds, escalation thresholds and approval limits.
+  Apply the repository's limits on automated review rounds.
+  A replacement reviewer continues the same review history.
+  An import needs no separate planning review or product test cycle.
+
 - **Score import findings by impact** (idea, 2026-12-20, [issue 2502](issues.md#2502-a-browser-diagnostic-can-stop-a-working-import)).
   In Personal and Connect, require evidence for the agreed outcome by default.
   Reserve a clean console requirement for an explicit owner choice.
