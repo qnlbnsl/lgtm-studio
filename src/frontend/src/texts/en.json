@@ -1674,6 +1674,18 @@
   "center.working.no_active_agents": "No active agents",
   "center.workers.no_workers": "No workers yet",
   "center.workers.workers": "Workers",
+  "center.workers.list": {
+    "one": "{count} worker",
+    "other": "{count} workers"
+  },
+  "center.workers.active_group": "Running · {count}",
+  "center.workers.ended_group": "Stopped · {count}",
+  "center.workers.all_in_agents": "All workers in Agents",
+  "center.working_now.title": "Working now",
+  "center.working_now.now": "just now",
+  "center.working_now.of_all": "of {all}",
+  "center.edit.edit": "Edit",
+  "center.edit.add_widget": "Add widget",
   "chat.aside.about_this_agent": "About this agent",
   "chat.aside.active_sprints": "Active sprints",
   "chat.aside.configuration": "Configuration",

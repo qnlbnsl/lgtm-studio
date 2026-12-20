@@ -21,7 +21,7 @@ import { showView } from './mission';
 import { t } from '../texts';
 import { projectActivity, activityLabel, type Activity } from '../project-activity';
 import { AssignmentLabel, WorkLabel, currentAssignment } from '../work-label';
-import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord } from '../server/agent-records';
+import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord, type DisplayWorker } from '../server/agent-records';
 import { DECLINE_NOTE_BYTES, approveMerge, declineMerge, readBaseBranch, type BaseBranch } from '../server/repositories';
 import { captureSession, expireSession, projectRecord, reason, type SessionScope } from '../server/sync';
 import { ProjectMergeState, type ProjectMerge } from '@lgtm/api/projects';
@@ -31,8 +31,15 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
-import { addonsOffered, watchAddons } from '../server/addons';
+import { addonsOffered, commandCentersOffered, watchAddons, watchCommandCenters } from '../server/addons';
 import { Recommendations } from './recommendations';
+import { WidgetGrid, type Tile } from './home/grid';
+import { WidgetsPanel, type PanelEntry } from './home/panel';
+import { WidgetBody } from './home/widgets';
+import { isSize, mergeShown, nearestSize, offeredSizes, type Size } from './home/layout';
+import type { Placement } from './home/saves';
+import { addonByline } from './addons-shared';
+import './home/home.css';
 import { ProjectAcceptance } from './acceptance';
 import { MainBranch } from './main-branch';
 import { PullRequests } from './pull-requests';
@@ -156,9 +163,14 @@ function NeedsYou({ s, p, f, now }: PW) {
 }
 /** The project's open requests, the longest wait first, each a link to where it is answered. */
 function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
-  const rows = reqs.filter(r => (r.proposalNumber !== undefined || r.importRetry)).concat(reqs.filter(r => r.proposalNumber === undefined && !r.importRetry).slice(0, 6));
   return <Widget title={t('center.needs_you.open_requests')} n={reqs.length} tone="warn" to={(reqs[0]?.proposalNumber !== undefined || reqs[0]?.importRetry) ? routeForRequest(s, reqs[0]) : `/p/${p.id}/questions`} wide>
-    {reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <ul class="cc-rows">
+    {reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <RequestRows s={s} p={p} reqs={reqs} now={now} />}
+  </Widget>;
+}
+function RequestRows({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
+  const rows = reqs.filter(r => (r.proposalNumber !== undefined || r.importRetry)).concat(reqs.filter(r => r.proposalNumber === undefined && !r.importRetry).slice(0, 6));
+  return <>
+    <ul class="cc-rows">
       {rows.map((r) => { const a = agentOf(s, r.agent);
         return <li key={r.id}>
           <a class="cc-row" href={href(routeForRequest(s, r))}>
@@ -169,9 +181,9 @@ function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request
             <span class="age num">{(r.proposalNumber !== undefined || r.importRetry) ? t('chats.waiting') : ago(r.createdAt, now)}</span>
           </a>
         </li>; })}
-    </ul>}
+    </ul>
     {reqs.length > rows.length && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: reqs.length - rows.length })}</a>}
-  </Widget>;
+  </>;
 }
 function Working({ s, p, f }: PW) {
   const list = f.lane('working'); const waiting = f.lane('waiting').length; const idle = f.lane('idle').length;
@@ -345,14 +357,86 @@ export function ProjectCenter({ s, project: p }: { s: State; project: Project })
   return s.server.agentMode ? <WorkerCenter s={s} project={p} /> : <SampleProjectCenter s={s} project={p} />;
 }
 
+// ---- a project's command center on a server ----------------------------------------------
+// The owner chose on 2026-12-19 that this command center stands on Home's grid: "Edit" at the top right arranges the
+// widgets by dragging, sizes them and adds or removes them through the Widgets panel. The usual layout opens with four
+// small figures, and a figure made Medium or Large lists what it counts. The panel also offers the widgets of Home
+// that add-ons bring, limited to the project's repository. The layout is saved in this browser.
+const PROJECT_LAYOUT: Placement[] = [
+  { widget: 'working', size: 'S' }, { widget: 'requests', size: 'S' }, { widget: 'tasks', size: 'S' }, { widget: 'usage', size: 'S' },
+  { widget: 'progress', size: 'M', columns: 4 }, { widget: 'acceptance', size: 'M', columns: 8 },
+  { widget: 'sprints', size: 'M', columns: 8 }, { widget: 'checks', size: 'S', columns: 4 },
+  { widget: 'commits', size: 'L' }, { widget: 'workers', size: 'L' },
+];
+/** One widget a project's command center can place. */
+interface ProjectEntry {
+  key: string; name: string; sizes: Size[]; available: boolean; from: string;
+  to?: string | undefined; count?: number | undefined; countTone?: string | undefined; end?: ComponentChildren;
+  /** A small one shows its count as its figure, so the head leaves it out. */
+  figure?: boolean;
+  body: (size: Size) => ComponentChildren;
+}
+const STUDIO = (): string => addonByline(true);
+
+/** The project's agents at work, the latest output first. A small one names the first; a larger one lists them. */
+function WorkingBody({ s, project, size, now }: { s: State; project: Project; size: Size; now: number }) {
+  const activity = projectActivity(s).projects.get(project.id);
+  const active = [...activity?.active ?? []].sort((a, b) => (b.lastOutputAt ?? b.startedAt) - (a.lastOutputAt ?? a.startedAt));
+  const output = (agent: Agent) => { const at = agent.lastOutputAt;
+    return <span class="age num" title={at ? new Date(at).toLocaleString() : undefined}>{!at ? t('center.projects.awaiting_output')
+      : now - at < 60_000 ? t('center.working_now.now') : ago(at, now)}</span>; };
+  const warn = activity && (activity.offline || activity.stalled) && <p class="warn-text cc-small">
+    {activity.offline ? (s.conn.status === 'reconnecting' ? t('live.startup.connection_word.reconnecting') : t('center.checkouts.offline')) : t('center.projects.stalled')}</p>;
+  if (size === 'S') {
+    const first = active[0]; const title = first && currentAssignment(s, first)?.title;
+    return <>
+      <div class="cc-fig"><span class="v"><b class="num">{active.length}</b><span class="u">{t('center.working_now.of_all', { all: agentsOfProject(s, project.id).length })}</span></span></div>
+      {first ? <p class="cc-now"><a class="link" href={href(routeForAgent(s, first))}>{first.name}</a>{title && <span class="truncate" title={title}>{title}</span>}</p>
+        : <None>{t('center.working.no_active_agents')}</None>}
+      {first && <p class="muted cc-small">{first.lastOutputAt ? now - first.lastOutputAt < 60_000 ? t('center.projects.output_now') : t('center.projects.last_output', { age: ago(first.lastOutputAt, now) }) : t('center.projects.awaiting_output')}</p>}
+      {warn}
+    </>;
+  }
+  return <>
+    {active.length === 0 ? <None>{t('center.working.no_active_agents')}</None> : <ul class="cc-rows cc-scroll">
+      {active.map((agent) => { const title = currentAssignment(s, agent)?.title;
+        return <li key={agent.id}><a class="cc-row agent" href={href(routeForAgent(s, agent))}>
+          <i class={cx('dot', agent.state === 'working' ? 'working pulse' : 'starting')} />
+          <span class="who truncate">{agentLabel(s, agent, { withTeam: true })}</span>
+          <span class="what truncate" title={title}>{title ?? agent.activity}</span>
+          {output(agent)}
+        </a></li>; })}
+    </ul>}
+    {warn}
+  </>;
+}
+/** What the project's agents wait for, besides work: idle and waiting workers. */
+function restOf(s: State, workers: Agent[]): string {
+  const waiting = workers.filter((w) => agentWaitWord(s, w)).length;
+  const idle = workers.filter((w) => w.state === 'idle' && !agentWaitWord(s, w)).length;
+  return waiting && idle ? t('center.working.waiting_and_idle', { waiting, idle })
+    : waiting ? t('center.working.waiting', { waiting }) : idle ? t('center.working.idle', { idle }) : '';
+}
+
+function RequestsBody({ s, project, reqs, size, now }: { s: State; project: Project; reqs: Request[]; size: Size; now: number }) {
+  if (size !== 'S') return reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <RequestRows s={s} p={project} reqs={reqs} now={now} />;
+  const first = reqs[0];
+  return <>
+    <div class="cc-fig"><span class="v"><b class="num">{reqs.length}</b></span></div>
+    {first ? <p class="cc-now"><WorkLabel title={requestLabel(first)} to={routeForRequest(s, first)} /></p>
+      : <None>{t('center.needs_you.nothing_waits_for_you')}</None>}
+    {first && <p class="muted cc-small">{(first.proposalNumber !== undefined || first.importRetry) ? t('chats.waiting') : ago(first.createdAt, now)}</p>}
+  </>;
+}
+
 // The project's phase, its active sprints and its finished tasks, from the server's stage, sprints and tasks.
-function ServerPhase({ p, now }: { p: Project; now: number }) {
+function ProgressBody({ p, now }: { p: Project; now: number }) {
   const stage = work.projectStage(p.id); const phases = work.phasesOf(p.id, PhaseScope.PROJECT);
   const cur = phases.findIndex((x) => x.id === stage?.phaseId); const name = stage ? work.phaseName(p.id, stage.phaseId) : '';
   const sprints = work.sprintsOfProject(p.id); const done = sprints.filter((sp) => sp.lane === SprintLane.DONE).length;
   const { holds, count, pending } = work.statementProgress(p.id);
   const entered = stage?.phaseEnteredAt ? timestampMs(stage.phaseEnteredAt) : undefined;
-  return <Widget title={t('center.phase.progress')} to={`/p/${p.id}/status`}>
+  return <>
     <ol class="cc-phase" style={{ gridTemplateColumns: `repeat(${Math.max(1, phases.length)}, minmax(0, 1fr))` }} aria-label={name}>
       {phases.map((x, i) => <li key={x.id} class={i < cur ? 'done' : i === cur ? 'now' : undefined} data-tip={x.name} data-tip-side="top" />)}
     </ol>
@@ -365,25 +449,24 @@ function ServerPhase({ p, now }: { p: Project; now: number }) {
         {pending > 0 && <div><a class="link" href={href(`/p/${p.id}/end-result`)}>{t('board.end_result.pending', { count: pending })}</a></div>}
       </dd>
     </dl>
-  </Widget>;
+  </>;
 }
-function ServerSprints({ p }: { p: Project }) {
-  const list = work.sprintsOfProject(p.id).filter((sp) => sp.lane === SprintLane.IN_PROGRESS || sp.lane === SprintLane.REVIEW);
-  return <Widget title={t('center.sprints.active_sprints')} n={list.length} to={`/p/${p.id}/board`} wide>
-    {list.length === 0 ? <None>{t('center.sprints.no_active_sprints')}</None> : <ul class="cc-rows">
-      {list.map((sp) => { const c = work.sprintCounts(sp.id); const d = c?.done ?? 0; const all = c?.total ?? 0;
-        return <li key={sp.id}>
-          <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
-            <span class="tag">{sp.label}</span>
-            <span class="what"><WorkLabel title={sp.name} /></span>
-            <span class="kind truncate">{work.phaseName(p.id, sp.phaseId)}</span>
-            <span class="meter"><span class="progress"><i style={{ width: (all ? d / all * 100 : 0) + '%' }} /></span><span class="num">{d}/{all}</span></span>
-          </a>
-        </li>; })}
-    </ul>}
-  </Widget>;
+const activeSprints = (p: Project) => work.sprintsOfProject(p.id).filter((sp) => sp.lane === SprintLane.IN_PROGRESS || sp.lane === SprintLane.REVIEW);
+function SprintsBody({ p }: { p: Project }) {
+  const list = activeSprints(p);
+  return list.length === 0 ? <None>{t('center.sprints.no_active_sprints')}</None> : <ul class="cc-rows">
+    {list.map((sp) => { const c = work.sprintCounts(sp.id); const d = c?.done ?? 0; const all = c?.total ?? 0;
+      return <li key={sp.id}>
+        <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
+          <span class="tag">{sp.label}</span>
+          <span class="what"><WorkLabel title={sp.name} /></span>
+          <span class="kind truncate">{work.phaseName(p.id, sp.phaseId)}</span>
+          <span class="meter"><span class="progress"><i style={{ width: (all ? d / all * 100 : 0) + '%' }} /></span><span class="num">{d}/{all}</span></span>
+        </a>
+      </li>; })}
+  </ul>;
 }
-function ServerThroughput({ p, now }: { p: Project; now: number }) {
+function TasksBody({ p, size, now }: { p: Project; size: Size; now: number }) {
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const daily = Array(14).fill(0) as number[];
   for (const task of work.tasksOfProject(p.id)) {
@@ -392,40 +475,38 @@ function ServerThroughput({ p, now }: { p: Project; now: number }) {
     if (back >= 0 && back < 14) daily[13 - back]! += 1;
   }
   const week = sum(daily.slice(7)); const before = sum(daily.slice(0, 7));
-  return <Widget title={t('center.throughput.completed_tasks')}>
+  return <>
     <Figure name={t('center.figures.last_7_days')} value={week} was={week - before} />
-    <Bars data={daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
-  </Widget>;
+    {size !== 'S' && <Bars data={daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />}
+  </>;
 }
 
-function ServerCenterChecks({ project, now }: { project: Project; now: number }) {
+function ChecksBody({ project, now }: { project: Project; now: number }) {
   const { runs, ready } = actions.useActionRuns(captureSession(), { projectId: project.id });
   const base = `/p/${project.id}/actions`;
-  return <Widget title={t('center.checks.checks')} to={base}>
-    <ul class="cc-rows" aria-busy={!ready}>
-      {[actions.ActionRole.CHECK, actions.ActionRole.FULL_RUN].map((role) => {
-        const run = actions.newestOf(runs, role, project.branch);
-        const tone = run && actions.tone(run.state);
-        const dot = tone === 'fail' ? 'failed' : tone === 'pass' ? 'working' : tone === 'run' || tone === 'queued' ? 'waiting' : 'idle';
-        const tests = run?.tests;
-        const to = run ? base + '?' + new URLSearchParams({ action: actions.slugOf(run.path), run: run.id }) : base;
-        const count = tests && (tests.failed
-          ? t('center.checks.count_failures_of_fmt', { count: tests.failed, fmt: fmt(tests.passed + tests.failed) })
-          : t('center.checks.fmt_passed', { fmt: fmt(tests.passed) }));
-        return <li key={role}><a class="cc-row check" href={href(to)}>
-          <i class={cx('dot', dot)} />
-          <span class="who">{t(role === actions.ActionRole.CHECK ? 'action_runs.role.check' : 'action_runs.role.full_run')}</span>
-          <span class={cx('what truncate', tone === 'fail' && 'error-text')}>{run
-            ? [actions.stateWord(run.state, run.tests), count].filter(Boolean).join(' · ')
-            : t(ready ? 'center.checks.no_run' : 'app.app.loading')}</span>
-          {run && <span class="age num">{t('center.checks.ago', { ago: ago(actions.createdMs(run), now) })}</span>}
-        </a></li>;
-      })}
-    </ul>
-  </Widget>;
+  return <ul class="cc-rows" aria-busy={!ready}>
+    {[actions.ActionRole.CHECK, actions.ActionRole.FULL_RUN].map((role) => {
+      const run = actions.newestOf(runs, role, project.branch);
+      const tone = run && actions.tone(run.state);
+      const dot = tone === 'fail' ? 'failed' : tone === 'pass' ? 'working' : tone === 'run' || tone === 'queued' ? 'waiting' : 'idle';
+      const tests = run?.tests;
+      const to = run ? base + '?' + new URLSearchParams({ action: actions.slugOf(run.path), run: run.id }) : base;
+      const count = tests && (tests.failed
+        ? t('center.checks.count_failures_of_fmt', { count: tests.failed, fmt: fmt(tests.passed + tests.failed) })
+        : t('center.checks.fmt_passed', { fmt: fmt(tests.passed) }));
+      return <li key={role}><a class="cc-row check" href={href(to)}>
+        <i class={cx('dot', dot)} />
+        <span class="who">{t(role === actions.ActionRole.CHECK ? 'action_runs.role.check' : 'action_runs.role.full_run')}</span>
+        <span class={cx('what truncate', tone === 'fail' && 'error-text')}>{run
+          ? [actions.stateWord(run.state, run.tests), count].filter(Boolean).join(' · ')
+          : t(ready ? 'center.checks.no_run' : 'app.app.loading')}</span>
+        {run && <span class="age num">{t('center.checks.ago', { ago: ago(actions.createdMs(run), now) })}</span>}
+      </a></li>;
+    })}
+  </ul>;
 }
 
-function ServerProjectUsage({ project, now }: { project: Project; now: number }) {
+function UsageBody({ project, now }: { project: Project; now: number }) {
   const scope = captureSession();
   const { from, until } = periodBounds('month', now);
   const [read, setRead] = useState<{ tokens?: bigint; error?: string }>({});
@@ -442,14 +523,12 @@ function ServerProjectUsage({ project, now }: { project: Project; now: number })
     );
     return () => { current = false; };
   }, [scope, project.id, from, until]);
-  return <Widget title={t('center.spend.usage')} to="/usage">
-    {read.tokens !== undefined ? <Figure name={t('center.spend.tokens_used')} value={formatTokens(read.tokens)} />
-      : read.error ? <p class="cc-none error-text" role="alert">{read.error}</p>
-      : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>}
-  </Widget>;
+  return read.tokens !== undefined ? <Figure name={t('center.spend.tokens_used')} value={formatTokens(read.tokens)} />
+    : read.error ? <p class="cc-none error-text" role="alert">{read.error}</p>
+    : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>;
 }
 
-function ServerRecentCommits({ project, now }: { project: Project; now: number }) {
+function CommitsBody({ project, now }: { project: Project; now: number }) {
   const place = co.placeView({ projectId: project.id });
   const checkout = place.checkouts.find((c) => c.kind === co.CheckoutKind.PROJECT);
   const key = co.refKey(checkout?.ref);
@@ -458,7 +537,7 @@ function ServerRecentCommits({ project, now }: { project: Project; now: number }
   const base = `/p/${project.id}`;
   const commits = view?.commits.slice(0, 5) ?? [];
   const error = place.error || view?.historyError;
-  return <Widget title={t('center.recent.recent_commits')} to={base + '/git'} wide>
+  return <>
     {error && <p class="cc-none error-text" role="alert">{error}</p>}
     {commits.length ? <ul class="cc-rows">
       {commits.map((commit) => <li key={commit.hash}>
@@ -472,7 +551,7 @@ function ServerRecentCommits({ project, now }: { project: Project; now: number }
     </ul> : !error && (place.loaded && (!key || view?.historyLoaded)
       ? <None>{t('center.recent.no_commits')}</None>
       : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>)}
-  </Widget>;
+  </>;
 }
 
 function ActivitySummary({ s, activity, now }: { s: State; activity: Activity; now: number }) {
@@ -497,42 +576,121 @@ function ActivitySummary({ s, activity, now }: { s: State; activity: Activity; n
   </div>;
 }
 
+/** The order of the workers: who works, who waits for the owner, who starts, who is idle, then the rest. */
+function workerRank(s: State, worker: Agent): number {
+  if (worker.state === 'working') return 0;
+  if (agentWaitWord(s, worker)) return 1;
+  return ({ starting: 2, idle: 3, stopping: 4 } as Record<string, number>)[worker.state] ?? 5;
+}
+/**
+ * Every worker of the project, one line each, on a list with a ceiling: the rows scroll inside the widget, and the
+ * ones at work come first. A Large widget also names each branch.
+ */
+function WorkersBody({ s, project, workers, size }: { s: State; project: Project; workers: DisplayWorker[]; size: Size }) {
+  if (workers.length === 0) return <None>{t('center.workers.no_workers')}</None>;
+  const ranked = workers.map((worker, i) => ({ worker, i, rank: workerRank(s, worker) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i).map((x) => x.worker);
+  const active = ranked.filter((w) => workerRank(s, w) < 5).length;
+  const row = (worker: DisplayWorker) => { const wait = agentWaitWord(s, worker);
+    return <li key={worker.id}>
+      <a class="cc-row worker" href={href(routeForAgent(s, worker))} title={worker.name}>
+        <Avatar agent={worker} size="sm" status={false} />
+        <strong class="truncate">{worker.name}</strong>
+      </a>
+      <span class="what"><AssignmentLabel s={s} agent={worker} /></span>
+      <span class="kind truncate"><span>{roleLabel(worker)}</span> · <span title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span></span>
+      {size === 'L' && <span class="branch mono truncate" title={worker.branch || undefined}>{worker.branch || '—'}</span>}
+      <span class={cx('state', worker.state === 'failed' ? 'error-text' : wait ? 'warn-text' : worker.state !== 'working' && 'muted')}>
+        {worker.state === 'working' && <i class="dot working" />}{wait ?? workerStateWord(worker)}
+      </span>
+    </li>; };
+  return <>
+    <div class={cx('cc-workers-scroll', size)} tabindex={0} role="region" aria-label={t('center.workers.list', { count: workers.length })}>
+      <ul class="cc-rows cc-workers">
+        {active > 0 && <li class="cc-group">{t('center.workers.active_group', { count: active })}</li>}
+        {ranked.slice(0, active).map(row)}
+        {active < ranked.length && <li class="cc-group">{t('center.workers.ended_group', { count: ranked.length - active })}</li>}
+        {ranked.slice(active).map(row)}
+      </ul>
+    </div>
+    <a class="cc-more link" href={href(`/p/${project.id}/agents`)}>{t('center.workers.all_in_agents')}<Icon name="chevron-right" size={13} /></a>
+  </>;
+}
+
 function WorkerCenter({ s, project }: { s: State; project: Project }) {
   const workers = projectWorkers(s, project); const now = useNow();
-  const activity = projectActivity(s).projects.get(project.id);
   const offered = work.workOffered();
   work.useStage(s, project.id);
   work.useBoard(s, offered ? { projectId: project.id } : null);
-  return <div class="cc" data-main>
-    <div class="cc-grid">
-      <OpenRequests s={s} p={project} reqs={ownerDecisions(s, project.id)} now={now} />
-      {activity && <div class="cc-current"><ActivitySummary s={s} activity={activity} now={now} /></div>}
-      {offered && <ServerPhase p={project} now={now} />}
-      {offered && <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>}
-      {offered && <ServerSprints p={project} />}
-      {offered && <ServerThroughput p={project} now={now} />}
-      {actions.actionsOffered() && <ServerCenterChecks project={project} now={now} />}
-      {usageOffered() && <ServerProjectUsage key={project.id} project={project} now={now} />}
-      {co.filesOffered() && co.gitOffered() && <ServerRecentCommits key={project.id} project={project} now={now} />}
-      <Widget title={t('center.workers.workers')} n={workers.length} wide>
-        {workers.length === 0 ? <None>{t('center.workers.no_workers')}</None> : <ul class="cc-rows">
-          {workers.map((worker) => <li key={worker.id}>
-            <div class="cc-row col" style="align-items:stretch;gap:4px;padding-block:var(--space-2)">
-              <a class="row" href={href(routeForAgent(s, worker))} style="flex-wrap:wrap;column-gap:8px">
-                <Avatar agent={worker} size="sm" status={false} />
-                <strong class="grow truncate" title={worker.name}>{worker.name}</strong>
-                <span class="muted">{roleLabel(worker)}</span>
-                <span class="muted" title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span>
-                <span class={worker.state === 'failed' ? 'error-text' : agentWaitWord(s, worker) ? 'warn-text' : 'muted'}>{agentWaitWord(s, worker) ?? workerStateWord(worker)}</span>
-              </a>
-              <AssignmentLabel s={s} agent={worker} />
-              {worker.branch && <span class="row muted" style="gap:6px"><Icon name="git-branch" size={13} />
-                <span class="mono truncate" title={worker.branch}>{worker.branch}</span>
-              </span>}
-            </div>
-          </li>)}
-        </ul>}
-      </Widget>
+  const [editing, setEditing] = useState(false);
+  const [panel, setPanel] = useState(false);
+  const home = commandCentersOffered() ? watchCommandCenters() : undefined;
+  const reqs = ownerDecisions(s, project.id);
+  const activity = projectActivity(s).projects.get(project.id);
+  const scope = { repositoryIds: [project.repo], kinds: [] };
+  const studio = STUDIO();
+  const entries: ProjectEntry[] = [
+    { key: 'working', name: t('center.working_now.title'), sizes: ['S', 'M', 'L'], available: true, from: studio, to: `/p/${project.id}/agents`,
+      count: activity?.active.length || undefined, countTone: '', end: restOf(s, workers), figure: true,
+      body: (size) => <WorkingBody s={s} project={project} size={size} now={now} /> },
+    { key: 'requests', name: t('center.needs_you.open_requests'), sizes: ['S', 'M', 'L'], available: true, from: studio, to: `/p/${project.id}/questions`,
+      count: reqs.length || undefined, figure: true, body: (size) => <RequestsBody s={s} project={project} reqs={reqs} size={size} now={now} /> },
+    { key: 'tasks', name: t('center.throughput.completed_tasks'), sizes: ['S', 'M'], available: offered, from: studio,
+      body: (size) => <TasksBody p={project} size={size} now={now} /> },
+    { key: 'usage', name: t('center.spend.usage'), sizes: ['S', 'M'], available: usageOffered(), from: studio, to: '/usage',
+      body: () => <UsageBody key={project.id} project={project} now={now} /> },
+    { key: 'progress', name: t('center.phase.progress'), sizes: ['S', 'M', 'L'], available: offered, from: studio, to: `/p/${project.id}/status`,
+      body: () => <ProgressBody p={project} now={now} /> },
+    { key: 'acceptance', name: t('acceptance.title'), sizes: ['M', 'L'], available: offered, from: studio,
+      body: () => <ProjectAcceptance key={project.id} s={s} projectId={project.id} /> },
+    { key: 'sprints', name: t('center.sprints.active_sprints'), sizes: ['M', 'L'], available: offered, from: studio, to: `/p/${project.id}/board`,
+      count: (offered && activeSprints(project).length) || undefined, countTone: '', body: () => <SprintsBody p={project} /> },
+    { key: 'checks', name: t('center.checks.checks'), sizes: ['S', 'M', 'L'], available: actions.actionsOffered(), from: studio, to: `/p/${project.id}/actions`,
+      body: () => <ChecksBody project={project} now={now} /> },
+    { key: 'commits', name: t('center.recent.recent_commits'), sizes: ['M', 'L'], available: co.filesOffered() && co.gitOffered(), from: studio, to: `/p/${project.id}/git`,
+      body: () => <CommitsBody key={project.id} project={project} now={now} /> },
+    { key: 'workers', name: t('center.workers.workers'), sizes: ['M', 'L'], available: true, from: studio, count: workers.length || undefined, countTone: '',
+      body: (size) => <WorkersBody s={s} project={project} workers={workers} size={size} /> },
+    // The widgets add-ons bring to Home, over this project's repository. Home's own list of requests stays on Home.
+    ...(home?.widgets ?? []).filter((w) => w.key !== 'studio/needs-attention').map((w): ProjectEntry => ({
+      key: w.key, name: w.name, sizes: offeredSizes(w.sizes), available: w.available, from: w.from,
+      body: (size) => <WidgetBody s={s} scope={scope} entry={w} size={size} />,
+    })),
+  ];
+  const registry = new Map(entries.map((e) => [e.key, e]));
+  const placements = s.prefs.projectCenter ?? PROJECT_LAYOUT;
+  const shown = (p: Placement) => !!registry.get(p.widget)?.available;
+  const visible = placements.filter(shown);
+  const save = (next: Placement[]) => act.setPref('projectCenter', next);
+  const sizeOf = (p: Placement, e: ProjectEntry): Size => nearestSize(isSize(p.size) ? p.size : 'M', e.sizes);
+  const tiles: Tile[] = visible.map((p) => { const e = registry.get(p.widget)!; const size = sizeOf(p, e);
+    return { key: e.key, name: e.name, size, columns: p.columns || 0, height: p.height || 0, sizes: e.sizes,
+      count: size === 'S' && e.figure ? undefined : e.count, countTone: e.countTone, to: e.to, end: e.end, body: e.body(size) }; });
+  const panelEntry = (e: ProjectEntry, off = false): PanelEntry => ({ key: e.key, name: e.name, sizes: e.sizes, size: e.sizes[0]!, available: e.available,
+    from: e.from, addonId: undefined, view: undefined, sample: undefined, off });
+  // A widget this server does not offer stays in the saved layout and out of the panel, so it returns when it is offered.
+  const placed = placements.map((p) => registry.get(p.widget)).filter((e): e is ProjectEntry => !!e?.available).map((e) => panelEntry(e));
+  const more = entries.filter((e) => e.available && !placements.some((p) => p.widget === e.key)).map((e) => panelEntry(e));
+  const done = () => { setEditing(false); setPanel(false); };
+  return <div class="cc pc" data-main>
+    <div class="pc-bar">
+      {editing ? <>
+        <button type="button" class="btn sm" aria-expanded={panel} onClick={() => setPanel(!panel)}><Icon name="plus" size={14} />{t('center.edit.add_widget')}</button>
+        <button type="button" class="btn sm ghost" disabled={!s.prefs.projectCenter} onClick={() => act.setPref('projectCenter', null)}><Icon name="rotate-ccw" size={14} />{t('center.widget_menu.reset_layout')}</button>
+        <button type="button" class="btn sm primary" onClick={done}><Icon name="check" size={14} />{t('center.widget_menu.done')}</button>
+      </> : <button type="button" class="btn sm" onClick={() => setEditing(true)}><Icon name="pencil" size={14} />{t('center.edit.edit')}</button>}
+    </div>
+    <div class={cx('hc', panel && 'open')}>
+      <div class="hc-body">
+        {tiles.length ? <WidgetGrid tiles={tiles} editing={editing}
+          onOrder={(keys) => { const byKey = new Map(visible.map((p) => [p.widget, p])); save(mergeShown(placements, shown, keys.map((k) => byKey.get(k)!).filter(Boolean))); }}
+          onSize={(widget, size, columns = 0, height = 0) => save(placements.map((p) => (p.widget === widget ? { ...p, size, columns, height } : p)))}
+          onRemove={(widget) => save(placements.filter((p) => p.widget !== widget))} />
+          : <p class="cc-none muted" data-empty>{t('center.grid.no_widgets_shown')}</p>}
+      </div>
+      {panel && <WidgetsPanel center={project.name} busy={false} placed={placed} more={more}
+        onAdd={(entry) => save([...placements, { widget: entry.key, size: registry.get(entry.key)?.sizes.includes('M') ? 'M' : entry.sizes[0]! }])}
+        onRemove={(widget) => save(placements.filter((p) => p.widget !== widget))} onClose={() => setPanel(false)} />}
     </div>
   </div>;
 }

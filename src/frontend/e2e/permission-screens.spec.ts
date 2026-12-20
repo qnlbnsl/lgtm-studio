@@ -310,10 +310,17 @@ cardTest('Questions, Needs attention, the Command center and the Waiting dock an
   test.skip(info.project.name === 'phone', 'The views are checked at the width where they stand side by side.');
   await open(page, rig, `/p/${project.id}/center`, [command, edit, mode, form, refused, byLead]);
 
-  // The Command center lists the project's open requests, and the lead's column has the Waiting dock above its box.
-  const widget = page.locator('.cc-grid').getByRole('link', { name: /Run the tests/ });
+  // The Command center counts the project's open requests in a small widget, and lists them once it is made Medium.
+  // The lead's column has the Waiting dock above its box.
+  const requests = page.getByRole('region', { name: 'Open requests', ...exact });
+  await expect(requests.locator('.cc-fig b')).toHaveText('4');
+  const bar = page.locator('.pc-bar');
+  await bar.getByRole('button', { name: 'Edit', ...exact }).click();
+  await requests.getByRole('button', { name: 'Medium', ...exact }).click();
+  await bar.getByRole('button', { name: 'Done', ...exact }).click();
+  const widget = requests.getByRole('link', { name: /Run the tests/ });
   await expect(widget).toBeVisible();
-  await expect(page.locator('.cc-grid .cc-row .kind')).toHaveText(['Approval', 'Approval', 'Approval', 'Question']);
+  await expect(requests.locator('.cc-row .kind')).toHaveText(['Approval', 'Approval', 'Approval', 'Question']);
   const dock = page.locator('[data-waiting-dock]');
   await expect(dock.getByRole('button', { name: /Waiting on 4 answers/ })).toBeVisible();
   await dock.getByRole('button', { name: /Waiting on 4 answers/ }).click();
@@ -635,7 +642,7 @@ cardTest('a long question stays in the answer form and has one short navigation 
     body: { case: 'question', value: { questions: [{ text, options: [{ label: 'Release branch' }] }] } },
   });
   await open(page, rig, `/p/${project.id}/center`, [choice]);
-  const link = page.locator('.cc-grid').getByRole('link', { name: /Which branch should receive/ });
+  const link = page.getByRole('region', { name: 'Open requests', exact: true }).getByRole('link', { name: /Which branch should receive/ });
   await expect(link).toBeVisible();
   expect(await link.innerHTML()).not.toContain('current checkout');
   await page.goto(`${rig.web}/#/p/${project.id}/questions/${choice.id}`);

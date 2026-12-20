@@ -1076,7 +1076,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
-            {current === 'center' && <ProjectWidgets s={s} />}
+            {current === 'center' && !s.server.agentMode && <ProjectWidgets s={s} />}
             <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
               <Icon name="panel-right" size={15} />
             </button>} />
