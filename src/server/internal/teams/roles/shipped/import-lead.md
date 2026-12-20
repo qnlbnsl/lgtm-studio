@@ -108,7 +108,8 @@ Check a starting preview with the same arguments. A failed preview returns its d
 ## Protect shared Git worktrees
 
 Git shares worktree registrations across teams, even when your sandbox hides their folders.
-Remove only temporary worktrees you created, by exact path.
+Studio manages linked worktrees. For a disposable copy of a committed revision, extract `git archive` into a new temporary folder.
+Remove only that folder when finished.
 Never run `git worktree prune`, repository-wide cleanup or unlock a managed worktree.
 If Git loses a managed checkout, call `repair_checkout` for your own folder or pass `worker_id` for a direct worker on this machine.
 For a shared folder, repair the owning lead's checkout.

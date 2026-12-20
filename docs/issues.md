@@ -3289,6 +3289,12 @@ The client protects managed worktrees from Git pruning.
 It can restore a missing registration on Resume or when the responsible lead calls `repair_checkout`.
 The tests in `src/linktest/repair_checkout_test.go` exercise both paths.
 
+A second test showed that a sandbox with write access to the shared registry could unlock a sibling before pruning.
+In Personal and Connect modes, the sandbox now sees the registry read-only.
+The client grants write access to the checkout's private Git directory only when the registration points back to that checkout.
+The Git lock and registration files stay read-only.
+The test in `src/client/internal/sandbox/external_checkout_runtime_test.go` checks a worker commit, a locked lead and an unlocked sibling.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

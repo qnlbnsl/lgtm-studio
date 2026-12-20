@@ -67,7 +67,10 @@ The server keeps the approved view so the folder does not have to remain online.
 - **Recover a managed checkout** (agreed, 2026-12-19).
   In Personal and Connect modes, the client protects Git worktree registrations during cleanup.
   A project lead or a team lead can restore its own registration or a direct worker's on the same machine.
-  Resume checks a missing registration before starting the agent.
+  A sandbox can update its own Git index and commit files.
+  The shared worktree registry stays read-only in the sandbox, including entries added after launch.
+  When a managed checkout fails the folder check, the chat offers "Repair and resume".
+  The client checks the registration before starting the agent.
   Recovery preserves the working files and refuses a mismatch with the assigned branch.
 - **Private Studio data repository** (agreed, 2026-12-18).
   Offer regular backups of the entire Studio server database to a dedicated private Git repository.

@@ -89,6 +89,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 ## Protect shared Git worktrees
 
 Git shares worktree registrations across teams, even when your sandbox hides their folders.
-Remove only temporary worktrees you created, by exact path.
+Studio manages linked worktrees. For a disposable copy of a committed revision, extract `git archive` into a new temporary folder.
+Remove only that folder when finished.
 Never run `git worktree prune`, repository-wide cleanup or unlock a managed worktree.
 If a project loses a checkout, ask its lead to recover it through Studio. Preserve the files.

@@ -153,6 +153,7 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 		{l.spec.ToolSocket, l.spec.ToolSocket, RowBind, true},
 		{l.worktree, "", RowBindFD, true},
 		{l.gitFolder, l.gitFolder, RowBind, true},
+		{filepath.Join(l.gitFolder, "worktrees"), filepath.Join(l.gitFolder, "worktrees"), RowBind, false},
 		{filepath.Join(l.gitFolder, "config"), filepath.Join(l.gitFolder, "config"), RowBind, false},
 		{filepath.Join(l.gitFolder, "hooks"), filepath.Join(l.gitFolder, "hooks"), RowBind, false},
 		{l.spec.HarnessFolder, l.spec.HarnessFolder, RowBind, true},
@@ -184,9 +185,10 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 	index := func(target string) int {
 		return slices.IndexFunc(plan.Rows, func(r Row) bool { return r.Target == target })
 	}
-	if index(filepath.Join(l.gitFolder, "config")) < index(l.gitFolder) ||
+	if index(filepath.Join(l.gitFolder, "worktrees")) < index(l.gitFolder) ||
+		index(filepath.Join(l.gitFolder, "config")) < index(l.gitFolder) ||
 		index(filepath.Join(l.gitFolder, "hooks")) < index(l.gitFolder) {
-		t.Errorf("config and hooks are mounted before the Git folder")
+		t.Errorf("a read-only Git path was mounted before the Git folder")
 	}
 	// The agent home comes before every row inside the home folder, so that they lie over it.
 	if index(l.home) > index(filepath.Join(l.home, ".gitconfig")) || index(l.home) > index(l.worktree) {
@@ -366,5 +368,54 @@ func TestPlanShowsTheSigningKeyReadOnly(t *testing.T) {
 	}
 	if _, ok := rowAt(plan, filepath.Join(l.state, "signing")); ok {
 		t.Error("the plan shows the whole folder of the signing key")
+	}
+}
+
+func TestSharedRegistryReadOnly(t *testing.T) {
+	for _, name := range []string{"own", "shared", "read-only", "wrong-backlink", "main-before-first-team"} {
+		t.Run(name, func(t *testing.T) {
+			l := newLayout(t)
+			registry := filepath.Join(l.gitFolder, "worktrees")
+			own := filepath.Join(registry, "agent-1")
+			dot := filepath.Join(l.worktree, ".git")
+			writeFile(t, filepath.Join(own, "gitdir"), dot+"\n")
+			writeFile(t, filepath.Join(own, "locked"), "managed\n")
+			switch name {
+			case "shared":
+				l.spec.AgentID = "builder"
+			case "read-only":
+				l.spec.ReadOnlyCheckout = true
+			case "wrong-backlink":
+				writeFile(t, filepath.Join(own, "gitdir"), filepath.Join(l.home, "other", ".git")+"\n")
+			case "main-before-first-team":
+				l.spec.AgentFolder = l.main
+				if err := os.Rename(registry, registry+"-old"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plan, err := NewPlan(l.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer plan.Close()
+			if name == "read-only" {
+				if row, ok := rowAt(plan, l.gitFolder); !ok || row.Writable {
+					t.Fatal("read-only Git folder became writable")
+				}
+			} else if row, ok := rowAt(plan, registry); !ok || row.Writable {
+				t.Fatal("registry must be read-only")
+			}
+			wantOwn := name == "own" || name == "shared"
+			if row, ok := rowAt(plan, own); (ok && row.Writable) != wantOwn {
+				t.Fatalf("wrong private grant for %s", name)
+			}
+			if wantOwn {
+				for _, path := range []string{dot, filepath.Join(own, "gitdir"), filepath.Join(own, "commondir"), filepath.Join(own, "locked")} {
+					if row, ok := rowAt(plan, path); !ok || row.Writable {
+						t.Fatalf("registration is writable: %s", path)
+					}
+				}
+			}
+		})
 	}
 }
