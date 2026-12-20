@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"google.golang.org/protobuf/proto"
 )
 
 // ImportReview matches only a project lead reviewing its own submitted team.
@@ -103,7 +104,18 @@ The approved requirement above includes the latest owner-approved replacement if
 Required checks, assigned by Studio:%s
 This review has no board task. Do not call finish_task. End with one JSON line. On success include every assigned id exactly once and an observed result or reference per id. For [suite:key] begin evidence with the actual Studio run identifier, a space, then the observed status and counts. A diagnostic assignment can report failed tests honestly. Do not count an unstarted run. Example format (replace the example):
 {"pass":true,"checks":[{"id":"assigned id","evidence":"specific check and observed result"}],"findings":[]}
-On failure use {"pass":false,"checks":[],"findings":["actionable failure and proof"]}.`, goal, evidence, importBrowserChecks, previewMode+reviewRecordInstructions(records.String()), exclusions, checklist.String())
+Score each distinct issue once by observed impact. Use findings like {"id":"assigned id","risk_score":25,"text":"specific consequence and proof"}. A verified minor issue (0-149) belongs in a passing verdict with every check. A major defect (150-399) or blocker (400 or more) needs pass false and the affected check. Never lower a score to pass missing evidence, a broken required interaction, an isolation violation or an explicit strict check. Distinguish browser limitations and pre-existing diagnostics from new defects. Compare the same action, build and fixtures when possible. Do not fail working behavior solely for an incidental diagnostic unless a clean console was explicitly required. Exercise canvas and video output with visual evidence, not just DOM changes. If the runner lacks a required capability, use {"pass":false,"checks":[],"findings":[],"unavailable":"observed limitation and required capability"} instead of blaming the product. Do not infer capability from a console string alone. Never edit product code to silence a diagnostic.`, goal, evidence, importBrowserChecks, previewMode+reviewRecordInstructions(records.String()), exclusions, checklist.String())
+	var completed int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM review_rounds r JOIN review_series s ON s.id=r.series_id WHERE s.sprint_id=$1 AND s.kind=2 AND r.closed_at IS NOT NULL", r.Sprint).Scan(&completed); err != nil {
+		return r, err
+	}
+	settings, err := sprintSettings(ctx, tx, r.Sprint)
+	if err != nil {
+		return r, err
+	}
+	if completed > 0 && completed >= int(settings.GetFullRounds()) {
+		r.Brief += "\nFocus follow-up review on major defects, blockers and regressions. Recheck each assigned outcome and any amended scope. Do not reopen a verified minor note."
+	}
 	history, err := executionBrief(ctx, tx, r.Sprint)
 	if err != nil {
 		return r, err
@@ -185,7 +197,8 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if err != nil {
 		return false, err
 	}
-	pass, text, retry := reviewVerdict(checks, answer)
+	var findings []*linkv1.Finding
+	pass, text, retry := parseImportVerdict(checks, answer, &findings)
 	if !bytes.Equal(snapshot, current[:]) {
 		pass, text, retry = false, "The agreed scope or recorded work changed. Verify the current scope.", true
 	}
@@ -227,9 +240,29 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		}
 		if problem != "" {
 			pass, text = false, problem
+			findings = append(findings, &linkv1.Finding{Text: cut(problem, 384), RiskScore: proto.Uint32(ReviewBlocker)})
 		}
 	}
 
+	// Carry a console-only observation into the review graph even if the
+	// reviewer left it out. Never store raw browser output or inflate the
+	// score for a message repeated across many pages.
+	if pass && len(findings) == 0 {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT target FROM import_preview_observations
+ WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND outcome LIKE 'diagnostic:%' ORDER BY target`, id, submission, snapshot)
+		if err != nil {
+			return false, err
+		}
+		targets, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return false, err
+		}
+		if len(targets) > 0 {
+			note := fmt.Sprintf("Independent checks passed despite console diagnostics on %d previews. Affected entries include %s.", len(targets), strings.Join(targets[:min(len(targets), 5)], ", "))
+			findings = append(findings, &linkv1.Finding{Text: cut(note, 384), RiskScore: proto.Uint32(25)})
+			text += " Console diagnostics were recorded in Reviews."
+		}
+	}
 	next := "collect"
 	if pass {
 		next = "done"
@@ -240,7 +273,19 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	paused := browserPause != ""
 	if paused {
 		text = importPaused + text
+	} else if !retry && b.importRounds != nil {
+		reason, err := b.importRounds.RecordImportRound(ctx, tx, ImportRound{Project: projectID, Sprint: id, Worker: worker, Statement: sprint.Number, Submission: submission, Summary: text, Pass: pass, Findings: findings})
+		if err != nil {
+			return false, err
+		}
+		if reason != "" {
+			paused = true
+			text = cut(importPaused+reason+" "+text, 3000)
+		}
 	} else if !pass {
+		if retry {
+			text = IncompleteReview + text
+		}
 		text = cut(text, 3000)
 		paused, err = importReviewPause(ctx, tx, id, w, text)
 		if err != nil {
@@ -268,6 +313,9 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		team, err := sprintTeam(ctx, tx, id)
 		if err != nil {
 			return false, err
+		}
+		if strings.HasPrefix(text, IncompleteReview+"Verification capability unavailable.") {
+			return true, b.tellProjectLead(ctx, tx, p, text+" Keep this submission. Check available capabilities and continue independent work. Do not repeat the same environment or change the product. Once access is available, "+importReviewerStart(team))
 		}
 		return true, b.tellProjectLead(ctx, tx, p, text+" The submission is still waiting for verification. Start a fresh reviewer. "+importReviewerStart(team)+" Do not redo the implementation.")
 	}

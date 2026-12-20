@@ -85,6 +85,18 @@ Use only the product’s actual `data-*` attributes and string values.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 Check the integrated saved revision separately after recording.
 
+## Define verification by observable behavior
+
+Describe what the owner must see and what each important control must do.
+Only specify `[console:strict]` when the owner explicitly requires a clean console.
+Respect existing agreements and approved exceptions.
+Keep an isolated browser diagnostic as a note when the required result is independently verified.
+Never request a scope change or another repair round for a minor note.
+For an unavailable graphics or media capability, find a suitable permitted runner before retrying.
+Keep the check unverified when none is available and continue independent work.
+Studio records the final independent verdict in Reviews and applies the workflow limits automatically.
+Do not open a separate product review round for an import.
+
 ## Complete the agreed work
 
 - Omit `permission_level` for team leads and ordinary implementation work. Studio applies the owner's worker setting within your permission level. Keep discovery and reviewers at `read_only`.

@@ -355,3 +355,76 @@ test('concurrent saved demos share the machine request budget', async t => {
   assert.ok(peak > 0 && peak <= 32, 'peak requests ' + peak)
   for (const result of results) assert.ok(!result.loadFailure)
 })
+
+test('a noisy console cannot hide exceptions, denied requests or a dead control', async t => {
+  const { inspect } = await fixture(t, (_, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<body><button id="add" onclick="this.outerHTML='<input autofocus>';document.querySelector('input').focus()">Add</button>
+    <button id="dead">Dead</button>
+    <button id="noise" onclick="for(let i=0;i<20;i++)console.error('WebGL diagnostic '+i);this.textContent='Opened'">Open</button>
+    <button id="fail" onclick="console.error('noise'); throw Error('real failure')">Fail</button>
+    <button id="network" onclick="console.error('noise'); fetch('https://external.invalid/')">Connect</button>`)
+  })
+  const add = await inspect('demo', ['#add'])
+  assert.deepEqual(add.changes, [true])
+  assert.deepEqual(add.errors, [])
+  assert.equal(add.recoveredAutofocus, true)
+  const noisy = await inspect('demo', ['#noise', '#dead'])
+  assert.deepEqual(noisy.changes, [true, false])
+  assert.equal(noisy.consoleError, true)
+  assert.equal(noisy.diagnostics.length, 4)
+  assert.deepEqual(noisy.errors, [])
+  const exception = await inspect('demo', ['#fail'])
+  assert.equal(exception.runtimeFailure, true)
+  assert.match(exception.errors.join(' '), /real failure/)
+  const denied = await inspect('demo', ['#network'])
+  assert.equal(denied.runtimeFailure, true)
+  assert.match(denied.errors.join(' '), /Blocked request/)
+})
+
+test('a canvas action is visible without a text change and ambient animation cannot prove a click', async t => {
+  const { inspect } = await fixture(t, (_, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<body><canvas width="160" height="120"></canvas><button>Draw</button><button id="dead">Dead</button>
+    <script>
+    const c = document.querySelector('canvas').getContext('2d')
+    function paint(color) { c.fillStyle=color; c.fillRect(0,0,160,120) }
+    paint('red')
+    document.querySelector('button').onclick=()=>paint('blue')
+    if(location.href.endsWith('moving')) setInterval(()=>paint('hsl('+Math.random()*360+',90%,50%)'),10)
+    </script>`)
+  })
+  const still = await inspect('still', ['button:first-of-type', '#dead'])
+  assert.deepEqual(still.changes, [true, false])
+  assert.equal(still.before.media.kind, 'canvas')
+  const animated = await inspect('moving', ['#dead'])
+  assert.equal(animated.before.media.progressing, true)
+  assert.deepEqual(animated.changes, [false])
+})
+
+test('a playing stream provides progression evidence separately from a pause control', async t => {
+  const { inspect } = await fixture(t, (_, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<body data-state-ready="false"><video muted playsinline autoplay width="160" height="100"></video>
+    <button id="pause">Pause</button><button id="dead">Dead</button>
+    <script>
+    const video = document.querySelector('video')
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    let n = 0
+    video.onplaying = () => { document.body.dataset.stateReady = 'true' }
+    video.srcObject = canvas.captureStream(20)
+    setInterval(() => {
+      ctx.fillStyle = 'hsl(' + (n++ * 15) + ',90%,50%)'
+      ctx.fillRect(0,0,300,150)
+    }, 50)
+    document.querySelector('#pause').onclick = () => video.pause()
+    </script>`)
+  })
+  const view = await inspect('video', ['#dead', '#pause'])
+  assert.deepEqual(view.errors, [])
+  assert.equal(view.before.media.kind, 'video')
+  assert.equal(view.before.media.progressing, true)
+  assert.equal(view.after.media.playing, false)
+  assert.deepEqual(view.changes, [false, true])
+})

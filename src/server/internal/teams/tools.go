@@ -314,6 +314,13 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
+		if verification.Sprint != "" {
+			policy, e := board.ImportReviewVendor(ctx, tx, verification.Sprint, request.GetReviewedSubjectId())
+			if e != nil {
+				return nil, e
+			}
+			review = &agents.ReviewChoice{SubjectVendor: policy.SubjectVendor, Rule: policy.Rule}
+		}
 		// Use the assignment's subject before composing the private worker instructions.
 		var assignment, sprint string
 		switch {

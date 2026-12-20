@@ -86,6 +86,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	importRounds   ImportRounds
 	importSettings func(context.Context, *store.Tx, string) error
 	deliverLocal   func(context.Context, *store.Tx, string, string) (bool, error)
 	checkImport    func(context.Context, *store.Tx, string, bool) (string, string, error)

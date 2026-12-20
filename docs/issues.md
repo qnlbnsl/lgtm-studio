@@ -6035,4 +6035,9 @@ The import path skips the risk scores that product reviews use.
 Even an approved exception in the wording cannot make the server count that failed observation.
 
 The same checks can miss a working canvas or video whose pixels change while its text and controls stay still.
-See the [proposed import review rules](features.md#verifying-interactive-imports).
+On 2026-12-20, the [import review rules](features.md#verifying-interactive-imports) changed for both modes.
+Studio now records verified minor findings in the project review graph.
+It keeps incomplete verification separate from product repairs.
+The browser supplies separate observations for console output, media progression and control responses.
+The reviewer still needs to verify the expected scene.
+Existing requirements for a clean console remain in force.

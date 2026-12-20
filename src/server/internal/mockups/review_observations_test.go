@@ -27,7 +27,7 @@ func TestObservedOutcome(t *testing.T) {
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`, 1, "changed"},
 	} {
-		if got := observedOutcome([]byte(tc.raw), tc.clicks); got != tc.want {
+		if got := previewOutcome([]byte(tc.raw), tc.clicks, "", false); got != tc.want {
 			t.Errorf("%s got %s want %s", tc.raw, got, tc.want)
 		}
 	}
@@ -75,7 +75,7 @@ func TestReviewObservations(t *testing.T) {
 			s := New(Options{Store: db})
 			req := &linkv1.ReadDesignRecordRequest{ScreenId: new("home"), Clicks: []string{"button"}}
 			for _, key := range []previewAttempt{{"review", 1, 2}, {"review", 2, 1}, {"lead", 2, 2}, {"review", 2, 2}, {"review", 2, 2}} {
-				if err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)); err != nil {
+				if _, err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`), false); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -87,5 +87,33 @@ func TestReviewObservations(t *testing.T) {
 				t.Fatal(count, err)
 			}
 		})
+	}
+}
+
+func TestPreviewOutcome(t *testing.T) {
+	const click = `{"before":{"elements":2,"text":"Open"},"completed":1,"after":{"elements":3,"text":"Dialog"},"consoleError":true,`
+	const media = `{"before":{"elements":2,"media":{"kind":"canvas","pixels":"abcdef1234567890"}}}`
+	const approved = "No console errors. Blocked autofocusing on a <input> element in a cross-origin subframe does not count as a console error."
+	for _, tc := range []struct {
+		raw    string
+		clicks int
+		goal   string
+		image  bool
+		want   string
+	}{
+		{click + `"changes":[true]}`, 1, "", false, "diagnostic:changed"},
+		{click + `"changes":[false]}`, 1, "", false, "diagnostic:unchanged"},
+		{click + `"changes":[true],"errors":["failure"]}`, 1, "", false, "failed"},
+		{click + `"changes":[true],"runtimeFailure":true}`, 1, "", false, "runtime-failure"},
+		{click + `"changes":[true]}`, 1, "Without console errors", false, "strict-console"},
+		{click + `"changes":[true]}`, 1, approved, false, "strict-console"},
+		{click + `"changes":[true],"recoveredAutofocus":true}`, 1, approved, false, "diagnostic:changed"},
+		{click + `"changes":[true],"recoveredAutofocus":true}`, 1, approved + " [console:strict]", false, "strict-console"},
+		{media, 0, "", false, "needs-image"},
+		{media, 0, "", true, "viewed"},
+	} {
+		if got := previewOutcome([]byte(tc.raw), tc.clicks, tc.goal, tc.image); got != tc.want {
+			t.Errorf("%s got %s want %s", tc.raw, got, tc.want)
+		}
 	}
 }

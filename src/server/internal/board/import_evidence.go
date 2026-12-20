@@ -21,27 +21,83 @@ type checkResult struct {
 	Evidence string `json:"evidence"`
 }
 
-func reviewVerdict(checks []*acceptance.Check, answer string) (pass bool, reason string, malformed bool) {
+func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
 	var verdict struct {
-		Pass     *bool         `json:"pass"`
-		Checks   []checkResult `json:"checks"`
-		Findings []string      `json:"findings"`
+		Pass        *bool             `json:"pass"`
+		Checks      []checkResult     `json:"checks"`
+		Unavailable string            `json:"unavailable"`
+		Findings    []json.RawMessage `json:"findings"`
 	}
 	answer = strings.TrimSpace(answer)
 	d := json.NewDecoder(strings.NewReader(answer[strings.LastIndexByte(answer, '\n')+1:]))
 	d.DisallowUnknownFields()
-	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || strings.ContainsRune(strings.Join(verdict.Findings, ""), 0) {
+	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || len(verdict.Findings) > 64 {
 		return false, "The reviewer did not submit the assigned checklist. Retry the review using the required verdict.", true
 	}
-	if !*verdict.Pass || len(verdict.Findings) != 0 {
-		if strings.TrimSpace(strings.Join(verdict.Findings, "")) == "" {
+	if why := strings.TrimSpace(verdict.Unavailable); why != "" {
+		if *verdict.Pass || len(verdict.Findings) > 0 || strings.ContainsRune(why, 0) {
+			return false, "Report a missing capability separately from a product verdict.", true
+		}
+		return false, "Verification capability unavailable. " + cut(why, 512) + ". Use a suitable runner or restore access before retrying.", true
+	}
+	// Legacy string findings stay blocking. A scored finding must name an
+	// assigned check. Repeated reports count once at their highest impact.
+	seen := map[string]*linkv1.Finding{}
+	for _, raw := range verdict.Findings {
+		var issue struct {
+			ID   string
+			Risk *uint32 `json:"risk_score"`
+			Text string
+		}
+		if len(raw) > 0 && raw[0] == '"' {
+			if json.Unmarshal(raw, &issue.Text) != nil {
+				return false, "Invalid review finding.", true
+			}
+			issue.Risk = proto.Uint32(ReviewMajor)
+		} else {
+			decoder := json.NewDecoder(strings.NewReader(string(raw)))
+			decoder.DisallowUnknownFields()
+			if decoder.Decode(&issue) != nil || issue.Risk == nil || !slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return c.Id == issue.ID }) {
+				return false, "Each finding needs an assigned check ID, a risk score and a consequence.", true
+			}
+		}
+		label := strings.TrimSpace(issue.Text)
+		if label == "" || strings.ContainsRune(label, 0) {
 			return false, "The reviewer needs to describe the failure.", true
 		}
-		return false, cut("Review failed. "+strings.Join(verdict.Findings, ". "), 3000), false
+		if issue.ID != "" {
+			label = issue.ID + " " + label
+		}
+		key := strings.ToLower(strings.Join(strings.Fields(label), " "))
+		if previous := seen[key]; previous != nil {
+			if previous.GetRiskScore() < *issue.Risk {
+				previous.RiskScore = issue.Risk
+			}
+			continue
+		}
+		f := &linkv1.Finding{Text: cut(label, 384), RiskScore: issue.Risk}
+		seen[key] = f
+		*findings = append(*findings, f)
 	}
+	var blocking []string
+	for _, f := range *findings {
+		if f.GetRiskScore() >= ReviewMajor {
+			blocking = append(blocking, f.Text)
+		}
+	}
+	if len(blocking) > 0 {
+		return false, cut("Review failed. "+strings.Join(blocking, ". "), 3000), false
+	}
+	if !*verdict.Pass && len(*findings) > 0 {
+		return false, "A failed check needs a major finding or blocker. For verified minor findings, return a passing checklist.", true
+	}
+	if !*verdict.Pass {
+		return false, "The reviewer needs to describe the failure.", true
+	}
+	// Minor findings never waive an omitted or invalid check.
 	var lines []string
 	for _, r := range verdict.Checks {
-		if strings.ContainsAny(r.ID+r.Evidence, "\r\n") {
+		if strings.ContainsAny(r.ID+r.Evidence, "\r\n\x00") {
 			return false, "Each result must be a single line.", true
 		}
 		lines = append(lines, r.ID+": "+r.Evidence)
@@ -49,7 +105,11 @@ func reviewVerdict(checks []*acceptance.Check, answer string) (pass bool, reason
 	if err := acceptance.Evidence(checks, strings.Join(lines, "\n")); err != nil {
 		return false, "Incomplete review. " + err.Error() + ". Retry with the assigned checks.", true
 	}
-	return true, fmt.Sprintf("Independent review passed all %d assigned checks.", len(checks)), false
+	summary := fmt.Sprintf("Independent review passed all %d assigned checks.", len(checks))
+	if len(*findings) > 0 {
+		summary += fmt.Sprintf(" Recorded %d minor findings in Reviews. No repair is required.", len(*findings))
+	}
+	return true, summary, false
 }
 
 func importExclusions(ctx context.Context, q querier, project string) (string, error) {
