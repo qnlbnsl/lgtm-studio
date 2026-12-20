@@ -3775,3 +3775,18 @@ The ideas below would behave the same in every deployment mode with a server.
 - **Keep the project layout on the server** (idea, 2026-12-19). The layout is kept in the browser today, so a second browser shows the usual layout. The server could keep it beside Home's command centers.
 - **A layout for each project** (idea, 2026-12-19). One layout serves every project today. A project with many workers or no workflows might want its own.
 - **The repository command center on the same grid** (idea, 2026-12-19). A repository's command center still uses the older fixed grid with its own widget menu.
+
+## New project as a composer
+
+On 2026-12-19, the owner chose to rebuild the New project dialog as a composer, the way coding agents start a task.
+The goal box carries the project lead's harness, model and effort, and the Create project button.
+The machine, the repository and the branch to merge into sit on one line above the goal box.
+The conversation, the permission, the run mode and the sign-in are chips below the goal box.
+The conversation chip offers a fresh conversation, or an earlier project's lead to continue.
+Each earlier lead shows its project, that project's goal when the website knows it, its machine, when it was saved, and whether the machine is offline.
+The dialog has no Cancel button, because its close button and Escape close it.
+The sample mode keeps its earlier dialog, because it has no server to read.
+The ideas below would behave the same in every deployment mode with a server.
+
+- **The goal of an earlier project from the server** (idea, 2026-12-19). A saved checkpoint names its project, machine and time. The website adds the goal only when it still knows that project, so the checkpoint record could carry the goal itself.
+- **The sample dialog as a composer** (idea, 2026-12-19). The sample mode still draws the older form with one setting per row.
