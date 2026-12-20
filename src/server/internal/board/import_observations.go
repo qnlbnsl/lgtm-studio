@@ -112,7 +112,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
 		switch outcome {
 		case "runtime-failure":
-			return "An exception or forbidden request occurred for " + k.target + " (" + k.viewport + "). Inspect the running preview.", true, nil
+			return "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", true, nil
 		case "needs-image":
 			needsImage[k] = true
 		case "strict-console":

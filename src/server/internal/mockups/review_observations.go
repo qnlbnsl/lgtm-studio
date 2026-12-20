@@ -47,13 +47,21 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 		prefix = "diagnostic:"
 	}
 	type snapshot struct {
-		Media    struct{ Kind, Pixels string }
+		Media  struct{ Kind, Pixels string }
+		Frames *struct {
+			Visible, Populated int
+			Incomplete         bool
+		}
 		Elements int
 		Text     string
 		Controls []string
 	}
 	visible := func(view snapshot) bool {
-		return view.Elements > 0 && (strings.TrimSpace(view.Text) != "" || len(view.Controls) > 0 ||
+		frames := view.Frames
+		if frames != nil && (frames.Incomplete || frames.Visible != frames.Populated) {
+			return false
+		}
+		return view.Elements > 0 && (frames != nil && frames.Populated > 0 || strings.TrimSpace(view.Text) != "" || len(view.Controls) > 0 ||
 			screenshot && (view.Media.Kind == "canvas" || view.Media.Kind == "video") && len(view.Media.Pixels) == 16)
 	}
 	var view snapshot

@@ -180,7 +180,7 @@ async function relay(route, dest, base, signal) {
   }
   return route.fulfill({ status: upstream.status, body: Buffer.concat(chunks),
     contentType: upstream.headers.get('content-type') || 'application/octet-stream',
-    headers: { 'cache-control': 'no-store', 'content-security-policy': "connect-src 'self'; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'; worker-src 'none'" } })
+    headers: { 'cache-control': 'no-store', 'content-security-policy': "connect-src 'self'; frame-src blob: data:; form-action 'none'; object-src 'none'; base-uri 'self'; worker-src 'none'" } })
 }
 
 
@@ -203,6 +203,55 @@ async function mediaSample(page, frame) {
   // Both the saved frame and the live page fill the viewport at (0,0).
   const pixels = await page.screenshot({ clip: rect.clip, type: 'jpeg', quality: 60, timeout: 1200 })
   return { kind: rect.kind, playing: rect.playing, time: rect.time, pixels: createHash('sha256').update(pixels).digest('hex').slice(0, 16) }
+}
+
+// Inspect through Chromium so the saved page can keep its opaque sandbox.
+// Never include a frame address (which can contain a full document) in the proof.
+async function embeddedDocuments(root) {
+  let checked = 0
+  const frames = { visible: 0, populated: 0, samples: [] }
+  async function inspectChild(child) {
+    if (++checked > 16) {
+      frames.incomplete = true
+      return false
+    }
+    const element = await child.frameElement()
+    try {
+      if (!await element.evaluate(el => el.clientWidth > 0 && el.clientHeight > 0 &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false
+    } finally {
+      await element.dispose()
+    }
+    frames.visible++
+    if (child.url().startsWith('chrome-error:')) return false
+    const sample = await child.evaluate(() => {
+      const body = document.body
+      if (!body || !body.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
+      const text = body.innerText.trim().slice(0, 96)
+      if (text) return text
+      const visual = [...body.querySelectorAll('img,svg,video,canvas,input,select,textarea')].find(el =>
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        el.getBoundingClientRect().width && el.getBoundingClientRect().height &&
+        (el.tagName !== 'IMG' || el.naturalWidth) && (el.tagName !== 'VIDEO' || el.readyState >= 2))
+      return visual?.localName || ''
+    })
+    if (sample && frames.samples.length < 2) frames.samples.push(sample)
+    // A frame can itself be a wrapper. Count it only if a visible child
+    // actually rendered. A blank sibling still fails independently.
+    const populated = await inspectChildren(child) || !!sample
+    if (populated) frames.populated++
+    return populated
+  }
+  async function inspectChildren(parent) {
+    let any = false
+    for (const child of parent.childFrames()) {
+      if (await inspectChild(child)) any = true
+      if (frames.incomplete) break
+    }
+    return any
+  }
+  await inspectChildren(root)
+  return frames
 }
 
 async function snapshot(frame) {
@@ -361,6 +410,10 @@ async function inspect(options, res) {
     })
     page.on('console', msg => {
       if (msg.type() !== 'error' || msg.text() === "Unrecognized Content-Security-Policy directive 'webrtc'.") return
+      if (/^Framing .*violates the following Content Security Policy directive/.test(msg.text())) {
+        runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
+        return
+      }
       if (live && msg.text().startsWith('[vite] failed to connect to websocket.')) hotReloadBlocked = true
       else {
         // Keep page exceptions, load failures, denied requests and missed
@@ -392,7 +445,7 @@ async function inspect(options, res) {
       const data = document.body?.dataset
       if (!data) return false
       // The load event can fire before the application mounts.
-      if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,[role],[contenteditable]')) return false
+      if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,iframe,[role],[contenteditable]')) return false
       const scripted = data.state && data.stateHow
       return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
     }, null, { timeout: 4000 }).catch(error => {
@@ -407,7 +460,24 @@ async function inspect(options, res) {
       }, attributes)
       await frame.waitForTimeout(200)
     }
-    const before = await snapshot(frame)
+    async function observe() {
+      const view = await snapshot(frame)
+      if (!frame.childFrames().length) return view
+      // Allow a late mount or navigation to settle, even when the toolbar
+      // already passed the outer page's readiness check.
+      const until = Date.now() + 1000
+      do {
+        const frames = await embeddedDocuments(frame).catch(() => ({ incomplete: true }))
+        if (frames.visible || frames.incomplete) view.frames = frames
+        else delete view.frames
+        if (!frames.incomplete && frames.visible === frames.populated) return view
+        await frame.waitForTimeout(100)
+      } while (Date.now() < until)
+      if (view.frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
+      else runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
+      return view
+    }
+    const before = await observe()
     let media = ready && !loadFailure ? await mediaSample(page, frame) : undefined
     if (media) {
       // Report passive progression separately. It is never proof of a click.
@@ -434,7 +504,7 @@ async function inspect(options, res) {
         completed++
         await frame.waitForTimeout(200)
         const previous = after ?? before
-        after = await snapshot(frame)
+        after = await observe()
         const previousDOM = { ...previous, media: undefined }
         const next = await mediaSample(page, frame)
         const visualChange = media && next && (media.playing !== next.playing || (stable && media.pixels !== next.pixels))
@@ -477,6 +547,7 @@ async function inspect(options, res) {
       report.truncated = true
       if (report.diagnostics) report.diagnostics = report.diagnostics.slice(0, 1).map(text => text.slice(0, 80))
       for (const view of [before, after].filter(Boolean)) {
+        if (view.frames) delete view.frames.samples
         view.text = view.text.slice(0, 300)
         view.controls = view.controls.slice(0, 4)
       }

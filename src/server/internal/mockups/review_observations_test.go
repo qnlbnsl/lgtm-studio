@@ -19,6 +19,9 @@ func TestObservedOutcome(t *testing.T) {
 		want   string
 	}{
 		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":""},"changes":[true]}`, 1, "failed"},
+		{`{"before":{"elements":1,"frames":{"visible":1,"populated":1}}}`, 0, "viewed"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"visible":2,"populated":1}}}`, 0, "failed"},
+		{`{"before":{"elements":2,"text":"Plan","frames":{"incomplete":true}}}`, 0, "failed"},
 		{`{"before":{"elements":0}}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},

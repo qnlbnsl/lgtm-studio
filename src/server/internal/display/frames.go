@@ -452,7 +452,7 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 
 const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
-	"connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups allow-forms"
+	"frame-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups allow-forms"
 
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.

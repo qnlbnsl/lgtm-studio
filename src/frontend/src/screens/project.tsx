@@ -467,13 +467,31 @@ function flashPlanPart(id: string): void {
   h.classList.remove('mc-flash'); void h.offsetWidth; h.classList.add('mc-flash');
 }
 const STATEMENT_WORD: Record<string, string> = { holds: tx('project.statement_word.holds'), building: tx('project.statement_word.building'), review: tx('project.statement_word.review'), stuck: tx('project.statement_word.stuck'), open: tx('project.statement_word.open') };
+// A saved plan has an opaque origin. It accepts a theme from its parent
+// and uses native section links, without granting access to its document.
+function SamplePlan({ src, label }: { src: string; label: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const syncTheme = () => frame.current?.contentWindow?.postMessage(
+    document.documentElement.dataset.theme === 'dark' ? 'plan-dark' : 'plan-light', '*');
+  useEffect(() => {
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  return <iframe ref={frame} class="tk-frame" src={src} title={tx('project.sprint_page.plan_for_label', { label })} onLoad={syncTheme} />;
+}
+
 export function SprintPage({ s, project, sprintId, tab, task }: { s: State; project: Project; sprintId: Id; tab?: string; task?: string }) {
   const sp = byId(s.sprints, sprintId); const [adding, setAdding] = useState(false); const [title, setTitle] = useState('');
   const real = !!s.server.agentMode;
   work.useBoard(s, real ? { projectId: project.id } : null);
   // The open tab is in the address, so a link can open the plan. A switch replaces the entry, so Back returns to the board.
   const setTab = (id: string) => swap(`/p/${project.id}/sprint/${sprintId}/${id}`);
-  const frame = useRef<HTMLIFrameElement>(null); const pending = useRef<string | null>(null);
+  const pending = useRef<string | null>(null);
+  const [section, setSection] = useState<{ sprint: string; id: string } | null>(null);
+  useEffect(() => {
+    if (tab !== 'plan') setSection(null);
+  }, [tab]);
   // On a server the plan is on the page, so a task's part of the plan is marked once the Plan tab shows.
   useEffect(() => {
     if (!real || tab !== 'plan' || !pending.current) return;
@@ -508,19 +526,19 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   const open = cur === 'tasks' && task ? tasks.find((k) => k.id === task) : undefined;
   const tabKey = (e: TargetedKeyboardEvent<HTMLElement>) => { const step = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[e.key]; if (!step) return; e.preventDefault();
     const i = (tabs.findIndex(([id]) => id === cur) + step + tabs.length) % tabs.length; setTab(tabs[i]![0]); (e.currentTarget.children[i] as HTMLElement | undefined)?.focus(); };
-  // The plan's frame takes the page's theme and left edge, and drops the heading that repeats the sprint's name.
-  const jump = (id: string) => { const h = frame.current?.contentDocument?.getElementById(id); if (!h) return;
-    h.scrollIntoView({ behavior: 'smooth', block: 'start' }); h.classList.remove('hit'); void h.offsetWidth; h.classList.add('hit'); };
-  const onPlan = () => { const d = frame.current?.contentDocument; if (!d) return;
-    d.documentElement.setAttribute('data-theme', document.documentElement.getAttribute('data-theme') || 'light');
-    const h1 = d.querySelector('h1'); if (h1 && h1.textContent!.includes(sp.label)) h1.hidden = true;
-    const art = d.querySelector<HTMLElement>('.plan'); if (art) { art.style.margin = '0'; art.style.padding = '4px 20px 48px'; }
-    if (pending.current) { const id = pending.current; pending.current = null; setTimeout(() => jump(id), 60); } };
+  const planSrc = section?.sprint === sprintId && sp.plan
+    ? sp.plan.src.split('#')[0] + '#' + encodeURIComponent(section.id) : sp.plan?.src;
   // On a server the plan is text. Its Markdown headings are the anchors that a task's section of the plan names.
   const parts = real && wire?.plan ? planParts(wire.plan) : [];
   const anchorOf = (k: Task): string | undefined => (real ? planAnchor(parts, sp.id, k.sectionName) : k.section);
   // A task's plan link opens the plan at that part and marks it for a moment.
-  const toSection = (task: Task) => { const id = anchorOf(task)!; if (cur === 'plan') (real ? flashPlanPart(id) : jump(id)); else { pending.current = id; setTab('plan'); } };
+  const toSection = (task: Task) => {
+    const id = anchorOf(task)!;
+    if (!real) setSection({ sprint: sprintId, id });
+    else if (cur === 'plan') flashPlanPart(id);
+    else pending.current = id;
+    if (cur !== 'plan') setTab('plan');
+  };
   const deps = sp.dependsOn.map((id) => byId(s.sprints, id)).filter((d): d is Sprint => !!d);
   // A move whose needs are met happens at once. Any other move asks first, and names what it skips.
   const lacks = (lane: string) => moveNeeds(s, sp, lane).filter((n) => !n.met);
@@ -687,7 +705,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
           {part.body && <pre class="tk-plan-text" style="white-space:pre-wrap;font-family:inherit">{part.body}</pre>}
         </div>)}</div>
           : <div class="tk-pad"><p class="tk-none muted" data-empty>{wire?.planPath ? tx('board.sprint.plan_in_file', { path: wire.planPath }) : tx('project.sprint_page.no_plan')}</p></div>)}
-        {cur === 'plan' && !real && (sp.plan ? <iframe ref={frame} class="tk-frame" src={sp.plan.src} title={tx('project.sprint_page.plan_for_label', { label: sp.label })} onLoad={onPlan} /> : <div class="tk-pad"><p class="tk-none muted" data-empty>{tx('project.sprint_page.no_plan')}</p></div>)}
+        {cur === 'plan' && !real && (planSrc ? <SamplePlan src={planSrc} label={sp.label} /> : <div class="tk-pad"><p class="tk-none muted" data-empty>{tx('project.sprint_page.no_plan')}</p></div>)}
       </div>
     </div>
     {open ? <nav class="tk-side tk-list" aria-label={tx('project.sprint_page.tasks_of_this_sprint')}>

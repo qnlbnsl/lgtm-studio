@@ -9,6 +9,7 @@ Repeat the route and actions for each batch and read `browser.computedStyles`.
 A `browser.styleError` or missing value leaves that check unverified.
 Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
 Use only the product’s actual `data-*` attributes and string values.
+Check the visible and populated frame counts in `browser.before.frames` and, after clicks, `browser.after.frames`. Verify the expected content from the samples or a screenshot. The outer controls alone cannot prove a frame rendered.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 For the integrated saved revision, omit `preview_id` and `route`. Verify the commit and inspect the saved page independently with `screen_id` or `component_id`.
 Report missing evidence to the lead.

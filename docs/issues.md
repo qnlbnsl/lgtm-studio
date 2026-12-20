@@ -6041,3 +6041,18 @@ It keeps incomplete verification separate from product repairs.
 The browser supplies separate observations for console output, media progression and control responses.
 The reviewer still needs to verify the expected scene.
 Existing requirements for a clean console remain in force.
+
+## 2503. A saved plan or preview could open with an empty frame
+
+Found on 2026-12-20 while checking an import. State: Fixed in the review browser, the display server and the sample plan viewer.
+
+Personal and Connect blocked the self-contained documents inside the sample sprint plan and Design Previews.
+The surrounding controls could still appear.
+The sample plan also relied on access to a document that the sandbox isolates.
+
+Both viewers now allow local blob and data documents inside a preview.
+They still block remote frame addresses.
+The browser checks visible frame content before and after each action.
+A blank frame blocks verification even when the surrounding controls work.
+Sample plans receive the theme from their parent and use section links for navigation.
+Server plans continue to render as headings and text.

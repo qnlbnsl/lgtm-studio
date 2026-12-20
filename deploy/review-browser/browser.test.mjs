@@ -428,3 +428,46 @@ test('a playing stream provides progression evidence separately from a pause con
   assert.equal(view.after.media.playing, false)
   assert.deepEqual(view.changes, [false, true])
 })
+
+test('managed and saved previews inspect local frames without trusting a rendered toolbar', async t => {
+  const requests = []
+  const { inspect } = await fixture(t, (req, res) => {
+    requests.push(req.url)
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.includes('saved')) {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; frame-src blob: data:; connect-src 'none'; sandbox allow-scripts allow-forms")
+    }
+    if (req.url.includes('nested')) {
+      return res.end(`<iframe srcdoc="<iframe src='data:text/html,Loaded'></iframe>"></iframe>
+        <button onclick="document.querySelector('iframe').srcdoc = ''">Clear</button>`)
+    }
+    res.end(`<header>Plan toolbar</header><iframe hidden></iframe>
+      <iframe id="plan"></iframe><iframe src="data:text/html,%3Cp%3ERequests%3C/p%3E"></iframe>
+      <script>
+        const plan = document.getElementById('plan')
+        plan.src = ${req.url.includes('blocked') ? "'https://external.invalid/frame?private'" :
+          req.url.includes('empty') ? "'data:text/html,%3Cp%3E%3C/p%3E'" :
+            "URL.createObjectURL(new Blob(['<h1>Sidebar</h1>'], { type: 'text/html' }))"}
+      </script>`)
+  })
+  for (const [entry, options] of [['managed', first], ['saved', {}]]) {
+    const good = await inspect(entry, [], options)
+    assert.deepEqual(good.errors, [])
+    assert.equal(good.before.frames.visible, 2)
+    assert.equal(good.before.frames.populated, 2)
+    assert.deepEqual(good.before.frames.samples.sort(), ['Requests', 'Sidebar'])
+    const empty = await inspect(entry + '-empty', [], options)
+    assert.equal(empty.before.text, 'Plan toolbar')
+    assert.equal(empty.before.frames.populated, 1)
+    assert.equal(empty.runtimeFailure, true)
+    const blocked = await inspect(entry + '-blocked', [], options)
+    assert.equal(blocked.runtimeFailure, true)
+    assert.doesNotMatch(JSON.stringify(blocked), /external\.invalid|private/)
+  }
+  const nested = await inspect('nested', ['button'], first)
+  assert.deepEqual(nested.before.frames, { visible: 2, populated: 2, samples: ['Loaded'] })
+  assert.equal(nested.completed, 1)
+  assert.equal(nested.after.frames.populated, 0)
+  assert.equal(nested.runtimeFailure, true)
+  assert.equal(requests.length, 7)
+})
