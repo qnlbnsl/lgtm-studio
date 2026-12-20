@@ -143,6 +143,18 @@ A running test keeps its assignment.
 
 ## Verifying interactive imports
 
+- **Score import findings by impact** (idea, 2026-12-20, [issue 2502](issues.md#2502-a-browser-diagnostic-can-stop-a-working-import)).
+  In Personal and Connect, require evidence for the agreed outcome by default.
+  Reserve a clean console requirement for an explicit owner choice.
+  Preserve diagnostic sources and compare the same action in the saved preview and a direct run of the same build with matching fixtures.
+  Record a repeated harmless diagnostic once with its affected views.
+  Let a verified interaction pass with a minor finding without spending a repair round.
+  Apply the same rule to browser observations and the independent verdict.
+  Keep missing evidence, broken required interactions and isolation violations blocking.
+  A missing graphics or media capability calls for an eligible runner before a product repair.
+  For a canvas or stream, check the expected scene or frame progression and the response to a control.
+  Escalate only when Studio needs a decision on scope or access, or cannot resolve a material blocker.
+
 - **Mockup approval for subsequent projects** (agreed, 2026-12-18).
   Default to **Significant changes** for new screens, changed layouts and new interaction patterns.
   Offer **Automatic** and **Always** as alternatives.

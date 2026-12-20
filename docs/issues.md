@@ -6017,3 +6017,22 @@ These results establish rendering at the measured sizes only.
 The experiment left the saved revision unchanged.
 
 The [proposed prevention checks](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) cover recording, integration and review.
+
+## 2502. A browser diagnostic can stop a working import
+
+On 2026-12-20, a reviewer saw three working dialogs in saved previews.
+Chromium blocked automatic focus across origins, although the application moved focus itself.
+The same interactions ran cleanly outside the frame.
+The agreed requirement demanded a clean console.
+The reviewer identified the frame restriction and failed the review on that finding alone.
+The last permitted retry ended and the owner had to amend the requirement.
+
+Personal and Connect use the same import checks.
+The browser groups console errors, exceptions and failed requests together.
+The server marks an observation with any error as failed before it examines the visible result.
+An import verdict with any finding fails independently of that check.
+The import path skips the risk scores that product reviews use.
+Even an approved exception in the wording cannot make the server count that failed observation.
+
+The same checks can miss a working canvas or video whose pixels change while its text and controls stay still.
+See the [proposed import review rules](features.md#verifying-interactive-imports).
