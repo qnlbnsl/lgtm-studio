@@ -3753,3 +3753,17 @@ These ideas would behave the same way in every deployment mode, because the serv
 - **The import agent approves the imported workflows** (idea, 2026-12-19). The agent that imports a repository should read its workflows and approve them, because the owner trusts the workflows of their own repository. A workflow that errors later goes to an agent that finds the cause.
 - **Other continuous integration providers** (idea, 2026-12-19). Studio runs workflows in the GitHub Actions format today. Studio should run the files of other providers, or translate them into that format.
 - **Colours for workflow expressions** (idea, 2026-12-19). The file view could give each `${{ }}` expression its own colour. The bundled CodeMirror build does not export the decoration parts that this needs, so the bundle must be rebuilt first.
+
+## A project's command center on Home's grid
+
+On 2026-12-19, the owner chose to rebuild a project's command center on the grid that Home uses.
+"Edit" at the top right lets the owner drag, size, add and remove the widgets.
+A small widget shows one figure, and a Medium or Large one lists what it counts.
+The list of workers has a ceiling, scrolls inside its widget and shows the running workers first.
+The Widgets panel also offers the widgets that add-ons bring to Home, limited to the project's repository.
+The sample mode keeps its earlier command center, because it has no server to read.
+The ideas below would behave the same in every deployment mode with a server.
+
+- **Keep the project layout on the server** (idea, 2026-12-19). The layout is kept in the browser today, so a second browser shows the usual layout. The server could keep it beside Home's command centers.
+- **A layout for each project** (idea, 2026-12-19). One layout serves every project today. A project with many workers or no workflows might want its own.
+- **The repository command center on the same grid** (idea, 2026-12-19). A repository's command center still uses the older fixed grid with its own widget menu.
