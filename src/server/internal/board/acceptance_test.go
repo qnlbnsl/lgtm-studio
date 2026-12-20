@@ -168,3 +168,45 @@ func TestScheduledReviewWaitsForOneSubmission(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestImportImpactVerdict(t *testing.T) {
+	if ok, reason, retry := reviewVerdict(acceptance.Checks("s", "- Show live video.", ""), `{"pass":false,"checks":[],"findings":[],"unavailable":"No video decoder"}`); ok || !retry || !strings.Contains(reason, "No video decoder") {
+		t.Fatal(ok, retry, reason)
+	}
+	for _, tc := range []struct {
+		name                          string
+		risk                          uint32
+		complete, pass, want, invalid bool
+	}{
+		{"minor", 149, true, true, true, false},
+		{"minor without evidence", 25, false, true, false, true},
+		{"contradictory failure", 25, true, false, false, true},
+		{"major cannot be waived", 150, true, true, false, false},
+		{"blocker", 400, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks := acceptance.Checks("s", "- Open dialog.", "")
+			id := checks[0].Id
+			results := ""
+			if tc.complete {
+				results = fmt.Sprintf(`{"id":"%s","evidence":"Observed the dialog open."}`, id)
+			}
+			answer := fmt.Sprintf(`{"pass":%t,"checks":[%s],"findings":[{"id":"%s","risk_score":1,"text":"diagnostic"},{"id":"%s","risk_score":%d,"text":"Diagnostic " }]}`, tc.pass, results, id, id, tc.risk)
+			var findings []*linkv1.Finding
+			ok, reason, retry := parseImportVerdict(checks, answer, &findings)
+			if ok != tc.want || retry != tc.invalid || len(findings) != 1 || findings[0].GetRiskScore() != tc.risk {
+				t.Fatal(ok, reason, retry, findings)
+			}
+		})
+	}
+	for _, finding := range []string{`{"id":"other","risk_score":25,"text":"unknown"}`, `{"id":"other","risk_score":-1,"text":"unknown"}`, `{"text":"no risk"}`} {
+		if ok, _, retry := reviewVerdict(acceptance.Checks("s", "- Open dialog.", ""), `{"pass":true,"checks":[],"findings":[`+finding+`]}`); ok || !retry {
+			t.Fatal(finding)
+		}
+	}
+}
+
+func reviewVerdict(checks []*acceptance.Check, answer string) (bool, string, bool) {
+	var findings []*linkv1.Finding
+	return parseImportVerdict(checks, answer, &findings)
+}

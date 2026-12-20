@@ -111,3 +111,23 @@ sample('the sample plan serves its stylesheet and fonts from the website', async
     return [...document.fonts].some((font) => font.family === 'Inter' && font.status === 'loaded');
   })).toBe(true);
 });
+
+sample('the sample plan opens the task section and tracks theme changes inside an opaque frame', async ({ page, site }) => {
+  await page.evaluate(() => { location.hash = '/p/console/sprint/sp7/tasks'; });
+  await page.getByRole('button', { name: /Show LS-A01-28 in the plan/ }).click();
+  const plan = page.frameLocator('.tk-frame');
+  const target = plan.locator('h2:target');
+  await expect(target).toHaveText('Pages with their own cases');
+  await page.locator('.tk-frame').evaluate((node: HTMLIFrameElement) => {
+    node.setAttribute('sandbox', 'allow-scripts');
+    const url = new URL(node.src);
+    url.searchParams.set('sandbox', '1');
+    node.src = url.href;
+  });
+  await expect.poll(() => page.locator('.tk-frame').evaluate((node: HTMLIFrameElement) => node.contentDocument === null)).toBe(true);
+  await expect(target).toBeInViewport();
+  for (const [theme, background] of [['dark', 'rgb(30, 25, 33)'], ['light', 'rgb(247, 249, 245)']] as const) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect(plan.locator('html')).toHaveCSS('background-color', background);
+  }
+});

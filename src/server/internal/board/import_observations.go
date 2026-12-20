@@ -100,6 +100,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	defer rows.Close()
 	seen := map[previewKey]bool{}
 	failed := map[previewKey]bool{}
+	needsImage := map[previewKey]bool{}
 	interactive := map[previewKey]bool{}
 	changed := map[previewKey]bool{}
 	for rows.Next() {
@@ -108,7 +109,14 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome); err != nil {
 			return "", false, err
 		}
+		outcome = strings.TrimPrefix(outcome, "diagnostic:")
 		switch outcome {
+		case "runtime-failure":
+			return "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", true, nil
+		case "needs-image":
+			needsImage[k] = true
+		case "strict-console":
+			return "The approved clean-console check failed for " + k.target + " (" + k.viewport + "). Review the diagnostic and the agreed scope.", true, nil
 		case "failed":
 			failed[k] = true
 		case "changed":
@@ -134,6 +142,8 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		if !seen[k] && failed[k] {
 			repair = true
 			gaps = append(gaps, "inspect the browser errors for "+label+" and repair the page before rechecking")
+		} else if !seen[k] && needsImage[k] {
+			gaps = append(gaps, "request a screenshot and verify the scene for "+label)
 		} else if !seen[k] {
 			gaps = append(gaps, "open "+label)
 		} else if (action || interactive[k]) && !changed[k] {

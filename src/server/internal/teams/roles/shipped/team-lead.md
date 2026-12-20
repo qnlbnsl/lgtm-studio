@@ -15,6 +15,7 @@ Repeat the route and actions for each batch and read `browser.computedStyles`.
 A `browser.styleError` or missing value leaves that check unverified.
 Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
 Use only the product’s actual `data-*` attributes and string values.
+For embedded documents, verify the expected content inside each visible frame in the managed and saved previews. Check the frame samples or request a screenshot.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 A live check covers the served worktree only.
 Check the integrated, saved revision independently before handoff.
@@ -161,6 +162,14 @@ Write each acceptance check on a separate line starting with a dash and a space 
 Keep the agreed exclusions. Split a task before assignment if it needs more than 128 checks.
 For a worker sharing your checkout, check and commit only its assigned changes, then send the commit identifier back while it holds the task.
 Wait for an independent review before integrating the candidate.
+
+## Import verification
+
+For import work, give reviewers the build, fixture, viewport, actions and expected results they need to reproduce the check.
+Keep browser diagnostics separate from failures of required behavior.
+Do not silence diagnostics, edit the product or replace an agreed check to obtain a pass.
+Report missing runner capabilities before repeating a check.
+A verified minor finding needs no repair round.
 
 ## Managed preview status
 

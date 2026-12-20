@@ -139,7 +139,7 @@ const stuckPlan = {
 } satisfies SeriesInit;
 const closedRound = (number: number, findings: ReturnType<typeof finding>[], mode = ReviewRoundMode.FULL) => ({
   number, mode, openedAt: at((6 - number) * 10 * minute), closedAt: at((5.5 - number) * 10 * minute), findings,
-  scores: findings.filter((f) => !f.repeatsFindingId).map((f) => ({ statement: f.finding.statement, points: f.settled === FindingSeverity.BLOCKER ? 9 : 3, sharePercent: 100 })),
+  scores: findings.filter((f) => !f.repeatsFindingId).map((f) => ({ statement: f.finding.statement, points: f.settled === FindingSeverity.BLOCKER ? 9 : f.settled === FindingSeverity.MAJOR ? 3 : 1, sharePercent: 100 })),
 });
 const waitingProduct = {
   id: productSeries, projectId: project.id, sprintId: reviewing.id!, kind: ReviewSeriesKind.PRODUCT, state: ReviewSeriesState.WAITING_FOR_APPROVAL,
@@ -156,7 +156,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   else signal.addEventListener('abort', () => done(), { once: true });
 });
 
-async function peer(pageOrigin: string) {
+async function peer(pageOrigin: string, importing: boolean) {
   const { stages, sprints, tasks: taskWatch, reviews } = planningWatches();
   const decide = controlledAgentUnary(WorkService.method.decideStatement);
   const approve = controlledAgentUnary(WorkService.method.approveReviewRound);
@@ -177,7 +177,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project] } } };
+        yield { change: { case: 'all', value: { projects: [importing ? { ...project, importRequestId: 'import-1' } : project] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
@@ -195,11 +195,12 @@ async function peer(pageOrigin: string) {
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
-const reviewTest = test.extend<{ rig: Rig }>({
-  rig: async ({ page, website }, use) => {
+const reviewTest = test.extend<{ rig: Rig; importing: boolean }>({
+  importing: [false, { option: true }],
+  rig: async ({ page, website, importing }, use) => {
     const web = await serveWebsite(website);
     try {
-      const server = await peer(web.origin);
+      const server = await peer(web.origin, importing);
       try {
         const allowed = new Set([web.origin, server.origin]);
         await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
@@ -415,4 +416,19 @@ reviewTest('a late round waits for the owner, who approves it or stops the revie
   rig.approve.calls[1]!.reply({ series: rig.reviews.remember({ ...approved, state: ReviewSeriesState.ACCEPTED }) });
   await expect(sixth).toHaveCount(0);
   await expect(bell(page)).not.toHaveAccessibleName(/waits for you/);
+});
+
+reviewTest.describe('Import verification', () => {
+  reviewTest.use({ importing: true });
+  reviewTest('keeps a minor finding on the graph without asking for a repair', async ({ page, rig }) => {
+    await open(page, rig, 'status/review');
+    const note = finding('rv-note', 'rv-t7', 'E4', FindingSeverity.MINOR, 'The dialog opened despite the focus diagnostic.', { riskScore: 25 });
+    await answer(rig, [{ ...waitingProduct, state: ReviewSeriesState.CLEAN, rounds: [closedRound(1, [note])] }]);
+    const view = page.locator('.wf');
+    await expect(view.locator('.wf-rvhead h2')).toContainText('Review of deliverable 4');
+    await expect(view.locator('.wf-rvhead .badge')).toHaveText('Passed with notes');
+    await expect(view.locator('.wf-round .wf-col')).toHaveText('1');
+    await expect(view.getByText('Recorded · no repair required')).toBeVisible();
+    await expect(view.getByText('The dialog opened despite the focus diagnostic.')).toBeVisible();
+  });
 });

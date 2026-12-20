@@ -72,10 +72,16 @@ func importItems(items map[int]statementRow) (map[int][]int32, error) {
 }
 
 const retryAuthorized = "The owner allowed one more fix and review with the existing requirements."
+
+func ImportRetry(text string) bool { return text == retryAuthorized }
+
+// A missing checklist or observation is a verification retry, never a scored repair.
+const IncompleteReview = "Incomplete verification. "
+
 const importPaused = "Independent review paused. "
 
 // Only the server records verify outputs. An approved change to this specific
-// requirement starts a new series. A replacement worker inherits the history.
+// requirement restarts the escalation count. A replacement worker inherits the history.
 func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workflow, finding string) (bool, error) {
 	rows, err := q.Query(ctx, `SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify'
  AND number>coalesce((SELECT max(number) FROM sprint_outputs WHERE sprint_id=$1 AND by_owner),0) ORDER BY number DESC`, id)
@@ -85,6 +91,34 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 	previous, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return false, err
+	}
+	if strings.HasPrefix(finding, IncompleteReview) {
+		// Bound malformed replies even when the wording changes. Keep the
+		// submitted work until a real verdict or an explicit pause.
+		attempts := 1
+		for _, old := range previous {
+			if old == finding {
+				return true, nil
+			}
+			if !strings.HasPrefix(old, IncompleteReview) {
+				break
+			}
+			attempts++
+		}
+		return attempts >= 3, nil
+	}
+	if finding == "" && len(previous) > 0 {
+		if strings.HasPrefix(previous[0], importPaused) {
+			return true, nil
+		}
+		// Once scoring is active, only its explicit pause blocks the next round.
+		var scored bool
+		if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM review_series WHERE sprint_id=$1 AND kind=2)", id).Scan(&scored); err != nil {
+			return false, err
+		}
+		if scored {
+			return false, nil
+		}
 	}
 	limit := int(w.GetSettings().GetStuckRounds())
 	if limit < 1 {
@@ -104,6 +138,9 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 		rounds++
 	}
 	for _, old := range previous {
+		if strings.HasPrefix(old, IncompleteReview) {
+			continue
+		}
 		if strings.HasPrefix(old, "Independent review passed") {
 			break
 		}

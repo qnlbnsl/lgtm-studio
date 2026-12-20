@@ -9,6 +9,7 @@ Repeat the route and actions for each batch and read `browser.computedStyles`.
 A `browser.styleError` or missing value leaves that check unverified.
 Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
 Use only the product’s actual `data-*` attributes and string values.
+Bundle embedded preview documents as self-contained `blob:` or `data:` pages. Remote frames are blocked. Use section links instead of accessing a sandboxed document through its parent.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 A live check covers the team worktree. The integrated saved revision needs a separate check.
 If your changes are in another worktree, send the commit, route, controls and expected results to the team lead for integration and verification.

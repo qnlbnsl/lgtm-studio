@@ -53,8 +53,8 @@ const (
 	pointsMinor   = 1
 	pointsMajor   = 3
 	pointsBlocker = 9
-	riskMajor     = 150
-	riskBlocker   = 400
+	riskMajor     = board.ReviewMajor
+	riskBlocker   = board.ReviewBlocker
 )
 
 // The stored values of the contract's enums.
@@ -104,7 +104,11 @@ func (r *Reviews) SetRoundLimit(limit func(ctx context.Context, tx *store.Tx, re
 // New returns the Reviews part over the store and the Board part, whose records it reads and
 // through which it takes the lock of a project's machine and tells a sprint's lead.
 func New(db *store.Store, work *board.Board) *Reviews {
-	return &Reviews{db: db, work: work}
+	r := &Reviews{db: db, work: work}
+	if work != nil {
+		work.SetImportRounds(r)
+	}
+	return r
 }
 
 func refuse(kind linkv1.ToolRefusalKind, sentence string) error {
@@ -290,6 +294,9 @@ func checkSeriesPhase(ctx context.Context, q board.Querier, sprintID string, kin
 	w, err := workflow.Kept(ctx, q, sum)
 	if err != nil {
 		return err
+	}
+	if workflow.Phase(w, "import") != nil {
+		return invalid("Studio records import rounds automatically. Submit the deliverable to Verify for independent review.")
 	}
 	name := phaseID
 	if phase := workflow.Phase(w, phaseID); phase != nil {
@@ -718,7 +725,7 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 			return nil, err
 		}
 	}
-	scores, err := r.score(ctx, tx, s, round, findings, repeats, settings)
+	scores, err := r.score(ctx, tx, s, round, findings, repeats, settings, false)
 	if err != nil {
 		return nil, err
 	}
@@ -803,7 +810,7 @@ func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int) 
 // scores and the stuck statements. A finding without a statement, and a finding that repeats
 // another, count no points.
 func (r *Reviews) score(ctx context.Context, tx *store.Tx, s series, round int, findings []finding, repeats map[string]string,
-	settings *webv1.WorkflowSettings,
+	settings *webv1.WorkflowSettings, importing bool,
 ) ([]*linkv1.StatementScore, error) {
 	byStatement := map[string]int{}
 	majors := map[string]bool{}
@@ -837,7 +844,7 @@ SELECT coalesce(max(number), 0) FROM review_rounds WHERE series_id = $1 AND numb
 		got := byStatement[statement]
 		share := got * 100 / total
 		var reasons []string
-		if (stuckPoints > 0 || stuckShare > 0) && got >= stuckPoints && got*100 >= stuckShare*total {
+		if (!importing || majors[statement]) && (stuckPoints > 0 || stuckShare > 0) && got >= stuckPoints && got*100 >= stuckShare*total {
 			reasons = append(reasons, fmt.Sprintf("%d points, %d%% of round %d.", got, share, round))
 		}
 		if majors[statement] && stuckRounds > 0 {
@@ -856,7 +863,9 @@ INSERT INTO review_scores (series_id, round, statement, points, share_percent, s
 			s.ID, round, statement, got, share, score.Stuck); err != nil {
 			return nil, err
 		}
-		if !score.Stuck {
+		// The import deliverable already has its own amendment/retry action.
+		// Do not create a second, unrelated owner decision in Reviews.
+		if !score.Stuck || importing {
 			continue
 		}
 		text, err := statementText(ctx, tx, s, statement)

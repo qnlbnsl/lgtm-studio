@@ -135,7 +135,7 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		}
 		if errors.Is(err, errReviewService) {
 			if saved.reviewing {
-				if err := s.savePreviewObservation(ctx, key, t, req, nil); err != nil {
+				if _, err := s.savePreviewObservation(ctx, key, t, req, nil, false); err != nil {
 					return nil, err
 				}
 			}
@@ -150,17 +150,22 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		return previewUnavailable(err.Error() + " This page is unverified. Do not sleep or retry the batch. Check one other page before reporting the blocker."), nil
 	}
 	s.previewLoads.record(key, false)
+	var observation string
 	if saved.reviewing {
-		if err := s.savePreviewObservation(ctx, key, t, req, report); err != nil {
+		observation, err = s.savePreviewObservation(ctx, key, t, req, report, len(image) > 0)
+		if err != nil {
 			return nil, err
 		}
+	}
+	if observation == "" {
+		observation = previewOutcome(report, len(req.Clicks), "", len(image) > 0)
 	}
 	fragment, err := json.Marshal(struct {
 		Commit      string          `json:"commit"`
 		Entry       string          `json:"entry"`
 		Browser     json.RawMessage `json:"browser"`
 		Observation string          `json:"observation"`
-	}{saved.record.Commit, entry, report, observedOutcome(report, len(req.Clicks))})
+	}{saved.record.Commit, entry, report, observation})
 	if err != nil {
 		return nil, err
 	}

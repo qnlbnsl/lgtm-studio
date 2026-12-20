@@ -6017,3 +6017,42 @@ These results establish rendering at the measured sizes only.
 The experiment left the saved revision unchanged.
 
 The [proposed prevention checks](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) cover recording, integration and review.
+
+## 2502. A browser diagnostic can stop a working import
+
+On 2026-12-20, a reviewer saw three working dialogs in saved previews.
+Chromium blocked automatic focus across origins, although the application moved focus itself.
+The same interactions ran cleanly outside the frame.
+The agreed requirement demanded a clean console.
+The reviewer identified the frame restriction and failed the review on that finding alone.
+The last permitted retry ended and the owner had to amend the requirement.
+
+Personal and Connect use the same import checks.
+The browser groups console errors, exceptions and failed requests together.
+The server marks an observation with any error as failed before it examines the visible result.
+An import verdict with any finding fails independently of that check.
+The import path skips the risk scores that product reviews use.
+Even an approved exception in the wording cannot make the server count that failed observation.
+
+The same checks can miss a working canvas or video whose pixels change while its text and controls stay still.
+On 2026-12-20, the [import review rules](features.md#verifying-interactive-imports) changed for both modes.
+Studio now records verified minor findings in the project review graph.
+It keeps incomplete verification separate from product repairs.
+The browser supplies separate observations for console output, media progression and control responses.
+The reviewer still needs to verify the expected scene.
+Existing requirements for a clean console remain in force.
+
+## 2503. A saved plan or preview could open with an empty frame
+
+Found on 2026-12-20 while checking an import. State: Fixed in the review browser, the display server and the sample plan viewer.
+
+Personal and Connect blocked the self-contained documents inside the sample sprint plan and Design Previews.
+The surrounding controls could still appear.
+The sample plan also relied on access to a document that the sandbox isolates.
+
+Both viewers now allow local blob and data documents inside a preview.
+They still block remote frame addresses.
+The browser checks visible frame content before and after each action.
+A blank frame blocks verification even when the surrounding controls work.
+Sample plans receive the theme from their parent and use section links for navigation.
+Server plans continue to render as headings and text.

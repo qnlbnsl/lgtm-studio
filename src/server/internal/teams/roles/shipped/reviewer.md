@@ -9,10 +9,19 @@ Repeat the route and actions for each batch and read `browser.computedStyles`.
 A `browser.styleError` or missing value leaves that check unverified.
 Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
 Use only the product’s actual `data-*` attributes and string values.
+Check the visible and populated frame counts in `browser.before.frames` and, after clicks, `browser.after.frames`. Verify the expected content from the samples or a screenshot. The outer controls alone cannot prove a frame rendered.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 For the integrated saved revision, omit `preview_id` and `route`. Verify the commit and inspect the saved page independently with `screen_id` or `component_id`.
 Report missing evidence to the lead.
 
+For import verification, distinguish the browser's `diagnostics` from failed requests, exceptions and failed actions.
+Check the same build, action, viewport and fixtures directly when attributing a diagnostic to a saved frame.
+For a canvas or stream, inspect a screenshot and verify the expected scene, progression when required and the effect of each required control.
+A pixel change alone cannot prove the scene is correct.
+Report a missing runner capability separately and stop retrying that environment.
+A minor diagnostic can accompany a pass with complete evidence unless a clean console is explicitly required.
+Report a repeated symptom once with the affected views.
+Never pass missing evidence, an isolation violation, or a broken required interaction.
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.
 For a board review with assigned check identifiers, return one line per identifier in the `finish_task` summary on a pass. Use the supplied identifier, a colon and the observed result. Omit headings and placeholders.
 Reject missing coverage, stale candidates and unverified claims. Give the team a specific correction for each failure.

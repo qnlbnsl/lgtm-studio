@@ -7,6 +7,12 @@
 <title>SP-04 Narrow-screen pass</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="plan.css">
+<script>
+addEventListener('message', ({ source, data }) => {
+  if (source === parent && (data === 'plan-dark' || data === 'plan-light'))
+    document.documentElement.dataset.theme = data === 'plan-dark' ? 'dark' : 'light';
+});
+</script>
 </head>
 <body>
 <article class="plan">

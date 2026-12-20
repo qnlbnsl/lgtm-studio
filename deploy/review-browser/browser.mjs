@@ -1,5 +1,6 @@
 // Only Studio can reach this service. Never accept a caller-supplied host,
 // arbitrary URL, script, browser profile or path outside one keyed frame.
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Budget, nextJob, resources } from './scheduling.mjs'
 import { chromium } from 'playwright-core'
@@ -179,9 +180,79 @@ async function relay(route, dest, base, signal) {
   }
   return route.fulfill({ status: upstream.status, body: Buffer.concat(chunks),
     contentType: upstream.headers.get('content-type') || 'application/octet-stream',
-    headers: { 'cache-control': 'no-store', 'content-security-policy': "connect-src 'self'; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'; worker-src 'none'" } })
+    headers: { 'cache-control': 'no-store', 'content-security-policy': "connect-src 'self'; frame-src blob: data:; form-action 'none'; object-src 'none'; base-uri 'self'; worker-src 'none'" } })
 }
 
+
+// Use the composited pixels, including WebGL with a discarded drawing
+// buffer. Never give the application access to the enclosing document.
+async function mediaSample(page, frame) {
+  const rect = await frame.evaluate(() => {
+    for (const el of document.querySelectorAll('canvas,video')) {
+      const r = el.getBoundingClientRect()
+      const x = Math.max(0, Math.ceil(r.left)), y = Math.max(0, Math.ceil(r.top))
+      const width = Math.floor(Math.min(innerWidth, r.right) - x)
+      const height = Math.floor(Math.min(innerHeight, r.bottom) - y)
+      if (width < 2 || height < 2 || getComputedStyle(el).visibility !== 'visible') continue
+      return { clip: { x, y, width, height }, kind: el.localName,
+        time: el.localName === 'video' ? el.currentTime : undefined,
+        playing: el.localName === 'video' ? !el.paused && el.readyState >= 2 : undefined }
+    }
+  })
+  if (!rect) return
+  // Both the saved frame and the live page fill the viewport at (0,0).
+  const pixels = await page.screenshot({ clip: rect.clip, type: 'jpeg', quality: 60, timeout: 1200 })
+  return { kind: rect.kind, playing: rect.playing, time: rect.time, pixels: createHash('sha256').update(pixels).digest('hex').slice(0, 16) }
+}
+
+// Inspect through Chromium so the saved page can keep its opaque sandbox.
+// Never include a frame address (which can contain a full document) in the proof.
+async function embeddedDocuments(root) {
+  let checked = 0
+  const frames = { visible: 0, populated: 0, samples: [] }
+  async function inspectChild(child) {
+    if (++checked > 16) {
+      frames.incomplete = true
+      return false
+    }
+    const element = await child.frameElement()
+    try {
+      if (!await element.evaluate(el => el.clientWidth > 0 && el.clientHeight > 0 &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false
+    } finally {
+      await element.dispose()
+    }
+    frames.visible++
+    if (child.url().startsWith('chrome-error:')) return false
+    const sample = await child.evaluate(() => {
+      const body = document.body
+      if (!body || !body.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return ''
+      const text = body.innerText.trim().slice(0, 96)
+      if (text) return text
+      const visual = [...body.querySelectorAll('img,svg,video,canvas,input,select,textarea')].find(el =>
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        el.getBoundingClientRect().width && el.getBoundingClientRect().height &&
+        (el.tagName !== 'IMG' || el.naturalWidth) && (el.tagName !== 'VIDEO' || el.readyState >= 2))
+      return visual?.localName || ''
+    })
+    if (sample && frames.samples.length < 2) frames.samples.push(sample)
+    // A frame can itself be a wrapper. Count it only if a visible child
+    // actually rendered. A blank sibling still fails independently.
+    const populated = await inspectChildren(child) || !!sample
+    if (populated) frames.populated++
+    return populated
+  }
+  async function inspectChildren(parent) {
+    let any = false
+    for (const child of parent.childFrames()) {
+      if (await inspectChild(child)) any = true
+      if (frames.incomplete) break
+    }
+    return any
+  }
+  await inspectChildren(root)
+  return frames
+}
 
 async function snapshot(frame) {
   return frame.evaluate(() => {
@@ -291,12 +362,18 @@ async function inspect(options, res) {
     page.once('crash', stop)
     let hotReloadBlocked = false
     const errors = new Set()
+    const diagnostics = new Set()
+    let autofocus = false, otherConsole = false, runtimeFailure = false
     let loadFailure
     function failedResource(req, status) {
       const type = req.resourceType()
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
     const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
+    function runtimeIssue(text) {
+      runtimeFailure = true
+      issue(text)
+    }
     const forward = inspectionRelay(abort.signal)
     tab.handle = async route => {
       const req = route.request()
@@ -312,15 +389,15 @@ async function inspect(options, res) {
           return await forward(route, async () => {
             const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
             if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
-            issue('Blocked request outside the recorded preview')
+            runtimeIssue('Blocked request outside the recorded preview')
             return route.abort()
           })
         } catch { return route.abort().catch(() => {}) }
       }
-      issue('Blocked request outside the recorded preview')
+      runtimeIssue('Blocked request outside the recorded preview')
       return route.abort()
     }
-    page.on('pageerror', error => issue(error.message))
+    page.on('pageerror', error => runtimeIssue(error.message))
     page.on('response', response => {
       if (response.status() >= 400) {
         failedResource(response.request(), response.status())
@@ -333,8 +410,18 @@ async function inspect(options, res) {
     })
     page.on('console', msg => {
       if (msg.type() !== 'error' || msg.text() === "Unrecognized Content-Security-Policy directive 'webrtc'.") return
+      if (/^Framing .*violates the following Content Security Policy directive/.test(msg.text())) {
+        runtimeIssue('Studio blocked a frame. Embed a self-contained document in the preview.')
+        return
+      }
       if (live && msg.text().startsWith('[vite] failed to connect to websocket.')) hotReloadBlocked = true
-      else issue(msg.text())
+      else {
+        // Keep page exceptions, load failures, denied requests and missed
+        // clicks in errors, independently of the volume of console output.
+        if (!live && /^Blocked autofocusing on a <input> element in a cross-origin subframe\.?$/.test(msg.text())) autofocus = true
+        else otherConsole = true
+        if (diagnostics.size < 4) diagnostics.add(msg.text().slice(0, 140))
+      }
     })
     let frame
     if (live) {
@@ -358,7 +445,7 @@ async function inspect(options, res) {
       const data = document.body?.dataset
       if (!data) return false
       // The load event can fire before the application mounts.
-      if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,[role],[contenteditable]')) return false
+      if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,iframe,[role],[contenteditable]')) return false
       const scripted = data.state && data.stateHow
       return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
     }, null, { timeout: 4000 }).catch(error => {
@@ -373,7 +460,35 @@ async function inspect(options, res) {
       }, attributes)
       await frame.waitForTimeout(200)
     }
-    const before = await snapshot(frame)
+    async function observe() {
+      const view = await snapshot(frame)
+      if (!frame.childFrames().length) return view
+      // Allow a late mount or navigation to settle, even when the toolbar
+      // already passed the outer page's readiness check.
+      const until = Date.now() + 1000
+      do {
+        const frames = await embeddedDocuments(frame).catch(() => ({ incomplete: true }))
+        if (frames.visible || frames.incomplete) view.frames = frames
+        else delete view.frames
+        if (!frames.incomplete && frames.visible === frames.populated) return view
+        await frame.waitForTimeout(100)
+      } while (Date.now() < until)
+      if (view.frames.incomplete) issue('Studio could not verify all embedded documents. Check a smaller preview.')
+      else runtimeIssue('A visible embedded document is empty or blocked. Check the frame content.')
+      return view
+    }
+    const before = await observe()
+    let media = ready && !loadFailure ? await mediaSample(page, frame) : undefined
+    if (media) {
+      // Report passive progression separately. It is never proof of a click.
+      await frame.waitForTimeout(150)
+      const sample = await mediaSample(page, frame)
+      if (sample && sample.kind === media.kind) {
+        sample.progressing = media.pixels !== sample.pixels || sample.time > media.time
+        media = sample
+      }
+      before.media = media
+    }
     let completed = 0
     let after
     const changes = []
@@ -381,14 +496,24 @@ async function inspect(options, res) {
       if (loadFailure) break
       try {
         const control = frame.locator('css=' + click)
+        // Ignore ambient animation when judging an otherwise dead control.
+        const stable = media && !media.progressing && (await mediaSample(page, frame))?.pixels === media.pixels
         const option = await control.evaluate(el => el.tagName === 'OPTION' ? el.index : null, null, { timeout: 1600 })
         if (option === null) await control.click({ timeout: 1600 })
         else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
         completed++
         await frame.waitForTimeout(200)
         const previous = after ?? before
-        after = await snapshot(frame)
-        changes.push(JSON.stringify(previous) !== JSON.stringify(after))
+        after = await observe()
+        const previousDOM = { ...previous, media: undefined }
+        const next = await mediaSample(page, frame)
+        const visualChange = media && next && (media.playing !== next.playing || (stable && media.pixels !== next.pixels))
+        changes.push(JSON.stringify(previousDOM) !== JSON.stringify(after) || !!visualChange)
+        if (next) {
+          if (media?.progressing && (next.kind !== 'video' || next.playing)) next.progressing = true
+          after.media = next
+        }
+        media = next
       } catch {
         issue('Click ' + (completed + 1) + ' failed. Check that the selector matches one actionable control.')
         break
@@ -396,6 +521,15 @@ async function inspect(options, res) {
     }
     // Bound the result even for multibyte content and hostile documents.
     const report = { before, completed, changes, after, errors: [...errors], loadFailure }
+    if (runtimeFailure) report.runtimeFailure = true
+    if (autofocus || otherConsole) {
+      report.diagnostics = [...diagnostics]
+      report.consoleError = true
+      if (autofocus && !otherConsole && completed > 0 && await frame.evaluate(() =>
+        document.activeElement?.matches('input[autofocus]') && document.activeElement.getClientRects().length > 0)) {
+        report.recoveredAutofocus = true
+      }
+    }
     if (colorScheme) report.colorScheme = colorScheme
     if (properties || Object.keys(attributes).length) {
       if (properties) report.styleSelector = selector
@@ -411,7 +545,9 @@ async function inspect(options, res) {
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')
     if (reportBytes(encode()) > 7400) {
       report.truncated = true
+      if (report.diagnostics) report.diagnostics = report.diagnostics.slice(0, 1).map(text => text.slice(0, 80))
       for (const view of [before, after].filter(Boolean)) {
+        if (view.frames) delete view.frames.samples
         view.text = view.text.slice(0, 300)
         view.controls = view.controls.slice(0, 4)
       }

@@ -82,8 +82,21 @@ Repeat the route and actions for each batch and read `browser.computedStyles`.
 A `browser.styleError` or missing value leaves that check unverified.
 Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
 Use only the product’s actual `data-*` attributes and string values.
+A working toolbar cannot prove an embedded document rendered. Check the content in both previews. Report blocked content as a preview limitation when the same build works directly. Do not propose a blanket exception for frame errors.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 Check the integrated saved revision separately after recording.
+
+## Define verification by observable behavior
+
+Describe what the owner must see and what each important control must do.
+Only specify `[console:strict]` when the owner explicitly requires a clean console.
+Respect existing agreements and approved exceptions.
+Keep an isolated browser diagnostic as a note when the required result is independently verified.
+Never request a scope change or another repair round for a minor note.
+For an unavailable graphics or media capability, find a suitable permitted runner before retrying.
+Keep the check unverified when none is available and continue independent work.
+Studio records the final independent verdict in Reviews and applies the workflow limits automatically.
+Do not open a separate product review round for an import.
 
 ## Complete the agreed work
 

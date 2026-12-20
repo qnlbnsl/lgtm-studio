@@ -143,6 +143,15 @@ func testImportInventory(t *testing.T, scenario string) {
 					return err
 				}
 			}
+			for _, outcome := range []string{"strict-console", "runtime-failure", "diagnostic:unchanged", "needs-image", "diagnostic:changed"} {
+				if _, err := tx.Exec(ctx, "UPDATE import_preview_observations SET outcome=$1 WHERE target='screen:home'", outcome); err != nil {
+					return err
+				}
+				gap, repair, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], []*acceptance.Check{check})
+				if err != nil || (gap == "") != (outcome == "diagnostic:changed") || repair != (outcome == "strict-console" || outcome == "runtime-failure") {
+					t.Fatal(outcome, gap, repair, err)
+				}
+			}
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
 				return err
 			}

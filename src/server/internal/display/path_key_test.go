@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -47,6 +48,14 @@ func TestASandboxedMockupLoadsItsRelativeAssetsWithoutACookie(t *testing.T) {
 				target := page.ResolveReference(&url.URL{Path: relative})
 				target.Host = "127.0.0.1:" + strconv.Itoa(frame.Port)
 				res, body := get(t, target.String(), nil)
+				if relative == "" {
+					policy := res.Header.Get("Content-Security-Policy")
+					for _, directive := range []string{"default-src 'none'", "frame-src blob: data:", "connect-src 'none'", "sandbox allow-scripts allow-popups allow-forms"} {
+						if !strings.Contains("; "+policy+";", "; "+directive+";") {
+							t.Errorf("Saved page policy lost %q.", directive)
+						}
+					}
+				}
 				if len(res.Cookies()) != 0 {
 					t.Errorf("The answer to %s set the cookies %v.", relative, res.Cookies())
 				}

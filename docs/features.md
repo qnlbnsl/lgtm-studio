@@ -143,6 +143,35 @@ A running test keeps its assignment.
 
 ## Verifying interactive imports
 
+- **Use project reviews for imports** (implemented, 2026-12-20).
+  In Personal and Connect, an import is a project with a shorter workflow.
+  Keep the import inventory, parallel tasks, integration and evidence checks.
+  Use the existing project review service for each deliverable's independent review.
+  Record the reviewer, findings, risk scores and decisions in the same review history that feeds the project graphs.
+  Use the workflow's reviewer policy, full review rounds, escalation thresholds and approval limits.
+  Apply the repository's limits on automated review rounds.
+  A replacement reviewer continues the same review history.
+  An import needs no separate planning review or product test cycle.
+
+- **Score import findings by impact** (implemented, 2026-12-20, [issue 2502](issues.md#2502-a-browser-diagnostic-can-stop-a-working-import)).
+  In Personal and Connect, require evidence for the agreed outcome by default.
+  Reserve a clean console requirement for an explicit owner choice.
+  The browser reports console diagnostics separately from exceptions, blocked requests and incomplete actions.
+  The reviewer compares the same action and fixtures in the saved preview and a direct run of the same build when diagnosing a frame restriction.
+  A score below 150 is a minor note.
+  A score from 150 through 399 is a major defect.
+  A score of 400 or more is a blocker.
+  The chart gives those findings one, three and nine points respectively.
+  Record a repeated harmless diagnostic once with its affected views.
+  Let a verified interaction pass with a minor finding without spending a repair round.
+  Apply the same rule to browser observations and the independent verdict.
+  Keep missing evidence, broken required interactions and isolation violations blocking.
+  A missing graphics or media capability leaves verification open while the lead looks for a suitable runner.
+  Two identical incomplete reports or three consecutive incomplete reports pause verification.
+  An incomplete report uses no product review round.
+  For a canvas or stream, check the expected scene or frame progression and the response to a control.
+  Escalate only when Studio needs a decision on scope or access, or cannot resolve a material blocker.
+
 - **Mockup approval for subsequent projects** (agreed, 2026-12-18).
   Default to **Significant changes** for new screens, changed layouts and new interaction patterns.
   Offer **Automatic** and **Always** as alternatives.
