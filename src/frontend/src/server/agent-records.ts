@@ -71,7 +71,7 @@ const workerRoles: Partial<Record<AgentRole, WorkerRole>> = {
   [AgentRole.TEAM_LEAD]: 'team-lead',
 };
 
-interface DisplayWorker extends DisplayAgent {
+export interface DisplayWorker extends DisplayAgent {
   role: WorkerRole;
   startedByAgentId: string;
   branch?: string;

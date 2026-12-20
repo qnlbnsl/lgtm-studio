@@ -17,7 +17,7 @@ import {
   type AddSignInRequest, type CancelMachineSignInRequest, type SendSignInInputRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
 } from '@lgtm/api/signins';
 import { AccountLimitSignal } from '@lgtm/api/usage';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
@@ -839,24 +839,35 @@ signInTest('a registry-only harness can start a second account on a client with 
   await expect(dialog.getByText('Pasted. Press Enter to submit.')).toHaveCount(0);
 });
 
+// A checkpoint is picked from the conversation chip's menu, where it shows its machine, its age and that the machine is offline.
+async function pickCheckpoint(page: Page, conversation: Locator) {
+  await conversation.click();
+  const row = page.getByRole('menuitemradio').filter({ hasText: 'Earlier work' });
+  await expect(row).toContainText('Travel laptop · saved');
+  await expect(row).toContainText('Offline');
+  await row.click();
+}
+
 signInTest('New project pins the offline checkpoint and clears it when the account changes', async ({ page, rig }) => {
   rig.replies.studioSignIn = true;
   await enter(page, rig, '/harnesses');
   await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
     { type: 'new-project', machine: desk.id, repo: repository.id });
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-  const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+  const conversation = dialog.getByRole('button', { name: /\(Conversation\)$/ });
   await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Continue from the saved turn.');
-  await conversation.selectOption('source');
+  await pickCheckpoint(page, conversation);
   await expect(dialog.getByRole('alert')).toContainText('Travel laptop is offline');
   const account = dialog.getByRole('button', { name: /\(Account\)$/ });
   await account.click();
   await page.getByRole('menuitemradio', { name: 'Spare', ...exact }).click();
-  await expect(dialog.getByText(/No checkpoint is ready/)).toBeVisible();
+  await conversation.click();
+  await expect(page.getByRole('menu')).toContainText('No checkpoint is ready');
+  await page.keyboard.press('Escape');
   await account.click();
   await page.getByRole('menuitemradio', { name: 'Max', ...exact }).click();
-  await expect(conversation).toHaveValue('');
-  await conversation.selectOption('source');
+  await expect(conversation).toHaveAccessibleName('Fresh conversation (Conversation)');
+  await pickCheckpoint(page, conversation);
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
   const request = await recorded(rig.calls.project, 0, 'The selected checkpoint reached the project service.');
   expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });
@@ -876,10 +887,10 @@ for (const [scenario, change] of [
     await page.evaluate((opener) => (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog(opener),
       { type: 'new-project', machine: desk.id, repo: repository.id });
     const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
-    const conversation = dialog.getByRole('combobox', { name: 'Conversation', ...exact });
+    const conversation = dialog.getByRole('button', { name: /\(Conversation\)$/ });
     const create = dialog.getByRole('button', { name: 'Create project', ...exact });
     await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Keep this checkpoint.');
-    await conversation.selectOption('source');
+    await pickCheckpoint(page, conversation);
     await expect(create).toBeEnabled();
 
     rig.save(checking);
@@ -902,7 +913,7 @@ for (const [scenario, change] of [
       return;
     }
     await expect(dialog.getByRole('alert')).toContainText('Renamed laptop is offline');
-    await expect(conversation).toHaveValue('source');
+    await expect(conversation).toHaveAccessibleName('Continue Earlier work (Conversation)');
     await create.click();
     const request = await recorded(rig.calls.project, 0, 'The original checkpoint was submitted.');
     expect(request.body).toMatchObject({ signInId: MAX, recoverAgentId: 'source', recoverBackupId: 'checkpoint', recoverDisconnectedStartId: 'offline-start' });

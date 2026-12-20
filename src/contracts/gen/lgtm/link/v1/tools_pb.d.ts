@@ -43,7 +43,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
 import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
-import type { PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
+import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { RunState } from "./actions_pb.js";
@@ -506,8 +506,16 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "deferImportBaseline";
   } | {
     /**
+     * A project or team lead can recover its own checkout or a direct worker's.
+     *
+     * @generated from field: lgtm.link.v1.RepairCheckoutRequest repair_checkout = 62;
+     */
+    value: RepairCheckoutRequest;
+    case: "repairCheckout";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 62 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -949,6 +957,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: DeferImportBaselineResult;
     case: "deferImportBaseline";
+  } | {
+    /**
+     * The client consumes the assignment before returning a status to the lead.
+     *
+     * @generated from field: lgtm.link.v1.RepairCheckoutResult repair_checkout = 62;
+     */
+    value: RepairCheckoutResult;
+    case: "repairCheckout";
   } | {
     /**
      * What the Architecture tool answered.
@@ -6384,6 +6400,53 @@ export declare type SubmitSessionReportResult = Message<"lgtm.link.v1.SubmitSess
  * Use `create(SubmitSessionReportResultSchema)` to create a new message.
  */
 export declare const SubmitSessionReportResultSchema: GenMessage<SubmitSessionReportResult>;
+
+/**
+ * Request recovery of one managed checkout.
+ *
+ * @generated from message lgtm.link.v1.RepairCheckoutRequest
+ */
+export declare type RepairCheckoutRequest = Message<"lgtm.link.v1.RepairCheckoutRequest"> & {
+  /**
+   * Omit for the calling lead's own checkout.
+   *
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepairCheckoutRequest.
+ * Use `create(RepairCheckoutRequestSchema)` to create a new message.
+ */
+export declare const RepairCheckoutRequestSchema: GenMessage<RepairCheckoutRequest>;
+
+/**
+ * The client verifies the assignment before recovery.
+ *
+ * @generated from message lgtm.link.v1.RepairCheckoutResult
+ */
+export declare type RepairCheckoutResult = Message<"lgtm.link.v1.RepairCheckoutResult"> & {
+  /**
+   * Only the authenticated client may consume the assignment.
+   *
+   * @generated from field: lgtm.link.v1.CheckoutRecovery assignment = 1;
+   */
+  assignment?: CheckoutRecovery | undefined;
+
+  /**
+   * The client returns true after restoring the registration, false if already protected.
+   *
+   * @generated from field: bool repaired = 2;
+   */
+  repaired: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepairCheckoutResult.
+ * Use `create(RepairCheckoutResultSchema)` to create a new message.
+ */
+export declare const RepairCheckoutResultSchema: GenMessage<RepairCheckoutResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

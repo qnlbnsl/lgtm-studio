@@ -22,7 +22,7 @@ var (
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
-	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
+	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "read_design_record", "run_action", "read_action_run", "browser_tab"}
 	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "read_design_record", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run", "browser_tab"})

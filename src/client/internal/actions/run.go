@@ -501,9 +501,6 @@ func (r *Runner) removeWorktree(main, worktree string) {
 		_, _ = r.gitIn(ctx, main, "worktree", "remove", "--force", worktree)
 	}
 	_ = os.RemoveAll(worktree)
-	if main != "" {
-		_, _ = r.gitIn(ctx, main, "worktree", "prune")
-	}
 }
 
 // run is one run of an action.

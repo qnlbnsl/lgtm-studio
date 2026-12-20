@@ -64,6 +64,14 @@ The server keeps the approved view so the folder does not have to remain online.
 
 ## Studio memory and recovery
 
+- **Recover a managed checkout** (agreed, 2026-12-19).
+  In Personal and Connect modes, the client protects Git worktree registrations during cleanup.
+  A project lead or a team lead can restore its own registration or a direct worker's on the same machine.
+  A sandbox can update its own Git index and commit files.
+  The shared worktree registry stays read-only in the sandbox, including entries added after launch.
+  When a managed checkout fails the folder check, the chat offers "Repair and resume".
+  The client checks the registration before starting the agent.
+  Recovery preserves the working files and refuses a mismatch with the assigned branch.
 - **Private Studio data repository** (agreed, 2026-12-18).
   Offer regular backups of the entire Studio server database to a dedicated private Git repository.
   Give the owner recovery codes during setup and encrypt each backup before upload.
@@ -3759,6 +3767,8 @@ On 2026-12-19, the shared browser gained computed style checks for live and save
 Each check can name one element, up to 16 properties, a light or dark preference and up to four root data attributes.
 The import lead can direct teams to verify their own running pages before recording any screens.
 
+- **Check saved previews before scaling up** (idea, 2026-12-19). Studio should [prove a saved page works](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) before teams generate the remaining demos and screens. Reuse the same build across teams and send packaging failures back automatically.
+
 ## Workflow approval on the Actions page
 
 On 2026-12-19, the owner chose a new Actions page that lists the workflows beside the open workflow.
@@ -3768,3 +3778,32 @@ These ideas would behave the same way in every deployment mode, because the serv
 - **The import agent approves the imported workflows** (idea, 2026-12-19). The agent that imports a repository should read its workflows and approve them, because the owner trusts the workflows of their own repository. A workflow that errors later goes to an agent that finds the cause.
 - **Other continuous integration providers** (idea, 2026-12-19). Studio runs workflows in the GitHub Actions format today. Studio should run the files of other providers, or translate them into that format.
 - **Colours for workflow expressions** (idea, 2026-12-19). The file view could give each `${{ }}` expression its own colour. The bundled CodeMirror build does not export the decoration parts that this needs, so the bundle must be rebuilt first.
+
+## A project's command center on Home's grid
+
+On 2026-12-19, the owner chose to rebuild a project's command center on the grid that Home uses.
+"Edit" at the top right lets the owner drag, size, add and remove the widgets.
+A small widget shows one figure, and a Medium or Large one lists what it counts.
+The list of workers has a ceiling, scrolls inside its widget and shows the running workers first.
+The Widgets panel also offers the widgets that add-ons bring to Home, limited to the project's repository.
+The sample mode keeps its earlier command center, because it has no server to read.
+The ideas below would behave the same in every deployment mode with a server.
+
+- **Keep the project layout on the server** (idea, 2026-12-19). The layout is kept in the browser today, so a second browser shows the usual layout. The server could keep it beside Home's command centers.
+- **A layout for each project** (idea, 2026-12-19). One layout serves every project today. A project with many workers or no workflows might want its own.
+- **The repository command center on the same grid** (idea, 2026-12-19). A repository's command center still uses the older fixed grid with its own widget menu.
+
+## New project as a composer
+
+On 2026-12-19, the owner chose to rebuild the New project dialog as a composer, the way coding agents start a task.
+The goal box carries the project lead's harness, model and effort, and the Create project button.
+The machine, the repository and the branch to merge into sit on one line above the goal box.
+The conversation, the permission, the run mode and the sign-in are chips below the goal box.
+The conversation chip offers a fresh conversation, or an earlier project's lead to continue.
+Each earlier lead shows its project, that project's goal when the website knows it, its machine, when it was saved, and whether the machine is offline.
+The dialog has no Cancel button, because its close button and Escape close it.
+The sample mode keeps its earlier dialog, because it has no server to read.
+The ideas below would behave the same in every deployment mode with a server.
+
+- **The goal of an earlier project from the server** (idea, 2026-12-19). A saved checkpoint names its project, machine and time. The website adds the goal only when it still knows that project, so the checkpoint record could carry the goal itself.
+- **The sample dialog as a composer** (idea, 2026-12-19). The sample mode still draws the older form with one setting per row.

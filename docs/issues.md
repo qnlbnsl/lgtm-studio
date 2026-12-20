@@ -3276,6 +3276,25 @@ Onboarding always opened the registry dialog in add-another-account mode.
 The Agents step now shows the failed attempt and reopens its account on the client that ran it.
 The same website handles retries in both deployment modes.
 
+## 2498. A staged start loses the team role and checkout assignment
+
+On 2026-12-19, a resume test reproduced the lost Git registration from issue 2496.
+The server prepared the correct checkout assignment.
+Its copy of the start command dropped the assignment before the client could see it.
+The same copy omitted the team lead and import worker flags that select the tools an agent sees.
+
+In Personal and Connect modes, the server now checks and copies the recovery assignment.
+It also preserves both role flags.
+The client protects managed worktrees from Git pruning.
+It can restore a missing registration on Resume or when the responsible lead calls `repair_checkout`.
+The tests in `src/linktest/repair_checkout_test.go` exercise both paths.
+
+A second test showed that a sandbox with write access to the shared registry could unlock a sibling before pruning.
+In Personal and Connect modes, the sandbox now sees the registry read-only.
+The client grants write access to the checkout's private Git directory only when the registration points back to that checkout.
+The Git lock and registration files stay read-only.
+The test in `src/client/internal/sandbox/external_checkout_runtime_test.go` checks a worker commit, a locked lead and an unlocked sibling.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
@@ -5962,3 +5981,39 @@ The browser retires its idle tabs independently of those servers.
 The tool list in `src/client/internal/runner/tools.go` lets a lead start a preview and check its status.
 The lead needs a way to release a preview once its team and reviewers are finished.
 This remains open.
+
+## 2499. The review browser cannot verify embedded demos or show where requests went
+
+On 2026-12-19, an independent browser loaded four framed component demos and their four standalone views.
+The review browser blocked the embedded views with its frame policy.
+It also forwarded requests only for the top frame.
+Its report omitted request destinations, so a reviewer could not verify that traffic stayed on the development machine.
+
+In Personal and Connect, a blocked inspection should identify the missing evidence and keep the finding with Studio.
+The reviewer needs evidence for the content of a same-origin preview frame and a count of attempted requests outside the preview.
+A report should distinguish blocked attempts from delivered requests and omit sensitive addresses and query strings.
+
+## 2500. A reply repeated the full question in chat
+
+On 2026-12-19, the chat showed the prompt that Studio sends to the agent.
+The owner had to scroll past the original question to find the answer.
+The earlier card also repeated both texts.
+
+In Personal and Connect, a linked reply shows the question on one line and the first three lines of the answer.
+Each opens separately.
+The earlier card folds only when the delivered reply is visible in the loaded conversation.
+A failed delivery keeps its recovery instructions visible.
+
+## 2501. A saved demo can show component source instead of the component
+
+On 2026-12-19, the live component preview rendered correctly while saved entries displayed source text.
+The recorder checked that the path existed but accepted an uncompiled source file as the demonstration page.
+The saved viewer serves the committed file directly.
+
+An isolated build from the same preview sources produced 75 pages with shared scripts, styles and fonts.
+All 300 combinations rendered through the saved page handler in light and dark at widths of 390 and 1,440 pixels.
+The earlier live check used 1,280 pixels for desktop.
+These results establish rendering at the measured sizes only.
+The experiment left the saved revision unchanged.
+
+The [proposed prevention checks](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) cover recording, integration and review.

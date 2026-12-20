@@ -45,6 +45,7 @@ message lgtm.link.v1.StartAgent
   93 map_tools bool
   94 team_lead bool
   95 import_worker bool
+  96 checkout_recovery lgtm.link.v1.CheckoutRecovery
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt
@@ -275,3 +276,9 @@ enum lgtm.link.v1.AgentTerminalState
   3 AGENT_TERMINAL_STATE_IDLE
   4 AGENT_TERMINAL_STATE_EXITED
   5 AGENT_TERMINAL_STATE_WAITING
+message lgtm.link.v1.CheckoutRecovery
+  1 agent_id string
+  2 branch string
+  3 worktree_path string
+  4 repository_path string
+  5 repository_target lgtm.link.v1.FolderTarget

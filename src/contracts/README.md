@@ -5,6 +5,22 @@ The owner decided on 2026-11-23 to split the product into a website, a server an
 The three parts meet only here, so that one part can be rewritten without the others.
 The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls, on 2026-11-12.
 
+### How a lead recovers a checkout
+
+On 2026-12-19, Studio added `repair_checkout` for project and team leads in Personal and Connect modes.
+Omit `worker_id` for the lead's own worktree.
+The server checks the current assignment on every call.
+Only a writable lead can request its own worktree or a direct worker's worktree on the same machine.
+The client receives the saved repository, worktree and branch in `CheckoutRecovery`.
+It returns only the outcome to the agent.
+A successful call with `repaired` set to false means the registration already worked.
+Recovery never starts a worker turn.
+
+A resume can carry the same assignment in `StartAgent.checkout_recovery`.
+The client can restore a missing Git registration when the repository roots, worktree pointer, branch ownership and files all check out.
+It keeps working files intact.
+The agent can retry the interrupted operation once the checkout is ready.
+
 ### How a verified import reaches GitHub
 
 On 2026-12-18, Studio added the GitHub destination to the import invitation in Personal and Connect modes.

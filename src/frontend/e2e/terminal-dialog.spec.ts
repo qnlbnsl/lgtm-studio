@@ -206,7 +206,7 @@ test('The mock server serves the sample builder at its dialog', async () => {
 // roster does, and the repository's command center shows its project lead's dialog on the lead's tag.
 test('The command center shows a worker at a dialog as a question', async ({ page, website }) => {
   await withSample(page, website, ({ project }) => `/p/${project.id}/center`, async (rig) => {
-    const row = page.locator('.cc-row', { hasText: rig.sample.dialogWorker.name });
+    const row = page.getByRole('region', { name: 'Workers', ...exact }).getByRole('listitem').filter({ hasText: rig.sample.dialogWorker.name });
     await expect(row.locator('.warn-text', { hasText: /^Question$/ })).toBeVisible();
     rig.closeDialog();
     await expect(row.getByText('Working', exact)).toBeVisible();

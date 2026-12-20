@@ -193,6 +193,30 @@ resumeTest('Resume continues a stopped lead with the text of the box, and withou
   expect(second.requestKey).not.toBe(first.requestKey);
 });
 
+resumeTest('Repair and resume is available only for a failed managed checkout', async ({ page, peer }) => {
+  const { startedAt: _started, ...unstarted } = lead;
+  const failed: Agent = {
+    ...unstarted, state: AgentState.FAILED, threadRevision: 2n, canResume: true,
+    failure: { beforeStart: true, reason: AgentFailureReason.FOLDER_CHANGED },
+  };
+  await openLead(page, peer, failed, [goal]);
+  await expect(resumeButton(page)).toBeEnabled();
+  const repair = region(page).getByRole('button', { name: 'Repair and resume', exact: true });
+  await expect(repair).toHaveCount(0);
+  saveAgent(peer, { ...failed, branch: 'lgtm/test', worktreePath: '/worktrees/test' });
+  await expect(region(page).getByText(/restore a missing Git registration/)).toBeVisible();
+  await expect(repair).toBeEnabled();
+  saveMachine(peer, ClientState.OFFLINE);
+  await expect(repair).toBeDisabled();
+  saveMachine(peer, ClientState.ONLINE);
+  await repair.click();
+  const first = await call(peer.resume.calls, 0, 'ResumeAgent for the managed checkout');
+  expect(first.body.agentId).toBe(lead.id);
+  expect(first.body.text).toBeUndefined();
+  expect(first.reply({ turn: 3n })).toBe(true);
+  await expect(repair).toBeDisabled();
+});
+
 resumeTest('Resume waits for the server and the machine, and names a missing session', async ({ page, peer }) => {
   const { startedAt: _started, ...unstarted } = lead;
   const signedOut: Agent = {

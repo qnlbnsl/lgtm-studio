@@ -94,6 +94,7 @@ message lgtm.link.v1.CallToolRequest
   59 read_design_record lgtm.link.v1.ReadDesignRecordRequest oneof=tool
   60 start_import_preview lgtm.link.v1.StartImportPreviewRequest oneof=tool
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineRequest oneof=tool
+  62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
@@ -148,6 +149,7 @@ message lgtm.link.v1.CallToolResponse
   59 read_design_record lgtm.link.v1.ReadDesignRecordResult oneof=result
   60 start_import_preview lgtm.link.v1.StartImportPreviewResult oneof=result
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineResult oneof=result
+  62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartImportPreviewRequest
@@ -401,3 +403,8 @@ message lgtm.link.v1.SubmitSessionReportRequest
   4 improvement string
   5 category string
 message lgtm.link.v1.SubmitSessionReportResult
+message lgtm.link.v1.RepairCheckoutRequest
+  1 worker_id string
+message lgtm.link.v1.RepairCheckoutResult
+  1 assignment lgtm.link.v1.CheckoutRecovery
+  2 repaired bool

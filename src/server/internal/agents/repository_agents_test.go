@@ -193,6 +193,10 @@ SELECT EXISTS (SELECT FROM folder_holds WHERE agent_id = $1)
 	if start := f.lastStart(t); start.GetResolvedPath() != worktree || start.WorktreeBranch != nil {
 		t.Fatalf("The resumed lead started in %q, want its kept worktree.", start.GetResolvedPath())
 	}
+	g := f.lastStart(t).GetCheckoutRecovery()
+	if g.GetAgentId() != lead.agent || g.GetBranch() != branch || g.GetWorktreePath() != worktree || g.GetRepositoryPath() != "/checkout/"+lead.folder || g.GetRepositoryTarget().GetFolderId() != lead.folder {
+		t.Fatalf("The resumed lead lost the recovery assignment: %v", g)
+	}
 }
 
 // TestRepositoryAgentRoleAndArchivedProject shows the lead of a repository project as the

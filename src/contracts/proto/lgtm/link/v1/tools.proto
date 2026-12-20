@@ -167,8 +167,10 @@ message CallToolRequest {
     StartImportPreviewRequest start_import_preview = 60;
     // Leave a failed baseline pending for a later import.
     DeferImportBaselineRequest defer_import_baseline = 61;
+    // A project or team lead can recover its own checkout or a direct worker's.
+    RepairCheckoutRequest repair_checkout = 62;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 62 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -284,6 +286,8 @@ message CallToolResponse {
     StartImportPreviewResult start_import_preview = 60;
     // The failed baseline was deferred.
     DeferImportBaselineResult defer_import_baseline = 61;
+    // The client consumes the assignment before returning a status to the lead.
+    RepairCheckoutResult repair_checkout = 62;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -2370,3 +2374,17 @@ message SubmitSessionReportRequest {
 
 // SubmitSessionReportResult acknowledges a saved retrospective.
 message SubmitSessionReportResult {}
+
+// Request recovery of one managed checkout.
+message RepairCheckoutRequest {
+  // Omit for the calling lead's own checkout.
+  string worker_id = 1;
+}
+
+// The client verifies the assignment before recovery.
+message RepairCheckoutResult {
+  // Only the authenticated client may consume the assignment.
+  CheckoutRecovery assignment = 1;
+  // The client returns true after restoring the registration, false if already protected.
+  bool repaired = 2;
+}

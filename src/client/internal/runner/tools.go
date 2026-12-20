@@ -364,6 +364,11 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"archived": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
+	case *linkv1.CallToolResponse_RepairCheckout:
+		if result.RepairCheckout.GetAssignment() != nil {
+			return toolError("The client did not verify the checkout.")
+		}
+		value = map[string]any{"ready": true, "repaired": result.RepairCheckout.GetRepaired()}
 	case *linkv1.CallToolResponse_StartImportPreview:
 		preview := toolValue(result.StartImportPreview.ProtoReflect())
 		if result.StartImportPreview.Diagnostic == "" {
@@ -566,7 +571,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if lookup, isMap := mapToolLookups[name]; isMap {
 		return architectureToolRequest(lookup, raw)
 	}
-	if name == "start_worker" || name == "message_worker" {
+	if name == "start_worker" || name == "message_worker" || name == "repair_checkout" {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -819,6 +824,8 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"before": map[string]any{"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
 				"description": "Pass next_before from the last result to read older messages."},
 		})},
+		{"repair_checkout", object("Check and protect your managed checkout, or supply worker_id for a direct worker on this machine. Restore a missing Git registration only when the files match the assigned branch. Never edits files or starts a turn.",
+			map[string]any{"worker_id": str("Optional direct worker ID. Omit to repair your own checkout.")})},
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
@@ -1100,7 +1107,7 @@ var (
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
-	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool}, leadAndRepositoryToolNames...)
+	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")

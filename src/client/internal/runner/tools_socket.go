@@ -443,7 +443,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 			}
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
+	case *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
@@ -471,6 +471,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	defer cancel()
 	response, err := r.opts.Tools.CallTool(ctx, request)
 	switch {
+	case err == nil && response.GetRepairCheckout().GetAssignment() != nil:
+		return r.repairToolResult(ctx, request, response), nil
 	case err == nil && response.GetResult() != nil && request.GetRequestPersonalFile() != nil:
 		return r.personalFileCopy(folder, agent, request.GetCallId(), request.GetRequestPersonalFile().GetPath(), response)
 	case err == nil && response.GetResult() != nil:

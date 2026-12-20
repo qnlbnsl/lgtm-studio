@@ -183,7 +183,7 @@ harnessTest('the harnesses appear in order on the page and in New project', asyn
   await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
   await page.keyboard.press('Escape');
-  await dialog.getByRole('button', { name: 'Cancel', ...exact }).click();
+  await dialog.getByRole('button', { name: 'Close', ...exact }).click();
 });
 
 harnessTest('machine details and search find the selected harness on narrow screens', async ({ page, rig }) => {

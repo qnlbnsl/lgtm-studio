@@ -1352,9 +1352,11 @@ type StartAgent struct {
 	// Narrow the lead set for a team lead. The server checks the stored role independently.
 	TeamLead bool `protobuf:"varint,94,opt,name=team_lead,json=teamLead,proto3" json:"team_lead,omitempty"`
 	// Omit owner-only tools for workers in an import project.
-	ImportWorker  bool `protobuf:"varint,95,opt,name=import_worker,json=importWorker,proto3" json:"import_worker,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ImportWorker bool `protobuf:"varint,95,opt,name=import_worker,json=importWorker,proto3" json:"import_worker,omitempty"`
+	// On resume only, verify the saved checkout against its original repository before launch.
+	CheckoutRecovery *CheckoutRecovery `protobuf:"bytes,96,opt,name=checkout_recovery,json=checkoutRecovery,proto3" json:"checkout_recovery,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1644,6 +1646,13 @@ func (x *StartAgent) GetImportWorker() bool {
 		return x.ImportWorker
 	}
 	return false
+}
+
+func (x *StartAgent) GetCheckoutRecovery() *CheckoutRecovery {
+	if x != nil {
+		return x.CheckoutRecovery
+	}
+	return nil
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4479,6 +4488,88 @@ func (x *RegistryAccountCheck) GetFailure() v1.RegistryCheckFailure {
 	return v1.RegistryCheckFailure(0)
 }
 
+// CheckoutRecovery is a server-issued assignment. Never take a path or branch from a tool caller.
+type CheckoutRecovery struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The owner of the managed worktree.
+	AgentId string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// The branch already assigned to the worktree.
+	Branch string `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The exact recorded client worktree.
+	WorktreePath string `protobuf:"bytes,3,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
+	// The attached repository on this machine.
+	RepositoryPath string `protobuf:"bytes,4,opt,name=repository_path,json=repositoryPath,proto3" json:"repository_path,omitempty"`
+	// The identity of the attached repository.
+	RepositoryTarget *FolderTarget `protobuf:"bytes,5,opt,name=repository_target,json=repositoryTarget,proto3" json:"repository_target,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CheckoutRecovery) Reset() {
+	*x = CheckoutRecovery{}
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckoutRecovery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckoutRecovery) ProtoMessage() {}
+
+func (x *CheckoutRecovery) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_agents_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckoutRecovery.ProtoReflect.Descriptor instead.
+func (*CheckoutRecovery) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_agents_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *CheckoutRecovery) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *CheckoutRecovery) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *CheckoutRecovery) GetWorktreePath() string {
+	if x != nil {
+		return x.WorktreePath
+	}
+	return ""
+}
+
+func (x *CheckoutRecovery) GetRepositoryPath() string {
+	if x != nil {
+		return x.RepositoryPath
+	}
+	return ""
+}
+
+func (x *CheckoutRecovery) GetRepositoryTarget() *FolderTarget {
+	if x != nil {
+		return x.RepositoryTarget
+	}
+	return nil
+}
+
 var File_lgtm_link_v1_agents_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_agents_proto_rawDesc = "" +
@@ -4492,7 +4583,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xa7\x0e\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xf4\x0e\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4537,7 +4628,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"importLead\x12\x1b\n" +
 	"\tmap_tools\x18] \x01(\bR\bmapTools\x12\x1b\n" +
 	"\tteam_lead\x18^ \x01(\bR\bteamLead\x12#\n" +
-	"\rimport_worker\x18_ \x01(\bR\fimportWorkerB\x0f\n" +
+	"\rimport_worker\x18_ \x01(\bR\fimportWorker\x12K\n" +
+	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecoveryB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
@@ -4796,7 +4888,13 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x14RegistryAccountCheck\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x14\n" +
 	"\x05works\x18\x02 \x01(\bR\x05works\x127\n" +
-	"\afailure\x18\x03 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\afailure*f\n" +
+	"\afailure\x18\x03 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\afailure\"\xdc\x01\n" +
+	"\x10CheckoutRecovery\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12#\n" +
+	"\rworktree_path\x18\x03 \x01(\tR\fworktreePath\x12'\n" +
+	"\x0frepository_path\x18\x04 \x01(\tR\x0erepositoryPath\x12G\n" +
+	"\x11repository_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\x10repositoryTarget*f\n" +
 	"\fAgentRunMode\x12\x1e\n" +
 	"\x1aAGENT_RUN_MODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12AGENT_RUN_MODE_ACP\x10\x01\x12\x1e\n" +
@@ -4917,7 +5015,7 @@ func file_lgtm_link_v1_agents_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_agents_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_lgtm_link_v1_agents_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(AgentRunMode)(0),                 // 0: lgtm.link.v1.AgentRunMode
 	(AgentTerminalState)(0),           // 1: lgtm.link.v1.AgentTerminalState
@@ -4964,67 +5062,70 @@ var file_lgtm_link_v1_agents_proto_goTypes = []any{
 	(*TurnEnded)(nil),                 // 42: lgtm.link.v1.TurnEnded
 	(*AgentEnded)(nil),                // 43: lgtm.link.v1.AgentEnded
 	(*RegistryAccountCheck)(nil),      // 44: lgtm.link.v1.RegistryAccountCheck
-	(*GitIdentity)(nil),               // 45: lgtm.link.v1.GitIdentity
-	(*FolderTarget)(nil),              // 46: lgtm.link.v1.FolderTarget
-	(*v1.ModelLaunchPolicy)(nil),      // 47: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil), // 48: lgtm.v1.ModelObservedSelection
-	(*AccountUsageObserved)(nil),      // 49: lgtm.link.v1.AccountUsageObserved
-	(v1.ModelEffort)(0),               // 50: lgtm.v1.ModelEffort
-	(v1.ModelLaunchTier)(0),           // 51: lgtm.v1.ModelLaunchTier
-	(*TurnModelUsage)(nil),            // 52: lgtm.link.v1.TurnModelUsage
-	(v1.RegistryCheckFailure)(0),      // 53: lgtm.v1.RegistryCheckFailure
+	(*CheckoutRecovery)(nil),          // 45: lgtm.link.v1.CheckoutRecovery
+	(*GitIdentity)(nil),               // 46: lgtm.link.v1.GitIdentity
+	(*FolderTarget)(nil),              // 47: lgtm.link.v1.FolderTarget
+	(*v1.ModelLaunchPolicy)(nil),      // 48: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil), // 49: lgtm.v1.ModelObservedSelection
+	(*AccountUsageObserved)(nil),      // 50: lgtm.link.v1.AccountUsageObserved
+	(v1.ModelEffort)(0),               // 51: lgtm.v1.ModelEffort
+	(v1.ModelLaunchTier)(0),           // 52: lgtm.v1.ModelLaunchTier
+	(*TurnModelUsage)(nil),            // 53: lgtm.link.v1.TurnModelUsage
+	(v1.RegistryCheckFailure)(0),      // 54: lgtm.v1.RegistryCheckFailure
 }
 var file_lgtm_link_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.link.v1.AgentStarts.starts:type_name -> lgtm.link.v1.HeldAgentStart
 	12, // 1: lgtm.link.v1.StartAgent.permission_level:type_name -> lgtm.link.v1.PermissionLevel
 	2,  // 2: lgtm.link.v1.StartAgent.tool_set:type_name -> lgtm.link.v1.AgentToolSet
-	45, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
+	46, // 3: lgtm.link.v1.StartAgent.git_identity:type_name -> lgtm.link.v1.GitIdentity
 	0,  // 4: lgtm.link.v1.StartAgent.run_mode:type_name -> lgtm.link.v1.AgentRunMode
-	46, // 5: lgtm.link.v1.StartAgent.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	47, // 6: lgtm.link.v1.StartAgent.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	1,  // 7: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
-	48, // 8: lgtm.link.v1.AgentTerminalReport.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	19, // 9: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
-	3,  // 10: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
-	19, // 11: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
-	4,  // 12: lgtm.link.v1.MessageDelivered.outcome:type_name -> lgtm.link.v1.MessageDeliveryOutcome
-	5,  // 13: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
-	31, // 14: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
-	6,  // 15: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
-	44, // 16: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
-	32, // 17: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
-	32, // 18: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
-	33, // 19: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
-	49, // 20: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
-	12, // 21: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
-	32, // 22: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
-	50, // 23: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	51, // 24: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
-	50, // 25: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
-	35, // 26: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
-	48, // 27: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 28: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
-	48, // 29: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	8,  // 30: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
-	38, // 31: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
-	39, // 32: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
-	41, // 33: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
-	40, // 34: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
-	48, // 35: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	13, // 36: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
-	7,  // 37: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
-	9,  // 38: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
-	10, // 39: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
-	52, // 40: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
-	48, // 41: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	11, // 42: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
-	48, // 43: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	53, // 44: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	47, // 5: lgtm.link.v1.StartAgent.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	48, // 6: lgtm.link.v1.StartAgent.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	45, // 7: lgtm.link.v1.StartAgent.checkout_recovery:type_name -> lgtm.link.v1.CheckoutRecovery
+	1,  // 8: lgtm.link.v1.AgentTerminalReport.state:type_name -> lgtm.link.v1.AgentTerminalState
+	49, // 9: lgtm.link.v1.AgentTerminalReport.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	19, // 10: lgtm.link.v1.Prompt.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	3,  // 11: lgtm.link.v1.MessageAttachment.kind:type_name -> lgtm.link.v1.AttachmentKind
+	19, // 12: lgtm.link.v1.Steer.attachments:type_name -> lgtm.link.v1.MessageAttachment
+	4,  // 13: lgtm.link.v1.MessageDelivered.outcome:type_name -> lgtm.link.v1.MessageDeliveryOutcome
+	5,  // 14: lgtm.link.v1.AgentIdleClose.outcome:type_name -> lgtm.link.v1.IdleCloseOutcome
+	31, // 15: lgtm.link.v1.HarnessDescribed.description:type_name -> lgtm.link.v1.HarnessDescription
+	6,  // 16: lgtm.link.v1.HarnessDescribed.failure:type_name -> lgtm.link.v1.HarnessDescriptionFailure
+	44, // 17: lgtm.link.v1.HarnessDescribed.registry_account:type_name -> lgtm.link.v1.RegistryAccountCheck
+	32, // 18: lgtm.link.v1.HarnessDescription.modes:type_name -> lgtm.link.v1.HarnessOption
+	32, // 19: lgtm.link.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.link.v1.HarnessOption
+	33, // 20: lgtm.link.v1.HarnessDescription.models:type_name -> lgtm.link.v1.HarnessModel
+	50, // 21: lgtm.link.v1.HarnessDescription.account_usage:type_name -> lgtm.link.v1.AccountUsageObserved
+	12, // 22: lgtm.link.v1.HarnessDescription.levels:type_name -> lgtm.link.v1.PermissionLevel
+	32, // 23: lgtm.link.v1.HarnessModel.efforts:type_name -> lgtm.link.v1.HarnessOption
+	51, // 24: lgtm.link.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	52, // 25: lgtm.link.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
+	51, // 26: lgtm.link.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
+	35, // 27: lgtm.link.v1.AgentStarted.repository_file:type_name -> lgtm.link.v1.RepositoryFile
+	49, // 28: lgtm.link.v1.AgentStarted.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 29: lgtm.link.v1.AgentStartFailed.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 30: lgtm.link.v1.AgentStartFailed.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	8,  // 31: lgtm.link.v1.ThreadOutput.kind:type_name -> lgtm.link.v1.ThreadOutputKind
+	38, // 32: lgtm.link.v1.ThreadOutput.text:type_name -> lgtm.link.v1.OutputText
+	39, // 33: lgtm.link.v1.ThreadOutput.tool:type_name -> lgtm.link.v1.OutputTool
+	41, // 34: lgtm.link.v1.ThreadOutput.note:type_name -> lgtm.link.v1.OutputNote
+	40, // 35: lgtm.link.v1.ThreadOutput.tool_output:type_name -> lgtm.link.v1.OutputToolOutput
+	49, // 36: lgtm.link.v1.ThreadOutput.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	13, // 37: lgtm.link.v1.OutputTool.status:type_name -> lgtm.link.v1.ToolStatus
+	7,  // 38: lgtm.link.v1.OutputTool.kind:type_name -> lgtm.link.v1.ToolKind
+	9,  // 39: lgtm.link.v1.OutputNote.kind:type_name -> lgtm.link.v1.OutputNoteKind
+	10, // 40: lgtm.link.v1.TurnEnded.outcome:type_name -> lgtm.link.v1.TurnOutcome
+	53, // 41: lgtm.link.v1.TurnEnded.usage:type_name -> lgtm.link.v1.TurnModelUsage
+	49, // 42: lgtm.link.v1.TurnEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	11, // 43: lgtm.link.v1.AgentEnded.reason:type_name -> lgtm.link.v1.AgentReportReason
+	49, // 44: lgtm.link.v1.AgentEnded.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	54, // 45: lgtm.link.v1.RegistryAccountCheck.failure:type_name -> lgtm.v1.RegistryCheckFailure
+	47, // 46: lgtm.link.v1.CheckoutRecovery.repository_target:type_name -> lgtm.link.v1.FolderTarget
+	47, // [47:47] is the sub-list for method output_type
+	47, // [47:47] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_agents_proto_init() }
@@ -5064,7 +5165,7 @@ func file_lgtm_link_v1_agents_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_agents_proto_rawDesc), len(file_lgtm_link_v1_agents_proto_rawDesc)),
 			NumEnums:      14,
-			NumMessages:   31,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

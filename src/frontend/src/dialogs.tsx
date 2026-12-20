@@ -4,7 +4,8 @@ import { live, refuse } from './lib';
 // Dialogs that belong to no single screen: the quick switcher, New project,
 // the merge review, and provider sign-in.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
-import { Icon, cx, followed, go, store, update, useKey } from './lib';
+import type { ComponentChildren } from 'preact';
+import { Icon, ago, cx, followed, go, store, update, useKey } from './lib';
 import {
   usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
   HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, offeredLevel, stageWord,
@@ -14,13 +15,13 @@ import * as act from './actions';
 import * as board from './live/board';
 import * as mocks from './live/mocks';
 import { PermissionLevel } from '@lgtm/api/agents';
-import { type InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
+import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { ClientState } from '@lgtm/api/clients';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
 import { verifiedOn } from './server/signins';
-import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
+import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
-import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
+import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import { usageOffered } from './server/usage';
 import {
@@ -28,7 +29,7 @@ import {
 } from './server/agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './server/agent-copy';
 import { currentMachine, projectReady, retainedAgent } from './server/agent-records';
-import { leadRunMode } from './server/interactive';
+import { interactiveSupportText, leadRunMode } from './server/interactive';
 import { useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
 import type { SessionScope } from './server/sync';
@@ -230,7 +231,7 @@ interface LeadPick { harness?: string; modelId?: string; modelLabel?: string; ef
 // Once the form was submitted, Run on and Repository each keep their own selection, and only an explicit choice of
 // the person in that selector replaces one. The fact is part of the form, so every path that carries the form carries it.
 // The merge target is a branch name, or empty for the repository's main branch. The line of the plan comes with the dialog.
-interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string }
+interface RecoveryPick { scope: SessionScope; lookup: string; agentId: string; backupId: string; disconnectedStartId: string; projectName: string }
 interface CreationForm { recovery?: RecoveryPick; explicitHarness?: boolean; goal: string; clientId: string; repo: string; name: string; lead: LeadPick; runMode?: RunMode; mergeTarget: string; planGoalId?: string; submitted: boolean }
 interface RepositoryStage { intent: RepositoryIntent; confirmed?: { repositoryId: string; folderId: string } }
 interface ProjectStage { intent: ProjectIntent; receipt?: { projectId: string; leadAgentId: string } }
@@ -560,10 +561,6 @@ function RealNewProject({ s, d }: DialogProps) {
       .then((r) => receive(r.backups), () => receive());
     return () => cancel.abort();
   }, [request]);
-  const resetRecovery = () => {
-    edit({ recovery: undefined });
-    setRefresh((value) => value + 1);
-  };
 
   const report = scope && realLeadChoiceOptions(scope, clientId, leadSignIn.id).find((choice) => choice.harness === harness);
   const offered = report?.result;
@@ -589,108 +586,129 @@ function RealNewProject({ s, d }: DialogProps) {
     const option = id === undefined ? undefined : list.find((o) => o.id === id);
     return option ? option.label || option.id : saved || id || empty;
   };
-  const trigger = (label: string) => <><span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
-  return <Dialog title={tx('dialogs.real_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
-      {why && <span class="why" style={{ overflowWrap: 'anywhere' }}>{why}</span>}
-      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.real_new_project.cancel')}</button>
-      <button type="submit" class="btn primary" disabled={!canCreate} aria-busy={busy}>
-        {busy ? tx('dialogs.real_new_project.creating') : tx('dialogs.real_new_project.create_project')}
-      </button>
-    </>}>
-    <div class="field">
-      <label for="np-goal">{tx('dialogs.real_new_project.goal')}</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => edit({ goal: e.currentTarget.value })} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+  const trigger = (label: string, icon?: string) => <>{icon && <Icon name={icon} size={14} />}<span class="truncate" title={label}>{label}</span><Icon name="chevron-down" size={12} /></>;
+  // A setting shown as a chip: a native control, so the keyboard and a screen reader treat it as the field it is.
+  const chip = (icon: string, control: ComponentChildren, tip?: string, menu = true) => <span class={cx('np-field', menu && 'np-select')} data-tip={tip}>
+    <Icon name={icon} size={14} />{control}{menu && <Icon name="chevron-down" size={12} />}
+  </span>;
+  const pickCheckpoint = (b: SessionBackupSummary) => {
+    if (!scope) return;
+    edit({ recovery: { scope, lookup, agentId: b.agentId, backupId: b.backupId, disconnectedStartId: b.disconnectedStartId, projectName: b.projectName }, runMode: RunMode.ACP });
+  };
+  // A checkpoint names the earlier project that it continues, that project's goal when the website knows it, and where and when it was saved.
+  const checkpointRow = (b: SessionBackupSummary): MenuItem => ({
+    id: 'checkpoint:' + b.agentId, label: b.projectName, checked: b.agentId === selected?.agentId, onSelect: () => pickCheckpoint(b),
+    hint: <>
+      {s.projects.find((p) => p.lead === b.agentId)?.goal && <span class="np-checkpoint-goal">{s.projects.find((p) => p.lead === b.agentId)!.goal}</span>}
+      <span class="np-checkpoint-meta">
+        {b.savedAt ? tx('recovery.saved', { machine: b.machineName, ago: ago(Number(b.savedAt.seconds) * 1000) }) : b.machineName}
+        {b.disconnectedStartId && <span class="badge warn">{tx('recovery.offline')}</span>}
+      </span>
+    </>,
+  });
+  const checkpointStatus = !portable ? tx('recovery.unsupported', { harness: harnessName })
+    : !verified ? tx('recovery.unverified')
+    : !listing ? null
+    : !listing.backups ? tx('recovery.unavailable')
+    : !backups.length ? tx('recovery.empty') : null;
+  const conversationItems = (): MenuItem[] => [
+    { id: 'fresh', icon: 'plus', label: tx('recovery.fresh'), checked: !recovery, onSelect: () => edit({ recovery: undefined }) },
+    { id: 'sep', sep: true },
+    { id: 'earlier', heading: tx('recovery.earlier') },
+    ...(portable && verified && !listing ? [{ id: 'loading', label: tx('recovery.loading'), disabled: true }]
+      : checkpointStatus ? [{ id: 'status', label: tx('recovery.none'), why: checkpointStatus, disabled: true }]
+      : backups.map(checkpointRow)),
+    ...(listing ? [{ id: 'sep-2', sep: true }, { id: 'refresh', icon: 'refresh-cw', label: tx('recovery.refresh'), onSelect: () => setRefresh((value) => value + 1) }] : []),
+  ];
+  // What the owner must know before creating: a picked checkpoint's state, and why Create project is unavailable.
+  const recoveryNote = !recovery ? null
+    : !verified ? <small>{tx('recovery.unverified')}</small>
+    : !listing ? <small role="status">{tx('recovery.loading')}</small>
+    : !listing.backups ? <small role="status">{tx('recovery.unavailable')}</small>
+    : !selected ? <span role="alert" class="callout warn">{tx('recovery.changed')}</span>
+    : <>
+      <small>{tx('recovery.checkout')}</small>
+      {selected.disconnectedStartId && <div role="alert" class="callout warn">{tx('recovery.takeover', { machine: selected.machineName })}</div>}
+    </>;
+  const runMode = runModeFor(harness, report?.interactiveSupport, form.current.runMode);
+  const interactiveOffered = report?.interactiveSupport === InteractiveSupport.AVAILABLE;
+  const runModeReason = interactiveOffered ? undefined : interactiveSupportText(report?.interactiveSupport);
+  return <Dialog title={tx('dialogs.real_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} initialFocus="#np-goal">
+    <div class="np-place" role="group" aria-label={tx('dialogs.real_new_project.where')}>
+      {chip('server', <select id="np-machine" aria-label={tx('dialogs.real_new_project.run_on')} value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value })}>
+        {!m && <option value="" />}
+        {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
+          {x.name}
+          {x.status !== 'online' ? (" " + tx('dialogs.real_new_project.offline')) : x.here ? (" " + tx('dialogs.real_new_project.this_computer')) : ''}
+        </option>)}
+      </select>)}
+      <span class="np-sep" aria-hidden="true">/</span>
+      {chip('folder-git-2', <select id="np-repo" aria-label={tx('dialogs.real_new_project.repository')} value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
+        {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
+        <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
+      </select>)}
+      {isNew && chip('pencil', <input id="np-newrepo" class="np-name" aria-label={tx('dialogs.real_new_project.new_repository_name')} placeholder={tx('dialogs.real_new_project.new_repository_name')}
+        value={name} autocomplete="off" spellcheck={false} onInput={(e) => edit({ name: e.currentTarget.value })} />, undefined, false)}
+      <span class="np-sep" aria-hidden="true">→</span>
+      {chip('git-merge', <input id="np-merge" aria-label={tx('repositories.code.merge_into')} value={mergeTarget} placeholder={r?.main || tx('dialogs.real_new_project.main')}
+        autocomplete="off" spellcheck={false} onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />, undefined, false)}
     </div>
-    <div class="new-project-rows">
-      <div class="field new-project-row">
-        <label for="np-machine">{tx('dialogs.real_new_project.run_on')}</label>
-        <select id="np-machine" class="select" value={clientId} onChange={(e) => edit({ clientId: e.currentTarget.value })}>
-          {!m && <option value="" />}
-          {s.machines.map((x) => <option value={x.id} disabled={x.status !== 'online'}>
-            {x.name}
-            {x.status !== 'online' ? (" " + tx('dialogs.real_new_project.offline')) : x.here ? (" " + tx('dialogs.real_new_project.this_computer')) : ''}
-          </option>)}
-        </select>
-      </div>
-      <div class="field new-project-row">
-        <label for="np-repo">{tx('dialogs.real_new_project.repository')}</label>
-        <select id="np-repo" class="select" value={repo} onChange={(e) => edit({ repo: e.currentTarget.value })}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[clientId] ? (" " + tx('dialogs.real_new_project.not_on_name', { name: m.name })) : ''}</option>)}
-          <option value={NEW_REPOSITORY}>{tx('dialogs.real_new_project.new_repository')}</option>
-        </select>
+    <div class="np-composer">
+      <textarea id="np-goal" rows={3} aria-label={tx('dialogs.real_new_project.goal')} placeholder={tx('dialogs.real_new_project.goal')} value={goal}
+        onInput={(e) => edit({ goal: e.currentTarget.value })}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
+      <div class="np-tools">
+        <div class="np-lead" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
+          <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName, 'bot')} items={options.map((c) => (
+            { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { pickLead({ harness: c.harness }, true); } }
+          ))} />
+          <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
+            { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
+            ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
+          ]} />
+          <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, tx('dialogs.lead_setup.effort')))} items={[
+            { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
+            ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
+          ]} />
+        </div>
+        <button type="submit" class="btn primary" disabled={!canCreate} aria-busy={busy}>
+          {busy ? tx('dialogs.real_new_project.creating') : tx('dialogs.real_new_project.create_project')}
+          {!busy && <Icon name="corner-down-left" size={14} />}
+        </button>
       </div>
     </div>
-    {!isNew && hasRepo && harness && <div class="field">
-      <label for="np-recovery">{tx('recovery.conversation')}</label>
-      {!portable ? <small>{tx('recovery.unsupported', { harness: harnessName })}</small>
-        : !verified ? <small>{tx('recovery.unverified')}</small>
-        : !listing ? <small role="status">{tx('recovery.loading')}</small>
-        : !listing.backups ? <small role="status">{tx('recovery.unavailable')}</small>
-        : recovery && !selected ? <span role="alert">{tx('recovery.changed')}</span>
-        : !backups.length ? <small>{tx('recovery.empty')}</small>
-        : <>
-          <select id="np-recovery" class="select" value={selected?.agentId ?? ''} onChange={(e) => {
-            const checkpoint = backups.find((b) => b.agentId === e.currentTarget.value);
-            const pick = checkpoint && scope ? { scope, lookup, agentId: checkpoint.agentId, backupId: checkpoint.backupId,
-              disconnectedStartId: checkpoint.disconnectedStartId } : undefined;
-            edit({ recovery: pick, runMode: RunMode.ACP });
-          }}>
-            <option value="">{tx('recovery.new')}</option>
-            {backups.map((b) => <option key={b.agentId} value={b.agentId}>{b.projectName} · {b.machineName} · {b.savedAt && new Date(Number(b.savedAt.seconds) * 1000).toLocaleString()}{b.disconnectedStartId && <> · {tx('recovery.offline')}</>}</option>)}
-          </select>
-          {selected && <small>{tx('recovery.checkout')}</small>}
-          {selected?.disconnectedStartId && <div role="alert" class="callout warn">{tx('recovery.takeover', { machine: selected.machineName })}</div>}
-        </>}
-      {(recovery || listing) && <button type="button" class="btn sm" disabled={busy} onClick={resetRecovery}>
-        {tx(recovery ? 'recovery.reset' : 'recovery.refresh')}
-      </button>}
+    <div class="np-chips">
+      {!isNew && hasRepo && harness && <Menu class="pick" label={tx('recovery.conversation')} width={340} disabled={busy}
+        trigger={trigger(recovery ? tx('recovery.continue', { project: recovery.projectName }) : tx('recovery.fresh'), 'history')} items={conversationItems} />}
+      {chip('shield-check', <select id="np-permission" aria-label={tx('dialogs.real_new_project.permission')} value={level}
+        onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
+        {permissionModesOf(description?.levels).map((mode) => <option value={mode}>{mode}</option>)}
+      </select>)}
+      {chip('square-terminal', <select id="np-run-mode" aria-label={tx('interactive.run_mode')} aria-describedby={runModeReason ? 'np-run-mode-support' : undefined}
+        value={runMode === undefined ? '' : String(runMode)} onChange={(e) => edit({ runMode: Number(e.currentTarget.value) as RunMode })}>
+        {runMode === undefined && <option value="" disabled>{tx('project_lead.use_project_lead.harness_default')}</option>}
+        <option value={String(RunMode.ACP)}>{tx('interactive.mode_acp_short')}</option>
+        {interactiveOffered && <option value={String(RunMode.INTERACTIVE)}>{tx('interactive.mode_interactive')}</option>}
+      </select>, runModeReason)}
+      {runModeReason && <span id="np-run-mode-support" hidden>{runModeReason}</span>}
+      <LeadSignInMenu lead={leadSignIn} trigger={(label) => trigger(label, 'key-round')} onPick={(id) => {
+        if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
+      }} />
+    </div>
+    {(recoveryNote || why || (!hasRepo && r && m)) && <div class="np-notes">
+      {recoveryNote}
+      {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Icon name="triangle-alert" size={15} />
+        <span class="grow">{tx('dialogs.real_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
+        <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
+          const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
+          act.openDialog({ type: 'add-repository', machine: clientId, repo, back: { type: 'new-project', machine: clientId, draft } });
+        }}>
+          {tx('dialogs.real_new_project.add_to_name', { name: m.name })}
+        </button>
+      </div>}
+      {why && <p class="np-why" style={{ overflowWrap: 'anywhere' }}>{why}</p>}
     </div>}
-    {isNew && <div class="field new-project-row">
-      <label for="np-newrepo">{tx('dialogs.real_new_project.new_repository_name')}</label>
-      <input id="np-newrepo" class="input" value={name} onInput={(e) => edit({ name: e.currentTarget.value })} />
-    </div>}
-    <div class="field new-project-row">
-      <label for="np-merge">{tx('repositories.code.merge_into')}</label>
-      <input id="np-merge" class="input mono" value={mergeTarget} placeholder={r?.main || tx('dialogs.real_new_project.main')} autocomplete="off" spellcheck={false}
-        onInput={(e) => edit({ mergeTarget: e.currentTarget.value })} />
-    </div>
-    {!hasRepo && r && m && <div class="callout warn" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-      <Icon name="triangle-alert" size={15} />
-      <span class="grow">{tx('dialogs.real_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
-      <button type="button" class="btn sm" style={{ maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }} onClick={() => {
-        const draft: CreationDraft = { form: form.current!, scope, repository: repository.current, project: project.current };
-        act.openDialog({ type: 'add-repository', machine: clientId, repo, back: { type: 'new-project', machine: clientId, draft } });
-      }}>
-        {tx('dialogs.real_new_project.add_to_name', { name: m.name })}
-      </button>
-    </div>}
-    <div class="field new-project-lead">
-      <span class="label">{tx('dialogs.real_new_project.project_lead')}</span>
-      <div class="new-project-lead-row" role="group" aria-label={tx('dialogs.real_new_project.project_lead')}>
-        <Menu class="pick" label={tx('dialogs.real_new_project.harness')} disabled={!options.length} trigger={trigger(harnessName)} items={options.map((c) => (
-          { label: harnessLabel(c.harness), checked: c.harness === harness, onSelect: () => { pickLead({ harness: c.harness }, true); } }
-        ))} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.model')} disabled={!canChooseModel} trigger={trigger(shown(models, lead.modelId, lead.modelLabel, tx('dialogs.lead_setup.model')))} items={[
-          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.modelId === undefined, onSelect: () => pickLead(sameHarness) },
-          ...models.map((o) => ({ label: o.label || o.id, checked: o.id === lead.modelId, onSelect: () => pickLead({ ...sameHarness, modelId: o.id, modelLabel: o.label || o.id }) })),
-        ]} />
-        <Menu class="pick" label={tx('dialogs.real_new_project.effort')} disabled={!description || !efforts.length} trigger={trigger(shown(efforts, lead.effortId, lead.effortLabel, tx('dialogs.lead_setup.effort')))} items={[
-          { label: tx('dialogs.real_new_project.harness_default'), checked: lead.effortId === undefined, onSelect: () => pickLead({ ...lead, effortId: undefined, effortLabel: undefined }) },
-          ...efforts.map((o) => ({ label: o.label || o.id, checked: o.id === lead.effortId, onSelect: () => pickLead({ ...lead, effortId: o.id, effortLabel: o.label || o.id }) })),
-        ]} />
-        <LeadSignInMenu lead={leadSignIn} trigger={trigger} onPick={(id) => {
-          if (id !== leadSignIn.id) pickLead({ harness, signInId: id }, true);
-        }} />
-      </div>
-      <LeadRunModeField id="np-run-mode" className="field new-project-row" support={report?.interactiveSupport}
-        value={runModeFor(harness, report?.interactiveSupport, form.current.runMode)} onChange={(runMode) => edit({ runMode })} />
-      <div class="field new-project-row" style="margin-top:var(--space-2)">
-        <label for="np-permission">{tx('dialogs.real_new_project.permission')}</label>
-        <select id="np-permission" class="select" value={level} onChange={(e) => edit({ lead: { ...lead, permissionLevel: PERMISSION_MODES.indexOf(e.currentTarget.value) + 1 } })}>
-          {permissionModesOf(description?.levels).map((mode) => <option value={mode}>{mode}</option>)}
-        </select>
-      </div>
-    </div>
   </Dialog>;
 }
 
