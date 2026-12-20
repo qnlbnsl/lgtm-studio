@@ -49,6 +49,11 @@
 .hc-w.editing .hc-w-head { flex-wrap: wrap; row-gap: 4px; }
 .hc-w-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-strong); }
 .hc-w-source { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--color-muted); font-size: var(--text-xs); }
+.hc-w-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--color-muted); font-size: var(--text-sm); white-space: nowrap; }
+.hc-w-end + .hc-w-source { margin-left: var(--space-2); }
+.hc-w-name a { display: inline-flex; align-items: center; gap: 1px; border-radius: var(--radius-sm); }
+.hc-w-name a .icon { color: var(--color-faint); }
+.hc-w-name a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .hc-w-source span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-w-source .icon { flex: none; }
 .hc-w-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex: none; }

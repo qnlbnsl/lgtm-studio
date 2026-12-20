@@ -373,7 +373,7 @@ viewTest('real routes join and mount one visible lead', async ({ page, rig }) =>
     await expect(dialog.getByLabel('New repository name', exact)).toBeVisible();
     await expect(create).toBeDisabled();
     await noInstruction(dialog, /enter (?:a|the) (?:new )?repository name|name the new repository/i);
-    await dialog.getByRole('button', { name: 'Cancel', ...exact }).click();
+    await dialog.getByRole('button', { name: 'Close', ...exact }).click();
 
     const openNav = page.getByRole('button', { name: 'Open navigation', ...exact });
     if (await openNav.isVisible()) await openNav.click();

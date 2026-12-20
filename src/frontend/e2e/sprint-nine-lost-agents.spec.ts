@@ -140,7 +140,7 @@ lostTest('a worker whose worktree was removed keeps its branch and has no worktr
   watch.send({ change: { case: 'all', value: { agents: [{ ...lead, state: AgentState.IDLE, failure: undefined }, stopped] } } });
 
   const workers = page.getByRole('region', { name: 'Workers', ...exact });
-  const row = workers.getByRole('link', { name: /Builder 1/ });
+  const row = workers.getByRole('listitem').filter({ has: page.getByRole('link', { name: /Builder 1/ }) });
   await expect(row.getByText(builder.branch, exact)).toBeVisible();
   const path = () => page.evaluate((id) => {
     const agent = window.lgtm.store.state.agents.find((a) => a.id === id) as { worktreePath?: string } | undefined;

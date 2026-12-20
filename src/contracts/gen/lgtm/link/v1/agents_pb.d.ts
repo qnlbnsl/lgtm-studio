@@ -518,6 +518,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool import_worker = 95;
    */
   importWorker: boolean;
+
+  /**
+   * On resume only, verify the saved checkout against its original repository before launch.
+   *
+   * @generated from field: lgtm.link.v1.CheckoutRecovery checkout_recovery = 96;
+   */
+  checkoutRecovery?: CheckoutRecovery | undefined;
 };
 
 /**
@@ -2267,6 +2274,54 @@ export declare type RegistryAccountCheck = Message<"lgtm.link.v1.RegistryAccount
  * Use `create(RegistryAccountCheckSchema)` to create a new message.
  */
 export declare const RegistryAccountCheckSchema: GenMessage<RegistryAccountCheck>;
+
+/**
+ * CheckoutRecovery is a server-issued assignment. Never take a path or branch from a tool caller.
+ *
+ * @generated from message lgtm.link.v1.CheckoutRecovery
+ */
+export declare type CheckoutRecovery = Message<"lgtm.link.v1.CheckoutRecovery"> & {
+  /**
+   * The owner of the managed worktree.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The branch already assigned to the worktree.
+   *
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * The exact recorded client worktree.
+   *
+   * @generated from field: string worktree_path = 3;
+   */
+  worktreePath: string;
+
+  /**
+   * The attached repository on this machine.
+   *
+   * @generated from field: string repository_path = 4;
+   */
+  repositoryPath: string;
+
+  /**
+   * The identity of the attached repository.
+   *
+   * @generated from field: lgtm.link.v1.FolderTarget repository_target = 5;
+   */
+  repositoryTarget?: FolderTarget | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckoutRecovery.
+ * Use `create(CheckoutRecoverySchema)` to create a new message.
+ */
+export declare const CheckoutRecoverySchema: GenMessage<CheckoutRecovery>;
 
 /**
  * AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

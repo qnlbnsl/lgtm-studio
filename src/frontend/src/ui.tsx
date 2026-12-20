@@ -1573,7 +1573,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
       : leadActions.resumeContinuesSession ? tx('ui.composer.resume_continues_from_its_last_turn') : '';
     // Each sentence keeps its own element, so the reason can be read and found by itself.
-    const why = [a.failure?.reason, resumeSentence].filter(Boolean)
+    const why = [leadActions.repairCheckout ? tx('ui.composer.check_registration') : a.failure?.reason, resumeSentence].filter(Boolean)
       .flatMap((sentence, index) => index ? [' ', <span key={index}>{sentence}</span>] : [<span key={index}>{sentence}</span>]);
     const onResumeKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!account) leadActions.resume(); } };
     return <div class={cx('composer-wrap', center && 'center')}>
@@ -1589,7 +1589,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
         </button>}
         <button type="button" class="btn primary" disabled={!!account || !leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />
-          {tx('ui.composer.resume')}
+          {leadActions.repairCheckout ? tx('ui.composer.repair_and_resume') : tx('ui.composer.resume')}
         </button>
       </div>
       <div class="composer">

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
@@ -42,6 +43,9 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				GlobalChat:             start.GlobalChat,
 				PromotionSourceAgentId: start.PromotionSourceAgentId,
 				ImportLead:             start.ImportLead,
+				TeamLead:               start.TeamLead,
+				ImportWorker:           start.ImportWorker,
+				CheckoutRecovery:       proto.CloneOf(start.CheckoutRecovery),
 				MapTools:               start.MapTools,
 				Harness:                start.Harness,
 				ResolvedPath:           start.ResolvedPath,
@@ -319,7 +323,7 @@ func validPermissionLevel(level linkv1.PermissionLevel) bool {
 func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
 		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
-		validStartScope(start) && validOptionalReportText(start.FirstCommit, 128) &&
+		validStartScope(start) && validCheckoutRecovery(start) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&
 		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && sessionbackup.ValidID(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
@@ -339,6 +343,21 @@ func validStartAgent(start *linkv1.StartAgent) bool {
 		validReadOnlyFolders(start.ReadOnlyFolders) && validOptionalSignInID(start.SignInId) &&
 		(len(start.FilesSha256) == 0 || len(start.FilesSha256) == sha256.Size) &&
 		validApprovedRepositoryFiles(start.ApprovedRepositoryFiles) && validStartWriter(start)
+}
+
+// Recovery always refers to the starting agent's own saved worktree.
+func validCheckoutRecovery(start *linkv1.StartAgent) bool {
+	g := start.CheckoutRecovery
+	if g == nil {
+		return true
+	}
+	return start.ChatId == "" && start.WorktreeBranch == nil && start.SharedClaimAgentId == nil &&
+		g.AgentId == start.AgentId && g.WorktreePath == start.ResolvedPath &&
+		validWorktreeBranch(g.Branch) && validResolvedPath(g.RepositoryPath) &&
+		start.FolderTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE &&
+		g.RepositoryTarget.GetKind() == linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED &&
+		g.RepositoryTarget.FolderId != "" && foldertarget.ValidRoots(g.RepositoryTarget.RootCommits) &&
+		slices.Equal(start.FolderTarget.RootCommits, g.RepositoryTarget.RootCommits)
 }
 
 // A global chat has no checkout and can only use a managed sign-in in read-only

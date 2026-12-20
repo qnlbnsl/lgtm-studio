@@ -172,9 +172,10 @@ leadsTest('a team lead and its workers belong to their project, their team and t
   await page.goto(`${rig.site}/#${root}/center`);
   await answer(rig);
 
-  // The Command center lists the team lead and the team lead's worker beside the project lead's workers.
+  // The Command center lists the team lead and the team lead's worker beside the project lead's workers. The stopped
+  // reviewer comes after the workers that still run.
   const workers = page.getByRole('region', { name: 'Workers', ...exact });
-  await expect(workers.locator('.cc-row strong')).toHaveText(['Builder 1', 'Reviewer 1', 'Team lead 1', 'Builder 2']);
+  await expect(workers.locator('.cc-row strong')).toHaveText(['Builder 1', 'Team lead 1', 'Builder 2', 'Reviewer 1']);
   await expect(workers.getByRole('link', { name: /Builder 2/ })).toHaveAttribute('href', `#${root}/conversation/${teamBuilder.id}`);
   await expect(workers.getByRole('link', { name: /Team lead 1/ })).toContainText('Team lead');
 

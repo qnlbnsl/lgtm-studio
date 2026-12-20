@@ -73,7 +73,7 @@ The existing workflow and approved requirements stay pinned for imports already 
 
 ## Prove one saved page before building the rest
 
-Proposed on 2026-12-19 after [issues 2494, 2495 and 2497](../issues.md#2497-a-saved-demo-can-show-component-source-instead-of-the-component).
+Proposed on 2026-12-19 after [issues 2494, 2499 and 2501](../issues.md#2501-a-saved-demo-can-show-component-source-instead-of-the-component).
 Apply this only to imports that include interactive previews.
 The same checks apply in all four deployment modes.
 

@@ -205,6 +205,8 @@ export interface Prefs {
   centerHidden: string[]; repoCenterHidden: string[];
   // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).
   centerOrder: string[]; repoCenterOrder: string[]; centerWide: Record<string, boolean>; repoCenterWide: Record<string, boolean>;
+  // The layout of a project's command center on a server, as Home saves its own: none yet means the usual layout.
+  projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
   [more: string]: unknown;
 }
 export interface Toast { id: Id; text: ComponentChildren; tone: string; [more: string]: unknown }

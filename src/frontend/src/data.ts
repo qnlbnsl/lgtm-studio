@@ -489,6 +489,7 @@ function base(mode: 'sample' | 'empty' | 'live'): Pick<State, 'prefs' | 'drafts'
       centerHidden: persist<string[]>('centerHidden', []), repoCenterHidden: persist<string[]>('repoCenterHidden', []),
       centerOrder: persist<string[]>('centerOrder', []), repoCenterOrder: persist<string[]>('repoCenterOrder', []),
       centerWide: persist<Record<string, boolean>>('centerWide', {}), repoCenterWide: persist<Record<string, boolean>>('repoCenterWide', {}),
+      projectCenter: persist<Prefs['projectCenter']>('projectCenter', null),
       // Whether the folded sidebar slides over the page when the pointer is at the window's left edge.
       peek: persist('peek', true),
       // The projects the owner pinned, in the order they were pinned. The mock starts with two.

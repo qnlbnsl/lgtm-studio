@@ -849,7 +849,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	default:
 		// The folder at the path must be the folder that the start's target names (issue 1718).
 		var err error
-		checkout, reason, err = folders.OpenAttached(ctx, request.ResolvedPath, request.GetFolderTarget())
+		checkout, reason, err = openResumedCheckout(ctx, r.opts.Workspace, l.agent, request)
 		l.preparationRefusal = refusalSentence(err)
 	}
 	if checkout != nil && checkout.Branch != nil && !r.safeKey(*checkout.Branch, 1024) {

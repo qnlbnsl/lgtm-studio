@@ -12,7 +12,7 @@ import {
   type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/dom';
 import { Sortable, SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
-import { Icon, cx } from '../../lib';
+import { Icon, cx, href } from '../../lib';
 import { t as tx } from '../../texts';
 import { durationMs, landingIndex, moveTo, offeredSizes, span, dimensions, SIZES, type Dimensions, type Size } from './layout';
 
@@ -21,6 +21,12 @@ export interface Tile extends Dimensions {
   sizes: readonly string[];
   /** A figure beside the name, such as the number of open requests. */
   count?: number | undefined;
+  /** How the figure reads: "warn" when it waits for the person (the default), "" when it only counts. */
+  countTone?: string | undefined;
+  /** Where the name leads at rest, such as the view the widget sums up. */
+  to?: string | undefined;
+  /** A short note at the end of the head at rest, such as "3 idle". */
+  end?: ComponentChildren;
   /** Where an add-on's widget comes from, shown at rest. */
   source?: ComponentChildren;
   body: ComponentChildren;
@@ -231,7 +237,7 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
       const { size, columns, height } = preview?.key === tile.key ? preview : tile;
       const offered = offeredSizes(tile.sizes);
       const keep = (map: Map<string, HTMLElement>) => (el: HTMLElement | null) => { if (el) map.set(tile.key, el); else map.delete(tile.key); };
-      return <section key={tile.key} class={cx('hc-w', size, editing && 'editing', preview?.key === tile.key && 'resizing')}
+      return <section key={tile.key} class={cx('hc-w', size, !!height && 'sized', editing && 'editing', preview?.key === tile.key && 'resizing')}
         style={{ '--hc-columns': String(columns || span(size)), height: height ? height + 'px' : '' }}
         data-widget={tile.key} aria-label={tile.name} ref={keep(elements.current)}>
         <div class="hc-w-head">
@@ -239,8 +245,10 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
             title={tx('home.centers.drag_to_move')}>
             <Icon name="grip-vertical" size={14} />
           </button>}
-          <h2 class="hc-w-name" title={tile.name}>{tile.name}</h2>
-          {tile.count !== undefined && <span class={cx('count', tile.count > 0 && 'warn')}>{tile.count}</span>}
+          <h2 class="hc-w-name" title={tile.name}>{tile.to && !editing
+            ? <a href={href(tile.to)}>{tile.name}<Icon name="chevron-right" size={13} /></a> : tile.name}</h2>
+          {tile.count !== undefined && <span class={cx('count', tile.count > 0 && (tile.countTone ?? 'warn'))}>{tile.count}</span>}
+          {!editing && tile.end && <span class="hc-w-end">{tile.end}</span>}
           {!editing && tile.source && <span class="hc-w-source">{tile.source}</span>}
           {editing && <span class="hc-w-tools">
             <button type="button" class="hc-tool" disabled={index === 0} aria-label={tx('home.centers.move_earlier', { name: tile.name })}

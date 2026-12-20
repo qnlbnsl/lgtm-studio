@@ -190,3 +190,29 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 		t.Error("An older client's probe must clear the previous external isolation capability.")
 	}
 }
+
+func TestStartAgentCheckoutRecovery(t *testing.T) {
+	const id = "019ae900-0000-7aba-8000-000000000001"
+	roots := []string{strings.Repeat("a", 40)}
+	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/work/team", Goal: "Continue.",
+		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
+		TeamLead:        true, ImportLead: true, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		FolderTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE, RootCommits: roots},
+		CheckoutRecovery: &linkv1.CheckoutRecovery{AgentId: id, WorktreePath: "/work/team", Branch: "lgtm/team", RepositoryPath: "/work/main",
+			RepositoryTarget: &linkv1.FolderTarget{Kind: linkv1.FolderTargetKind_FOLDER_TARGET_KIND_ATTACHED, FolderId: "main", RootCommits: roots}}}
+	check := func() {
+		t.Helper()
+		_, copied, err := agentCommandAction(&linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}})
+		if err != nil || !proto.Equal(start, copied.GetStartAgent()) || copied.GetStartAgent().CheckoutRecovery == start.CheckoutRecovery {
+			t.Fatalf("lost the checkout assignment or tool scope in transit: %v, %v", copied, err)
+		}
+	}
+	check()
+	start.TeamLead, start.ImportLead, start.ImportWorker = false, false, true
+	start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+	check()
+	start.CheckoutRecovery.WorktreePath = "/work/elsewhere"
+	if validStartAgent(start) {
+		t.Fatal("accepted a different checkout")
+	}
+}

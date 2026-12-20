@@ -416,6 +416,15 @@ func validAnswerRequest(answer *linkv1.AnswerRequest) bool {
 // validRevisionFourStart checks the fields that revision 4 adds to StartAgent. The runner judges
 // the branch by Git's rules, and fails a start whose worktree it cannot make.
 func validRevisionFourStart(start *linkv1.StartAgent) bool {
+	if g := start.GetCheckoutRecovery(); g != nil {
+		if g.AgentId != start.AgentId || g.WorktreePath != start.ResolvedPath ||
+			start.GetGlobalChat() || start.WorktreeBranch != nil || start.SharedClaimAgentId != nil ||
+			start.GetFolderTarget().GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE ||
+			folders.OnlyAttached(g.RepositoryTarget) == nil || !commandString(g.RepositoryPath, resolvedPathLimit) ||
+			!commandString(g.Branch, worktreeBranchMax) {
+			return false
+		}
+	}
 	hash := start.GetInstructionsSha256()
 	return runner.HarnessModelAllowed(start.GetHarness(), start.GetModelId()) &&
 		optionalCommandString(start.ResumeSessionId, sessionIDLimit) &&

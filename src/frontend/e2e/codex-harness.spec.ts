@@ -181,7 +181,8 @@ codexTest('an agent names the harness, model, effort and level it runs, and a ma
   await expect(workerPage.locator('.chat-head')).not.toContainText('GPT');
 
   await page.goto(`${rig.websiteOrigin}/#/p/${project.id}/center`);
-  const row = page.getByRole('region', { name: 'Workers', ...exact }).getByRole('link', { name: /Builder 1/ });
+  const workers = page.getByRole('region', { name: 'Workers', ...exact });
+  const row = workers.getByRole('listitem').filter({ has: page.getByRole('link', { name: /Builder 1/ }) });
   await expect(row.getByText('Claude Code', exact)).toBeVisible();
 
   await page.goto(`${rig.websiteOrigin}/#/p/${project.id}/end-result`);

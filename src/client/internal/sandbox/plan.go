@@ -321,6 +321,11 @@ func NewPlan(spec Spec) (*Plan, error) {
 			plan.bind(spec.GitFolder, spec.GitFolder, !spec.ReadOnlyCheckout)
 			mounts = append(mounts, Row{Target: spec.GitFolder})
 		}
+		if !spec.ReadOnlyCheckout {
+			if err := plan.protectWorktrees(spec); err != nil {
+				return nil, err
+			}
+		}
 		// The client and the owner run Git in this repository outside the sandbox (rule 14).
 		for _, name := range []string{"config", "hooks"} {
 			if path := filepath.Join(spec.GitFolder, name); exists(path) {
@@ -637,6 +642,59 @@ func resolvePath(path string) string {
 		return path
 	}
 	return filepath.Join(resolvePath(parent), filepath.Base(path))
+}
+
+// protectWorktrees keeps Git's registry readable for branch checks. Its
+// children include future worktrees and legacy checkouts with no lock. Only
+// the agent's own index, HEAD and other private state need to be writable.
+func (p *Plan) protectWorktrees(spec Spec) error {
+	registry := filepath.Join(spec.GitFolder, "worktrees")
+	// A repository agent can start before the first team. Give its sandbox
+	// a read-only mount point now, so it also covers worktrees added later.
+	if spec.GitFolder == filepath.Join(spec.AgentFolder, ".git") {
+		if err := os.Mkdir(registry, 0755); err != nil && !os.IsExist(err) {
+			return err
+		}
+	}
+	if info, err := os.Lstat(registry); err != nil || !info.IsDir() {
+		return errors.New("sandbox: invalid Git worktree registry")
+	}
+	p.bind(registry, registry, false)
+	if within(spec.GitFolder, spec.AgentFolder) {
+		return nil // The main checkout has no private worktree entry.
+	}
+	dot := filepath.Join(spec.AgentFolder, ".git")
+	if fi, err := os.Lstat(dot); err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	line, err := firstLine(dot)
+	private, ok := strings.CutPrefix(line, "gitdir: ")
+	if err != nil || !ok || !cleanAbsolute(private) || filepath.Dir(private) != registry {
+		return nil
+	}
+	back, err := firstLine(filepath.Join(private, "gitdir"))
+	if err != nil || filepath.Clean(back) != dot {
+		return nil
+	}
+	// Pin the directory when the plan is built. A worker must never be
+	// granted write access to another registration through a replaced path.
+	file, err := openFolder(private)
+	if err != nil {
+		return err
+	}
+	p.opened = append(p.opened, file)
+	p.Rows = append(p.Rows, Row{Kind: RowBindFD, Target: private, File: file, Writable: true})
+	for _, path := range []string{dot, filepath.Join(private, "gitdir"), filepath.Join(private, "commondir"), filepath.Join(private, "locked")} {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) && filepath.Base(path) == "locked" {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("sandbox: invalid Git worktree registration")
+		}
+		p.bind(path, path, false)
+	}
+	return nil
 }
 
 // GitCommonFolder returns the common Git folder of a checkout: its .git folder, or for a worktree
