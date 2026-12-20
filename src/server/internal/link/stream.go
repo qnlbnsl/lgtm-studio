@@ -12,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 )
 
@@ -161,6 +162,9 @@ func (s *Service) dispatchClassified(ctx context.Context, machineID, streamID st
 	case *linkv1.OpenRequest_Event:
 		result, err := link.state.applyEventClassified(ctx, machineID, streamID, kind.Event, link.options.Seams.BeforeEventCommit)
 		if err != nil {
+			if errors.Is(err, store.ErrTooManyChanges) {
+				link.options.Logger.Error("link_event_feed_limit", "machine_id", machineID, "sequence", kind.Event.GetNumber(), "limit", store.MaxWriteChanges)
+			}
 			return 0, false, err
 		}
 		if result.Applied {

@@ -6056,3 +6056,16 @@ The browser checks visible frame content before and after each action.
 A blank frame blocks verification even when the surrounding controls work.
 Sample plans receive the theme from their parent and use section links for navigation.
 Server plans continue to render as headings and text.
+
+## 2504. Stopping one worker could stall every agent on the machine
+
+Found on 2026-12-20 during an import. State: Fixed in the server's agent updates.
+
+In Personal and Connect, releasing a checkout updated the website for every stopped or failed agent that shared it.
+With a long history, those updates and the task changes together exceeded the limit of 256 changes in one transaction.
+The server rolled back the stop each time the client reconnected.
+Later reports stayed in the queue, so the website showed completed turns as working.
+
+The server now requests one refresh for a large group of agents.
+It also logs the event number and the limit if a report exceeds the limit.
+A regression test checks that the stop releases the checkout, the next report succeeds and replaying either report leaves the feed unchanged.
