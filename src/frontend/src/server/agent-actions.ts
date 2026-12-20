@@ -112,6 +112,8 @@ export interface LeadActions {
   /** Resume shows on a stopped or failed lead. */
   showResume: boolean;
   canResume: boolean;
+  /** Resume will check the managed checkout before opening the agent. */
+  repairCheckout: boolean;
   /** True when a resume opens a new session with the original goal instead of the saved one. */
   resumeOpensNewSession: boolean;
   /** True when a resume continues the saved session from its last turn. */
@@ -537,6 +539,8 @@ export function bindRealLeadActions(
       resuming: !!state.resume?.pending || state.resumeAcknowledged !== undefined,
       signInId: record?.signInId,
       refusedSignIn: refusedAgentSignIn(record),
+      repairCheckout: record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.FOLDER_CHANGED &&
+        !!record.branch && !!record.worktreePath,
       signedOut: record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT,
       choices: shown ? agentChoiceMenus(scope, agentId) : undefined,
       choicesBusy: agentChoicesPending(scope, agentId),

@@ -81,3 +81,11 @@ Your last answer is your report. Your lead hears of it in a notice, which holds 
 2. Each test file with the names of its tests.
 3. The commands you ran and the last lines of their output, showing each test fail on its assertion.
 4. Every place where the plan or the task was unclear or wrong.
+
+## Protect shared Git worktrees
+
+Git shares worktree registrations across teams, even when your sandbox hides their folders.
+Studio manages linked worktrees. For a disposable copy of a committed revision, extract `git archive` into a new temporary folder.
+Remove only that folder when finished.
+Never run `git worktree prune`, repository-wide cleanup or unlock a managed worktree.
+If Git loses your checkout, preserve your files and report the failure to your lead.

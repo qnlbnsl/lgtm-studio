@@ -5273,6 +5273,8 @@
   "ui.composer.name_failed_to_start": "{name} errored while starting.",
   "ui.composer.name_is_stopped": "{name} is stopped.",
   "ui.composer.remove_c": "Remove {c}",
+  "ui.composer.check_registration": "Studio couldn’t open this checkout. It can restore a missing Git registration if the files match the branch. Your files stay untouched.",
+  "ui.composer.repair_and_resume": "Repair and resume",
   "ui.composer.resume": "Resume",
   "ui.composer.resume_continues_from_its_last_turn": "Resume continues from its last turn.",
   "ui.composer.resume_opens_a_new_session": "Resume opens a new session with the original goal.",

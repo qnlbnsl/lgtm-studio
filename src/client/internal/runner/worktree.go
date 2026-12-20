@@ -169,7 +169,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		return err == nil && tip == *startPoint
 	}
 	if _, err := os.Lstat(target); err == nil {
-		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) && matchingTip() {
+		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) && matchingTip() && protectWorktree(ctx, git, target) == nil {
 			return target, nil
 		}
 		return "", worktreeFailure(ctx)
@@ -200,7 +200,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		if fresh {
 			return "", worktreeFailure(ctx)
 		}
-		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
+		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "--lock", "--reason", worktreeLockReason, target, branch)
 		if err == nil && basicTip != "" {
 			current, e := worktreeGitOutput(ctx, git, target, "rev-parse", "HEAD")
 			if e != nil || current != basicTip {
@@ -215,7 +215,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		var commit string
 		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
-			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "-b", branch, target, commit)
+			_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", "--lock", "--reason", worktreeLockReason, "-b", branch, target, commit)
 			base = commit
 		}
 	}
@@ -411,6 +411,29 @@ func removeWorktree(workspace, agentID, path string) bool {
 	defer unlock()
 	listed, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "list", "--porcelain", "-z")
 	if err != nil || !worktreeListed(listed, path) {
+		return false
+	}
+	// Only release our own lock. A dirty tree, a submodule or a failed
+	// removal must leave the checkout protected against a sibling prune.
+	lock := filepath.Join(gitDir, "locked")
+	if info, err := os.Lstat(lock); err == nil {
+		if !info.Mode().IsRegular() || info.Size() > 256 {
+			return false
+		}
+		if data, err := os.ReadFile(lock); err != nil || strings.TrimSpace(string(data)) != worktreeLockReason {
+			return false
+		}
+		if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "unlock", path); err != nil {
+			return false
+		}
+		defer func() {
+			if _, err := os.Lstat(path); err == nil {
+				guard, cancel := context.WithTimeout(context.Background(), worktreeRemoveLimit)
+				defer cancel()
+				_ = protectWorktree(guard, git, path)
+			}
+		}()
+	} else if !os.IsNotExist(err) {
 		return false
 	}
 	if _, err := worktreeGitOutput(ctx, git, commonDir, "worktree", "remove", path); err != nil {

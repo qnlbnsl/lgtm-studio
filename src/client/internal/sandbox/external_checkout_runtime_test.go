@@ -46,7 +46,10 @@ func TestSandboxHidesExternalLinkedCheckout(t *testing.T) {
 	}
 	git(main, "init", "--initial-branch=main")
 	git(main, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "Fixture")
-	git(main, "worktree", "add", "-b", "worker", worktree)
+	git(main, "worktree", "add", "--lock", "-b", "worker", worktree)
+	lead := filepath.Join(home, "lead")
+	git(main, "worktree", "add", "--lock", "--reason", "managed", "-b", "lead", lead)
+	leadTip := git(lead, "rev-parse", "HEAD")
 	common, err := GitCommonFolder(worktree)
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +62,9 @@ func TestSandboxHidesExternalLinkedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer plan.Close()
+	// This sibling was created after the plan and has no Git lock.
+	legacy := filepath.Join(home, "legacy")
+	git(main, "worktree", "add", "-b", "legacy", legacy)
 	const script = `set -eu
 test "$HOME" = "$3"
 if cat "$1"; then exit 10; fi
@@ -69,13 +75,23 @@ printf 'agent home write\n' > "$HOME/home-write"
 printf 'worktree write\n' > worker.txt
 git add worker.txt
 git commit -m 'The worker committed its file.'
+test ! -e "$4"
+test ! -e "$5"
+if git worktree unlock "$4"; then exit 16; fi
+if git worktree unlock .; then exit 17; fi
+git worktree prune --expire now 2>/dev/null || :
+test -f "$6/legacy/HEAD" || { echo "pruned sibling"; exit 13; }
+test -f "$6/lead/locked" || exit 14
+if (printf 'overwrite' > "$6/lead/gitdir"); then exit 15; fi
+test -f "$6/worktree/locked"
+git status --porcelain
 `
 	insideHome := home
 	if runtime.GOOS == "darwin" {
 		insideHome = plan.HomeFolder
 	}
 	command, err := wrapCommand(program, plan, []string{
-		"/bin/sh", "-c", script, "sh", mainFile, safeFile, insideHome,
+		"/bin/sh", "-c", script, "sh", mainFile, safeFile, insideHome, lead, legacy, filepath.Join(common, "worktrees"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +102,14 @@ git commit -m 'The worker committed its file.'
 	run.ExtraFiles = command.ExtraFiles
 	if out, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("The sandbox checks failed: %v\n%s", err, out)
+	}
+	for _, sibling := range []string{lead, legacy} {
+		if git(sibling, "rev-parse", "HEAD") != leadTip {
+			t.Fatal("changed a sibling's commit")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(common, "worktrees", "lead", "locked")); err != nil {
+		t.Fatal(err)
 	}
 	if got := git(worktree, "show", "HEAD:worker.txt"); got != "worktree write\n" {
 		t.Errorf("The worktree committed %q, want the worker's file.", got)
