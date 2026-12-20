@@ -25,6 +25,16 @@ func workerBytes(ctx context.Context, q machines.Querier, jobID string) (uint64,
 	return uint64(estimate), err
 }
 
+func workerFootprint(suite Suite, measured uint64) uint64 {
+	if suite.Kind == "playwright" || suite.Kind == "command" {
+		return max(measured, 512<<20)
+	}
+	if measured == 0 {
+		return 256 << 20
+	}
+	return measured
+}
+
 // Never exceed the machine's configured slots. Keep headroom for other
 // processes and pad measured peaks for workload variation. A cold runner
 // can still take work when no memory facts have arrived.
@@ -39,7 +49,6 @@ func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
 		} else {
 			slots = min(slots, max(2, r.Processors/2))
 		}
-		cost = max(cost, 512<<20)
 	}
 	if r.MemoryBytes == 0 {
 		return slots
@@ -53,14 +62,11 @@ func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
 		}
 		available -= reserve
 	}
-	if cost == 0 {
-		// Unknown jobs ramp up conservatively on small or loaded machines.
-		cost = 256 << 20
-	}
-	// Don't send a heavy item to a loaded host just because one slot is
-	// configured. On an idle machine allow an indivisible job to make progress.
-	if used != nil && *used > 50 && available < cost {
+	cost = workerFootprint(suite, cost)
+	// A single worker must fit after reserving headroom. Add the variation
+	// margin when sizing a pool, so one large job can still run on its own.
+	if available < cost {
 		return 0
 	}
-	return uint32(max(1, min(uint64(slots), available/(cost+cost/4))))
+	return uint32(min(uint64(slots), max(1, available/(cost+cost/4))))
 }

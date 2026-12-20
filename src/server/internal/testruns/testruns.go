@@ -43,7 +43,7 @@ type NoticeFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, text
 type Limits struct {
 	// Tick is how often the loop sends queued jobs, stop commands and notices. One second.
 	Tick time.Duration
-	// OnlineWait is how long a leg waits for a fitting runner to come online. 15 minutes.
+	// OnlineWait bounds each continuous wait for connectivity or memory. Default 15 minutes.
 	OnlineWait time.Duration
 	// Sweep is how often the loop removes unused sources. One hour.
 	Sweep time.Duration

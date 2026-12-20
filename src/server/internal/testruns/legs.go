@@ -162,7 +162,7 @@ func compareVersions(reported, needed string) int {
 type queuedJob struct {
 	ID, RunID, SuiteKey, OS, Kind string
 	MachineID                     *string
-	OfflineSince                  *time.Time
+	OfflineSince, MemoryWaitSince *time.Time
 	Definition                    string
 	WorkerBytes                   int64
 }
@@ -180,7 +180,7 @@ func (p *Part) dispatch(ctx context.Context) error {
 
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.offline_since, r.definition, `+memoryEstimate+`
+SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.offline_since, j.memory_wait_since, r.definition, `+memoryEstimate+`
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.state = 'queued' AND r.finished_at IS NULL
 ORDER BY r.class = 'full', r.created_at, r.id, j.created_at, j.id
@@ -257,26 +257,32 @@ LIMIT 200`)
 		})
 		// A planned part can lose headroom before dispatch. Allow another
 		// compatible online runner to take it, forfeiting the warm checkout.
-		if job.MachineID != nil && len(fitting) == 1 && slots(fitting[0]) == 0 {
-			for _, r := range runners {
-				if online[r.ID] && !busy[r.ID] && slots(r) > 0 && len(unmetNeeds(suite, job.OS, r)) == 0 {
-					if err := p.releaseJob(ctx, job.ID); err != nil {
-						return err
-					}
-					break
+		if job.MachineID != nil && online[*job.MachineID] && slots(fitting[0]) == 0 {
+			if slices.ContainsFunc(runners, func(r runner) bool {
+				return online[r.ID] && !busy[r.ID] && slots(r) > 0 && len(unmetNeeds(suite, job.OS, r)) == 0
+			}) {
+				if err := p.releaseJob(ctx, job.ID); err != nil {
+					return err
 				}
+				continue
 			}
-			continue
 		}
-		var anyOnline, sent bool
+		var anyOnline, queuedBehindWork, sent bool
 		for _, r := range fitting {
 			if !online[r.ID] {
 				continue
 			}
 			anyOnline = true
-			if busy[r.ID] || slots(r) == 0 {
+			if busy[r.ID] {
+				queuedBehindWork = true
 				continue
 			}
+			if slots(r) == 0 {
+				continue
+			}
+			// The machine may change between the read and the locked send.
+			// Do not count this attempt as a memory refusal.
+			queuedBehindWork = true
 			sent, err = p.sendJob(ctx, job, suite, r.ID)
 			if err != nil {
 				return err
@@ -286,13 +292,57 @@ LIMIT 200`)
 			}
 			break
 		}
-		if job.MachineID == nil && !sent {
+		if sent {
+			continue
+		}
+		if anyOnline && !queuedBehindWork {
+			gib := (workerFootprint(suite, cost) + (1 << 30) - 1) >> 30
+			if err := p.waitForMemory(ctx, job, gib); err != nil {
+				return err
+			}
+			continue
+		}
+		if job.MemoryWaitSince != nil {
+			if err := p.clearMemoryWait(ctx, job); err != nil {
+				return err
+			}
+		}
+		if job.MachineID == nil {
 			if err := p.updateOnlineWait(ctx, job, anyOnline); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// Only continuous memory pressure counts against this deadline. Keep the
+// timestamp across sweeps and restarts. Offline and busy time are separate.
+func (p *Part) waitForMemory(ctx context.Context, job queuedJob, gib uint64) error {
+	if job.MemoryWaitSince != nil {
+		if time.Since(*job.MemoryWaitSince) >= p.limits.OnlineWait {
+			return p.endJobLeg(ctx, job, legNoMachineFits, []need{{
+				Kind: int32(lgtmv1.TestNeedKind_TEST_NEED_KIND_MEMORY), Value: strconv.FormatUint(gib, 10),
+			}})
+		}
+		return nil
+	}
+	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+UPDATE test_jobs SET memory_wait_since = clock_timestamp(), memory_wait_gib = $2, offline_since = NULL
+WHERE id = $1 AND state = 'queued' AND memory_wait_since IS NULL
+    AND offline_since IS NOT DISTINCT FROM $3 AND machine_id IS NOT DISTINCT FROM $4`, job.ID, int64(gib), job.OfflineSince, job.MachineID)
+		return err
+	})
+}
+
+func (p *Part) clearMemoryWait(ctx context.Context, job queuedJob) error {
+	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+UPDATE test_jobs SET memory_wait_since = NULL, memory_wait_gib = NULL
+WHERE id = $1 AND state = 'queued' AND memory_wait_since = $2`, job.ID, job.MemoryWaitSince)
+		return err
+	})
 }
 
 // A busy fitting runner ends an unassigned job's outage. Only start another
@@ -310,7 +360,7 @@ func (p *Part) updateOnlineWait(ctx context.Context, job queuedJob, anyOnline bo
 	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 UPDATE test_jobs SET offline_since = CASE WHEN $2 THEN NULL ELSE clock_timestamp() END
-WHERE id = $1 AND state = 'queued' AND machine_id IS NULL AND offline_since IS NOT DISTINCT FROM $3`,
+WHERE id = $1 AND state = 'queued' AND machine_id IS NULL AND offline_since IS NOT DISTINCT FROM $3 AND memory_wait_since IS NULL`,
 			job.ID, anyOnline, job.OfflineSince)
 		return err
 	})
@@ -340,7 +390,7 @@ func (p *Part) endJobLeg(ctx context.Context, job queuedJob, state string, unmet
 		// A concurrent pass may have cleared or restarted the wait since dispatch read it.
 		if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'
-    AND offline_since IS NOT DISTINCT FROM $2 FOR UPDATE)`, job.ID, job.OfflineSince).Scan(&queued); err != nil || !queued {
+    AND offline_since IS NOT DISTINCT FROM $2 AND memory_wait_since IS NOT DISTINCT FROM $3 FOR UPDATE)`, job.ID, job.OfflineSince, job.MemoryWaitSince).Scan(&queued); err != nil || !queued {
 			return err
 		}
 		if job.Kind == "part" && state == legNoMachineFits {
@@ -360,7 +410,7 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'
 func (p *Part) releaseJob(ctx context.Context, jobID string) error {
 	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-UPDATE test_jobs SET machine_id = NULL, list_job_id = NULL, offline_since = clock_timestamp()
+UPDATE test_jobs SET machine_id = NULL, list_job_id = NULL, offline_since = clock_timestamp(), memory_wait_since = NULL, memory_wait_gib = NULL
 WHERE id = $1 AND state = 'queued' AND machine_id IS NOT NULL`, jobID)
 		return err
 	})
@@ -441,7 +491,7 @@ WHERE id = $1`, job.ID, errPartBudgetPayload.Error()); err != nil {
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp(), offline_since = NULL, dispatch_test_budget_ms = $3
+UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp(), offline_since = NULL, memory_wait_since = NULL, memory_wait_gib = NULL, dispatch_test_budget_ms = $3
 WHERE id = $1`, job.ID, machineID, testBudgetMS); err != nil {
 			return err
 		}

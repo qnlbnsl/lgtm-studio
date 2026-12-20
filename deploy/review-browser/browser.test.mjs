@@ -331,3 +331,27 @@ test('twenty live requests share one browser without leaking contexts or exceedi
   assert.equal(status.queued, 0)
   assert.equal(status.relayRequests, 0)
 })
+
+test('concurrent saved demos share the machine request budget', async t => {
+  let active = 0, peak = 0, rejected = 0
+  const { inspect } = await fixture(t, (req, res) => {
+    if (!req.url.endsWith('.js')) {
+      res.setHeader('Content-Type', 'text/html')
+      return res.end('<body>saved' + Array.from({ length: 18 }, (_, i) =>
+        '<script defer src="script-' + i + '.js"></script>').join('') + '</body>')
+    }
+    if (active >= 64) {
+      rejected++
+      return res.writeHead(502).end()
+    }
+    peak = Math.max(peak, ++active)
+    res.once('close', () => active--)
+    res.setHeader('Content-Type', 'text/javascript')
+    setTimeout(() => res.end('void 0'), 150)
+  })
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    inspect('entry' + i + '.html', [], { agent: i.toString(16).padStart(64, '0') })))
+  assert.equal(rejected, 0)
+  assert.ok(peak > 0 && peak <= 32, 'peak requests ' + peak)
+  for (const result of results) assert.ok(!result.loadFailure)
+})

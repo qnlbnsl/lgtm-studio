@@ -119,7 +119,7 @@ async function acquire(browser, id, scope, size, colorScheme) {
   }
 }
 
-// Every resource in a live preview takes one of the machine's 64 call
+// Every resource in a live or saved preview takes one of the machine's 64 call
 // slots. Share half the budget between concurrent inspections. Keep the
 // queue local to the inspection so a reused tab never inherits its work.
 // Bound the sum even when the scheduler grows past four live tabs.
@@ -136,13 +136,13 @@ async function withRelaySlot(signal, work) {
     else inFlight--
   }
 }
-function liveRelay(base, signal) {
+function inspectionRelay(signal) {
   let active = 0
   const pending = []
   signal.addEventListener('abort', () => {
     for (const release of pending.splice(0)) release()
   }, { once: true })
-  return async (route, dest) => {
+  return async (route, work) => {
     if (active >= resourceLimit) {
       if (pending.length >= 512 || signal.aborted) return route.abort()
       await new Promise(resolve => pending.push(resolve))
@@ -151,7 +151,7 @@ function liveRelay(base, signal) {
     }
     try {
       if (signal.aborted) return await route.abort()
-      return await withRelaySlot(signal, () => relay(route, dest, base, signal))
+      return await withRelaySlot(signal, work)
     } finally {
       // Hand the slot directly to the oldest waiting request.
       if (pending.length) pending.shift()()
@@ -297,20 +297,24 @@ async function inspect(options, res) {
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
     const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
-    const forward = liveRelay(origin + key, abort.signal)
+    const forward = inspectionRelay(abort.signal)
     tab.handle = async route => {
       const req = route.request()
       const dest = new URL(req.url())
       if (live && dest.origin === virtual && req.method() === 'GET' && !req.redirectedFrom() &&
           !abort.signal.aborted && req.frame() === page.mainFrame()) {
-        try { return await forward(route, dest) }
+        try { return await forward(route, () => relay(route, dest, origin + key, abort.signal)) }
         catch { return route.abort().catch(() => {}) }
       }
       if (!live && dest.origin === origin && dest.pathname.startsWith(key) &&
           req.method() === 'GET' && !req.redirectedFrom()) {
         try {
-          const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
-          if (response.status() < 300 || response.status() >= 400) return await route.fulfill({ response })
+          return await forward(route, async () => {
+            const response = await route.fetch({ maxRedirects: 0, timeout: 10_000 })
+            if (response.status() < 300 || response.status() >= 400) return route.fulfill({ response })
+            issue('Blocked request outside the recorded preview')
+            return route.abort()
+          })
         } catch { return route.abort().catch(() => {}) }
       }
       issue('Blocked request outside the recorded preview')

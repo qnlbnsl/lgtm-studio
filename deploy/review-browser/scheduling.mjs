@@ -65,10 +65,17 @@ export class Budget {
 
   slots(now, active) {
     const { memory, limit, tasks, taskLimit, available } = now
+    // Newly admitted checks reserve memory before the next host sample.
+    // Only credit growth observed inside this browser's control group.
+    const observed = Math.max(0, memory - this.base?.memory || 0)
+    const outstanding = Math.max(0, active * this.bytes - observed)
+    const hostSlots = Number.isFinite(available)
+      ? active + Math.floor((available - 256 * MiB - outstanding) / this.bytes)
+      : Infinity
     if (![memory, limit, tasks, taskLimit].every(Number.isFinite)) {
       // Without hard limits avoid scaling out. Still honor known pressure.
       if (available < 256 * MiB || tasks + 32 > taskLimit || memory + 128 * MiB > limit) return 0
-      return 2
+      return Math.max(0, Math.min(2, hostSlots))
     }
     // Charge outstanding reservations even while a tab is still opening.
     const fit = (used, max, initial, unit, reserve) => Math.min(
@@ -81,7 +88,7 @@ export class Budget {
     return Math.max(probe ? 1 : 0, Math.min(12,
       fit(memory, limit, this.base?.memory ?? memory, this.bytes, Math.max(limit * 0.15, 192 * MiB)),
       fit(tasks, taskLimit, this.base?.tasks ?? tasks, this.tasks, 48),
-      active + Math.floor((available - 256 * MiB) / this.bytes)))
+      hostSlots))
   }
 }
 

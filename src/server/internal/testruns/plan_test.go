@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -445,5 +446,73 @@ func TestMemoryPressureReassignsQueuedPart(t *testing.T) {
 	cmds := f.commands.take(b)
 	if len(cmds) != 1 || cmds[0].GetRunTestPart() == nil || cmds[0].GetRunTestPart().ListJobId != nil {
 		t.Fatalf("Expected a cold reassignment: %v", cmds)
+	}
+}
+
+func TestContinuousMemoryPressure(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkMemoryWait(t, newFixtureFromStore(t, db))
+	})
+	t.Run("Postgres", func(t *testing.T) { checkMemoryWait(t, newFixture(t, "test_memory_wait")) })
+}
+
+func checkMemoryWait(t *testing.T, f *fixture) {
+	m := f.addMachine(t, "alpha", "linux", "amd64", true)
+	src := poolSource(t, f)
+	items := []string{"pkg TestA"}
+	pass := func() {
+		t.Helper()
+		if err := f.part.pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startPoolLeg(t, f, src, m, items)
+	pass()
+	finishMeasuredPart(t, f, m, f.commands.take(m)[0].GetRunTestPart(), 1000, 12<<30, 1)
+	f.commands.memory = map[string]*uint32{m: proto.Uint32(51)}
+	next, err := f.runTests(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWait := func(id string) {
+		t.Helper()
+		for _, pct := range []uint32{51, 50} {
+			f.commands.memory[m] = proto.Uint32(pct)
+			pass()
+			if len(f.commands.take(m)) != 0 {
+				t.Fatalf("Dispatched a 12 GiB worker at %d%% load on a 16 GiB machine", pct)
+			}
+			leg := f.run(t, id).GetLegs()[0]
+			if len(leg.GetUnmet()) != 1 || leg.GetUnmet()[0].GetKind() != webv1.TestNeedKind_TEST_NEED_KIND_MEMORY {
+				t.Fatalf("Missing memory wait on %v", leg)
+			}
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE test_jobs SET memory_wait_since=$1 WHERE run_id=$2 AND state='queued'", time.Now().Add(-2*f.part.limits.OnlineWait), id)
+			return err
+		})
+		pass()
+		got := f.run(t, id)
+		if got.GetState() != webv1.TestRunState_TEST_RUN_STATE_NO_MACHINE_FITS || got.GetLegs()[0].GetUnmet()[0].GetKind() != webv1.TestNeedKind_TEST_NEED_KIND_MEMORY {
+			t.Fatalf("Expected a memory deadline, got %v", got)
+		}
+	}
+	checkWait(next.GetRunId())
+	f.commands.memory[m] = proto.Uint32(0)
+	run := startPoolLeg(t, f, src, m, items)
+	checkWait(run)
+	next, err = f.runTests(t, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	f.commands.memory[m] = proto.Uint32(0)
+	pass()
+	if len(f.commands.take(m)) != 1 || len(f.run(t, next.GetRunId()).GetLegs()[0].GetUnmet()) != 0 {
+		t.Fatal("Work did not resume when memory became available")
 	}
 }

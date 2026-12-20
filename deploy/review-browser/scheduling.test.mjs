@@ -36,3 +36,18 @@ test('a past spike cannot wedge a healthy idle browser', () => {
   assert.equal(budget.slots(idle, 0), 1)
   assert.equal(budget.slots({ ...idle, tasks: 490 }, 0), 0)
 })
+
+test('a burst reserves host memory before a renderer appears in the counters', () => {
+  const budget = new Budget()
+  for (const machine of [idle, {}]) {
+    const now = { ...machine, available: 500 * MiB }
+    budget.begin(now)
+    let active = 0
+    for (let i = 0; i < 12; i++) {
+      if (active < budget.slots(now, active)) active++
+    }
+    assert.equal(active, 1)
+    assert.equal(budget.slots({ ...now, available: 300 * MiB }, 0), 0)
+    assert.ok(budget.slots({ ...now, available: 900 * MiB }, active) >= 2)
+  }
+})
