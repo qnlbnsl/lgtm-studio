@@ -6069,3 +6069,11 @@ Later reports stayed in the queue, so the website showed completed turns as work
 The server now requests one refresh for a large group of agents.
 It also logs the event number and the limit if a report exceeds the limit.
 A regression test checks that the stop releases the checkout, the next report succeeds and replaying either report leaves the feed unchanged.
+
+## 2505. The machine link test omitted checkout repair from its tool count
+
+Found on 2026-12-20 during the replay checks. State: Fixed in the server test.
+
+In Personal and Connect, the contract added checkout repair as the 53rd tool.
+The test still expected 52 tools, so it stopped before checking each request.
+The test now expects 53 tools and still requires a review when the count changes.
