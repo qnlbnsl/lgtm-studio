@@ -544,6 +544,53 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note
 	}
 }
 
+// A folder shared by a long-running import can have more finished agents
+// than the change feed allows in one write. The stop and the next event
+// must both commit, including the board's references in the same write.
+func TestStopWithLargeAgentHistory(t *testing.T) {
+	f := newLeadReportsFixture(t)
+	peer, key := f.signedMachine(t)
+	lead := f.lead(t, peer.ID, "idle", true)
+	intent := f.intent(t, lead, false, true)
+	f.apply(t, peer.ID, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO agents (id,project_id,machine_id,name,harness,permission_level,state,last_turn,holds_folder,
+ last_item_number, thread_revision,state_thread_revision,role,started_by_agent_id,task)
+ SELECT gen_random_uuid()::text,$1,$2,'Builder '||n,'claude',1,'stopped',1,false,1,1,1,'builder',$3,'Finished task'
+ FROM generate_series(1,$4::int) AS n`, lead.project, peer.ID, lead.agent, store.MaxWriteChanges+1)
+		return err
+	})
+	wire, _ := f.reportWire(t, key, func(ctx context.Context, tx *store.Tx, machine string, event *linkv1.Event) error {
+		if event.Number == 1 {
+			if err := f.service.ApplyAgentEnded(ctx, tx, machine, lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED)); err != nil {
+				return err
+			}
+			return tx.Record(store.ChangeRef{Topic: "tasks", Scope: lead.project, Key: lead.agent, Change: store.Saved})
+		}
+		if err := recordMachineFinalLeads(ctx, tx, machine); err != nil {
+			return err
+		}
+		return recordResumableLeads(ctx, tx, machine, "claude")
+	}, nil)
+	stream := connectLeadReportPeer(t, peer, wire, 0)
+	for _, number := range []uint64{1, 2} {
+		head := recordsFeedHead(t, f.observer)
+		sendLeadReportEvent(t, stream, lead.reportCarrier(number))
+		requireLeadReportAck(t, stream, number)
+		f.requireMark(t, peer.ID, int64(number))
+		if number == 2 {
+			f.requireAgentReferences(t, head, "agents//!refresh")
+		}
+		after := recordsFeedHead(t, f.observer)
+		sendLeadReportEvent(t, stream, lead.reportCarrier(number))
+		requireLeadReportAck(t, stream, number)
+		if recordsFeedHead(t, f.observer) != after {
+			t.Fatal("A duplicate report changed the feed.")
+		}
+	}
+	f.requireIntent(t, intent, false)
+	f.requireCheckout(t, lead, false, nil)
+}
+
 func testLeadStartupStopWatermark(t *testing.T) {
 	f := newLeadReportsFixture(t)
 	peer, serverKey := f.signedMachine(t)
