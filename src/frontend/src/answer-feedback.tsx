@@ -1,13 +1,45 @@
 import { MessageDelivery, MessageOrigin, ThreadItemKind, type ThreadItem } from '@lgtm/api/agents';
 import { requestAnswerPending } from './server/agent-actions';
 import { openThreadView } from './server/agent-thread';
-import { questionSubmission } from './server/requests';
-import { captureSession } from './server/sync';
+import { currentRequest, questionSubmission } from './server/requests';
+import { captureSession, type SessionScope } from './server/sync';
 import { t } from './texts';
 import type { Request } from './types';
 
 export function ownerAnswerId(item: ThreadItem) {
   return item.kind === ThreadItemKind.USER && item.origin === MessageOrigin.OWNER ? item.answeredRequestId : undefined;
+}
+
+export interface OwnerReply {
+  id: string;
+  delivery: MessageDelivery;
+  prompt?: { title: string; text: string; accepted: boolean; reply: string };
+}
+
+// ask_owner sends the agent a full prompt. Prefer the exact question from
+// the linked record because both the question and answer can contain quotes.
+// Older records can fall outside the request feed. Only split an unambiguous
+// envelope then, otherwise keep the complete message available.
+export function ownerReply(scope: SessionScope, agentId: string, item: ThreadItem): OwnerReply | undefined {
+  const id = ownerAnswerId(item);
+  if (!id || item.content.case !== 'text') return;
+  const raw = item.content.value;
+  const receipt = { id, delivery: item.delivery };
+  const record = currentRequest(scope, id);
+  if (record && (record.agentId !== agentId || record.body.case !== 'question')) return receipt;
+  const question = record?.body.case === 'question' ? record.body.value.questions[0] : undefined;
+  const accepted = 'The owner accepted your recommendation for "';
+  const prefix = raw.startsWith(accepted) ? accepted : 'The owner answered "';
+  if (!raw.startsWith(prefix)) return receipt;
+  const separator = '": ';
+  const end = question ? prefix.length + question.text.length : raw.indexOf(separator, prefix.length);
+  if (end <= prefix.length || (!question && end !== raw.lastIndexOf(separator))) return receipt;
+  const text = raw.slice(prefix.length, end);
+  if ((question && question.text !== text) || !raw.startsWith(separator, end)) return receipt;
+  return {
+    ...receipt, prompt: { title: question?.header || text, text, accepted: prefix === accepted,
+      reply: raw.slice(end + separator.length) },
+  };
 }
 
 export function AnswerDelivery({ delivery }: { delivery: MessageDelivery }) {

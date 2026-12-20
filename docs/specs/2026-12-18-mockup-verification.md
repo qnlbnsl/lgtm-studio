@@ -71,6 +71,47 @@ Mockup verification never starts the repository's general test suites.
 Only the separate **Configure and run** choice starts a test baseline during import.
 The existing workflow and approved requirements stay pinned for imports already in progress.
 
+## Prove one saved page before building the rest
+
+Proposed on 2026-12-19 after [issues 2494, 2499 and 2501](../issues.md#2501-a-saved-demo-can-show-component-source-instead-of-the-component).
+Apply this only to imports that include interactive previews.
+The same checks apply in all four deployment modes.
+
+**Start with a real component and one interactive example.**
+The first team builds them from the agreed sources and sample data.
+Studio opens the candidate commit through the same file handler and browser policy that Design uses, with the development server unavailable.
+The check must identify the intended component, its styling and one expected interaction.
+A running process, a successful file read or an element count alone cannot establish that the right page opened.
+
+**Give every team the same build instructions.**
+Keep the original component in `source_path`.
+Point `demo_path` and each screen or state path at a runnable Hypertext Markup Language (HTML) page.
+For a web project, build the preview entry once and generate small pages under `design/mockups/components/` and `design/mockups/screens/`.
+Load scripts, styles and fonts by relative paths from `design/mockups/assets/`.
+Each page selects its own demo or state directly and respects the requested theme and width.
+Run the generator again when shared inputs change.
+Preserve the existing component identifiers and screen links when combining records.
+
+**Catch mistakes before recording or requesting review.**
+The server should reject source files in page fields and identify the offending entry.
+For example, tell the team that the Icon demo points to source and needs a compiled page, with the source kept in `source_path`.
+Keep the last working revision available while the team repairs a candidate.
+Check the full agreed inventory after integration, including missing assets, blank pages, source text and visible error states.
+Record the actual viewport width and theme for every result.
+Keep rendering, visual fidelity and interaction results separate.
+
+**Send each failure to the party that can fix it.**
+
+| Observation | Automatic response |
+| --- | --- |
+| The development page works but the saved page shows source or loses its styling. | Return the entry and failed asset to the team responsible for the shared build. Pause only dependent checks. |
+| Studio blocks an embedded frame or cannot observe requests. | Mark the check as blocked by Studio. Preserve isolation and report blocked attempts separately from requests that reached a destination. Missing evidence cannot count as zero requests. |
+| The preview process is running but a script request fails. | Report the resource type, status and cause when known. Check the browser queue and machine capacity before starting another preview. |
+| The same blocker recurs on the same revision. | Reuse the finding and resume when the build, evidence or tool capability changes. Keep unrelated work moving. |
+
+The lead should ask the owner only when a decision changes scope, permission or another genuine constraint.
+Routine packaging repairs and repeat reviews of unchanged evidence should never require an owner vote.
+
 ## How Studio finds gaps
 
 The server builds the expected inventory from the approved targets and the team's source inventory.

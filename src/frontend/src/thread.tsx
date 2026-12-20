@@ -6,11 +6,11 @@ import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'pr
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
 import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
-import { AnswerDelivery, questionFeedback } from './answer-feedback';
+import { AnswerDelivery, type OwnerReply, questionFeedback } from './answer-feedback';
 import * as act from './actions';
 import * as chatLive from './live/chat';
 import { Attachments, Avatar, QuestionForm, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
-import { ThreadItemKind, ToolKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
+import { ThreadItemKind, ToolKind, MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
@@ -76,7 +76,7 @@ export interface MessageRefs { project: Id; items: MessageReferenceView[] }
 export type ThreadRow = { key: string } & (
   | { kind: 'day'; label: string }
   | {
-    answerDelivery?: MessageDelivery;
+    answer?: OwnerReply;
     kind: 'mine'; text?: RichProps | undefined; files?: Attachment[] | undefined; context?: string[] | undefined; ts?: Ms | undefined;
     /** The steps of a phase that a lead heard after the goal of this message, folded under one line (issue 1967). */
     steps?: { phase: string; text: string } | undefined;
@@ -167,7 +167,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const own = real && history ? openRequests(s, { agent: resetKey }).filter(isServerRequest) : [];
   const questions = own.filter(r => r.kind === 'question');
   const pinned = new Set(questions.map(r => r.id));
-  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items, pinned) : rows;
+  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items, pinned, wanted) : rows;
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
@@ -333,6 +333,48 @@ function PhaseSteps({ steps }: { steps: { phase: string; text: string } }) {
   </>;
 }
 
+function OwnerText({ row }: { row: RowOf<'mine'> }) {
+  if (!row.answer) return row.text ? <Rich {...row.text} /> : null;
+  return <ReplyBubble answer={row.answer} raw={row.text?.text ?? ''} />;
+}
+
+function ReplyBubble({ answer, raw }: { answer: OwnerReply; raw: string }) {
+  const { prompt, delivery } = answer;
+  const text = prompt?.reply ?? raw;
+  const body = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || open) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, text]);
+  return <div class="thread-answer">
+    {prompt && <details>
+      <summary>
+        <Icon name="reply" size={14} />
+        <span class="truncate">{prompt.title}</span>
+        <Icon name="chevron-right" size={14} class="chev" />
+      </summary>
+      <div class="thread-answer-question"><Rich mode="inert" text={prompt.text} /></div>
+    </details>}
+    {prompt?.accepted && <strong>{tx('thread.answer.accepted')}</strong>}
+    <div class={cx('thread-answer-text', !open && 'folded')} ref={body}>
+      <Rich mode="inert" text={text} />
+    </div>
+    <div class="thread-answer-delivery">
+      {(clipped || open) && <button type="button" class="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? tx('ui.tool_detail.show_less') : tx('ui.tool_detail.show_more')}
+      </button>}
+      <AnswerDelivery delivery={delivery} />
+    </div>
+  </div>;
+}
+
 function noteText(row: RowOf<'note'>) {
   return row.subject
     ? <span style="overflow-wrap:anywhere"><span>{row.text}</span><span class="mc-lead-subject">{row.subject}</span></span>
@@ -346,8 +388,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
     case 'mine': return <div class="mc-msg mine" key={row.key} data-message-item={row.key} tabindex={-1}>
       {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
       <div class="mc-prose">
-        {row.text && <Rich {...row.text} />}
-        {row.answerDelivery !== undefined && <AnswerDelivery delivery={row.answerDelivery} />}
+        <OwnerText row={row} />
         {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
@@ -386,8 +427,7 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="meta">{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body">
         {row.about && <button type="button" class="mc-ref" onClick={row.about.jump}>{row.about.label}</button>}
-        {row.text && <Rich {...row.text} />}
-        {row.answerDelivery !== undefined && <AnswerDelivery delivery={row.answerDelivery} />}
+        <OwnerText row={row} />
         {row.steps && <PhaseSteps steps={row.steps} />}
         <Attachments files={row.files} sent={true} />
         {!!row.context?.length && <div class="row" style="flex-wrap:wrap;gap:4px">{row.context.map((c) => <span class="tag">{c}</span>)}</div>}
@@ -709,7 +749,7 @@ export function samplePageThread(s: State, agentId: Id, now: number, onOpenThrea
   };
 }
 
-// The answer of a notice, in the thread's own prose. Notices are built outside this file, so the prose stays here.
+// Notices and requirements use the same inert prose as the conversation.
 export function NoticeAnswer({ text }: { text: string }) {
   return <div class="mc-prose"><Rich mode="inert" text={text} /></div>;
 }
@@ -890,13 +930,33 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
 }
 
 /** The request items of a thread from the server, each at its place among the rows. */
-function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: readonly { number: bigint; requestId?: string | undefined; kind: number }[], pinned: Set<string>): ThreadRow[] {
+function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: readonly { number: bigint; requestId?: string | undefined; kind: number }[], pinned: Set<string>, wanted: string | null): ThreadRow[] {
+  // Only fold a duplicate card when the delivered reply is in this window.
+  // A direct link to a request must still land on its full card.
+  const delivered = new Set<string>();
+  for (const row of rows) {
+    if (row.kind !== 'mine' || !row.answer) continue;
+    const { id, delivery } = row.answer;
+    if (row.answer.prompt && (delivery === MessageDelivery.BEGAN_TURN || delivery === MessageDelivery.STEERED)) delivered.add(id);
+    else delivered.delete(id);
+  }
   // The request feed includes open cards from outside the loaded window.
   // Key by request so the form survives when its item loads later.
   const cards = new Map<string, { n: bigint; row: ThreadRow }>();
   const add = (r: Request, n: bigint) => {
     if (r.agent !== agentId || pinned.has(r.id) || !isServerRequest(r)) return;
-    cards.set(r.id, { n, row: { kind: 'request', key: 'request-' + r.id, body: <ServerRequestCard s={s} r={r} who={false} /> } });
+    const card = <ServerRequestCard s={s} r={r} who={false} />;
+    const fold = r.status === 'answered' && delivered.has(r.id) && wanted !== 'req-' + r.id;
+    const body = fold ? <details class="thread-answered">
+      <summary>
+        <Icon name="check" size={14} />
+        {tx('permissions.card.answered')}
+        <span class="truncate">{r.title}</span>
+        <Icon name="chevron-right" size={14} class="chev" />
+      </summary>
+      {card}
+    </details> : card;
+    cards.set(r.id, { n, row: { kind: 'request', key: 'request-' + r.id, body } });
   };
   for (const r of openRequests(s, { agent: agentId })) if (isServerRequest(r)) add(r, r.record.threadItem);
   for (const item of items) {

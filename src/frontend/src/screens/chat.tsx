@@ -16,7 +16,7 @@ import {
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
 import { decideTestProposal, testsOffered, useTestBell, useTestRuns } from '../server/tests';
-import { ownerAnswerId } from '../answer-feedback';
+import { ownerReply } from '../answer-feedback';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
 import { Avatar, Composer, ContextMeter, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
@@ -317,7 +317,7 @@ function realRows(s: State, scope: SessionScope, view: LeadThreadView, agent: Ag
         // The opening message of a lead shows the goal, and the steps of the phase that the lead heard after it fold
         // under one line (issue 1967).
         const steps = item.phaseSteps && { phase: item.phaseSteps.phaseName, text: item.phaseSteps.text };
-        row = { kind: 'mine', key, answerDelivery: ownerAnswerId(item) ? item.delivery : undefined,
+        row = { kind: 'mine', key, answer: ownerReply(scope, agent.id, item),
           text: content.value || !files ? { mode: 'inert', text: content.value } : undefined, ts, refs, files, steps };
       }
     }

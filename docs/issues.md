@@ -5941,3 +5941,39 @@ In Personal and Connect, the review browser divides 32 resource slots between tw
 Each inspection queues its remaining requests until a slot opens.
 Closing an inspection cancels its queue.
 The machine keeps the remaining capacity for other work.
+
+## 2499. The review browser cannot verify embedded demos or show where requests went
+
+On 2026-12-19, an independent browser loaded four framed component demos and their four standalone views.
+The review browser blocked the embedded views with its frame policy.
+It also forwarded requests only for the top frame.
+Its report omitted request destinations, so a reviewer could not verify that traffic stayed on the development machine.
+
+In Personal and Connect, a blocked inspection should identify the missing evidence and keep the finding with Studio.
+The reviewer needs evidence for the content of a same-origin preview frame and a count of attempted requests outside the preview.
+A report should distinguish blocked attempts from delivered requests and omit sensitive addresses and query strings.
+
+## 2500. A reply repeated the full question in chat
+
+On 2026-12-19, the chat showed the prompt that Studio sends to the agent.
+The owner had to scroll past the original question to find the answer.
+The earlier card also repeated both texts.
+
+In Personal and Connect, a linked reply shows the question on one line and the first three lines of the answer.
+Each opens separately.
+The earlier card folds only when the delivered reply is visible in the loaded conversation.
+A failed delivery keeps its recovery instructions visible.
+
+## 2501. A saved demo can show component source instead of the component
+
+On 2026-12-19, the live component preview rendered correctly while saved entries displayed source text.
+The recorder checked that the path existed but accepted an uncompiled source file as the demonstration page.
+The saved viewer serves the committed file directly.
+
+An isolated build from the same preview sources produced 75 pages with shared scripts, styles and fonts.
+All 300 combinations rendered through the saved page handler in light and dark at widths of 390 and 1,440 pixels.
+The earlier live check used 1,280 pixels for desktop.
+These results establish rendering at the measured sizes only.
+The experiment left the saved revision unchanged.
+
+The [proposed prevention checks](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) cover recording, integration and review.

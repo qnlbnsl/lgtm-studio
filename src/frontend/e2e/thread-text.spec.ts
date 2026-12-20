@@ -349,7 +349,9 @@ textTest('a late tool result updates its own row and leaves the current turn alo
   await expect(chat.getByText('Errored', exact)).toBeVisible();
   await expect(chat.locator('.mc-working')).toHaveText('Waiting for command result · 6 min elapsed');
   await chat.getByRole('button', { name: 'Show pending tool' }).click();
-  await expect(chat.locator('li').filter({ hasText: 'Current check' }).locator('pre')).toBeVisible();
+  const current = chat.locator('li[data-tool-item="4"]');
+  await expect(current.locator('pre').filter({ hasText: /^Current check$/ })).toBeVisible();
+  await expect(current.getByText('Running a check', exact)).toBeVisible();
   peer.agents.attempts[0]!.send({ change: { case: 'saved', value: idle(6n) } });
   await expect(chat.locator('.mc-working')).toHaveCount(0);
   await expect(chat.getByText('No result reported', exact)).toBeVisible();
@@ -395,7 +397,7 @@ textTest('a tool loaded from history updates the open output once when its resul
   await expect.poll(() => peer.history.calls.length).toBe(1);
   peer.history.calls[0]!.reply({ items: [goal, tool(ToolStatus.IN_PROGRESS, 2n, 5n)] });
   const chat = region(page);
-  await chat.getByText('Background check', exact).click();
+  await chat.locator('summary').getByText('Background check', exact).click();
   await chat.getByRole('button', { name: 'Open whole output' }).click();
   await expect.poll(() => peer.output.calls.length).toBe(1);
   peer.output.calls[0]!.reply({ text: 'start' });

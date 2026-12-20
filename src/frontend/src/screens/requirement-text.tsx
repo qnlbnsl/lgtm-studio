@@ -2,11 +2,9 @@ import { useMemo } from 'preact/hooks';
 import { lineDiff } from '../server/agent-files';
 import type { WireStatement } from '../server/work-records';
 import { t } from '../texts';
-import { Rich } from '../ui';
+import { NoticeAnswer as RequirementText } from '../thread';
 
-export function RequirementText({ text }: { text: string }) {
-  return <div class="mc-prose"><Rich mode="inert" text={text} /></div>;
-}
+export { RequirementText };
 
 // Only the generated kickoff prompt is an instruction to the lead. Keep a
 // custom goal visible even when the project also has import deliverables.
