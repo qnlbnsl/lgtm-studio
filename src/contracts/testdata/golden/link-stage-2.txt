@@ -984,6 +984,7 @@ message lgtm.link.v1.ListTests
   9 scope lgtm.link.v1.TestScope
   10 changed_paths_known bool
   11 changed_paths string repeated
+  12 max_parallel uint32
 message lgtm.link.v1.RunTestPart
   1 run_id string
   2 job_id string
@@ -1000,6 +1001,7 @@ message lgtm.link.v1.RunTestPart
   13 test_budget_milliseconds uint32
   14 exceptions lgtm.link.v1.TestBudgetException repeated
   15 solo_rerun bool
+  16 max_parallel uint32
 message lgtm.link.v1.TestBudgetException
   1 item string
   2 budget_milliseconds uint32
@@ -1034,6 +1036,9 @@ message lgtm.link.v1.TestPartEnded
   4 wall_milliseconds uint64
   5 result_count uint32
   6 output string optional
+  7 peak_memory_bytes uint64
+  8 peak_workers uint32
+  9 command_peak_bytes uint64
 message lgtm.link.v1.TestSourcePacked
   1 run_id string
   2 source lgtm.link.v1.TestSource oneof=result

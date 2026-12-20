@@ -328,6 +328,9 @@ func TestListJobRunsEveryItem(t *testing.T) {
 	if ended.GetFault() != faultNone || ended.GetResultCount() != 3 {
 		t.Fatalf("the part ended with %v and %d results: %s", ended.GetFault(), ended.GetResultCount(), ended.GetOutput())
 	}
+	if ended.GetPeakWorkers() == 0 || ended.GetPeakWorkers() > 2 || (ended.GetCommandPeakBytes() == 0 && ended.GetPeakMemoryBytes() == 0) {
+		t.Fatalf("Missing or invalid runner memory measurement: %v", ended)
+	}
 	items, pages := rec.listed(job)
 	if !slices.Equal(items, []string{"a", "b", "env"}) || pages[0].GetItemCount() != 3 {
 		t.Fatalf("listed %v", items)
@@ -665,5 +668,28 @@ func TestLoopbackSuite(t *testing.T) {
 	}
 	if result := rec.results(part)["browser"]; result.GetOutcome() != outcomePassed {
 		t.Errorf("the item ended %v: %s", result.GetOutcome(), result.GetOutput())
+	}
+}
+
+func TestMemoryCeilingCanOnlyReduceRunnerSlots(t *testing.T) {
+	r := &Runner{ctx: t.Context()}
+	for _, tc := range []struct {
+		limit uint32
+		want  int
+	}{{0, 6}, {2, 2}, {12, 6}} {
+		cmd := &linkv1.Command{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{Pages: 2, MaxParallel: tc.limit}}}
+		spec, ok := jobSpecOf(cmd)
+		if !ok {
+			t.Fatal("Invalid job")
+		}
+		j := newJob(r, spec, 6)
+		j.cancel()
+		if j.slots != tc.want {
+			t.Fatalf("Limit %d got %d slots", tc.limit, j.slots)
+		}
+		spec.maxParallel++
+		if j.addPage(spec) {
+			t.Fatal("Changed slot limit between pages")
+		}
 	}
 }

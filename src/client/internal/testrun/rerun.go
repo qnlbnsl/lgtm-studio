@@ -80,6 +80,10 @@ func (j *job) runPrepared(ws *prepared, started time.Time) (linkv1.TestJobFault,
 // beside other tests as well (rule 56).
 func (j *job) runItems(ctx context.Context, ws *prepared, items []string, report func(itemResult)) {
 	run := func(ctx context.Context, item string) itemResult {
+		n := j.active.Add(1)
+		defer j.active.Add(^uint32(0))
+		for peak := j.peakWorkers.Load(); peak < n && !j.peakWorkers.CompareAndSwap(peak, n); peak = j.peakWorkers.Load() {
+		}
 		return ws.kind.run(ctx, ws.work, item, j.spec.budgets.stopLimit(item))
 	}
 	if j.spec.soloRerun {
@@ -93,9 +97,9 @@ func (j *job) runItems(ctx context.Context, ws *prepared, items []string, report
 	}
 	var failed []itemResult
 	slots := j.slots
-	if suite := ws.work.suite; suite != nil && (suite.Kind == kindCommand || suite.Kind == kindPlaywright) {
-		// File commands are test runners themselves. Launching one browser
-		// pool per core overwhelms a large machine before tests even start.
+	if suite := ws.work.suite; suite != nil && (suite.Kind == kindCommand || (suite.Kind == kindPlaywright && j.spec.maxParallel == 0)) {
+		// An older server has no memory estimate. Keep its conservative
+		// browser limit. Generic commands may start their own pools.
 		slots = min(2, slots)
 	}
 	runPool(ctx, items, slots, run, func(result itemResult) {

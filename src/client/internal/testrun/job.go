@@ -59,7 +59,8 @@ type jobSpec struct {
 	changedKnown bool
 	changedPaths []string
 	// soloRerun says that the part runs failed items alone again (rule 56).
-	soloRerun bool
+	soloRerun   bool
+	maxParallel uint32
 }
 
 func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
@@ -69,7 +70,7 @@ func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
 		return jobSpec{
 			id: c.GetJobId(), runID: c.GetRunId(), list: true, suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
-			pages: 1, scope: c.GetScope(), changedKnown: c.GetChangedPathsKnown(), changedPaths: c.GetChangedPaths(),
+			maxParallel: c.GetMaxParallel(), pages: 1, scope: c.GetScope(), changedKnown: c.GetChangedPathsKnown(), changedPaths: c.GetChangedPaths(),
 		}, true
 	case cmd.GetRunTestPart() != nil:
 		c := cmd.GetRunTestPart()
@@ -79,7 +80,7 @@ func jobSpecOf(cmd *linkv1.Command) (jobSpec, bool) {
 		return jobSpec{
 			id: c.GetJobId(), runID: c.GetRunId(), suiteKey: c.GetSuiteKey(), os: c.GetOs(),
 			treeID: c.GetTreeId(), size: c.GetSourceBytes(), digest: c.GetSourceSha256(), definition: c.GetDefinition(),
-			page: c.GetPage(), pages: c.GetPages(), items: c.GetItems(),
+			maxParallel: c.GetMaxParallel(), page: c.GetPage(), pages: c.GetPages(), items: c.GetItems(),
 			budgets:   newBudgets(c.GetTestBudgetMilliseconds(), c.GetExceptions(), 0),
 			listJobID: c.GetListJobId(), soloRerun: c.GetSoloRerun(),
 		}, true
@@ -101,7 +102,9 @@ type job struct {
 	stopped atomic.Bool
 
 	// results counts the results that the job reported.
-	results atomic.Uint32
+	results                atomic.Uint32
+	active, peakWorkers    atomic.Uint32
+	peakBytes, commandPeak uint64
 	// listed says that a list job reported its items.
 	listed atomic.Bool
 	// handover is the prepared folder that a list job keeps for its part.
@@ -109,6 +112,9 @@ type job struct {
 }
 
 func newJob(r *Runner, spec jobSpec, slots int) *job {
+	if spec.maxParallel > 0 && spec.maxParallel < uint32(slots) {
+		slots = int(spec.maxParallel)
+	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	j := &job{r: r, id: spec.id, spec: spec, slots: slots, ctx: ctx, cancel: cancel, pages: make(map[uint32][]string)}
 	j.spec.budgets.minimum = r.opts.StopMinimum
@@ -121,7 +127,7 @@ func newJob(r *Runner, spec jobSpec, slots int) *job {
 
 // addPage takes another page of a part. The page must belong to the same part.
 func (j *job) addPage(spec jobSpec) bool {
-	if spec.pages != j.spec.pages || spec.treeID != j.spec.treeID || spec.suiteKey != j.spec.suiteKey {
+	if spec.maxParallel != j.spec.maxParallel || spec.pages != j.spec.pages || spec.treeID != j.spec.treeID || spec.suiteKey != j.spec.suiteKey {
 		return false
 	}
 	if _, ok := j.pages[spec.page]; !ok {
@@ -167,6 +173,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	// The lister's own part takes the folder that its list prepared (rule 52).
 	if kept := r.takeKept(j.spec); kept != nil {
 		defer kept.release()
+		defer j.measure(kept)
 		return j.runPrepared(kept, started)
 	}
 	if j.spec.os != r.opts.OS {
@@ -234,6 +241,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	}
 
 	launch := &launcher{}
+	defer j.measure(ws)
 	var databaseLimit uint64
 	if capOK {
 		capBytes := r.opts.MemoryCapBytes
@@ -389,6 +397,7 @@ func (j *job) endWith(fault linkv1.TestJobFault, output string, started, prepare
 		return false
 	}
 	ended := &linkv1.TestPartEnded{
+		PeakWorkers: j.peakWorkers.Load(), PeakMemoryBytes: j.peakBytes, CommandPeakBytes: j.commandPeak,
 		JobId: j.id, Fault: fault, PrepareMilliseconds: milliseconds32(prepared.Sub(started)),
 		WallMilliseconds: uint64(time.Since(started).Milliseconds()), ResultCount: j.results.Load(),
 	}
@@ -514,4 +523,15 @@ func runtimeVariables(env []string) []string {
 		}
 	}
 	return out
+}
+
+// Read the group before releasing its holder. A part may inherit its list's
+// prepared workspace, so this high-water mark also covers cold preparation.
+func (j *job) measure(ws *prepared) {
+	if ws.memory != nil {
+		j.peakBytes = ws.memory.peakBytes()
+	}
+	if j.peakBytes == 0 && ws.work != nil && ws.work.launch != nil {
+		j.commandPeak = ws.work.launch.peak.Load()
+	}
 }

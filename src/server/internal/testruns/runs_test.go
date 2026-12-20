@@ -28,6 +28,7 @@ import (
 type fakeCommands struct {
 	mu      sync.Mutex
 	offline map[string]bool
+	memory  map[string]*uint32
 	queued  map[string][]*linkv1.Command
 }
 
@@ -37,7 +38,7 @@ func (c *fakeCommands) Presence(_ context.Context, _ machines.Querier, ids []str
 	out := map[string]machines.Presence{}
 	for _, id := range ids {
 		if !c.offline[id] {
-			out[id] = machines.Presence{Held: true, FactsReceived: true}
+			out[id] = machines.Presence{Held: true, FactsReceived: true, MemoryPercent: c.memory[id]}
 		}
 	}
 	return out, nil

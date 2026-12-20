@@ -1,6 +1,7 @@
 package testruns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -163,6 +164,7 @@ type queuedJob struct {
 	MachineID                     *string
 	OfflineSince                  *time.Time
 	Definition                    string
+	WorkerBytes                   int64
 }
 
 // dispatch gives queued jobs to idle fitting runners that are online, one write for each job. The
@@ -174,9 +176,11 @@ func (p *Part) dispatch(ctx context.Context) error {
 	var runners []runner
 	busy := map[string]bool{}
 	online := map[string]bool{}
+	usage := map[string]*uint32{}
+
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.offline_since, r.definition
+SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.offline_since, r.definition, `+memoryEstimate+`
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.state = 'queued' AND r.finished_at IS NULL
 ORDER BY r.class = 'full', r.created_at, r.id, j.created_at, j.id
@@ -201,6 +205,7 @@ LIMIT 200`)
 		}
 		for id, seen := range presence {
 			online[id] = seen.Held && seen.FactsReceived
+			usage[id] = seen.MemoryPercent
 		}
 		held, err := collectStrings(ctx, tx, `SELECT DISTINCT machine_id FROM test_jobs WHERE (state = 'sent' OR (stop_requested AND NOT stop_sent)) AND machine_id IS NOT NULL`)
 		for _, id := range held {
@@ -245,13 +250,31 @@ LIMIT 200`)
 			}
 			continue
 		}
+		cost := uint64(job.WorkerBytes)
+		slots := func(r runner) uint32 { return r.parallelism(suite, usage[r.ID], cost) }
+		slices.SortStableFunc(fitting, func(a, b runner) int {
+			return cmp.Compare(slots(b), slots(a))
+		})
+		// A planned part can lose headroom before dispatch. Allow another
+		// compatible online runner to take it, forfeiting the warm checkout.
+		if job.MachineID != nil && len(fitting) == 1 && slots(fitting[0]) == 0 {
+			for _, r := range runners {
+				if online[r.ID] && !busy[r.ID] && slots(r) > 0 && len(unmetNeeds(suite, job.OS, r)) == 0 {
+					if err := p.releaseJob(ctx, job.ID); err != nil {
+						return err
+					}
+					break
+				}
+			}
+			continue
+		}
 		var anyOnline, sent bool
 		for _, r := range fitting {
 			if !online[r.ID] {
 				continue
 			}
 			anyOnline = true
-			if busy[r.ID] {
+			if busy[r.ID] || slots(r) == 0 {
 				continue
 			}
 			sent, err = p.sendJob(ctx, job, suite, r.ID)
@@ -378,7 +401,15 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued' AND (mac
 		if !queued || held {
 			return nil
 		}
-		commands, err := p.jobCommands(ctx, tx, job.ID)
+		cost, err := workerBytes(ctx, tx, job.ID)
+		if err != nil {
+			return err
+		}
+		slots := runnerFor(machine).parallelism(suite, presence[machineID].MemoryPercent, cost)
+		if slots == 0 {
+			return nil
+		}
+		commands, err := p.jobCommands(ctx, tx, job.ID, slots)
 		if errors.Is(err, errPartBudgetPayload) {
 			if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', output = $2, ended_at = clock_timestamp()
 WHERE id = $1`, job.ID, errPartBudgetPayload.Error()); err != nil {
@@ -437,7 +468,7 @@ UPDATE test_legs SET state = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 
 // jobCommands builds the commands of a job: one ListTests, or the pages of a RunTestPart with
 // its assigned items, each page within the link limit.
-func (p *Part) jobCommands(ctx context.Context, tx *store.Tx, jobID string) ([]*linkv1.Command, error) {
+func (p *Part) jobCommands(ctx context.Context, tx *store.Tx, jobID string, slots uint32) ([]*linkv1.Command, error) {
 	var runID, suiteKey, os, kind, treeID, definition, repositoryID string
 	var listJobID *string
 	var sourceBytes int64
@@ -470,7 +501,7 @@ FROM test_jobs j JOIN test_runs r ON r.id = j.run_id WHERE j.id = $1`, jobID).Sc
 			changed = suite.MatchingPaths(changed)
 		}
 		return []*linkv1.Command{{Action: &linkv1.Command_ListTests{ListTests: &linkv1.ListTests{
-			RunId: runID, JobId: jobID, SuiteKey: suiteKey, Os: os, TreeId: treeID, SourceBytes: uint64(sourceBytes),
+			MaxParallel: slots, RunId: runID, JobId: jobID, SuiteKey: suiteKey, Os: os, TreeId: treeID, SourceBytes: uint64(sourceBytes),
 			SourceSha256: digest, Definition: definition, Scope: linkv1.TestScope(scope),
 			ChangedPathsKnown: changedKnown, ChangedPaths: changed,
 		}}}}, nil
@@ -506,7 +537,7 @@ ORDER BY i.position`, jobID)
 	commands := make([]*linkv1.Command, 0, len(pages))
 	for i, page := range pages {
 		commands = append(commands, &linkv1.Command{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
-			RunId: runID, JobId: jobID, ListJobId: listJobID, SuiteKey: suiteKey, Os: os, TreeId: treeID,
+			MaxParallel: slots, RunId: runID, JobId: jobID, ListJobId: listJobID, SuiteKey: suiteKey, Os: os, TreeId: treeID,
 			SourceBytes: uint64(sourceBytes), SourceSha256: digest, Definition: definition,
 			Page: uint32(i), Pages: uint32(len(pages)), Items: page,
 			// The runner runs a part's failed items alone again after its pool. solo_rerun marks only

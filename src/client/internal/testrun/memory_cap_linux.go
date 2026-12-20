@@ -256,3 +256,18 @@ func containsWord(text, word string) bool {
 	}
 	return false
 }
+
+func (m *memoryCap) peakBytes() uint64 {
+	if m.group == "" {
+		return 0
+	}
+	raw, err := os.ReadFile(filepath.Join(m.group, "memory.peak"))
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}

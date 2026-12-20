@@ -223,9 +223,12 @@ WHERE id = $1`, list.ID, fault.String(), ended.Output, milliseconds(ended.GetPre
 		faultText = &text
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, wall_ms = $5, output = $6, ended_at = clock_timestamp()
+UPDATE test_jobs SET state = $2, fault = $3, prepare_ms = $4, wall_ms = $5, output = $6, ended_at = clock_timestamp(),
+ peak_memory_bytes = nullif($7::bigint,0), command_peak_bytes = nullif($8::bigint,0),
+ peak_workers = nullif($9::integer,0)
 WHERE id = $1`, job.ID, state, faultText, milliseconds(ended.GetPrepareMilliseconds()), min(ended.GetWallMilliseconds(), math.MaxInt64),
-		ended.Output); err != nil {
+		ended.Output, min(ended.GetPeakMemoryBytes(), 1<<50), min(ended.GetCommandPeakBytes(), 1<<50),
+		min(ended.GetPeakWorkers(), 65536)); err != nil {
 		return err
 	}
 	return p.finishParts(ctx, tx, job)

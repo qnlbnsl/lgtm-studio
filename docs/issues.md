@@ -5918,7 +5918,14 @@ A small delay let the browser exceed the machine's limit of 64 simultaneous call
 The frame proxy returned Hypertext Transfer Protocol (HTTP) status 502 for a refused script.
 The preview process stayed healthy.
 
-In Personal and Connect, the review browser divides 32 resource slots between two concurrent live inspections.
+On 2026-12-19, six agents also received fourteen busy responses during a burst of inspections.
+The container reached its limit of 256 processes and threads.
+The browser restarted once, but the logs did not establish the cause.
+A separate test using three batches of twenty saved demos reached 271 processes and threads.
+
+In Personal and Connect, the review browser now shares 32 resource slots across all live inspections.
+It sizes each batch from measured memory and process use.
+The server retries a lost read once and queues callers that need a display port.
 Each inspection queues its remaining requests until a slot opens.
 Closing an inspection cancels its queue.
 The machine keeps the remaining capacity for other work.

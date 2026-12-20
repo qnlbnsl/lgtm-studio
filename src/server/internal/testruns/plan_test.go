@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,6 +54,10 @@ func startPoolLeg(t *testing.T, f *fixture, source *linkv1.TestSource, lister st
 
 func finishPoolPart(t *testing.T, f *fixture, machine string, part *linkv1.RunTestPart, duration uint32) {
 	t.Helper()
+	finishMeasuredPart(t, f, machine, part, duration, 0, 0)
+}
+func finishMeasuredPart(t *testing.T, f *fixture, machine string, part *linkv1.RunTestPart, duration uint32, peak uint64, workers uint32) {
+	t.Helper()
 	results := make([]*linkv1.TestItemResult, 0, len(part.GetItems()))
 	for _, item := range part.GetItems() {
 		results = append(results, &linkv1.TestItemResult{Item: item, DurationMilliseconds: duration, Outcome: linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_PASSED})
@@ -61,7 +66,7 @@ func finishPoolPart(t *testing.T, f *fixture, machine string, part *linkv1.RunTe
 		JobId: part.GetJobId(), Results: results,
 	}}})
 	f.report(t, machine, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{
-		JobId: part.GetJobId(), ResultCount: uint32(len(results)), WallMilliseconds: uint64(duration),
+		JobId: part.GetJobId(), ResultCount: uint32(len(results)), WallMilliseconds: uint64(duration), PeakMemoryBytes: peak, PeakWorkers: workers,
 	}}})
 }
 
@@ -383,5 +388,62 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 				t.Fatalf("A completed packing job still grants access. Got %v.", err)
 			}
 		})
+	}
+}
+
+func TestLearnedMemoryAcrossRunners(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkLearnedMemory(t, newFixtureFromStore(t, db))
+	})
+	t.Run("Postgres", func(t *testing.T) { checkLearnedMemory(t, newFixture(t, "test_memory_dispatch")) })
+}
+func checkLearnedMemory(t *testing.T, f *fixture) {
+	a := f.addMachine(t, "alpha", "linux", "amd64", true)
+	src := poolSource(t, f)
+	items := []string{"pkg TestA", "pkg TestB", "pkg TestC", "pkg TestD"}
+	startPoolLeg(t, f, src, a, items)
+	pass := func() {
+		t.Helper()
+		if err := f.part.pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass()
+	finishMeasuredPart(t, f, a, f.commands.take(a)[0].GetRunTestPart(), 1000, 2<<30, 1)
+	b := f.addMachine(t, "beta", "linux", "amd64", true)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE machines SET test_slots=8 WHERE id IN ($1,$2)", a, b)
+		return err
+	})
+	f.commands.memory = map[string]*uint32{a: proto.Uint32(96), b: proto.Uint32(50)}
+	startPoolLeg(t, f, src, b, items)
+	pass()
+	if got := f.commands.take(a); len(got) != 0 {
+		t.Fatalf("Pressured runner got work: %v", got)
+	}
+	cmds := f.commands.take(b)
+	if len(cmds) != 1 || cmds[0].GetRunTestPart().GetMaxParallel() != 2 {
+		t.Fatalf("Expected two workers after learning a 2 GiB cost, got %v", cmds)
+	}
+}
+
+func TestMemoryPressureReassignsQueuedPart(t *testing.T) {
+	f := newFixture(t, "test_memory_moves")
+	a := f.addMachine(t, "alpha", "linux", "amd64", true)
+	b := f.addMachine(t, "beta", "linux", "amd64", true)
+	startPoolLeg(t, f, poolSource(t, f), a, []string{"pkg TestA"})
+	f.commands.memory = map[string]*uint32{a: proto.Uint32(98)}
+	for range 2 {
+		if err := f.part.pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmds := f.commands.take(b)
+	if len(cmds) != 1 || cmds[0].GetRunTestPart() == nil || cmds[0].GetRunTestPart().ListJobId != nil {
+		t.Fatalf("Expected a cold reassignment: %v", cmds)
 	}
 }

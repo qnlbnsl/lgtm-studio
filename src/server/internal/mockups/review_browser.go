@@ -3,6 +3,7 @@ package mockups
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -117,7 +119,9 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		return previewUnavailable(pausedMessage), nil
 	}
 	handler, suffix := s.previewPage(entry, saved)
-	report, err := s.inspectFrame(ctx, t, handler, suffix, req)
+	report, err := s.inspectBrowser(ctx, t, handler, suffix, req, map[string]any{
+		"agent": fmt.Sprintf("%x", sha256.Sum256([]byte(key.agent))),
+	})
 	var image []byte
 	if err == nil {
 		report, image, err = splitImage(report, req.Screenshot)
@@ -174,11 +178,32 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	if s.options.Display == nil || s.options.ReviewBrowserURL == "" {
 		return nil, fmt.Errorf("%w The isolated review browser is not configured on this server. Report this to the lead without requesting a shared tab.", errReviewService)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 34*time.Second)
 	defer cancel()
-	frame, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
-	if err != nil {
-		return nil, fmt.Errorf("%w A preview port is unavailable. Retry after another preview closes.", errReviewService)
+	// Leave display ports for the owner while a burst waits for Chromium.
+	if s.browserSlots != nil {
+		select {
+		case s.browserSlots <- struct{}{}:
+			defer func() { <-s.browserSlots }()
+		case <-ctx.Done():
+			return nil, errBusyBrowser
+		}
+	}
+	var frame display.Frame
+	for {
+		var err error
+		frame, err = s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
+		if err == nil {
+			break
+		}
+		if connect.CodeOf(err) != connect.CodeResourceExhausted {
+			return nil, fmt.Errorf("%w A preview port is unavailable. Retry after another preview closes.", errReviewService)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errBusyBrowser
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 	defer s.options.Display.Release(frame.ID)
 	address, err := url.Parse(frame.URL)
@@ -212,17 +237,33 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	}
 	call.Header.Set("Content-Type", "application/json")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(call)
-	if err != nil {
-		return nil, fmt.Errorf("%w The isolated review browser could not be reached. Report the infrastructure issue to the lead.", errReviewService)
+	// Retry a lost inspection once. Only a refusal before admission is
+	// safe to replay when a check can click a control.
+	var response *http.Response
+	for attempt := 0; ; attempt++ {
+		response, err = client.Do(call)
+		busy := err == nil && response.StatusCode == http.StatusTooManyRequests
+		lost := err != nil || response.StatusCode == http.StatusServiceUnavailable || response.StatusCode == http.StatusBadGateway
+		if !busy && !lost {
+			break
+		}
+		if err == nil {
+			response.Body.Close()
+		}
+		if attempt > 0 || (lost && len(req.Clicks) > 0) || ctx.Err() != nil {
+			if busy {
+				return nil, errBusyBrowser
+			}
+			return nil, fmt.Errorf("%w The isolated review browser could not be reached. Report the infrastructure issue to the lead.", errReviewService)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errBusyBrowser
+		case <-time.After(500 * time.Millisecond):
+		}
+		call.Body, _ = call.GetBody()
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests {
-		return nil, errBusyBrowser
-	}
-	if response.StatusCode == http.StatusServiceUnavailable {
-		return nil, errReviewService
-	}
 	limit := recordPageBytes
 	if req.Screenshot {
 		limit += 44 * 1024

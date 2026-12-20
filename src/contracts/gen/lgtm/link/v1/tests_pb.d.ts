@@ -478,6 +478,13 @@ export declare type ListTests = Message<"lgtm.link.v1.ListTests"> & {
    * @generated from field: repeated string changed_paths = 11;
    */
   changedPaths: string[];
+
+  /**
+   * A memory-based ceiling on worker slots. Zero preserves the client setting.
+   *
+   * @generated from field: uint32 max_parallel = 12;
+   */
+  maxParallel: number;
 };
 
 /**
@@ -598,6 +605,13 @@ export declare type RunTestPart = Message<"lgtm.link.v1.RunTestPart"> & {
    * @generated from field: bool solo_rerun = 15;
    */
   soloRerun: boolean;
+
+  /**
+   * A memory-based ceiling on worker slots. Zero preserves the client setting.
+   *
+   * @generated from field: uint32 max_parallel = 16;
+   */
+  maxParallel: number;
 };
 
 /**
@@ -880,6 +894,27 @@ export declare type TestPartEnded = Message<"lgtm.link.v1.TestPartEnded"> & {
    * @generated from field: optional string output = 6;
    */
   output?: string | undefined;
+
+  /**
+   * Peak bytes in the runner's dedicated test control group, when measured.
+   *
+   * @generated from field: uint64 peak_memory_bytes = 7;
+   */
+  peakMemoryBytes: bigint;
+
+  /**
+   * The largest number of test items running together in this part.
+   *
+   * @generated from field: uint32 peak_workers = 8;
+   */
+  peakWorkers: number;
+
+  /**
+   * Largest resident set of a single command, when group accounting is unavailable.
+   *
+   * @generated from field: uint64 command_peak_bytes = 9;
+   */
+  commandPeakBytes: bigint;
 };
 
 /**

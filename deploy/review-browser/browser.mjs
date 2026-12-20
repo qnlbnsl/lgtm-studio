@@ -1,6 +1,7 @@
 // Only Studio can reach this service. Never accept a caller-supplied host,
 // arbitrary URL, script, browser profile or path outside one keyed frame.
 import { createServer } from 'node:http'
+import { Budget, nextJob, resources } from './scheduling.mjs'
 import { chromium } from 'playwright-core'
 
 const serverHost = process.env.STUDIO_FRAME_HOST || 'server'
@@ -10,32 +11,54 @@ let launching
 let idleBrowser
 const tabs = new Map()
 const waiting = []
-const busy = new Set()
+const busy = new Map()
 const idle = Math.max(1000, Math.min(120_000, Number(process.env.STUDIO_BROWSER_IDLE_MS) || 120_000))
-const parallel = 2
-const capacity = 8
+let measuredLive = false
+const capacity = 12
+const budget = new Budget()
+let tick
 
 function pump() {
-  while (waiting.length && busy.size < parallel) {
-    const job = waiting.shift()
-    clearTimeout(job.timer)
-    busy.add(job.id)
-    job.resolve(true)
+  const now = resources()
+  if (busy.size) budget.sample(now, busy.size)
+  const limit = budget.slots(now, busy.size)
+  if (limit <= busy.size && waiting.length) {
+    for (const tab of tabs.values()) {
+      if (!busy.has(tab.id)) void retire(tab)
+    }
+  }
+  while (waiting.length && busy.size < limit) {
+    const index = nextJob(waiting, busy, measuredLive ? capacity : 4)
+    if (index < 0) break
+    const [job] = waiting.splice(index, 1)
+    if (!busy.size) budget.begin(now)
+    busy.set(job.id, job)
+    job.complete(true)
+  }
+  if (busy.size || waiting.length) {
+    tick ??= setInterval(pump, 150)
+  } else {
+    clearInterval(tick)
+    tick = undefined
   }
 }
 
-function reserve(id, res) {
-  if (busy.has(id) || waiting.some(job => job.id === id) || waiting.length >= capacity) return false
+function reserve(id, owner, live, res) {
+  if (waiting.length >= 64 || res.destroyed) return false
   return new Promise(resolve => {
-    const job = { id, resolve }
-    const cancel = () => {
+    const job = { id, owner, live, complete }
+    function complete(accepted) {
+      clearTimeout(timer)
+      res.off('close', cancel)
+      resolve(accepted)
+    }
+    function cancel() {
       const index = waiting.indexOf(job)
       if (index < 0) return
       waiting.splice(index, 1)
-      clearTimeout(job.timer)
-      resolve(false)
+      complete(false)
     }
-    job.timer = setTimeout(cancel, 3500)
+    const timer = setTimeout(cancel, 15000)
     res.once('close', cancel)
     waiting.push(job)
     pump()
@@ -99,7 +122,20 @@ async function acquire(browser, id, scope, size, colorScheme) {
 // Every resource in a live preview takes one of the machine's 64 call
 // slots. Share half the budget between concurrent inspections. Keep the
 // queue local to the inspection so a reused tab never inherits its work.
-const resourceLimit = Math.floor(32 / parallel)
+// Bound the sum even when the scheduler grows past four live tabs.
+const resourceLimit = 8
+let inFlight = 0
+const relayQueue = []
+async function withRelaySlot(signal, work) {
+  if (inFlight >= 32) await new Promise(resolve => relayQueue.push(resolve))
+  else inFlight++
+  try {
+    if (!signal.aborted) return await work()
+  } finally {
+    if (relayQueue.length) relayQueue.shift()()
+    else inFlight--
+  }
+}
 function liveRelay(base, signal) {
   let active = 0
   const pending = []
@@ -115,7 +151,7 @@ function liveRelay(base, signal) {
     }
     try {
       if (signal.aborted) return await route.abort()
-      return await relay(route, dest, base, signal)
+      return await withRelaySlot(signal, () => relay(route, dest, base, signal))
     } finally {
       // Hand the slot directly to the oldest waiting request.
       if (pending.length) pending.shift()()
@@ -235,7 +271,7 @@ async function inspect(options, res) {
   const live = session !== undefined
   if (live && (![agent, session].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))) return res.writeHead(400).end()
   const id = live ? agent : Symbol()
-  if (!await reserve(id, res)) return res.writeHead(429).end()
+  if (!await reserve(id, agent ?? id, live, res)) return res.writeHead(429).end()
   let tab, timer, reusable = false
   const abort = new AbortController()
   const stop = () => {
@@ -252,6 +288,7 @@ async function inspect(options, res) {
     if (res.destroyed) return
     timer = setTimeout(stop, 12000)
     const { page } = tab
+    page.once('crash', stop)
     let hotReloadBlocked = false
     const errors = new Set()
     let loadFailure
@@ -302,9 +339,12 @@ async function inspect(options, res) {
       frame = page.mainFrame()
     } else {
       await page.setContent('<style>body{margin:0}iframe{border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms"></iframe>')
-      const loaded = page.waitForEvent('framenavigated', f => f.url() === url.href)
-      await page.locator('iframe').evaluate((el, src) => { el.src = src }, url.href)
-      frame = await loaded
+      // Observe both rejections if Chromium closes mid-navigation.
+      const [child] = await Promise.all([
+        page.waitForEvent('framenavigated', f => f.url() === url.href),
+        page.locator('iframe').evaluate((el, src) => { el.src = src }, url.href),
+      ])
+      frame = child
       await frame.waitForLoadState('load')
     }
     // Named mockup states may drive several controls after the page loads.
@@ -403,6 +443,7 @@ async function inspect(options, res) {
     }
     if (live) {
       await page.goto('about:blank')
+      page.off('crash', stop)
       tab.handle = undefined
       for (const event of ['pageerror', 'response', 'requestfailed', 'console']) page.removeAllListeners(event)
       reusable = !abort.signal.aborted
@@ -412,9 +453,18 @@ async function inspect(options, res) {
   } finally {
     clearTimeout(timer)
     abort.abort()
+    budget.sample(resources(), busy.size)
     if (tab && reusable) tab.timer = setTimeout(() => void retire(tab), idle)
     else if (tab) await retire(tab)
+    budget.sample(resources(), busy.size)
     busy.delete(id)
+    // A long queue might never drain. Use the first live observation to
+    // open more slots within this burst if the measured headroom permits.
+    if (live && reusable && !measuredLive && budget.peak > 0) {
+      measuredLive = true
+      budget.finish()
+      if (busy.size) budget.begin(resources())
+    } else if (!busy.size) budget.finish()
     pump()
     scheduleRetirement()
   }
@@ -432,6 +482,14 @@ function scheduleRetirement() {
 
 const server = createServer({ requestTimeout: 5000 }, async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return res.writeHead(204).end()
+  if (req.method === 'GET' && req.url === '/capacity') {
+    const now = resources()
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      active: busy.size, queued: waiting.length, slots: budget.slots(now, busy.size),
+      estimatedBytes: budget.bytes, estimatedTasks: budget.tasks, batches: budget.samples, relayRequests: inFlight,
+      memoryBytes: now.memory, tasks: now.tasks,
+    }))
+  }
   // Only recovery probes launch Chrome. Routine liveness checks stay cheap.
   if (req.method === 'GET' && req.url === '/ready') {
     const browser = await chromiumInstance().catch(() => null)
