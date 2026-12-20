@@ -450,6 +450,58 @@ cardTest('an owner answer follows its request identifier through sending and del
   expect(rig.answer.calls).toHaveLength(1);
 });
 
+cardTest('an answered question keeps the owner reply separate and compact', async ({ page, rig }) => {
+  const title = 'Verify the preview entry point';
+  const prompt = 'Two checks remain. Check 2, "Render the icon": the toolbar is correct. ' +
+    'The embedded preview is blocked by the browser. '.repeat(10) + 'How should these checks be judged?';
+  const reply = 'Independent verification passed both checks across all nine routes, including the embedded frames. ' +
+    'There were no console errors and no external requests. Both desktop and phone sizes passed in light and dark themes. ' +
+    'Accept the verification evidence and continue the import without changing the project scope.';
+  const question = request({
+    id: command.id, threadItem: 3n, state: RequestState.CLOSED, outcome: RequestOutcome.ANSWERED, closedAt: timestampFromMs(now),
+    body: { case: 'question', value: { questions: [{ header: title, text: prompt, ownText: true }] } },
+    answer: { by: RequestAnswerer.OWNER, answer: { case: 'answers', value: { answers: [{ text: reply }] } } },
+  });
+  await open(page, rig, `/p/${project.id}/conversation/${lead.id}`, [question]);
+  await expect(page.locator('#req-' + question.id)).toBeVisible();
+  const thread = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === lead.id)]!;
+  const message = `The owner answered "${prompt}": ${reply}`;
+  thread.send({ change: { case: 'saved', value: {
+    ...text(5n, ThreadItemKind.USER, message), origin: MessageOrigin.OWNER, answeredRequestId: question.id, delivery: MessageDelivery.BEGAN_TURN,
+  } } });
+  const bubble = page.locator('[data-message-item="5"] .thread-answer');
+  await expect(bubble.locator('summary')).toHaveText(title);
+  await expect(bubble).not.toContainText('The owner answered');
+  await expect(bubble.locator('.thread-answer-question')).toBeHidden();
+  await expect(bubble.locator('.thread-answer-text')).toHaveText(reply);
+  await expect(bubble.getByRole('status')).toHaveText('Your answer started a new turn.');
+  await expect(bubble.getByRole('button', { name: 'Show more' })).toBeVisible();
+  expect(await bubble.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 185)).toBe(true);
+  const original = page.locator('.thread-answered');
+  await expect(original.locator('summary')).toContainText(title);
+  await expect(original.locator('#req-' + question.id)).toBeHidden();
+  await bubble.getByRole('button', { name: 'Show more' }).click();
+  await expect(bubble.locator('.thread-answer-question')).toBeHidden();
+  expect(await bubble.locator('.thread-answer-text').evaluate(el => el.clientHeight >= el.scrollHeight)).toBe(true);
+  await bubble.getByRole('button', { name: 'Show less' }).click();
+  await bubble.locator('summary').press('Enter');
+  await expect(bubble.locator('.thread-answer-question')).toBeVisible();
+  await expect(bubble.locator('.thread-answer-question')).toHaveText(prompt);
+  await original.locator('summary').click();
+  await expect(original.locator('#req-' + question.id)).toBeVisible();
+  thread.send({ change: { case: 'saved', value: { ...text(6n, ThreadItemKind.USER, message), origin: MessageOrigin.OWNER } } });
+  await expect(page.locator('[data-message-item="6"]')).toContainText(message);
+  // An earlier question may have aged out of the request feed.
+  const accepted = 'The owner accepted your recommendation for "Which branch?": Release';
+  thread.send({ change: { case: 'saved', value: {
+    ...text(7n, ThreadItemKind.USER, accepted), origin: MessageOrigin.OWNER, answeredRequestId: 'older', delivery: MessageDelivery.NOT_DELIVERED,
+  } } });
+  const older = page.locator('[data-message-item="7"]');
+  await expect(older.locator('summary')).toHaveText('Which branch?');
+  await expect(older.locator('.thread-answer-text')).toHaveText('Release');
+  await expect(older.getByRole('alert')).toBeVisible();
+});
+
 cardTest('a native form retains a refused answer and closes without claiming chat delivery', async ({ page, rig }) => {
   await open(page, rig, `/p/${project.id}/questions/${form.id}`, [form]);
   const doc = page.locator('article.qd');
@@ -533,11 +585,14 @@ cardTest('a repository question outside the loaded thread stays answerable and f
   rig.saveRequest(closed);
   await expect.poll(() => rig.requests.attempts.length).toBeGreaterThan(watches);
   rig.saveRepoItem({
-    ...text(4n, ThreadItemKind.USER, 'Parser'), turn: 4n, origin: MessageOrigin.OWNER,
+    ...text(4n, ThreadItemKind.USER, 'The owner answered "Which test?": Parser'), turn: 4n, origin: MessageOrigin.OWNER,
     answeredRequestId: question.id, delivery: MessageDelivery.BEGAN_TURN,
   });
   const receipt = page.locator('[data-thread-layout] .mine').getByText('Your answer started a new turn.', exact);
   await expect(receipt).toBeVisible();
+  await expect(page.locator('.mine .thread-answer-text')).toHaveText('Parser');
+  await expect(page.locator('.mine summary')).toHaveText('Which test?');
+  await expect(page.locator('.mine .thread-answer .link')).toHaveCount(0);
   // Reopening the thread must restore both the receipt and the older page.
   const reads = rig.history.length;
   rig.repoWatch().send('end');
