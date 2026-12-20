@@ -110,3 +110,10 @@ Your last answer is your report. Your lead hears of it in a notice, which holds 
 2. For each item, the files you created or changed.
 3. The commands you ran, with their exit codes and the last lines of their output.
 4. Every place where the plan or the task was unclear or wrong, and anything you left undone.
+
+## Protect shared Git worktrees
+
+Git shares worktree registrations across teams, even when your sandbox hides their folders.
+Remove only temporary worktrees you created, by exact path.
+Never run `git worktree prune`, repository-wide cleanup or unlock a managed worktree.
+If Git loses your checkout, preserve your files and report the failure to your lead.

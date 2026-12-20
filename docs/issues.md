@@ -3276,6 +3276,19 @@ Onboarding always opened the registry dialog in add-another-account mode.
 The Agents step now shows the failed attempt and reopens its account on the client that ran it.
 The same website handles retries in both deployment modes.
 
+## 2498. A staged start loses the team role and checkout assignment
+
+On 2026-12-19, a resume test reproduced the lost Git registration from issue 2496.
+The server prepared the correct checkout assignment.
+Its copy of the start command dropped the assignment before the client could see it.
+The same copy omitted the team lead and import worker flags that select the tools an agent sees.
+
+In Personal and Connect modes, the server now checks and copies the recovery assignment.
+It also preserves both role flags.
+The client protects managed worktrees from Git pruning.
+It can restore a missing registration on Resume or when the responsible lead calls `repair_checkout`.
+The tests in `src/linktest/repair_checkout_test.go` exercise both paths.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

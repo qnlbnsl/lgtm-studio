@@ -1443,6 +1443,12 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	}
 	if branch != nil {
 		if worktree != nil {
+			// Carry the original attachment separately. The client may recover
+			// only this agent's own saved worktree on the recorded branch.
+			start.CheckoutRecovery = &linkv1.CheckoutRecovery{
+				AgentId: agentID, Branch: *branch, WorktreePath: *worktree,
+				RepositoryPath: start.ResolvedPath, RepositoryTarget: start.FolderTarget,
+			}
 			// An agent's own worktree is not the attached folder (issue 1718).
 			start.ResolvedPath, start.FolderTarget = *worktree, foldertarget.Worktree(roots)
 			return folder, nil

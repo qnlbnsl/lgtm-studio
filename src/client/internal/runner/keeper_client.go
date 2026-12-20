@@ -1152,6 +1152,9 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
+			if err == nil && response.GetRepairCheckout().GetAssignment() != nil {
+				response = r.repairToolResult(ctx, request, response)
+			}
 			// A keeper holds no checkout and no Git, so the client reads the source lines that the
 			// server granted the dedicated Architecture agent, before the answer reaches the keeper.
 			if err == nil && response.GetArchitecture().GetSource() != nil {

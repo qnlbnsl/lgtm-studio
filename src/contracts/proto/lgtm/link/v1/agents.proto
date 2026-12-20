@@ -275,6 +275,8 @@ message StartAgent {
   bool team_lead = 94;
   // Omit owner-only tools for workers in an import project.
   bool import_worker = 95;
+  // On resume only, verify the saved checkout against its original repository before launch.
+  CheckoutRecovery checkout_recovery = 96;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
@@ -1164,4 +1166,18 @@ message RegistryAccountCheck {
   bool works = 2;
   // The failed step, if the client could identify it.
   lgtm.v1.RegistryCheckFailure failure = 3;
+}
+
+// CheckoutRecovery is a server-issued assignment. Never take a path or branch from a tool caller.
+message CheckoutRecovery {
+  // The owner of the managed worktree.
+  string agent_id = 1;
+  // The branch already assigned to the worktree.
+  string branch = 2;
+  // The exact recorded client worktree.
+  string worktree_path = 3;
+  // The attached repository on this machine.
+  string repository_path = 4;
+  // The identity of the attached repository.
+  FolderTarget repository_target = 5;
 }
