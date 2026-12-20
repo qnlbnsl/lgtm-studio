@@ -9,7 +9,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-var errBusyBrowser = errors.New("The review browser is busy. Finish pending previews before starting another.")
+var errBusyBrowser = errors.New("The preview queue reached its wait limit. Report the capacity issue to the lead. Do not poll or mark the check as failed.")
 
 const pausedMessage = "Studio paused preview checks for this turn after repeated load failures on this revision. Stop the batch and report the blocker now. Do not sleep, retry, replace evidence or mark the work verified."
 

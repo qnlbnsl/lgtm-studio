@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -66,6 +67,7 @@ func (r processResult) failureOutput() string {
 // launcher starts the processes of a part: inside the scope of the memory cap when the runner
 // has one, and with only loopback when the suite asks for it.
 type launcher struct {
+	peak atomic.Uint64
 	cap  *memoryCap
 	wrap wrapProcess
 	// extraEnv is the environment of the wrappers only, such as the runtime folder that the scope
@@ -107,7 +109,7 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		capEvents = l.cap.capEvents()
 	}
 	started := time.Now()
-	stopProcess, err := startProcess(cmd, p.detach)
+	stopProcess, peakBytes, err := startProcess(cmd, p.detach)
 	if err != nil {
 		return processResult{exitCode: -1, err: err, duration: time.Since(started)}
 	}
@@ -133,6 +135,11 @@ func (l *launcher) run(ctx context.Context, p process) processResult {
 		}
 	}()
 	err = cmd.Wait()
+	if l != nil {
+		n := peakBytes()
+		for prior := l.peak.Load(); prior < n && !l.peak.CompareAndSwap(prior, n); prior = l.peak.Load() {
+		}
+	}
 	duration := time.Since(started)
 	close(done)
 	// A process may leave children behind. The part's processes end with the item.

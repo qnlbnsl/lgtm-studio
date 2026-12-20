@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -724,9 +725,9 @@ ORDER BY l.run_id, l.position`, ids, failedOutcomes)
 		return err
 	}
 	rows, err = q.Query(ctx, `
-SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms, j.planned_ms, j.kind,coalesce(j.fault,''),coalesce(j.output,''),
+SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms, j.planned_ms, j.kind,coalesce(j.fault,''),coalesce(j.output,''), j.memory_wait_gib,
        greatest(j.archived_items_done, (SELECT count(*) FROM test_results r WHERE r.job_id = j.id))
-FROM test_jobs j WHERE j.run_id = ANY($1) AND (j.kind = 'part' OR j.state='errored')
+FROM test_jobs j WHERE j.run_id = ANY($1) AND (j.kind = 'part' OR j.state='errored' OR (j.state='queued' AND j.memory_wait_since IS NOT NULL))
 ORDER BY j.created_at, j.id`, ids)
 	if err != nil {
 		return err
@@ -736,14 +737,17 @@ ORDER BY j.created_at, j.id`, ids)
 		var runID, suite, os, state, kind, fault, detail string
 		var items int32
 		var prepare *int32
-		var wall *int64
+		var wall, memoryGiB *int64
 		var done int64
 		part := &lgtmv1.TestPart{}
-		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &kind, &fault, &detail, &done); err != nil {
+		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &kind, &fault, &detail, &memoryGiB, &done); err != nil {
 			return err
 		}
 		if leg := legs[legKey{runID, suite, os}]; leg != nil && state == "errored" && fault != "" {
 			leg.SetupError = strings.TrimSpace(stateWord(fault, "TEST_JOB_FAULT_") + " " + outputTail(detail))
+		}
+		if leg := legs[legKey{runID, suite, os}]; leg != nil && state == "queued" && memoryGiB != nil && len(leg.Unmet) == 0 {
+			leg.Unmet = append(leg.Unmet, &lgtmv1.TestNeed{Kind: lgtmv1.TestNeedKind_TEST_NEED_KIND_MEMORY, Value: strconv.FormatInt(*memoryGiB, 10)})
 		}
 		if kind != "part" {
 			continue

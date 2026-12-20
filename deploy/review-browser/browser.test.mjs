@@ -141,7 +141,7 @@ test('live inspections load root-relative assets and keep storage private until 
   assert.equal((await inspect('demo', [], second)).before.text, 'fresh')
 })
 
-test('a third agent waits for a slot and a disconnected client releases its tab', { timeout: 15000 }, async t => {
+test('a second live request waits for the agent’s tab and a disconnected client releases its tab', { timeout: 15000 }, async t => {
   const held = new Map()
   const started = []
   const { inspect, request } = await fixture(t, (req, res) => {
@@ -156,10 +156,9 @@ test('a third agent waits for a slot and a disconnected client releases its tab'
   const other = inspect('hold2', [], second)
   for (let n = 0; n < 300 && held.size !== 2; n++) await wait(20)
   assert.equal(held.size, 2)
-  assert.equal((await request('duplicate', first)).status, 429)
   const queued = new AbortController()
-  const waiting = assert.rejects(request('abandoned', { ...first, agent: '6'.repeat(64) }, queued.signal), { name: 'AbortError' })
-  const third = inspect('third', [], { ...first, agent: '5'.repeat(64) })
+  const waiting = assert.rejects(request('abandoned', second, queued.signal), { name: 'AbortError' })
+  const third = inspect('third', [], first)
   // A running check survives the idle deadline. A canceled waiter never opens a tab.
   await wait(1100)
   queued.abort()
@@ -308,4 +307,51 @@ test('two live module graphs share the machine without filling its 64 call slots
     assert.equal(report.loadFailure, undefined)
     assert.equal(report.before.text, 'Loaded 128')
   }
+})
+
+test('twenty live requests share one browser without leaking contexts or exceeding the machine budget', { timeout: 45000 }, async t => {
+  let active = 0, peak = 0
+  const { inspect } = await fixture(t, (req, res) => {
+    if (req.url.endsWith('.js')) {
+      peak = Math.max(peak, ++active)
+      res.once('close', () => active--)
+      res.setHeader('Content-Type', 'text/javascript')
+      return setTimeout(() => res.end('window.count = (window.count || 0) + 1'), 40)
+    }
+    const modules = Array.from({ length: 12 }, (_, i) => 'import "/' + i + '.js";').join('\n')
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<body><script type="module">' + modules + 'document.body.textContent = (localStorage.getItem("other") || "fresh") + window.count; localStorage.setItem("other","leak")</script>')
+  })
+  const calls = Array.from({ length: 20 }, (_, i) => inspect('entry', [], {
+    agent: (i + 100).toString(16).padStart(64, '0'), session: first.session,
+  }))
+  for (const report of await Promise.all(calls)) assert.equal(report.before.text, 'fresh12')
+  assert.ok(peak > 1 && peak <= 32, 'peak ' + peak)
+  const status = await (await fetch(base + '/capacity')).json()
+  assert.equal(status.queued, 0)
+  assert.equal(status.relayRequests, 0)
+})
+
+test('concurrent saved demos share the machine request budget', async t => {
+  let active = 0, peak = 0, rejected = 0
+  const { inspect } = await fixture(t, (req, res) => {
+    if (!req.url.endsWith('.js')) {
+      res.setHeader('Content-Type', 'text/html')
+      return res.end('<body>saved' + Array.from({ length: 18 }, (_, i) =>
+        '<script defer src="script-' + i + '.js"></script>').join('') + '</body>')
+    }
+    if (active >= 64) {
+      rejected++
+      return res.writeHead(502).end()
+    }
+    peak = Math.max(peak, ++active)
+    res.once('close', () => active--)
+    res.setHeader('Content-Type', 'text/javascript')
+    setTimeout(() => res.end('void 0'), 150)
+  })
+  const results = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    inspect('entry' + i + '.html', [], { agent: i.toString(16).padStart(64, '0') })))
+  assert.equal(rejected, 0)
+  assert.ok(peak > 0 && peak <= 32, 'peak requests ' + peak)
+  for (const result of results) assert.ok(!result.loadFailure)
 })

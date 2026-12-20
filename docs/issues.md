@@ -5937,10 +5937,50 @@ A small delay let the browser exceed the machine's limit of 64 simultaneous call
 The frame proxy returned Hypertext Transfer Protocol (HTTP) status 502 for a refused script.
 The preview process stayed healthy.
 
-In Personal and Connect, the review browser divides 32 resource slots between two concurrent live inspections.
+On 2026-12-19, six agents also received fourteen busy responses during a burst of inspections.
+The container reached its limit of 256 processes and threads.
+The browser restarted once, but the logs did not establish the cause.
+A separate test using three batches of twenty saved demos reached 271 processes and threads.
+
+In Personal and Connect, the review browser now shares 32 resource slots across live and saved inspections.
+It sizes each batch from measured memory and process use.
+The server retries a lost read once and queues callers that need a display port.
 Each inspection queues its remaining requests until a slot opens.
 Closing an inspection cancels its queue.
 The machine keeps the remaining capacity for other work.
+
+On 2026-12-19, a review reproduced a burst of saved demos bypassing the request limit.
+A second check admitted twelve tabs when the host had room for one.
+The client also repeated a preview click when it lost the reply.
+The shared request queue, immediate memory reservations and single attempt for clicks cover these cases.
+
+## 2495. A queued test can wait indefinitely for memory
+
+A scheduling review on 2026-12-19 found that a runner at half load accepted a worker larger than its remaining memory.
+A slightly higher load left the job queued indefinitely.
+The scheduler now keeps a separate deadline for continuous memory pressure in Personal and Connect.
+The test run reports the memory requirement while it waits.
+An idle runner can take the job when memory becomes available.
+A wait that reaches the configured deadline ends with the unmet memory requirement.
+The regression tests cover listing and execution in both databases.
+
+## 2496. A team can remove another agent's Git registration
+
+An import on 2026-12-19 lost its lead's worktree registration during a team cleanup.
+A sandbox can see the shared Git metadata while the other checkouts are hidden.
+Running `git worktree prune` there can remove the registrations for those checkouts.
+A local reproduction confirmed that a locked worktree survives the same check.
+The client should protect managed worktrees until it releases them.
+The cleanup path in `src/client/internal/runner/worktree.go` must still remove only the intended checkout.
+This remains open.
+
+## 2497. An import lead cannot retire its own managed preview
+
+An import on 2026-12-19 left two application servers running after the team finished its checks.
+The browser retires its idle tabs independently of those servers.
+The tool list in `src/client/internal/runner/tools.go` lets a lead start a preview and check its status.
+The lead needs a way to release a preview once its team and reviewers are finished.
+This remains open.
 
 ## 2499. The review browser cannot verify embedded demos or show where requests went
 

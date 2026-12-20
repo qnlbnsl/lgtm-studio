@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -231,5 +232,32 @@ func TestStyleBoundary(t *testing.T) {
 	req := &linkv1.ReadDesignRecordRequest{StyleProperties: []string{"--space-1", "background-color"}, StyleAttributes: map[string]string{"data-theme": "dark"}, ColorScheme: proto.String("dark")}
 	if !validBrowserOptions(req) {
 		t.Fatal("valid style request refused")
+	}
+}
+
+func TestBrowserRetriesLostReadsWithoutReplayingClicks(t *testing.T) {
+	for _, tc := range []struct {
+		code   int
+		clicks []string
+		calls  int
+	}{
+		{502, nil, 2}, {503, []string{"button"}, 1}, {429, []string{"button"}, 2},
+	} {
+		var calls atomic.Int32
+		browser := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				w.WriteHeader(tc.code)
+				return
+			}
+			fmt.Fprint(w, "{}")
+		}))
+		listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+		s := New(Options{Display: listener, ReviewBrowserURL: browser.URL})
+		_, err := s.inspectFrame(t.Context(), target{}, http.NotFoundHandler(), "demo", &linkv1.ReadDesignRecordRequest{Clicks: tc.clicks})
+		listener.Close()
+		browser.Close()
+		if (err == nil) != (tc.calls == 2) || int(calls.Load()) != tc.calls {
+			t.Fatalf("%d got %d requests, %v", tc.code, calls.Load(), err)
+		}
 	}
 }

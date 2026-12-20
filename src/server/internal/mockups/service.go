@@ -75,12 +75,15 @@ type Service struct {
 	options         Options
 	importGit       settings.GitReader
 	designSaveLocks [32]sync.Mutex
+	browserSlots    chan struct{}
 }
 
 // SetImportGit supplies the same commit identity as other Studio Git operations.
 func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
-func New(options Options) *Service { return &Service{options: options} }
+func New(options Options) *Service {
+	return &Service{options: options, browserSlots: make(chan struct{}, 12)}
+}
 
 func validID(id string) bool {
 	return id != "" && len(id) <= 128 && utf8.ValidString(id) && !strings.ContainsRune(id, 0)

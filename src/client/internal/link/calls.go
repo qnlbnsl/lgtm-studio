@@ -245,8 +245,8 @@ func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (
 	defer cancel()
 	response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
 		reply, err := client.CallTool(ctx, request)
-		if err != nil && request.Msg.GetBrowserTab() != nil {
-			// The tab may already have acted. Never retry a lost response.
+		if err != nil && (request.Msg.GetBrowserTab() != nil || len(request.Msg.GetReadDesignRecord().GetClicks()) > 0) {
+			// The tab or preview may already have acted. Never retry a lost response.
 			return nil, errors.Join(ErrCallRefused, err)
 		}
 		return reply, err

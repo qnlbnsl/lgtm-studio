@@ -426,3 +426,11 @@ The server still enforces access for older clients that omit these flags.
 Field 4 of `StartImportPreviewRequest` explicitly retries a failed launch.
 Field 3 of its result reports the failure to the caller.
 Field 3 of `RunTestsResult` identifies an earlier import baseline when no new tests ran.
+
+### Test worker capacity
+
+On 2026-12-19, Personal and Connect extended revision 4 with optional measurements.
+Field 12 of `ListTests` and field 16 of `RunTestPart` can lower a runner's worker count.
+Zero keeps the existing client setting.
+Fields 7 to 9 of `TestPartEnded` report the group peak in bytes, the peak worker count and a fallback peak for a single command.
+Older runners omit these measurements and ignore the new ceiling.

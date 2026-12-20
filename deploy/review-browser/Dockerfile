@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/playwright@sha256:bc6ab0d6d44ff4826e4cb8c1e6d801e185bfc42
 WORKDIR /opt/studio
 COPY package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
-COPY browser.mjs ./
+COPY browser.mjs scheduling.mjs ./
 USER pwuser
 ENV HOME=/tmp
 CMD ["node","browser.mjs"]

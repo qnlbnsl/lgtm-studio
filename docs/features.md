@@ -126,6 +126,21 @@ The server keeps the approved view so the folder does not have to remain online.
   Allow row edits and custom Structured Query Language (SQL) queries only in disposable development databases.
   See [Importing a headless service](specs/2026-12-18-service-import.md).
 
+## Scheduling browser checks and tests
+
+On 2026-12-19, the owner chose adaptive scheduling for Personal and Connect.
+The review browser shares one Chromium instance and isolates each agent's live tab.
+It measures memory and process use during bursts and adjusts the number of simultaneous checks.
+It releases idle tabs under pressure and queues work across agents.
+Studio retries a lost read once and avoids repeating a click that may have taken effect.
+
+Each test runner reports the peak memory of its test group when available.
+Otherwise, it reports the highest memory use of an individual command.
+Studio estimates the memory needed per worker from the last sixteen completed parts of the same repository, definition, suite and operating system.
+It uses each compatible runner's latest load, configured slots and measured costs to plan work.
+If a runner loses headroom, Studio can move queued work to another eligible machine.
+A running test keeps its assignment.
+
 ## Verifying interactive imports
 
 - **Mockup approval for subsequent projects** (agreed, 2026-12-18).

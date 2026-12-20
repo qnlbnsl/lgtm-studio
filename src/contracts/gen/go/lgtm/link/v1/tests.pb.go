@@ -1028,7 +1028,9 @@ type ListTests struct {
 	// True when the changed paths are known.
 	ChangedPathsKnown bool `protobuf:"varint,10,opt,name=changed_paths_known,json=changedPathsKnown,proto3" json:"changed_paths_known,omitempty"`
 	// The paths that changed since the base of the branch.
-	ChangedPaths  []string `protobuf:"bytes,11,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	ChangedPaths []string `protobuf:"bytes,11,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	// A memory-based ceiling on worker slots. Zero preserves the client setting.
+	MaxParallel   uint32 `protobuf:"varint,12,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1140,6 +1142,13 @@ func (x *ListTests) GetChangedPaths() []string {
 	return nil
 }
 
+func (x *ListTests) GetMaxParallel() uint32 {
+	if x != nil {
+		return x.MaxParallel
+	}
+	return 0
+}
+
 // RunTestPart asks a runner to run one part of a suite. Done means the runner recorded the job,
 // and the job's reports follow. A runner that holds another job answers COMMAND_OUTCOME_FAILED, and
 // the server queues the job again.
@@ -1174,7 +1183,9 @@ type RunTestPart struct {
 	// The tests with a budget of their own.
 	Exceptions []*TestBudgetException `protobuf:"bytes,14,rep,name=exceptions,proto3" json:"exceptions,omitempty"`
 	// True when the part runs one failed item alone again.
-	SoloRerun     bool `protobuf:"varint,15,opt,name=solo_rerun,json=soloRerun,proto3" json:"solo_rerun,omitempty"`
+	SoloRerun bool `protobuf:"varint,15,opt,name=solo_rerun,json=soloRerun,proto3" json:"solo_rerun,omitempty"`
+	// A memory-based ceiling on worker slots. Zero preserves the client setting.
+	MaxParallel   uint32 `protobuf:"varint,16,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1312,6 +1323,13 @@ func (x *RunTestPart) GetSoloRerun() bool {
 		return x.SoloRerun
 	}
 	return false
+}
+
+func (x *RunTestPart) GetMaxParallel() uint32 {
+	if x != nil {
+		return x.MaxParallel
+	}
+	return 0
 }
 
 // TestBudgetException is the budget of one test.
@@ -1741,9 +1759,15 @@ type TestPartEnded struct {
 	// The number of results that the part reported.
 	ResultCount uint32 `protobuf:"varint,5,opt,name=result_count,json=resultCount,proto3" json:"result_count,omitempty"`
 	// The output of the part. Absent without one.
-	Output        *string `protobuf:"bytes,6,opt,name=output,proto3,oneof" json:"output,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Output *string `protobuf:"bytes,6,opt,name=output,proto3,oneof" json:"output,omitempty"`
+	// Peak bytes in the runner's dedicated test control group, when measured.
+	PeakMemoryBytes uint64 `protobuf:"varint,7,opt,name=peak_memory_bytes,json=peakMemoryBytes,proto3" json:"peak_memory_bytes,omitempty"`
+	// The largest number of test items running together in this part.
+	PeakWorkers uint32 `protobuf:"varint,8,opt,name=peak_workers,json=peakWorkers,proto3" json:"peak_workers,omitempty"`
+	// Largest resident set of a single command, when group accounting is unavailable.
+	CommandPeakBytes uint64 `protobuf:"varint,9,opt,name=command_peak_bytes,json=commandPeakBytes,proto3" json:"command_peak_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TestPartEnded) Reset() {
@@ -1816,6 +1840,27 @@ func (x *TestPartEnded) GetOutput() string {
 		return *x.Output
 	}
 	return ""
+}
+
+func (x *TestPartEnded) GetPeakMemoryBytes() uint64 {
+	if x != nil {
+		return x.PeakMemoryBytes
+	}
+	return 0
+}
+
+func (x *TestPartEnded) GetPeakWorkers() uint32 {
+	if x != nil {
+		return x.PeakWorkers
+	}
+	return 0
+}
+
+func (x *TestPartEnded) GetCommandPeakBytes() uint64 {
+	if x != nil {
+		return x.CommandPeakBytes
+	}
+	return 0
 }
 
 // TestSourcePacked reports the source that PackTestSource packed.
@@ -1987,7 +2032,7 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\amarkers\x18\a \x03(\tR\amarkers\x120\n" +
 	"\x14deleted_path_indices\x18\b \x03(\rR\x12deletedPathIndicesB\t\n" +
 	"\a_commitB\r\n" +
-	"\v_definition\"\xeb\x02\n" +
+	"\v_definition\"\x8e\x03\n" +
 	"\tListTests\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1b\n" +
@@ -2002,7 +2047,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\x05scope\x18\t \x01(\x0e2\x17.lgtm.link.v1.TestScopeR\x05scope\x12.\n" +
 	"\x13changed_paths_known\x18\n" +
 	" \x01(\bR\x11changedPathsKnown\x12#\n" +
-	"\rchanged_paths\x18\v \x03(\tR\fchangedPaths\"\xfa\x03\n" +
+	"\rchanged_paths\x18\v \x03(\tR\fchangedPaths\x12!\n" +
+	"\fmax_parallel\x18\f \x01(\rR\vmaxParallel\"\x9d\x04\n" +
 	"\vRunTestPart\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12#\n" +
@@ -2024,7 +2070,8 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"exceptions\x18\x0e \x03(\v2!.lgtm.link.v1.TestBudgetExceptionR\n" +
 	"exceptions\x12\x1d\n" +
 	"\n" +
-	"solo_rerun\x18\x0f \x01(\bR\tsoloRerunB\x0e\n" +
+	"solo_rerun\x18\x0f \x01(\bR\tsoloRerun\x12!\n" +
+	"\fmax_parallel\x18\x10 \x01(\rR\vmaxParallelB\x0e\n" +
 	"\f_list_job_id\"Z\n" +
 	"\x13TestBudgetException\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12/\n" +
@@ -2056,14 +2103,17 @@ const file_lgtm_link_v1_tests_proto_rawDesc = "" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1d.lgtm.link.v1.TestItemOutcomeR\aoutcome\x123\n" +
 	"\x15duration_milliseconds\x18\x03 \x01(\rR\x14durationMilliseconds\x12\x1b\n" +
 	"\x06output\x18\x04 \x01(\tH\x00R\x06output\x88\x01\x01B\t\n" +
-	"\a_output\"\x83\x02\n" +
+	"\a_output\"\x80\x03\n" +
 	"\rTestPartEnded\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x120\n" +
 	"\x05fault\x18\x02 \x01(\x0e2\x1a.lgtm.link.v1.TestJobFaultR\x05fault\x121\n" +
 	"\x14prepare_milliseconds\x18\x03 \x01(\rR\x13prepareMilliseconds\x12+\n" +
 	"\x11wall_milliseconds\x18\x04 \x01(\x04R\x10wallMilliseconds\x12!\n" +
 	"\fresult_count\x18\x05 \x01(\rR\vresultCount\x12\x1b\n" +
-	"\x06output\x18\x06 \x01(\tH\x00R\x06output\x88\x01\x01B\t\n" +
+	"\x06output\x18\x06 \x01(\tH\x00R\x06output\x88\x01\x01\x12*\n" +
+	"\x11peak_memory_bytes\x18\a \x01(\x04R\x0fpeakMemoryBytes\x12!\n" +
+	"\fpeak_workers\x18\b \x01(\rR\vpeakWorkers\x12,\n" +
+	"\x12command_peak_bytes\x18\t \x01(\x04R\x10commandPeakBytesB\t\n" +
 	"\a_output\"\xd2\x01\n" +
 	"\x10TestSourcePacked\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x122\n" +

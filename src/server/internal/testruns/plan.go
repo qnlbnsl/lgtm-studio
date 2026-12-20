@@ -76,13 +76,18 @@ GROUP BY j.machine_id`, job.RunID, ids, coldPrepMilliseconds)
 	for _, entry := range queue {
 		wait[entry.MachineID] = entry.Milliseconds
 	}
+	cost, err := workerBytes(ctx, tx, job.ID)
+	if err != nil {
+		return nil, err
+	}
 	var choices []plannedPart
 	for _, runner := range runners {
 		seen := presence[runner.ID]
-		if !seen.Held || !seen.FactsReceived {
+		slots := runner.parallelism(suite, seen.MemoryPercent, cost)
+		if !seen.Held || !seen.FactsReceived || slots == 0 {
 			continue
 		}
-		choice := plannedPart{runnerID: runner.ID, slots: int64(runner.Slots), queued: wait[runner.ID], prepare: coldPrepMilliseconds}
+		choice := plannedPart{runnerID: runner.ID, slots: int64(slots), queued: wait[runner.ID], prepare: coldPrepMilliseconds}
 		if measured, found := prep[runner.ID]; found {
 			choice.prepare = int64(measured)
 		}

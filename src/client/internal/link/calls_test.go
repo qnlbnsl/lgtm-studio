@@ -247,3 +247,31 @@ func TestCallToolScreensStyleAttributes(t *testing.T) {
 		t.Fatalf("valid style attributes did not reach the server: %v", err)
 	}
 }
+
+func TestPreviewLostReply(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		clicks   []string
+		attempts int
+	}{
+		{"click", []string{"button"}, 1},
+		{"read", nil, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeCallServer{answer: func(n int) error {
+				if n == 0 {
+					return connect.NewError(connect.CodeUnavailable, errors.New("lost reply"))
+				}
+				return nil
+			}}
+			calls, _ := boundCalls(t, fake, nil)
+			calls.setToken("token")
+			req := stopWorkerCall()
+			req.Tool = &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: "preview", Clicks: tc.clicks}}
+			_, err := calls.CallTool(t.Context(), req)
+			if len(fake.seen()) != tc.attempts || (tc.attempts == 1 && !errors.Is(err, ErrCallRefused)) || (tc.attempts == 2 && err != nil) {
+				t.Fatalf("attempts = %d, error = %v", len(fake.seen()), err)
+			}
+		})
+	}
+}

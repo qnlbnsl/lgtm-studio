@@ -31,3 +31,5 @@ func (m *memoryCap) dockerParent() string { return "" }
 func (m *memoryCap) databaseCapped(string, uint64) bool { return false }
 
 func (m *memoryCap) stop() {}
+
+func (m *memoryCap) peakBytes() uint64 { return 0 }

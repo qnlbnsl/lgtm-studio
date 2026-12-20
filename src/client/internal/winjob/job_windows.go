@@ -211,3 +211,18 @@ func (j *Job) KillChildren(runner int) error {
 	}
 	return nil
 }
+
+// PeakBytes returns the peak committed memory of the supervised process tree.
+func (j *Job) PeakBytes() uint64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.handle == 0 {
+		return 0
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if windows.QueryInformationJobObject(j.handle, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil) != nil {
+		return 0
+	}
+	return uint64(info.PeakJobMemoryUsed)
+}
