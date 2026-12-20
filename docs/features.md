@@ -3744,6 +3744,8 @@ On 2026-12-19, the shared browser gained computed style checks for live and save
 Each check can name one element, up to 16 properties, a light or dark preference and up to four root data attributes.
 The import lead can direct teams to verify their own running pages before recording any screens.
 
+- **Check saved previews before scaling up** (idea, 2026-12-19). Studio should [prove a saved page works](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) before teams generate the remaining demos and screens. Reuse the same build across teams and send packaging failures back automatically.
+
 ## Workflow approval on the Actions page
 
 On 2026-12-19, the owner chose a new Actions page that lists the workflows beside the open workflow.

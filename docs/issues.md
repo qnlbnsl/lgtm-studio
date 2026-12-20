@@ -5944,3 +5944,17 @@ In Personal and Connect, a linked reply shows the question on one line and the f
 Each opens separately.
 The earlier card folds only when the delivered reply is visible in the loaded conversation.
 A failed delivery keeps its recovery instructions visible.
+
+## 2497. A saved demo can show component source instead of the component
+
+On 2026-12-19, the live component preview rendered correctly while saved entries displayed source text.
+The recorder checked that the path existed but accepted an uncompiled source file as the demonstration page.
+The saved viewer serves the committed file directly.
+
+An isolated build from the same preview sources produced 75 pages with shared scripts, styles and fonts.
+All 300 combinations rendered through the saved page handler in light and dark at widths of 390 and 1,440 pixels.
+The earlier live check used 1,280 pixels for desktop.
+These results establish rendering at the measured sizes only.
+The experiment left the saved revision unchanged.
+
+The [proposed prevention checks](specs/2026-12-18-mockup-verification.md#prove-one-saved-page-before-building-the-rest) cover recording, integration and review.
