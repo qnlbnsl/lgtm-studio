@@ -105,15 +105,17 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 	return true
 }
 
+type portableAssets struct {
+	Version int                       `json:"version"`
+	Design  *link.RecordDesignRequest `json:"design,omitempty"`
+	Mockups *link.RecordMocksRequest  `json:"mockups,omitempty"`
+}
+
 // A preview and the design are independent records. A changed component
 // invalidates only the screens that use it. Keep the portable metadata in
 // sync with the paths so the receiving server can validate it as usual.
 func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[string]bool) bool {
-	var index struct {
-		Version int                       `json:"version"`
-		Design  *link.RecordDesignRequest `json:"design,omitempty"`
-		Mockups *link.RecordMocksRequest  `json:"mockups,omitempty"`
-	}
+	var index portableAssets
 	if len(data) > 0 && (json.Unmarshal(data, &index) != nil || index.Version != 1) {
 		return false
 	}
@@ -164,7 +166,7 @@ func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[stri
 			return c == nil || stale[c.SourcePath] || stale[c.DemoPath] || strip(&c.ScreenIds)
 		})
 		m.Fields = slices.DeleteFunc(m.Fields, func(f *link.MockFieldRecord) bool { return f == nil || strip(&f.ScreenIds) })
-		if len(m.Screens) == 0 {
+		if len(m.Screens) == 0 && len(m.Components) == 0 {
 			index.Mockups = nil
 		}
 	} else {

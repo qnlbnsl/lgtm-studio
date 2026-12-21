@@ -377,16 +377,16 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 			return publicError(err)
 		}
 	}
-	if len(paths) == 0 {
+	req := index.Mockups
+	if len(paths) == 0 && len(req.GetComponents()) == 0 {
 		return nil
 	}
-	req := &linkv1.RecordMocksRequest{Commit: head}
-	for _, name := range paths {
-		sum := sha256.Sum256([]byte(name))
-		req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
-	}
-	if index.Mockups != nil {
-		req = index.Mockups
+	if req == nil {
+		req = &linkv1.RecordMocksRequest{Commit: head}
+		for _, name := range paths {
+			sum := sha256.Sum256([]byte(name))
+			req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
+		}
 	}
 	checked, err := mockPaths(req)
 	if err != nil {
