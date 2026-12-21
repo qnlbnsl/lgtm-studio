@@ -95,9 +95,19 @@ writeFileSync(join(out, 'render-components.jsx'), jsx);
 
 // 2. Screens, from instances.
 const screenSpecs = [];
+const links = [];
 let sx = 600;
 for (const s of scrs) {
   await go(s.route);
+  let link = null;
+  if (s.via) {
+    // Follow the link the way a user does (a read-only click) and record its source element and destination.
+    const el = page.locator(s.via.selector, { hasText: new RegExp('^\\s*' + s.via.text + '\\b') }).first();
+    link = { from: s.via.from, element: `${s.via.selector} "${s.via.text}"`, href: await el.getAttribute('href'), to: s.name };
+    await el.click(); await page.waitForTimeout(1200);
+    link.landed = await page.evaluate(() => location.hash);
+    links.push(link);
+  }
   await page.evaluate(() => window.uiCapture.clearInstances());
   for (const inst of s.instances) {
     await page.evaluate(([sel, of, vfn, tfn]) => {
@@ -145,9 +155,10 @@ await browser.close();
 // 3. Map names to node ids and write the tracking file.
 const tree = op.tool('get_page_tree', {}, doc);
 writeFileSync(join(out, 'page-tree.json'), JSON.stringify(tree));
-for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), browser: s.shot, boxes: s.boxes });
+for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), instances: lib_inst(s.spec), browser: s.shot, boxes: s.boxes });
+function lib_inst(n) { return (n.t === 'instance' ? 1 : 0) + (n.children || []).reduce((a, c) => a + lib_inst(c), 0); }
 function lib_count(n) { return 1 + (n.children || []).reduce((a, c) => a + lib_count(c), 0); }
 const t1 = Date.now();
 const ids = Object.fromEntries(tracking.map((t) => [t.id, t]));
-writeFileSync(join(out, 'tracking.json'), JSON.stringify({ doc, captureMs: t1 - t0, items: tracking }, null, 2));
+writeFileSync(join(out, 'tracking.json'), JSON.stringify({ doc, captureMs: t1 - t0, links, items: tracking }, null, 2));
 console.log('capture+draw ms', t1 - t0, 'items', tracking.length);

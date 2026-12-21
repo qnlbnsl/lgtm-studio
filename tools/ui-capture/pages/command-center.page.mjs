@@ -3,13 +3,15 @@ const openRepo = async (page) => {
   await page.locator('a[href*="#/r/"]', { hasText: /^lgtm-studio$/ }).first().click();
   await page.waitForTimeout(1500);
 };
+// The active tab of the Command center is an icon tab; a labelled active tab is on the Board.
+const openBoard = async (page) => { await openRepo(page); await page.locator('a.tab', { hasText: /^\s*Board\b/ }).first().click(); await page.waitForTimeout(1200); };
 const BTN = 'main button.btn.sm:not(.tab-start):not(.cc-menu)';
 export function components(lib) {
   lib.component('Button', { route: openRepo, selector: BTN + ':has(svg)', variant: { Icon: 'Yes', State: 'Enabled' }, texts: { Label: 0 } });
   lib.component('Button', { route: openRepo, selector: BTN + ':not(:has(svg))', variant: { Icon: 'No', State: 'Enabled' }, texts: { Label: 0 } });
   lib.component('Button', { route: openRepo, selector: BTN + ':not(:has(svg))', force: 'hover', variant: { Icon: 'No', State: 'Hover' }, texts: { Label: 0 } });
   lib.component('Tab', { route: openRepo, selector: 'a.tab:not(:has(.count)):not(:has(svg))', nth: 0, variant: { Active: 'No' }, texts: { Label: 0 } });
-  lib.component('Tab', { route: openRepo, selector: 'a.tab[aria-current="page"], a.tab[aria-selected="true"]', nth: 0, variant: { Active: 'Yes' }, texts: { Label: 0 } });
+  lib.component('Tab', { route: openBoard, selector: 'a.tab[aria-current="page"]', nth: 0, variant: { Active: 'Yes' }, texts: { Label: 0 } });
   lib.component('Count', { route: openRepo, selector: '.nav-item .count', nth: 0, variant: { Tone: 'Warn' }, texts: { Value: 0 } });
   lib.component('Count', { route: openRepo, selector: '.cc-w .count:not(.warn)', nth: 0, variant: { Tone: 'Neutral' }, texts: { Value: 0 } });
   lib.component('Tree row', { route: openRepo, selector: '.tree-row.repo:not([aria-current])', nth: 0, variant: { Kind: 'Plain' }, texts: { Label: 0 } });

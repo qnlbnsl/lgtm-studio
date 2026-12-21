@@ -116,5 +116,5 @@ export function compareTolerant(A, B, { align = false, hi = 0.2, lo = 0.08 } = {
     if (best.mask[i]) { diff[i * 4] = 255; diff[i * 4 + 1] = 0; diff[i * 4 + 2] = 60; } else { diff[i * 4] = diff[i * 4 + 1] = diff[i * 4 + 2] = g; }
     diff[i * 4 + 3] = 255;
   }
-  return { ink, inkRatio: best.clear / Math.max(1, ink), worstTile, ratio: best.clear / Math.max(1, best.total), changed: best.clear, total: best.total, shift: [best.sx, best.sy], size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
+  return { mask: best.mask, ink, inkRatio: best.clear / Math.max(1, ink), worstTile, ratio: best.clear / Math.max(1, best.total), changed: best.clear, total: best.total, shift: [best.sx, best.sy], size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
 }

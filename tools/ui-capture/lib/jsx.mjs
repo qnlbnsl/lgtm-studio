@@ -35,7 +35,10 @@ function textEl(n, inLayout, ctx) {
   if (!inLayout || n.absolute) p.push(`x={${num(n.x)}} y={${num(n.y)}}`);
   if (inLayout && n.absolute) p.push('position="absolute"');
   // Lines are cut where the browser cut them, so the text never wraps differently.
-  if (n.align === 'center' || n.align === 'right' || n.align === 'end') {
+  if (n.trunc) {
+    // Cut with an ellipsis where the browser cut it.
+    p.push(`w={${Math.floor(n.w)}} h={${n.h}} textAutoResize="none" maxLines={1} textTruncation="ending"`);
+  } else if (n.align === 'center' || n.align === 'right' || n.align === 'end') {
     p.push(`w={${Math.ceil(n.w) + 4}} textAutoResize="height" textAlign=${q(n.align === 'end' ? 'right' : n.align)}`);
   } else {
     p.push('textAutoResize="width"');

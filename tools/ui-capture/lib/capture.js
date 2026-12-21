@@ -118,9 +118,23 @@
     const lineTop = lines[0].top + (lines[0].bottom - lines[0].top - lh) / 2;
     const families = cs.fontFamily.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
     const deco = cs.textDecorationLine;
+    // Text the browser cut with an ellipsis (text-overflow on the element or an ancestor that clips) is cut the same way in the design:
+    // the full text keeps its width up to the clip edge, and the design tool draws the ellipsis.
+    let trunc = false, tw = right - left;
+    if (lines.length === 1) {
+      for (let a = el, k = 0; a && k < 4; a = a.parentElement, k++) {
+        const ac = getComputedStyle(a);
+        if (ac.textOverflow === 'ellipsis' && ac.overflowX !== 'visible' && a.scrollWidth > a.clientWidth + 0.5) {
+          const ar = a.getBoundingClientRect(), edge = ar.right - parseFloat(ac.paddingRight) - parseFloat(ac.borderRightWidth || 0);
+          if (left < edge && right > edge) { trunc = true; tw = edge - left; }
+          break;
+        }
+      }
+    }
     return [{
+      trunc,
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
-      ax: left + scrollX, ay: lineTop + scrollY, w: right - left, h: lh * lines.length, lines: lines.length,
+      ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
       lh: R(lh), ls: cs.letterSpacing === 'normal' ? 0 : R(parseFloat(cs.letterSpacing)),
       color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
