@@ -2273,9 +2273,11 @@ type ArchitectureState struct {
 	MapForAgents bool `protobuf:"varint,9,opt,name=map_for_agents,json=mapForAgents,proto3" json:"map_for_agents,omitempty"`
 	// The newest version of the repository's blueprint. Absent when the repository has none. It is
 	// kept apart from the scanned graph and never replaces it.
-	Blueprint     *ArchitectureBlueprint `protobuf:"bytes,10,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Blueprint *ArchitectureBlueprint `protobuf:"bytes,10,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
+	// Changes on each saved, replaced or removed correction, even when the graph keeps its identifier.
+	CorrectionsVersion int64 `protobuf:"varint,11,opt,name=corrections_version,json=correctionsVersion,proto3" json:"corrections_version,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ArchitectureState) Reset() {
@@ -2376,6 +2378,13 @@ func (x *ArchitectureState) GetBlueprint() *ArchitectureBlueprint {
 		return x.Blueprint
 	}
 	return nil
+}
+
+func (x *ArchitectureState) GetCorrectionsVersion() int64 {
+	if x != nil {
+		return x.CorrectionsVersion
+	}
+	return 0
 }
 
 // ArchitectureBlueprint is the newest version of the blueprint of a repository.
@@ -8724,7 +8733,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05title\x18\t \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
 	"follow_ups\x18\n" +
-	" \x03(\tR\tfollowUps\"\xe1\x03\n" +
+	" \x03(\tR\tfollowUps\"\x92\x04\n" +
 	"\x11ArchitectureState\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x124\n" +
 	"\x05graph\x18\x02 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x05graph\x12*\n" +
@@ -8736,7 +8745,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\ahistory\x18\b \x03(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\ahistory\x12$\n" +
 	"\x0emap_for_agents\x18\t \x01(\bR\fmapForAgents\x12<\n" +
 	"\tblueprint\x18\n" +
-	" \x01(\v2\x1e.lgtm.v1.ArchitectureBlueprintR\tblueprint\"\x8a\x02\n" +
+	" \x01(\v2\x1e.lgtm.v1.ArchitectureBlueprintR\tblueprint\x12/\n" +
+	"\x13corrections_version\x18\v \x01(\x03R\x12correctionsVersion\"\x8a\x02\n" +
 	"\x15ArchitectureBlueprint\x124\n" +
 	"\x05graph\x18\x01 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x05graph\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12-\n" +

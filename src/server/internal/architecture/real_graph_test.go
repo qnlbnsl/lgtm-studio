@@ -450,11 +450,16 @@ func TestACorrectionIsFlaggedWhenItsItemChanges(t *testing.T) {
 		h.next = realScan("1111111111111111111111111111111111111111", refund("body-1", "offers-1"))
 	})
 	f.succeed(false)
+	before := f.state(f.repo)
 	saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
 		Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_RENAME,
 			ItemId: "server/orders/refund.go", Text: "Refunds", Signature: "chosen by the caller"}}))
 	if err != nil {
 		t.Fatal(err)
+	}
+	after := f.state(f.repo)
+	if after.Graph.Id != before.Graph.Id || after.CorrectionsVersion <= before.CorrectionsVersion {
+		t.Fatal("the watch did not distinguish a correction to the same graph")
 	}
 	if got := saved.Msg.GetCorrection(); got.GetSignature() != "offers-1" || got.GetNeedsReview() {
 		t.Fatalf("The rename did not remember what the file offered: %v", got)

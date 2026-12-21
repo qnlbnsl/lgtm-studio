@@ -37,7 +37,7 @@ function ProductCard({ products, product, index, chosen, held, placed, locked, t
         {product.paths.map((path) => {
           const shared = (held.get(path) ?? 0) > 1;
           const again = shared && picked && countedBy(products, chosen, path) !== index;
-          const role = placed.get(path)?.role;
+          const role = product.roles?.[path] ?? placed.get(path)?.role;
           return <span key={path} class="icp-part">
             {role && <span class="icp-role">{role}</span>}
             <span class="icp-path">{path}</span>
@@ -66,13 +66,16 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
   const [failed, setFailed] = useState(false);
   const mounted = useRef(true);
   useLayoutEffect(() => () => { mounted.current = false; }, []);
-  const chosen = view.open ? draft ?? new Set(view.suggested) : new Set(view.recorded);
+  const feedback = questionFeedback(request, true);
+  // The server reply can precede the watch, including when Questions sent the answer.
+  const saved = view.open ? feedback.answers?.[0] : undefined;
+  const chosen = !view.open ? new Set(view.recorded) : saved ? new Set(saved.options) : draft ?? new Set(view.suggested);
+  const text = saved?.text ?? view.text;
   const held = sharing(products);
   const repo = s.repos.find((r) => r.id === project.repo);
   const parts = chosenParts(products, chosen);
   const graph = useProductsGraph(project.repo, [...held.keys()], !s.server.agentMode);
   const sharedAll = [...held.values()].filter((n) => n > 1).length;
-  const feedback = questionFeedback(request, true);
   const settled = !view.open || feedback.submitted;
   const locked = !view.open || feedback.locked || sending;
   const toggle = (i: number) => {
@@ -90,7 +93,7 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
       ok = sent ? await sent.catch(() => false) : false;
     } else {
       const ids = request.options?.filter((_, i) => chosen.has(i)).map((option) => option.id);
-      act.answerRequest(request.id, null, sampleAnswer(products, chosen), ids);
+      act.answerRequest(request.id, null, sampleAnswer(products, chosen), { ids: ids ?? [] });
       ok = true;
     }
     if (!mounted.current || productsRequest(s, project)?.id !== request.id) return;
@@ -104,7 +107,7 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
         <header>
           <h2>{t('import_center.products.header')}</h2>
           <p class="muted">{t('import_center.products.summary', { repo: repo?.name ?? project.name, count: products.length })}{sharedAll > 0 && ' ' + t('import_center.products.shares', { count: sharedAll })}</p>
-          {!view.open && view.text && <p class="icp-saved">{t('import_center.products.saved', { text: view.text })}</p>}
+          {text && <p class="icp-saved">{t('import_center.products.saved', { text })}</p>}
         </header>
         <ul class="icp-cards">
           {products.map((product, i) => <ProductCard key={product.label} products={products} product={product} index={i} chosen={chosen} held={held}

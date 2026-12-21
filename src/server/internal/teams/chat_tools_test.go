@@ -3,6 +3,7 @@ package teams_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 )
@@ -75,7 +77,8 @@ ALTER TABLE projects ADD COLUMN import_request_id text;
 ALTER TABLE projects ADD COLUMN machine_id text;
 CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
 CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false);
-CREATE TABLE import_choices(project_id text, kind text);
+CREATE TABLE import_choices(project_id text, kind text, request_id text);
+CREATE TABLE requests(id text, project_id text, open boolean, outcome integer);
 INSERT INTO import_discovery(project_id,part) VALUES('other','products');
 INSERT INTO project_stages VALUES ('other','define');
 UPDATE agents SET role = 'lead', project_id = 'main' WHERE id = 'canonical';
@@ -183,15 +186,17 @@ INSERT INTO chats VALUES
 	}
 	refused(single("canonical", "single"), invalid)
 	refused(single("own", "single"), invalid)
-	setScope("INSERT INTO import_choices VALUES('other','products')")
-	refused(single("work", "conflict"), invalid)
-	setScope("DELETE FROM import_choices")
+	setScope("INSERT INTO import_choices VALUES('other','products','q'); INSERT INTO requests VALUES('q','other',true,0)")
+	refused(single("work", "open"), invalid)
+	setScope(fmt.Sprintf("UPDATE requests SET open=false,outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
+	refused(single("work", "answered"), invalid)
+	setScope(fmt.Sprintf("UPDATE requests SET outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN))
 	if reply, err := f.call(t, single("work", "single")); err != nil || reply.GetSetReadUp() == nil {
 		t.Fatalf("Single product: %v %v", reply, err)
 	}
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		var settled bool
-		err := tx.QueryRow(ctx, "SELECT single_product AND NOT EXISTS (SELECT 1 FROM import_choices) FROM import_discovery WHERE project_id='other' AND part='products'").Scan(&settled)
+		err := tx.QueryRow(ctx, "SELECT single_product AND (SELECT count(*) FROM requests)=1 FROM import_discovery WHERE project_id='other' AND part='products'").Scan(&settled)
 		if err == nil && !settled {
 			return errors.New("single product was not recorded independently of questions")
 		}

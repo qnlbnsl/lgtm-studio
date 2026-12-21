@@ -17,6 +17,7 @@ export interface Product {
   reason: string;
   /** The tracked paths of the product's components, as the lead gave them. */
   paths: string[];
+  roles?: Record<string, string>;
 }
 
 /** The products question of a project and how the owner stands toward it. */
@@ -67,11 +68,11 @@ function ofServer(request: Request, record: ServerRequest['record']): ProductsVi
 function ofSample(request: Request): ProductsView {
   const options = request.options ?? [];
   const open = request.status === 'open';
-  const text = open ? '' : request.answer ?? '';
+  const text = open ? '' : request.answerOwnText ?? '';
   const selected = new Set(request.answerOptionIds);
   return {
     request, open, header: request.title, suggested: options.flatMap((o, i) => o.primary ? [i] : []),
-    products: options.map((o): Product => ({ label: o.label, reason: o.note ?? '', paths: o.paths ?? [] })),
+    products: options.map((o): Product => ({ label: o.label, reason: o.note ?? '', paths: o.paths ?? [], roles: o.roles })),
     recorded: open ? [] : options.flatMap((o, i) => selected.has(o.id) ? [i] : []), text,
   };
 }

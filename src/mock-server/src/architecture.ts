@@ -326,7 +326,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({
     repositoryId: repo.id, graph: repo.graphs[0] && infoOf(repo.graphs[0]), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
-    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents,
+    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents, correctionsVersion: BigInt(repo.version),
     blueprint: repo.blueprints[0] && {
       graph: repo.blueprints[0].reader.info(), version: repo.blueprints[0].version, specificationPath: repo.blueprints[0].specificationPath,
       change: repo.blueprints[0].change, undoAvailable: repo.blueprints.length > 1, review: reviewOf(repo),

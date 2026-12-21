@@ -147,7 +147,7 @@ export interface Task {
 
 // ---- requests: questions, approvals, merges and failed starts ------------------------
 export type RequestKind = 'question' | 'approval' | 'merge' | 'failed';
-export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string; /** The tracked paths of a product of the products question. */ paths?: string[] }
+export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string; /** A sample product’s tracked paths and their roles. */ paths?: string[]; roles?: Record<string, string> }
 export interface MergeCheck { ok: boolean; text: string; value?: string; sub?: string; agent?: Id }
 /** The line counts and the conflict count are left out until they are known. */
 export interface MergeEvidence { tests: MergeCheck; review: MergeCheck; commits: number; files: number; add?: number; del?: number; conflicts?: number | null }
@@ -161,6 +161,7 @@ export interface Request {
   importChoice?: string;
   /** Selected sample options, independent of the displayed answer. */
   answerOptionIds?: string[];
+  answerOwnText?: string;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

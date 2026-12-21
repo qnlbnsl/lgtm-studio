@@ -30,15 +30,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err != nil {
 		return err
 	}
-	if req.ImportChoice == "products" {
-		var single bool
-		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery WHERE project_id=$1 AND part='products'", project).Scan(&single); err != nil {
-			return err
-		}
-		if single {
-			return askInvalid("The lead already recorded a single product. Continue without a Products question.")
-		}
-	} else if parts != "" {
+	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
 		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
 		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
@@ -50,6 +42,18 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.open FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
  WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if req.ImportChoice == "products" {
+			// The accepted checklist supersedes an earlier single-product finding.
+			// The project lock is held until both changes commit with the request.
+			tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=false
+                WHERE project_id=$1 AND part='products' AND single_product`, project)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 0 {
+				return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+			}
+		}
 		if req.ImportChoice == "testing" {
 			text, detail, e := testruns.StageQuestion(ctx, tx, project)
 			if e != nil {

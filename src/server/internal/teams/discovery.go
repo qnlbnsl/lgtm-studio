@@ -104,12 +104,13 @@ func recordSingleProduct(ctx context.Context, tx *store.Tx, agent, machine strin
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=true WHERE project_id=$1 AND part='products'
-        AND NOT EXISTS (SELECT 1 FROM import_choices WHERE project_id=$1 AND kind='products')`, project)
+        AND NOT EXISTS (SELECT 1 FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
+            WHERE c.project_id=$1 AND c.kind='products' AND (r.open OR r.outcome=$2))`, project, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
-		return discoveryRefusal("A single product requires the Products assignment without an existing Products question.")
+		return discoveryRefusal("A single product requires the Products assignment without an open or answered Products question.")
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }

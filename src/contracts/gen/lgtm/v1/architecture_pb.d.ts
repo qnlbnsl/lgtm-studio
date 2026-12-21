@@ -936,6 +936,13 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
    * @generated from field: lgtm.v1.ArchitectureBlueprint blueprint = 10;
    */
   blueprint?: ArchitectureBlueprint | undefined;
+
+  /**
+   * Changes on each saved, replaced or removed correction, even when the graph keeps its identifier.
+   *
+   * @generated from field: int64 corrections_version = 11;
+   */
+  correctionsVersion: bigint;
 };
 
 /**

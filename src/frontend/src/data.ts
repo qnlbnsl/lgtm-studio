@@ -272,14 +272,18 @@ export function seed(): Omit<State, SeededSlices> {
 
   const requests: Request[] = [
     { id: 'q-import-products', kind: 'question', agent: 'importatlas-lead', project: 'importatlas', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found three products.', multi: true, createdAt: at(8 * MIN), status: 'open',
-      options: [{ id: 'docs-site', label: 'Documentation site', note: 'Built from docs/ and deployed on every merge.', primary: true, paths: ['docs/site', 'docs/guides'] }, { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.', paths: ['samples'] }, { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.', paths: ['openapi.yaml', 'docs/guides'] }] },
+      options: [
+        { id: 'docs-site', label: 'Documentation site', note: 'Built from docs/ and deployed on every merge.', primary: true, paths: ['docs/site', 'docs/guides'], roles: { 'docs/site': 'Website', 'docs/guides': 'Shared guides' } },
+        { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.', paths: ['samples'], roles: { 'samples': 'Example apps' } },
+        { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.', paths: ['openapi.yaml', 'docs/guides'], roles: { 'openapi.yaml': 'API schema', 'docs/guides': 'Shared guides' } },
+      ] },
     { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found four products.', multi: true, createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, Server, Client', answeredAt: at(80 * MIN),
       answerOptionIds: ['web', 'server', 'client'],
       options: [
-        { id: 'web', label: 'Web app', note: 'The website shows the work of each team.', paths: ['src/frontend', 'src/contracts'] },
-        { id: 'server', label: 'Server', note: 'The server stores project state.', paths: ['src/server', 'src/contracts'] },
-        { id: 'client', label: 'Client', note: 'The client runs agents on each machine.', paths: ['src/client', 'src/contracts'] },
-        { id: 'mock', label: 'Sample server', note: 'The sample workspace supplies example projects.', paths: ['src/mock-server', 'src/contracts'] },
+        { id: 'web', label: 'Web app', note: 'The website shows the work of each team.', paths: ['src/frontend', 'src/contracts'], roles: { 'src/frontend': 'Website', 'src/contracts': 'Shared contract' } },
+        { id: 'server', label: 'Server', note: 'The server stores project state.', paths: ['src/server', 'src/contracts'], roles: { 'src/server': 'Project storage', 'src/contracts': 'Shared contract' } },
+        { id: 'client', label: 'Client', note: 'The client runs agents on each machine.', paths: ['src/client', 'src/contracts'], roles: { 'src/client': 'Agent runner', 'src/contracts': 'Shared contract' } },
+        { id: 'mock', label: 'Sample server', note: 'The sample workspace supplies example projects.', paths: ['src/mock-server', 'src/contracts'], roles: { 'src/mock-server': 'Sample data', 'src/contracts': 'Shared contract' } },
       ] },
     { id: 'q-import-testing', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'testing', title: 'Should Studio run the tests it found?', body: 'Two runners were found. The tests run on the client that holds the repository.', createdAt: at(12 * MIN), status: 'open',
       options: [{ id: 'on', label: 'Run the tests', primary: true }, { id: 'off', label: 'Leave the tests alone' }] },

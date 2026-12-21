@@ -148,6 +148,10 @@ const sessionReadMaxBytes = 32 << 10
 // protectedReadMaxBytes bounds each decompressed Project and Agent request by default.
 const protectedReadMaxBytes = 32 << 10
 
+// A board can carry 256 paths of 1,024 bytes and 48 focused item identifiers.
+// Allow six bytes per input byte for JSON escapes, plus the other board fields.
+const architectureBoardReadMaxBytes = 2 << 20
+
 // textReadMaxBytes allows for escaped text and the other fields in a large text request.
 const textReadMaxBytes = 256 << 10
 
@@ -1465,6 +1469,8 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 // A task, a post, a project and a message carry long text, so the calls that write them read more.
 func webReadMaxBytes(procedure string) int {
 	switch procedure {
+	case lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure:
+		return architectureBoardReadMaxBytes
 	case lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
 		lgtmv1connect.ChatServiceCreateChatProcedure,
 		lgtmv1connect.ChatServiceSetReadUpProcedure,
