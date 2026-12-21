@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -15,6 +16,23 @@ import (
 
 func TestReadImportExtras(t *testing.T) {
 	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations())
+	checkReadImportExtras(t, db)
+}
+
+func TestReadImportExtrasSQLite(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkReadImportExtras(t, db)
+}
+
+func checkReadImportExtras(t *testing.T, db *store.Store) {
+	t.Helper()
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -22,7 +40,9 @@ INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Exa
 INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras,import_tests_as_you_go)
 VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}',true);
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
-VALUES ('lead','project','machine-1','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);`)
+VALUES ('lead','project','machine-1','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);
+INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
+VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`)
 		return err
 	}); err != nil {
 		t.Fatal(err)

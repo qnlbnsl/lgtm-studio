@@ -11,7 +11,7 @@ async function startAgent(request: APIRequestContext, name: string, args: Record
   expect(call.result?.isError, JSON.stringify(call)).toBeFalsy();
   const worker = JSON.parse(call.result!.content[0]!.text);
   expect(worker.worker_id).toBeTruthy();
-  if (args.role !== 'explorer') expect(worker.harness).toBe(args.role === 'reviewer' ? 'codex' : 'claude');
+  expect(worker.harness).toBe(args.role === 'team_lead' ? 'claude' : 'codex');
   return worker.worker_id as string;
 }
 
@@ -45,7 +45,8 @@ test('an approved import requires all three checks even without child tasks', as
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
   await record(request, 'initial-extras');
   // Release each scout after its report so the team and reviewers can reuse the slots.
-  await plan(request, { turns: [[text('I checked src/tracked. It contains fixture.')]] });
+  // This stack offers Codex for read-only scouting as well as independent review.
+  await plan(request, { codex: true, turns: [[text('I checked src/tracked. It contains fixture.')]] });
   const steps = page.getByRole('list', { name: 'Import steps' });
   await steps.getByRole('button', { name: /Discover/ }).click();
   const discovery = page.getByRole('region', { name: 'Discover', ...exact });

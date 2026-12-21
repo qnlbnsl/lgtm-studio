@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"os"
 	"strings"
 	"testing"
 
@@ -23,9 +24,11 @@ import (
 
 func setupImportInstructions(t *testing.T, f *actionsFixture) {
 	t.Helper()
+	// Approval checks outstanding scope questions. Requests itself imports Agents.
+	requests := store.Migrations{Part: "requests", Files: os.DirFS("../requests/migrations")}
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations(), workflow.Migrations(), board.Migrations()),
-		"migrate agent roles and board")
+		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations(), workflow.Migrations(), board.Migrations(), requests),
+		"migrate agent roles, board and requests")
 	library := &roles.Library{}
 	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
 	f.service.SetRoles(library)
@@ -65,13 +68,16 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE agents SET failure_reason='session_missing',failure_before_start=true WHERE id=$1", lead.agent); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE projects SET import_request_id='request',import_deliverables='["Document products"]',import_start_commit=$2,goal=$3 WHERE id=$1`, lead.project, strings.Repeat("a", 40), original); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET kind='import',branch='lgtm-studio-import',merge_target='main',
+    import_request_id='request',import_deliverables='["Document products"]',import_start_commit=$2,goal=$3,
+    import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"Root","part":"IMPORT_PART_TESTS","selected":true}],"suites":["unit"]}',
+    import_scope_ready=true WHERE id=$1`, lead.project, strings.Repeat("a", 40), original); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id,testing,run_id) VALUES($1,'baseline','saved-run')", lead.project); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part,state,detail) VALUES($1,'products','reported','Selected products · Studio')", lead.project); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part,state,detail,single_product) VALUES($1,'products','reported','Selected products · Studio',true)", lead.project); err != nil {
 			return err
 		}
 		if _, err := work.EnterFirstPhase(ctx, tx, lead.project); err != nil {
