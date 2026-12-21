@@ -17,7 +17,7 @@ func SelectedSuites(suites []Suite, cells []*web.ImportExtraChoice) []string {
 	paths := map[string]bool{}
 	for _, cell := range cells {
 		if cell.Part == web.ImportPart_IMPORT_PART_TESTS {
-			paths[cell.Component] = cell.Selected
+			paths[cell.Component] = cell.Timing == web.ImportExtraChoice_TIMING_NOW
 		}
 	}
 	var keys []string
@@ -65,7 +65,7 @@ func selectedPackage(pattern string, paths map[string]bool) bool {
 
 func matchingBaseline(raw string, suites []string) bool {
 	e, err := importscope.DecodeExtras(raw)
-	if err != nil || e == nil || e.Path != web.ImportExtras_PATH_CHOOSE_NOW || len(e.Suites) == 0 || len(suites) != len(e.Suites) {
+	if err != nil || e == nil || len(e.Suites) == 0 || len(suites) != len(e.Suites) {
 		return false
 	}
 	return slices.Equal(slices.Sorted(slices.Values(e.Suites)), slices.Sorted(slices.Values(suites)))

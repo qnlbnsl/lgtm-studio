@@ -27,25 +27,13 @@ func validExtras(msg *web.FinishImportExtrasRequest) bool {
 	if e == nil || len(e.Suites) > 0 || len(e.Cells) > 1024 {
 		return false
 	}
-	switch e.Path {
-	case web.ImportExtras_PATH_CHOOSE_NOW, web.ImportExtras_PATH_SKIP:
-		if msg.TestsAsYouGo || msg.ScreensAsYouGo {
-			return false
-		}
-	case web.ImportExtras_PATH_AS_YOU_GO:
-		if !msg.TestsAsYouGo && !msg.ScreensAsYouGo {
-			return false
-		}
-	default:
-		return false
-	}
 	seen := map[web.ImportPart]map[string]bool{web.ImportPart_IMPORT_PART_TESTS: {}, web.ImportPart_IMPORT_PART_INTERFACE: {}}
 	for _, c := range e.Cells {
 		paths := seen[c.GetPart()]
 		if paths == nil || !fs.ValidPath(c.Component) || !cleanText(c.Component, 1024) || paths[c.Component] {
 			return false
 		}
-		if c.Selected && e.Path != web.ImportExtras_PATH_CHOOSE_NOW {
+		if !importscope.ValidTiming(c.Timing) {
 			return false
 		}
 		paths[c.Component] = true
@@ -92,7 +80,6 @@ func (s *Service) FinishImportExtras(ctx context.Context, req *connect.Request[w
 func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.FinishImportExtrasRequest) (*web.FinishImportExtrasResponse, error) {
 	id := msg.ProjectId
 	var machine, lead, raw, definition, testing string
-	var tests, screens bool
 	if err := tx.QueryRow(ctx, `SELECT machine_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted`, id).Scan(&machine); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNoRequest
@@ -103,9 +90,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		return nil, err
 	}
 	// importForm takes the same project lock before creating a serial question.
-	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,p.import_tests_as_you_go,p.import_screens_as_you_go,o.test_definition,o.testing
+	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &tests, &screens, &definition, &testing)
+ WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -113,14 +100,14 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		return nil, err
 	}
 	e := proto.CloneOf(msg.Extras)
-	result := &web.FinishImportExtrasResponse{Extras: e, TestsAsYouGo: msg.TestsAsYouGo, ScreensAsYouGo: msg.ScreensAsYouGo}
+	result := &web.FinishImportExtrasResponse{Extras: e}
 	if raw != "" {
 		saved, err := importscope.DecodeExtras(raw)
 		if err != nil {
 			return nil, err
 		}
 		e.Suites = saved.Suites
-		if !proto.Equal(e, saved) || tests != msg.TestsAsYouGo || screens != msg.ScreensAsYouGo {
+		if !proto.Equal(e, saved) {
 			return nil, errNotWaiting
 		}
 		return result, nil
@@ -186,11 +173,11 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 			return nil, err
 		}
 	}
-	encoded, err := protojson.Marshal(e)
+	encoded, err := protojson.MarshalOptions{UseEnumNumbers: true}.Marshal(e)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras=$2,import_tests_as_you_go=$3,import_screens_as_you_go=$4 WHERE id=$1`, id, string(encoded), msg.TestsAsYouGo, msg.ScreensAsYouGo); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras=$2 WHERE id=$1`, id, string(encoded)); err != nil {
 		return nil, err
 	}
 	if err = tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved}); err != nil {
@@ -213,7 +200,7 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 func selectedPaths(e *web.ImportExtras, part web.ImportPart) []string {
 	var paths []string
 	for _, c := range e.Cells {
-		if c.Selected && c.Part == part {
+		if c.Timing == web.ImportExtraChoice_TIMING_NOW && c.Part == part {
 			paths = append(paths, c.Component)
 		}
 	}

@@ -207,7 +207,7 @@ func TestProgressSavedSuiteScope(t *testing.T) {
  INSERT INTO test_results VALUES ('run','unit','linux','Smoke',1),('run','excluded','linux','Other',1)`); err != nil {
 			return err
 		}
-		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Selected: true}}, Suites: []string{"unit"}}
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Timing: webv1.ImportExtraChoice_TIMING_NOW}}, Suites: []string{"unit"}}
 		read := func() *webv1.GetImportProgressResponse {
 			out := &webv1.GetImportProgressResponse{}
 			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
@@ -247,7 +247,7 @@ func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Suites: []string{"unit"}}
+	extras := &webv1.ImportExtras{Suites: []string{"unit"}}
 	d.Suites = authorizedSuites(d.Suites, extras)
 	var out webv1.GetImportProgressResponse
 	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}}, nil)
@@ -275,8 +275,8 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 			return err
 		}
 		const tests = webv1.ImportPart_IMPORT_PART_TESTS
-		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Cells: []*webv1.ImportExtraChoice{
-			{Component: "web", Part: tests, Selected: true}, {Component: "api", Part: tests},
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+			{Component: "web", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW}, {Component: "api", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
 		}}
 		read := func() *webv1.GetImportProgressResponse {
 			out := &webv1.GetImportProgressResponse{}
@@ -294,7 +294,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documented" || out.Parts[0].Component != "web" || out.Parts[0].TestsRun != nil {
 			t.Fatal("expected documentation only", out)
 		}
-		extras.Cells[1].Selected = true
+		extras.Cells[1].Timing = webv1.ImportExtraChoice_TIMING_NOW
 		extras.Suites = []string{"api"}
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline'"); err != nil {
 			return err
@@ -317,23 +317,12 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 	guide := f.plan(lead, "Repository guide")
 	f.write("read the agreed scope after guide completion", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
- ALTER TABLE projects ADD COLUMN agent_review boolean;
- ALTER TABLE projects ADD COLUMN full_rounds integer;
- ALTER TABLE projects ADD COLUMN stuck_points integer;
- ALTER TABLE projects ADD COLUMN auto_merge_fix boolean DEFAULT true;
- ALTER TABLE projects ADD COLUMN remove_credits boolean;
- ALTER TABLE projects ADD COLUMN github_as smallint;
- ALTER TABLE projects ADD COLUMN check_action text;
- ALTER TABLE projects ADD COLUMN full_run_action text;
- ALTER TABLE projects ADD COLUMN nightly_full_run boolean DEFAULT true;
- ALTER TABLE projects ADD COLUMN import_tests_as_you_go boolean DEFAULT false;
- ALTER TABLE projects ADD COLUMN import_screens_as_you_go boolean DEFAULT false;
  CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
  CREATE TABLE import_choices(project_id text,kind text,request_id text);
  CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
- UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
- {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
- {"component":"apps/admin","part":"IMPORT_PART_INTERFACE","selected":false}]}' WHERE id='p1';
+ UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"apps/admin","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"}]}' WHERE id='p1';
  INSERT INTO import_options(project_id,setup_policy) VALUES ('p1','skip')`); err != nil {
 			return err
 		}
@@ -418,9 +407,10 @@ func testProgressRetainedScreens(t *testing.T, f *fixture) {
 func TestProgressSharedPageAssignment(t *testing.T) {
 	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
-		{Component: "apps/web", Part: kind, Selected: true},
-		{Component: "packages/buttons", Part: kind, Selected: true},
-		{Component: "apps/web/other", Part: kind},
+		{Component: "apps/web", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+		{Component: "packages/buttons", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+		{Component: "apps/web/other", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "apps/skip", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_SKIP},
 	}}
 	dirs := []string{"apps/web/header", "packages/buttons/src"}
 	paths, err := inventoryScreenPaths("Screens: home, library, both\nScreen path: home, both = apps/web\nScreen path: library, both = packages/buttons")
@@ -434,19 +424,30 @@ func TestProgressSharedPageAssignment(t *testing.T) {
 			}
 		}
 	}
-	if _, owners := screenOwners(extras, []string{"apps/web/other/src"}, nil); !slices.Equal(owners, []string{"apps/web/other"}) {
-		t.Fatal("unchecked subfolder credited to parent", owners)
+	if _, owners := screenOwners(extras, []string{"apps/web/other/src"}, nil); len(owners) != 0 {
+		t.Fatal("deferred subfolder credited to parent", owners)
+	}
+	if _, owners := screenOwners(extras, nil, []string{"apps/skip", "apps/web", "apps/web/other"}); !slices.Equal(owners, []string{"apps/web"}) {
+		t.Fatal("shared screen included unselected owners", owners)
+	}
+	progress := newComponentProgress()
+	out := new(webv1.GetImportProgressResponse)
+	progress.add(out, extras, "s", []string{"now", "later", "skip"}, map[string]string{"now": "apps/web", "later": "apps/web/other", "skip": "apps/skip"}, nil, false)
+	progress.totals(out)
+	if len(out.Parts) != 1 || out.Parts[0].ComponentId != "now" || out.ComponentsRecorded.Total != 1 {
+		t.Fatal("non-imported demos counted", out)
 	}
 }
 
 func TestScreenPathInventory(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("check selected screen paths", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
- {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
- {"component":"apps/web/private","part":"IMPORT_PART_INTERFACE","selected":false},
- {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","selected":true},
- {"component":"tests","part":"IMPORT_PART_TESTS","selected":true}]}' WHERE id='p1'`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"apps/web/private","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"},
+ {"component":"apps/deferred","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"tests","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {
 			return err
 		}
 		const one = "Screens: home\nScreen path: home = apps/web"
@@ -458,7 +459,7 @@ func TestScreenPathInventory(t *testing.T) {
 		for _, text := range []string{
 			"Screens: home", one + "\nScreens: settings", one + "\nScreen path: home = apps/web",
 			one + "\nScreen path: other = apps/web", one + "\nScreen path: home = apps/web/private",
-			one + "\nScreen path: home = tests", one + "\nScreen path: home = web", one + "\nScreen path: home",
+			one + "\nScreen path: home = apps/deferred", one + "\nScreen path: home = tests", one + "\nScreen path: home = web", one + "\nScreen path: home",
 		} {
 			if checkScreenPaths(ctx, tx, "p1", text) == nil {
 				t.Errorf("accepted invalid screen paths %q", text)
@@ -489,9 +490,9 @@ func testProgressSharedGoSuite(t *testing.T, f *fixture) {
 			return err
 		}
 		const tests = webv1.ImportPart_IMPORT_PART_TESTS
-		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Suites: []string{"unit"}, Cells: []*webv1.ImportExtraChoice{
-			{Component: "apps/web", Part: tests, Selected: true}, {Component: "apps/server", Part: tests, Selected: true},
-			{Component: "docs", Part: tests, Selected: true},
+		extras := &webv1.ImportExtras{Suites: []string{"unit"}, Cells: []*webv1.ImportExtraChoice{
+			{Component: "apps/web", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW}, {Component: "apps/server", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+			{Component: "docs", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW},
 		}}
 		read := func() *webv1.GetImportProgressResponse {
 			out := &webv1.GetImportProgressResponse{}

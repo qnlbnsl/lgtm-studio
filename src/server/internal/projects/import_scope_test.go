@@ -52,7 +52,7 @@ func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
 	}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text);
-INSERT INTO projects VALUES('p','original',true,'{"path":"PATH_SKIP"}');
+INSERT INTO projects VALUES('p','original',true,'{}');
 CREATE TABLE import_local_delivery(project_id text, base_branch text);
 CREATE TABLE import_github_delivery(project_id text, repository text);
 CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false);

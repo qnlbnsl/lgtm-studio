@@ -56,7 +56,7 @@ func (d Deferred) Originals(m *link.RecordMocksRequest) []Original {
 // a worker. A missing preview is a prerequisite, never evidence of capture.
 func BeforeEdit(ctx context.Context, q machines.Querier, project string, files []string) (string, error) {
 	d, err := ForWork(ctx, q, project)
-	if err != nil || !d.Screens {
+	if err != nil || !d.Has(web.ImportPart_IMPORT_PART_INTERFACE) {
 		return "", err
 	}
 	selected := map[string]bool{}

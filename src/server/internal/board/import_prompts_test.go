@@ -45,7 +45,7 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err == nil || !strings.Contains(err.Error(), "Extras") {
 			t.Fatal("premature approval", err)
 		}
-		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1'`); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{}' WHERE id='p1'`); err != nil {
 			return err
 		}
 		for _, tc := range []struct{ choice, run, want string }{
@@ -186,7 +186,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if err := f.board.AgreeEndResult(ctx, tx, "p1", 1); err == nil || !strings.Contains(err.Error(), "Extras") {
 			t.Fatalf("approved before Finish in Extras: %v", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1'`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{}' WHERE id='p1'`); err != nil {
 			return err
 		}
 		blocked(1)
@@ -212,7 +212,7 @@ func TestDirectImportScopeGate(t *testing.T) {
 			return err
 		}
 		// Finishing Extras can select a preview before any environment question.
-		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1';
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1';
         INSERT INTO import_options(project_id) VALUES('p1')`); err != nil {
 			return err
 		}

@@ -2862,19 +2862,15 @@ func (x *QuestionAnswer) GetText() string {
 	return ""
 }
 
-// The path, switches and complete set of offered cells.
+// The owner's choices for the complete set of offered cells.
 type FinishImportExtrasRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The direct import project.
 	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	// The path and individual component choices.
-	Extras *ImportExtras `protobuf:"bytes,2,opt,name=extras,proto3" json:"extras,omitempty"`
-	// Whether to register tests on first use.
-	TestsAsYouGo bool `protobuf:"varint,3,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
-	// Whether to capture screens before the first change.
-	ScreensAsYouGo bool `protobuf:"varint,4,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The individual component choices.
+	Extras        *ImportExtras `protobuf:"bytes,2,opt,name=extras,proto3" json:"extras,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FinishImportExtrasRequest) Reset() {
@@ -2921,31 +2917,13 @@ func (x *FinishImportExtrasRequest) GetExtras() *ImportExtras {
 	return nil
 }
 
-func (x *FinishImportExtrasRequest) GetTestsAsYouGo() bool {
-	if x != nil {
-		return x.TestsAsYouGo
-	}
-	return false
-}
-
-func (x *FinishImportExtrasRequest) GetScreensAsYouGo() bool {
-	if x != nil {
-		return x.ScreensAsYouGo
-	}
-	return false
-}
-
 // The committed decision, including the selected suites.
 type FinishImportExtrasResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The path and individual component choices.
-	Extras *ImportExtras `protobuf:"bytes,1,opt,name=extras,proto3" json:"extras,omitempty"`
-	// Whether to register tests on first use.
-	TestsAsYouGo bool `protobuf:"varint,2,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
-	// Whether to capture screens before the first change.
-	ScreensAsYouGo bool `protobuf:"varint,3,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The individual component choices.
+	Extras        *ImportExtras `protobuf:"bytes,1,opt,name=extras,proto3" json:"extras,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *FinishImportExtrasResponse) Reset() {
@@ -2983,20 +2961,6 @@ func (x *FinishImportExtrasResponse) GetExtras() *ImportExtras {
 		return x.Extras
 	}
 	return nil
-}
-
-func (x *FinishImportExtrasResponse) GetTestsAsYouGo() bool {
-	if x != nil {
-		return x.TestsAsYouGo
-	}
-	return false
-}
-
-func (x *FinishImportExtrasResponse) GetScreensAsYouGo() bool {
-	if x != nil {
-		return x.ScreensAsYouGo
-	}
-	return false
 }
 
 // The direct import whose inventory the owner needs.
@@ -3320,17 +3284,13 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x0eQuestionAnswer\x12\x18\n" +
 	"\aoptions\x18\x01 \x03(\rR\aoptions\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text\"\xbb\x01\n" +
+	"\x05_text\"i\n" +
 	"\x19FinishImportExtrasRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12-\n" +
-	"\x06extras\x18\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
-	"\x0ftests_as_you_go\x18\x03 \x01(\bR\ftestsAsYouGo\x12)\n" +
-	"\x11screens_as_you_go\x18\x04 \x01(\bR\x0escreensAsYouGo\"\x9d\x01\n" +
+	"\x06extras\x18\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\"K\n" +
 	"\x1aFinishImportExtrasResponse\x12-\n" +
-	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
-	"\x0ftests_as_you_go\x18\x02 \x01(\bR\ftestsAsYouGo\x12)\n" +
-	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo\"@\n" +
+	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\"@\n" +
 	"\x1fGetImportExtrasInventoryRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\x8f\x02\n" +

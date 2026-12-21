@@ -10,6 +10,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 func TestWriteEndResultImportScopeReady(t *testing.T) {
@@ -60,9 +61,20 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
 		t.Fatal("cross-project lookup allowed")
 	}
+	cells := []*web.ImportExtraChoice{
+		{Component: "web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Component: "web", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "kit", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_SKIP},
+	}
 	for _, staged := range []bool{false, true} {
-		reply := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{TestingCandidate: staged}}}
-		if got := toolResultText(t, reply); !strings.Contains(got, fmt.Sprintf(`"testing_candidate":%t`, staged)) {
+		reply := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{TestingCandidate: staged, Extras: &web.ImportExtras{Cells: cells}}}}
+		got := toolResultText(t, reply)
+		for _, value := range []string{"now", "as_you_go", "skip"} {
+			if !strings.Contains(got, `"timing":"`+value+`"`) {
+				t.Fatal(got)
+			}
+		}
+		if !strings.Contains(got, fmt.Sprintf(`"testing_candidate":%t`, staged)) {
 			t.Fatal("Missing testing candidate", got)
 		}
 	}

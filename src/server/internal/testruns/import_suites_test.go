@@ -9,10 +9,10 @@ import (
 )
 
 func TestSelectedSuites(t *testing.T) {
-	e := &web.ImportExtras{Path: web.ImportExtras_PATH_CHOOSE_NOW, Cells: []*web.ImportExtraChoice{
-		{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Selected: true},
-		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_TESTS},
-		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_INTERFACE, Selected: true},
+	e := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+		{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW},
 	}}
 	d, err := ParseDefinition(`{"suites":[
       {"key":"frontend","kind":"go","paths":["services/api/**"],"go":{"packages":["./apps/web/...","./apps/web/cmd"]}},

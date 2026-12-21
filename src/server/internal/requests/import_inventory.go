@@ -204,9 +204,6 @@ func confirmedPaths(r *web.Request) *web.GetImportExtrasInventoryResponse {
 func matchesInventory(offer *web.GetImportExtrasInventoryResponse, msg *web.FinishImportExtrasRequest) bool {
 	tests := slices.Contains(offer.AllowedParts, web.ImportPart_IMPORT_PART_TESTS)
 	ui := slices.Contains(offer.AllowedParts, web.ImportPart_IMPORT_PART_INTERFACE)
-	if msg.TestsAsYouGo && !tests || msg.ScreensAsYouGo && !ui {
-		return false
-	}
 	type key struct {
 		path string
 		part web.ImportPart

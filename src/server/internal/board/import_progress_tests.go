@@ -131,12 +131,12 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 // The guide is statement one of a direct import. Finish only establishes
 // scope. Its commands are documented once the guide passes independent review.
 func testDocumentation(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, runnable map[string]bool, out *webv1.GetImportProgressResponse) error {
-	if extras.GetPath() != webv1.ImportExtras_PATH_CHOOSE_NOW {
+	if extras == nil {
 		return nil
 	}
 	stage := ""
 	for _, cell := range extras.Cells {
-		if !cell.Selected || cell.Part != webv1.ImportPart_IMPORT_PART_TESTS || runnable[cell.Component] {
+		if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW || cell.Part != webv1.ImportPart_IMPORT_PART_TESTS || runnable[cell.Component] {
 			continue
 		}
 		if stage == "" {
@@ -156,7 +156,7 @@ func testDocumentation(ctx context.Context, q querier, project string, extras *w
 }
 
 func authorizedSuites(suites []testdefinition.Suite, extras *webv1.ImportExtras) []testdefinition.Suite {
-	if extras.Path != webv1.ImportExtras_PATH_CHOOSE_NOW || len(extras.Suites) == 0 {
+	if len(extras.Suites) == 0 {
 		return nil
 	}
 	return slices.DeleteFunc(suites, func(s testdefinition.Suite) bool { return !slices.Contains(extras.Suites, s.Key) })

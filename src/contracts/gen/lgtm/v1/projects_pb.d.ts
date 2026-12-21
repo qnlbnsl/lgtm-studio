@@ -2333,22 +2333,7 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
   modelOverridesRevision: bigint;
 
   /**
-   * The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
-   * the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
-   * Only an import project can hold true in either field.
-   *
-   * @generated from field: bool import_tests_as_you_go = 15;
-   */
-  importTestsAsYouGo: boolean;
-
-  /**
-   * @generated from field: bool import_screens_as_you_go = 16;
-   */
-  importScreensAsYouGo: boolean;
-
-  /**
-   * Absent until Finish commits the decision, even when the owner skips every cell.
-   * Only FinishImportExtras writes the decision and the two switches.
+   * Only FinishImportExtras writes the decision. An empty grid is still a decision.
    *
    * @generated from field: lgtm.v1.ImportExtras import_extras = 17;
    */
@@ -2366,12 +2351,7 @@ export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
  */
 export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
   /**
-   * @generated from field: lgtm.v1.ImportExtras.Path path = 1;
-   */
-  path: ImportExtras_Path;
-
-  /**
-   * Includes unselected cells so progress can group deferred work by component.
+   * One choice for every offered component and part, including skipped cells.
    *
    * @generated from field: repeated lgtm.v1.ImportExtraChoice cells = 2;
    */
@@ -2390,36 +2370,6 @@ export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
  * Use `create(ImportExtrasSchema)` to create a new message.
  */
 export declare const ImportExtrasSchema: GenMessage<ImportExtras>;
-
-/**
- * @generated from enum lgtm.v1.ImportExtras.Path
- */
-export enum ImportExtras_Path {
-  /**
-   * @generated from enum value: PATH_UNSPECIFIED = 0;
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * @generated from enum value: PATH_CHOOSE_NOW = 1;
-   */
-  CHOOSE_NOW = 1,
-
-  /**
-   * @generated from enum value: PATH_AS_YOU_GO = 2;
-   */
-  AS_YOU_GO = 2,
-
-  /**
-   * @generated from enum value: PATH_SKIP = 3;
-   */
-  SKIP = 3,
-}
-
-/**
- * Describes the enum lgtm.v1.ImportExtras.Path.
- */
-export declare const ImportExtras_PathSchema: GenEnum<ImportExtras_Path>;
 
 /**
  * ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
@@ -2442,11 +2392,11 @@ export declare type ImportExtraChoice = Message<"lgtm.v1.ImportExtraChoice"> & {
   part: ImportPart;
 
   /**
-   * Whether the owner chose to import the cell up front.
+   * Only Now authorizes work in this import.
    *
-   * @generated from field: bool selected = 3;
+   * @generated from field: lgtm.v1.ImportExtraChoice.Timing timing = 3;
    */
-  selected: boolean;
+  timing: ImportExtraChoice_Timing;
 };
 
 /**
@@ -2454,6 +2404,36 @@ export declare type ImportExtraChoice = Message<"lgtm.v1.ImportExtraChoice"> & {
  * Use `create(ImportExtraChoiceSchema)` to create a new message.
  */
 export declare const ImportExtraChoiceSchema: GenMessage<ImportExtraChoice>;
+
+/**
+ * @generated from enum lgtm.v1.ImportExtraChoice.Timing
+ */
+export enum ImportExtraChoice_Timing {
+  /**
+   * @generated from enum value: TIMING_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TIMING_NOW = 1;
+   */
+  NOW = 1,
+
+  /**
+   * @generated from enum value: TIMING_AS_YOU_GO = 2;
+   */
+  AS_YOU_GO = 2,
+
+  /**
+   * @generated from enum value: TIMING_SKIP = 3;
+   */
+  SKIP = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportExtraChoice.Timing.
+ */
+export declare const ImportExtraChoice_TimingSchema: GenEnum<ImportExtraChoice_Timing>;
 
 /**
  * LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

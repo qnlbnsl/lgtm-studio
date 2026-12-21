@@ -2423,14 +2423,10 @@ message RepairCheckoutResult {
 // The active import lead reads only its own project.
 message ReadImportExtrasRequest {}
 
-// The decision and first-touch switches for this project.
+// The per-cell decisions for this project.
 message ReadImportExtrasResult {
   // Absent while the owner is deciding.
   lgtm.v1.ImportExtras extras = 1;
-  // Whether to register tests on first use.
-  bool tests_as_you_go = 2;
-  // Whether to capture screens before the first change.
-  bool screens_as_you_go = 3;
   // The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
   // Options use exact component names or their distinct subpath names.
   lgtm.v1.RepositoryInventory inventory = 4;

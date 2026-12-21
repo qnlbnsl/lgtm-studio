@@ -27,9 +27,9 @@ func TestFullImportInventory(t *testing.T) {
 
 func testFullImportInventory(t *testing.T, f *fixture, width int) {
 	const goal = "- [screens:64] Retain the complete screen inventory."
-	const extras = `{"path":"PATH_CHOOSE_NOW","cells":[
- {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
- {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","selected":true}]}`
+	const extras = `{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}`
 	var ids []string
 	var record linkv1.RecordMocksRequest
 	for i := range 64 {
@@ -76,9 +76,9 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 		// exceed the available space even with one wildcard per path.
 		var paths []string
 		for i := range 7 {
-			paths = append(paths, fmt.Sprintf(`{"component":"%d/%s","part":"IMPORT_PART_INTERFACE","selected":true}`, i, strings.Repeat("界界界界界界界界界界/", 28)+"app"))
+			paths = append(paths, fmt.Sprintf(`{"component":"%d/%s","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}`, i, strings.Repeat("界界界界界界界界界界/", 28)+"app"))
 		}
-		oversize := `{"path":"PATH_CHOOSE_NOW","cells":[` + strings.Join(paths, ",") + `]}`
+		oversize := `{"cells":[` + strings.Join(paths, ",") + `]}`
 		setPaths := func(raw string) {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1 WHERE id='p1'", raw); err != nil {
 				t.Fatal(err)
@@ -93,9 +93,9 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 			// Charging all 64 of them at maximum width would reject the draft.
 			paths = nil
 			for i := range 16 {
-				paths = append(paths, fmt.Sprintf(`{"component":"apps/web%d","part":"IMPORT_PART_INTERFACE","selected":true}`, i))
+				paths = append(paths, fmt.Sprintf(`{"component":"apps/web%d","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}`, i))
 			}
-			setPaths(`{"path":"PATH_CHOOSE_NOW","cells":[` + strings.Join(paths, ",") + `]}`)
+			setPaths(`{"cells":[` + strings.Join(paths, ",") + `]}`)
 			budget, err := projectInventoryBudget(ctx, tx, "p1")
 			if err != nil || budget.screenBytes(nil, 64) > maxInventoryBytes || len(budget.retained) != 64 {
 				t.Fatal("did not account for actual retained identifiers", err)

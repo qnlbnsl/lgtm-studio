@@ -1,6 +1,7 @@
 // What the Extras step of the Import center shows: one cell for each component and each kind of extra, and the estimate of
 // a selection. Only elapsed time and complexity are estimated. The cells come from the scan of the repository
 // (ImportPartEstimate in the contract), or from extras-sample.ts in sample mode.
+import { ImportExtraChoice_Timing as Timing, type ImportExtraChoice } from '@lgtm/api/projects';
 import { t } from '../../texts';
 import { ImportPart, type ArchitectureComponent, type ImportPartEstimate } from '@lgtm/api/checkouts';
 import type { GetImportExtrasInventoryResponse } from '@lgtm/api/requests';
@@ -67,19 +68,25 @@ export function componentsOf(components: ArchitectureComponent[], estimates: Imp
   return [...rows.values()];
 }
 
+export interface ExtraRow { component: ExtrasComponent; cap: Cap; key: string; timing: Timing }
+
+/** A saved grid has no draft. A missing saved cell must never acquire permission from a new estimate. */
+export function rowsOf(components: ExtrasComponent[], caps: Cap[], initial: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[],
+  draft?: ReadonlyMap<string, Timing>): ExtraRow[] {
+  const choices = new Map(initial.map(c => [c.component + ':' + (c.part === ImportPart.TESTS ? 'tests' : 'ui'), c.timing]));
+  return components.flatMap(component => caps.map(cap => {
+    const key = keyOf(component, cap);
+    const fallback = estimateOf(component[cap]) ? Timing.NOW : Timing.SKIP;
+    const timing = draft?.get(key) ?? choices.get(key) ?? (draft ? fallback : Timing.SKIP);
+    return { component, cap, key, timing };
+  }));
+}
+
 /** One selected cell. */
 export interface Item { component: ExtrasComponent; cap: Cap; estimate?: Estimate }
 
 /** The estimate of a selection. */
 export interface Combined { items: Item[]; low: number; high: number; level: Level; agents: number; drivers: Item[] }
-
-/** The selected cells in the order of the grid. */
-export function itemsOf(components: ExtrasComponent[], selected: ReadonlySet<string>): Item[] {
-  return components.flatMap(component => CAPS.flatMap(cap => {
-    const estimate = estimateOf(component[cap]);
-    return eligible(component[cap]) && selected.has(keyOf(component, cap)) ? [{ component, cap, estimate }] : [];
-  }));
-}
 
 /**
  * Agents work side by side, so the elapsed time is the longest piece plus a third of the rest, rounded to five minutes.

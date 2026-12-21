@@ -119,13 +119,13 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	// The owner's choice of "As you go" in the Extras step of the Import center is a setting of an import
 	// project, and no other kind of project can hold it.
 	t.Run("ImportAsYouGo", func(t *testing.T) {
-		on := &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportTestsAsYouGo: true, ImportScreensAsYouGo: true}
+		on := &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportExtras: &webv1.ImportExtras{}}
 		requireOperationRefusal(t, runProjectCall(t.Context(), s.SetProjectSettings,
 			&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: on}, "as-you-go-work"), connect.CodeInvalidArgument,
-			"Only an import project can import as you go.")
+			"Only an import project can have Extras.")
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'import' WHERE id = $1", id)
-		storetest.Exec(t, f.observer, `UPDATE projects SET import_tests_as_you_go=true,import_extras=$2 WHERE id=$1`, id,
-			`{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}`)
+		storetest.Exec(t, f.observer, `UPDATE projects SET import_extras=$2 WHERE id=$1`, id,
+			`{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_AS_YOU_GO"}]}`)
 		// An ordinary settings editor may still hold a snapshot taken before Finish.
 		result := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
 			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true}}, "stale-settings")
@@ -133,11 +133,10 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 			t.Fatal(result.err)
 		}
 		got := f.projectRecord(t, s, id).GetSettings()
-		if !got.GetImportTestsAsYouGo() || got.GetImportExtras().GetPath() != webv1.ImportExtras_PATH_AS_YOU_GO ||
-			len(got.GetImportExtras().GetCells()) != 1 || got.ImportExtras.Cells[0].Component != "apps/web" || got.ImportExtras.Cells[0].Selected {
+		if len(got.GetImportExtras().GetCells()) != 1 || got.ImportExtras.Cells[0].Component != "apps/web" || got.ImportExtras.Cells[0].Timing != webv1.ImportExtraChoice_TIMING_AS_YOU_GO {
 			t.Fatalf("Lost the import decision: %v", got)
 		}
-		storetest.Exec(t, f.observer, "UPDATE projects SET import_tests_as_you_go=false,import_extras='' WHERE id=$1", id)
+		storetest.Exec(t, f.observer, "UPDATE projects SET import_extras='' WHERE id=$1", id)
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'work' WHERE id = $1", id)
 	})
 

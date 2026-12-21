@@ -49,7 +49,8 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(center + '/extras');
     await expect(page.locator('.ex-table')).toContainText('Frontend');
     await expect(page.locator('.ex-table')).not.toContainText('API server');
-    await page.getByRole('button', { name: 'Skip extras', ...exact }).click();
+    await page.getByRole('button', { name: 'Skip all extras', ...exact }).click();
+    await page.getByRole('button', { name: 'Start work without extras', ...exact }).click();
     await expect(page).toHaveURL(center + '/import');
     await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
   });

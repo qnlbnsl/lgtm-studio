@@ -6559,7 +6559,7 @@ export declare type ReadImportExtrasRequest = Message<"lgtm.link.v1.ReadImportEx
 export declare const ReadImportExtrasRequestSchema: GenMessage<ReadImportExtrasRequest>;
 
 /**
- * The decision and first-touch switches for this project.
+ * The per-cell decisions for this project.
  *
  * @generated from message lgtm.link.v1.ReadImportExtrasResult
  */
@@ -6570,20 +6570,6 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
    * @generated from field: lgtm.v1.ImportExtras extras = 1;
    */
   extras?: ImportExtras | undefined;
-
-  /**
-   * Whether to register tests on first use.
-   *
-   * @generated from field: bool tests_as_you_go = 2;
-   */
-  testsAsYouGo: boolean;
-
-  /**
-   * Whether to capture screens before the first change.
-   *
-   * @generated from field: bool screens_as_you_go = 3;
-   */
-  screensAsYouGo: boolean;
 
   /**
    * The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.

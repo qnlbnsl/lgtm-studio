@@ -62,7 +62,11 @@ test('an approved import requires all three checks even without child tasks', as
   const extras = steps.getByRole('button', { name: /Extras/ });
   await expect(extras).toBeEnabled({ timeout: 30000 });
   await extras.click();
-  await page.getByRole('button', { name: 'Skip extras', ...exact }).click();
+  const save = page.getByRole('button', { name: 'Save extras', ...exact });
+  await expect(save).toBeEnabled();
+  const skip = page.getByRole('button', { name: 'Skip all extras', ...exact });
+  if (await skip.count() && await skip.isEnabled()) await skip.click();
+  await save.click();
   await expect(page.getByText('Extras skipped', exact)).toBeVisible();
   await release(request, 'extras-saved');
   await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();

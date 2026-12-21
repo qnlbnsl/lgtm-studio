@@ -1267,7 +1267,7 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
 export declare const QuestionAnswerSchema: GenMessage<QuestionAnswer>;
 
 /**
- * The path, switches and complete set of offered cells.
+ * The owner's choices for the complete set of offered cells.
  *
  * @generated from message lgtm.v1.FinishImportExtrasRequest
  */
@@ -1280,25 +1280,11 @@ export declare type FinishImportExtrasRequest = Message<"lgtm.v1.FinishImportExt
   projectId: string;
 
   /**
-   * The path and individual component choices.
+   * The individual component choices.
    *
    * @generated from field: lgtm.v1.ImportExtras extras = 2;
    */
   extras?: ImportExtras | undefined;
-
-  /**
-   * Whether to register tests on first use.
-   *
-   * @generated from field: bool tests_as_you_go = 3;
-   */
-  testsAsYouGo: boolean;
-
-  /**
-   * Whether to capture screens before the first change.
-   *
-   * @generated from field: bool screens_as_you_go = 4;
-   */
-  screensAsYouGo: boolean;
 };
 
 /**
@@ -1314,25 +1300,11 @@ export declare const FinishImportExtrasRequestSchema: GenMessage<FinishImportExt
  */
 export declare type FinishImportExtrasResponse = Message<"lgtm.v1.FinishImportExtrasResponse"> & {
   /**
-   * The path and individual component choices.
+   * The individual component choices.
    *
    * @generated from field: lgtm.v1.ImportExtras extras = 1;
    */
   extras?: ImportExtras | undefined;
-
-  /**
-   * Whether to register tests on first use.
-   *
-   * @generated from field: bool tests_as_you_go = 2;
-   */
-  testsAsYouGo: boolean;
-
-  /**
-   * Whether to capture screens before the first change.
-   *
-   * @generated from field: bool screens_as_you_go = 3;
-   */
-  screensAsYouGo: boolean;
 };
 
 /**

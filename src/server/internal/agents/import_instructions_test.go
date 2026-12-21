@@ -75,7 +75,7 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `UPDATE projects SET kind='import',branch='lgtm-studio-import',merge_target='main',
     import_request_id='request',import_deliverables='["Document products"]',import_start_commit=$2,goal=$3,
-    import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"Root","part":"IMPORT_PART_TESTS","selected":true}],"suites":["unit"]}',
+    import_extras='{"cells":[{"component":"Root","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}],"suites":["unit"]}',
     import_scope_ready=true WHERE id=$1`, lead.project, strings.Repeat("a", 40), original); err != nil {
 			return err
 		}

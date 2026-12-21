@@ -13749,15 +13749,11 @@ func (*ReadImportExtrasRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{137}
 }
 
-// The decision and first-touch switches for this project.
+// The per-cell decisions for this project.
 type ReadImportExtrasResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absent while the owner is deciding.
 	Extras *v1.ImportExtras `protobuf:"bytes,1,opt,name=extras,proto3" json:"extras,omitempty"`
-	// Whether to register tests on first use.
-	TestsAsYouGo bool `protobuf:"varint,2,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
-	// Whether to capture screens before the first change.
-	ScreensAsYouGo bool `protobuf:"varint,3,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
 	// The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
 	// Options use exact component names or their distinct subpath names.
 	Inventory *v1.RepositoryInventory `protobuf:"bytes,4,opt,name=inventory,proto3" json:"inventory,omitempty"`
@@ -13802,20 +13798,6 @@ func (x *ReadImportExtrasResult) GetExtras() *v1.ImportExtras {
 		return x.Extras
 	}
 	return nil
-}
-
-func (x *ReadImportExtrasResult) GetTestsAsYouGo() bool {
-	if x != nil {
-		return x.TestsAsYouGo
-	}
-	return false
-}
-
-func (x *ReadImportExtrasResult) GetScreensAsYouGo() bool {
-	if x != nil {
-		return x.ScreensAsYouGo
-	}
-	return false
 }
 
 func (x *ReadImportExtrasResult) GetInventory() *v1.RepositoryInventory {
@@ -14892,11 +14874,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"assignment\x18\x01 \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\n" +
 	"assignment\x12\x1a\n" +
 	"\brepaired\x18\x02 \x01(\bR\brepaired\"\x19\n" +
-	"\x17ReadImportExtrasRequest\"\x82\x02\n" +
+	"\x17ReadImportExtrasRequest\"\xb0\x01\n" +
 	"\x16ReadImportExtrasResult\x12-\n" +
-	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
-	"\x0ftests_as_you_go\x18\x02 \x01(\bR\ftestsAsYouGo\x12)\n" +
-	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo\x12:\n" +
+	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12:\n" +
 	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12+\n" +
 	"\x11testing_candidate\x18\x05 \x01(\bR\x10testingCandidate*\x8d\x01\n" +
 	"\x15MessageWorkerDelivery\x12'\n" +

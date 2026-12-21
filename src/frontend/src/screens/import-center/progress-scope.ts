@@ -1,9 +1,10 @@
 // Match the scan and saved Extras cells by their repository path. A display
 // name alone is ambiguous when two packages have the same last directory.
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { LeftOutInput, MeasureId, MeasureInput, SprintInput } from './progress-model';
 
 export type Capability = 'interface' | 'tests';
-export interface Cell { kind: Capability; component: string; selected: boolean; asYouGo?: boolean }
+export interface Cell { kind: Capability; component: string; timing: Timing }
 export interface Estimate { kind: Capability; component: string; low: number; high: number }
 export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
@@ -13,7 +14,7 @@ export interface Part {
   componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
   testsMapped?: MeasureInput; testsRun?: MeasureInput;
 }
-export interface Decision { path: 'go' | 'skip' | 'now'; tests: boolean; screens: boolean; suites: readonly string[] }
+export interface Decision { suites: readonly string[] }
 export interface Scope {
   decision?: Decision;
   emptyScreenSprintIds?: readonly string[];
@@ -85,8 +86,9 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
     const paths = [...new Set((saved ? grid : estimates.filter(e => e.kind === kind)).map(x => x.component))];
     const label = (path: string) => paths.filter(p => display(p) === display(path)).length > 1 ? path : display(path);
     const matches = (text: string) => unique(paths.filter(p => names(text, p)));
-    const excluded = (component?: string) => saved && (!grid.some(c => c.selected) ||
-      (component !== undefined && grid.some(c => !c.selected && c.component === component)));
+    const now = new Set(grid.filter(c => c.timing === Timing.NOW).map(c => c.component));
+    const excluded = (component?: string) => saved && (!now.size ||
+      (component !== undefined && paths.includes(component) && !now.has(component)));
     const ownerOf = (dir: string) => paths.filter(p => p === dir || dir.startsWith(p + '/')).sort((a,b) => b.length - a.length)[0];
     const skipped = leftOut.some(x => x.kind === kind);
     const candidates = sprints.filter(s => namedPart(s) === kind && !parts.some(p => p.sprintId === s.id && (kind === 'tests' ? interfacePart(p) : p.testsMapped)));
@@ -126,9 +128,9 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       return row;
     };
     for (const c of grid) {
-      const answer = kind === 'interface' && c.selected ? deferred.get(c.component) : undefined;
-      if (c.selected && !answer) ensure(c.component).testingStage = documentation.get(c.component);
-      else leftOut.push({ kind, label: label(c.component), answer: answer ?? '', component: true, asYouGo: c.asYouGo });
+      const answer = kind === 'interface' && c.timing === Timing.NOW ? deferred.get(c.component) : undefined;
+      if (c.timing === Timing.NOW && !answer) ensure(c.component).testingStage = documentation.get(c.component);
+      else leftOut.push({ kind, label: label(c.component), answer: answer ?? '', component: true, asYouGo: c.timing === Timing.AS_YOU_GO });
     }
     for (const part of ofKind) {
       if (documentation.has(part.component)) continue;
@@ -143,11 +145,11 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         continue;
       }
       if (shared) {
-        const owners = grid.filter(c => c.selected && shared.includes(c.component));
+        const owners = grid.filter(c => now.has(c.component) && shared.includes(c.component));
         owners.forEach((owner, index) => addSharedSuite(ensure(owner.component, sp), part, index === 0));
         continue;
       }
-      if (saved && !grid.some(c => c.selected && c.component === component)) {
+      if (saved && (!component || !now.has(component))) {
         const pending = ensure(undefined, sp, part.suite || part.sprintId);
         pending.pending = true;
         continue;
@@ -187,7 +189,7 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       if (accounted.has(sp.id) || scope.emptyScreenSprintIds?.includes(sp.id)) continue;
       // A separately approved design or guide keeps its own task counts.
       // Only actual screen assignments can add measures after Skip previews.
-      if (saved && deferred.size && (kind === 'interface' || !grid.some(c => c.selected))) continue;
+      if (saved && deferred.size && (kind === 'interface' || !now.size)) continue;
       const component = matches(sp.name) ?? unique(paths);
       // The guide has its own assignment and counts. Never absorb it into
       // a documentation row merely because the sprint title mentions tests.

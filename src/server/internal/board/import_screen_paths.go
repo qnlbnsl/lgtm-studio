@@ -131,7 +131,7 @@ func selectedInterfacePaths(ctx context.Context, q querier, project string) (map
 	}
 	selected := map[string]bool{}
 	for _, cell := range extras.GetCells() {
-		if cell.Selected && cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
+		if cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
 			selected[cell.Component] = true
 		}
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -43,7 +44,7 @@ func saveOriginal(ctx context.Context, db *store.Store, key previewAttempt, t ta
 	}
 	return db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		d, err := importscope.ForWork(ctx, tx, t.projectID)
-		if err != nil || !d.Screens {
+		if err != nil || !d.Has(web.ImportPart_IMPORT_PART_INTERFACE) {
 			return err
 		}
 		var current bool
@@ -91,7 +92,7 @@ func readOriginal(ctx context.Context, q querier, t target, req *link.ReadDesign
 	if err != nil {
 		return nil, err
 	}
-	if !d.Screens {
+	if !d.Has(web.ImportPart_IMPORT_PART_INTERFACE) {
 		return toolRefusal(errMissingPath)
 	}
 	entry, state := originalEntry(req), req.GetState()

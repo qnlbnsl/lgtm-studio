@@ -1,3 +1,4 @@
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 // A sample import with work in every group, for the model test only.
 import type { ProgressInput } from './progress-model';
 
@@ -26,11 +27,11 @@ export const SAMPLE_PROGRESS: ProgressInput = {
     { kind: 'tests', label: 'tests', answer: 'Discover only' },
   ],
   cells: [
-    { kind: 'tests', component: 'api-server', selected: true },
-    { kind: 'interface', component: 'apps/frontend', selected: true },
-    { kind: 'tests', component: 'apps/frontend', selected: true },
-    { kind: 'interface', component: 'ui-kit', selected: true },
-    { kind: 'tests', component: 'SDK', selected: false },
+    { kind: 'tests', component: 'api-server', timing: Timing.NOW },
+    { kind: 'interface', component: 'apps/frontend', timing: Timing.NOW },
+    { kind: 'tests', component: 'apps/frontend', timing: Timing.NOW },
+    { kind: 'interface', component: 'ui-kit', timing: Timing.NOW },
+    { kind: 'tests', component: 'SDK', timing: Timing.SKIP },
   ],
   estimates: [
     { kind: 'tests', component: 'api-server', low: 8, high: 12 },

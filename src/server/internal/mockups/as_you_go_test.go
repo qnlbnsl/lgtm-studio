@@ -34,6 +34,10 @@ func TestSQLiteOriginalScreen(t *testing.T) {
 func checkOriginalScreen(t *testing.T, db *store.Store) {
 	ctx := t.Context()
 	const file = "apps/web/Inbox.tsx"
+	const decision = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
+  {"component":"apps/web-old","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+  {"component":"apps/skip","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"},
+  {"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_SKIP"}]}`
 	record := &link.RecordMocksRequest{Commit: strings.Repeat("a", 40), Screens: []*link.MockScreenRecord{{Id: "inbox", Name: "Inbox", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "mock/inbox.html"}}, Components: []*link.MockComponentRecord{{Id: "panel", Name: "Panel", SourcePath: file, ScreenIds: []string{"inbox"}}}}
 	record.Screens[0].States = []*link.MockStateRecord{{Name: "empty", Path: "mock/empty.html"}}
 	raw, err := proto.Marshal(record)
@@ -47,8 +51,8 @@ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,go
 VALUES ('work','repo','folder','machine','lead','Work','Goal','work','topic','main'),
  ('next','repo','folder','machine','another','Next','Goal','work','next','main'),
  ('import','repo','folder','machine','importer','Import','Goal','import','import','main');
-UPDATE projects SET import_screens_as_you_go=true,import_extras='{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_INTERFACE"}]}' WHERE id='import';
-INSERT INTO import_discovery(project_id,part,screen_paths) VALUES('import','architecture','["apps/web/Inbox.tsx","apps/web/Toolbar.tsx","apps/web-old/Inbox.tsx"]');
+UPDATE projects SET import_extras='`+decision+`' WHERE id='import';
+INSERT INTO import_discovery(project_id,part,screen_paths) VALUES('import','architecture','["apps/web/Inbox.tsx","apps/web/Toolbar.tsx","apps/web-old/Inbox.tsx","apps/skip/Inbox.tsx"]');
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
 VALUES ('lead','work','machine','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);
 INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
@@ -58,7 +62,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"./" + file}); err != nil || why == "" {
 			t.Fatal("missing preview permitted", why, err)
 		}
-		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx"}); err != nil || why != "" {
+		if why, err := importscope.BeforeEdit(ctx, tx, "work", []string{"apps/web-old/Inbox.tsx", "apps/skip/Inbox.tsx"}); err != nil || why != "" {
 			t.Fatal(why, err)
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES('project:work',1,'lead','machine','checkout',$1)`, raw)
@@ -94,7 +98,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	check("work", true)
 	req.Clicks = nil
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE projects SET import_screens_as_you_go=false WHERE id='import'")
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1 WHERE id='import'", strings.Replace(decision, "TIMING_AS_YOU_GO", "TIMING_SKIP", 1))
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -102,7 +106,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	save(key, []byte("disabled"))
 	check("work", false)
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE projects SET import_screens_as_you_go=true WHERE id='import'")
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1 WHERE id='import'", decision)
 		return err
 	}); err != nil {
 		t.Fatal(err)

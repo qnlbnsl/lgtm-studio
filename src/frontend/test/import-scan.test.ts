@@ -1,5 +1,9 @@
 import { create } from '@bufbuild/protobuf';
 import { ArchitectureBoardSchema, ArchitectureStateSchema, type ArchitectureState } from '@lgtm/api/architecture';
+import { ImportPart } from '@lgtm/api/checkouts';
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
+import { FinishImportExtrasResponseSchema, GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
+import * as settings from '../src/server/settings';
 import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
@@ -15,6 +19,7 @@ import type { Project, State } from '../src/types';
 const root = document.createElement('div');
 afterEach(() => {
   render(null, root);
+  root.remove();
   vi.restoreAllMocks();
 });
 
@@ -105,4 +110,46 @@ it('a tests-only update follows its scouts and never waits for an unrequested ma
   show();
   expect(root.textContent).not.toContain('Discovery complete');
   expect(root.textContent).not.toMatch(/map/i);
+});
+
+it('saves the same mixed Extras grid after a group edit, a panel edit and regrouping', async () => {
+  const s = emptyState() as State;
+  s.server.agentMode = true;
+  const project = { id: 'p', repo: 'r', importDiscovery: [] } as Project;
+  document.body.append(root);
+  const cells = [
+    { component: 'web', part: ImportPart.TESTS, timing: Timing.NOW },
+    { component: 'web', part: ImportPart.INTERFACE, timing: Timing.AS_YOU_GO },
+    { component: 'api', part: ImportPart.TESTS, timing: Timing.SKIP },
+  ];
+  vi.spyOn(settings, 'importExtrasInventory').mockResolvedValue(create(GetImportExtrasInventoryResponseSchema, {
+    componentPaths: ['web', 'api'], allowedParts: [ImportPart.TESTS, ImportPart.INTERFACE],
+    inventory: { components: [{ name: 'web', tests: 2, screens: 3 }, { name: 'api', tests: 1 }] },
+  }));
+  const finish = vi.spyOn(settings, 'finishImportExtras').mockResolvedValue(create(FinishImportExtrasResponseSchema, {
+    extras: { cells, suites: ['web'] },
+  }));
+  const show = () => render(h(ExtrasStep, { s, project, settled: false, next: () => {} }), root);
+  show();
+  await vi.waitFor(() => expect(root.querySelectorAll('table input')).toHaveLength(9));
+  const click = async (selector: string) => {
+    root.querySelector<HTMLElement>(selector)!.click();
+    await Promise.resolve();
+  };
+  await click('[aria-label="Now for every extra"]');
+  await click('.ex-seg button:last-child');
+  await click('[aria-label="As you go for User interface"]');
+  await click('[aria-label="Tests of api"]');
+  expect(root.querySelector('.ex-side .ex-path')?.textContent).toBe('api');
+  await click('.ex-options .ex-skip input');
+  expect(root.querySelector('[aria-label="Skip for Tests of api"]:checked')).not.toBeNull();
+  await click('.ex-seg button:first-child');
+  expect(root.querySelector('[aria-label="Now for web"]')?.getAttribute('aria-pressed')).toBe('mixed');
+  expect(root.querySelectorAll('table input:checked')).toHaveLength(3);
+  await click('.ex-foot .primary');
+  expect(finish).toHaveBeenCalledWith('p', { cells, suites: [] });
+  project.importExtras = { cells, suites: ['web'] };
+  show();
+  expect(root.querySelectorAll('table input:disabled')).toHaveLength(9);
+  expect(root.querySelector('.ex-foot')?.textContent).toContain('Extras are saved');
 });

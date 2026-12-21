@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtras_Path } from '@lgtm/api/projects';
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { ImportProgressPartSchema } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { serveWebsite, test } from './support/repository-server';
@@ -88,9 +88,9 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
       sample.sampleImportParts = parts;
     }, {
       project: PROJECT,
-      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: ['web'], cells: [
-        { component: 'apps/frontend', part: ImportPart.TESTS, selected: true },
-        { component: 'client', part: ImportPart.TESTS, selected: false },
+      extras: { suites: ['web'], cells: [
+        { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
+        { component: 'client', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
       ] },
       parts: [create(ImportProgressPartSchema, {
         capability: ImportPart.TESTS, component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
@@ -107,6 +107,7 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await expect(running.locator('[data-measure="tests_run"]')).toContainText('12 of 20 (60%)');
     await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
+    await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Included as work reaches it.');
   } finally {
     await web.stop();
   }
@@ -125,7 +126,7 @@ test('the completed library counts 46 verified components with no screens', asyn
         label: 'Kit', goal: 'Library', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'done', dependsOn: [] });
     }, {
       project: PROJECT,
-      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, selected: true }] },
+      extras: { suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
       parts: Array.from({ length: 46 }, (_, i) => create(ImportProgressPartSchema, {
         capability: ImportPart.INTERFACE, sprintId: 'kit', component: 'kit', componentId: 'control-' + i, directory: 'kit/src',
         componentsRecorded: { count: 1, total: 1, totalKnown: true }, componentsVerified: { count: 1, total: 1, totalKnown: true },
@@ -154,8 +155,8 @@ test('a shared baseline shows both packages as done and the execution count only
       sample.sampleImportParts = parts;
     }, {
       project: PROJECT,
-      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: ['unit'],
-        cells: paths.map(component => ({ component, part: ImportPart.TESTS, selected: true })) },
+      extras: { suites: ['unit'],
+        cells: paths.map(component => ({ component, part: ImportPart.TESTS, timing: Timing.NOW })) },
       parts: [create(ImportProgressPartSchema, {
         capability: ImportPart.TESTS, sharedComponents: paths, suite: 'unit',
         testingStage: 'baseline', runState: 'passed', testsMapped: {}, testsRun: { count: 2 },

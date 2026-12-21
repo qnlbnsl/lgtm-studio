@@ -1,8 +1,7 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid. The service contract lives in src/contracts.
 // Fields that only some records carry are optional.
-import type { ImportExtras_Path } from '@lgtm/api/projects';
-import type { ImportPart } from '@lgtm/api/checkouts';
+import type { ImportExtraChoice } from '@lgtm/api/projects';
 import type { ComponentChildren } from 'preact';
 import type { FailedClientRequestKind } from '@lgtm/api/clients';
 import type { UsageState } from './screens/usage';
@@ -83,11 +82,8 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
-  /** The owner chose to add tests, or screens, when an agent first needs them, in the Extras step. */
-  importTestsAsYouGo?: boolean;
-  importScreensAsYouGo?: boolean;
   /** The choice for each cell of the Extras step. */
-  importExtras?: { path: ImportExtras_Path; cells: { component: string; part: ImportPart; selected: boolean }[]; suites: string[] };
+  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[] };
   /** A sample of the records returned by GetImportProgress. */
   sampleImportParts?: import('@lgtm/api/work').ImportProgressPart[];
   /** Whether the project is ordinary work, the repository's own project or its import project. */

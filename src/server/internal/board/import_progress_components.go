@@ -22,10 +22,14 @@ func (p *componentProgress) add(out *webv1.GetImportProgressResponse, extras *we
 			ComponentsRecorded: measure(0, 0, false), ComponentsVerified: measure(0, 0, false)})
 	}
 	for _, id := range ids {
-		p.inventory[id] = true
 		dir, ok := sources[id]
+		owner := progressComponent(extras, kind, dir)
+		if !importInterfaceOwner(extras, owner) {
+			continue
+		}
+		p.inventory[id] = true
 		part := &webv1.ImportProgressPart{SprintId: sprint, ComponentId: id, Directory: dir, Capability: kind,
-			Component: progressComponent(extras, kind, dir), AcceptanceStale: stale,
+			Component: owner, AcceptanceStale: stale,
 			ComponentsRecorded: measure(0, 1, true), ComponentsVerified: measure(0, 1, true)}
 		if ok {
 			p.saved[id] = true

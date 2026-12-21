@@ -2,7 +2,7 @@
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ImportExtras_Path, ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
@@ -58,7 +58,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
         const projects = scenarios.map(({ id, products, extra }) => ({
           id, name: 'Import ' + id, clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importScopeReady: id === 'confirmed',
-          ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: { path: ImportExtras_Path.SKIP } } }),
+          ...(['finished', 'confirmed'].includes(id) && { settings: { importExtras: {} } }),
           importDiscovery: [
             { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
             { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' || id === 'saved' ? 'scan' : '' },

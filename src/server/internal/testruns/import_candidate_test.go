@@ -11,7 +11,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-const selectedUnitExtras = `{"path":"PATH_CHOOSE_NOW","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","selected":true}],"suites":["unit"]}`
+const selectedUnitExtras = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}],"suites":["unit"]}`
 const selectedUnitDefinition = `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]},"needs":{"tools":["go>=1.22"]}}]}`
 
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
