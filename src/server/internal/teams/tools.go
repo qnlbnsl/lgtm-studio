@@ -311,7 +311,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if verification.Sprint != "" || (permission == 0 && request.GetTaskId() != "" && request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER) {
 			permission = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		}
-		// A reviewer of a review task gets a harness of another vendor than the reviewed work's.
+		// Supply the workflow preference. Model policy enforces reviewer independence.
 		review, err := p.reviewChoice(ctx, tx, request)
 		if err != nil {
 			return nil, err

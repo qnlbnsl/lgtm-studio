@@ -298,7 +298,7 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		if result.StartWorker.TaskLabel != nil {
 			fields["task_label"] = result.StartWorker.GetTaskLabel()
 		}
-		// A review that runs on its subject's vendor says so, because no other vendor was available.
+		// Report the selected vendor relationship independently of the reason for it.
 		if result.StartWorker.GetSameVendor() {
 			fields["same_vendor"] = true
 		}
@@ -835,7 +835,9 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 		{"start_worker", object("Start a worker on your machine, in a worktree of your repository on a branch of its own, "+
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
-			"explicit ad hoc classification. An exact user choice requires a structured grant.", map[string]any{
+			"explicit ad hoc classification. Omit harness, model_id, effort_id and fallback_harnesses for the saved assignment policy. "+
+			"Use user_model_grant_id only for an exact owner grant for this start. Imports prefer a different reviewer vendor. "+
+			"Model policy requires an owner exception for the author's vendor.", map[string]any{
 			"role": map[string]any{"type": "string", "enum": []string{"explorer", "builder", "test_writer", "reviewer", "team_lead"},
 				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
@@ -847,19 +849,17 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
 			"task_id": str("A task of the board that the worker holds from its start. Its first message is the task's brief. " +
 				"Absent for a worker without a task."),
-			"harness": map[string]any{"type": "string", "description": "The harness, claude or codex. It may differ from your own. " +
-				"Absent for LGTM Studio's choice: for a review task, a harness of another vendor than the reviewed work's, " +
-				"and your own harness otherwise."},
+			"harness": str("Omit. A legacy value must match the exact owner grant."),
 			"fallback_harnesses": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 8,
-				"description": "The harnesses to try in order when every choice of harness is close to a usage limit. " +
-					"Absent for harness only. Not with model_id or effort_id."},
+				"description": "Omit even with a grant. The saved assignment policy disallows fallback lists."},
+			"user_model_grant_id": map[string]any{"type": "string", "maxLength": 128, "description": "Omit unless the owner issued this one-start grant for the exact assignment."},
 			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}, "description": "How demanding the task is: " +
 				"low for a small, mechanical task, medium for an ordinary one, high for design, a subtle fault or a hard review. " +
-				"Required for ad hoc work. A board task supplies its saved classification."},
-			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
-			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
+				"Required with work_area and complexity_reason for ad hoc workers. A board task supplies its saved classification. Omit for team leads."},
+			"model_id":  str("Omit. A legacy model must match the exact owner grant."),
+			"effort_id": str("Omit. A legacy effort must match the exact owner grant."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. If blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. A .fig or wildcard design target requires OpenPencil save permission, unavailable with ask_before_every_change. If blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
@@ -898,7 +898,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
-		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
+		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
 			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
 			map[string]any{"commit": str("The full original import commit.")}, "commit")})
@@ -1212,7 +1212,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
-				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product (up to 32) with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For previews offer at least two feasible strategies. After Finish, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
+				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product (up to 32) with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For testing require existing suites and testing_candidate true. Without a candidate document commands in the guide instead. For previews offer at least two feasible strategies. After Finish, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"header":          text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
@@ -1355,7 +1355,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
 		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. During import use the worktree that registered the current drawing. "+
-			"Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
+			"OpenPencil can inspect .pen originals but saves only .fig drawings. Saving requires permission to edit without a prompt. With Ask before every change, pause edits for an owner decision. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
 			"Commit and record the saved design to publish a new revision.", map[string]any{
 			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},
 				"description": "The operation to perform on OpenPencil's tool list or a native tool."},

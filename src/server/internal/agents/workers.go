@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -107,16 +108,12 @@ type WorkerStart struct {
 	// Task is the worker's first message, at most 32,768 bytes.
 	Task                                string
 	AssignmentLabel, AssignmentSprintID string
-	// Harness is the harness slug, claude or codex. It may differ from the lead's.
-	Harness string
-	// FallbackHarnesses are the harnesses to try in order when every choice of Harness is close to
-	// a usage limit. They cannot be combined with ModelID or EffortID.
+	// Governed starts accept only legacy choices matching a one-start grant.
+	// Fallback lists are for installations without the model policy.
+	Harness           string
 	FallbackHarnesses []string
-	// ModelID and EffortID are what the lead named. When ModelID is absent, the selection
-	// registry chooses the model and the effort by harness, role and Complexity, and a named
-	// EffortID overrides the registry's effort.
 	ModelID, EffortID *string
-	// Complexity is how demanding the task is. Unspecified means medium.
+	// A board task supplies its saved classification.
 	Complexity linkv1.WorkerComplexity
 	// PermissionLevel is unspecified for the default: the worker level of the permission settings,
 	// or the lead's effective level when that is narrower.
@@ -127,8 +124,7 @@ type WorkerStart struct {
 	// InLeadCheckout asks for a worker that works in its lead's folder with the lead's claim. It
 	// may not be combined with Branch.
 	InLeadCheckout bool
-	// Review is set for a reviewer that starts on a review task of the board. Harness may then be
-	// empty, and the server chooses a harness of another vendor than the subject's holder.
+	// Review carries the workflow vendor rule and the reviewed work.
 	Review *ReviewChoice
 }
 
@@ -221,8 +217,7 @@ func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if request.Branch != nil && !validWorkerBranch(*request.Branch) {
 		return StartedWorker{}, errWorkerBranch
 	}
-	// From stage 1 the harness may be empty: a reviewer of a review task then gets a harness of
-	// another vendor under every rule of the workflow, and any other worker its lead's harness.
+	// Ordinary starts leave the legacy choices empty for the saved assignment policy.
 	if (request.Harness != "" && !validWorkerChoice(&request.Harness)) || !validOptionalWorkerChoice(request.ModelID) ||
 		!validOptionalWorkerChoice(request.EffortID) {
 		return StartedWorker{}, errWorkerChoice
@@ -1130,6 +1125,22 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 		if effective == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 			return unset, errImportReadOnly
 		}
+		// Only leads have the drawing tool. Check the approved deliverable
+		// before creating its team, leaving unrelated work available on Ask.
+		if request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD && request.AssignmentSprintID != "" && !CanSaveDrawing(effective) {
+			var goal string
+			if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", request.AssignmentSprintID).Scan(&goal); err != nil {
+				return unset, err
+			}
+			for _, check := range acceptance.Checks(request.AssignmentSprintID, goal, "") {
+				// OpenPencil can register and inspect .pen originals but only saves .fig.
+				file := acceptance.Tag(check, "design")
+				if file == "*" || strings.HasSuffix(strings.ToLower(file), ".fig") {
+					return unset, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+						"OpenPencil cannot save with Ask before every change. The import lead must ask the owner about the blocked drawing. Retry without permission_level only when both the lead and worker settings allow edits without a prompt.")
+				}
+			}
+		}
 		return effective, nil
 	}
 	if requested == unset || requested == edit && configured == auto {
@@ -1137,6 +1148,14 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 	}
 	// Never raise read-only or ask, or turn an explicit edit request into full access.
 	return min(requested, effective), nil
+}
+
+// CanSaveDrawing is shared by import assignment and the OpenPencil save.
+// OpenPencil has no per-edit approval path.
+func CanSaveDrawing(level webv1.PermissionLevel) bool {
+	return level == webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
+		level == webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
+		level == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 }
 
 func validPermissionLevel(level webv1.PermissionLevel) bool {

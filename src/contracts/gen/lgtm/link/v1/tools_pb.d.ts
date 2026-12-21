@@ -1317,9 +1317,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   task: string;
 
   /**
-   * The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
-   * empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
-   * and the lead's harness otherwise.
+   * Omit these legacy choices. The saved assignment policy selects the harness, model and effort.
+   * Explicit values must match a server-issued grant for this start.
    *
    * @generated from field: string harness = 3 [deprecated = true];
    * @deprecated
@@ -1327,7 +1326,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   harness: string;
 
   /**
-   * The model identifier, at most 128 bytes. Absent for the adapter default.
+   * The granted model identifier, at most 128 bytes.
    *
    * @generated from field: optional string model_id = 4 [deprecated = true];
    * @deprecated
@@ -1335,7 +1334,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   modelId?: string | undefined;
 
   /**
-   * The effort identifier, at most 128 bytes. Absent for the adapter default.
+   * The granted effort identifier, at most 128 bytes.
    *
    * @generated from field: optional string effort_id = 5 [deprecated = true];
    * @deprecated
@@ -1368,10 +1367,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   inLeadCheckout: boolean;
 
   /**
-   * How demanding the task is. When model_id is absent, the server chooses the model and the
-   * effort from its selection registry for the harness, the role and this complexity, among the
-   * choices of the machine's latest description. Unspecified means medium. A model_id or an
-   * effort_id that the lead names overrides the registry's choice of that part.
+   * A board task supplies its saved classification. Classify ad hoc workers explicitly.
    *
    * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 9;
    */
@@ -1392,9 +1388,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   sprintId?: string | undefined;
 
   /**
-   * The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-   * a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
-   * model_id or effort_id is invalid, because those name a choice of one harness.
+   * Governed starts never accept a fallback list, even with a grant.
    *
    * @generated from field: repeated string fallback_harnesses = 12 [deprecated = true];
    * @deprecated
@@ -6677,6 +6671,13 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
    * @generated from field: lgtm.v1.RepositoryInventory inventory = 4;
    */
   inventory?: RepositoryInventory | undefined;
+
+  /**
+   * A valid definition or supported preset was staged. This does not authorize a run.
+   *
+   * @generated from field: bool testing_candidate = 5;
+   */
+  testingCandidate: boolean;
 };
 
 /**

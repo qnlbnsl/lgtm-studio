@@ -4389,17 +4389,16 @@ type StartWorkerRequest struct {
 	// The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
 	// server composes the first message from the board's task, and this text may be empty.
 	Task string `protobuf:"bytes,2,opt,name=task,proto3" json:"task,omitempty"`
-	// The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
-	// empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
-	// and the lead's harness otherwise.
+	// Omit these legacy choices. The saved assignment policy selects the harness, model and effort.
+	// Explicit values must match a server-issued grant for this start.
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
-	// The model identifier, at most 128 bytes. Absent for the adapter default.
+	// The granted model identifier, at most 128 bytes.
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	ModelId *string `protobuf:"bytes,4,opt,name=model_id,json=modelId,proto3,oneof" json:"model_id,omitempty"`
-	// The effort identifier, at most 128 bytes. Absent for the adapter default.
+	// The granted effort identifier, at most 128 bytes.
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	EffortId *string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
@@ -4413,18 +4412,13 @@ type StartWorkerRequest struct {
 	// True for a worker that works in its lead's checkout with the lead's claim. It may not be
 	// combined with branch. When it is false and no branch is named, the server chooses a branch.
 	InLeadCheckout bool `protobuf:"varint,8,opt,name=in_lead_checkout,json=inLeadCheckout,proto3" json:"in_lead_checkout,omitempty"`
-	// How demanding the task is. When model_id is absent, the server chooses the model and the
-	// effort from its selection registry for the harness, the role and this complexity, among the
-	// choices of the machine's latest description. Unspecified means medium. A model_id or an
-	// effort_id that the lead names overrides the registry's choice of that part.
+	// A board task supplies its saved classification. Classify ad hoc workers explicitly.
 	Complexity WorkerComplexity `protobuf:"varint,9,opt,name=complexity,proto3,enum=lgtm.link.v1.WorkerComplexity" json:"complexity,omitempty"`
 	// A task of the board that the worker holds from its start. Its brief becomes the first message.
 	TaskId *string `protobuf:"bytes,10,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
 	// The sprint of a team lead, which only the project lead starts. Absent for another role.
 	SprintId *string `protobuf:"bytes,11,opt,name=sprint_id,json=sprintId,proto3,oneof" json:"sprint_id,omitempty"`
-	// The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-	// a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
-	// model_id or effort_id is invalid, because those name a choice of one harness.
+	// Governed starts never accept a fallback list, even with a grant.
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	FallbackHarnesses []string `protobuf:"bytes,12,rep,name=fallback_harnesses,json=fallbackHarnesses,proto3" json:"fallback_harnesses,omitempty"`
@@ -13920,9 +13914,11 @@ type ReadImportExtrasResult struct {
 	ScreensAsYouGo bool `protobuf:"varint,3,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
 	// The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
 	// Options use exact component names or their distinct subpath names.
-	Inventory     *v1.RepositoryInventory `protobuf:"bytes,4,opt,name=inventory,proto3" json:"inventory,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Inventory *v1.RepositoryInventory `protobuf:"bytes,4,opt,name=inventory,proto3" json:"inventory,omitempty"`
+	// A valid definition or supported preset was staged. This does not authorize a run.
+	TestingCandidate bool `protobuf:"varint,5,opt,name=testing_candidate,json=testingCandidate,proto3" json:"testing_candidate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ReadImportExtrasResult) Reset() {
@@ -13981,6 +13977,13 @@ func (x *ReadImportExtrasResult) GetInventory() *v1.RepositoryInventory {
 		return x.Inventory
 	}
 	return nil
+}
+
+func (x *ReadImportExtrasResult) GetTestingCandidate() bool {
+	if x != nil {
+		return x.TestingCandidate
+	}
+	return false
 }
 
 var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
@@ -15056,12 +15059,13 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"assignment\x18\x01 \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\n" +
 	"assignment\x12\x1a\n" +
 	"\brepaired\x18\x02 \x01(\bR\brepaired\"\x19\n" +
-	"\x17ReadImportExtrasRequest\"\xd5\x01\n" +
+	"\x17ReadImportExtrasRequest\"\x82\x02\n" +
 	"\x16ReadImportExtrasResult\x12-\n" +
 	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
 	"\x0ftests_as_you_go\x18\x02 \x01(\bR\ftestsAsYouGo\x12)\n" +
 	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo\x12:\n" +
-	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory*\x8d\x01\n" +
+	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12+\n" +
+	"\x11testing_candidate\x18\x05 \x01(\bR\x10testingCandidate*\x8d\x01\n" +
 	"\x15MessageWorkerDelivery\x12'\n" +
 	"#MESSAGE_WORKER_DELIVERY_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fMESSAGE_WORKER_DELIVERY_STEERED\x10\x01\x12&\n" +

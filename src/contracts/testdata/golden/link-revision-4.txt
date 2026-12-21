@@ -421,3 +421,4 @@ message lgtm.link.v1.ReadImportExtrasResult
   2 tests_as_you_go bool
   3 screens_as_you_go bool
   4 inventory lgtm.v1.RepositoryInventory
+  5 testing_candidate bool
