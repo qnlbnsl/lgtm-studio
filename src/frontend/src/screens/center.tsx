@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
-  PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, ownerDecisions, pendingProposals, importRetries, proposalRoute, sprintsOf, tasksOfSprint, machineOf,
+  PHASES, KIND_LABEL, byId, repoOf, agentOf, agentLabel, agentsOfProject, answerableRequests, ownerDecisions, pendingProposals, importRetries, proposalRoute, sprintsOf, tasksOfSprint, machineOf,
   projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, defineQuestions, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
@@ -293,22 +293,28 @@ export const RepoWidgets = ({ s, project }: { s: State; project?: Project | unde
 
 // ---- the filter of a project -----------------------------------------------------------
 /** The project that the command center is filtered to: none once the owner closed the filter, until the owner leaves the project. */
-const filterOf = (s: State, project: Project): Project | undefined => (s.ui.centerAll === project.id ? undefined : project);
+const filterOf = (s: State, project: Project): Project | undefined => (s.ui.centerAll === project.id && !repositoryGone(s, project) ? undefined : project);
+/** A project whose repository was removed has no whole repository to show: its center stays filtered. */
+const repositoryGone = (s: State, project: Project): boolean => !byId(s.repos, project.repo);
 const setFilter = (all: Id | undefined) => update((s) => { s.ui.centerAll = all; });
-/** Called when the owner leaves a project: the next visit starts filtered again. */
-export function resetFilter(): void { if (store.state.ui.centerAll !== undefined) setFilter(undefined); }
+/** Called when the owner leaves a project, or moves to another: the next visit starts filtered again, and arranging the widgets ends. */
+export function resetFilter(): void {
+  if (store.state.ui.centerAll !== undefined) setFilter(undefined);
+  if (store.state.ui.ccEdit) setEdit(false);
+}
 /** The chip beside the Widgets button. The cross shows the whole repository, and the other chip brings the filter back. */
 function CenterFilter({ s, project }: { s: State; project: Project }) {
   if (s.ui.ccEdit) return null;
   if (filterOf(s, project)) {
-    return <span class="cc-chip" data-testid="center-filter">
+    const gone = repositoryGone(s, project);
+    return <span class="cc-chip active" data-testid="center-filter">
       <Icon name="filter" size={13} />
       <span class="cc-chip-k">{t('center.filter.filtering_for')}</span>
       <b class="truncate" title={project.name}>{project.name}</b>
-      <button type="button" class="icon-btn" aria-label={t('center.filter.show_the_whole_repository')} data-tip={t('center.filter.show_the_whole_repository')} onClick={() => setFilter(project.id)}><Icon name="x" size={12} /></button>
+      {!gone && <button type="button" class="icon-btn" aria-label={t('center.filter.show_the_whole_repository')} data-tip={t('center.filter.show_the_whole_repository')} onClick={() => setFilter(project.id)}><Icon name="x" size={12} /></button>}
     </span>;
   }
-  const repo = byId(s.repos, project.repo);
+  const repo = repoOf(s, project);
   return <button type="button" class="cc-chip" data-testid="center-filter" aria-label={t('center.filter.filter_to_name', { name: project.name })} onClick={() => setFilter(undefined)}>
     <span class="cc-chip-k">{t('center.filter.all_of')}</span>
     <b class="truncate" title={repo?.name}>{repo?.name}</b>
@@ -342,21 +348,21 @@ function Grid({ s, all, parts }: { s: State; all: Named[]; parts: Record<string,
 
 /** A project's command center: the repository's, filtered to the project until the owner closes the filter. */
 export function ProjectCenter({ s, project }: { s: State; project: Project }) {
-  const repo = byId(s.repos, project.repo);
-  return repo ? <RepoCenter s={s} repo={repo} project={filterOf(s, project)} /> : <NotConnected what="This page" />;
+  return <RepoCenter s={s} repo={repoOf(s, project)} project={filterOf(s, project)} />;
 }
 
 // ---- the widgets that a project and a repository share, on a server that runs agents ----------
 /** The agents at work in the projects, the latest output first. */
-function RealWorking({ s, projects, now, project }: { s: State; projects: Project[]; now: number; project?: Project | undefined }) {
-  const all = projectActivity(s).projects;
-  const activities = projects.flatMap((p) => all.get(p.id) ?? []);
+function RealWorking({ s, r, projects, now, project }: { s: State; r: Repo; projects: Project[]; now: number; project?: Project | undefined }) {
+  const { repos, projects: all } = projectActivity(s);
+  // Whole repository: everything that works in it, the repository agent and its workers included.
+  const one = project ? all.get(project.id) : repos.get(r.id); const activities = one ? [one] : [];
   const active = activities.flatMap((a) => a.active).sort((a, b) => (b.lastOutputAt ?? b.startedAt) - (a.lastOutputAt ?? a.startedAt));
   const output = (agent: Agent) => { const at = agent.lastOutputAt;
     return <span class="age num" title={at ? new Date(at).toLocaleString() : undefined}>{!at ? t('center.projects.awaiting_output')
       : now - at < 60_000 ? t('center.working_now.now') : ago(at, now)}</span>; };
   const offline = activities.some((a) => a.offline); const stalled = activities.some((a) => a.stalled);
-  const rest = restOf(s, projects.flatMap((p) => projectWorkers(s, p)));
+  const rest = restOf(s, repositoryWorkers(s, r, projects, project));
   const warn = (offline || stalled) && <p class="warn-text cc-small">
     {offline ? (s.conn.status === 'reconnecting' ? t('live.startup.connection_word.reconnecting') : t('center.checkouts.offline')) : t('center.projects.stalled')}</p>;
   return <Widget title={t('center.working.active_agents')} n={active.length} {...(project && { to: `/p/${project.id}/agents` })} end={rest && <span class="muted">{rest}</span>} wide>
@@ -371,6 +377,11 @@ function RealWorking({ s, projects, now, project }: { s: State; projects: Projec
     </ul>}
     {warn}
   </Widget>;
+}
+/** The workers of the project, or of the repository: those of its work projects and of the repository agent. */
+function repositoryWorkers(s: State, r: Repo, projects: Project[], project?: Project | undefined): Agent[] {
+  const own = project ? undefined : repositoryAgentOf(s, r.id);
+  return [...projects.flatMap((p) => projectWorkers(s, p)), ...(own ? projectWorkers(s, { id: own.project, lead: own.id } as Project) : [])];
 }
 /** What the project's agents wait for, besides work: idle and waiting workers. */
 function restOf(s: State, workers: Agent[]): string {
@@ -528,6 +539,7 @@ function WorkersBody({ s, project, workers }: { s: State; project?: Project | un
       </a>
       <span class="what"><AssignmentLabel s={s} agent={worker} /></span>
       <span class="kind truncate"><span>{roleLabel(worker)}</span> · <span title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span></span>
+      {worker.branch && <span class="branch mono truncate" title={worker.branch}>{worker.branch}</span>}
       <span class={cx('state', worker.state === 'failed' ? 'error-text' : wait ? 'warn-text' : worker.state !== 'working' && 'muted')}>
         {worker.state === 'working' && <i class="dot working" />}{wait ?? workerStateWord(worker)}
       </span>
@@ -560,7 +572,7 @@ function repoFacts(s: State, r: Repo, now: number, project?: Project) {
   return { rows, base, weekly, runs, failed, reqs, defs, agent };
 }
 type RepoFacts = ReturnType<typeof repoFacts>;
-interface RW { s: State; r: Repo; f: RepoFacts; now: number }
+interface RW { s: State; r: Repo; f: RepoFacts; now: number; project?: Project | undefined }
 
 // `real` holds the projects of a real repository. They show as a plain list of names, each a link to its End result.
 function Projects({ r, rows = [], real, project }: { r: Repo; rows?: RepoFacts['rows']; real?: Project[]; project?: Project | undefined }) {
@@ -634,18 +646,19 @@ function Base({ s, r, f, now }: RW) {
     </dl>
   </Widget>;
 }
-function NoRepoRequests({ name }: { name: string }) {
-  return <None>{t('center.no_repo_requests.nothing_waits_for_you_in_name', { name })}</None>;
+/** Nothing waits in the project when the filter is set, and in the repository when it is not. */
+function NoRepoRequests({ r, project }: { r: Repo; project?: Project | undefined }) {
+  return <None>{t('center.no_repo_requests.nothing_waits_for_you_in_name', { name: project?.name ?? r.name })}</None>;
 }
-function RepoNeeds({ s, r, f, now }: RW) {
+function RepoNeeds({ s, r, f, now, project }: RW) {
   const n = f.reqs.length + sum(f.defs.map((x) => x.n)); const rows = f.reqs.slice(0, 5); const defs = f.defs.slice(0, Math.max(1, 6 - rows.length));
   const more = f.reqs.length - rows.length + f.defs.length - defs.length;
   return <Widget title={t('center.repo_needs.open_requests')} n={n} tone="warn" wide>
-    {n === 0 ? <NoRepoRequests name={r.name} /> : <ul class="cc-rows">
+    {n === 0 ? <NoRepoRequests r={r} project={project} /> : <ul class="cc-rows">
       {rows.map((q) => <li key={q.id}>
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
-          <span class="who truncate">{byId(s.projects, q.project)?.name}</span>
+          <span class="who truncate">{project ? agentLabel(s, agentOf(s, q.agent), { withTeam: true }) : byId(s.projects, q.project)?.name}</span>
           <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{(q.proposalNumber !== undefined || q.importRetry) ? t('chats.waiting') : ago(q.createdAt, now)}</span>
@@ -707,7 +720,9 @@ function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
 /** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
 function Checkouts({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
   const repositoryMode = s.server.repositoryMode;
-  const folders = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([clientId, resolvedPath]) => ({ id: clientId, clientId, resolvedPath }));
+  const every = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([clientId, resolvedPath]) => ({ id: clientId, clientId, resolvedPath }));
+  // Filtered, only the folder of the project's own checkout is listed.
+  const folders = !project ? every : every.filter((f) => repositoryMode ? f.id === projectRecord(project.id)?.folderId : f.clientId === project.machine);
   // The main checkout is the folder of the repository's own project, which its agent holds.
   const agent = s.server.agentMode ? repositoryAgentOf(s, r.id) : undefined;
   const mainFolder = agent ? projectRecord(agent.project)?.folderId : undefined;
@@ -780,7 +795,7 @@ const SAMPLE_WIDGETS: Named[] = [
 /** The sample's command center. A project narrows each widget to the project. */
 function SampleRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
   // Where the start of an import will show its panel: above the widgets, in each of the two centers.
-  const now = useNow(); const f = repoFacts(s, r, now, project); const w: RW = { s, r, f, now };
+  const now = useNow(); const f = repoFacts(s, r, now, project); const w: RW = { s, r, f, now, project };
   const pf = project && f.rows[0]?.f; const pw = project && pf ? { s, p: project, f: pf, now } : undefined;
   return <Grid s={s} all={widgetsOf(s, project)} parts={{
     projects: <Projects r={r} rows={f.rows} project={project} />, needs: <RepoNeeds {...w} />, working: <Working s={s} fs={f.rows.map((x) => x.f)} project={project} />,
@@ -890,7 +905,8 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
   const projects = project ? [project] : workProjects(s, r);
   const merges = projects.flatMap((p) => {
     const merge = projectRecord(p.id)?.merge;
-    return merge && declinable(merge) ? [{ p, merge }] : [];
+    // A merge into the base branch of a removed repository cannot be approved or declined.
+    return merge && declinable(merge) && byId(s.repos, r.id) ? [{ p, merge }] : [];
   });
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
   const own = project ? undefined : repositoryAgentOf(s, r.id)?.project;
@@ -901,7 +917,7 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
   }
   const n = merges.length + reqs.length;
   return <Widget title={t('center.repo_center.open_requests')} n={n} tone="warn" wide>
-    {n === 0 ? <NoRepoRequests name={r.name} /> : <ul class="cc-rows">
+    {n === 0 ? <NoRepoRequests r={r} project={project} /> : <ul class="cc-rows">
       {merges.map(({ p, merge }) => <WaitingMerge key={p.id} p={p} merge={merge} now={now} />)}
       {projects.filter((p) => statementCounts.has(p.id)).map((p) => <li key={'result:' + p.id}>
         <a class="cc-row" href={href(`/p/${p.id}/end-result`)}>
@@ -913,7 +929,7 @@ function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; pro
       {reqs.map((q) => <li key={q.id}>
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
-          <span class="who truncate">{byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
+          <span class="who truncate">{project ? agentLabel(s, agentOf(s, q.agent), { withTeam: true }) : byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
           <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{q.kind === 'question' && q.statement !== undefined ? t('mission.question.statement', { statement: q.statement }) : KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{(q.proposalNumber !== undefined || q.importRetry) ? t('chats.waiting') : ago(q.createdAt, now)}</span>
@@ -1062,6 +1078,12 @@ function ProjectsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
 }
 
 type UsageRead = { phase: 'reading' } | { phase: 'read'; tokens: Map<string, bigint> } | { phase: 'refused'; text: string };
+/** The recorded tokens of one project in the last 30 days: the total of the query filtered to the project. */
+async function tokensOfProject(scope: SessionScope, projectId: string): Promise<Map<string, bigint>> {
+  const { from, until } = periodBounds('month', Date.now());
+  const reply = await readUsage(scope, { from, until, groupBy: UsageDimension.PROJECT, filters: [{ dimension: UsageDimension.PROJECT, key: projectId }], pageSize: 1, pageToken: '' });
+  return new Map([[projectId, reply.parentTotal?.tokens ?? 0n]]);
+}
 // The breakdown by project covers every repository, so the widget reads its pages until the last, up to this many.
 const USAGE_PAGES = 10;
 
@@ -1088,12 +1110,12 @@ function UsageByProject({ s, r, project }: { s: State; r: Repo; project?: Projec
     if (!offered || !scope) return undefined;
     const controller = new AbortController();
     setRead({ phase: 'reading' });
-    tokensByProject(scope, controller.signal).then(
+    (project ? tokensOfProject(scope, project.id) : tokensByProject(scope, controller.signal)).then(
       (tokens) => { if (!controller.signal.aborted) setRead({ phase: 'read', tokens }); },
       (e) => { if (!controller.signal.aborted) setRead({ phase: 'refused', text: reason(e) }); },
     );
     return () => controller.abort();
-  }, [r.id, offered]);
+  }, [r.id, project?.id, offered]);
   const title = t('center.repo_center.usage_by_project');
   if (!offered) return <Widget title={title} to="/usage"><NotConnected what="This page" /></Widget>;
   if (read.phase !== 'read') {
@@ -1145,7 +1167,7 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
   work.useStage(s, project?.id ?? null);
   work.useBoard(s, project && offered ? { projectId: project.id } : null);
   const list = project ? [project] : workProjects(s, r);
-  const workers = list.flatMap((p) => projectWorkers(s, p));
+  const workers = repositoryWorkers(s, r, list, project) as DisplayWorker[];
   const own: Record<string, ComponentChildren> = project ? {
     progress: <Widget title={t('center.phase.progress')} to={`/p/${project.id}/status`}><ProgressBody p={project} now={now} /></Widget>,
     acceptance: <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>,
@@ -1156,7 +1178,7 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
   } : {};
   return <Grid s={s} all={widgetsOf(s, project)} parts={{
     projects: <RealProjects s={s} r={r} now={now} project={project} />,
-    working: <RealWorking s={s} projects={list} now={now} project={project} />,
+    working: <RealWorking s={s} r={r} projects={list} now={now} project={project} />,
     workers: <Widget title={t('center.workers.workers')} n={workers.length || undefined} wide><WorkersBody s={s} project={project} workers={workers} /></Widget>,
     ...own,
     health: <RepositoryHealth key={r.id} repo={r} />,
@@ -1182,7 +1204,7 @@ export function RepoCenter({ s, repo: r, project }: { s: State; repo: Repo; proj
   if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} project={project} />;
   return <Grid s={s} all={widgetsOf(s, project)} parts={{
     projects: <Projects r={r} real={project ? [project] : s.projects.filter((p) => p.repo === r.id && !p.archived)} project={project} />,
-    needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,
+    needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests r={r} project={project} /></Widget>,
     plan: <Widget title={t('center.repo_center.plan')} wide><NotConnected what="This page" /></Widget>,
     merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,
     runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,

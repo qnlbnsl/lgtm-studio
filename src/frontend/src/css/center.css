@@ -10,6 +10,8 @@
 button.cc-chip { cursor: pointer; font: inherit; font-size: var(--text-sm); }
 button.cc-chip:hover { background: var(--color-hover, var(--color-raised)); }
 .cc-chip-sep { align-self: stretch; width: 1px; margin-inline: var(--space-1); background: var(--color-line); }
+.cc-chip.active { background: var(--color-primary-soft); border-color: transparent; color: var(--color-primary); }
+.cc-chip.active .cc-chip-k { color: var(--color-primary); }
 .cc-chip-k { color: var(--color-muted); }
 .cc-chip b { font-weight: var(--weight-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cc-chip .icon-btn { margin-right: -4px; }
@@ -166,21 +168,23 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-small { font-size: var(--text-sm); }
 /* A list with a ceiling: the rows scroll inside the widget. A widget the owner gave a height fills it instead. */
 .cc-scroll { max-height: 216px; overflow-y: auto; overscroll-behavior: contain; }
-.cc-workers-scroll { max-height: 336px; overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); border-radius: var(--radius-sm); }
+.cc-workers-scroll { container: ccw / inline-size; max-height: 336px; overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); border-radius: var(--radius-sm); }
 .cc-workers-scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.cc-workers > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(0, 2fr) minmax(0, 1.1fr) minmax(76px, auto); align-items: center; column-gap: var(--space-3); }
+.cc-workers > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(76px, auto); align-items: center; column-gap: var(--space-3); }
 .cc-workers .cc-row { min-width: 0; gap: var(--space-2); }
 .cc-workers .what, .cc-workers .kind { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-row.agent .who { flex: 0 1 auto; max-width: 45%; }
 .cc-row.agent .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-workers .cc-row strong { font-weight: var(--weight-medium); min-width: 0; }
 .cc-workers .kind { font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
+.cc-workers .branch { display: block; font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
 .cc-workers .state { display: inline-flex; align-items: center; gap: 6px; justify-self: end; font-size: var(--text-sm); white-space: nowrap; }
 .cc-workers > li.cc-group { display: block; position: sticky; top: 0; z-index: 1; min-height: 24px; line-height: 24px; margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3);
   background: var(--color-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: .02em; }
 .cc-more { display: inline-flex; align-items: center; gap: 1px; }
-@container hc (max-width: 640px) {
+@container ccw (max-width: 640px) {
   .cc-workers > li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-block: 4px; }
+  .cc-workers .branch { grid-column: 1 / -1; }
   .cc-workers .what, .cc-workers .kind { grid-column: 1 / -1; }
   .cc-workers .state { grid-row: 1; grid-column: 2; }
 }
