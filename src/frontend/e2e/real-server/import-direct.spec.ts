@@ -20,7 +20,10 @@ test('the repository opens an independent import project after skipping setup', 
   } } }]] });
   await page.getByRole('button', { name: 'Start import', ...exact }).click();
   await expect(page).toHaveURL(/end-result/);
-  await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
+  const draft = page.getByRole('complementary', { name: 'Import requirements' });
+  await expect(draft).toContainText('The guide describes the repository');
+  await expect(draft).toContainText('Approval starts work on the agreed deliverables.');
+  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
   // Future starts use the worker plan. Both assignments share the pinned checkout.

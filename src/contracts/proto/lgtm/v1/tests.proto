@@ -479,8 +479,7 @@ message TestProposal {
   google.protobuf.Timestamp seen_at = 5;
   // The run that brought the proposal.
   string run_id = 6;
-  // Imports that need this exact file before they can run configured tests.
-  repeated string waiting_import_project_ids = 7;
+  reserved 7;
 }
 
 // TestBudget holds the budgets of one suite. The two proposed fields are read-only, and
@@ -514,8 +513,7 @@ message DecideTestProposalRequest {
   string proposal_id = 1;
   // True to approve, false to refuse.
   bool approve = 2;
-  // On the import decision card, require this project to still be waiting for this proposal.
-  string import_project_id = 3;
+  reserved 3;
 }
 
 // DecideTestProposalResponse is the empty receipt of a decision.

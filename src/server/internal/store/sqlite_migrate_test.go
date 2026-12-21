@@ -442,9 +442,17 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
  VALUES ('p4','r','f','m','a4','P','G','b','import','main')`
 	if _, err := db.sqlite.writer.ExecContext(ctx, another); err == nil {
 		t.Fatal("a second live import was stored")
+	} else if failure := sqliteError(err); failure == nil || failure.Constraint != "projects_one_import" {
+		t.Fatalf("The duplicate import lost its constraint name: %v (%v)", failure, err)
 	}
 	sqliteSchemaExec(t, db, "UPDATE projects SET archived=true WHERE id='p3'")
 	sqliteSchemaExec(t, db, another)
+	sqliteSchemaExec(t, db, "CREATE UNIQUE INDEX test_project_pair ON projects(repository_id, name) WHERE kind='work'")
+	if _, err := db.sqlite.writer.ExecContext(ctx, project, "p5", "a5", nil); err == nil {
+		t.Fatal("a duplicate project pair was stored")
+	} else if failure := sqliteError(err); failure == nil || failure.Constraint == "projects_one_import" {
+		t.Fatalf("An unrelated unique constraint was treated as an import conflict: %v", err)
+	}
 	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET kind='bogus' WHERE id='p1'"); err == nil {
 		t.Fatal("an unknown kind was stored")
 	}

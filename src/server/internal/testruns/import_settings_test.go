@@ -12,12 +12,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func markImport(t *testing.T, f *fixture) {
-	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2, import_deliverables='[\"Verify configured test suites\"]' WHERE id=$1", f.project, newID(t))
-		return err
-	})
-}
 func awaitingFile(t *testing.T, f *fixture, source *linkv1.TestSource) {
 	t.Helper()
 	run, err := f.runTests(t, source)
@@ -46,30 +40,6 @@ func TestPresetNoticeUsesRecordedSource(t *testing.T) {
 	})
 }
 
-func TestExistingImportRecoversOriginalProposal(t *testing.T) {
-	f := newFixture(t, "import_upgrade")
-	source := uploadPresetSource(t, f, "a", "go.mod")
-	file := goDefinition
-	source.Definition = &file
-	// Reproduce the old path, which ran a preset despite the pending file.
-	runWithPreset(t, f, source)
-	markImport(t, f)
-	sql, err := embeddedMigrations.ReadFile("migrations/0012_import_test_waits.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := strings.Index(string(sql), "INSERT INTO test_import_waits")
-	backfill, _, _ := strings.Cut(string(sql)[start:], ";")
-	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, backfill)
-		return err
-	})
-	p := getPresetSettings(t, f).Proposals
-	if len(p) != 1 || len(p[0].WaitingImportProjectIds) != 1 || p[0].WaitingImportProjectIds[0] != f.project {
-		t.Fatalf("missing original wait: %v", p)
-	}
-}
-
 func TestImportRegistersSettingsWithoutRunning(t *testing.T) {
 	f := newFixture(t, "import_health")
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -92,7 +62,7 @@ func TestImportRegistersSettingsWithoutRunning(t *testing.T) {
 		t.Fatal(run, err)
 	}
 	proposals := getPresetSettings(t, f).Proposals
-	if len(proposals) != 1 || proposals[0].Definition != file || len(proposals[0].WaitingImportProjectIds) != 0 || proposals[0].RunId != "" {
+	if len(proposals) != 1 || proposals[0].Definition != file || proposals[0].RunId != "" {
 		t.Fatal(proposals)
 	}
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -117,7 +87,7 @@ func TestSQLiteImportValidatesSettings(t *testing.T) {
 		return RegisterDefinition(ctx, tx, f.repository, "{}")
 	})
 	proposals := getPresetSettings(t, f).Proposals
-	if len(proposals) != 1 || proposals[0].GetError() == "" || len(proposals[0].WaitingImportProjectIds) != 0 {
+	if len(proposals) != 1 || proposals[0].GetError() == "" {
 		t.Fatalf("invalid settings should remain for review in Tests: %v", proposals)
 	}
 	if err := f.part.pass(t.Context()); err != nil || len(f.notices) != 0 {

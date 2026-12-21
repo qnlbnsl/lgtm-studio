@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -560,7 +561,10 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		}
 		branch = new(projectBranch(branchName, id))
 		if handoff != nil && handoff.head != "" {
-			branch = new(directBranch)
+			branch = new(importdestination.Branch)
+			if handoff.replacement {
+				branch = new(importdestination.LocalBranch(id))
+			}
 		}
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
@@ -596,6 +600,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 	}
 	prompt := msg.Goal
+	if handoff != nil {
+		prompt = roles.DiscoveryPrompt(handoff.head, handoff.parts)
+	}
 	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
 		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
@@ -604,7 +611,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 		if steps != nil && kind != projectKindRepository {
 			var fits bool
-			if prompt, fits = workflow.FirstPrompt(msg.Goal, steps.GetText()); !fits {
+			if prompt, fits = workflow.FirstPrompt(prompt, steps.GetText()); !fits {
 				return nil, ErrProjectPromptTooLong
 			}
 			leadSteps = steps

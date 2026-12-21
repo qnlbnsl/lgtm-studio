@@ -2,6 +2,7 @@ package checkouts
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +13,42 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestImportReplacementBranch(t *testing.T) {
+	for _, tip := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "replacement.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		if err := db.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f := &fixture{t: t, db: db, files: &fileService{Service: New(db, nil, nil, nil)}}
+		f.exec(`CREATE TABLE projects (repository_id text,kind text,archived boolean,branch text);
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '')`)
+		head := strings.Repeat("a", 40)
+		inv := &web.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, ImportTip: tip, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		f.files.SetStartImport(func(_ context.Context, _ *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, _ []string, replacement bool) (string, error) {
+			if !replacement || point != head || branch != "main" {
+				t.Fatalf("wrong replacement %t %s %s", replacement, branch, point)
+			}
+			return "replacement", nil
+		}, func(context.Context, *store.Tx, string, *string, []string, []string, string) error { return nil })
+		msg := &web.RepositorySetupRequest{Checkout: folderRef("f1"), Head: head, ExpectedBranch: proto.String("main"), Action: "start_import"}
+		start := func() (*connect.Response[web.RepositorySetupResponse], error) {
+			return f.files.directSetup(t.Context(), call{}, "r1", "", "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv}, nil)
+		}
+		if _, err := start(); connect.CodeOf(err) != connect.CodeAlreadyExists {
+			t.Fatalf("Unexpected result for an unrelated branch: %v", err)
+		}
+		f.exec("INSERT INTO projects VALUES('r1','import',true,'lgtm-studio-import')")
+		result, err := start()
+		if err != nil || result.Msg.ActiveImportProjectId != "replacement" {
+			t.Fatal(result, err)
+		}
+	}
+}
+
 func TestImportOnSecondCheckout(t *testing.T) {
 	const other = "0190a000-0000-7000-8000-0000000000bb"
 	for _, action := range []string{"restore", "start_import"} {
@@ -19,7 +56,7 @@ func TestImportOnSecondCheckout(t *testing.T) {
 			f := newFixture(t)
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text;
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '',proposal_id text);
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '');
 CREATE TABLE basic_import_delivery (repository_id text,local_commit text,state text,remote_commit text,problem text,destination text);
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
 CREATE TABLE requests (id text,open boolean);
@@ -33,7 +70,7 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 			inv := &web.RepositoryInventory{Head: head, Source: source, Branch: "main", TargetedImport: true, IsolatedSetup: true, Summary: "Current setup", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, ImportGithubRepository: "team/shop", Design: "design/app.fig"}
 			f.machines.answer = reply(&link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}})
 			var starts, restores int
-			f.files.SetStartImport(func(_ context.Context, _ *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, parts []string) (string, error) {
+			f.files.SetStartImport(func(_ context.Context, _ *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, parts []string, replacement bool) (string, error) {
 				starts++
 				if repo != "r1" || folder != "f2" || machine != other || branch != "main" || point != head || len(parts) != 1 || parts[0] != "interface" {
 					t.Fatal("wrong import target")

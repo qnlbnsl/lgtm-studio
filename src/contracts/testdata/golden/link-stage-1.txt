@@ -509,6 +509,12 @@ message lgtm.link.v1.MergeProjectResult
 message lgtm.link.v1.ArchiveProjectRequest
   1 project_id string
 message lgtm.link.v1.ArchiveProjectResult
+message lgtm.link.v1.RestoreProjectRequest
+  1 project_id string
+message lgtm.link.v1.RestoreProjectResult
+message lgtm.link.v1.DeleteProjectRequest
+  1 project_id string
+message lgtm.link.v1.DeleteProjectResult
 message lgtm.link.v1.ListPlanRequest
 message lgtm.link.v1.ListPlanResult
   1 lines lgtm.link.v1.PlanLine repeated

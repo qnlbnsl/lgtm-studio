@@ -332,7 +332,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 		switch name {
 		case "start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
-			"post", "write_end_result", "move_project", "start_review_round", "close_review_round":
+			"write_end_result", "move_project", "start_review_round", "close_review_round":
 			want = false
 		}
 		if slices.Contains(names, name) != want {

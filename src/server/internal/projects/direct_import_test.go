@@ -8,6 +8,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 func TestDirectImportDiscoveryAssignments(t *testing.T) {
@@ -38,7 +39,7 @@ INSERT INTO projects(id) VALUES('p')`); err != nil {
 			if err := h.save(ctx, tx, "p"); err != nil {
 				return err
 			}
-			goal := discoveryGoal(h.head, selected)
+			goal := roles.DiscoveryPrompt(h.head, selected)
 			if !strings.Contains(goal, "role explorer") || strings.Contains(goal, "role builder") {
 				t.Fatal("discovery must require explorer workers")
 			}

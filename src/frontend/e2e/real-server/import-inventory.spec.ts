@@ -28,6 +28,6 @@ test('a direct import drafts its requirements from the checkout and refuses clea
   const refused = await record(request, 'cleanup') as { result?: { isError?: boolean } };
   expect(refused.result?.isError, JSON.stringify(refused)).toBe(true);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
-  await expect(draft).toContainText('Document the repository');
+  await expect(draft).toContainText('The guide describes the repository');
   await expect(draft).not.toContainText('builder report');
 });

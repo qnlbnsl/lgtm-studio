@@ -105,7 +105,7 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 		if !importdestination.ValidPush(request) || !repo.validBranch(ctx, v.BaseBranch) {
 			return nil, errImportChanged
 		}
-		local = importdestination.Branch
+		local = importdestination.LocalBranch(v.ReplacementProjectId)
 	}
 	if !repo.validBranch(ctx, local) || !repo.validBranch(ctx, destination) {
 		return nil, errors.New("The push does not name valid branches.")

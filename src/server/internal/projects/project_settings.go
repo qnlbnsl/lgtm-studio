@@ -170,7 +170,7 @@ func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[webv1.
 	return connect.NewResponse(&response), nil
 }
 
-// ArchiveProject archives a work project whose agents are all final, in one keyed write under the
+// ArchiveProject archives a work or import project whose agents are all final, in one keyed write under the
 // lock of the project's machine. Resume takes the same lock, so no agent of the project starts
 // again while it is archived. An archived project stays archived.
 func (s *Service) ArchiveProject(ctx context.Context, req *connect.Request[webv1.ArchiveProjectRequest]) (*connect.Response[webv1.ArchiveProjectResponse], error) {
@@ -400,7 +400,7 @@ func (s *Service) saveNameAndGoal(ctx context.Context, tx *store.Tx, id string, 
 	return nil
 }
 
-// RestoreProject makes an archived work project active again. Its agents stay as they are. An
+// RestoreProject makes an archived work or import project active again. Its agents stay as they are. An
 // active project stays active.
 func (s *Service) RestoreProject(ctx context.Context, req *connect.Request[webv1.RestoreProjectRequest]) (*connect.Response[webv1.RestoreProjectResponse], error) {
 	msg := req.Msg
@@ -412,49 +412,7 @@ func (s *Service) RestoreProject(ctx context.Context, req *connect.Request[webv1
 		return nil, err
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		kind, archived, err := s.lockOwnedProject(ctx, tx, msg.ProjectId)
-		if err != nil {
-			return nil, err
-		}
-		if kind == projectKindRepository {
-			return nil, errProjectRepositoryRestore
-		}
-		if archived {
-			// The key lock makes a removal of the repository wait for this restore, or shows the
-			// removal to it. A project of a removed repository stays archived.
-			var removed bool
-			if err := tx.QueryRow(ctx, `
-SELECT r.removed FROM repositories r JOIN projects p ON p.repository_id = r.id
-WHERE p.id = $1 FOR KEY SHARE OF r`, msg.ProjectId).Scan(&removed); err != nil {
-				return nil, err
-			}
-			if removed {
-				return nil, errProjectRepositoryRemoved
-			}
-			if kind == projectKindImport {
-				// A repository has one live import. A concurrent start or restore that passes this
-				// check meets the unique index, which gives the same refusal.
-				var live bool
-				if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM projects o JOIN projects p ON p.repository_id = o.repository_id
-WHERE p.id = $1 AND o.id <> p.id AND o.kind = 'import' AND NOT o.archived AND NOT o.deleted)`, msg.ProjectId).Scan(&live); err != nil {
-					return nil, err
-				}
-				if live {
-					return nil, errImportProjectLive
-				}
-			}
-			if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", msg.ProjectId); err != nil {
-				return nil, err
-			}
-			// The agents watch publishes that the agents of the project can resume again.
-			if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
-				return nil, err
-			}
-		}
-		return savedProjectReply(ctx, tx, msg.ProjectId, func(project *webv1.Project) proto.Message {
-			return &webv1.RestoreProjectResponse{Project: project}
-		})
+		return s.restoreProject(ctx, tx, msg.ProjectId)
 	})
 	if err != nil {
 		return nil, projectSettingsError(err)
@@ -466,12 +424,66 @@ WHERE p.id = $1 AND o.id <> p.id AND o.kind = 'import' AND NOT o.archived AND NO
 	return connect.NewResponse(&response), nil
 }
 
+func (s *Service) restoreProject(ctx context.Context, tx *store.Tx, id string) ([]byte, error) {
+	kind, archived, err := s.lockOwnedProject(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if kind == projectKindRepository {
+		return nil, errProjectRepositoryRestore
+	}
+	if archived {
+		// The key lock makes a removal of the repository wait for this restore, or shows the
+		// removal to it. A project of a removed repository stays archived.
+		var removed bool
+		if err := tx.QueryRow(ctx, `
+SELECT r.removed FROM repositories r JOIN projects p ON p.repository_id = r.id
+WHERE p.id = $1 FOR KEY SHARE OF r`, id).Scan(&removed); err != nil {
+			return nil, err
+		}
+		if removed {
+			return nil, errProjectRepositoryRemoved
+		}
+		if kind == projectKindImport {
+			// A repository has one live import. A concurrent start or restore that passes this
+			// check meets the unique index, which gives the same refusal.
+			var live bool
+			if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM projects o JOIN projects p ON p.repository_id = o.repository_id
+WHERE p.id = $1 AND o.id <> p.id AND o.kind = 'import' AND NOT o.archived AND NOT o.deleted)`, id).Scan(&live); err != nil {
+				return nil, err
+			}
+			if live {
+				return nil, errImportProjectLive
+			}
+			// Claim setup before the unique live project slot, in the same order as start.
+			// An independently saved setup takes priority.
+			if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state)
+SELECT p.repository_id,p.folder_id,'importing' FROM projects p
+WHERE p.id=$1 AND NOT EXISTS (SELECT 1 FROM project_stages s WHERE s.project_id=p.id AND s.phase_id IN ('delivery','handover'))
+ON CONFLICT(repository_id) DO NOTHING`, id); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", id); err != nil {
+			return nil, err
+		}
+		// The agents watch publishes that the agents of the project can resume again.
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
+			return nil, err
+		}
+	}
+	return savedProjectReply(ctx, tx, id, func(project *webv1.Project) proto.Message {
+		return &webv1.RestoreProjectResponse{Project: project}
+	})
+}
+
 // SetProjectRuleRemovals installs the Requests part's deletion hook before the server serves.
 func (s *Service) SetProjectRuleRemovals(record func(context.Context, *store.Tx, string) error) {
 	s.projectRuleRemovals = record
 }
 
-// DeleteProject hides an archived work project for good. The project leaves the projects watch
+// DeleteProject hides an archived work or import project for good. The project leaves the projects watch
 // through its removed arm. Nothing on a machine is removed, and a deleted project cannot be
 // restored.
 func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.DeleteProjectRequest]) (*connect.Response[webv1.DeleteProjectResponse], error) {
@@ -484,33 +496,37 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.
 		return nil, err
 	}
 	_, err = s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		kind, archived, err := s.lockOwnedProject(ctx, tx, msg.ProjectId)
-		if err != nil {
-			return nil, err
-		}
-		if kind != projectKindWork && kind != projectKindImport || !archived {
-			return nil, errProjectNotArchived
-		}
-		if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", msg.ProjectId); err != nil {
-			return nil, err
-		}
-		if err := tx.Record(store.ChangeRef{Topic: "projects", Key: msg.ProjectId, Change: store.Removed}); err != nil {
-			return nil, err
-		}
-		if err := recordDeletedProjectCollections(ctx, tx, msg.ProjectId); err != nil {
-			return nil, err
-		}
-		if s.projectRuleRemovals != nil {
-			if err := s.projectRuleRemovals(ctx, tx, msg.ProjectId); err != nil {
-				return nil, err
-			}
-		}
-		return []byte{}, nil
+		return s.deleteProject(ctx, tx, msg.ProjectId)
 	})
 	if err != nil {
 		return nil, projectSettingsError(err)
 	}
 	return connect.NewResponse(&webv1.DeleteProjectResponse{}), nil
+}
+
+func (s *Service) deleteProject(ctx context.Context, tx *store.Tx, id string) ([]byte, error) {
+	kind, archived, err := s.lockOwnedProject(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if kind != projectKindWork && kind != projectKindImport || !archived {
+		return nil, errProjectNotArchived
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", id); err != nil {
+		return nil, err
+	}
+	if err := tx.Record(store.ChangeRef{Topic: "projects", Key: id, Change: store.Removed}); err != nil {
+		return nil, err
+	}
+	if err := recordDeletedProjectCollections(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	if s.projectRuleRemovals != nil {
+		if err := s.projectRuleRemovals(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+	return []byte{}, nil
 }
 
 // recordDeletedProjectCollections removes project records from their watches in the deletion write.

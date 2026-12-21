@@ -12,10 +12,10 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project, restore_project, delete_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
-// agent of the repository, and that a project a call names is a work project of the same
-// repository. The project tools act on every work project of the repository. The tools that read
+// repository agent or an active repository chat. The target must be a work or import project
+// of the same repository. Only the owner can start an import. The tools that read
 // and list workers never return a project's lead.
 //
 // In sprint 7 only a lead had these tools. The server checks every call against its records:
@@ -272,7 +272,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "startProject";
   } | {
     /**
-     * List the repository's work projects. The agent of a repository.
+     * List the repository's work and import projects. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ListProjectsRequest list_projects = 33;
      */
@@ -280,7 +280,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "listProjects";
   } | {
     /**
-     * Read one work project. The agent of a repository.
+     * Read one work or import project. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ReadProjectRequest read_project = 34;
      */
@@ -312,7 +312,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "mergeProject";
   } | {
     /**
-     * Archive a work project whose agents are final. The agent of a repository.
+     * Archive a work or import project whose agents are final. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ArchiveProjectRequest archive_project = 38;
      */
@@ -515,8 +515,24 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "repairCheckout";
   } | {
     /**
+     * Restore an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.RestoreProjectRequest restore_project = 63;
+     */
+    value: RestoreProjectRequest;
+    case: "restoreProject";
+  } | {
+    /**
+     * Permanently remove an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.DeleteProjectRequest delete_project = 64;
+     */
+    value: DeleteProjectRequest;
+    case: "deleteProject";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository. The numbers 65 to 69 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -728,7 +744,7 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "startProject";
   } | {
     /**
-     * The repository's work projects.
+     * The repository's work and import projects.
      *
      * @generated from field: lgtm.link.v1.ListProjectsResult list_projects = 33;
      */
@@ -966,6 +982,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: RepairCheckoutResult;
     case: "repairCheckout";
+  } | {
+    /**
+     * Restore an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.RestoreProjectResult restore_project = 63;
+     */
+    value: RestoreProjectResult;
+    case: "restoreProject";
+  } | {
+    /**
+     * Permanently remove an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.DeleteProjectResult delete_project = 64;
+     */
+    value: DeleteProjectResult;
+    case: "deleteProject";
   } | {
     /**
      * What the Architecture tool answered.
@@ -3500,7 +3532,7 @@ export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
   authorContinuation?: ModelContinuationBinding | undefined;
 
   /**
-   * A repository agent can address a work project lead on this machine.
+   * The repository agent or its chat can address a work or import lead on any linked machine of this repository.
    *
    * @generated from field: optional string to_project_id = 12;
    */
@@ -4335,7 +4367,7 @@ export declare type StartProjectResult = Message<"lgtm.link.v1.StartProjectResul
 export declare const StartProjectResultSchema: GenMessage<StartProjectResult>;
 
 /**
- * ListProjectsRequest asks for the repository's work projects that are not archived.
+ * ListProjectsRequest asks for the repository's work and import projects that are not archived.
  *
  * @generated from message lgtm.link.v1.ListProjectsRequest
  */
@@ -4349,13 +4381,13 @@ export declare type ListProjectsRequest = Message<"lgtm.link.v1.ListProjectsRequ
 export declare const ListProjectsRequestSchema: GenMessage<ListProjectsRequest>;
 
 /**
- * ListProjectsResult lists the repository's work projects.
+ * ListProjectsResult lists the repository's work and import projects.
  *
  * @generated from message lgtm.link.v1.ListProjectsResult
  */
 export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResult"> & {
   /**
-   * Each work project of the repository that is not archived.
+   * Each work or import project of the repository that is not archived.
    *
    * @generated from field: repeated lgtm.link.v1.ProjectSummary projects = 1;
    */
@@ -4369,7 +4401,7 @@ export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResul
 export declare const ListProjectsResultSchema: GenMessage<ListProjectsResult>;
 
 /**
- * ProjectSummary is a short record of a work project.
+ * ProjectSummary is a short record of a work or import project.
  *
  * @generated from message lgtm.link.v1.ProjectSummary
  */
@@ -4424,7 +4456,7 @@ export declare type ProjectSummary = Message<"lgtm.link.v1.ProjectSummary"> & {
 export declare const ProjectSummarySchema: GenMessage<ProjectSummary>;
 
 /**
- * ReadProjectRequest names one work project of the caller's repository.
+ * ReadProjectRequest names one work or import project of the caller's repository.
  *
  * @generated from message lgtm.link.v1.ReadProjectRequest
  */
@@ -4692,7 +4724,7 @@ export declare type MergeProjectResult = Message<"lgtm.link.v1.MergeProjectResul
 export declare const MergeProjectResultSchema: GenMessage<MergeProjectResult>;
 
 /**
- * ArchiveProjectRequest archives a work project whose agents are all final.
+ * ArchiveProjectRequest archives a work or import project whose agents are all final.
  *
  * @generated from message lgtm.link.v1.ArchiveProjectRequest
  */
@@ -4724,6 +4756,74 @@ export declare type ArchiveProjectResult = Message<"lgtm.link.v1.ArchiveProjectR
  * Use `create(ArchiveProjectResultSchema)` to create a new message.
  */
 export declare const ArchiveProjectResultSchema: GenMessage<ArchiveProjectResult>;
+
+/**
+ * RestoreProjectRequest restores a project of the caller's repository.
+ *
+ * @generated from message lgtm.link.v1.RestoreProjectRequest
+ */
+export declare type RestoreProjectRequest = Message<"lgtm.link.v1.RestoreProjectRequest"> & {
+  /**
+   * The archived project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RestoreProjectRequest.
+ * Use `create(RestoreProjectRequestSchema)` to create a new message.
+ */
+export declare const RestoreProjectRequestSchema: GenMessage<RestoreProjectRequest>;
+
+/**
+ * RestoreProjectResult confirms the project is active.
+ *
+ * @generated from message lgtm.link.v1.RestoreProjectResult
+ */
+export declare type RestoreProjectResult = Message<"lgtm.link.v1.RestoreProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.RestoreProjectResult.
+ * Use `create(RestoreProjectResultSchema)` to create a new message.
+ */
+export declare const RestoreProjectResultSchema: GenMessage<RestoreProjectResult>;
+
+/**
+ * DeleteProjectRequest removes a project without removing its checkout.
+ *
+ * @generated from message lgtm.link.v1.DeleteProjectRequest
+ */
+export declare type DeleteProjectRequest = Message<"lgtm.link.v1.DeleteProjectRequest"> & {
+  /**
+   * The archived project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeleteProjectRequest.
+ * Use `create(DeleteProjectRequestSchema)` to create a new message.
+ */
+export declare const DeleteProjectRequestSchema: GenMessage<DeleteProjectRequest>;
+
+/**
+ * DeleteProjectResult confirms the project was deleted.
+ *
+ * @generated from message lgtm.link.v1.DeleteProjectResult
+ */
+export declare type DeleteProjectResult = Message<"lgtm.link.v1.DeleteProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeleteProjectResult.
+ * Use `create(DeleteProjectResultSchema)` to create a new message.
+ */
+export declare const DeleteProjectResultSchema: GenMessage<DeleteProjectResult>;
 
 /**
  * ListPlanRequest asks for every line of the repository's plan.
@@ -7015,7 +7115,7 @@ export enum ToolRefusalKind {
   NOT_A_REPOSITORY_AGENT = 40,
 
   /**
-   * The project does not exist, or it is not a work project of the caller's repository.
+   * The project does not exist, or it is not a work or import project of the caller's repository.
    *
    * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
    */

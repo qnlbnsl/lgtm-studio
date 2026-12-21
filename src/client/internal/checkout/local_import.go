@@ -6,13 +6,14 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
 
 // A local delivery is a fast-forward to an exact verified object. Do not
 // switch branches, stash files, follow a moving source ref or invoke hooks.
 func (c *Checkout) advanceLocalImport(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
 	base, tip := req.LocalTargetBranch, req.LocalImportCommit
-	if !c.ReadOnly || base == "" || base == importBranch || req.ImportBranch != importBranch || !validObjectName(req.Head) || !validObjectName(tip) ||
+	if !c.ReadOnly || base == "" || importdestination.IsLocalBranch(base) || !importdestination.IsLocalBranch(req.ImportBranch) || req.BasicOnly && req.ImportBranch != importBranch || !validObjectName(req.Head) || !validObjectName(tip) ||
 		tip == req.Head || req.BasicBaseBranch != "" || req.Identity != nil || req.Summary != "" || req.Design != "" || len(req.Screens) > 0 {
 		return nil, readOnly()
 	}
@@ -28,7 +29,8 @@ func (c *Checkout) advanceLocalImport(ctx context.Context, req *link.CommitSetup
 	if err != nil {
 		return nil, err
 	}
-	if !inv.LocalImportDelivery || inv.Branch != base || inv.ImportTip != tip || inv.Head != req.Head && inv.Head != tip {
+	source, ok := c.resolveCommit(ctx, "refs/heads/"+req.ImportBranch)
+	if !ok || !inv.LocalImportDelivery || inv.Branch != base || source != tip || inv.Head != req.Head && inv.Head != tip {
 		return nil, changed()
 	}
 	setup := &web.RepositoryInventory{Head: tip}

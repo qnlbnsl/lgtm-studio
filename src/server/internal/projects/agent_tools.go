@@ -19,11 +19,11 @@ import (
 // these functions in Link's write of a tool call, which holds the lock of the caller's machine,
 // after it checked that the caller is the working repository agent or one of its active chats.
 
-// maxAgentProjectsListed is the most work projects that AgentProjects returns.
+// maxAgentProjectsListed is the most projects that AgentProjects returns.
 const maxAgentProjectsListed = 256
 
 var (
-	// ErrAgentProjectUnknown refuses a project that does not exist, or that is not a work project
+	// ErrAgentProjectUnknown refuses a project that does not exist, or that is not a work or import project
 	// of the caller's repository.
 	ErrAgentProjectUnknown = store.NewDomainError("The project does not exist, or it is not a project of this repository.")
 	errAgentProjectBranch  = store.NewDomainError("The merge target breaks Git's rules for a branch name or is longer than 255 bytes.")
@@ -103,7 +103,7 @@ WHERE child.id = $1 AND caller.id = $2 AND p.repository_id = $3 AND p.machine_id
 	return started, nil
 }
 
-// AgentProject is a work project as the repository agent's tools read it, with its lead.
+// AgentProject is a work or import project as the repository agent's tools read it, with its lead.
 type AgentProject struct {
 	ID, Name, MachineID, LeadID string
 	// Branch and MergeTarget are empty for a project from before stage 1.
@@ -130,7 +130,7 @@ SELECT p.id, p.name, p.machine_id, p.lead_agent_id, coalesce(p.branch, ''), coal
 FROM projects p
 JOIN agents a ON a.id = p.lead_agent_id
 JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
-WHERE p.repository_id = $1 AND p.kind IS DISTINCT FROM 'repository'`
+WHERE p.repository_id = $1 AND p.kind IS DISTINCT FROM 'repository' AND NOT p.deleted`
 
 func scanAgentProject(row pgx.Row) (AgentProject, error) {
 	var project AgentProject
@@ -139,7 +139,7 @@ func scanAgentProject(row pgx.Row) (AgentProject, error) {
 	return project, err
 }
 
-// AgentProjects reads the repository's work projects that are not archived, at most 256, in the
+// AgentProjects reads the repository's work and import projects that are not archived, at most 256, in the
 // order they were created, each with its merge.
 func AgentProjects(ctx context.Context, q machines.Querier, repositoryID string) ([]AgentProject, error) {
 	rows, err := q.Query(ctx, agentProjectSelect+" AND NOT p.archived ORDER BY p.id LIMIT $2", repositoryID, maxAgentProjectsListed)
@@ -158,8 +158,8 @@ func AgentProjects(ctx context.Context, q machines.Querier, repositoryID string)
 	return list, nil
 }
 
-// AgentProjectOf reads one work project of the repository with its merge, archived or not. A
-// project that does not exist, or that is not a work project of the repository, returns
+// AgentProjectOf reads one work or import project of the repository with its merge, archived or not. A
+// project that does not exist, or that is not a work or import project of the repository, returns
 // ErrAgentProjectUnknown.
 func AgentProjectOf(ctx context.Context, q machines.Querier, repositoryID, id string) (AgentProject, error) {
 	if !projectID.MatchString(id) {
@@ -176,14 +176,48 @@ func AgentProjectOf(ctx context.Context, q machines.Querier, repositoryID, id st
 	return project, err
 }
 
-// ArchiveAgentProject archives a work project of the repository whose agents are all final, as
+// Check the project itself. A stopped lead may no longer have a working checkout.
+func checkAgentProject(ctx context.Context, tx *store.Tx, repositoryID, id string) error {
+	if !projectID.MatchString(id) {
+		return ErrAgentProjectUnknown
+	}
+	var found bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND repository_id=$2
+ AND kind IS DISTINCT FROM 'repository' AND NOT deleted)`, id, repositoryID).Scan(&found); err != nil {
+		return err
+	}
+	if !found {
+		return ErrAgentProjectUnknown
+	}
+	return nil
+}
+
+// ArchiveAgentProject archives a work or import project of the repository whose agents are all final, as
 // ArchiveProject does for the owner. A project of another repository, or the repository's own
 // project, returns ErrAgentProjectUnknown.
 func (s *Service) ArchiveAgentProject(ctx context.Context, tx *store.Tx, repositoryID, id string) error {
-	if _, err := AgentProjectOf(ctx, tx, repositoryID, id); err != nil {
+	if err := checkAgentProject(ctx, tx, repositoryID, id); err != nil {
 		return err
 	}
 	_, err := s.archiveProject(ctx, tx, id)
+	return err
+}
+
+// RestoreAgentProject applies the owner's restore rules within the caller's repository.
+func (s *Service) RestoreAgentProject(ctx context.Context, tx *store.Tx, repositoryID, id string) error {
+	if err := checkAgentProject(ctx, tx, repositoryID, id); err != nil {
+		return err
+	}
+	_, err := s.restoreProject(ctx, tx, id)
+	return err
+}
+
+// DeleteAgentProject applies the owner's delete rules within the caller's repository.
+func (s *Service) DeleteAgentProject(ctx context.Context, tx *store.Tx, repositoryID, id string) error {
+	if err := checkAgentProject(ctx, tx, repositoryID, id); err != nil {
+		return err
+	}
+	_, err := s.deleteProject(ctx, tx, id)
 	return err
 }
 
@@ -199,6 +233,9 @@ func AgentProjectRefusal(err error) (linkv1.ToolRefusalKind, string, bool) {
 		{errProjectRepositoryKind, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
 		{ErrMergeUnknownProject, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT},
 		{errProjectAgentsNotStopped, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_LIVING},
+		{errProjectNotArchived, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+		{errProjectRepositoryRemoved, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
+		{errImportProjectLive, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{errProjectMergeOpen, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER},
 		{ErrMergeUnavailable, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MERGE_UNAVAILABLE},
 		{ErrMergeMessageInvalid, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST},

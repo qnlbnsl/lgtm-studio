@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -128,7 +129,7 @@ func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID stri
 // agent. Ordinary projects still require the active repository project.
 func (p mergeProject) checkout(ctx context.Context, q machines.Querier) (mainCheckout, bool, error) {
 	if p.direct {
-		if p.branch == nil || *p.branch != directBranch {
+		if p.branch == nil || !importdestination.IsLocalBranch(*p.branch) {
 			return mainCheckout{}, false, nil
 		}
 		return readCheckout(ctx, q, p.repositoryID, &p.folderID)

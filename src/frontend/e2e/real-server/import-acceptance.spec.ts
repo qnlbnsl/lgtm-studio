@@ -20,7 +20,7 @@ test('an approved import requires all three checks even without child tasks', as
   const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
   const repo = tree.getByRole('link', { name: 'browser-repository', ...exact });
   await expect(repo).toBeVisible();
-  const title = 'Document the repository';
+  const title = 'The guide describes the repository';
   await repo.click();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await expect(page.getByText('Basic setup saved', exact)).toBeVisible();

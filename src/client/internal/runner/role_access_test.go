@@ -27,10 +27,13 @@ func TestRoleToolAgreement(t *testing.T) {
 	}{
 		{"lead", &link.StartAgent{ToolSet: lead, MapTools: true}, nil},
 		{"import-lead", &link.StartAgent{ToolSet: lead, ImportLead: true}, []string{"browser_tab"}},
-		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"ask_owner", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "propose_models", "defer_import_baseline", "set_read_up"}},
+		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"run_tests", "ask_owner", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "propose_models", "defer_import_baseline", "set_read_up"}},
 		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true}, []string{"plan_sprint", "write_end_result", "move_project", "propose_models", "read_promoted_chat"}},
-		{"builder", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
-		{"reviewer", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
+		{"builder", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
+		{"reviewer", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
+		{"test-writer", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
+		{"builder", &link.StartAgent{ToolSet: worker}, []string{"record_mocks", "reply_on_mockup"}},
+		{"reviewer", &link.StartAgent{ToolSet: worker}, []string{"record_mocks", "reply_on_mockup"}},
 		{"test-writer", &link.StartAgent{ToolSet: worker}, []string{"record_mocks", "reply_on_mockup"}},
 		{"repository", &link.StartAgent{ToolSet: repo}, []string{"propose_promotion"}},
 		{"", &link.StartAgent{ToolSet: repo, ChatId: "chat"}, []string{"start_worker", "move_project"}},
@@ -57,6 +60,11 @@ func TestRoleToolAgreement(t *testing.T) {
 			}
 			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")
 			for _, tool := range toolName.FindAllStringSubmatch(line, -1) {
+				// The shared roles describe ordinary tests on a separate line.
+				// The ordinary profile above still has to offer the named tool.
+				if tool[1] == "run_tests" && (rule.start.ImportLead || rule.start.ImportWorker) && strings.HasPrefix(line, "- For ordinary projects only.") {
+					continue
+				}
 				if catalog[tool[1]] && !slices.Contains(names, tool[1]) {
 					t.Errorf("%s instructed to use unavailable %s", rule.role, tool[1])
 				}

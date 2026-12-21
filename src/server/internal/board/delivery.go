@@ -38,18 +38,20 @@ func PendingDelivery(ctx context.Context, q querier, post, agent string) (bool, 
 	return false, nil
 }
 
-// Repository conversations live in one private channel on the work
+// Repository conversations live in one private channel on the target
 // project. A repository agent gains no access to its other channels.
 func (b *Board) projectPost(ctx context.Context, tx *store.Tx, caller Agent, home project, req *linkv1.PostRequest) (*linkv1.PostResult, error) {
-	if caller.Role != "lead" || home.LeadID != caller.ID || req.ToTeam || req.ToLead || req.ToOwner || len(req.ToAgentIds) != 0 {
+	canonical := caller.Role == "lead" && home.LeadID == caller.ID
+	chat := caller.Role == "repository_chat" && home.LeadID == caller.LeadID
+	if (!canonical && !chat) || req.ToTeam || req.ToLead || req.ToOwner || len(req.ToAgentIds) != 0 {
 		return nil, unreachable("Only the repository agent can address a project lead directly.")
 	}
 	var target string
 	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id FROM projects p JOIN projects r ON r.repository_id=p.repository_id
  WHERE r.id=$1 AND r.kind='repository' AND NOT r.archived AND NOT r.deleted
- AND p.id=$2 AND p.kind IS DISTINCT FROM 'repository' AND NOT p.deleted AND NOT p.archived AND p.machine_id=$3`, home.ID, req.GetToProjectId(), caller.MachineID).Scan(&target)
+ AND p.id=$2 AND p.kind IS DISTINCT FROM 'repository' AND NOT p.deleted AND NOT p.archived`, home.ID, req.GetToProjectId()).Scan(&target)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, unreachable("Choose a work project of this repository on this machine.")
+		return nil, unreachable("The target must be an active work or import project of this repository.")
 	}
 	if err != nil {
 		return nil, err

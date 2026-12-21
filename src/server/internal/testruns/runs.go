@@ -137,7 +137,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	}
 	if importing {
 		var previous string
-		effective, previous, err = importBaseline(ctx, tx, projectID, req)
+		effective, previous, err = importBaseline(ctx, tx, projectID, agentID, machineID, req)
 		if err != nil {
 			return nil, err
 		}

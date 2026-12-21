@@ -19,7 +19,7 @@ import (
 // The tools of the agent of a repository, in the order of the tool server's list (item
 // s1-repo-C3).
 var wantProjectTools = []string{"start_project", "list_projects", "read_project", "stop_project",
-	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
+	"merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
 // tools for projects, the plan and chats. No other set lists these tools.
@@ -80,6 +80,10 @@ func TestRepositoryToolRequests(t *testing.T) {
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_MergeProject{MergeProject: &linkv1.MergeProjectRequest{ProjectId: "p-1"}}}},
 		{"archive_project", `{"project_id":"p-1"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ArchiveProject{ArchiveProject: &linkv1.ArchiveProjectRequest{ProjectId: "p-1"}}}},
+		{"restore_project", `{"project_id":"p-1"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RestoreProject{RestoreProject: &linkv1.RestoreProjectRequest{ProjectId: "p-1"}}}},
+		{"delete_project", `{"project_id":"p-1"}`,
+			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_DeleteProject{DeleteProject: &linkv1.DeleteProjectRequest{ProjectId: "p-1"}}}},
 		{"list_plan", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListPlan{ListPlan: &linkv1.ListPlanRequest{}}}},
 		{"set_plan_goal", `{"title":"Import the data","state":"open","note":"After the parser."}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_SetPlanGoal{SetPlanGoal: &linkv1.SetPlanGoalRequest{
@@ -139,7 +143,7 @@ func TestRepositoryToolSchemas(t *testing.T) {
 	required := map[string][]string{
 		"start_project": {"goal"}, "list_projects": nil, "read_project": {"project_id"},
 		"stop_project": {"project_id"}, "merge_project": {"project_id"},
-		"archive_project": {"project_id"}, "list_plan": nil, "set_plan_goal": {"title"}, "remove_plan_goal": {"goal_id"},
+		"archive_project": {"project_id"}, "restore_project": {"project_id"}, "delete_project": {"project_id"}, "list_plan": nil, "set_plan_goal": {"title"}, "remove_plan_goal": {"goal_id"},
 		"propose_promotion": {"goal"}, "set_read_up": {"text"},
 	}
 	limits := map[string]int{"start_project.goal": 32768, "merge_project.message": 4096,
@@ -246,6 +250,10 @@ func TestRepositoryToolResults(t *testing.T) {
 			`{"outcome":"waiting_for_owner"}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ArchiveProject{ArchiveProject: &linkv1.ArchiveProjectResult{}}},
 			`{"archived":true}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RestoreProject{RestoreProject: &linkv1.RestoreProjectResult{}}},
+			`{"restored":true}`},
+		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_DeleteProject{DeleteProject: &linkv1.DeleteProjectResult{}}},
+			`{"deleted":true}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListPlan{ListPlan: &linkv1.ListPlanResult{Lines: []*linkv1.PlanLine{
 			{GoalId: "g-1", Title: "Import", State: linkv1.PlanGoalState_PLAN_GOAL_STATE_OPEN, ProjectId: proto.String("p-1")},
 			{GoalId: "g-2", Title: "Export", State: linkv1.PlanGoalState_PLAN_GOAL_STATE_DONE, Note: proto.String("Shipped.")}}}}},
@@ -275,32 +283,32 @@ func TestRepositoryToolResults(t *testing.T) {
 func TestRepositoryToolRelay(t *testing.T) {
 	const agent, start = "agent-repository", "start-repository"
 	calls := map[string]map[string]any{
-		"start_project":     {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
-		"list_projects":     {},
-		"read_project":      {"project_id": "p-1"},
-		"message_project":   {"project_id": "p-1", "text": "Continue."},
-		"stop_project":      {"project_id": "p-1"},
-		"merge_project":     {"project_id": "p-1"},
-		"archive_project":   {"project_id": "p-1"},
-		"list_plan":         {},
-		"set_plan_goal":     {"title": "Import the data"},
-		"remove_plan_goal":  {"goal_id": "g-1"},
-		"propose_promotion": {"goal": "Import the data."},
-		"set_read_up":       {"text": "The importer reads CSV files."},
+		"start_project":    {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
+		"list_projects":    {},
+		"read_project":     {"project_id": "p-1"},
+		"stop_project":     {"project_id": "p-1"},
+		"merge_project":    {"project_id": "p-1"},
+		"archive_project":  {"project_id": "p-1"},
+		"restore_project":  {"project_id": "p-1"},
+		"delete_project":   {"project_id": "p-1"},
+		"list_plan":        {},
+		"set_plan_goal":    {"title": "Import the data"},
+		"remove_plan_goal": {"goal_id": "g-1"},
+		"set_read_up":      {"text": "The importer reads CSV files."},
 	}
 	replies := []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_StartProject{StartProject: &linkv1.StartProjectResult{ProjectId: "p-1", LeadId: "a-1"}}},
 		{Result: &linkv1.CallToolResponse_ListProjects{ListProjects: &linkv1.ListProjectsResult{}}},
 		{Result: &linkv1.CallToolResponse_ReadProject{ReadProject: &linkv1.ReadProjectResult{Name: "Import"}}},
-		{Result: &linkv1.CallToolResponse_MessageProject{MessageProject: &linkv1.MessageProjectResult{Turn: 1}}},
 		{Result: &linkv1.CallToolResponse_StopProject{StopProject: &linkv1.StopProjectResult{}}},
 		{Result: &linkv1.CallToolResponse_MergeProject{MergeProject: &linkv1.MergeProjectResult{
 			Outcome: linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT}}},
 		{Result: &linkv1.CallToolResponse_ArchiveProject{ArchiveProject: &linkv1.ArchiveProjectResult{}}},
+		{Result: &linkv1.CallToolResponse_RestoreProject{RestoreProject: &linkv1.RestoreProjectResult{}}},
+		{Result: &linkv1.CallToolResponse_DeleteProject{DeleteProject: &linkv1.DeleteProjectResult{}}},
 		{Result: &linkv1.CallToolResponse_ListPlan{ListPlan: &linkv1.ListPlanResult{}}},
 		{Result: &linkv1.CallToolResponse_SetPlanGoal{SetPlanGoal: &linkv1.SetPlanGoalResult{GoalId: "g-1"}}},
 		{Result: &linkv1.CallToolResponse_RemovePlanGoal{RemovePlanGoal: &linkv1.RemovePlanGoalResult{}}},
-		{Result: &linkv1.CallToolResponse_ProposePromotion{ProposePromotion: &linkv1.ProposePromotionResult{PromotionId: "proposal"}}},
 		{Result: &linkv1.CallToolResponse_SetReadUp{SetReadUp: &linkv1.SetReadUpResult{}}},
 	}
 	caller := &fakeToolCaller{replies: replies}

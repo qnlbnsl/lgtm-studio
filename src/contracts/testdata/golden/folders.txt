@@ -66,6 +66,7 @@ message lgtm.link.v1.VerifiedImportPush
   4 verified_commit string
   5 basic_only bool
   6 previous_basic string
+  7 replacement_project_id string
 message lgtm.link.v1.PushBranchResult
   1 remote_commit string
   2 published uint32

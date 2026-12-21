@@ -6,11 +6,12 @@ import (
 	"connectrpc.com/connect"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string) (string, error)
+type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string, bool) (string, error)
 
 type stageImport func(context.Context, *store.Tx, string, *string, []string, []string, string) error
 
@@ -18,13 +19,18 @@ func (s *Service) SetStartImport(start startImport, stage stageImport) {
 	s.startImport, s.stageImport = start, stage
 }
 
-const setupBranch = "lgtm-studio-import"
+const setupBranch = importdestination.Branch
+
+var errImportBranchOccupied = store.NewDomainError("The import branch already contains other work.")
 
 func setupChanged() error {
 	return refuse(connect.CodeAborted, "The import changed. Refresh the setup check.")
 }
 
 func setupWriteError(err error) error {
+	if err == errImportBranchOccupied {
+		return refuse(connect.CodeAlreadyExists, err.Error())
+	}
 	if _, ok := err.(*connect.Error); ok {
 		return err
 	}
@@ -39,7 +45,7 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, sou
 	if targeted && (!inv.TargetedImport || inv.BasicSetup || inv.Summary == "" || inv.Changed || !objectName.MatchString(inv.Source)) {
 		return nil, setupChanged()
 	}
-	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !inv.BasicSetup && !targeted || skip && inv.BasicSetup {
+	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || importdestination.IsLocalBranch(inv.Branch) || inv.Summary != "" && !inv.BasicSetup && !targeted || skip && inv.BasicSetup {
 		return nil, refuse(connect.CodeFailedPrecondition, "Select the original branch and refresh the setup check.")
 	}
 	if m.Action == "merge_basic" {
@@ -88,10 +94,10 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, sou
 		return nil, setupChanged()
 	}
 	recoverSkip := skip && reserved
-	reuseSetup := !skip && (targeted && inv.TargetedImport || (reserved || inv.BasicSetup || targeted) && inv.ImportTip == point ||
-		reserved && inv.BasicSetup && inv.ImportTip == out.Commit && out.BasicBranch == inv.Branch)
-	if inv.ImportTip != "" && !recoverSkip && !reuseSetup {
-		return nil, refuse(connect.CodeAlreadyExists, "The import branch already contains other work.")
+	reuseSetup := targeted || (reserved || inv.BasicSetup) && inv.ImportTip == point ||
+		reserved && inv.BasicSetup && inv.ImportTip == out.Commit && out.BasicBranch == inv.Branch
+	if skip && inv.ImportTip != "" && !recoverSkip {
+		return nil, setupWriteError(errImportBranchOccupied)
 	}
 	// Claim both choices through the same repository key. A full start and
 	// the lead command commit together. Skip spans a machine round trip, so
@@ -115,7 +121,18 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, sou
 			if skip {
 				return nil
 			}
-			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead, m.ImportParts)
+			// A retained branch can still be checked out in an archived project.
+			// Never advance or switch that branch, even if it still points at the base.
+			var replacement bool
+			if inv.ImportTip != "" {
+				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND archived AND branch=$2)", repo, setupBranch).Scan(&replacement); err != nil {
+					return err
+				}
+				if !replacement && !reuseSetup {
+					return errImportBranchOccupied
+				}
+			}
+			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead, m.ImportParts, replacement)
 			if err == nil {
 				var source string
 				if targeted {

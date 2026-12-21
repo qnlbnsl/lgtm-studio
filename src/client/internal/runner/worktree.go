@@ -17,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
 
 // worktreesFolder is the folder of the client's workspace that holds the worktrees of workers.
@@ -66,7 +67,7 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 		return nil, reason, err
 	}
 	roots := slices.Clone(lead.Roots)
-	direct := request.ImportLead && request.GetWorktreeBranch() == "lgtm-studio-import" && fullCommitName(request.GetWorktreeStartPoint()) && !request.KeepCheckout
+	direct := request.ImportLead && importdestination.IsLocalBranch(request.GetWorktreeBranch()) && fullCommitName(request.GetWorktreeStartPoint()) && !request.KeepCheckout
 	path, err := preparePinnedWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead, false, direct)
 	_ = lead.Dir.Close()
 	if err != nil {

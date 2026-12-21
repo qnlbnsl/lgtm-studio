@@ -21,18 +21,22 @@ import (
 )
 
 func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
-	testDelivery(t, false, false)
+	testDelivery(t, false, false, false)
 }
 
 func TestDirectImportDeliveryWithoutRepositoryAgent(t *testing.T) {
-	testDelivery(t, true, false)
+	testDelivery(t, true, false, false)
 }
 
 func TestDirectImportDeliveryAutomatic(t *testing.T) {
-	testDelivery(t, true, true)
+	testDelivery(t, true, true, false)
 }
 
-func testDelivery(t *testing.T, direct, auto bool) {
+func TestDirectImportReplacementDelivery(t *testing.T) {
+	testDelivery(t, true, true, true)
+}
+
+func testDelivery(t *testing.T, direct, auto, replacement bool) {
 	f := newMergeFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), notify.Migrations(), settings.Migrations(), connections.Migrations()); err != nil {
@@ -43,6 +47,9 @@ func testDelivery(t *testing.T, direct, auto bool) {
 	project, _, branch := f.workProject(t, f.repository, f.main, "main")
 	if direct {
 		branch = "lgtm-studio-import"
+		if replacement {
+			branch += "-" + project
+		}
 		f.exec(t, `DELETE FROM projects WHERE repository_id=$1 AND kind='repository'`, f.repository)
 		f.exec(t, `UPDATE repository_folders SET held_by_agent_id=NULL WHERE id=$1`, f.main)
 		f.exec(t, `UPDATE projects SET branch=$2 WHERE id=$1`, project, branch)
@@ -80,7 +87,11 @@ func testDelivery(t *testing.T, direct, auto bool) {
 	if direct {
 		body = ""
 	}
-	github := reviewProvider{t: t, branch: branch, body: body, remoteHead: remote, mergeCommit: merged}
+	remoteBranch := branch
+	if replacement {
+		remoteBranch = "lgtm-studio-import"
+	}
+	github := reviewProvider{t: t, branch: remoteBranch, body: body, remoteHead: remote, mergeCommit: merged}
 	f.service.SetMergeDelivery(github, func(context.Context, string) (string, error) { return head, nil }, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -111,6 +122,9 @@ func testDelivery(t *testing.T, direct, auto bool) {
 	push := f.link.sent()[0]
 	if auto {
 		v := push.command.GetPushBranch().GetVerifiedImport()
+		if replacement && (v.GetReplacementProjectId() != project || push.command.GetPushBranch().GetRemoteBranch() != remoteBranch) {
+			t.Fatal("Replacement delivery lost its local or remote branch")
+		}
 		if v.GetVerifiedCommit() != head || v.GetBaseBranch() != "main" || v.GetRepository() != "octo/shop" {
 			t.Fatalf("Missing delivery binding: %v", v)
 		}

@@ -17,11 +17,11 @@ func TestImportChoicesInOpeningAndReview(t *testing.T) {
 ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
 ALTER TABLE projects ADD COLUMN import_deliverables text;
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
-UPDATE projects SET goal='Begin Define. Start discovery workers.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
+UPDATE projects SET goal='The repository guide describes the interface.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
 UPDATE agents SET role='team_lead' WHERE id='builder-1';
 INSERT INTO import_discovery(project_id, part, state, detail) VALUES('p1','interface','reported','Previews · Recreate the interface even with reusable controls');
-INSERT INTO import_options(project_id) VALUES('p1');`)
+INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 		if err != nil {
 			return err
 		}
@@ -48,6 +48,9 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			current, err := b.OpeningSteps(ctx, tx, lead)
 			if err != nil {
 				return err
+			}
+			if !strings.Contains(current.Text, "Set discovery_part to interface.") || strings.Contains(current.Text, "Set discovery_part to tests.") {
+				t.Fatal("The resumed lead lost its targeted discovery instructions")
 			}
 			if !strings.Contains(current.Text, tc.want) || strings.Contains(current.Text, "Start the one outstanding baseline") != (tc.choice == "baseline" && tc.run == "") {
 				t.Fatalf("incorrect policy for %v: %s", tc, current.Text)

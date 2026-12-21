@@ -585,19 +585,3 @@ button.nav-item { width: 100%; text-align: left; }
 .acceptance-result, .acceptance-proof { margin: var(--space-2) 0 0 var(--space-3); }
 .acceptance-proof dd { white-space: pre-wrap; }
 .acceptance-proof .dl:not(:empty) { margin-top: var(--space-2); }
-
-.import-test-decision {
-  flex: none;
-  max-height: min(40dvh, 360px);
-  overflow: auto;
-  margin: var(--space-2) var(--space-4);
-  padding: var(--space-3);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-raised);
-  font-size: var(--text-sm);
-}
-.import-test-decision summary { cursor: pointer; color: var(--color-primary); overflow-wrap: anywhere; }
-.import-test-decision pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.import-test-decision p, .import-test-decision details { margin-block: var(--space-2); }
-.import-test-decision .row { flex-wrap: wrap; }

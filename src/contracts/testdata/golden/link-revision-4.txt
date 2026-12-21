@@ -95,6 +95,8 @@ message lgtm.link.v1.CallToolRequest
   60 start_import_preview lgtm.link.v1.StartImportPreviewRequest oneof=tool
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineRequest oneof=tool
   62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
+  63 restore_project lgtm.link.v1.RestoreProjectRequest oneof=tool
+  64 delete_project lgtm.link.v1.DeleteProjectRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
@@ -150,6 +152,8 @@ message lgtm.link.v1.CallToolResponse
   60 start_import_preview lgtm.link.v1.StartImportPreviewResult oneof=result
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineResult oneof=result
   62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
+  63 restore_project lgtm.link.v1.RestoreProjectResult oneof=result
+  64 delete_project lgtm.link.v1.DeleteProjectResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartImportPreviewRequest

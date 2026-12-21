@@ -180,9 +180,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if lead.GetMapTools() != mapShared {
 			t.Fatalf("The direct import lead lists the map tools %t with the consent %t.", lead.GetMapTools(), mapShared)
 		}
-		var pinned string
+		var pinned, publicGoal string
 		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND kind='import' AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
+			return q.QueryRow(ctx, "SELECT import_start_commit,goal FROM projects WHERE id=$1 AND kind='import' AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned, &publicGoal)
 		}))
 		if choice == 8 {
 			var destination, base string
@@ -207,6 +207,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if count != 3 {
 				t.Fatal("Started unrelated work")
 			}
+		}
+		if !strings.Contains(publicGoal, point) || strings.Contains(publicGoal, "start_worker") || strings.Contains(publicGoal, "Begin Define") {
+			t.Fatalf("The public goal should describe only the scope and source: %s", publicGoal)
 		}
 		if pinned != point {
 			t.Fatal("lost the initial commit for recovery")

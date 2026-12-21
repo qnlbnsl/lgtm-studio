@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -181,22 +182,20 @@ func TestStepsMessage(t *testing.T) {
 	}
 }
 
-func TestExistingImportLeadLeavesSetupToStudio(t *testing.T) {
-	const old = "Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the approved assets."
-	w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: "import", Name: "Import", Steps: old}}}
-	text := workflow.StepsMessage(w, "import", "Approved.")
-	if strings.Contains(text, "Once all pass, commit") || !strings.Contains(text, "Studio automatically commits") || !strings.Contains(text, "Keep the approved assets.") || w.Phases[0].Steps != old {
-		t.Fatal(text)
+func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
+	data, err := os.ReadFile("repository-import.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestKeptImportBaselinePolicy(t *testing.T) {
-	const old = "Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests."
-	for _, phase := range []string{"define", "import"} {
-		w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: phase, Steps: old}}}
-		text := workflow.StepsMessage(w, phase, "Resume")
-		if strings.Contains(text, "Never run tests") || !strings.Contains(text, "Only Configure and run requires one baseline") || w.Phases[0].Steps != old {
-			t.Fatal(text)
+	w, err := workflow.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"define", "import"} {
+		steps := workflow.Phase(w, id).Steps
+		message := workflow.StepsMessage(w, id, "Resume")
+		if !strings.Contains(message, steps) || !strings.Contains(steps, "one baseline by the import lead") || !strings.Contains(steps, ".lgtm/studio.json") {
+			t.Fatal(message)
 		}
 	}
 }

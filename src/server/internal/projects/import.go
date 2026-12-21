@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // Only owner import actions construct a handoff. A general project start cannot
@@ -12,6 +13,7 @@ import (
 type importHandoff struct {
 	request, folder, head string
 	items, parts          []string
+	replacement           bool
 }
 
 func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) error {
@@ -22,7 +24,7 @@ func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) 
 	if _, err = tx.Exec(ctx, `UPDATE projects SET import_request_id=$2, import_deliverables=$3, import_start_commit=$4 WHERE id=$1`, project, i.request, string(data), i.head); err != nil {
 		return err
 	}
-	for _, part := range discoveryParts(i.parts) {
+	for _, part := range roles.DiscoveryParts(i.parts) {
 		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,$2)", project, part); err != nil {
 			return err
 		}

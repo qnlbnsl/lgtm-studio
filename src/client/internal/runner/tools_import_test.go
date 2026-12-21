@@ -13,6 +13,11 @@ import (
 
 func TestImportToolScopeAndResults(t *testing.T) {
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
+	team := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true})
+	worker := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true})
+	if !slices.Contains(importing.names(), "run_tests") || slices.Contains(team.names(), "run_tests") || slices.Contains(worker.names(), "run_tests") {
+		t.Fatal("Only the import project lead can run its baseline")
+	}
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {

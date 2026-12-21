@@ -64,10 +64,14 @@ func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, s
 	return fmt.Sprintf("Source %.10s · %s", head, strings.Join(suites, ", ")), detail, nil
 }
 
-func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
+func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
 	var def, head, run string
 	var preset bool
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE`, project).Scan(&def, &preset, &head, &run)
+	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id
+ FROM import_options o JOIN projects p ON p.id=o.project_id
+ JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+ WHERE p.id=$1 AND a.id=$2 AND p.machine_id=$3 AND a.machine_id=$3 AND p.import_request_id IS NOT NULL
+ AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE OF o`, project, agent, machine).Scan(&def, &preset, &head, &run)
 	fail := func(reason string) (approvedDefinition, string, error) {
 		return approvedDefinition{}, "", refuse(link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, reason)
 	}

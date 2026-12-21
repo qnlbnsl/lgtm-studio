@@ -26,7 +26,7 @@ func TestRepositoryRole(t *testing.T) {
 	}
 	for _, tool := range []string{
 		"start_project", "list_projects", "read_project", "stop_project", "merge_project",
-		"archive_project", "set_read_up", "list_plan", "set_plan_goal", "remove_plan_goal",
+		"archive_project", "restore_project", "delete_project", "post", "set_read_up", "list_plan", "set_plan_goal", "remove_plan_goal",
 		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 	} {
 		if !strings.Contains(got.Text, "| `"+tool+"` |") {
