@@ -6114,7 +6114,7 @@ The installed server schema is unchanged in both modes.
 
 ## 2513. A desktop connected to a plain HTTP server could not ask for the microphone
 
-Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website; the macOS prompt itself is not yet checked on a Mac.
+Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website. On 2026-12-20, the owner started a voice call from a Mac desktop connected to a plain HTTP server, and macOS asked for the microphone.
 
 Chromium offers the microphone only to a secure page.
 A plain HTTP network address is not a secure page, so the website stopped the call before the desktop could ask macOS.
@@ -6174,3 +6174,34 @@ The browser scope must include every screen in a combined click check.
 The evidence must expire when the list of retained screens changes.
 The regression test is in `src/server/internal/board/import_execution_test.go`.
 It does not block the move.
+
+## 2517. Built-in add-ons run on the server, which the owner ruled out
+
+Found on 2026-12-20, while discussing how add-ons fit a website that the desktop downloads. State: open.
+
+The owner decided on 2026-12-20 that no add-on runs on the server.
+An add-on is not part of the base set of Studio.
+A thing that must run on the server is part of Studio and is not an add-on.
+The owner's reason is that a hosted server would otherwise host code that is not Studio's own.
+
+[The add-on design of 2026-12-14](specs/2026-12-14-addon-interface.md) allows `where: server` for add-ons that ship with Studio.
+[The manifest schema](../src/contracts/schemas/addon.schema.json) accepts that value.
+Two kinds of built-in add-on use it today.
+
+- The voice add-ons in [`voice.go`](../src/server/internal/addons/voice.go) declare `Run.Where` as `server`. The server holds the provider key and carries the call's audio to the provider.
+- The Studio Model Context Protocol (MCP) server in [`callers.go`](../src/server/internal/addons/callers.go) is listed as a Control add-on, and the server answers its calls.
+
+A third-party add-on is not affected.
+Its process already runs on the person's machine, in the client's sandbox.
+A widget is a description that the website draws, and it runs no code.
+
+Two changes follow.
+
+- Voice is an add-on whose code runs in the window. The owner decided this on 2026-12-20. [The design](specs/2026-12-20-voice-in-the-window.md) is written and not built.
+- The MCP endpoint has to answer on the server. Under the new rule it is a Studio feature with a switch, and not an add-on.
+
+After those decisions, the schema and the design drop `where: server`.
+
+The rule holds in every deployment mode.
+It matters most in the remote modes, where the server is hosted for other people.
+In the local modes the server is the person's own, and the same rule keeps one behavior everywhere.
