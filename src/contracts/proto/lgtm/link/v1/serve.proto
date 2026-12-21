@@ -1070,6 +1070,10 @@ message HttpExchange {
   repeated HttpHeader headers = 4;
   // Only for a browser read from a live agent, mutually exclusive with preview_id.
   BrowserDevelopmentSite development_site = 5;
+  // Only on a managed preview. The response body carries the capture or comparison.
+  UiPageScript capture = 6;
+  // Compare paired renders in the request body without navigating.
+  bool compare_ui = 7;
 }
 
 // The client checks that the listening process and accepted connection both
@@ -1345,4 +1349,38 @@ message TerminalImageReply {
 message TerminalView {
   string terminal_id = 1;
   lgtm.v1.StudioView view = 2;
+}
+
+// A declarative page script. The client runs only its own capture functions.
+message UiPageScript {
+  // The root-relative preview route.
+  string route = 1;
+  // The element selector in the preview.
+  string selector = 2;
+  // Selectors to activate in order before capture.
+  repeated string clicks = 3;
+  // The optional element to hover over.
+  string hover = 4;
+  // The optional element to focus.
+  string focus = 5;
+  // The component placements in this screen.
+  repeated UiInstance instances = 6;
+  // Component text properties in text layer order.
+  repeated UiText defaults = 7;
+}
+// A component placement on the captured screen.
+message UiInstance {
+  // The element selector in the preview.
+  string selector = 1;
+  // The stable key returned by inventory.
+  string key = 2;
+  // Explicit instance values, including empty strings.
+  repeated UiText overrides = 3;
+}
+// A named text property, in layer order for defaults.
+message UiText {
+  // The text property name.
+  string property = 1;
+  // The exact text including an empty string.
+  string value = 2;
 }

@@ -706,6 +706,8 @@ message lgtm.link.v1.HttpExchange
   3 target string
   4 headers lgtm.link.v1.HttpHeader repeated
   5 development_site lgtm.link.v1.BrowserDevelopmentSite
+  6 capture lgtm.link.v1.UiPageScript
+  7 compare_ui bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
   2 start_id string
@@ -1161,3 +1163,18 @@ message lgtm.link.v1.TerminalImageReply
 message lgtm.link.v1.TerminalView
   1 terminal_id string
   2 view lgtm.v1.StudioView
+message lgtm.link.v1.UiPageScript
+  1 route string
+  2 selector string
+  3 clicks string repeated
+  4 hover string
+  5 focus string
+  6 instances lgtm.link.v1.UiInstance repeated
+  7 defaults lgtm.link.v1.UiText repeated
+message lgtm.link.v1.UiInstance
+  1 selector string
+  2 key string
+  3 overrides lgtm.link.v1.UiText repeated
+message lgtm.link.v1.UiText
+  1 property string
+  2 value string

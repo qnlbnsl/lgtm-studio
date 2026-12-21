@@ -1,0 +1,110 @@
+package mockups
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+)
+
+func TestUIRecordsSQLite(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "ui.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err = db.Migrate(t.Context(), projects.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkUIRecords(t, db)
+}
+
+func TestUIRecordsPostgres(t *testing.T) {
+	checkUIRecords(t, migrated.NewStore(t, "ui_import", projects.Migrations(), Migrations()))
+}
+
+func checkUIRecords(t *testing.T, db *store.Store) {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
+			return err
+		}
+		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", Route: "/", State: "Home"}}
+		if err := saveUIItems(ctx, tx, "r", "web", items); err != nil {
+			return err
+		}
+		if items[0].NodeId != "" {
+			t.Error("inventory marked drawn")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE item_key='k'"); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "web", items); err != nil {
+			return err
+		}
+		if items[0].NodeId != "1:2" {
+			t.Error("inventory erased prior drawing")
+		}
+		for _, stmt := range []string{
+			"INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','1:2','s')",
+			"INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,scores,browser_crop,design_crop) VALUES ('r','hash','review','{}',$1,$2)",
+			"INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash) VALUES ('r','k','button',0,0,1,2,'hash')",
+			"DELETE FROM repositories WHERE id='r'",
+		} {
+			var args []any
+			if strings.Contains(stmt, "$1") {
+				args = []any{[]byte("a"), []byte("b")}
+			}
+			if _, err := tx.Exec(ctx, stmt, args...); err != nil {
+				return err
+			}
+		}
+		for _, name := range []string{"ui_items", "ui_flows", "ui_regions", "ui_evidence"} {
+			var count int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+name).Scan(&count); err != nil {
+				return err
+			}
+			if count != 0 {
+				t.Errorf("%s retained %d rows", name, count)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUIInventoryKeys(t *testing.T) {
+	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web", Selected: true},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/skip"},
+	}}
+	c := &link.UiComponent{SourcePath: "web/button.ts", Name: "Button", States: []string{"Default", "Disabled"}}
+	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{Route: "/home", States: []string{"Default"}}}}
+	got := uiInventory(extras, req)
+	if len(got) != 3 || got[0].Key == got[1].Key || got[2].Route != "/home" {
+		t.Fatal(got)
+	}
+	c.States = []string{"Disabled"}
+	if again := uiInventory(extras, req); len(again) != 2 || again[0].Key != got[1].Key {
+		t.Fatal("unstable keys", again)
+	}
+	for _, source := range []string{"web/skip/Button.ts", "web/../button.ts", "web2/button.ts", "/web/button.ts"} {
+		c.SourcePath = source
+		if uiInventory(extras, req) != nil {
+			t.Fatal("accepted out of scope", source)
+		}
+	}
+	c.SourcePath = "web/button.ts"
+	c.States = []string{"Disabled", "Disabled"}
+	if uiInventory(extras, req) != nil {
+		t.Fatal("accepted duplicate state")
+	}
+}

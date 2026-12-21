@@ -236,6 +236,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return toolRefusal(errInvalid)
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_RecordUiInventory:
+		return recordUIInventory(ctx, tx, caller, role, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
 		if tool.ReadDesignRecord.GetKind() == "preview" {
 			if !validBrowserOptions(tool.ReadDesignRecord) {

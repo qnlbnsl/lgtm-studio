@@ -119,8 +119,8 @@ and the frame `EndNow` keep their numbers in every version.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 5. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the client defines link revision 5. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 6. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the client defines link revision 6. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal, self-hosted and sample installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -450,3 +450,5 @@ Field 11 of `ArchitectureScanStatus` carries a bounded preview of observed files
 Fields 63 and 64 let the Repository agent restore and permanently delete archived projects at the owner's request.
 Field 65 lets the Import lead read the owner's saved Extras choices and the suite keys for the baseline.
 Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after discovery and the applicable owner decisions.
+
+On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the client captures a managed preview and the server writes the design.

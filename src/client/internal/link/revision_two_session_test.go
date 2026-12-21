@@ -134,7 +134,7 @@ func requireRevisionTwoAnnouncement(t *testing.T, f *runPeerFixture, leg *wireLe
 	if got := hello.GetFirstEventNumber(); got != wantFirst {
 		t.Fatalf("Hello announced first event %d, want durable next %d", got, wantFirst)
 	}
-	if hello.GetLinkRevision() != 5 || !revisionTwoRunID.MatchString(hello.GetRunId()) {
+	if hello.GetLinkRevision() != 6 || !revisionTwoRunID.MatchString(hello.GetRunId()) {
 		t.Fatal("Hello did not announce revision four and a canonical version 7 run identifier")
 	}
 	nonce := hello.GetMachineNonce()

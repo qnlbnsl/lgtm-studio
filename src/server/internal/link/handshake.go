@@ -26,7 +26,7 @@ import (
 const (
 	HandshakeTimeout     = 10 * time.Second
 	LinkRefusalKey       = "Lgtm-Link-Refusal"
-	LinkRevision         = 5
+	LinkRevision         = 6
 	lookupTimeout        = 15 * time.Second
 	openQueueSize        = 16
 	terminalWriteTimeout = 2 * time.Second
@@ -34,7 +34,7 @@ const (
 
 var (
 	errHandshakeDeadline = errors.New("The machine did not answer in time.")
-	errLinkRevision      = errors.New("The server speaks revision 5 of the link.")
+	errLinkRevision      = errors.New("The server speaks revision 6 of the link.")
 	errMachineSignature  = errors.New("The machine's signature did not verify.")
 	errLinkStopping      = errors.New("The server is stopping.")
 	errLinkFinished      = errors.New("The link stream finished.")

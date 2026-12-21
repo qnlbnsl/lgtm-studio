@@ -44,6 +44,7 @@ import "lgtm/link/v1/architecture.proto";
 import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
+import "lgtm/link/v1/serve.proto";
 
 import "lgtm/v1/browser.proto";
 import "lgtm/v1/checkouts.proto";
@@ -179,8 +180,18 @@ message CallToolRequest {
     DeleteProjectRequest delete_project = 64;
     // The current import project’s Extras decision.
     ReadImportExtrasRequest read_import_extras = 65;
+    // List component and screen states before drawing.
+    RecordUiInventoryRequest record_ui_inventory = 66;
+    // Draw one inventoried state from the managed preview.
+    CaptureUiPageRequest capture_ui_page = 67;
+    // Check placement, interaction and visual evidence independently.
+    CheckUiItemRequest check_ui_item = 68;
+    // Record a decision for matching evidence.
+    DecideUiRegionRequest decide_ui_region = 69;
+    // Link a placed instance to a destination frame.
+    AddUiFlowRequest add_ui_flow = 71;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 66 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -305,6 +316,16 @@ message CallToolResponse {
     DeleteProjectResult delete_project = 64;
     // The current import project’s Extras decision.
     ReadImportExtrasResult read_import_extras = 65;
+    // List component and screen states before drawing.
+    RecordUiInventoryResult record_ui_inventory = 66;
+    // Draw one inventoried state from the managed preview.
+    CaptureUiPageResult capture_ui_page = 67;
+    // Check placement, interaction and visual evidence independently.
+    CheckUiItemResult check_ui_item = 68;
+    // Record a decision for matching evidence.
+    DecideUiRegionResult decide_ui_region = 69;
+    // Link a placed instance to a destination frame.
+    AddUiFlowResult add_ui_flow = 71;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -2435,4 +2456,182 @@ message ReadImportExtrasResult {
   lgtm.v1.RepositoryInventory inventory = 4;
   // A valid definition or supported preset was staged. This does not authorize a run.
   bool testing_candidate = 5;
+}
+
+// The source inventory precedes capture. Each state has a stable item key.
+message RecordUiInventoryRequest {
+  // The selected interface path in Extras.
+  string cell = 1;
+  // Components discovered in source files.
+  repeated UiComponent components = 2;
+  // Screens discovered from product routes.
+  repeated UiScreen screens = 3;
+}
+// One source component and its variants.
+message UiComponent {
+  // The repository-relative component source.
+  string source_path = 1;
+  // The component name in the source.
+  string name = 2;
+  // Distinct named states to draw and check.
+  repeated string states = 3;
+}
+// One root-relative route and its states.
+message UiScreen {
+  // The root-relative preview route.
+  string route = 1;
+  // Distinct named states to draw and check.
+  repeated string states = 2;
+}
+// A stable inventory entry in this repository.
+message UiItem {
+  // The stable key returned by inventory.
+  string key = 1;
+  // The repository-relative component source.
+  string source_path = 2;
+  // The component name in the source.
+  string name = 3;
+  // The root-relative preview route.
+  string route = 4;
+  // The named state for this entry.
+  string state = 5;
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 6;
+}
+// The entries in request order.
+message RecordUiInventoryResult {
+  // The inventoried component and screen states.
+  repeated UiItem items = 1;
+}
+// Draw one component or screen using a managed preview.
+message CaptureUiPageRequest {
+  // The running preview of this assignment.
+  string preview_id = 1;
+  // The stable key returned by inventory.
+  string key = 2;
+  // The page script for this state.
+  UiPageScript script = 3;
+}
+// The saved node and any instances available for flows.
+message CaptureUiPageResult {
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 1;
+  // The component placements in this screen.
+  repeated UiInstanceNode instances = 2;
+  // Whether a design edit prevented replacement.
+  bool preserved_edit = 3;
+  // The repository-relative drawing file.
+  string design_path = 4;
+}
+// One placement of a previously captured component.
+message UiInstanceNode {
+  // The stable key returned by inventory.
+  string key = 1;
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 2;
+}
+// Check an item or read the next page of evidence.
+message CheckUiItemRequest {
+  // The stable key returned by inventory.
+  string key = 1;
+  // Zero for a fresh check, otherwise the returned page offset.
+  uint32 offset = 2;
+}
+// Independent checks and one entry per unique discrepancy.
+message CheckUiItemResult {
+  // Whether the expected nodes and placements exist.
+  bool placement_ok = 1;
+  // Whether the recorded states and links match.
+  bool interaction_ok = 2;
+  // Whether every visual discrepancy is resolved.
+  bool visual_ok = 3;
+  // The current distinct discrepancies.
+  repeated UiReviewEntry entries = 4;
+  // Present only when more evidence is available.
+  optional uint32 next_offset = 5;
+  // The failed structural or interaction checks.
+  repeated string problems = 6;
+}
+// Paired crops with the location of a representative occurrence.
+message UiReviewEntry {
+  // The digest of paired crops and comparator scores.
+  string evidence_hash = 1;
+  // The most specific captured element for this region.
+  string element = 2;
+  // The left coordinate in pixels.
+  int32 x = 3;
+  // The top coordinate in pixels.
+  int32 y = 4;
+  // The region width in pixels.
+  uint32 width = 5;
+  // The region height in pixels.
+  uint32 height = 6;
+  // The browser crop in Portable Network Graphics format.
+  bytes browser_png = 7;
+  // The design crop in Portable Network Graphics format.
+  bytes design_png = 8;
+  // Each comparator's independent measurement.
+  UiScores scores = 9;
+  // The decision for this evidence.
+  UiVerdict verdict = 10;
+  // The recorded explanation for the decision.
+  string reason = 11;
+  // Completed attempts to fix this region, up to three.
+  uint32 rounds = 12;
+}
+// The strongest flagged patch per comparator in this region.
+message UiScores {
+  // The clear pixel score.
+  double tolerant = 1;
+  // The Pixelmatch score at threshold 0.1.
+  double pixelmatch = 2;
+  // The structural similarity and colour difference score.
+  double ssim = 3;
+  // The local patch comparison score.
+  double local = 4;
+}
+// The decision for all occurrences of identical evidence.
+enum UiVerdict {
+  // No verdict was supplied.
+  UI_VERDICT_UNSPECIFIED = 0;
+  // The comparators disagree and require review.
+  UI_VERDICT_REVIEW = 1;
+  // The discrepancy requires a fix.
+  UI_VERDICT_DEFECT = 2;
+  // The difference is a capture artefact.
+  UI_VERDICT_FALSE_POSITIVE = 3;
+  // The difference is accepted after three fix rounds.
+  UI_VERDICT_OVERRIDE = 4;
+}
+// Resolve one current discrepancy with a reason.
+message DecideUiRegionRequest {
+  // The digest of paired crops and comparator scores.
+  string evidence_hash = 1;
+  // The decision for this evidence.
+  UiVerdict verdict = 2;
+  // The recorded explanation for the decision.
+  string reason = 3;
+}
+// The effect of the decision across repeated instances.
+message DecideUiRegionResult {
+  // The number of matching placements.
+  uint32 locations = 1;
+  // The decision for this evidence.
+  UiVerdict verdict = 2;
+}
+// Link an instance in a screen to another screen.
+message AddUiFlowRequest {
+  // The source screen inventory key.
+  string screen_key = 1;
+  // The source instance node in the screen.
+  string instance_id = 2;
+  // The destination screen inventory key.
+  string destination_key = 3;
+}
+// The saved prototype link in the design.
+message AddUiFlowResult {
+  // The source instance node in the screen.
+  string instance_id = 1;
+  // The linked frame node identifier.
+  string destination_node_id = 2;
 }

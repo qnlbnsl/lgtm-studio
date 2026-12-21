@@ -702,6 +702,9 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 		s.inputFailed(c, err)
 		return
 	}
+	if request.GetCapture() != nil || request.GetCompareUi() {
+		backend = uiExchange{backend}
+	}
 	head, response, refusal := backend.Exchange(c.ctx, request, body)
 	if refusal != nil {
 		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))

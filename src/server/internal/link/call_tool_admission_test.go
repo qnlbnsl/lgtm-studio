@@ -30,7 +30,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// an admission review. Revision 5 removes the proposal tool.
 	// The repository agent can restore and delete archived import projects.
 	// The import lead can read the saved Extras decision.
-	const wantTools = 55
+	// Revision 6 adds inventory, capture, checks, review and flows.
+	const wantTools = 60
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

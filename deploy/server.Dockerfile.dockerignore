@@ -27,3 +27,10 @@
 !deploy/act.sha256
 **/*_test.go
 !third_party/acp_registry/**
+!tools/ui-capture/embed.go
+!tools/ui-capture/studio.mjs
+!tools/ui-capture/lib/capture.js
+!tools/ui-capture/lib/compare-all.mjs
+!tools/ui-capture/lib/compare-local.mjs
+!tools/ui-capture/lib/png.mjs
+!tools/ui-capture/lib/regions.mjs

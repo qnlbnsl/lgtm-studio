@@ -51,6 +51,7 @@ import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtras } from "../../v1/projects_pb.js";
 import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
+import type { UiPageScript } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -533,8 +534,48 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "readImportExtras";
   } | {
     /**
+     * List component and screen states before drawing.
+     *
+     * @generated from field: lgtm.link.v1.RecordUiInventoryRequest record_ui_inventory = 66;
+     */
+    value: RecordUiInventoryRequest;
+    case: "recordUiInventory";
+  } | {
+    /**
+     * Draw one inventoried state from the managed preview.
+     *
+     * @generated from field: lgtm.link.v1.CaptureUiPageRequest capture_ui_page = 67;
+     */
+    value: CaptureUiPageRequest;
+    case: "captureUiPage";
+  } | {
+    /**
+     * Check placement, interaction and visual evidence independently.
+     *
+     * @generated from field: lgtm.link.v1.CheckUiItemRequest check_ui_item = 68;
+     */
+    value: CheckUiItemRequest;
+    case: "checkUiItem";
+  } | {
+    /**
+     * Record a decision for matching evidence.
+     *
+     * @generated from field: lgtm.link.v1.DecideUiRegionRequest decide_ui_region = 69;
+     */
+    value: DecideUiRegionRequest;
+    case: "decideUiRegion";
+  } | {
+    /**
+     * Link a placed instance to a destination frame.
+     *
+     * @generated from field: lgtm.link.v1.AddUiFlowRequest add_ui_flow = 71;
+     */
+    value: AddUiFlowRequest;
+    case: "addUiFlow";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 66 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -1000,6 +1041,46 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: ReadImportExtrasResult;
     case: "readImportExtras";
+  } | {
+    /**
+     * List component and screen states before drawing.
+     *
+     * @generated from field: lgtm.link.v1.RecordUiInventoryResult record_ui_inventory = 66;
+     */
+    value: RecordUiInventoryResult;
+    case: "recordUiInventory";
+  } | {
+    /**
+     * Draw one inventoried state from the managed preview.
+     *
+     * @generated from field: lgtm.link.v1.CaptureUiPageResult capture_ui_page = 67;
+     */
+    value: CaptureUiPageResult;
+    case: "captureUiPage";
+  } | {
+    /**
+     * Check placement, interaction and visual evidence independently.
+     *
+     * @generated from field: lgtm.link.v1.CheckUiItemResult check_ui_item = 68;
+     */
+    value: CheckUiItemResult;
+    case: "checkUiItem";
+  } | {
+    /**
+     * Record a decision for matching evidence.
+     *
+     * @generated from field: lgtm.link.v1.DecideUiRegionResult decide_ui_region = 69;
+     */
+    value: DecideUiRegionResult;
+    case: "decideUiRegion";
+  } | {
+    /**
+     * Link a placed instance to a destination frame.
+     *
+     * @generated from field: lgtm.link.v1.AddUiFlowResult add_ui_flow = 71;
+     */
+    value: AddUiFlowResult;
+    case: "addUiFlow";
   } | {
     /**
      * What the Architecture tool answered.
@@ -6607,6 +6688,620 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
 export declare const ReadImportExtrasResultSchema: GenMessage<ReadImportExtrasResult>;
 
 /**
+ * The source inventory precedes capture. Each state has a stable item key.
+ *
+ * @generated from message lgtm.link.v1.RecordUiInventoryRequest
+ */
+export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInventoryRequest"> & {
+  /**
+   * The selected interface path in Extras.
+   *
+   * @generated from field: string cell = 1;
+   */
+  cell: string;
+
+  /**
+   * Components discovered in source files.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiComponent components = 2;
+   */
+  components: UiComponent[];
+
+  /**
+   * Screens discovered from product routes.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiScreen screens = 3;
+   */
+  screens: UiScreen[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordUiInventoryRequest.
+ * Use `create(RecordUiInventoryRequestSchema)` to create a new message.
+ */
+export declare const RecordUiInventoryRequestSchema: GenMessage<RecordUiInventoryRequest>;
+
+/**
+ * One source component and its variants.
+ *
+ * @generated from message lgtm.link.v1.UiComponent
+ */
+export declare type UiComponent = Message<"lgtm.link.v1.UiComponent"> & {
+  /**
+   * The repository-relative component source.
+   *
+   * @generated from field: string source_path = 1;
+   */
+  sourcePath: string;
+
+  /**
+   * The component name in the source.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Distinct named states to draw and check.
+   *
+   * @generated from field: repeated string states = 3;
+   */
+  states: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiComponent.
+ * Use `create(UiComponentSchema)` to create a new message.
+ */
+export declare const UiComponentSchema: GenMessage<UiComponent>;
+
+/**
+ * One root-relative route and its states.
+ *
+ * @generated from message lgtm.link.v1.UiScreen
+ */
+export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 1;
+   */
+  route: string;
+
+  /**
+   * Distinct named states to draw and check.
+   *
+   * @generated from field: repeated string states = 2;
+   */
+  states: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiScreen.
+ * Use `create(UiScreenSchema)` to create a new message.
+ */
+export declare const UiScreenSchema: GenMessage<UiScreen>;
+
+/**
+ * A stable inventory entry in this repository.
+ *
+ * @generated from message lgtm.link.v1.UiItem
+ */
+export declare type UiItem = Message<"lgtm.link.v1.UiItem"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The repository-relative component source.
+   *
+   * @generated from field: string source_path = 2;
+   */
+  sourcePath: string;
+
+  /**
+   * The component name in the source.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 4;
+   */
+  route: string;
+
+  /**
+   * The named state for this entry.
+   *
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 6;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiItem.
+ * Use `create(UiItemSchema)` to create a new message.
+ */
+export declare const UiItemSchema: GenMessage<UiItem>;
+
+/**
+ * The entries in request order.
+ *
+ * @generated from message lgtm.link.v1.RecordUiInventoryResult
+ */
+export declare type RecordUiInventoryResult = Message<"lgtm.link.v1.RecordUiInventoryResult"> & {
+  /**
+   * The inventoried component and screen states.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiItem items = 1;
+   */
+  items: UiItem[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordUiInventoryResult.
+ * Use `create(RecordUiInventoryResultSchema)` to create a new message.
+ */
+export declare const RecordUiInventoryResultSchema: GenMessage<RecordUiInventoryResult>;
+
+/**
+ * Draw one component or screen using a managed preview.
+ *
+ * @generated from message lgtm.link.v1.CaptureUiPageRequest
+ */
+export declare type CaptureUiPageRequest = Message<"lgtm.link.v1.CaptureUiPageRequest"> & {
+  /**
+   * The running preview of this assignment.
+   *
+   * @generated from field: string preview_id = 1;
+   */
+  previewId: string;
+
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * The page script for this state.
+   *
+   * @generated from field: lgtm.link.v1.UiPageScript script = 3;
+   */
+  script?: UiPageScript | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CaptureUiPageRequest.
+ * Use `create(CaptureUiPageRequestSchema)` to create a new message.
+ */
+export declare const CaptureUiPageRequestSchema: GenMessage<CaptureUiPageRequest>;
+
+/**
+ * The saved node and any instances available for flows.
+ *
+ * @generated from message lgtm.link.v1.CaptureUiPageResult
+ */
+export declare type CaptureUiPageResult = Message<"lgtm.link.v1.CaptureUiPageResult"> & {
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * The component placements in this screen.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiInstanceNode instances = 2;
+   */
+  instances: UiInstanceNode[];
+
+  /**
+   * Whether a design edit prevented replacement.
+   *
+   * @generated from field: bool preserved_edit = 3;
+   */
+  preservedEdit: boolean;
+
+  /**
+   * The repository-relative drawing file.
+   *
+   * @generated from field: string design_path = 4;
+   */
+  designPath: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CaptureUiPageResult.
+ * Use `create(CaptureUiPageResultSchema)` to create a new message.
+ */
+export declare const CaptureUiPageResultSchema: GenMessage<CaptureUiPageResult>;
+
+/**
+ * One placement of a previously captured component.
+ *
+ * @generated from message lgtm.link.v1.UiInstanceNode
+ */
+export declare type UiInstanceNode = Message<"lgtm.link.v1.UiInstanceNode"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiInstanceNode.
+ * Use `create(UiInstanceNodeSchema)` to create a new message.
+ */
+export declare const UiInstanceNodeSchema: GenMessage<UiInstanceNode>;
+
+/**
+ * Check an item or read the next page of evidence.
+ *
+ * @generated from message lgtm.link.v1.CheckUiItemRequest
+ */
+export declare type CheckUiItemRequest = Message<"lgtm.link.v1.CheckUiItemRequest"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * Zero for a fresh check, otherwise the returned page offset.
+   *
+   * @generated from field: uint32 offset = 2;
+   */
+  offset: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckUiItemRequest.
+ * Use `create(CheckUiItemRequestSchema)` to create a new message.
+ */
+export declare const CheckUiItemRequestSchema: GenMessage<CheckUiItemRequest>;
+
+/**
+ * Independent checks and one entry per unique discrepancy.
+ *
+ * @generated from message lgtm.link.v1.CheckUiItemResult
+ */
+export declare type CheckUiItemResult = Message<"lgtm.link.v1.CheckUiItemResult"> & {
+  /**
+   * Whether the expected nodes and placements exist.
+   *
+   * @generated from field: bool placement_ok = 1;
+   */
+  placementOk: boolean;
+
+  /**
+   * Whether the recorded states and links match.
+   *
+   * @generated from field: bool interaction_ok = 2;
+   */
+  interactionOk: boolean;
+
+  /**
+   * Whether every visual discrepancy is resolved.
+   *
+   * @generated from field: bool visual_ok = 3;
+   */
+  visualOk: boolean;
+
+  /**
+   * The current distinct discrepancies.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiReviewEntry entries = 4;
+   */
+  entries: UiReviewEntry[];
+
+  /**
+   * Present only when more evidence is available.
+   *
+   * @generated from field: optional uint32 next_offset = 5;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * The failed structural or interaction checks.
+   *
+   * @generated from field: repeated string problems = 6;
+   */
+  problems: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckUiItemResult.
+ * Use `create(CheckUiItemResultSchema)` to create a new message.
+ */
+export declare const CheckUiItemResultSchema: GenMessage<CheckUiItemResult>;
+
+/**
+ * Paired crops with the location of a representative occurrence.
+ *
+ * @generated from message lgtm.link.v1.UiReviewEntry
+ */
+export declare type UiReviewEntry = Message<"lgtm.link.v1.UiReviewEntry"> & {
+  /**
+   * The digest of paired crops and comparator scores.
+   *
+   * @generated from field: string evidence_hash = 1;
+   */
+  evidenceHash: string;
+
+  /**
+   * The most specific captured element for this region.
+   *
+   * @generated from field: string element = 2;
+   */
+  element: string;
+
+  /**
+   * The left coordinate in pixels.
+   *
+   * @generated from field: int32 x = 3;
+   */
+  x: number;
+
+  /**
+   * The top coordinate in pixels.
+   *
+   * @generated from field: int32 y = 4;
+   */
+  y: number;
+
+  /**
+   * The region width in pixels.
+   *
+   * @generated from field: uint32 width = 5;
+   */
+  width: number;
+
+  /**
+   * The region height in pixels.
+   *
+   * @generated from field: uint32 height = 6;
+   */
+  height: number;
+
+  /**
+   * The browser crop in Portable Network Graphics format.
+   *
+   * @generated from field: bytes browser_png = 7;
+   */
+  browserPng: Uint8Array;
+
+  /**
+   * The design crop in Portable Network Graphics format.
+   *
+   * @generated from field: bytes design_png = 8;
+   */
+  designPng: Uint8Array;
+
+  /**
+   * Each comparator's independent measurement.
+   *
+   * @generated from field: lgtm.link.v1.UiScores scores = 9;
+   */
+  scores?: UiScores | undefined;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 10;
+   */
+  verdict: UiVerdict;
+
+  /**
+   * The recorded explanation for the decision.
+   *
+   * @generated from field: string reason = 11;
+   */
+  reason: string;
+
+  /**
+   * Completed attempts to fix this region, up to three.
+   *
+   * @generated from field: uint32 rounds = 12;
+   */
+  rounds: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiReviewEntry.
+ * Use `create(UiReviewEntrySchema)` to create a new message.
+ */
+export declare const UiReviewEntrySchema: GenMessage<UiReviewEntry>;
+
+/**
+ * The strongest flagged patch per comparator in this region.
+ *
+ * @generated from message lgtm.link.v1.UiScores
+ */
+export declare type UiScores = Message<"lgtm.link.v1.UiScores"> & {
+  /**
+   * The clear pixel score.
+   *
+   * @generated from field: double tolerant = 1;
+   */
+  tolerant: number;
+
+  /**
+   * The Pixelmatch score at threshold 0.1.
+   *
+   * @generated from field: double pixelmatch = 2;
+   */
+  pixelmatch: number;
+
+  /**
+   * The structural similarity and colour difference score.
+   *
+   * @generated from field: double ssim = 3;
+   */
+  ssim: number;
+
+  /**
+   * The local patch comparison score.
+   *
+   * @generated from field: double local = 4;
+   */
+  local: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiScores.
+ * Use `create(UiScoresSchema)` to create a new message.
+ */
+export declare const UiScoresSchema: GenMessage<UiScores>;
+
+/**
+ * Resolve one current discrepancy with a reason.
+ *
+ * @generated from message lgtm.link.v1.DecideUiRegionRequest
+ */
+export declare type DecideUiRegionRequest = Message<"lgtm.link.v1.DecideUiRegionRequest"> & {
+  /**
+   * The digest of paired crops and comparator scores.
+   *
+   * @generated from field: string evidence_hash = 1;
+   */
+  evidenceHash: string;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 2;
+   */
+  verdict: UiVerdict;
+
+  /**
+   * The recorded explanation for the decision.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideUiRegionRequest.
+ * Use `create(DecideUiRegionRequestSchema)` to create a new message.
+ */
+export declare const DecideUiRegionRequestSchema: GenMessage<DecideUiRegionRequest>;
+
+/**
+ * The effect of the decision across repeated instances.
+ *
+ * @generated from message lgtm.link.v1.DecideUiRegionResult
+ */
+export declare type DecideUiRegionResult = Message<"lgtm.link.v1.DecideUiRegionResult"> & {
+  /**
+   * The number of matching placements.
+   *
+   * @generated from field: uint32 locations = 1;
+   */
+  locations: number;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 2;
+   */
+  verdict: UiVerdict;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideUiRegionResult.
+ * Use `create(DecideUiRegionResultSchema)` to create a new message.
+ */
+export declare const DecideUiRegionResultSchema: GenMessage<DecideUiRegionResult>;
+
+/**
+ * Link an instance in a screen to another screen.
+ *
+ * @generated from message lgtm.link.v1.AddUiFlowRequest
+ */
+export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> & {
+  /**
+   * The source screen inventory key.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * The source instance node in the screen.
+   *
+   * @generated from field: string instance_id = 2;
+   */
+  instanceId: string;
+
+  /**
+   * The destination screen inventory key.
+   *
+   * @generated from field: string destination_key = 3;
+   */
+  destinationKey: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddUiFlowRequest.
+ * Use `create(AddUiFlowRequestSchema)` to create a new message.
+ */
+export declare const AddUiFlowRequestSchema: GenMessage<AddUiFlowRequest>;
+
+/**
+ * The saved prototype link in the design.
+ *
+ * @generated from message lgtm.link.v1.AddUiFlowResult
+ */
+export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & {
+  /**
+   * The source instance node in the screen.
+   *
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId: string;
+
+  /**
+   * The linked frame node identifier.
+   *
+   * @generated from field: string destination_node_id = 2;
+   */
+  destinationNodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddUiFlowResult.
+ * Use `create(AddUiFlowResultSchema)` to create a new message.
+ */
+export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
+
+/**
  * MessageWorkerDelivery is how the server sent a message to a worker.
  *
  * @generated from enum lgtm.link.v1.MessageWorkerDelivery
@@ -8112,4 +8807,51 @@ export enum PromotedChatAuthor {
  * Describes the enum lgtm.link.v1.PromotedChatAuthor.
  */
 export declare const PromotedChatAuthorSchema: GenEnum<PromotedChatAuthor>;
+
+/**
+ * The decision for all occurrences of identical evidence.
+ *
+ * @generated from enum lgtm.link.v1.UiVerdict
+ */
+export enum UiVerdict {
+  /**
+   * No verdict was supplied.
+   *
+   * @generated from enum value: UI_VERDICT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The comparators disagree and require review.
+   *
+   * @generated from enum value: UI_VERDICT_REVIEW = 1;
+   */
+  REVIEW = 1,
+
+  /**
+   * The discrepancy requires a fix.
+   *
+   * @generated from enum value: UI_VERDICT_DEFECT = 2;
+   */
+  DEFECT = 2,
+
+  /**
+   * The difference is a capture artefact.
+   *
+   * @generated from enum value: UI_VERDICT_FALSE_POSITIVE = 3;
+   */
+  FALSE_POSITIVE = 3,
+
+  /**
+   * The difference is accepted after three fix rounds.
+   *
+   * @generated from enum value: UI_VERDICT_OVERRIDE = 4;
+   */
+  OVERRIDE = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.UiVerdict.
+ */
+export declare const UiVerdictSchema: GenEnum<UiVerdict>;
 
