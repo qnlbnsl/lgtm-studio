@@ -1,9 +1,9 @@
-// A project's command center on a server stands on Home's grid (owner, 2026-12-19). "Edit" at the top right arranges
-// the widgets, a small widget shows a figure and a larger one lists what it counts, and the list of workers has a
-// ceiling, with the workers that run first.
+// A project's command center is its repository's command center, filtered to the project. The chip "Filtering for" names
+// the project, its cross shows the whole repository, and the filter returns when the owner comes back to the project.
+// The list of workers has a ceiling, with the workers that run first.
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
@@ -11,9 +11,13 @@ import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const machine = { id: 'cc-machine', name: 'Center machine', state: ClientState.ONLINE, agentLimit: 6 };
-const folder = { id: 'cc-folder', clientId: machine.id, resolvedPath: '/fixture/center' };
-const repository = { id: 'cc-repo', name: 'Center repository', folders: [folder] };
+const folder = { id: 'cc-folder', clientId: machine.id, resolvedPath: '/fixture/center-alpha' };
+const otherFolder = { id: 'cc-other-folder', clientId: machine.id, resolvedPath: '/fixture/center-beta' };
+const repository = { id: 'cc-repo', name: 'Center repository', folders: [folder, otherFolder] };
 const project = { id: 'cc-project', name: 'Center project', leadAgentId: 'cc-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
+// A second project of the repository has its own folder, lead and workers, and the repository has an agent with a worker.
+const other = { id: 'cc-other', name: 'Second project', leadAgentId: 'cc-other-lead', repositoryId: repository.id, folderId: otherFolder.id, clientId: machine.id };
+const repositoryProject = { id: 'cc-repo-project', name: 'Center repository', leadAgentId: 'cc-repo-agent', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, kind: ProjectKind.REPOSITORY };
 const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 // Sixty workers: one works, two are idle, and the rest have stopped. The one at work is far down the server's order.
 const workers = Array.from({ length: 60 }, (_, i) => ({
@@ -21,6 +25,12 @@ const workers = Array.from({ length: 60 }, (_, i) => ({
   state: i === 41 ? AgentState.WORKING : i === 7 || i === 30 ? AgentState.IDLE : AgentState.STOPPED,
   assignmentLabel: `Build part ${i + 1}`, branch: `build/part-${i + 1}`,
 }));
+const otherLead = { ...lead, id: other.leadAgentId, name: 'Second lead', projectId: other.id };
+const otherWorkers = [1, 2].map((i) => ({ ...otherLead, id: `cc-other-worker-${i}`, name: `Beta builder ${i}`, role: AgentRole.BUILDER, startedByAgentId: otherLead.id,
+  state: i === 1 ? AgentState.WORKING : AgentState.IDLE, assignmentLabel: `Beta part ${i}`, branch: `beta/part-${i}` }));
+const repositoryAgent = { ...lead, id: repositoryProject.leadAgentId, name: 'Repository agent', projectId: repositoryProject.id, role: AgentRole.REPOSITORY_AGENT };
+const repositoryWorker = { ...repositoryAgent, id: 'cc-repo-worker', name: 'Repository builder', role: AgentRole.BUILDER, startedByAgentId: repositoryAgent.id,
+  state: AgentState.WORKING, assignmentLabel: 'Repository part', branch: 'repo/part' };
 const root = `/p/${project.id}`;
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -64,7 +74,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project] } } };
+        yield { change: { case: 'all', value: { projects: [project, other, repositoryProject] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
@@ -81,7 +91,7 @@ async function openCenter(page: Page, rig: Rig, reload = false) {
   const before = rig.agents.attempts.length;
   if (reload) await page.reload(); else await page.goto(`${rig.websiteOrigin}/#${root}/center`);
   await expect.poll(() => rig.agents.attempts.length).toBeGreaterThan(before);
-  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, ...workers] } } });
+  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, ...workers, otherLead, ...otherWorkers, repositoryAgent, repositoryWorker] } } });
 }
 
 centerTest('the workers list has a ceiling and puts the running workers first', async ({ page, rig }) => {
@@ -98,39 +108,123 @@ centerTest('the workers list has a ceiling and puts the running workers first', 
   await page.screenshot({ path: test.info().outputPath('center.png') });
 });
 
-centerTest('Edit sizes, removes and adds widgets, and the layout stays after a reload', async ({ page, rig }, info) => {
-  centerTest.skip(info.project.name === 'phone', 'The phone shows the same grid in one column; arranging is checked on the desktop.');
+const region = (page: Page, name: string) => page.getByRole('region', { name, ...exact });
+const chipOf = (page: Page) => page.getByTestId('center-filter');
+const closeFilter = (page: Page) => chipOf(page).getByRole('button', { name: 'Show the whole repository', ...exact }).click();
+const goTo = (page: Page, path: string) => page.evaluate((hash) => { location.hash = hash; }, `#${path}`);
+const grid = (page: Page) => page.locator('.cc-grid > section');
+const widgetMenu = async (page: Page, item: string) => {
+  await page.getByRole('button', { name: /^Widgets/ }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).or(page.getByRole('menuitemradio', { name: item, exact: true })).first().click();
+};
+
+centerTest('the chip filters the command center to the project, with no record of the other projects or the repository agent', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The chip stands in the row of views, which the phone does not show.');
   await openCenter(page, rig);
-  const working = page.getByRole('region', { name: 'Working now', ...exact });
-  // Small, the widget counts the workers at work and names the latest.
-  await expect(working.locator('.cc-fig b')).toHaveText('1');
-  await expect(working.getByRole('link', { name: 'Builder 42', ...exact })).toBeVisible();
-  await expect(working.locator('.cc-rows')).toHaveCount(0);
+  await expect(chipOf(page)).toContainText('Filtering for');
+  await expect(chipOf(page)).toContainText(project.name);
+  const workersOf = region(page, 'Workers').locator('.cc-row strong');
+  await expect(workersOf.first()).toHaveText('Builder 42');
+  await expect(region(page, 'Workers').getByText('Beta builder 1')).toHaveCount(0);
+  await expect(region(page, 'Workers').getByText('Repository builder')).toHaveCount(0);
+  const projects = region(page, 'Projects');
+  await expect(projects.getByRole('listitem')).toHaveCount(1);
+  await expect(projects).toContainText(project.name);
+  await expect(projects).not.toContainText(other.name);
+  await expect(projects.getByRole('button', { name: 'New project', ...exact })).toHaveCount(0);
+  // The checkouts list the folder of the project alone, and the active agents the project's own.
+  await expect(region(page, 'Checkouts')).toContainText('/fixture/center-alpha');
+  await expect(region(page, 'Checkouts')).not.toContainText('/fixture/center-beta');
+  await expect(region(page, 'Active agents')).toContainText('Builder 42');
+  await expect(region(page, 'Active agents')).not.toContainText('Beta builder 1');
+  await expect(region(page, 'Active agents')).not.toContainText('Repository builder');
+  await expect(region(page, 'Full runs')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('filtered.png') });
+});
 
-  const bar = page.locator('.pc-bar');
-  await bar.getByRole('button', { name: 'Edit', ...exact }).click();
-  await expect(bar.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
-  await working.getByRole('button', { name: 'Medium', ...exact }).click();
-  await page.getByRole('region', { name: 'Open requests', ...exact }).getByRole('button', { name: 'Remove Open requests', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toHaveCount(0);
+centerTest('closing the chip shows the whole repository with the repository agent, and the owner goes directly between projects', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The chip stands in the row of views, which the phone does not show.');
+  await openCenter(page, rig);
+  await closeFilter(page);
+  await expect(chipOf(page)).toContainText('All of');
+  await expect(chipOf(page)).toContainText(repository.name);
+  await expect(region(page, 'Projects').getByRole('listitem')).toHaveCount(2);
+  await expect(region(page, 'Projects').getByRole('button', { name: 'New project', ...exact })).toBeVisible();
+  await expect(region(page, 'Workers').getByText('Beta builder 1')).toHaveCount(1);
+  await expect(region(page, 'Workers').getByText('Repository builder')).toHaveCount(1);
+  await expect(region(page, 'Active agents')).toContainText('Builder 42');
+  await expect(region(page, 'Active agents')).toContainText('Beta builder 1');
+  await expect(region(page, 'Active agents')).toContainText('Repository builder');
+  await expect(region(page, 'Checkouts')).toContainText('/fixture/center-alpha');
+  await expect(region(page, 'Checkouts')).toContainText('/fixture/center-beta');
+  await expect(region(page, 'Full runs')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('whole.png') });
 
-  await bar.getByRole('button', { name: 'Add widget', ...exact }).click();
-  const panel = page.locator('.hc-panel');
-  await expect(panel.locator('.hc-item b')).toContainText(['Working now', 'Workers', 'Open requests']);
-  await bar.getByRole('button', { name: 'Done', ...exact }).click();
-  await expect(panel).toHaveCount(0);
-  // Medium, the widget lists each worker at work.
-  await expect(working.locator('.cc-row.agent')).toHaveCount(1);
-  await page.screenshot({ path: test.info().outputPath('arranged.png') });
+  // The whole repository stays while the owner looks at the project's other views, and the filter comes back with the chip.
+  await page.goto(`${rig.websiteOrigin}/#${root}/agents`);
+  await page.goto(`${rig.websiteOrigin}/#${root}/center`);
+  await expect(chipOf(page)).toContainText('All of');
+  await chipOf(page).click();
+  await expect(chipOf(page)).toContainText('Filtering for');
 
+  // Moving straight to another project, with the filter closed, starts that project filtered.
+  await closeFilter(page);
+  await goTo(page, `/p/${other.id}/center`);
+  await expect(chipOf(page)).toContainText('Filtering for');
+  await expect(chipOf(page)).toContainText(other.name);
+  await expect(region(page, 'Projects').getByRole('listitem')).toHaveCount(1);
+  await expect(region(page, 'Workers').locator('.cc-row strong')).toHaveText(['Beta builder 1', 'Beta builder 2']);
+  await expect(region(page, 'Checkouts')).toContainText('/fixture/center-beta');
+  await expect(region(page, 'Checkouts')).not.toContainText('/fixture/center-alpha');
+  await expect(region(page, 'Active agents')).not.toContainText('Builder 42');
+  await goTo(page, `${root}/center`);
+  await expect(chipOf(page)).toContainText(project.name);
+  await expect(region(page, 'Workers').getByText('Beta builder 1')).toHaveCount(0);
+
+  // Leaving the repository's projects and coming back restores the filter.
+  await closeFilter(page);
+  await page.goto(`${rig.websiteOrigin}/#/r/${repository.id}`);
+  await page.goto(`${rig.websiteOrigin}/#${root}/center`);
+  await expect(chipOf(page)).toContainText('Filtering for');
+});
+
+centerTest('hiding, restoring and arranging widgets holds in both scopes and after a reload', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The widget menu stands in the row of views, which the phone does not show.');
+  await openCenter(page, rig);
+
+  // Hide a widget while filtered: it stays hidden on the whole repository and after a reload.
+  await widgetMenu(page, 'Checkouts');
+  await expect(region(page, 'Checkouts')).toHaveCount(0);
+  await closeFilter(page);
+  await expect(region(page, 'Checkouts')).toHaveCount(0);
   await openCenter(page, rig, true);
-  await expect(page.getByRole('region', { name: 'Working now', ...exact }).locator('.cc-row.agent')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toHaveCount(0);
+  await expect(region(page, 'Checkouts')).toHaveCount(0);
+  await expect(chipOf(page)).toContainText('Filtering for');
 
-  await bar.getByRole('button', { name: 'Edit', ...exact }).click();
-  await bar.getByRole('button', { name: 'Add widget', ...exact }).click();
-  await panel.getByRole('button', { name: 'Add Open requests', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toBeVisible();
-  await bar.getByRole('button', { name: 'Reset layout', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Working now', ...exact }).locator('.cc-fig b')).toHaveText('1');
+  // Restore it from the whole repository: it is back when filtered.
+  await closeFilter(page);
+  await widgetMenu(page, 'Checkouts');
+  await expect(region(page, 'Checkouts')).toBeVisible();
+  await chipOf(page).click();
+  await expect(region(page, 'Checkouts')).toBeVisible();
+
+  // Arrange: move the first widget later. The order holds in the whole repository and after a reload.
+  const first = await grid(page).first().getAttribute('aria-label');
+  await widgetMenu(page, 'Arrange widgets');
+  await page.getByRole('button', { name: `Move ${first} later`, ...exact }).click();
+  await page.getByRole('button', { name: 'Done', ...exact }).click();
+  await expect(grid(page).first()).not.toHaveAttribute('aria-label', first!);
+  const moved = await grid(page).first().getAttribute('aria-label');
+  await closeFilter(page);
+  await expect(grid(page).first()).toHaveAttribute('aria-label', moved!);
+  await openCenter(page, rig, true);
+  await expect(grid(page).first()).toHaveAttribute('aria-label', moved!);
+  await closeFilter(page);
+  await expect(grid(page).first()).toHaveAttribute('aria-label', moved!);
+
+  // Reset the layout: the first widget is the first again, in both scopes.
+  await widgetMenu(page, 'Reset layout');
+  await expect(grid(page).first()).toHaveAttribute('aria-label', first!);
+  await chipOf(page).click();
+  await expect(grid(page).first()).toHaveAttribute('aria-label', first!);
 });

@@ -6174,3 +6174,9 @@ The browser scope must include every screen in a combined click check.
 The evidence must expire when the list of retained screens changes.
 The regression test is in `src/server/internal/board/import_execution_test.go`.
 It does not block the move.
+
+## 2517
+
+The terminal-dialog browser spec "A worker that ended with an error shows as errored" fails on the base branch `feat/import-wizard`.
+It looks for a table named "Agents of the team" on the team page and finds no row for the worker.
+It was found while checking the filtered Command center and has nothing to do with it.
