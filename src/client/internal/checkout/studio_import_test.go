@@ -11,6 +11,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestStudioImportRoundTrip(t *testing.T) {
@@ -250,10 +251,7 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			if err != nil || !slices.Equal(inv.OutstandingParts, []string{"interface"}) || inv.RepositoryGuide != "Verified guide" {
 				t.Fatal(inv, err)
 			}
-			var index struct {
-				Design  *link.RecordDesignRequest
-				Mockups *link.RecordMocksRequest
-			}
+			var index portableAssets
 			if err := json.Unmarshal(inv.AssetIndex, &index); err != nil {
 				t.Fatal(err)
 			}
@@ -263,6 +261,77 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 				}
 			} else if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Components) != 0 || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
 				t.Fatalf("stale preview or lost design: %v", inv)
+			}
+		})
+	}
+}
+
+func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
+	button := &link.MockComponentRecord{Id: "button", Name: "Button", DemoPath: "button.html", SourcePath: "button.tsx"}
+	input := &link.MockComponentRecord{Id: "input", Name: "Input", DemoPath: "input.html", SourcePath: "input.tsx"}
+	for _, tc := range []struct {
+		name    string
+		changed []string
+		want    []*link.MockComponentRecord
+	}{
+		{"changed demo", []string{"button.html"}, []*link.MockComponentRecord{input}},
+		{"changed source", []string{"input.tsx"}, []*link.MockComponentRecord{button}},
+		{"changed drawing", []string{"kit.fig"}, []*link.MockComponentRecord{button, input}},
+		{"last screen", []string{"home.html"}, []*link.MockComponentRecord{button, input}},
+		{"all stale", []string{"button.html", "input.tsx"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			work := f.open(t, f.worktree)
+			req := &link.CommitSetup{Summary: "Library", ImportBranch: "lead", RequireGuide: true,
+				AssetPaths: []string{"button.html", "button.tsx", "input.html", "input.tsx"}}
+			mock := &link.RecordMocksRequest{Components: []*link.MockComponentRecord{button, input}}
+			index := portableAssets{Version: 1, Mockups: mock}
+			switch tc.changed[0] {
+			case "kit.fig":
+				req.Design, mock.DesignFile = "kit.fig", "kit.fig"
+				index.Design = &link.RecordDesignRequest{File: req.Design}
+				req.AssetPaths = append(req.AssetPaths, req.Design)
+			case "home.html":
+				req.Screens = []string{"home.html"}
+				req.AssetPaths = append(req.AssetPaths, req.Screens...)
+				mock.Screens = []*link.MockScreenRecord{{Id: "home", Name: "Home", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "home.html"}}
+				mock.Components = append(mock.Components, &link.MockComponentRecord{Id: "menu", Name: "Menu", ScreenIds: []string{"home"}})
+			}
+			for _, file := range append(slices.Clone(req.AssetPaths), guideFile) {
+				write(t, filepath.Join(f.worktree, file), "original")
+			}
+			run(t, f.worktree, "add", ".")
+			run(t, f.worktree, "commit", "-m", "Record a library")
+			req.Head = run(t, f.worktree, "rev-parse", "HEAD")
+			var err error
+			if req.AssetIndex, err = json.Marshal(index); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := work.CommitSetup(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range tc.changed {
+				write(t, filepath.Join(f.worktree, file), "changed")
+			}
+			run(t, f.worktree, "commit", "-am", "Change the library")
+			run(t, f.workspace, "clone", "--no-local", f.worktree, "imported")
+			inv, err := f.open(t, filepath.Join(f.workspace, "imported")).SetupInventory(t.Context())
+			if err != nil || !slices.Equal(inv.OutstandingParts, []string{"interface"}) || inv.Design != "" || len(inv.Screens) != 0 {
+				t.Fatal(inv, err)
+			}
+			if len(tc.want) == 0 {
+				if len(inv.AssetIndex) != 0 {
+					t.Fatalf("empty inventory survived: %s", inv.AssetIndex)
+				}
+				return
+			}
+			var saved portableAssets
+			if err := json.Unmarshal(inv.AssetIndex, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved.Version != 1 || saved.Design != nil || !proto.Equal(saved.Mockups, &link.RecordMocksRequest{Components: tc.want}) {
+				t.Fatalf("wanted only %v, got %s", tc.want, inv.AssetIndex)
 			}
 		})
 	}

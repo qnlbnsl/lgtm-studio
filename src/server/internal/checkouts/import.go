@@ -205,7 +205,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		if tag.RowsAffected() != 1 {
 			return refuse(connect.CodeAborted, "The import changed. Refresh the checkout.")
 		}
-		if m.Action != "finish" && s.importAssets != nil && (out.Design != "" || len(out.Screens) > 0) {
+		// A standalone component library can be recorded only in the index.
+		if m.Action != "finish" && s.importAssets != nil && (out.Design != "" || len(out.Screens) > 0 || len(index) > 0) {
 			if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, out.Commit, out.Design, out.Screens, index); err != nil {
 				return err
 			}
