@@ -77,15 +77,42 @@ Comparison research handed over on 2026-12-20 adds these rules to the check scri
 - Component defaults and per-screen overrides are stored separately.
   An explicit empty string is kept as a value, and is not treated as missing.
 - The saved master component and a fresh instance of it are checked before any screen that overrides it.
-- Visual fidelity uses two measures side by side.
-  - The pass rule counts clearly different pixels, with a tolerance for anti-aliasing.
-  - A local comparison of contrast, structure and colour in small patches finds thin defects that the pass rule misses, such as a missing border line, a rotated icon or a recoloured button.
-    On 2026-12-20 it found 12 of 12 planted defects on two screens, with no flags on four harmless changes.
-    The pass rule passed all 12 of those defects.
-- The local comparison groups neighbouring flags into regions and names the element each region belongs to.
-  Known capture artefacts, such as a one-pixel bounds mismatch or a focus ring, are normalised explicitly before comparing.
-- Its raw flags do not block an import and do not start an agent.
-  Its limits are calibrated on captures it has not seen, including a product with a heavy user interface.
+- The structural and interaction checks stay independent of the visual comparators.
+  A visual result never passes or fails coverage, placement or behaviour.
+
+## How several visual comparators are combined
+
+The owner decided on 2026-12-20 that every component and screen is compared by several visual comparators.
+
+- The comparators in use are these:
+  - a count of clearly different pixels, with a tolerance for anti-aliasing;
+  - Pixelmatch at a threshold of 0.1;
+  - the structural similarity comparison with the CIE94 colour difference that Playwright offers;
+  - a local comparison of contrast, structure and colour in small patches.
+- Each comparator sees defects that another misses.
+  The research hand-off of 2026-12-20 reported these cases on the first test run's browser captures:
+  - Raising the green channel of the Allow button's fill by 8 of 255 was flagged by the structural similarity comparison alone, on 1,002 pixels.
+  - Erasing 316 pixels of the Sign in screen's top border was flagged by Pixelmatch and the local comparison, while the structural similarity comparison counted no pixels.
+  - Shifting a label by one pixel also split the comparators.
+  - The local comparison found 12 of 12 planted defects with no flags on four harmless changes, while a flat limit of 0.5 percent changed pixels passed all 12.
+- Results are compared by region, not by item.
+  Each comparator's flags are grouped into regions and mapped to the captured element that contains them.
+  Two failing comparators can have found two different defects, so each region is judged on its own.
+- Known capture artefacts are normalised explicitly before any comparison.
+  Examples are a one-pixel bounds mismatch from fractional positions and a focus ring outside a Focused variant.
+- No vote is taken.
+  - A region that every comparator passes is passed.
+  - A region that the comparators disagree on goes to an agent for a targeted decision.
+  - A region that every comparator flags enters the fix rule below.
+- The agent receives one compact review entry for each unique discrepancy.
+  The entry holds both crops, the location, the element and each comparator's score.
+  The agent decides whether the region is a defect or a false positive, and the reason is recorded.
+- Identical repeated instances are reviewed once, and the decision applies to all of them.
+  A recorded decision is reused until the evidence for that region changes, and changed evidence is checked again.
+- A region judged to be a defect follows the owner's fix rule.
+  The agent first writes down what differs, then fixes the cause in the capture library or page script, and runs the comparison again.
+  After three rounds, the agent may pass the region only with a recorded reason, such as a list, live data or a clock.
+- Comparator limits are calibrated on captures the comparators have not seen, including a product with a heavy user interface.
 
 ## How a repeated import updates the design file
 
