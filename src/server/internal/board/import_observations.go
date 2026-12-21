@@ -20,7 +20,11 @@ type previewKey struct{ target, state, viewport string }
 // An unassigned inventory entry still requires proof here.
 func assignedScreens(ctx context.Context, q querier, project, sprint, inventory string, checks []*acceptance.Check) (map[string]bool, error) {
 	ids := map[string]bool{}
+	combinedInteraction := false
 	for _, c := range checks {
+		if acceptance.Tag(c, "screens") != "" && requiresClick(c) {
+			combinedInteraction = true
+		}
 		if id := acceptance.Tag(c, "screen"); id != "" {
 			ids[id] = true
 		}
@@ -28,6 +32,14 @@ func assignedScreens(ctx context.Context, q querier, project, sprint, inventory 
 	extra := inventoryScreens(inventory)
 	if len(extra) == 0 && len(ids) == 0 {
 		return nil, nil
+	}
+	// A combined interaction requirement explicitly includes retained
+	// screens even when another team also owns them.
+	if combinedInteraction {
+		for _, id := range extra {
+			ids[id] = true
+		}
+		return ids, nil
 	}
 	if !slices.ContainsFunc(extra, func(id string) bool { return !ids[id] }) {
 		return ids, nil
@@ -56,6 +68,10 @@ func assignedScreens(ctx context.Context, q querier, project, sprint, inventory 
 	return ids, nil
 }
 
+func requiresClick(c *acceptance.Check) bool {
+	return strings.Contains(strings.ToLower(c.ExpectedResult), "click")
+}
+
 // Read the actual observation ledger, never the evidence text in the verdict.
 // An interrupted reviewer can resume the same submission. A fresh submission,
 // new scope or changed content needs its own evidence.
@@ -73,8 +89,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	for _, c := range checks {
 		linked = linked || acceptance.Tag(c, "components") != ""
 		required = required || acceptance.Tag(c, "screens") != ""
-		text := strings.ToLower(c.ExpectedResult)
-		if strings.Contains(text, "click") {
+		if requiresClick(c) {
 			if key := acceptance.Tag(c, "screen"); key != "" {
 				clickTargets[key] = true
 			} else if acceptance.Tag(c, "screens") != "" {

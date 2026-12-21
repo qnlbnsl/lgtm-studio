@@ -90,6 +90,14 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			if err != nil {
 				return [32]byte{}, err
 			}
+			// Peer assignments may change without a new mockup revision.
+			// Bind the omitted screens to the scope so a newly unassigned
+			// screen can never inherit a pass from registration alone.
+			for _, id := range inventoryScreens(inventory) {
+				if !assigned[id] {
+					fmt.Fprintf(&scope, "\x00retained:%s", id)
+				}
+			}
 			if ids := namedScreens(checks, assigned); len(ids) > 0 && revision > 0 {
 				digest, err = screenDigest(raw, ids)
 				if err != nil {

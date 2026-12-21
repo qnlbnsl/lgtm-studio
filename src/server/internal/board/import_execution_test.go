@@ -130,6 +130,21 @@ func testImportInventory(t *testing.T, scenario string) {
 		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
 		if scenario == "scoped" {
 			checks := acceptance.Checks("sprint/"+id, "- [screens:2] Keep both.\n- [screen:home] Verify home.", "")
+			allClicks := acceptance.Checks("sprint/"+id, "- [screens:2] Click through every screen.\n- [screen:home] Verify home.", "")
+			assigned, err := assignedScreens(ctx, tx, "p1", id, "Screens: home, settings", allClicks)
+			if err != nil || !assigned["settings"] {
+				t.Error("a combined interaction check lost the peer screen", err)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='Other work' WHERE id='peer'"); err != nil {
+				return err
+			}
+			reassigned, err := importSnapshot(ctx, tx, "p1", id, checks, "")
+			if err != nil || reassigned == r.Scope {
+				t.Error("the previous scope survived a transfer of responsibility", err)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screen:settings] Settings.' WHERE id='peer'"); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','click','failed'),($1,$2,$3,1,'screen:settings','','desktop','reviewer-2','x','a','strict-console')`, id, r.Submission, r.Scope[:]); err != nil {
 				return err
 			}
