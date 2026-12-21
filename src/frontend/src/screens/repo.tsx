@@ -1,4 +1,5 @@
 import { actionOptions, requestKey } from '../server/agent-actions';
+import { ThreadView } from '../thread';
 import { repositoryEntry } from './repository-entry';
 import { BasicPublication, basicFields, type BasicAction, RepositorySetupSettings, useInventory } from './repository-import';
 import { modelOptions } from '../model-options';
@@ -356,9 +357,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const importing = !direct && entry?.kind === 'import';
   const canChat = basic && !entry.pending;
   const choosing = direct && (!basic || canChat) && !scan.loading && !scan.error;
-  const saved = entry?.kind === 'ready' || entry?.kind === 'restore';
-  const goal = customGoal ?? (saved || canChat ? '' : t('repositories.page.first_message_template'));
-  const ready = !scan.loading && !scan.error && (!entry || importing || canChat || entry.kind === 'ready');
+  const [showSettings, setShowSettings] = useState(false);
+  const saved = entry?.kind === 'restore';
+  const emptyChat = entry?.kind === 'active' || entry?.kind === 'ready';
+  const goal = customGoal ?? (emptyChat || saved || canChat ? '' : t('repositories.page.first_message_template'));
+  const ready = !scan.loading && !scan.error && (!entry || importing || canChat || emptyChat);
   const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
@@ -473,6 +476,53 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     onChange={(e) => { const value = e.currentTarget.value; edit(() => { if (scan.data) setGoal(undefined); setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
     {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
   </select>;
+  const chatSettings = <>
+    {leadFields(prefix, true)}
+    {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(level)}
+      onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
+      {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
+    </select>)}
+  </>;
+  if (emptyChat) {
+    const name = t('repositories.page.repository_agent');
+    const label = t('ui.composer.message_the_name', { name: name.toLowerCase() });
+    const busy = phase !== 'idle';
+    return <>
+      <div class="panel-head">
+        <span class="avatar sm"><Icon name="network" size={12} /></span>
+        <span class="who truncate">{name}</span>
+        <span class="what truncate grow muted" role="status">{busy ? t('repositories.page.starting') : t('mission.state_word.stopped')}</span>
+        <button type="button" class="icon-btn" aria-label={t('app.sidebar.settings')} aria-expanded={showSettings}
+          disabled={busy} onClick={() => setShowSettings(!showSettings)}><Icon name="settings" size={15} /></button>
+      </div>
+      {showSettings && <div class="col repo-chat-settings">
+        {field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
+        {chatSettings}
+        {entry.kind === 'ready' && entry.summary && <details><summary>Repository summary</summary><p style="white-space:pre-wrap">{entry.summary}</p></details>}
+      </div>}
+      <ThreadView layout="column" rows={[]} resetKey={r.id} real
+        label={t('mission.lead_rows.conversation_with_the_name', { name: name.toLowerCase() })} empty={t('mission.lead_rows.no_messages')} />
+      <form class="mc-box repo-first-message" aria-busy={busy} onSubmit={(e) => { e.preventDefault(); void start(); }}>
+        {setupFailure && <p class="error-text" data-setup-failure>{setupFailure}</p>}
+        {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined}>{why}</p>}
+        <div class="mc-unit"><div class="composer">
+          <textarea aria-label={t('ui.composer.message')} placeholder={label} rows={2} value={goal} disabled={busy}
+            onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                if (canStart && !busy) void start();
+              }
+            }} />
+          <div class="tools-row">
+            <button type="submit" class="send" aria-label={t('ui.composer.send')} disabled={!canStart || busy}>
+              <Icon name="arrow-up" size={15} />
+            </button>
+          </div>
+        </div></div>
+      </form>
+    </>;
+  }
   // A direct import shows its choice as labelled facts, grouped under the button each group belongs to.
   const setupShown = direct && !scan.loading && !scan.error;
   const inventory = scan.data?.inventory;
@@ -484,16 +534,15 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
     {scan.error && <p class="error-text" role="alert">{scan.error} <button class="btn sm" type="button" onClick={scan.refresh}>Retry</button></p>}
     {scan.loading && <p role="status">Checking checkout…</p>}
-    {entry?.kind === 'active' && <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a>}
     {entry?.kind === 'blocked' && <p role="alert">{entry.reason} <button type="button" class="btn sm" onClick={scan.refresh}>Retry scan</button></p>}
     {entry?.kind === 'finish' && <p>Finish the saved setup first. <a class="link" href={href(`/r/${r.id}/settings/import`)}>Review repository setup</a></p>}
     {saved && <div class="col" style="gap:var(--space-2);overflow-wrap:anywhere">
       <strong>Studio</strong>
-      <span>{entry.kind === 'restore' ? 'This checkout has a saved setup. You can restore it without starting an agent.' : 'The repository is ready. Send a message to start the repository agent.'}</span>
+      <span>This checkout has a saved setup. You can restore it without starting an agent.</span>
       {entry.summary && <details><summary>Repository summary</summary><p style="white-space:pre-wrap">{entry.summary}</p></details>}
-      {entry.kind === 'restore' && <div><button type="button" class="btn primary" disabled={phase !== 'idle'} onClick={() => void restore()}>
+      <div><button type="button" class="btn primary" disabled={phase !== 'idle'} onClick={() => void restore()}>
         {phase === 'idle' ? 'Use saved setup' : 'Restoring…'}
-      </button></div>}
+      </button></div>
     </div>}
     {importing && <div class="col" style="gap:var(--space-2);overflow-wrap:anywhere">
       <strong>Studio</strong>
@@ -566,11 +615,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     </div>}
     {ready && <>
       {importing ? <details><summary>Edit import instructions</summary>{firstMessage}</details> : firstMessage}
-      {leadFields(prefix, true)}
-      {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(level)}
-        onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-        {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
-      </select>)}
+      {chatSettings}
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
       <span class="row"><button type="submit" class="btn primary" disabled={!canStart || phase !== 'idle'} aria-busy={phase !== 'idle'}>
         {phase === 'idle' ? importing ? 'Start import' : t('repositories.page.start_repository_agent') : t('repositories.page.starting')}

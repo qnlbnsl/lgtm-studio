@@ -22,7 +22,9 @@ Check the same build, action, viewport and fixtures directly when attributing a 
 For a canvas or stream, inspect a screenshot and verify the expected scene, progression when required and the effect of each required control.
 A pixel change alone cannot prove the scene is correct.
 Report a missing runner capability separately and stop retrying that environment.
-A minor diagnostic can accompany a pass with complete evidence unless a clean console is explicitly required.
+Apply the agreed console checks and their exceptions, including any required direct comparison.
+Only `[console:strict]` automatically blocks every console error.
+A console message alone does not prove a crash. With complete evidence, record incidental diagnostics as minor findings.
 Report a repeated symptom once with the affected views.
 Never pass missing evidence, an isolation violation, or a broken required interaction.
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.

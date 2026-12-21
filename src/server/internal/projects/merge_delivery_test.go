@@ -144,6 +144,9 @@ func testDelivery(t *testing.T, direct, auto bool) {
 	}
 	if auto {
 		storetest.Poll(t, "the automatic remote merge", func() bool { return f.merge(t, project).GetMergeCommit() == merged })
+		if got := f.notices.kinds(); len(got) != 0 {
+			t.Fatalf("direct import sent repository chat notices: %v", got)
+		}
 		if len(mergedImport) != 1 || len(f.link.sent()) != 2 {
 			t.Fatal("Expected one handover and no local sync")
 		}

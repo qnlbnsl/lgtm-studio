@@ -46,7 +46,8 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 ## What you hear without asking
 
 - When the lead of a project that you started finishes a turn, ends a turn in another way, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. The notice names the project. You do not need to poll.
-- You also hear of each merge of a project of this repository, also of one that the owner started: when the owner approves or declines it, when it is merged, and when it is refused.
+- You hear when the owner approves or declines an ordinary project merge, when it succeeds and when it is refused.
+- The import lead handles its own delivery. An import does not start this chat or send you merge notices.
 
 ## Your rules
 

@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -29,10 +30,9 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
-		projects.Migrations(), requests.Migrations(), board.Migrations()); err != nil {
+		projects.Migrations(), requests.Migrations(), agents.Migrations(), board.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	execProjectMigrationSQL(t, f.observer, "CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL)")
 	f.applyLimit(t, f.machine, 4)
 	s := f.projectService(t, f.db, f.commands)
 	var notices []string

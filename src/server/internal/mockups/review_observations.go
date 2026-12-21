@@ -15,12 +15,12 @@ import (
 // page text, credentials, user-entered values or the frame capability.
 func previewOutcome(report []byte, clicks int, goal string, screenshot bool) string {
 	var v struct {
-		Before, After                                    json.RawMessage
-		Completed                                        int
-		Changes                                          []bool
-		Errors                                           []string
-		ConsoleError, RecoveredAutofocus, RuntimeFailure bool
-		LoadFailure                                      *json.RawMessage
+		Before, After                json.RawMessage
+		Completed                    int
+		Changes                      []bool
+		Errors                       []string
+		ConsoleError, RuntimeFailure bool
+		LoadFailure                  *json.RawMessage
 	}
 	if json.Unmarshal(report, &v) != nil {
 		return "failed"
@@ -31,17 +31,12 @@ func previewOutcome(report []byte, clicks int, goal string, screenshot bool) str
 	if v.LoadFailure != nil || len(v.Errors) > 0 || v.Completed != clicks {
 		return "failed"
 	}
-	// Browser exceptions and policy failures above are always blocking.
-	// Console diagnostics are still visible to the independent reviewer.
-	// Preserve already agreed strict checks, including the narrow owner
-	// exception for a recovered autofocus inside the saved frame.
+	// Only the agreed machine tag makes console output a hard gate. A
+	// reviewer evaluates prose checks and their exceptions in context.
+	// A diagnostic still needs the same rendering and interaction proof.
 	prefix := ""
 	if v.ConsoleError {
-		lower := strings.ToLower(goal)
-		strict := strings.Contains(lower, "[console:strict]") || strings.Contains(lower, "without console errors") ||
-			strings.Contains(lower, "no console errors") || strings.Contains(lower, "zero console errors") || strings.Contains(lower, "clean console")
-		exception := !strings.Contains(lower, "[console:strict]") && v.RecoveredAutofocus && clicks > 0 && strings.Contains(lower, "blocked autofocusing on a <input> element in a cross-origin subframe") && strings.Contains(lower, "does not count as a console error")
-		if strict && !exception {
+		if strings.Contains(strings.ToLower(goal), "[console:strict]") {
 			return "strict-console"
 		}
 		prefix = "diagnostic:"
