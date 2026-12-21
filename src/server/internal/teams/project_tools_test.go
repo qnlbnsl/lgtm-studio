@@ -22,12 +22,13 @@ const (
 
 // fakeRepositories stands in for the Projects and Agents parts behind the repository agent's tools.
 type fakeRepositories struct {
-	starts      []projects.AgentProjectStart
-	unavailable map[string]bool
-	list        []projects.AgentProject
-	project     projects.AgentProject
-	messages    []string
-	planErr     error
+	starts          []projects.AgentProjectStart
+	unavailable     map[string]bool
+	list            []projects.AgentProject
+	includeArchived bool
+	project         projects.AgentProject
+	messages        []string
+	planErr         error
 }
 
 // StartProject stores a row for each try, so that a try that the savepoint rolls back leaves none.
@@ -47,7 +48,8 @@ func (f *fakeRepositories) StartProject(ctx context.Context, tx *store.Tx, start
 	return projects.AgentProjectStarted{ProjectID: testProject, Name: "Import the data", LeadID: testWorkLead, Branch: "lgtm/import"}, nil
 }
 
-func (f *fakeRepositories) ListProjects(context.Context, *store.Tx, string) ([]projects.AgentProject, error) {
+func (f *fakeRepositories) ListProjects(_ context.Context, _ *store.Tx, _ string, includeArchived bool) ([]projects.AgentProject, error) {
+	f.includeArchived = includeArchived
 	return f.list, nil
 }
 
@@ -239,11 +241,11 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		repositories.list = []projects.AgentProject{
 			{ID: testProject, Name: "Import the data", LeadState: "working", Branch: "lgtm/import", StartedBy: new(testLead),
 				Merge: &webv1.ProjectMerge{State: webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER}},
-			{ID: "owner-project", Name: "Owner's", LeadState: "stopped"},
+			{ID: "owner-project", Name: "Owner's", LeadState: "stopped", Archived: true},
 		}
-		reply, err := f.call(t, repositoryCall(testLead, 8, &linkv1.ListProjectsRequest{}))
+		reply, err := f.call(t, repositoryCall(testLead, 8, &linkv1.ListProjectsRequest{IncludeArchived: true}))
 		list := reply.GetListProjects().GetProjects()
-		if err != nil || len(list) != 2 || !list[0].GetStartedByCaller() || list[1].GetStartedByCaller() ||
+		if err != nil || !repositories.includeArchived || len(list) != 2 || !list[1].GetArchived() || list[0].GetArchived() || !list[0].GetStartedByCaller() || list[1].GetStartedByCaller() ||
 			list[0].GetLeadState() != linkv1.WorkerState_WORKER_STATE_WORKING || list[1].GetLeadState() != linkv1.WorkerState_WORKER_STATE_STOPPED ||
 			list[0].GetMergeState() != linkv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER {
 			t.Fatalf("list_projects returned %v, %v; want both projects with their states and the caller's own marked.", reply, err)

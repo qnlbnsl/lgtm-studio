@@ -303,7 +303,7 @@ func projectSettingsError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectNoMergeTarget, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errImportProjectLive, errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
+	case errImportFolderRemoved, errImportProjectLive, errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)
@@ -323,6 +323,7 @@ var (
 	// errProjectRepositoryRestore refuses to restore a repository's own project, which only the
 	// removal of its machine archives.
 	errProjectRepositoryRestore = store.NewDomainError("The repository's own project cannot be restored.")
+	errImportFolderRemoved      = store.NewDomainError("The unfinished import cannot be restored because its original checkout is no longer attached.")
 	// errProjectRepositoryRemoved refuses to restore a project whose repository the owner removed.
 	// The project stays readable in the archive.
 	errProjectRepositoryRemoved = store.NewDomainError("The repository of the project was removed.")
@@ -447,22 +448,29 @@ WHERE p.id = $1 FOR KEY SHARE OF r`, id).Scan(&removed); err != nil {
 		if kind == projectKindImport {
 			// A repository has one live import. A concurrent start or restore that passes this
 			// check meets the unique index, which gives the same refusal.
-			var live bool
+			var live, unfinished, attached bool
 			if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM projects o JOIN projects p ON p.repository_id = o.repository_id
-WHERE p.id = $1 AND o.id <> p.id AND o.kind = 'import' AND NOT o.archived AND NOT o.deleted)`, id).Scan(&live); err != nil {
+SELECT EXISTS (SELECT 1 FROM projects o WHERE o.repository_id=p.repository_id AND o.id<>p.id
+               AND o.kind='import' AND NOT o.archived AND NOT o.deleted),
+       NOT EXISTS (SELECT 1 FROM project_stages s WHERE s.project_id=p.id AND s.phase_id IN ('delivery','handover')),
+       EXISTS (SELECT 1 FROM repository_folders f WHERE f.id=p.folder_id AND f.machine_id=p.machine_id AND f.repository_id=p.repository_id)
+FROM projects p WHERE p.id=$1`, id).Scan(&live, &unfinished, &attached); err != nil {
 				return nil, err
 			}
 			if live {
 				return nil, errImportProjectLive
 			}
-			// Claim setup before the unique live project slot, in the same order as start.
-			// An independently saved setup takes priority.
-			if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state)
-SELECT p.repository_id,p.folder_id,'importing' FROM projects p
-WHERE p.id=$1 AND NOT EXISTS (SELECT 1 FROM project_stages s WHERE s.project_id=p.id AND s.phase_id IN ('delivery','handover'))
+			if unfinished {
+				if !attached {
+					return nil, errImportFolderRemoved
+				}
+				// Claim setup before the live project slot, in the same order as start.
+				// An independently saved setup takes priority.
+				if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state)
+SELECT repository_id,folder_id,'importing' FROM projects WHERE id=$1
 ON CONFLICT(repository_id) DO NOTHING`, id); err != nil {
-				return nil, err
+					return nil, err
+				}
 			}
 		}
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", id); err != nil {

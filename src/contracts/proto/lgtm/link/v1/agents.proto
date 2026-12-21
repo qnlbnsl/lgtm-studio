@@ -277,6 +277,8 @@ message StartAgent {
   bool import_worker = 95;
   // On resume only, verify the saved checkout against its original repository before launch.
   CheckoutRecovery checkout_recovery = 96;
+  // A previously started import lead may reopen its recorded branch at a descendant of the selected commit.
+  bool recover_import_branch = 97;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

@@ -274,11 +274,38 @@ func TestSQLiteImportProjectActions(t *testing.T) {
  SELECT project_id,$2,$3,machine_id,id,'Catalog','The guide describes the repository','import','lgtm-studio-import','main',true,$4 FROM agents WHERE id=$1 RETURNING id`, lead, repo, folder, recordsID(t)).Scan(&project); err != nil {
 			return err
 		}
+		checkList := func(repository string, includeArchived bool, count int) {
+			t.Helper()
+			list, err := projects.AgentProjects(ctx, tx, repository, includeArchived)
+			if err != nil || len(list) != count || count == 1 && (list[0].ID != project || list[0].Name != "Catalog" || !list[0].Archived) {
+				t.Fatalf("Archived project lookup: %v %v", list, err)
+			}
+		}
+		checkList(repo, false, 0)
+		checkList(repo, true, 1)
+		checkList(recordsID(t), true, 0)
 		if err := service.RestoreAgentProject(ctx, tx, recordsID(t), project); err != projects.ErrAgentProjectUnknown {
 			t.Fatalf("Foreign restore: %v", err)
 		}
 		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='selected' WHERE id=$1", project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET branch='lgtm-studio-import' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		start := &linkv1.StartAgent{}
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, start); err != nil || !start.RecoverImportBranch || start.GetWorktreeStartPoint() != "selected" || start.GetWorktreeBranch() != "lgtm-studio-import" {
+			t.Fatalf("Stopped import did not recover the recorded branch: %v %v", start, err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed',failure_reason='other',failure_before_start=true,started_at=NULL,session_id=NULL WHERE id=$1", lead); err != nil {
+			return err
+		}
+		retry := &linkv1.StartAgent{}
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || retry.RecoverImportBranch || retry.GetWorktreeStartPoint() != "selected" {
+			t.Fatalf("A failed first launch lost its pin: %v %v", retry, err)
 		}
 		var state string
 		if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND folder_id=$2", repo, folder).Scan(&state); err != nil || state != "importing" {
@@ -288,6 +315,18 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 			t.Fatal("Deleted an active import")
 		}
 		if err := service.ArchiveAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM repository_folders WHERE id=$1", folder); err != nil {
+			return err
+		}
+		checkList(repo, true, 1)
+		restoreErr := service.RestoreAgentProject(ctx, tx, repo, project)
+		if _, reason, ok := projects.AgentProjectRefusal(restoreErr); !ok || reason != "The unfinished import cannot be restored because its original checkout is no longer attached." {
+			t.Fatalf("Missing attachment was not explained: %v", restoreErr)
+		}
+		checkList(repo, true, 1)
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES($1,$2,$3,'/work/catalog')", folder, repo, f.machine); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES($1,$2,'ready','saved')", repo, folder); err != nil {
@@ -308,6 +347,7 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != projects.ErrAgentProjectUnknown {
 			t.Fatalf("Deleted import restored: %v", err)
 		}
+		checkList(repo, true, 0)
 		return tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND state='ready' AND commit_id='saved'", repo).Scan(&state)
 	}); err != nil {
 		t.Fatal(err)

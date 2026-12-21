@@ -21,6 +21,27 @@ import (
 var wantProjectTools = []string{"start_project", "list_projects", "read_project", "stop_project",
 	"merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
+func TestRepositoryChatPostSchema(t *testing.T) {
+	chat := startToolScope(&linkv1.StartAgent{ChatId: "chat", ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY})
+	for _, d := range chat.definitions() {
+		if d["name"] != "post" {
+			continue
+		}
+		schema := d["inputSchema"].(map[string]any)
+		props := schema["properties"].(map[string]any)
+		if props["to_project_id"] == nil || !slices.Contains(schema["required"].([]string), "to_project_id") {
+			t.Fatal("Repository chat must address a project")
+		}
+		for key := range props {
+			if strings.HasPrefix(key, "to_") && key != "to_project_id" {
+				t.Fatal(key)
+			}
+		}
+		return
+	}
+	t.Fatal("Repository chat cannot post")
+}
+
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
 // tools for projects, the plan and chats. No other set lists these tools.
 func TestRepositoryToolSet(t *testing.T) {
@@ -65,6 +86,7 @@ func TestRepositoryToolRequests(t *testing.T) {
 		{"start_project", `{"goal":"Import the data.","harness":"claude","complexity":"low","model_id":"","effort_id":"","merge_target":"","plan_goal_id":""}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_StartProject{StartProject: &linkv1.StartProjectRequest{
 				Goal: "Import the data.", Harness: "claude", Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}}}},
+		{"list_projects", `{"include_archived":true}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListProjects{ListProjects: &linkv1.ListProjectsRequest{IncludeArchived: true}}}},
 		{"list_projects", `{}`, &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListProjects{ListProjects: &linkv1.ListProjectsRequest{}}}},
 		{"read_project", `{"project_id":"p-1"}`,
 			&linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ReadProject{ReadProject: &linkv1.ReadProjectRequest{ProjectId: "p-1"}}}},
@@ -226,8 +248,8 @@ func TestRepositoryToolResults(t *testing.T) {
 			`{"branch":"lgtm/import-the-data-abc123","effort_id":"high","lead_id":"a-1","model_id":"opus","name":"Import the data","project_id":"p-1"}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListProjects{ListProjects: &linkv1.ListProjectsResult{Projects: []*linkv1.ProjectSummary{{
 			ProjectId: "p-1", Name: "Import", LeadState: linkv1.WorkerState_WORKER_STATE_IDLE, Branch: "lgtm/import-abc123",
-			MergeState: linkv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER, StartedByCaller: true}}}}},
-			`{"projects":[{"branch":"lgtm/import-abc123","lead_state":"idle","merge_state":"waiting_for_owner","name":"Import",` +
+			MergeState: linkv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER, StartedByCaller: true, Archived: true}}}}},
+			`{"projects":[{"archived":true,"branch":"lgtm/import-abc123","lead_state":"idle","merge_state":"waiting_for_owner","name":"Import",` +
 				`"project_id":"p-1","started_by_caller":true}]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListProjects{ListProjects: &linkv1.ListProjectsResult{}}},
 			`{"projects":[]}`},
@@ -284,7 +306,7 @@ func TestRepositoryToolRelay(t *testing.T) {
 	const agent, start = "agent-repository", "start-repository"
 	calls := map[string]map[string]any{
 		"start_project":    {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
-		"list_projects":    {},
+		"list_projects":    {"include_archived": true},
 		"read_project":     {"project_id": "p-1"},
 		"stop_project":     {"project_id": "p-1"},
 		"merge_project":    {"project_id": "p-1"},

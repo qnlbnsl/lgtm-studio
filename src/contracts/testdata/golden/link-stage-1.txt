@@ -466,6 +466,7 @@ message lgtm.link.v1.StartProjectResult
   6 effort_id string
   7 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.ListProjectsRequest
+  1 include_archived bool
 message lgtm.link.v1.ListProjectsResult
   1 projects lgtm.link.v1.ProjectSummary repeated
 message lgtm.link.v1.ProjectSummary
@@ -475,6 +476,7 @@ message lgtm.link.v1.ProjectSummary
   4 branch string
   5 merge_state lgtm.link.v1.ProjectMergeState
   6 started_by_caller bool
+  7 archived bool
 message lgtm.link.v1.ReadProjectRequest
   1 project_id string
 message lgtm.link.v1.ReadProjectResult

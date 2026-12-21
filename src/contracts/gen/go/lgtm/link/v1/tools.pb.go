@@ -9570,11 +9570,13 @@ func (x *StartProjectResult) GetModelResolution() *v1.ModelResolution {
 	return nil
 }
 
-// ListProjectsRequest asks for the repository's work and import projects that are not archived.
+// ListProjectsRequest asks for the repository's work and import projects.
 type ListProjectsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Include archived projects alongside active ones. Deleted projects are always excluded.
+	IncludeArchived bool `protobuf:"varint,1,opt,name=include_archived,json=includeArchived,proto3" json:"include_archived,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListProjectsRequest) Reset() {
@@ -9607,10 +9609,17 @@ func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_tools_proto_rawDescGZIP(), []int{70}
 }
 
+func (x *ListProjectsRequest) GetIncludeArchived() bool {
+	if x != nil {
+		return x.IncludeArchived
+	}
+	return false
+}
+
 // ListProjectsResult lists the repository's work and import projects.
 type ListProjectsResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Each work or import project of the repository that is not archived.
+	// Each matching work or import project of the repository.
 	Projects      []*ProjectSummary `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -9668,8 +9677,10 @@ type ProjectSummary struct {
 	MergeState ProjectMergeState `protobuf:"varint,5,opt,name=merge_state,json=mergeState,proto3,enum=lgtm.link.v1.ProjectMergeState" json:"merge_state,omitempty"`
 	// True when the caller started the project.
 	StartedByCaller bool `protobuf:"varint,6,opt,name=started_by_caller,json=startedByCaller,proto3" json:"started_by_caller,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// True when the project is archived.
+	Archived      bool `protobuf:"varint,7,opt,name=archived,proto3" json:"archived,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProjectSummary) Reset() {
@@ -9740,6 +9751,13 @@ func (x *ProjectSummary) GetMergeState() ProjectMergeState {
 func (x *ProjectSummary) GetStartedByCaller() bool {
 	if x != nil {
 		return x.StartedByCaller
+	}
+	return false
+}
+
+func (x *ProjectSummary) GetArchived() bool {
+	if x != nil {
+		return x.Archived
 	}
 	return false
 }
@@ -14542,10 +14560,11 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12\x19\n" +
 	"\bmodel_id\x18\x05 \x01(\tR\amodelId\x12\x1b\n" +
 	"\teffort_id\x18\x06 \x01(\tR\beffortId\x12C\n" +
-	"\x10model_resolution\x18\a \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"\x15\n" +
-	"\x13ListProjectsRequest\"N\n" +
+	"\x10model_resolution\x18\a \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\"@\n" +
+	"\x13ListProjectsRequest\x12)\n" +
+	"\x10include_archived\x18\x01 \x01(\bR\x0fincludeArchived\"N\n" +
 	"\x12ListProjectsResult\x128\n" +
-	"\bprojects\x18\x01 \x03(\v2\x1c.lgtm.link.v1.ProjectSummaryR\bprojects\"\x83\x02\n" +
+	"\bprojects\x18\x01 \x03(\v2\x1c.lgtm.link.v1.ProjectSummaryR\bprojects\"\x9f\x02\n" +
 	"\x0eProjectSummary\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -14555,7 +14574,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12@\n" +
 	"\vmerge_state\x18\x05 \x01(\x0e2\x1f.lgtm.link.v1.ProjectMergeStateR\n" +
 	"mergeState\x12*\n" +
-	"\x11started_by_caller\x18\x06 \x01(\bR\x0fstartedByCaller\"3\n" +
+	"\x11started_by_caller\x18\x06 \x01(\bR\x0fstartedByCaller\x12\x1a\n" +
+	"\barchived\x18\a \x01(\bR\barchived\"3\n" +
 	"\x12ReadProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\xbb\x04\n" +

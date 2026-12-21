@@ -68,7 +68,7 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 	}
 	roots := slices.Clone(lead.Roots)
 	direct := request.ImportLead && importdestination.IsLocalBranch(request.GetWorktreeBranch()) && fullCommitName(request.GetWorktreeStartPoint()) && !request.KeepCheckout
-	path, err := preparePinnedWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead, false, direct)
+	path, err := preparePinnedWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead, false, direct, request.GetRecoverImportBranch())
 	_ = lead.Dir.Close()
 	if err != nil {
 		return nil, startupReason(err), nil
@@ -120,7 +120,7 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 
 // Only a new branch and folder may receive edits from a repository chat.
 func prepareWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh bool) (string, error) {
-	return preparePinnedWorktree(ctx, workspace, agentID, branch, startPoint, lead, fresh, false)
+	return preparePinnedWorktree(ctx, workspace, agentID, branch, startPoint, lead, fresh, false, false)
 }
 
 // A merge commit on GitHub can leave the local import branch behind
@@ -131,7 +131,7 @@ func mergedImportSetup(ctx context.Context, git, dir, tip, base string) bool {
 	})
 }
 
-func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh, pinned bool) (string, error) {
+func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh, pinned, recoverImport bool) (string, error) {
 	git := worktreeGit()
 	if git == "" || lead == nil || lead.Unborn || !validWorktreeFolderName(agentID) ||
 		!filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace || !validWorktreeBranch(ctx, git, branch) {
@@ -159,15 +159,31 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		return "", worktreeFailure(ctx)
 	}
 	defer unlock()
+	// Recovery requires the retained branch to contain the original selection.
+	// Never recreate a missing branch or fast-forward it during recovery.
+	expected := startPoint
+	if recoverImport {
+		if !pinned || startPoint == nil || !fullCommitName(*startPoint) {
+			return "", worktreeFailure(ctx)
+		}
+		tip, err := worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--hash", "refs/heads/"+branch)
+		if err != nil {
+			return "", worktreeFailure(ctx)
+		}
+		if _, err := worktreeGitOutput(ctx, git, lead.Path, "--no-replace-objects", "merge-base", "--is-ancestor", *startPoint, tip); err != nil {
+			return "", worktreeFailure(ctx)
+		}
+		expected = &tip
+	}
 	matchingTip := func() bool {
 		if !pinned {
 			return true
 		}
-		if startPoint == nil || !fullCommitName(*startPoint) {
+		if expected == nil || !fullCommitName(*expected) {
 			return false
 		}
 		tip, err := worktreeGitOutput(ctx, git, target, "rev-parse", "--verify", "HEAD")
-		return err == nil && tip == *startPoint
+		return err == nil && tip == *expected
 	}
 	if _, err := os.Lstat(target); err == nil {
 		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) && matchingTip() && protectWorktree(ctx, git, target) == nil {
@@ -182,7 +198,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 	// show-ref error other than "no result" refuses it as well.
 	ref := "refs/heads/" + branch
 	var basicTip string
-	if pinned {
+	if pinned && !recoverImport {
 		if startPoint == nil || !fullCommitName(*startPoint) {
 			return "", worktreeFailure(ctx)
 		}
@@ -212,7 +228,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		if err == nil {
 			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
 		}
-	case errors.Is(err, errWorktreeNoResult):
+	case errors.Is(err, errWorktreeNoResult) && !recoverImport:
 		var commit string
 		commit, err = worktreeStartCommit(ctx, git, lead.Path, startPoint)
 		if err == nil {
