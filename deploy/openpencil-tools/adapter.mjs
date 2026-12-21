@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const maxDocument = 64 * 1024 * 1024;
+export const maxImport = 16 * 1024 * 1024;
 const maxResult = 48 * 1024;
 const maxRequest = maxResult + 1024;
 
-export function makePencilHandler(definitions, run, inspectFonts) {
+export function makePencilHandler(definitions, run, inspectFonts, importUI) {
   const tools = new Map(definitions
     .filter((tool) => tool.availability === 'default' && tool.capabilities.length > 0 &&
       tool.capabilities.every((capability) => capability === 'document:read' || capability === 'document:write'))
@@ -22,13 +23,25 @@ export function makePencilHandler(definitions, run, inspectFonts) {
     try {
       const form = await request.formData();
       const raw = form.get('request');
-      if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxRequest) {
+      if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxImport + 1024) {
         return refused('The OpenPencil request could not be read.');
       }
       const input = JSON.parse(raw);
       const file = form.get('document');
       const validDocument = file instanceof File &&
         ['document.fig', 'document.pen'].includes(file.name) && file.size <= maxDocument;
+      if (input.operation === 'ui_import' && importUI) {
+        const job = input.arguments;
+        const save = job?.Action !== 'check';
+        if (!['capture','flow','check'].includes(job?.Action) || save !== input.canSave ||
+            (file === null ? job.Action !== 'capture' || job.Node : !validDocument || file.name !== 'document.fig')) {
+          return refused('The interface drawing request is invalid.');
+        }
+        const { result, document } = await importUI(job, file, save, request.signal);
+        if (result?.error) return refused(result.error.slice(0, 512));
+        return reply(result, save ? document : undefined, maxImport);
+      }
+      if (Buffer.byteLength(raw) > maxRequest) return refused('The OpenPencil request is too large.');
       if (input.operation === 'inspect_fonts') {
         if (!validDocument) return refused('The OpenPencil document could not be read.');
         return reply(await inspectFonts(file, request.signal));
@@ -61,9 +74,9 @@ export function makePencilHandler(definitions, run, inspectFonts) {
   };
 }
 
-function reply(result, document) {
+function reply(result, document, limit = maxResult) {
   const data = JSON.stringify(result);
-  if (data === undefined || Buffer.byteLength(data) > maxResult) {
+  if (data === undefined || Buffer.byteLength(data) > limit) {
     return Response.json({ error: 'The OpenPencil tool result is too large.' }, { status: 422 });
   }
   const form = new FormData();
@@ -72,12 +85,12 @@ function reply(result, document) {
   return new Response(form, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-async function boundedOutput(stream) {
+async function boundedOutput(stream, limit) {
   const chunks = [];
   let size = 0;
   for await (const chunk of stream) {
     size += chunk.length;
-    if (size > maxResult) throw new Error('The OpenPencil tool result is too large.');
+    if (size > limit) throw new Error('The OpenPencil tool result is too large.');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -97,13 +110,18 @@ export async function runFontInspection(file, signal) {
   return result;
 }
 
-async function runDocument(file, command, signal, { args, save } = {}) {
+export async function runUIImport(args, file, save, signal) {
+  const script = fileURLToPath(new URL('./ui-import.mjs', import.meta.url));
+  return runDocument(file, [script], signal, { args, save, limit: maxImport });
+}
+
+async function runDocument(file, command, signal, { args, save, limit = maxResult } = {}) {
   const dir = await mkdtemp('/tmp/openpencil-');
   let child;
   let timer;
   const stop = () => child?.kill('SIGKILL');
   try {
-    await writeFile(join(dir, file.name), new Uint8Array(await file.arrayBuffer()), { mode: 0o600 });
+    if (file) await writeFile(join(dir, file.name), new Uint8Array(await file.arrayBuffer()), { mode: 0o600 });
     if (args) await writeFile(join(dir, 'arguments.json'), JSON.stringify(args), { mode: 0o600 });
     child = Bun.spawn([process.execPath, ...command], {
       cwd: dir,
@@ -114,10 +132,10 @@ async function runDocument(file, command, signal, { args, save } = {}) {
     timer = setTimeout(stop, 45_000);
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();
-    const [output, status] = await Promise.all([boundedOutput(child.stdout), child.exited]);
+    const [output, status] = await Promise.all([boundedOutput(child.stdout, limit), child.exited]);
     if (status !== 0) throw new Error('OpenPencil could not complete the operation.');
     const result = JSON.parse(output);
-    if (!save || (result && typeof result.error === 'string')) return { result };
+    if (!save || (limit === maxImport && result?.preserved) || (result && typeof result.error === 'string')) return { result };
     const edited = Bun.file(join(dir, 'edited.fig'));
     if (!(await edited.exists()) || edited.size === 0 || edited.size > maxDocument) {
       throw new Error('OpenPencil could not save the edited design.');

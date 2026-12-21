@@ -51,6 +51,9 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if items[0].NodeId != "1:2" {
 			t.Error("inventory erased prior drawing")
 		}
+		if err := checkUIRules(t, ctx, tx); err != nil {
+			return err
+		}
 		for _, stmt := range []string{
 			"INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','1:2','s')",
 			"INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,scores,browser_crop,design_crop) VALUES ('r','hash','review','{}',$1,$2)",
@@ -106,5 +109,29 @@ func TestUIInventoryKeys(t *testing.T) {
 	c.States = []string{"Disabled", "Disabled"}
 	if uiInventory(extras, req) != nil {
 		t.Fatal("accepted duplicate state")
+	}
+}
+
+func TestUIScriptScope(t *testing.T) {
+	component := &link.UiItem{SourcePath: "Button.ts"}
+	screen := &link.UiItem{Route: "/home"}
+	script := &link.UiPageScript{Route: "/home", Selector: "button", Defaults: []*link.UiText{{Property: "Label"}}}
+	if !validUIScript(component, script) || validUIScript(screen, script) {
+		t.Fatal("component selector")
+	}
+	script.Selector = ""
+	script.Defaults = nil
+	script.Instances = []*link.UiInstance{{Key: "k", Selector: ".one", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
+	if !validUIScript(screen, script) || validUIScript(component, script) {
+		t.Fatal("screen selector")
+	}
+	script.Instances[0].Overrides[0].Property = "of"
+	if validUIScript(screen, script) {
+		t.Fatal("instance may not choose a master by override")
+	}
+	script.Instances = nil
+	script.Route = "//outside"
+	if validUIScript(screen, script) {
+		t.Fatal("external route")
 	}
 }

@@ -49,3 +49,18 @@ func TestDesignFileSaveWritesBinaryIntoTheMainCheckout(t *testing.T) {
 		t.Fatal("a design save outside the checkout was accepted")
 	}
 }
+
+func TestDesignFileFirstSaveIsExclusive(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	req := &linkv1.WriteFile{DesignFile: true, Path: "design.fig", Size: 3}
+	if _, err := c.WriteFile(req, []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WriteFile(req, []byte("two")); err == nil {
+		t.Fatal("overwrote a concurrent creation")
+	}
+	if body, err := os.ReadFile(filepath.Join(f.main, req.Path)); err != nil || string(body) != "one" {
+		t.Fatal(string(body), err)
+	}
+}

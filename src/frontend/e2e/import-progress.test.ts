@@ -281,3 +281,16 @@ test('shared pages and library demos with the same identifier each contribute on
   expect(result.groups[0].items.map(x => x.pct)).toEqual([50, 50]);
   expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
 });
+
+test('the selected drawing counts checked states even when several assignments share it', () => {
+  const one = { count: 1, total: 1, totalKnown: true };
+  const common = { sprintId: '', component: 'web', directory: 'web', suite: '' };
+  const project = (count: number) => buildProgress({ ...empty,
+    cells: [{ kind: 'interface', component: 'web', selected: true }],
+    parts: [
+      { ...common, componentId: 'button', componentsRecorded: one, componentsVerified: one },
+      { ...common, screenId: 'home', screensRecorded: one, screensVerified: { ...one, count } },
+    ] });
+  expect(project(0).groups[0].items[0]).toMatchObject({ state: 'run', done: 1, total: 2, pct: 50 });
+  expect(project(1).groups[0].items[0]).toMatchObject({ state: 'done', done: 2, total: 2, pct: 100 });
+});

@@ -1,0 +1,129 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"path"
+
+	"github.com/jackc/pgx/v5"
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"google.golang.org/protobuf/proto"
+)
+
+// The inventory key includes the state. Each repository row has exactly
+// one owning cell, even when several screens use the same component.
+type uiCounts struct{ total, drawn, passed int }
+
+func (n *uiCounts) add(drawn, passed bool) {
+	n.total++
+	if drawn {
+		n.drawn++
+		if passed {
+			n.passed++
+		}
+	}
+}
+func (n uiCounts) measures() (*web.ImportMeasure, *web.ImportMeasure) {
+	return measure(n.drawn, n.total, n.total > 0), measure(n.passed, n.total, n.total > 0)
+}
+
+func uiMeasures(ctx context.Context, q querier, project string, extras *web.ImportExtras, out *web.GetImportProgressResponse, requiredFile string) error {
+	const kind = web.ImportPart_IMPORT_PART_INTERFACE
+	owners := map[string]bool{}
+	for _, cell := range extras.GetCells() {
+		if cell.Part == kind && cell.Selected {
+			owners[cell.Component] = true
+		}
+	}
+	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.design_path,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
+ i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
+ WHERE p.id=$1 ORDER BY i.cell,i.item_key`, project)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var screens, components uiCounts
+	for rows.Next() {
+		var owner, key, source, file string
+		var drawn, passed bool
+		if err := rows.Scan(&owner, &key, &source, &file, &drawn, &passed); err != nil {
+			return err
+		}
+		if !owners[owner] || source != "" && progressComponent(extras, kind, path.Dir(source)) != owner {
+			continue
+		}
+		drawn = drawn && file != "" && (requiredFile == "" || file == requiredFile)
+		part := &web.ImportProgressPart{Component: owner, Capability: kind, Directory: owner}
+		var one uiCounts
+		one.add(drawn, passed)
+		if source == "" {
+			screens.add(drawn, passed)
+			part.ScreenId = key
+			part.ScreensRecorded, part.ScreensVerified = one.measures()
+		} else {
+			components.add(drawn, passed)
+			part.ComponentId = key
+			part.ComponentsRecorded, part.ComponentsVerified = one.measures()
+		}
+		out.Parts = append(out.Parts, part)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	out.ScreensRecorded, out.ScreensVerified = screens.measures()
+	out.ComponentsRecorded, out.ComponentsVerified = components.measures()
+	return nil
+}
+
+// Delivery is the first point at which all teams' drawing work must
+// coexist in the same registered file. Do not block an earlier partial sprint.
+func uiDeliveryGap(ctx context.Context, q querier, project string) (string, error) {
+	var raw string
+	if err := q.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id=$1", project).Scan(&raw); err != nil {
+		return "", err
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		return "", err
+	}
+	missing := map[string]bool{}
+	for _, cell := range extras.GetCells() {
+		if cell.Selected && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
+			missing[cell.Component] = true
+		}
+	}
+	if len(missing) == 0 {
+		return "", nil
+	}
+	var skipped bool
+	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy='skip')", project).Scan(&skipped); err != nil || skipped {
+		return "", err
+	}
+	var body []byte
+	err = q.QueryRow(ctx, `SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1`, project).Scan(&body)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	var design link.RecordDesignRequest
+	if proto.Unmarshal(body, &design) != nil || design.File == "" {
+		return "The selected interface needs a registered drawing.", nil
+	}
+	var out web.GetImportProgressResponse
+	if err := uiMeasures(ctx, q, project, extras, &out, design.File); err != nil {
+		return "", err
+	}
+	for _, part := range out.Parts {
+		if part.ScreensVerified.GetCount()+part.ComponentsVerified.GetCount() != 1 {
+			return "The interface in " + part.Component + " still has undrawn or unchecked states.", nil
+		}
+		delete(missing, part.Component)
+	}
+	for _, cell := range extras.Cells {
+		if missing[cell.Component] {
+			return "The selected interface in " + cell.Component + " has no drawing inventory.", nil
+		}
+	}
+	return "", nil
+}

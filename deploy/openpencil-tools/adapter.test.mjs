@@ -43,3 +43,18 @@ test('The adapter lists only document tools and refuses writes without a guarded
   assert.equal(await body.get('document').text(), 'saved');
   assert.equal(calls, 1);
 });
+
+test('The bounded import can create a drawing without widening ordinary tool limits', async () => {
+  const handler = makePencilHandler([], null, null, async (job, file, save) => {
+    assert.equal(file, null);
+    assert.equal(save, true);
+    return { result: { node: '1:2' }, document: new Blob(['saved']) };
+  });
+  const argument = { Action: 'capture', spec: 'x'.repeat(65536) };
+  const input = { operation: 'ui_import', arguments: argument, canSave: true };
+  assert.equal((await handler(request(input))).status, 200);
+  for (const patch of [{ canSave: false }, { operation: 'list' }, { arguments: { Action: 'flow' } },
+    { arguments: { Action: 'capture', Node: '1:2' } }]) {
+    assert.equal((await handler(request({ ...input, ...patch }))).status, 422);
+  }
+});

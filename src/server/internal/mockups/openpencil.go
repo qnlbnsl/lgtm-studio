@@ -247,17 +247,21 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 	if response.StatusCode != http.StatusOK {
 		return nil, nil, errPencilUnavailable
 	}
-	return readOpenPencilResponse(response)
+	limit := int64(pencilResultLimit)
+	if input.Operation == "ui_import" {
+		limit = uiBytes
+	}
+	return readOpenPencilResponse(response, limit)
 }
 
-func readOpenPencilResponse(response *http.Response) (json.RawMessage, []byte, error) {
+func readOpenPencilResponse(response *http.Response, limit int64) (json.RawMessage, []byte, error) {
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || kind != "multipart/form-data" || params["boundary"] == "" {
 		return nil, nil, errPencilUnavailable
 	}
-	body := io.LimitReader(response.Body, maxDesignSave+pencilResultLimit+(64<<10))
+	body := io.LimitReader(response.Body, maxDesignSave+limit+(64<<10))
 	form := multipart.NewReader(body, params["boundary"])
-	result, err := readPencilPart(form, "result", pencilResultLimit)
+	result, err := readPencilPart(form, "result", limit)
 	if err != nil || !json.Valid(result) {
 		return nil, nil, errPencilUnavailable
 	}

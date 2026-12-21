@@ -76,6 +76,11 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.total = primary.total;
       item.pct = primary.pct;
     }
+    // A repository drawing can span several assignments. Its state follows
+    // the recorded checks when there is no single sprint to attach to it.
+    if (!row.sprintIds && row.kind === 'interface' && !blocked && primary?.total) {
+      item.state = primary.count === primary.total ? 'done' : 'run';
+    }
     if (!row.sprintIds && row.kind === 'tests') {
       if (row.testingStage === 'configure') item.state = 'done';
       if (row.testingStage === 'deferred') { item.state = 'done'; item.reason = 'deferred'; }

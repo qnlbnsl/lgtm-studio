@@ -3,7 +3,7 @@ package teams
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+
 	"errors"
 	"strings"
 	"time"
@@ -49,7 +49,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 		return refusal, err
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
-	if req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
+	if req.GetCheckUiItem() != nil || req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
@@ -58,7 +58,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 	if tool := req.GetArchitecture(); tool != nil && tool.GetSubmitPlan() == nil && tool.GetAnswer() == nil {
 		return p.call(ctx, tx, machineID, req)
 	}
-	hash, err := requestHash(req)
+	hash, err := link.ToolRequestHash(req)
 	if err != nil {
 		return nil, err
 	}
@@ -103,33 +103,10 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(reply)
-	if err != nil {
-		return nil, err
+	if reply.GetResult() == nil && (req.GetCaptureUiPage() != nil || req.GetAddUiFlow() != nil) {
+		return reply, nil
 	}
-	// Link refuses every call of an earlier start, so its receipts are no longer needed.
-	if _, err := tx.Exec(ctx, "DELETE FROM tool_call_receipts WHERE agent_id = $1 AND start_id <> $2",
-		req.GetAgentId(), req.GetStartId()); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `
-INSERT INTO tool_call_receipts (agent_id, start_id, call_id, request_sha256, reply) VALUES ($1, $2, $3, $4, $5)`,
-		req.GetAgentId(), req.GetStartId(), req.GetCallId(), hash, encoded); err != nil {
-		return nil, err
-	}
-	return reply, nil
-}
-
-// requestHash is the SHA-256 of the call's agent, start, call identifier and tool request. The
-// run is left out, because Link checks it, and a repeated call of the same start keeps its run.
-func requestHash(req *linkv1.CallToolRequest) ([]byte, error) {
-	key := &linkv1.CallToolRequest{AgentId: req.GetAgentId(), StartId: req.GetStartId(), CallId: req.GetCallId(), Tool: req.GetTool()}
-	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(key)
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(encoded)
-	return sum[:], nil
+	return reply, link.SaveToolReceipt(ctx, tx, req, hash, reply)
 }
 
 // call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
@@ -235,7 +212,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return answer(ctx, tx, machineID, req)
 		}
 		return nil, connect.NewError(connect.CodeUnimplemented, errArchitectureMissing)
-	case *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
+	case *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
+		*linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
 		}

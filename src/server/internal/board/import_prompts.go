@@ -59,6 +59,9 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			b.WriteString(roles.DiscoveryPrompt(head, selected) + "\n")
 		}
 		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only selected interface paths in capture assignments.\n", head)
+		if stage.PhaseID == "import" && (setup == "prepare" || setup == "manual") {
+			b.WriteString("For selected interface cells, use record_ui_inventory before capture_ui_page on the running sample preview. Draw components before laptop screens. Add prototype links with add_ui_flow. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Commit and record the drawing with record_design.\n")
+		}
 		if setup == "manual" || setup == "prepare" {
 			failure, err := previews.ImportFailure(ctx, q, stage.ProjectID)
 			if err != nil {

@@ -134,7 +134,7 @@ test('the completed library counts 46 verified components with no screens', asyn
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     const done = step.getByRole('list', { name: 'Done', exact: true });
-    await expect(done.locator('[data-measure="components_recorded"]')).toContainText('Components recorded 46 of 46 (100%)');
+    await expect(done.locator('[data-measure="components_recorded"]')).toContainText('Components drawn 46 of 46 (100%)');
     await expect(done.locator('[data-measure="components_verified"]')).toContainText('46 of 46 (100%)');
     await expect(step.locator('[data-measure^="screens_"]')).toHaveCount(0);
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');

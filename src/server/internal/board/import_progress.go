@@ -25,8 +25,7 @@ import (
 const skipInterfaceOption = 3
 
 // GetImportProgress counts what an import project has recorded and verified, from the records that the
-// server already keeps. A screen counts as verified only when the browser check of its review finds
-// nothing missing, never from the raw observation rows.
+// server already keeps. Selected interface cells use the captured states and their three checks.
 func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[webv1.GetImportProgressRequest]) (*connect.Response[webv1.GetImportProgressResponse], error) {
 	if _, ok := api.SessionVerifier(ctx); !ok {
 		return nil, errSignIn
@@ -61,7 +60,11 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	if extras == nil {
 		selected = !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	}
-	if selected {
+	if selected && extras != nil {
+		if err := uiMeasures(ctx, q, project, extras, out, ""); err != nil {
+			return err
+		}
+	} else if selected {
 		if err := screenMeasures(ctx, q, project, extras, out); err != nil {
 			return err
 		}

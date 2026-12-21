@@ -163,6 +163,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 	if err != nil {
 		return "", "", err
 	}
+	var interfaceSprint string
 	for _, r := range all {
 		item, found := items[r.Number]
 		if !found || item.Pending || item.Exclusion || item.Dropped || item.Removed || item.Text != r.Goal {
@@ -179,6 +180,9 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 			return r.ID, problem, nil
 		}
 		for _, c := range checks {
+			if acceptance.Tag(c, "design") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "components") != "" {
+				interfaceSprint = r.ID
+			}
 			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {
 				return r.ID, problem, nil
 			}
@@ -199,6 +203,9 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 	}
 	if len(all) == 0 {
 		return "", "An import needs at least one verified deliverable.", nil
+	}
+	if problem, err := uiDeliveryGap(ctx, q, project); problem != "" || err != nil {
+		return interfaceSprint, problem, err
 	}
 	return "", "", nil
 }

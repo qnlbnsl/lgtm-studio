@@ -416,3 +416,28 @@ func TestScreenPathInventory(t *testing.T) {
 		return nil
 	})
 }
+
+func TestSQLiteSelectedUIProgress(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("selected interface counts", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture blob,checked integer,placement_ok integer,interaction_ok integer,visual_ok integer);
+ INSERT INTO ui_items VALUES
+ ('r1','web','save','web/button.ts','design.fig','1:2','a','data',1,1,1,1),
+ ('r1','web','home','','design.fig','1:3','b','data',1,1,0,1),
+ ('r1','web','other','','','','',NULL,0,0,0,0),
+ ('r1','web','nested','web/skip/item.ts','design.fig','1:5','d','data',1,1,1,1),
+ ('r1','web/skip','skipped','','design.fig','1:4','c','data',1,1,1,1)`); err != nil {
+			t.Fatal(err)
+		}
+		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: kind, Selected: true}, {Component: "web/skip", Part: kind}}}
+		var out webv1.GetImportProgressResponse
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, ""); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
+			t.Fatal(&out)
+		}
+		return nil
+	})
+}

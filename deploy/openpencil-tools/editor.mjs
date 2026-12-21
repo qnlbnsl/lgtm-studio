@@ -3,7 +3,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { SceneGraph } from '@open-pencil/scene-graph';
 import { toJsonSchema } from '@valibot/to-json-schema';
 import { createToolDescriptors } from './dist/tools.mjs';
-import { makePencilHandler, maxDocument, runFontInspection, runPinnedTool } from './adapter.mjs';
+import { makePencilHandler, maxDocument, maxImport, runUIImport, runFontInspection, runPinnedTool } from './adapter.mjs';
 
 const core = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
 const definitions = createToolDescriptors(false).flatMap((descriptor) => {
@@ -11,7 +11,7 @@ const definitions = createToolDescriptors(false).flatMap((descriptor) => {
   if (!tool || tool.execution.mutation === 'view') return [];
   return [{ ...descriptor, inputSchema: toJsonSchema(tool.input, { errorMode: 'ignore' }) }];
 });
-const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection);
+const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection, runUIImport);
 
 if (process.argv.includes('--verify')) {
   async function verifyRequest(input, document) {
@@ -48,7 +48,7 @@ if (process.argv.includes('--verify')) {
   console.log('The pinned OpenPencil document tools edited and reopened a design.');
 } else {
   const server = Bun.serve({
-    port: 8081, idleTimeout: 60, maxRequestBodySize: maxDocument + 128 * 1024,
+    port: 8081, idleTimeout: 60, maxRequestBodySize: maxDocument + maxImport + 128 * 1024,
     fetch: (request) => new URL(request.url).pathname === '/health' && request.method === 'GET'
       ? new Response(null, { status: 204 }) : fetch(request),
   });

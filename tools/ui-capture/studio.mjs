@@ -54,7 +54,11 @@ async function capture(script) {
     if (script.focus) await page.locator(script.focus).focus();
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
-    await page.evaluate(async () => { window.uiCapture.freeze(); await document.fonts.ready; });
+    await page.evaluate(async () => {
+      window.uiCapture.freeze();
+      await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
+      await document.fonts.ready;
+    });
     for (const item of script.instances || []) {
       const matches = page.locator(item.selector);
       await matches.first().waitFor({ state: 'visible' });
@@ -83,7 +87,29 @@ async function capture(script) {
       for (const child of n.children || []) await raster(child);
     }
     await raster(spec);
-    return { spec, browser: base64(shot), fonts: [...fonts.values()], script, landed: new URL(page.url()).href.slice(origin.length) };
+    const faces = await page.evaluate(() => {
+      const found = [];
+      function collect(sheet) {
+        let rules;
+        try { rules = sheet.cssRules; } catch { return; }
+        for (const rule of rules) {
+          if (rule instanceof CSSFontFaceRule) {
+            const css = rule.style;
+            for (const [, path] of css.getPropertyValue('src').matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+              found.push({ url: new URL(path, sheet.href || document.baseURI).href,
+                family: css.fontFamily.replace(/["']/g, ''), weight: css.fontWeight || '400',
+                style: css.fontStyle || 'normal', range: css.unicodeRange });
+            }
+          } else if (rule.styleSheet) collect(rule.styleSheet);
+        }
+      }
+      for (const sheet of document.styleSheets) collect(sheet);
+      return found;
+    });
+    const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
+    const final = new URL(page.url());
+    if (final.origin !== origin) throw Error('navigation');
+    return { spec, browser: base64(shot), fonts: loaded, script, landed: final.href.slice(origin.length) };
   } finally { await browser.close(); }
 }
 

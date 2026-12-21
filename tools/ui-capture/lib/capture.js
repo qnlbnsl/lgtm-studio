@@ -1,5 +1,5 @@
 // Capture library, browser side. It is injected into the rendered product and reads boxes, computed
-// styles, text runs and icons. It returns plain node specs (JSON). lib/jsx.mjs turns specs into
+// styles, text runs and icons. It returns plain node specs (JSON). The OpenPencil adapter turns specs into
 // OpenPencil JSX, and OpenPencil's own tools write the nodes.
 (() => {
   const R = (n) => Math.round(n * 100) / 100;

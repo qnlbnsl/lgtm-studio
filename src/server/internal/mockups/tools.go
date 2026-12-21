@@ -245,6 +245,14 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_DecideUiRegion:
+		extras, err := uiScope(ctx, tx, caller, role)
+		if err != nil {
+			return nil, err
+		}
+		return decideUI(ctx, tx, caller.repositoryID, extras, tool.DecideUiRegion)
+	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
+		return s.prepareUI(ctx, tx, caller, role, req)
 	case *linkv1.CallToolRequest_RecordUiInventory:
 		return recordUIInventory(ctx, tx, caller, role, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:

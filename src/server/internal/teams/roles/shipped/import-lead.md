@@ -77,6 +77,7 @@ If a requested preview requires product refactoring, record a recommendation for
 ## Check the running interface before saving mockups
 
 For Prepare when needed or Run with existing packages, have the team lead call `start_import_preview` in the team worktree.
+For selected interface cells during Import, use a running sample preview. Stop interface work and report the cause if it cannot run. Use `record_ui_inventory` for every source component, route and state. Use `capture_ui_page` for components first, then laptop screens with explicit instances. Use `add_ui_flow` for each click destination. Use `check_ui_item` for masters and fresh instances before screens. Follow every page. Use `decide_ui_region` once per unique discrepancy, with a reason. Revisit uncertain comparisons in a second pass. Describe defects before fixing the script or library and recapturing. Only three changed fix rounds permit an explained override. Placement and interaction failures require correction. Preserve editor changes. Commit the returned drawing and register it with `record_design`.
 Supply a name, a project start command without installation steps and an unused loopback port.
 Use the same tool for your import checkout when authorized.
 The reviewer needs the preview from the team worktree.

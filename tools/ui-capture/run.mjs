@@ -6,7 +6,7 @@ import { boxesOf } from './lib/regions.mjs';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
 import { signIn } from './lib/live.mjs';
-import { toJsx, componentSetJsx } from './lib/jsx.mjs';
+import { toJsx, componentSetJsx } from '../../deploy/openpencil-tools/jsx.mjs';
 import { expectedTexts } from './lib/textcheck.mjs';
 import { calibrateTexts } from './lib/calibrate.mjs';
 const require = createRequire(import.meta.url);

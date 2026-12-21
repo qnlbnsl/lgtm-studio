@@ -241,7 +241,7 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 			if state.callTool == nil {
 				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
 			}
-			if msg.GetReadDesignRecord().GetKind() == "preview" {
+			if msg.GetReadDesignRecord().GetKind() == "preview" || msg.GetCaptureUiPage() != nil || msg.GetCheckUiItem() != nil || msg.GetAddUiFlow() != nil {
 				preview = nil
 				ctx = context.WithValue(ctx, previewKey{}, &preview)
 			}
