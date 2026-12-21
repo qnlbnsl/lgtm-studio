@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -19,15 +20,18 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err := shapeImportForm(req, form); err != nil {
 		return err
 	}
-	var assigned, parts string
-	err := tx.QueryRow(ctx, `SELECT p.id,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
+	var assigned, parts, extras string
+	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &parts)
+ AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return askInvalid("Only the direct import lead can ask a scope question during Define.")
 	}
 	if err != nil {
 		return err
+	}
+	if extras != "" && req.ImportChoice != "environment" {
+		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
 	}
 	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
@@ -87,6 +91,14 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 		}
 		labels := map[string]bool{}
 		for _, option := range req.Options {
+			if len(option.ComponentPaths) > 32 || req.ImportChoice != "products" && len(option.ComponentPaths) > 0 {
+				return askInvalid("Only product options can list up to 32 component paths.")
+			}
+			for _, path := range option.ComponentPaths {
+				if !fs.ValidPath(path) || !cleanText(path, 1024) {
+					return askInvalid("Each component path must be relative to the repository.")
+				}
+			}
 			key := strings.ToLower(strings.TrimSpace(option.GetLabel()))
 			if key == "" || labels[key] || strings.TrimSpace(option.GetDescription()) == "" {
 				return askInvalid("Use distinct labels and explain each option with evidence.")
@@ -117,7 +129,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			q.Options = []*linkv1.QuestionOption{
 				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
 				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
-				{Label: "Configure and run", Description: "Run preparation and all suites once in isolated test environments. Apply settings after merge."},
+				{Label: "Configure and run", Description: "Run preparation and the selected suites once in isolated test environments. Apply settings after merge."},
 			}
 			form.SuggestedOptions = []uint32{1}
 		} else {

@@ -375,6 +375,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			delete(preview, "diagnostic")
 		}
 		value = preview
+	case *linkv1.CallToolResponse_ReadImportExtras:
+		value = toolValue(result.ReadImportExtras.ProtoReflect())
 	case *linkv1.CallToolResponse_DeferImportBaseline:
 		value = map[string]any{"deferred": true}
 	case *linkv1.CallToolResponse_SetReadUp:
@@ -631,7 +633,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, refusal
 	}
-	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "defer_import_baseline" {
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "read_import_extras" || name == "defer_import_baseline" {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
@@ -892,6 +894,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
+		toolSchema{"read_import_extras", object("Read the owner’s saved Extras for your import project. Absent extras means undecided. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
 			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
 			map[string]any{"commit": str("The full original import commit.")}, "commit")})
@@ -1151,9 +1154,9 @@ func testToolDefinitions(str func(string) map[string]any,
 			"the run's identifier and its suites at once; when the run ends, its outcome, its failed tests and its "+
 			"slowest tests reach you in a message. read_test_run reads the whole run.", map[string]any{
 			"scope": map[string]any{"type": "string", "enum": []string{"changed", "all"}, "description": "changed " +
-				"runs the tests that your changes can affect, and all runs every test. Absent for changed."},
+				"runs the tests that your changes can affect, and all runs every test within the named suites. Absent for changed."},
 			"suites": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32},
-				"maxItems": 16, "description": "The keys of the suites to run. Absent for every suite."},
+				"maxItems": 16, "description": "The keys of the suites to run. For a confirmed import baseline pass exactly the nonempty suites from read_import_extras. Otherwise absent means every suite."},
 			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
 				"description": "A commit of your checkout to test: 40 or 64 lowercase hexadecimal characters. " +
 					"Absent for your checkout as it is now."},
@@ -1182,8 +1185,9 @@ func askToolDefinitions(str func(string) map[string]any,
 	}
 	option := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"label"},
 		"properties": map[string]any{
-			"label":       text(256, "The option's label."),
-			"description": text(1024, "What the option means. Absent for none."),
+			"label":           text(256, "The option's label."),
+			"component_paths": map[string]any{"type": "array", "items": text(1024, "Repository-relative component path."), "maxItems": 32, "description": "For products only. Include shared dependencies in every product that uses them."},
+			"description":     text(1024, "What the option means. Absent for none."),
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
@@ -1203,7 +1207,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
-				"description": "Only during Define for a direct import. Give the question and evidence. For products add options with names and supporting paths, plus active_products. For previews offer only feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
+				"description": "Only during Define for a direct import. Give the question and evidence. For products add options with names and supporting paths, plus active_products. Consult read_import_extras first. Reuse confirmed scope instead of asking about it. For previews offer only feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
 				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Omit automatic Studio setup, publishing and merging. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
@@ -1421,7 +1425,7 @@ func (s toolScope) names() []string {
 	// Match the server's stored-role checks before advertising a tool to any harness.
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool {
 		switch name {
-		case "plan_sprint", "write_end_result", "move_project", proposeModelsTool, readPromotedChatTool, "set_read_up", "defer_import_baseline":
+		case "plan_sprint", "write_end_result", "move_project", proposeModelsTool, readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras":
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
@@ -1444,7 +1448,7 @@ func (s toolScope) setNames() []string {
 	switch s.toolSet {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		if s.importLead {
-			return append(slices.Clone(leadToolNames), "record_design", "set_read_up", "start_import_preview", "defer_import_baseline")
+			return append(slices.Clone(leadToolNames), "record_design", "set_read_up", "start_import_preview", "defer_import_baseline", "read_import_extras")
 		}
 		return leadToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:

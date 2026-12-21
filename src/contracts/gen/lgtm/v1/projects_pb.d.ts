@@ -2334,13 +2334,12 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
   importScreensAsYouGo: boolean;
 
   /**
-   * The owner's choice for each cell of the Extras step, one entry for each component and kind of extra that the
-   * owner saw, selected or not. A cell that has no entry was never shown. Unit 9 of the import wizard derives its
-   * "Not in this import" group from the entries with selected false. Only an import project can hold entries.
+   * Absent until Finish commits the decision, even when the owner skips every cell.
+   * Only FinishImportExtras writes the decision and the two switches.
    *
-   * @generated from field: repeated lgtm.v1.ImportExtraChoice import_extras = 17;
+   * @generated from field: lgtm.v1.ImportExtras import_extras = 17;
    */
-  importExtras: ImportExtraChoice[];
+  importExtras?: ImportExtras | undefined;
 };
 
 /**
@@ -2348,6 +2347,66 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
  * Use `create(ProjectSettingsSchema)` to create a new message.
  */
 export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
+
+/**
+ * @generated from message lgtm.v1.ImportExtras
+ */
+export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
+  /**
+   * @generated from field: lgtm.v1.ImportExtras.Path path = 1;
+   */
+  path: ImportExtras_Path;
+
+  /**
+   * Includes unselected cells so progress can group deferred work by component.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice cells = 2;
+   */
+  cells: ImportExtraChoice[];
+
+  /**
+   * Server-resolved suite keys. Empty means no baseline is authorized.
+   *
+   * @generated from field: repeated string suites = 3;
+   */
+  suites: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportExtras.
+ * Use `create(ImportExtrasSchema)` to create a new message.
+ */
+export declare const ImportExtrasSchema: GenMessage<ImportExtras>;
+
+/**
+ * @generated from enum lgtm.v1.ImportExtras.Path
+ */
+export enum ImportExtras_Path {
+  /**
+   * @generated from enum value: PATH_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PATH_CHOOSE_NOW = 1;
+   */
+  CHOOSE_NOW = 1,
+
+  /**
+   * @generated from enum value: PATH_AS_YOU_GO = 2;
+   */
+  AS_YOU_GO = 2,
+
+  /**
+   * @generated from enum value: PATH_SKIP = 3;
+   */
+  SKIP = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportExtras.Path.
+ */
+export declare const ImportExtras_PathSchema: GenEnum<ImportExtras_Path>;
 
 /**
  * ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.

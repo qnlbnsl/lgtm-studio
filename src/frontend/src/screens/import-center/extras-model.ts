@@ -10,19 +10,26 @@ export type Level = 1 | 2 | 3 | 4 | 5;
 
 /** The range of elapsed time of one extra, in minutes, with its complexity and what it was counted from. */
 export interface Estimate { level: Level; low: number; high: number; count: number }
-/** A cell holds an estimate, or says why it has none: the component has nothing of that kind, or its count is partial. */
-export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' };
-export interface ExtrasComponent { name: string; path: string; shared: boolean; tests: Cell; ui: Cell }
+/** Only a measured absence removes a cell. A partial count or a missing estimate leaves the choice available. */
+export type Cell = { estimate: Estimate } | { absent: 'none' | 'partial' | 'unknown' };
+export interface ExtrasComponent { name: string; path: string; shared: boolean; database?: boolean; signIn?: boolean; tests: Cell; ui: Cell }
 
 export const keyOf = (component: ExtrasComponent, cap: Cap): string => component.path + ':' + cap;
 export const estimateOf = (cell: Cell): Estimate | undefined => 'estimate' in cell ? cell.estimate : undefined;
 
+export interface ProductScope { paths: Set<string>; shared: Set<string>; pending: boolean }
+export const eligible = (cell: Cell) => 'estimate' in cell || cell.absent !== 'none';
+
 const toLevel = (n: number): Level => (n >= 5 ? 5 : n <= 1 ? 1 : n) as Level;
 const cellOf = (estimates: ImportPartEstimate[], part: ImportPart, component: ArchitectureComponent): Cell => {
   const found = estimates.find(e => e.part === part && e.component === component.name);
-  return found
-    ? { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } }
-    : { absent: component.countsPartial ? 'partial' : 'none' };
+  if (component.countsPartial) return { absent: 'partial' };
+  if (found) return { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } };
+  // Component libraries can have reusable views without a single route.
+  const library = /(^|\/)(ui|ui-kit|design-system|components)$/i.test(component.name)
+    || component.examples.some(path => /\.(tsx|jsx|vue|svelte)$/i.test(path) && !/\.(test|spec)\./i.test(path));
+  const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || library;
+  return { absent: available ? 'unknown' : 'none' };
 };
 
 const humanize = (path: string): string => {
@@ -31,15 +38,24 @@ const humanize = (path: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** The grid of a scan: a row for each component that has an estimate or a partial count of tests or screens. */
-export function componentsOf(components: ArchitectureComponent[], estimates: ImportPartEstimate[]): ExtrasComponent[] {
-  return components
-    .map(c => ({ name: humanize(c.name), path: c.name, shared: false, tests: cellOf(estimates, ImportPart.TESTS, c), ui: cellOf(estimates, ImportPart.INTERFACE, c) }))
-    .filter(c => estimateOf(c.tests) || estimateOf(c.ui) || 'absent' in c.tests && c.tests.absent === 'partial' || 'absent' in c.ui && c.ui.absent === 'partial');
+/** Products names shared paths on each card. A path is counted only once. */
+export function componentsOf(components: ArchitectureComponent[], estimates: ImportPartEstimate[], scope?: ProductScope): ExtrasComponent[] {
+  const rows = new Map<string, ExtrasComponent>();
+  for (const c of components) {
+    if (scope && !scope.paths.has(c.name)) continue;
+    const tests = cellOf(estimates, ImportPart.TESTS, c), ui = cellOf(estimates, ImportPart.INTERFACE, c);
+    if (!eligible(tests) && !eligible(ui)) continue;
+    rows.set(c.name, {
+      name: humanize(c.name), path: c.name, shared: scope?.shared.has(c.name) ?? false, tests, ui,
+      signIn: c.examples.some(path => /sign[-_]?in|login/i.test(path)),
+      database: c.dependencies.some(d => /postgres|mysql|mariadb/i.test(d)),
+    });
+  }
+  return [...rows.values()];
 }
 
 /** One selected cell. */
-export interface Item { component: ExtrasComponent; cap: Cap; estimate: Estimate }
+export interface Item { component: ExtrasComponent; cap: Cap; estimate?: Estimate }
 
 /** The estimate of a selection. */
 export interface Combined { items: Item[]; low: number; high: number; level: Level; agents: number; drivers: Item[] }
@@ -48,7 +64,7 @@ export interface Combined { items: Item[]; low: number; high: number; level: Lev
 export function itemsOf(components: ExtrasComponent[], selected: ReadonlySet<string>): Item[] {
   return components.flatMap(component => CAPS.flatMap(cap => {
     const estimate = estimateOf(component[cap]);
-    return estimate && selected.has(keyOf(component, cap)) ? [{ component, cap, estimate }] : [];
+    return eligible(component[cap]) && selected.has(keyOf(component, cap)) ? [{ component, cap, estimate }] : [];
   }));
 }
 
@@ -57,16 +73,19 @@ export function itemsOf(components: ExtrasComponent[], selected: ReadonlySet<str
  * The complexity is the largest of the pieces, and one more when more than three are selected.
  */
 export function combine(items: Item[]): Combined | null {
-  if (!items.length) return null;
+  const estimates = items.flatMap(i => i.estimate ? [i.estimate] : []);
+  if (!items.length || estimates.length !== items.length) return null;
   const par = (values: number[]) => {
     const longest = Math.max(...values);
     return Math.round((longest + 0.3 * (values.reduce((a, b) => a + b, 0) - longest)) / 5) * 5;
   };
-  const level = Math.min(5, Math.max(...items.map(i => i.estimate.level)) + (items.length > 3 ? 1 : 0)) as Level;
+  const level = Math.min(5, Math.max(...estimates.map(e => e.level)) + (items.length > 3 ? 1 : 0)) as Level;
+  const low = estimates.length === 1 ? estimates[0]!.low : Math.max(1, par(estimates.map(e => e.low)));
+  const high = estimates.length === 1 ? estimates[0]!.high : Math.max(low + 1, par(estimates.map(e => e.high)));
   return {
     items, level, agents: Math.min(items.length, 4),
-    low: Math.max(1, par(items.map(i => i.estimate.low))), high: Math.max(par(items.map(i => i.estimate.high)), 1),
-    drivers: items.slice().sort((a, b) => b.estimate.high - a.estimate.high).slice(0, 3),
+    low, high,
+    drivers: items.slice().sort((a, b) => b.estimate!.high - a.estimate!.high).slice(0, 3),
   };
 }
 

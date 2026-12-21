@@ -2702,9 +2702,12 @@ type QuestionOption struct {
 	// The masked label.
 	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
 	// The masked description.
-	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// The tracked folders that the option stands for, each relative to the repository root with / between
+	// folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+	ComponentPaths []string `protobuf:"bytes,3,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *QuestionOption) Reset() {
@@ -2749,6 +2752,13 @@ func (x *QuestionOption) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *QuestionOption) GetComponentPaths() []string {
+	if x != nil {
+		return x.ComponentPaths
+	}
+	return nil
 }
 
 // QuestionAnswers holds the answers of a form.
@@ -2852,11 +2862,148 @@ func (x *QuestionAnswer) GetText() string {
 	return ""
 }
 
+// The path, switches and complete set of offered cells.
+type FinishImportExtrasRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The direct import project.
+	ProjectId string `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// The path and individual component choices.
+	Extras *ImportExtras `protobuf:"bytes,2,opt,name=extras,proto3" json:"extras,omitempty"`
+	// Whether to register tests on first use.
+	TestsAsYouGo bool `protobuf:"varint,3,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
+	// Whether to capture screens before the first change.
+	ScreensAsYouGo bool `protobuf:"varint,4,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *FinishImportExtrasRequest) Reset() {
+	*x = FinishImportExtrasRequest{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishImportExtrasRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishImportExtrasRequest) ProtoMessage() {}
+
+func (x *FinishImportExtrasRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishImportExtrasRequest.ProtoReflect.Descriptor instead.
+func (*FinishImportExtrasRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *FinishImportExtrasRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *FinishImportExtrasRequest) GetExtras() *ImportExtras {
+	if x != nil {
+		return x.Extras
+	}
+	return nil
+}
+
+func (x *FinishImportExtrasRequest) GetTestsAsYouGo() bool {
+	if x != nil {
+		return x.TestsAsYouGo
+	}
+	return false
+}
+
+func (x *FinishImportExtrasRequest) GetScreensAsYouGo() bool {
+	if x != nil {
+		return x.ScreensAsYouGo
+	}
+	return false
+}
+
+// The committed decision, including the selected suites.
+type FinishImportExtrasResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The path and individual component choices.
+	Extras *ImportExtras `protobuf:"bytes,1,opt,name=extras,proto3" json:"extras,omitempty"`
+	// Whether to register tests on first use.
+	TestsAsYouGo bool `protobuf:"varint,2,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
+	// Whether to capture screens before the first change.
+	ScreensAsYouGo bool `protobuf:"varint,3,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *FinishImportExtrasResponse) Reset() {
+	*x = FinishImportExtrasResponse{}
+	mi := &file_lgtm_v1_requests_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishImportExtrasResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishImportExtrasResponse) ProtoMessage() {}
+
+func (x *FinishImportExtrasResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_requests_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishImportExtrasResponse.ProtoReflect.Descriptor instead.
+func (*FinishImportExtrasResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_requests_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *FinishImportExtrasResponse) GetExtras() *ImportExtras {
+	if x != nil {
+		return x.Extras
+	}
+	return nil
+}
+
+func (x *FinishImportExtrasResponse) GetTestsAsYouGo() bool {
+	if x != nil {
+		return x.TestsAsYouGo
+	}
+	return false
+}
+
+func (x *FinishImportExtrasResponse) GetScreensAsYouGo() bool {
+	if x != nil {
+		return x.ScreensAsYouGo
+	}
+	return false
+}
+
 var File_lgtm_v1_requests_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/requests.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\"\x16\n" +
+	"\x16lgtm/v1/requests.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\x1a\x16lgtm/v1/projects.proto\"\x16\n" +
 	"\x14WatchRequestsRequest\"\xc9\x01\n" +
 	"\x15WatchRequestsResponse\x12(\n" +
 	"\x03all\x18\x01 \x01(\v2\x14.lgtm.v1.RequestListH\x00R\x03all\x12(\n" +
@@ -3034,16 +3181,27 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"background\x88\x01\x01\x12\x1b\n" +
 	"\x06impact\x18\a \x01(\tH\x01R\x06impact\x88\x01\x01B\r\n" +
 	"\v_backgroundB\t\n" +
-	"\a_impact\"H\n" +
+	"\a_impact\"q\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"D\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12'\n" +
+	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPaths\"D\n" +
 	"\x0fQuestionAnswers\x121\n" +
 	"\aanswers\x18\x01 \x03(\v2\x17.lgtm.v1.QuestionAnswerR\aanswers\"L\n" +
 	"\x0eQuestionAnswer\x12\x18\n" +
 	"\aoptions\x18\x01 \x03(\rR\aoptions\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
-	"\x05_text*j\n" +
+	"\x05_text\"\xbb\x01\n" +
+	"\x19FinishImportExtrasRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12-\n" +
+	"\x06extras\x18\x02 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
+	"\x0ftests_as_you_go\x18\x03 \x01(\bR\ftestsAsYouGo\x12)\n" +
+	"\x11screens_as_you_go\x18\x04 \x01(\bR\x0escreensAsYouGo\"\x9d\x01\n" +
+	"\x1aFinishImportExtrasResponse\x12-\n" +
+	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
+	"\x0ftests_as_you_go\x18\x02 \x01(\bR\ftestsAsYouGo\x12)\n" +
+	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo*j\n" +
 	"\rLeadGrantKind\x12\x1f\n" +
 	"\x1bLEAD_GRANT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LEAD_GRANT_KIND_PLAN\x10\x01\x12\x1e\n" +
@@ -3087,10 +3245,11 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x13REQUEST_ACTION_TOOL\x10\x05\x12\x17\n" +
 	"\x13REQUEST_ACTION_MODE\x10\x06\x12\x1a\n" +
 	"\x16REQUEST_ACTION_SANDBOX\x10\a\x12 \n" +
-	"\x1cREQUEST_ACTION_PERSONAL_FILE\x10\b2\x9a\x04\n" +
+	"\x1cREQUEST_ACTION_PERSONAL_FILE\x10\b2\xf9\x04\n" +
 	"\x0eRequestService\x12P\n" +
 	"\rWatchRequests\x12\x1d.lgtm.v1.WatchRequestsRequest\x1a\x1e.lgtm.v1.WatchRequestsResponse0\x01\x12N\n" +
-	"\rAnswerRequest\x12\x1d.lgtm.v1.AnswerRequestRequest\x1a\x1e.lgtm.v1.AnswerRequestResponse\x12n\n" +
+	"\rAnswerRequest\x12\x1d.lgtm.v1.AnswerRequestRequest\x1a\x1e.lgtm.v1.AnswerRequestResponse\x12]\n" +
+	"\x12FinishImportExtras\x12\".lgtm.v1.FinishImportExtrasRequest\x1a#.lgtm.v1.FinishImportExtrasResponse\x12n\n" +
 	"\x17WatchPermissionSettings\x12'.lgtm.v1.WatchPermissionSettingsRequest\x1a(.lgtm.v1.WatchPermissionSettingsResponse0\x01\x12f\n" +
 	"\x15SetPermissionSettings\x12%.lgtm.v1.SetPermissionSettingsRequest\x1a&.lgtm.v1.SetPermissionSettingsResponse\x12G\n" +
 	"\n" +
@@ -3111,7 +3270,7 @@ func file_lgtm_v1_requests_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_requests_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_lgtm_v1_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_lgtm_v1_requests_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_lgtm_v1_requests_proto_goTypes = []any{
 	(LeadGrantKind)(0),                      // 0: lgtm.v1.LeadGrantKind
 	(RequestState)(0),                       // 1: lgtm.v1.RequestState
@@ -3149,22 +3308,25 @@ var file_lgtm_v1_requests_proto_goTypes = []any{
 	(*QuestionOption)(nil),                  // 33: lgtm.v1.QuestionOption
 	(*QuestionAnswers)(nil),                 // 34: lgtm.v1.QuestionAnswers
 	(*QuestionAnswer)(nil),                  // 35: lgtm.v1.QuestionAnswer
-	(*FeedPosition)(nil),                    // 36: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),           // 37: google.protobuf.Timestamp
-	(PermissionLevel)(0),                    // 38: lgtm.v1.PermissionLevel
+	(*FinishImportExtrasRequest)(nil),       // 36: lgtm.v1.FinishImportExtrasRequest
+	(*FinishImportExtrasResponse)(nil),      // 37: lgtm.v1.FinishImportExtrasResponse
+	(*FeedPosition)(nil),                    // 38: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),           // 39: google.protobuf.Timestamp
+	(PermissionLevel)(0),                    // 40: lgtm.v1.PermissionLevel
+	(*ImportExtras)(nil),                    // 41: lgtm.v1.ImportExtras
 }
 var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	8,  // 0: lgtm.v1.WatchRequestsResponse.all:type_name -> lgtm.v1.RequestList
 	9,  // 1: lgtm.v1.WatchRequestsResponse.saved:type_name -> lgtm.v1.Request
-	36, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
+	38, // 2: lgtm.v1.WatchRequestsResponse.position:type_name -> lgtm.v1.FeedPosition
 	9,  // 3: lgtm.v1.RequestList.requests:type_name -> lgtm.v1.Request
-	37, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
+	39, // 4: lgtm.v1.Request.asked_at:type_name -> google.protobuf.Timestamp
 	1,  // 5: lgtm.v1.Request.state:type_name -> lgtm.v1.RequestState
 	27, // 6: lgtm.v1.Request.permission:type_name -> lgtm.v1.PermissionAsked
 	31, // 7: lgtm.v1.Request.question:type_name -> lgtm.v1.QuestionAsked
 	11, // 8: lgtm.v1.Request.rule_options:type_name -> lgtm.v1.RuleOption
 	2,  // 9: lgtm.v1.Request.outcome:type_name -> lgtm.v1.RequestOutcome
-	37, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
+	39, // 10: lgtm.v1.Request.closed_at:type_name -> google.protobuf.Timestamp
 	10, // 11: lgtm.v1.Request.answer:type_name -> lgtm.v1.RequestAnswer
 	13, // 12: lgtm.v1.Request.rule:type_name -> lgtm.v1.PermissionRule
 	0,  // 13: lgtm.v1.Request.grant:type_name -> lgtm.v1.LeadGrantKind
@@ -3175,19 +3337,19 @@ var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	5,  // 18: lgtm.v1.RuleMatch.action:type_name -> lgtm.v1.RequestAction
 	29, // 19: lgtm.v1.RuleMatch.tool:type_name -> lgtm.v1.RequestTool
 	12, // 20: lgtm.v1.PermissionRule.match:type_name -> lgtm.v1.RuleMatch
-	37, // 21: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
+	39, // 21: lgtm.v1.PermissionRule.created_at:type_name -> google.protobuf.Timestamp
 	16, // 22: lgtm.v1.WatchRulesResponse.all:type_name -> lgtm.v1.PermissionRuleList
 	13, // 23: lgtm.v1.WatchRulesResponse.saved:type_name -> lgtm.v1.PermissionRule
-	36, // 24: lgtm.v1.WatchRulesResponse.position:type_name -> lgtm.v1.FeedPosition
+	38, // 24: lgtm.v1.WatchRulesResponse.position:type_name -> lgtm.v1.FeedPosition
 	13, // 25: lgtm.v1.PermissionRuleList.rules:type_name -> lgtm.v1.PermissionRule
 	4,  // 26: lgtm.v1.AnswerRequestRequest.decision:type_name -> lgtm.v1.RequestDecision
 	34, // 27: lgtm.v1.AnswerRequestRequest.answers:type_name -> lgtm.v1.QuestionAnswers
 	9,  // 28: lgtm.v1.AnswerRequestResponse.request:type_name -> lgtm.v1.Request
-	38, // 29: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
-	38, // 30: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
+	40, // 29: lgtm.v1.PermissionSettings.lead_level:type_name -> lgtm.v1.PermissionLevel
+	40, // 30: lgtm.v1.PermissionSettings.worker_level:type_name -> lgtm.v1.PermissionLevel
 	24, // 31: lgtm.v1.WatchPermissionSettingsResponse.all:type_name -> lgtm.v1.PermissionSettingsList
 	21, // 32: lgtm.v1.WatchPermissionSettingsResponse.saved:type_name -> lgtm.v1.PermissionSettings
-	36, // 33: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
+	38, // 33: lgtm.v1.WatchPermissionSettingsResponse.position:type_name -> lgtm.v1.FeedPosition
 	21, // 34: lgtm.v1.PermissionSettingsList.settings:type_name -> lgtm.v1.PermissionSettings
 	21, // 35: lgtm.v1.SetPermissionSettingsRequest.settings:type_name -> lgtm.v1.PermissionSettings
 	21, // 36: lgtm.v1.SetPermissionSettingsResponse.settings:type_name -> lgtm.v1.PermissionSettings
@@ -3195,27 +3357,31 @@ var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	28, // 38: lgtm.v1.PermissionAsked.files:type_name -> lgtm.v1.RequestFiles
 	29, // 39: lgtm.v1.PermissionAsked.tool:type_name -> lgtm.v1.RequestTool
 	30, // 40: lgtm.v1.PermissionAsked.choices:type_name -> lgtm.v1.RequestChoice
-	38, // 41: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
+	40, // 41: lgtm.v1.RequestChoice.level:type_name -> lgtm.v1.PermissionLevel
 	32, // 42: lgtm.v1.QuestionAsked.questions:type_name -> lgtm.v1.Question
 	33, // 43: lgtm.v1.Question.options:type_name -> lgtm.v1.QuestionOption
 	35, // 44: lgtm.v1.QuestionAnswers.answers:type_name -> lgtm.v1.QuestionAnswer
-	6,  // 45: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
-	19, // 46: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
-	22, // 47: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
-	25, // 48: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
-	14, // 49: lgtm.v1.RequestService.WatchRules:input_type -> lgtm.v1.WatchRulesRequest
-	17, // 50: lgtm.v1.RequestService.RemoveRule:input_type -> lgtm.v1.RemoveRuleRequest
-	7,  // 51: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
-	20, // 52: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
-	23, // 53: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
-	26, // 54: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
-	15, // 55: lgtm.v1.RequestService.WatchRules:output_type -> lgtm.v1.WatchRulesResponse
-	18, // 56: lgtm.v1.RequestService.RemoveRule:output_type -> lgtm.v1.RemoveRuleResponse
-	51, // [51:57] is the sub-list for method output_type
-	45, // [45:51] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	41, // 45: lgtm.v1.FinishImportExtrasRequest.extras:type_name -> lgtm.v1.ImportExtras
+	41, // 46: lgtm.v1.FinishImportExtrasResponse.extras:type_name -> lgtm.v1.ImportExtras
+	6,  // 47: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
+	19, // 48: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
+	36, // 49: lgtm.v1.RequestService.FinishImportExtras:input_type -> lgtm.v1.FinishImportExtrasRequest
+	22, // 50: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
+	25, // 51: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
+	14, // 52: lgtm.v1.RequestService.WatchRules:input_type -> lgtm.v1.WatchRulesRequest
+	17, // 53: lgtm.v1.RequestService.RemoveRule:input_type -> lgtm.v1.RemoveRuleRequest
+	7,  // 54: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
+	20, // 55: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
+	37, // 56: lgtm.v1.RequestService.FinishImportExtras:output_type -> lgtm.v1.FinishImportExtrasResponse
+	23, // 57: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
+	26, // 58: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
+	15, // 59: lgtm.v1.RequestService.WatchRules:output_type -> lgtm.v1.WatchRulesResponse
+	18, // 60: lgtm.v1.RequestService.RemoveRule:output_type -> lgtm.v1.RemoveRuleResponse
+	54, // [54:61] is the sub-list for method output_type
+	47, // [47:54] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_requests_proto_init() }
@@ -3225,6 +3391,7 @@ func file_lgtm_v1_requests_proto_init() {
 	}
 	file_lgtm_v1_agents_proto_init()
 	file_lgtm_v1_common_proto_init()
+	file_lgtm_v1_projects_proto_init()
 	file_lgtm_v1_requests_proto_msgTypes[1].OneofWrappers = []any{
 		(*WatchRequestsResponse_All)(nil),
 		(*WatchRequestsResponse_Saved)(nil),
@@ -3277,7 +3444,7 @@ func file_lgtm_v1_requests_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_requests_proto_rawDesc), len(file_lgtm_v1_requests_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

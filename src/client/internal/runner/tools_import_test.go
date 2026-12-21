@@ -14,7 +14,7 @@ import (
 func TestImportToolScopeAndResults(t *testing.T) {
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
-	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
+	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
 			t.Fatal(name)
 		}
@@ -24,7 +24,18 @@ func TestImportToolScopeAndResults(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	req, refusal := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
+	req, refusal := toolRequest("read_import_extras", json.RawMessage(`{}`))
+	if refusal != "" || req.GetReadImportExtras() == nil {
+		t.Fatal(req, refusal)
+	}
+	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
+		t.Fatal("cross-project lookup allowed")
+	}
+	req, refusal = toolRequest("run_tests", json.RawMessage(`{"scope":"all","suites":["frontend"]}`))
+	if refusal != "" || !slices.Equal(req.GetRunTests().GetSuites(), []string{"frontend"}) {
+		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
 	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 {
 		t.Fatal(req, refusal)
 	}

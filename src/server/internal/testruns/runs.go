@@ -113,14 +113,14 @@ RETURNING s.size_bytes, s.sha256`, source.GetTreeId(), agentID, startID).Scan(&s
 		return nil, err
 	}
 	var repositoryID, projectID, projectKind string
-	var importing, staged, survey bool
+	var importing, staged, survey, projectLead bool
 	var assignments string
 	err = tx.QueryRow(ctx, `
-SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL, p.import_start_commit IS NOT NULL, p.import_deliverables,
+SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.lead_agent_id=a.id, p.import_request_id IS NOT NULL, p.import_start_commit IS NOT NULL, p.import_deliverables,
     coalesce(p.kind,'work')='repository' AND EXISTS (SELECT 1 FROM repository_imports
      WHERE repository_imports.repository_id=p.repository_id AND state='importing' AND NOT `+importscope.DirectProjectSQL+`)
  FROM agents a JOIN projects p ON p.id = a.project_id
-WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing, &staged, &assignments, &survey)
+WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &projectLead, &importing, &staged, &assignments, &survey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The agent belongs to no repository.")
 	}
@@ -145,6 +145,9 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		return nil, err
 	}
 	if direct {
+		if !projectLead {
+			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the import project lead can start the baseline.")
+		}
 		var previous string
 		effective, previous, err = importBaseline(ctx, tx, projectID, req)
 		if err != nil {

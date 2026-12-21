@@ -10,8 +10,8 @@ const tests = (count: number): Cell => {
 const screens = (count: number): Cell => ({ estimate: { level: levelOf(count * 8), low: count * 3, high: count * 8, count } });
 
 export const sampleExtras: ExtrasComponent[] = [
-  { name: 'Frontend', path: 'apps/web', shared: false, tests: tests(232), ui: screens(38) },
-  { name: 'API server', path: 'services/api', shared: false, tests: tests(162), ui: { absent: 'none' } },
+  { name: 'Frontend', path: 'apps/web', signIn: true, shared: false, tests: tests(232), ui: screens(38) },
+  { name: 'API server', path: 'services/api', database: true, shared: false, tests: tests(162), ui: { absent: 'none' } },
   { name: 'UI kit', path: 'packages/ui', shared: true, tests: tests(61), ui: screens(14) },
   { name: 'SDK', path: 'packages/sdk', shared: true, tests: tests(88), ui: { absent: 'none' } },
 ];

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { Icon } from '../../lib';
 import { t } from '../../texts';
-import { CAPS, duration, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
+import { CAPS, duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
 
 export const CAP_ICON: Record<Cap, string> = { tests: 'test-tube-diagonal', ui: 'palette' };
 export const capName = (cap: Cap): string => cap === 'tests' ? t('import_center.extras.cap_tests') : t('import_center.extras.cap_ui');
@@ -45,18 +45,21 @@ function Head({ icon, title, sub, path }: PanelHead) {
 export function CellPanel({ component, cap, on, repo }: { component: ExtrasComponent; cap: Cap; on: boolean; repo: string }) {
   const head = <Head icon={component.shared ? 'layers' : 'component'} title={component.name} sub={capName(cap)} path={component.path} />;
   const estimate = estimateOf(component[cap]);
-  if (!estimate) {
+  if (!eligible(component[cap])) {
     const cell = component[cap];
     return <div class="ex-detail">{head}<p class="ex-none"><Icon name="minus" size={14} />{absentText(cap, 'absent' in cell ? cell.absent : 'none')}</p></div>;
   }
   const tests = cap === 'tests';
-  const values = { component: component.name, count: estimate.count, repo };
+  const values = { component: component.name, count: estimate?.count ?? 0, repo };
   return <div class="ex-detail">{head}
     <div class="ex-row">
       {on ? <span class="ex-tag accent"><Icon name="check" size={12} />{t('import_center.extras.in_import')}</span> : <span class="ex-tag outline">{t('import_center.extras.not_selected')}</span>}
       {component.shared && <span class="ex-tag info"><Icon name="layers" size={11} />{t('import_center.extras.shared')}</span>}
     </div>
-    <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>
+    {estimate ? <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>
+      : <p>{t('import_center.extras.unknown')}</p>}
+    {tests && component.database && <p>{t('import_center.extras.database')}</p>}
+    {!tests && component.signIn && <p>{t('import_center.extras.sign_in')}</p>}
     <Section icon="route" title={t('import_center.extras.how')}>
       <ol class="ex-steps">{tests
         ? <><li>{t('import_center.extras.tests_how_1', values)}</li><li>{t('import_center.extras.tests_how_2')}</li><li>{t('import_center.extras.tests_how_3')}</li></>
@@ -69,8 +72,8 @@ export function CellPanel({ component, cap, on, repo }: { component: ExtrasCompo
   </div>;
 }
 
-export function absentText(cap: Cap, why: 'none' | 'partial'): string {
-  return why === 'partial' ? t('import_center.extras.absent_partial') : cap === 'tests' ? t('import_center.extras.absent_tests') : t('import_center.extras.absent_ui');
+export function absentText(cap: Cap, why: 'none' | 'partial' | 'unknown'): string {
+  return why === 'unknown' ? t('import_center.extras.unknown') : why === 'partial' ? t('import_center.extras.absent_partial') : cap === 'tests' ? t('import_center.extras.absent_tests') : t('import_center.extras.absent_ui');
 }
 
 /** The panel of an As you go row: how the extra is added when an agent needs it. */
@@ -79,6 +82,7 @@ export function GoPanel({ cap, on, repo, components }: { cap: Cap; on: boolean; 
   return <div class="ex-detail">
     <Head icon={CAP_ICON[cap]} title={capName(cap)} sub={t('import_center.extras.go_name')} />
     <div class="ex-row">{on ? <span class="ex-tag accent"><Icon name="check" size={12} />{t('import_center.extras.on')}</span> : <span class="ex-tag outline">{t('import_center.extras.off')}</span>}</div>
+    <div class="ex-est"><Icon name="timer" size={12} />{t(tests ? 'import_center.extras.go_tests_cost' : 'import_center.extras.go_ui_cost')}</div>
     <Section icon="route" title={t('import_center.extras.go_how')}>
       <ol class="ex-steps">{tests
         ? <><li>{t('import_center.extras.go_tests_1')}</li><li>{t('import_center.extras.go_tests_2')}</li><li>{t('import_center.extras.go_tests_3')}</li></>

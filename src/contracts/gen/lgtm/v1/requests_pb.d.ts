@@ -10,6 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
+import type { ImportExtras } from "./projects_pb.js";
 
 /**
  * Describes the file lgtm/v1/requests.proto.
@@ -1201,6 +1202,14 @@ export declare type QuestionOption = Message<"lgtm.v1.QuestionOption"> & {
    * @generated from field: string description = 2;
    */
   description: string;
+
+  /**
+   * The tracked folders that the option stands for, each relative to the repository root with / between
+   * folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+   *
+   * @generated from field: repeated string component_paths = 3;
+   */
+  componentPaths: string[];
 };
 
 /**
@@ -1255,6 +1264,81 @@ export declare type QuestionAnswer = Message<"lgtm.v1.QuestionAnswer"> & {
  * Use `create(QuestionAnswerSchema)` to create a new message.
  */
 export declare const QuestionAnswerSchema: GenMessage<QuestionAnswer>;
+
+/**
+ * The path, switches and complete set of offered cells.
+ *
+ * @generated from message lgtm.v1.FinishImportExtrasRequest
+ */
+export declare type FinishImportExtrasRequest = Message<"lgtm.v1.FinishImportExtrasRequest"> & {
+  /**
+   * The direct import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * The path and individual component choices.
+   *
+   * @generated from field: lgtm.v1.ImportExtras extras = 2;
+   */
+  extras?: ImportExtras | undefined;
+
+  /**
+   * Whether to register tests on first use.
+   *
+   * @generated from field: bool tests_as_you_go = 3;
+   */
+  testsAsYouGo: boolean;
+
+  /**
+   * Whether to capture screens before the first change.
+   *
+   * @generated from field: bool screens_as_you_go = 4;
+   */
+  screensAsYouGo: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.FinishImportExtrasRequest.
+ * Use `create(FinishImportExtrasRequestSchema)` to create a new message.
+ */
+export declare const FinishImportExtrasRequestSchema: GenMessage<FinishImportExtrasRequest>;
+
+/**
+ * The committed decision, including the selected suites.
+ *
+ * @generated from message lgtm.v1.FinishImportExtrasResponse
+ */
+export declare type FinishImportExtrasResponse = Message<"lgtm.v1.FinishImportExtrasResponse"> & {
+  /**
+   * The path and individual component choices.
+   *
+   * @generated from field: lgtm.v1.ImportExtras extras = 1;
+   */
+  extras?: ImportExtras | undefined;
+
+  /**
+   * Whether to register tests on first use.
+   *
+   * @generated from field: bool tests_as_you_go = 2;
+   */
+  testsAsYouGo: boolean;
+
+  /**
+   * Whether to capture screens before the first change.
+   *
+   * @generated from field: bool screens_as_you_go = 3;
+   */
+  screensAsYouGo: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.FinishImportExtrasResponse.
+ * Use `create(FinishImportExtrasResponseSchema)` to create a new message.
+ */
+export declare const FinishImportExtrasResponseSchema: GenMessage<FinishImportExtrasResponse>;
 
 /**
  * LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.
@@ -1619,6 +1703,16 @@ export declare const RequestService: GenService<{
     methodKind: "unary";
     input: typeof AnswerRequestRequestSchema;
     output: typeof AnswerRequestResponseSchema;
+  },
+  /**
+   * Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
+   *
+   * @generated from rpc lgtm.v1.RequestService.FinishImportExtras
+   */
+  finishImportExtras: {
+    methodKind: "unary";
+    input: typeof FinishImportExtrasRequestSchema;
+    output: typeof FinishImportExtrasResponseSchema;
   },
   /**
    * WatchPermissionSettings sends the permission settings, then each change.

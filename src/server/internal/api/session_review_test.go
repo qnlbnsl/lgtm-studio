@@ -45,6 +45,7 @@ func TestGeneratedWebProcedurePreflights(t *testing.T) {
 	const requestHeader = "content-type"
 	handler := api.NewHandler(api.Options{Origins: testOriginPolicy(t, loopbackOrigin, origin)})
 	for _, file := range []protoreflect.FileDescriptor{
+		webv1.File_lgtm_v1_requests_proto,
 		webv1.File_lgtm_v1_session_proto,
 		webv1.File_lgtm_v1_clients_proto,
 		webv1.File_lgtm_v1_map_proto,

@@ -42,6 +42,9 @@ const (
 	// RequestServiceAnswerRequestProcedure is the fully-qualified name of the RequestService's
 	// AnswerRequest RPC.
 	RequestServiceAnswerRequestProcedure = "/lgtm.v1.RequestService/AnswerRequest"
+	// RequestServiceFinishImportExtrasProcedure is the fully-qualified name of the RequestService's
+	// FinishImportExtras RPC.
+	RequestServiceFinishImportExtrasProcedure = "/lgtm.v1.RequestService/FinishImportExtras"
 	// RequestServiceWatchPermissionSettingsProcedure is the fully-qualified name of the
 	// RequestService's WatchPermissionSettings RPC.
 	RequestServiceWatchPermissionSettingsProcedure = "/lgtm.v1.RequestService/WatchPermissionSettings"
@@ -69,6 +72,8 @@ type RequestServiceClient interface {
 	// on a Mode, Sandbox or question request returns `invalid_argument` with
 	// "The answer is not one the request offers."
 	AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error)
+	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
+	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest]) (*connect.ServerStreamForClient[v1.WatchPermissionSettingsResponse], error)
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
@@ -104,6 +109,12 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(requestServiceMethods.ByName("AnswerRequest")),
 			connect.WithClientOptions(opts...),
 		),
+		finishImportExtras: connect.NewClient[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse](
+			httpClient,
+			baseURL+RequestServiceFinishImportExtrasProcedure,
+			connect.WithSchema(requestServiceMethods.ByName("FinishImportExtras")),
+			connect.WithClientOptions(opts...),
+		),
 		watchPermissionSettings: connect.NewClient[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse](
 			httpClient,
 			baseURL+RequestServiceWatchPermissionSettingsProcedure,
@@ -135,6 +146,7 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 type requestServiceClient struct {
 	watchRequests           *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
 	answerRequest           *connect.Client[v1.AnswerRequestRequest, v1.AnswerRequestResponse]
+	finishImportExtras      *connect.Client[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse]
 	watchPermissionSettings *connect.Client[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse]
 	setPermissionSettings   *connect.Client[v1.SetPermissionSettingsRequest, v1.SetPermissionSettingsResponse]
 	watchRules              *connect.Client[v1.WatchRulesRequest, v1.WatchRulesResponse]
@@ -149,6 +161,11 @@ func (c *requestServiceClient) WatchRequests(ctx context.Context, req *connect.R
 // AnswerRequest calls lgtm.v1.RequestService.AnswerRequest.
 func (c *requestServiceClient) AnswerRequest(ctx context.Context, req *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error) {
 	return c.answerRequest.CallUnary(ctx, req)
+}
+
+// FinishImportExtras calls lgtm.v1.RequestService.FinishImportExtras.
+func (c *requestServiceClient) FinishImportExtras(ctx context.Context, req *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error) {
+	return c.finishImportExtras.CallUnary(ctx, req)
 }
 
 // WatchPermissionSettings calls lgtm.v1.RequestService.WatchPermissionSettings.
@@ -184,6 +201,8 @@ type RequestServiceHandler interface {
 	// on a Mode, Sandbox or question request returns `invalid_argument` with
 	// "The answer is not one the request offers."
 	AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error)
+	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
+	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
 	WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest], *connect.ServerStream[v1.WatchPermissionSettingsResponse]) error
 	// SetPermissionSettings requires Lgtm-Request-Key. It replaces the permission settings.
@@ -213,6 +232,12 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 		RequestServiceAnswerRequestProcedure,
 		svc.AnswerRequest,
 		connect.WithSchema(requestServiceMethods.ByName("AnswerRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	requestServiceFinishImportExtrasHandler := connect.NewUnaryHandler(
+		RequestServiceFinishImportExtrasProcedure,
+		svc.FinishImportExtras,
+		connect.WithSchema(requestServiceMethods.ByName("FinishImportExtras")),
 		connect.WithHandlerOptions(opts...),
 	)
 	requestServiceWatchPermissionSettingsHandler := connect.NewServerStreamHandler(
@@ -245,6 +270,8 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 			requestServiceWatchRequestsHandler.ServeHTTP(w, r)
 		case RequestServiceAnswerRequestProcedure:
 			requestServiceAnswerRequestHandler.ServeHTTP(w, r)
+		case RequestServiceFinishImportExtrasProcedure:
+			requestServiceFinishImportExtrasHandler.ServeHTTP(w, r)
 		case RequestServiceWatchPermissionSettingsProcedure:
 			requestServiceWatchPermissionSettingsHandler.ServeHTTP(w, r)
 		case RequestServiceSetPermissionSettingsProcedure:
@@ -268,6 +295,10 @@ func (UnimplementedRequestServiceHandler) WatchRequests(context.Context, *connec
 
 func (UnimplementedRequestServiceHandler) AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.AnswerRequest is not implemented"))
+}
+
+func (UnimplementedRequestServiceHandler) FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.FinishImportExtras is not implemented"))
 }
 
 func (UnimplementedRequestServiceHandler) WatchPermissionSettings(context.Context, *connect.Request[v1.WatchPermissionSettingsRequest], *connect.ServerStream[v1.WatchPermissionSettingsResponse]) error {

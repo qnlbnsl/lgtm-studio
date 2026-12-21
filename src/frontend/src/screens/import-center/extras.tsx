@@ -6,14 +6,15 @@ import { useMemo, useState } from 'preact/hooks';
 import type { StepProps } from './index';
 import { Icon, cx } from '../../lib';
 import { t } from '../../texts';
+import { ImportExtras_Path } from '@lgtm/api/projects';
 import { ImportPart } from '@lgtm/api/checkouts';
 import { useInventory } from '../repository-import';
 import { filesOffered } from '../../server/checkouts';
 import {
-  CAPS, combine, componentsOf, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
+  CAPS, combine, componentsOf, eligible, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { sampleExtras } from './extras-sample';
-import { NOTHING, answerLead, scopeOf, storeChoice } from './extras-answers';
+import { productScope, storeChoice } from './extras-answers';
 import { CAP_ICON, CellPanel, Complexity, GoPanel, Time, absentText, capName, countText } from './extras-parts';
 import '../../css/import-extras.css';
 
@@ -26,29 +27,33 @@ function useExtras({ s, project }: StepProps): { components: ExtrasComponent[]; 
   const folder = (repo?.folderRecords?.find(f => f.clientId === project.machine) ?? repo?.folderRecords?.[0])?.id ?? '';
   const inventory = useInventory(s.server.agentMode ? folder : '');
   const real = inventory.data?.inventory;
+  const scope = productScope(s, project);
   const components = useMemo(() => s.server.agentMode
-    ? real ? componentsOf(real.components, real.estimates) : []
-    : sampleExtras, [s.server.agentMode, real]);
-  return { components, offered: !s.server.agentMode || filesOffered(), loading: !!s.server.agentMode && inventory.loading };
+    ? real ? componentsOf(real.components, real.estimates, scope) : []
+    : scope ? sampleExtras.filter(c => scope.paths.has(c.path)).map(c => ({ ...c, shared: scope.shared.has(c.path) }))
+      : sampleExtras, [s.server.agentMode, real, scope]);
+  return { components, offered: !s.server.agentMode || filesOffered(), loading: !!scope?.pending || !!s.server.agentMode && inventory.loading };
 }
 
 export function ExtrasStep(props: StepProps) {
   const { s, project, next } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
   const { components, offered, loading } = useExtras(props);
-  const [mode, setMode] = useState<Mode>(INITIAL_MODE);
+  const saved = project.importExtras;
+  const [mode, setMode] = useState<Mode>(saved?.path === ImportExtras_Path.AS_YOU_GO ? 'go' : INITIAL_MODE);
   const [selected, setSelected] = useState<ReadonlySet<string> | undefined>();
   const [focus, setFocus] = useState<{ key: string; cap: Cap; path: string } | undefined>();
-  const [goOn, setGoOn] = useState<Record<Cap, boolean>>({ tests: true, ui: true });
+  const [draftGo, setGoOn] = useState<Record<Cap, boolean>>({ tests: true, ui: true });
+  const goOn = saved ? { tests: !!project.importTestsAsYouGo, ui: !!project.importScreensAsYouGo } : draftGo;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // Until the owner chooses, everything the scan estimated is selected, as the mockup shows.
+  // Keep the existing provisional default. Unestimated cells remain available to select.
   const everything = useMemo(() => new Set(components.flatMap(c => CAPS.filter(cap => estimateOf(c[cap])).map(cap => keyOf(c, cap)))), [components]);
-  const chosen = selected ?? everything;
+  const chosen = saved ? new Set(saved.cells.filter(c => c.selected).map(c => c.component + ':' + (c.part === ImportPart.TESTS ? 'tests' : 'ui')))
+    : selected ?? everything;
   const items = itemsOf(components, chosen);
   const total = combine(items);
-  const withScreens = components.filter(c => estimateOf(c.ui)).map(c => c.name);
   const hasGrid = offered && components.length > 0;
   const toggle = (key: string) => {
     const copy = new Set(chosen);
@@ -56,22 +61,21 @@ export function ExtrasStep(props: StepProps) {
     setSelected(copy);
   };
 
-  const finish = async (go: boolean, skip: boolean) => {
+  const finish = async (path: ImportExtras_Path) => {
     setBusy(true); setFailed(false);
-    const scope = go || skip ? NOTHING : scopeOf(items, withScreens);
-    const answered = await answerLead(s, project, scope);
-    const picked = go || skip ? new Set<string>() : chosen;
-    const cells = components.flatMap(c => CAPS.filter(cap => estimateOf(c[cap])).map(cap =>
+    const go = path === ImportExtras_Path.AS_YOU_GO;
+    const picked = path === ImportExtras_Path.CHOOSE_NOW ? chosen : new Set<string>();
+    const cells = components.flatMap(c => CAPS.filter(cap => eligible(c[cap])).map(cap =>
       ({ component: c.path, part: cap === 'tests' ? ImportPart.TESTS : ImportPart.INTERFACE, selected: picked.has(keyOf(c, cap)) })));
-    const stored = await storeChoice(s, project, go && goOn.tests, go && goOn.ui, cells);
+    const stored = await storeChoice(s, project, { path, cells, suites: [] }, go && goOn.tests, go && goOn.ui);
     setBusy(false);
-    if (!answered || !stored) { setFailed(true); return; }
+    if (!stored) { setFailed(true); return; }
     next();
   };
 
   const shown = focus ?? (components[0] && { key: keyOf(components[0], 'tests'), cap: 'tests' as Cap, path: components[0].path });
   const shownComponent = shown && components.find(c => c.path === shown.path);
-  const goNames = (cap: Cap) => components.filter(c => cap === 'tests' ? estimateOf(c.tests) : estimateOf(c.ui)).map(c => c.name);
+  const goNames = (cap: Cap) => components.filter(c => eligible(c[cap])).map(c => c.name);
   const goFocus: Cap = focus?.path === '' ? focus.cap : 'tests';
 
   const modes: Mode[] = ['now', 'go'];
@@ -84,7 +88,7 @@ export function ExtrasStep(props: StepProps) {
       <div class="ex-bar">
         <h2>{t('import_center.extras.more')}</h2>
         <div class="ex-seg" role="radiogroup" aria-label={t('import_center.extras.path')}>
-          {modes.map(m => <button key={m} type="button" role="radio" aria-checked={mode === m} class={cx({ on: mode === m })}
+          {modes.map(m => <button key={m} type="button" role="radio" disabled={busy || !!saved} aria-checked={mode === m} class={cx({ on: mode === m })}
             onClick={() => { setMode(m); setFocus(undefined); }}>{t(m === 'now' ? 'import_center.extras.choose_now' : 'import_center.extras.as_you_go')}</button>)}
         </div>
       </div>
@@ -104,15 +108,15 @@ export function ExtrasStep(props: StepProps) {
               {CAPS.map(cap => {
                 const cell = c[cap], estimate = estimateOf(cell), key = keyOf(c, cap), on = chosen.has(key);
                 const active = shown?.key === key;
-                if (!estimate) return <button key={cap} type="button" role="gridcell" class={cx('ex-cell none', { focus: active })}
+                if (!eligible(cell)) return <button key={cap} type="button" role="gridcell" class={cx('ex-cell none', { focus: active })}
                   onClick={() => setFocus({ key, cap, path: c.path })}><Icon name="minus" size={13} />{absentText(cap, 'absent' in cell ? cell.absent : 'none')}</button>;
                 return <div key={cap} role="gridcell" class={cx('ex-cell', { on, focus: active })}>
-                  <label class="ex-check"><input type="checkbox" checked={on} onChange={() => toggle(key)}
+                  <label class="ex-check"><input type="checkbox" checked={on} disabled={busy || !!saved} onChange={() => toggle(key)}
                     aria-label={t('import_center.extras.pick', { component: c.name, kind: capName(cap) })} /></label>
                   <button type="button" class="ex-cell-body" aria-pressed={active} onClick={() => setFocus({ key, cap, path: c.path })}>
-                    <Complexity level={estimate.level} />
+                    {estimate ? <><Complexity level={estimate.level} />
                     <span class="ex-what">{countText(cap, estimate)}</span>
-                    <Time low={estimate.low} high={estimate.high} />
+                    <Time low={estimate.low} high={estimate.high} /></> : <span class="ex-what">{absentText(cap, 'absent' in cell ? cell.absent : 'unknown')}</span>}
                   </button>
                 </div>;
               })}
@@ -126,14 +130,14 @@ export function ExtrasStep(props: StepProps) {
                 <span class="ex-muted">{t('import_center.extras.agents', { count: total.agents })}</span></div>
               <div class="ex-sum-row"><span>{t('import_center.extras.drives')}</span><span class="ex-drivers">
                 {total.drivers.map(d => <span key={keyOf(d.component, d.cap)} class="ex-tag outline">{d.component.name} · {capName(d.cap)}</span>)}</span></div>
-            </> : <p class="ex-muted">{t('import_center.extras.empty')}</p>}
+            </> : <p class="ex-muted">{t(items.length ? 'import_center.extras.unknown' : 'import_center.extras.empty')}</p>}
           </div>
         </>
         : <p class="ex-note">{loading ? t('import_center.extras.scanning') : t('import_center.extras.no_estimates')}</p>)}
 
       {mode === 'go' && <div class="ex-go">
         {CAPS.map(cap => <div key={cap} class={cx('ex-go-row', { on: goOn[cap], focus: goFocus === cap && !!focus })}>
-          <button type="button" role="switch" aria-checked={goOn[cap]} class="ex-switch" aria-label={capName(cap)}
+          <button type="button" role="switch" disabled={busy || !!saved} aria-checked={goOn[cap]} class="ex-switch" aria-label={capName(cap)}
             onClick={() => setGoOn({ ...goOn, [cap]: !goOn[cap] })}><i /></button>
           <button type="button" class="ex-go-body" onClick={() => setFocus({ key: cap, cap, path: '' })}>
             <b><Icon name={CAP_ICON[cap]} size={14} />{capName(cap)}</b>
@@ -151,23 +155,26 @@ export function ExtrasStep(props: StepProps) {
           ? shownComponent && shown ? <CellPanel component={shownComponent} cap={shown.cap} on={chosen.has(shown.key)} repo={repoName} />
             : <p class="ex-note">{t('import_center.extras.no_estimates')}</p>
           : <GoPanel cap={goFocus} on={goOn[goFocus]} repo={repoName} components={goNames(goFocus)} />}
-        {mode === 'now' && shownComponent && shown && estimateOf(shownComponent[shown.cap]) && (
-          <button type="button" class="btn" onClick={() => toggle(shown.key)}>
+        {mode === 'now' && shownComponent && shown && !saved && eligible(shownComponent[shown.cap]) && (
+          <button type="button" class="btn" disabled={busy} onClick={() => toggle(shown.key)}>
             {t(chosen.has(shown.key) ? 'import_center.extras.remove' : 'import_center.extras.add')}</button>)}
       </div>
       <footer class="ex-foot">
         {mode === 'now'
-          ? <div class="ex-foot-sum"><b>{t('import_center.extras.selected', { count: items.length })}</b>
+          ? <div class="ex-foot-sum"><b>{saved?.path === ImportExtras_Path.SKIP ? t('import_center.extras.skipped') : t('import_center.extras.selected', { count: items.length })}</b>
             {total && <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>}</div>
           : <div class="ex-foot-sum"><b>{t('import_center.extras.nothing_up_front')}</b></div>}
         {failed && <p class="ex-error" role="alert">{t('import_center.extras.failed')}</p>}
         <div class="ex-actions">
-          {mode === 'now'
-            ? <button type="button" class="btn primary" disabled={busy || !items.length} onClick={() => finish(false, false)}>
-              {items.length ? t('import_center.extras.start_now', { count: items.length }) : t('import_center.extras.nothing_selected')}</button>
-            : <button type="button" class="btn primary" disabled={busy || !(goOn.tests || goOn.ui)} onClick={() => finish(true, false)}>
-              {goOn.tests || goOn.ui ? t('import_center.extras.start_go') : t('import_center.extras.nothing_on')}</button>}
-          <button type="button" class="btn ghost ex-skip" disabled={busy} onClick={() => finish(false, true)}>{t('import_center.extras.skip')}</button>
+          {saved ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
+            : <>
+              {mode === 'now'
+                ? <button type="button" class="btn primary" disabled={busy || loading || !items.length} onClick={() => finish(ImportExtras_Path.CHOOSE_NOW)}>
+                  {items.length ? t('import_center.extras.start_now', { count: items.length }) : t('import_center.extras.nothing_selected')}</button>
+                : <button type="button" class="btn primary" disabled={busy || loading || !(goOn.tests || goOn.ui)} onClick={() => finish(ImportExtras_Path.AS_YOU_GO)}>
+                  {goOn.tests || goOn.ui ? t('import_center.extras.start_go') : t('import_center.extras.nothing_on')}</button>}
+              <button type="button" class="btn ghost ex-skip" disabled={busy || loading} onClick={() => finish(ImportExtras_Path.SKIP)}>{t('import_center.extras.skip')}</button>
+            </>}
         </div>
       </footer>
     </aside>

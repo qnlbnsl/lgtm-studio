@@ -101,12 +101,12 @@ func discoveryGoal(head string, parts []string) string {
 		}
 	}
 	if len(parts) == 0 || slices.Contains(parts, "tests") {
-		scope += " Use import_choice testing when suites exist."
+		scope += " Consult read_import_extras first. Use import_choice testing only while Extras is undecided and suites exist."
 	}
 	if len(parts) == 0 || slices.Contains(parts, "interface") || slices.Contains(parts, "dependencies") {
 		scope += " Use import_choice environment before package preparation for requested previews."
 	}
 	return strings.Join(append(sections,
 		"Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",
-		scope+" Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
+		scope+" Reuse confirmed Extras for every scope decision. Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
 }

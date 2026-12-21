@@ -49,7 +49,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 		return refusal, err
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
-	if req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
+	if req.GetReadImportExtras() != nil || req.GetRepairCheckout() != nil || req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
@@ -276,6 +276,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_RepairCheckout:
 		return checkoutAssignment(ctx, tx, machineID, req)
+	case *linkv1.CallToolRequest_ReadImportExtras:
+		return readImportExtras(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_ReadPromotedChat:
 		return readPromotedChat(ctx, tx, machineID, req)
 

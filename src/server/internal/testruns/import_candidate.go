@@ -65,9 +65,9 @@ func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, s
 }
 
 func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
-	var def, head, run string
+	var def, head, run, extras string
 	var preset bool
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE`, project).Scan(&def, &preset, &head, &run)
+	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id,p.import_extras FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE`, project).Scan(&def, &preset, &head, &run, &extras)
 	fail := func(reason string) (approvedDefinition, string, error) {
 		return approvedDefinition{}, "", refuse(link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, reason)
 	}
@@ -81,8 +81,8 @@ func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link
 		return approvedDefinition{}, run, nil
 	}
 	s := req.Source
-	if def == "" || s.GetWithChanges() || s.GetCommit() != head || len(req.Suites) != 0 || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
-		return fail("Use scope all and the clean import starting commit with the exact selected settings. Do not substitute another revision.")
+	if def == "" || s.GetWithChanges() || s.GetCommit() != head || !matchingBaseline(extras, req.Suites) || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
+		return fail("Use scope all on the clean import starting commit with the exact settings and suite keys from read_import_extras. Do not substitute another revision.")
 	}
 	digest := sha256.Sum256([]byte(def))
 	return approvedDefinition{Text: def, SHA256: digest[:]}, "", nil
@@ -117,7 +117,7 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 			return "The baseline source could not be prepared. Retry run_tests after recovery or use defer_import_baseline with commit " + failed + " to record it as not run.", nil
 		}
 		if run == "" {
-			return "Start the selected baseline on the original commit with run_tests and scope all.", nil
+			return "Start the selected baseline on the original commit with run_tests, scope all and the exact suite keys from read_import_extras.", nil
 		}
 		var finished bool
 		if err := tx.QueryRow(ctx, "SELECT finished_at IS NOT NULL FROM test_runs WHERE id=$1 AND project_id=$2 AND definition=$3", run, project, def).Scan(&finished); err != nil {

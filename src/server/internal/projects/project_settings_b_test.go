@@ -124,32 +124,20 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 			&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: on}, "as-you-go-work"), connect.CodeInvalidArgument,
 			"Only an import project can import as you go.")
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'import' WHERE id = $1", id)
-		result := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id, Settings: on}, "as-you-go-on")
-		if reply, ok := result.reply.(*webv1.SetProjectSettingsResponse); result.err != nil || !ok || !(reply.GetProject().GetSettings().GetImportTestsAsYouGo() && reply.GetProject().GetSettings().GetImportScreensAsYouGo()) {
-			t.Fatalf("SetProjectSettings answered %v and %v, want the setting on.", result.reply, result.err)
+		storetest.Exec(t, f.observer, `UPDATE projects SET import_tests_as_you_go=true,import_extras=$2 WHERE id=$1`, id,
+			`{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}`)
+		// An ordinary settings editor may still hold a snapshot taken before Finish.
+		result := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
+			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true}}, "stale-settings")
+		if result.err != nil {
+			t.Fatal(result.err)
 		}
-		if !f.projectRecord(t, s, id).GetSettings().GetImportScreensAsYouGo() {
-			t.Error("The project record does not carry the setting after it was stored.")
+		got := f.projectRecord(t, s, id).GetSettings()
+		if !got.GetImportTestsAsYouGo() || got.GetImportExtras().GetPath() != webv1.ImportExtras_PATH_AS_YOU_GO ||
+			len(got.GetImportExtras().GetCells()) != 1 || got.ImportExtras.Cells[0].Component != "apps/web" || got.ImportExtras.Cells[0].Selected {
+			t.Fatalf("Lost the import decision: %v", got)
 		}
-		cells := []*webv1.ImportExtraChoice{
-			{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Selected: true},
-			{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: false},
-		}
-		saved := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
-			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportExtras: cells}}, "extras-on")
-		reply, ok := saved.reply.(*webv1.SetProjectSettingsResponse)
-		if saved.err != nil || !ok {
-			t.Fatalf("SetProjectSettings with cell choices answered %v and %v.", saved.reply, saved.err)
-		}
-		got := reply.GetProject().GetSettings().GetImportExtras()
-		if len(got) != 2 || got[0].GetComponent() != "apps/web" || !got[0].GetSelected() || got[1].GetPart() != webv1.ImportPart_IMPORT_PART_INTERFACE || got[1].GetSelected() {
-			t.Errorf("The cell choices came back as %v, want the two that were stored.", got)
-		}
-		off := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
-			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true}}, "as-you-go-off")
-		if reply, ok := off.reply.(*webv1.SetProjectSettingsResponse); !ok || reply.GetProject().GetSettings() != nil {
-			t.Errorf("Turning it off answered %v and %v, want a project without settings.", off.reply, off.err)
-		}
+		storetest.Exec(t, f.observer, "UPDATE projects SET import_tests_as_you_go=false,import_extras='' WHERE id=$1", id)
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'work' WHERE id = $1", id)
 	})
 
