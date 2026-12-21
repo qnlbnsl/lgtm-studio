@@ -46,7 +46,6 @@ func TestPresetNoticeUsesRecordedSource(t *testing.T) {
 	})
 }
 
-
 func TestExistingImportRecoversOriginalProposal(t *testing.T) {
 	f := newFixture(t, "import_upgrade")
 	source := uploadPresetSource(t, f, "a", "go.mod")
