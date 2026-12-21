@@ -18,12 +18,11 @@
 //   signOut()          ends this browser's signed-in session
 //   reconnect()        tries the engine again at once
 //   close()            stops reading, when the website is unmounted
-// The live connection is written in TypeScript in packages/studio. No file here knows which
-// transport it uses.
+// Browser fixtures supply the embedded connection. The standalone website uses src/server.
 
 import type { State } from './types';
 
-/** A set of mapping functions the live connection lends to a live module. Their shapes belong to packages/studio. */
+/** A set of mapping functions the live connection lends to a live module. */
 export type LiveMaps = Record<string, (...args: any[]) => any>;
 /** The connection a page passes to mount(). Only `call` and `push` exist in the mock; the rest is live mode. */
 export interface Connection {

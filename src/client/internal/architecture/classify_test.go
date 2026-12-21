@@ -154,7 +154,7 @@ func TestClassifyMatchesWholeWordsOnly(t *testing.T) {
 		{"web/src/api.mock.ts", catCode, hintMock, nil},
 		{"internal/store/mock_store.go", catCode, hintMock, nil},
 		{"internal/store/fake_clock.go", catCode, hintMock, nil},
-		{"design/mock/js/main.js", catCode, hintMock, nil},
+		{"web/mock/js/main.js", catCode, hintMock, nil},
 		// The sample server stands in for the real server, and "mock" is a whole word of its folder.
 		// It is code with the hint mock, so that the real server is preferred as the handler.
 		{"src/mock-server/src/engine.ts", catCode, hintMock, nil},

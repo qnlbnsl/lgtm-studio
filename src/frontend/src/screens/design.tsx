@@ -1,6 +1,5 @@
 // The repository's Design page: the whole design file on a near full-screen canvas under
-// one thin bar. The two menus follow the Design lead's proposed standard, saved as
-// design/mock/feedback/2026-11-10-design-categories.md. The owner has not approved it.
+// one thin bar.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { DesignGroup, type DesignFile, type DesignFlow } from '@lgtm/api/mockups';
 import { timestampMs } from '@bufbuild/protobuf/wkt';

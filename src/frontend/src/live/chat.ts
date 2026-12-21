@@ -8,7 +8,7 @@ import type { LiveMaps } from '../engine';
 import type { Agent, Attachment, Id, Request, State, ThreadItem } from '../types';
 import { t } from '../texts';
 
-/** An item on the engine's stream: an event in an envelope, or a notice such as client.Oversized. Its shape belongs to packages/studio. */
+/** An item on the engine's stream: an event in an envelope, or a notice such as client.Oversized. */
 interface EngineEvent { _tag: string; agentId?: Id; [field: string]: unknown }
 interface Envelope { sequence: number; event: EngineEvent; [field: string]: unknown }
 interface StreamNotice { _tag: string; tag?: string; agentId: Id; sequence: number; bytes?: number }

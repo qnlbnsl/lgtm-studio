@@ -11,7 +11,7 @@ import type { RepoDesignRecord } from '../screens/design';
 import { t } from '../texts';
 export { busy };
 
-/** What a display opens: a recorded screen, a component preview, or the design editor. Its shape belongs to packages/studio. */
+/** What a display opens: a recorded screen, a component preview, or the design editor. */
 export interface DisplaySelection { _tag: 'editor' | 'component' | string; [field: string]: unknown }
 interface DisplayFrame { id: string; url: string; expiresAt: number }
 /** One page of project.mocks.read. */

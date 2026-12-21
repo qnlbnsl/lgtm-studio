@@ -12,13 +12,13 @@ import type { Worktree } from '../screens/git';
 import { t } from '../texts';
 
 // ---- the shapes this module reads -------------------------------------------------
-// The engine's file records, as packages/contracts/src/project/git.ts defines them.
+// The file records this module receives from the host.
 type FileRecord =
   | { kind: 'text'; path: string; size: number; version: string; text: string; editable: boolean }
   | { kind: 'image'; path: string; size: number; version: string; mediaType: string; data: string }
   | { kind: 'binary' | 'large'; path: string; size: number; version?: undefined };
 type TextFile = Extract<FileRecord, { kind: 'text' }>;
-/** A folder's entries, as packages/studio/src/files.ts maps them, or the read in progress. */
+/** A folder's entries, or the read in progress. */
 interface FolderEntry { name: string; path: string; kind: 'folder' | 'file' | string; size?: number | null; change?: string | null; status?: string | null }
 interface FolderState { folder?: string; items?: FolderEntry[]; truncated?: boolean; loading?: boolean; error?: string }
 interface FoundPaths { paths: string[]; truncated?: boolean; error?: string }
@@ -26,7 +26,7 @@ interface FilesContext { worktreeId: Id; projectId: Id; kind: string; machine: I
 /** Unsaved text, with the version of the file it was written against. */
 interface Draft { text: string; file: TextFile }
 interface Opened { loading?: boolean; file?: FileRecord; error?: string }
-// The typed mappings from packages/studio that this module uses.
+// The mappings this module needs from the host.
 interface FilesMaps {
   mapListing(listing: unknown): FolderState;
   searchPaths(result: unknown): FoundPaths;
