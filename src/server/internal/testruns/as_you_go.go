@@ -3,13 +3,16 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	serverlink "github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -23,18 +26,22 @@ func RegisterTaskSuites(ctx context.Context, tx *store.Tx, project string, files
 	if err != nil || !scope.Tests {
 		return err
 	}
-	candidate, err := pinnedDefinition(ctx, tx, scope.Import)
+	candidate, _, err := pinnedDefinition(ctx, tx, scope.Import)
 	if err != nil || candidate == "" {
 		return err
 	}
-	_, err = registerTouched(ctx, tx, scope, candidate, files, nil)
+	_, err = registerTouched(ctx, tx, scope, candidate, files, nil, false)
 	return err
 }
 
-func pinnedDefinition(ctx context.Context, tx *store.Tx, id string) (string, error) {
+func pinnedDefinition(ctx context.Context, tx *store.Tx, id string) (string, bool, error) {
 	var text string
-	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT test_definition FROM import_options WHERE project_id=$1),'')`, id).Scan(&text)
-	return text, err
+	var preset bool
+	err := tx.QueryRow(ctx, `SELECT test_definition,test_preset FROM import_options WHERE project_id=$1`, id).Scan(&text, &preset)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return text, preset, err
 }
 
 // For an unchanged import candidate the ordinary file proposal would
@@ -45,11 +52,19 @@ func deferredRun(ctx context.Context, tx *store.Tx, project string, req *link.Ru
 	if err != nil || !scope.Tests {
 		return false, "", err
 	}
-	text, err := pinnedDefinition(ctx, tx, scope.Import)
-	if err != nil || text == "" || text != req.Source.GetDefinition() {
+	text, preset, err := pinnedDefinition(ctx, tx, scope.Import)
+	if err != nil || text == "" || preset != (req.Source.Definition == nil) {
 		return false, "", err
 	}
-	proposal, err := registerTouched(ctx, tx, scope, text, req.Source.GetChangedPaths(), req.Suites)
+	if preset {
+		source, found, err := selectPreset(req.Source.GetMarkers())
+		if err != nil || !found || source.Text != text {
+			return false, "", err
+		}
+	} else if text != req.Source.GetDefinition() {
+		return false, "", nil
+	}
+	proposal, err := registerTouched(ctx, tx, scope, text, req.Source.GetChangedPaths(), req.Suites, req.Scope == link.TestScope_TEST_SCOPE_ALL)
 	return true, proposal, err
 }
 
@@ -72,13 +87,7 @@ func touchesSuite(s Suite, files []string) bool {
 	return false
 }
 
-type suiteList struct {
-	Suites []json.RawMessage `json:"suites"`
-}
-
-// Keep the raw suite fields (including commands and flags) and the owner's
-// current policies. Importing one suite must never replace an existing key.
-func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferred, candidate string, files, keys []string) (string, error) {
+func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferred, candidate string, files, keys []string, all bool) (string, error) {
 	var touched []string
 	for _, f := range files {
 		f = strings.TrimPrefix(f, "./")
@@ -90,41 +99,24 @@ func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferr
 	if err != nil {
 		return "", err
 	}
-	if len(files) > 0 && len(touched) == 0 && len(keys) == 0 {
+	if len(files) > 0 && len(touched) == 0 && len(keys) == 0 && !all {
 		return "", nil
 	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", scope.Repository); err != nil {
 		return "", err
 	}
-	current, found, err := readApproved(ctx, tx, scope.Repository)
+	current, _, err := readApproved(ctx, tx, scope.Repository)
 	if err != nil {
 		return "", err
 	}
-	base := map[string]json.RawMessage{}
-	var existing, raw suiteList
-	if err := json.Unmarshal([]byte(candidate), &raw); err != nil {
+	known, err := approvedKeys(current.Text)
+	if err != nil {
 		return "", err
-	}
-	known := map[string]bool{}
-	if found {
-		approved, err := ParseDefinition(current.Text)
-		if err != nil {
-			return "", err
-		}
-		for _, s := range approved.Suites {
-			known[s.Key] = true
-		}
-		if err := json.Unmarshal([]byte(current.Text), &base); err != nil {
-			return "", err
-		}
-		if err := json.Unmarshal([]byte(current.Text), &existing); err != nil {
-			return "", err
-		}
 	}
 	var added []string
 	paths := scope.TestComponents()
 	var proposal string
-	for i, suite := range def.Suites {
+	for _, suite := range def.Suites {
 		if known[suite.Key] || len(keys) > 0 && !slices.Contains(keys, suite.Key) {
 			continue
 		}
@@ -140,12 +132,16 @@ func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferr
 				}
 			}
 		}
+		// Dismissing an error must allow a retry once there is space. A
+		// rejected valid proposal still represents an owner's decision.
 		var prior string
-		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT proposal_id FROM import_suite_registrations WHERE import_id=$1 AND suite_key=$2),'')", scope.Import, suite.Key).Scan(&prior); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT r.proposal_id
+ FROM import_suite_registrations r JOIN test_proposals p ON p.id=r.proposal_id
+ WHERE r.import_id=$1 AND r.suite_key=$2 AND (p.decision IS NULL OR (p.decision='rejected' AND p.error IS NULL))),'')`, scope.Import, suite.Key).Scan(&prior); err != nil {
 			return "", err
 		}
 		if prior != "" {
-			if matches || len(keys) > 0 || len(files) == 0 {
+			if all || matches || len(keys) > 0 || len(files) == 0 {
 				proposal = prior
 			}
 			continue
@@ -153,34 +149,109 @@ func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferr
 		if !matches {
 			continue
 		}
-		existing.Suites = append(existing.Suites, raw.Suites[i])
 		added = append(added, suite.Key)
 	}
 	if len(added) == 0 {
 		return proposal, nil
 	}
-	base["suites"], err = json.Marshal(existing.Suites)
-	if err != nil {
+	return proposeAddition(ctx, tx, scope.Repository, scope.Import, current.Text, candidate, added)
+}
+
+func approvedKeys(text string) (map[string]bool, error) {
+	known := map[string]bool{}
+	if text != "" {
+		d, err := ParseDefinition(text)
+		if err != nil {
+			return nil, err
+		}
+		for _, suite := range d.Suites {
+			known[suite.Key] = true
+		}
+	}
+	return known, nil
+}
+
+// The caller holds the repository lock and only passes keys absent from
+// current. Tests can show an invalid union without authorizing it or
+// preventing an unrelated board write from committing.
+func proposeAddition(ctx context.Context, tx *store.Tx, repo, project, current, candidate string, added []string) (string, error) {
+	merged, validation := mergeImportSuites(current, candidate, added)
+	if merged == "" {
+		return "", validation
+	}
+	if len(merged) > serverlink.TestDefinitionLimit {
+		// The proposal column has the same byte limit as an executable file.
+		// Keep a bounded diagnostic. The pinned import still holds every suite.
+		slices.Sort(added)
+		merged = "The pending suites are " + strings.Join(added, ", ") + "."
+		validation = errors.New("The combined test settings exceed the 16 KiB limit.")
+	}
+	sum := sha256.Sum256([]byte(merged))
+	if err := insertProposal(ctx, tx, repo, "", merged, sum, validation); err != nil {
 		return "", err
 	}
-	merged, err := json.Marshal(base)
-	if err != nil {
-		return "", err
-	}
-	if _, err = ParseDefinition(string(merged)); err != nil {
-		return "", err
-	}
-	if err := RegisterDefinition(ctx, tx, scope.Repository, string(merged)); err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(merged)
-	if err := tx.QueryRow(ctx, "SELECT id FROM test_proposals WHERE repository_id=$1 AND sha256=$2", scope.Repository, sum[:]).Scan(&proposal); err != nil {
+	var proposal string
+	if err := tx.QueryRow(ctx, "SELECT id FROM test_proposals WHERE repository_id=$1 AND sha256=$2", repo, sum[:]).Scan(&proposal); err != nil {
 		return "", err
 	}
 	for _, key := range added {
-		if _, err := tx.Exec(ctx, "INSERT INTO import_suite_registrations(import_id,suite_key,proposal_id) VALUES($1,$2,$3)", scope.Import, key, proposal); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_suite_registrations(import_id,suite_key,proposal_id) VALUES($1,$2,$3)
+ ON CONFLICT(import_id,suite_key) DO UPDATE SET proposal_id=excluded.proposal_id`, project, key, proposal); err != nil {
 			return "", err
 		}
 	}
-	return proposal, tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: scope.Import, Change: store.Saved})
+	return proposal, tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}
+
+// Both writers of approved settings call this under the same repository
+// lock as registration. Replace pending additions now so an old decision
+// can never approve a different definition under the same proposal ID.
+func refreshAdditions(ctx context.Context, tx *store.Tx, repo, current, decision string) error {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT p.id,r.import_id,o.test_definition
+ FROM test_proposals p JOIN import_suite_registrations r ON r.proposal_id=p.id
+ JOIN import_options o ON o.project_id=r.import_id
+ WHERE p.repository_id=$1 AND p.decision IS NULL`, repo)
+	if err != nil {
+		return err
+	}
+	type addition struct{ ID, Import, Candidate string }
+	pending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[addition])
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+	known, err := approvedKeys(current)
+	if err != nil {
+		return err
+	}
+	for _, old := range pending {
+		// Re-register only the keys the owner has not already supplied.
+		keys, err := collectStrings(ctx, tx, `DELETE FROM import_suite_registrations
+ WHERE import_id=$1 AND proposal_id=$2 RETURNING suite_key`, old.Import, old.ID)
+		if err != nil {
+			return err
+		}
+		keys = slices.DeleteFunc(keys, func(key string) bool { return known[key] })
+		next := decision
+		if len(keys) != 0 {
+			next, err = proposeAddition(ctx, tx, repo, old.Import, current, old.Candidate, keys)
+			if err != nil {
+				return err
+			}
+		}
+		if next == old.ID {
+			continue
+		}
+		if next != "" {
+			if _, err := tx.Exec(ctx, "UPDATE test_agent_waits SET proposal_id=$2 WHERE proposal_id=$1", old.ID, next); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM test_proposals WHERE id=$1 AND decision IS NULL", old.ID); err != nil {
+			return err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: old.ID, Change: store.Removed}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
