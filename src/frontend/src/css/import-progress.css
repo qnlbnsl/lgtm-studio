@@ -2,7 +2,14 @@
 .ic-progress { display: grid; gap: 20px; align-content: start; padding: 4px 0 28px; }
 .ic-progress .ip-card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); margin: 0; padding: 0; list-style: none; }
 .ip-empty { color: var(--color-muted); margin: 0; }
-.ip-overall { padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; align-items: center; }
+.ic-progress .ip-overall { padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; align-items: center; }
+.ic-progress .ip-measures { display: grid; padding: 4px 0; }
+.ip-measures li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 18px; border-top: 1px solid var(--color-line); }
+.ip-measures li:first-child { border-top: 0; }
+.ip-measures .name { font-weight: var(--weight-medium); }
+.ip-measures .num { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.ip-tag.unresolved { color: var(--color-warn); background: var(--color-warn-soft); }
+.ip-item.unresolved .st { color: var(--color-warn); }
 .ip-pc { font-size: 34px; font-weight: var(--weight-strong); letter-spacing: -.02em; line-height: 1; grid-row: span 2; font-variant-numeric: tabular-nums; }
 .ip-row { display: flex; gap: 8px; align-items: baseline; }
 .ip-bar { height: 10px; background: var(--color-sunken); border-radius: var(--radius-pill); overflow: hidden; display: flex; }

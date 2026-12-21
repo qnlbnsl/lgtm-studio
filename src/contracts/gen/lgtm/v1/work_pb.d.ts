@@ -1965,6 +1965,142 @@ export declare type TaskSpec = Message<"lgtm.v1.TaskSpec"> & {
 export declare const TaskSpecSchema: GenMessage<TaskSpec>;
 
 /**
+ * GetImportProgressRequest names an import project.
+ *
+ * @generated from message lgtm.v1.GetImportProgressRequest
+ */
+export declare type GetImportProgressRequest = Message<"lgtm.v1.GetImportProgressRequest"> & {
+  /**
+   * The import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportProgressRequest.
+ * Use `create(GetImportProgressRequestSchema)` to create a new message.
+ */
+export declare const GetImportProgressRequestSchema: GenMessage<GetImportProgressRequest>;
+
+/**
+ * ImportMeasure is a count of work, and the count it is measured against when that count is known.
+ *
+ * @generated from message lgtm.v1.ImportMeasure
+ */
+export declare type ImportMeasure = Message<"lgtm.v1.ImportMeasure"> & {
+  /**
+   * How many are finished.
+   *
+   * @generated from field: uint32 count = 1;
+   */
+  count: number;
+
+  /**
+   * The count that the finished ones are measured against. Meaningful only when total_known.
+   *
+   * @generated from field: uint32 total = 2;
+   */
+  total: number;
+
+  /**
+   * False when the server has no total to measure against, so no percentage can be shown.
+   *
+   * @generated from field: bool total_known = 3;
+   */
+  totalKnown: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportMeasure.
+ * Use `create(ImportMeasureSchema)` to create a new message.
+ */
+export declare const ImportMeasureSchema: GenMessage<ImportMeasure>;
+
+/**
+ * ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
+ *
+ * @generated from message lgtm.v1.ImportLeftOut
+ */
+export declare type ImportLeftOut = Message<"lgtm.v1.ImportLeftOut"> & {
+  /**
+   * What was left out: product, tests or interface.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * The product, or the part, that was left out.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The answer that left it out, as the owner saw it.
+   *
+   * @generated from field: string answer = 3;
+   */
+  answer: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportLeftOut.
+ * Use `create(ImportLeftOutSchema)` to create a new message.
+ */
+export declare const ImportLeftOutSchema: GenMessage<ImportLeftOut>;
+
+/**
+ * GetImportProgressResponse holds server-derived counts of an import project.
+ *
+ * @generated from message lgtm.v1.GetImportProgressResponse
+ */
+export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgressResponse"> & {
+  /**
+   * Screens recorded in the mockups, of the screens that the sprint inventories name.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_recorded = 1;
+   */
+  screensRecorded?: ImportMeasure | undefined;
+
+  /**
+   * Recorded screens that pass the server's own browser check, of the recorded screens.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_verified = 2;
+   */
+  screensVerified?: ImportMeasure | undefined;
+
+  /**
+   * Tests mapped to files by the test definition. The repository's total is not recorded.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_mapped = 3;
+   */
+  testsMapped?: ImportMeasure | undefined;
+
+  /**
+   * Mapped tests that a run of the repository has reported a result for, of the mapped tests.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_run = 4;
+   */
+  testsRun?: ImportMeasure | undefined;
+
+  /**
+   * What the answered import choices left out. Read from the durable request records.
+   *
+   * @generated from field: repeated lgtm.v1.ImportLeftOut left_out = 5;
+   */
+  leftOut: ImportLeftOut[];
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportProgressResponse.
+ * Use `create(GetImportProgressResponseSchema)` to create a new message.
+ */
+export declare const GetImportProgressResponseSchema: GenMessage<GetImportProgressResponse>;
+
+/**
  * GetWorkflowRequest names a project.
  *
  * @generated from message lgtm.v1.GetWorkflowRequest
@@ -4788,6 +4924,17 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof GetWorkflowRequestSchema;
     output: typeof GetWorkflowResponseSchema;
+  },
+  /**
+   * GetImportProgress counts the screens and the tests of an import project from the records the
+   * server already keeps, and lists what the owner's answers left out of the import.
+   *
+   * @generated from rpc lgtm.v1.WorkService.GetImportProgress
+   */
+  getImportProgress: {
+    methodKind: "unary";
+    input: typeof GetImportProgressRequestSchema;
+    output: typeof GetImportProgressResponseSchema;
   },
   /**
    * WatchTeams sends every team of a project, then each change.

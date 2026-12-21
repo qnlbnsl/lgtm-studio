@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -157,6 +158,17 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || gap != "" {
 				t.Fatal(gap, err)
+			}
+			// The progress counts the screen that the check passes, not each observation row.
+			measured := &webv1.GetImportProgressResponse{}
+			if err := screenMeasures(ctx, tx, "p1", measured); err != nil {
+				return err
+			}
+			if got := measured.ScreensRecorded; got.Count != 2 || got.Total != 2 || !got.TotalKnown {
+				t.Fatal("wrong recorded screens", got)
+			}
+			if got := measured.ScreensVerified; got.Count != 1 || got.Total != 2 || !got.TotalKnown {
+				t.Fatal("wrong verified screens", got)
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission+1, r.Scope[:], checks); err != nil || gap == "" {
 				t.Fatal("stale proof reused", err)

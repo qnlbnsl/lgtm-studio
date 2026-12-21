@@ -76,13 +76,29 @@ func requiresClick(c *acceptance.Check) bool {
 // An interrupted reviewer can resume the same submission. A fresh submission,
 // new scope or changed content needs its own evidence.
 func browserGap(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check) (string, bool, error) {
+	r, err := browserCheck(ctx, q, project, sprint, submission, scope, checks)
+	return r.gap, r.repair, err
+}
+
+// browserResult is the outcome of the browser check of one review. Screens maps each screen the review
+// checked to whether every observation it needs is present.
+type browserResult struct {
+	gap     string
+	repair  bool
+	screens map[string]bool
+}
+
+// browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
+// screen as verified only when this check finds nothing missing for it.
+func browserCheck(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check) (browserResult, error) {
+	none := browserResult{}
 	inventory, err := importStageOutput(ctx, q, sprint, "inventory")
 	if err != nil {
-		return "", false, err
+		return none, err
 	}
 	screens, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
 	if err != nil {
-		return "", false, err
+		return none, err
 	}
 	var linked, required, clicks bool
 	clickTargets := map[string]bool{}
@@ -98,19 +114,19 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if !linked && !required && len(screens) == 0 {
-		return "", false, nil
+		return none, nil
 	}
 	var raw []byte
 	var rev int
 	if err := q.QueryRow(ctx, "SELECT revision,record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&rev, &raw); err != nil {
 		if err == pgx.ErrNoRows {
-			return "Record the mockups before verifying the inventory.", false, nil
+			return browserResult{gap: "Record the mockups before verifying the inventory."}, nil
 		}
-		return "", false, err
+		return none, err
 	}
 	var m linkv1.RecordMocksRequest
 	if err := proto.Unmarshal(raw, &m); err != nil {
-		return "", false, err
+		return none, err
 	}
 	// A component assignment owns demos independently from the screens
 	// retained in the same record. Other assignments never inherit them.
@@ -126,27 +142,27 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	if ids := namedScreens(checks, screens); len(ids) > 0 {
 		current, err := screenDigest(raw, ids)
 		if err != nil {
-			return "", false, err
+			return none, err
 		}
 		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND revision IN
  (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5)
  ORDER BY revision DESC LIMIT 16`, "project:"+project, rev, sprint, submission, scope)
 		if err != nil {
-			return "", false, err
+			return none, err
 		}
 		defer old.Close()
 		for old.Next() {
 			var n int
 			var previous []byte
 			if err := old.Scan(&n, &previous); err != nil {
-				return "", false, err
+				return none, err
 			}
 			if digest, err := screenDigest(previous, ids); err == nil && current == digest {
 				revisions = append(revisions, n)
 			}
 		}
 		if err := old.Err(); err != nil {
-			return "", false, err
+			return none, err
 		}
 	}
 	// Only integer revision numbers from the database are interpolated.
@@ -157,7 +173,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome FROM import_preview_observations
  WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND revision IN (`+strings.Join(revList, ",")+`)`, sprint, submission, scope)
 	if err != nil {
-		return "", false, err
+		return none, err
 	}
 	defer rows.Close()
 	seen := map[previewKey]bool{}
@@ -169,7 +185,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		var k previewKey
 		var outcome string
 		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome); err != nil {
-			return "", false, err
+			return none, err
 		}
 		if id, ok := strings.CutPrefix(k.target, "screen:"); ok {
 			if screens != nil && !screens[id] {
@@ -181,11 +197,11 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
 		switch outcome {
 		case "runtime-failure":
-			return "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", true, nil
+			return browserResult{gap: "An exception, blocked request or missing frame content prevented verification of " + k.target + " (" + k.viewport + "). Inspect the running preview.", repair: true}, nil
 		case "needs-image":
 			needsImage[k] = true
 		case "strict-console":
-			return "The approved clean-console check failed for " + k.target + " (" + k.viewport + "). Review the diagnostic and the agreed scope.", true, nil
+			return browserResult{gap: "The approved clean-console check failed for " + k.target + " (" + k.viewport + "). Review the diagnostic and the agreed scope.", repair: true}, nil
 		case "failed":
 			failed[k] = true
 		case "changed":
@@ -199,7 +215,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", false, err
+		return none, err
 	}
 	var gaps []string
 	check := func(k previewKey, action bool) {
@@ -217,10 +233,12 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 			gaps = append(gaps, "show a working interaction on "+label)
 		}
 	}
+	checked := map[string]bool{}
 	for _, page := range m.Screens {
 		if screens != nil && !screens[page.Id] {
 			continue
 		}
+		before := len(gaps)
 		k := previewKey{"screen:" + page.Id, "", "desktop"}
 		if page.Kind == linkv1.ScreenKind_SCREEN_KIND_PHONE {
 			k.viewport = "phone"
@@ -230,6 +248,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 			k.state = state.Name
 			check(k, false)
 		}
+		checked[page.Id] = len(gaps) == before
 	}
 	for _, demo := range m.Components {
 		if demos["demo:"+demo.Id] {
@@ -237,7 +256,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if len(gaps) == 0 {
-		return "", false, nil
+		return browserResult{screens: checked}, nil
 	}
-	return fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", ")), false, nil
+	return browserResult{screens: checked, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }
