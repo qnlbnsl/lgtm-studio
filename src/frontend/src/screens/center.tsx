@@ -1005,8 +1005,7 @@ function WeeklyTrend({ times, now, unit, label }: { times: number[]; now: number
 }
 
 /** The projects of a repository that the website watches, archived ones included, and the repository agent's own project. */
-function trendProjects(s: State, r: Repo, project?: Project): Id[] {
-  if (project) return [project.id];
+function trendProjects(s: State, r: Repo): Id[] {
   const ids = s.projects.filter((p) => p.repo === r.id).map((p) => p.id);
   const agent = repositoryAgentOf(s, r.id);
   return agent ? [...ids, agent.project] : ids;
@@ -1041,26 +1040,39 @@ async function readRepositorySprints(scope: SessionScope, repositoryId: Id, sign
 
 type SprintRead = { phase: 'reading' } | { phase: 'read'; sprints: work.WireSprint[] } | { phase: 'refused'; text: string };
 
-/** The sprints of the repository's board that reached Done, by the week in which they entered it. The build loop merges a sprint on its way to Done. */
-function SprintsMerged({ s, r, now, project }: { s: State; r: Repo; now: number; project?: Project | undefined }) {
-  const offered = work.workOffered(); const [read, setRead] = useState<SprintRead>({ phase: 'reading' });
+/** Only the whole repository needs a separate snapshot. The filtered center already follows its project board. */
+function RepositorySprintsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const [read, setRead] = useState<SprintRead>({ phase: 'reading' });
   useEffect(() => {
     const scope = captureSession();
-    if (!offered || !scope) return undefined;
+    if (!scope) return undefined;
     const controller = new AbortController();
-    setRead({ phase: 'reading' });
     readRepositorySprints(scope, r.id, controller.signal).then(
       (sprints) => { if (!controller.signal.aborted) setRead({ phase: 'read', sprints }); },
       (e) => { if (!controller.signal.aborted) setRead({ phase: 'refused', text: reason(e) }); },
     );
     return () => controller.abort();
-  }, [r.id, offered]);
+  }, [r.id]);
+  if (read.phase !== 'read') return <SprintTrend read={read} now={now} />;
+  const ids = new Set(trendProjects(s, r));
+  return <SprintTrend read={{ phase: 'read', sprints: read.sprints.filter(sp => ids.has(sp.projectId)) }} now={now} />;
+}
+
+function SprintsMerged({ s, r, now, project }: { s: State; r: Repo; now: number; project?: Project | undefined }) {
+  if (!work.workOffered()) return <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>;
+  if (!project) return <RepositorySprintsMerged key={r.id} s={s} r={r} now={now} />;
+  const read: SprintRead = work.boardLoaded({ projectId: project.id })
+    ? { phase: 'read', sprints: work.sprintsOfProject(project.id) }
+    : { phase: 'reading' };
+  return <SprintTrend read={read} now={now} />;
+}
+
+/** The build loop merges a sprint on its way to Done. Count it in the week it entered that lane. */
+function SprintTrend({ read, now }: { read: SprintRead; now: number }) {
   const title = t('center.repo_center.sprints_merged');
-  if (!offered) return <Widget title={title}><NotConnected what="This page" /></Widget>;
   if (read.phase === 'reading') return <Widget title={title}><p class="cc-none muted" aria-busy="true">{t('repositories.trends.reading')}</p></Widget>;
   if (read.phase === 'refused') return <Widget title={title}><p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p></Widget>;
-  const ids = new Set(trendProjects(s, r, project));
-  const times = read.sprints.flatMap((sp) => (ids.has(sp.projectId) && sp.lane === SprintLane.DONE && sp.phaseEnteredAt ? [timestampMs(sp.phaseEnteredAt)] : []));
+  const times = read.sprints.flatMap((sp) => (sp.lane === SprintLane.DONE && sp.phaseEnteredAt ? [timestampMs(sp.phaseEnteredAt)] : []));
   return <Widget title={title}>
     <WeeklyTrend times={times} now={now} unit="sprint" label={t('repositories.trends.sprints_done_in_each_week')} />
   </Widget>;
@@ -1192,7 +1204,7 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
     'projects-merged': <ProjectsMerged s={s} r={r} now={now} />,
     runs: actions.actionsOffered() ? <ServerFullRuns key={r.id} repositoryId={r.id} />
       : <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
-    usage: <UsageByProject s={s} r={r} project={project} />,
+    usage: <UsageByProject key={JSON.stringify([r.id, project?.id])} s={s} r={r} project={project} />,
     base: <BaseActivity s={s} r={r} now={now} />,
     about: <Checkouts s={s} r={r} project={project} />,
   }} />;

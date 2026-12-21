@@ -4,7 +4,10 @@
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
+import { UsageDimension, UsageService } from '@lgtm/api/usage';
+import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -17,17 +20,28 @@ const repository = { id: 'cc-repo', name: 'Center repository', folders: [folder,
 const project = { id: 'cc-project', name: 'Center project', leadAgentId: 'cc-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
 // A second project of the repository has its own folder, lead and workers, and the repository has an agent with a worker.
 const other = { id: 'cc-other', name: 'Second project', leadAgentId: 'cc-other-lead', repositoryId: repository.id, folderId: otherFolder.id, clientId: machine.id };
+const archived = { id: 'cc-archived', name: 'Archived project', leadAgentId: 'cc-archived-lead', clientId: machine.id,
+  repositoryId: 'cc-removed', removedRepositoryName: 'Former repository', folderId: 'former-folder', archived: true, kind: ProjectKind.WORK };
 const repositoryProject = { id: 'cc-repo-project', name: 'Center repository', leadAgentId: 'cc-repo-agent', repositoryId: repository.id, folderId: folder.id, clientId: machine.id, kind: ProjectKind.REPOSITORY };
 const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
 // Sixty workers: one works, two are idle, and the rest have stopped. The one at work is far down the server's order.
 const workers = Array.from({ length: 60 }, (_, i) => ({
   ...lead, id: `cc-worker-${i + 1}`, name: `Builder ${i + 1}`, role: AgentRole.BUILDER, startedByAgentId: lead.id,
   state: i === 41 ? AgentState.WORKING : i === 7 || i === 30 ? AgentState.IDLE : AgentState.STOPPED,
-  assignmentLabel: `Build part ${i + 1}`, branch: `build/part-${i + 1}`,
+  teamId: lead.id, assignmentLabel: `Build part ${i + 1}`, branch: i === 7 ? '' : `build/part-${i + 1}`,
 }));
+const archivedLead = { ...lead, id: archived.leadAgentId, name: 'Former lead', projectId: archived.id, state: AgentState.STOPPED };
 const otherLead = { ...lead, id: other.leadAgentId, name: 'Second lead', projectId: other.id };
 const otherWorkers = [1, 2].map((i) => ({ ...otherLead, id: `cc-other-worker-${i}`, name: `Beta builder ${i}`, role: AgentRole.BUILDER, startedByAgentId: otherLead.id,
-  state: i === 1 ? AgentState.WORKING : AgentState.IDLE, assignmentLabel: `Beta part ${i}`, branch: `beta/part-${i}` }));
+  teamId: otherLead.id, state: i === 1 ? AgentState.WORKING : AgentState.IDLE, assignmentLabel: `Beta part ${i}`, branch: `beta/part-${i}` }));
+const teams = [lead, otherLead].map((agent, i) => ({
+  id: agent.id, leadAgentId: agent.id, projectId: agent.projectId, name: i === 0 ? 'Alpha team' : 'Beta team',
+}));
+const requests = [workers[7]!, otherWorkers[1]!].map((agent, i) => ({
+  id: `cc-question-${i}`, agentId: agent.id, projectId: agent.projectId, clientId: machine.id, state: RequestState.OPEN,
+  body: { case: 'question' as const, value: { message: i === 0 ? 'Alpha release date' : 'Beta rollout region' } },
+}));
+const usageGroups = [{ key: project.id, amount: { tokens: 12000n } }, { key: other.id, amount: { tokens: 40000n } }];
 const repositoryAgent = { ...lead, id: repositoryProject.leadAgentId, name: 'Repository agent', projectId: repositoryProject.id, role: AgentRole.REPOSITORY_AGENT };
 const repositoryWorker = { ...repositoryAgent, id: 'cc-repo-worker', name: 'Repository builder', role: AgentRole.BUILDER, startedByAgentId: repositoryAgent.id,
   state: AgentState.WORKING, assignmentLabel: 'Repository part', branch: 'repo/part' };
@@ -56,14 +70,16 @@ const centerTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { websi
     }
   },
 });
+centerTest.use({ ignoreHTTPSErrors: true });
 
 async function peer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const server = await serveAgentServer({
-    pageOrigin,
+    pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName, UsageService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -74,7 +90,37 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [project, other, repositoryProject] } } };
+        yield { change: { case: 'all', value: { projects: [project, other, repositoryProject, archived] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(UsageService.method.getUsage, ({ filters }) => {
+        const selected = filters.find((f) => f.dimension === UsageDimension.PROJECT);
+        const groups = selected ? usageGroups.filter((g) => g.key === selected.key) : usageGroups;
+        return { groups, periodTotal: { tokens: 52000n }, parentTotal: { tokens: groups.reduce((sum, g) => sum + g.amount.tokens, 0n) } };
+      });
+      router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { requests } } };
+        await untilAborted(signal);
+      });
+      router.rpc(RequestService.method.watchPermissionSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { settings: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.watchTeams, async function* ({ projectId }, { signal }) {
+        yield { change: { case: 'all', value: { teams: teams.filter((team) => team.projectId === projectId) } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.getWorkflow, () => ({}));
+      router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { stages: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.watchSprints, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { sprints: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.watchTasks, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { tasks: [] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {
@@ -91,7 +137,7 @@ async function openCenter(page: Page, rig: Rig, reload = false) {
   const before = rig.agents.attempts.length;
   if (reload) await page.reload(); else await page.goto(`${rig.websiteOrigin}/#${root}/center`);
   await expect.poll(() => rig.agents.attempts.length).toBeGreaterThan(before);
-  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, ...workers, otherLead, ...otherWorkers, repositoryAgent, repositoryWorker] } } });
+  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, ...workers, otherLead, ...otherWorkers, repositoryAgent, repositoryWorker, archivedLead] } } });
 }
 
 centerTest('the workers list has a ceiling and puts the running workers first', async ({ page, rig }) => {
@@ -99,6 +145,10 @@ centerTest('the workers list has a ceiling and puts the running workers first', 
   const tile = page.getByRole('region', { name: 'Workers', ...exact });
   await expect(tile.locator('.cc-row strong').first()).toHaveText('Builder 42');
   await expect(tile.locator('.cc-row strong').nth(1)).toHaveText('Builder 8');
+  // The second worker has no branch. Both states still end at the same edge of the grid.
+  const states = tile.locator('.cc-workers .state');
+  const edges = await states.evaluateAll((items) => items.slice(0, 2).map((el) => el.getBoundingClientRect().right));
+  expect(edges[1]).toBeCloseTo(edges[0]!, 0);
   await expect(tile.locator('.cc-group')).toHaveText(['Running · 3', 'Stopped · 57']);
   const list = tile.getByRole('region', { name: '60 workers', ...exact });
   const { client, scroll } = await list.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
@@ -142,6 +192,44 @@ centerTest('the chip filters the command center to the project, with no record o
   await page.screenshot({ path: test.info().outputPath('filtered.png') });
 });
 
+centerTest('usage and open requests follow the project filter and the whole repository', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The chip stands in the row of views, which the phone does not show.');
+  await openCenter(page, rig);
+  const usage = region(page, 'Usage by project');
+  const total = usage.locator('.cc-fig .num');
+  const names = usage.locator('.cc-shares a');
+  const amounts = usage.locator('.cc-shares .num');
+  const open = region(page, 'Open requests');
+  await expect(total).toHaveText('12K');
+  await expect(names).toHaveText([project.name]);
+  await expect(amounts).toHaveText(['12K']);
+  await expect(open.locator('.what')).toHaveText(['Alpha release date']);
+  await expect(open.locator('.who')).toHaveText(['Builder 8 · Alpha team']);
+
+  await closeFilter(page);
+  await expect(total).toHaveText('52K');
+  await expect(names).toHaveText([other.name, project.name]);
+  await expect(amounts).toHaveText(['40K', '12K']);
+  await expect(open.getByRole('listitem')).toHaveCount(2);
+  await expect(open.getByRole('listitem').filter({ hasText: 'Alpha release date' })).toContainText(project.name);
+  await expect(open.getByRole('listitem').filter({ hasText: 'Beta rollout region' })).toContainText(other.name);
+
+  await goTo(page, `/p/${other.id}/center`);
+  await expect(total).toHaveText('40K');
+  await expect(names).toHaveText([other.name]);
+  await expect(amounts).toHaveText(['40K']);
+  await expect(open.locator('.what')).toHaveText(['Beta rollout region']);
+  await expect(open.locator('.who')).toHaveText(['Beta builder 2 · Beta team']);
+
+  await goTo(page, `/p/${archived.id}/center`);
+  await expect(chipOf(page)).toContainText(archived.name);
+  await expect(chipOf(page).getByRole('button')).toHaveCount(0);
+  await expect(usage).toContainText('No recorded usage in the last 30 days');
+  await expect(total).toHaveCount(0);
+  await expect(names).toHaveCount(0);
+  await expect(open.getByRole('listitem')).toHaveCount(0);
+});
+
 centerTest('closing the chip shows the whole repository with the repository agent, and the owner goes directly between projects', async ({ page, rig }, info) => {
   centerTest.skip(info.project.name === 'phone', 'The chip stands in the row of views, which the phone does not show.');
   await openCenter(page, rig);
@@ -167,11 +255,16 @@ centerTest('closing the chip shows the whole repository with the repository agen
   await chipOf(page).click();
   await expect(chipOf(page)).toContainText('Filtering for');
 
-  // Moving straight to another project, with the filter closed, starts that project filtered.
+  // Moving straight to another project ends arrangement and starts that project filtered.
   await closeFilter(page);
+  await widgetMenu(page, 'Arrange widgets');
+  await expect(page.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+  await expect(chipOf(page)).toHaveCount(0);
   await goTo(page, `/p/${other.id}/center`);
   await expect(chipOf(page)).toContainText('Filtering for');
   await expect(chipOf(page)).toContainText(other.name);
+  await expect(page.getByRole('button', { name: /^Widgets/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Done', ...exact })).toHaveCount(0);
   await expect(region(page, 'Projects').getByRole('listitem')).toHaveCount(1);
   await expect(region(page, 'Workers').locator('.cc-row strong')).toHaveText(['Beta builder 1', 'Beta builder 2']);
   await expect(region(page, 'Checkouts')).toContainText('/fixture/center-beta');

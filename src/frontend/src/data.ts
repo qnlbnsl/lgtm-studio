@@ -601,10 +601,9 @@ export const subLabel = (s: State, id: Id | null | undefined): string => { const
 // What an agent is called in a sentence, with its team when that helps.
 export function agentLabel(s: State, a: Agent | null | undefined, { withTeam = false } = {}): string {
   if (!a) return tx('data.agent_label.unknown');
-  // A server's agent names its team, whose record the screens of a server read from the team watch instead.
   const t = withTeam && a.team ? byId(s.teams, a.team) : undefined;
-  if (!t) return a.name;
-  return t.area ? tx('data.agent_label.with_team', { name: a.name, team: t.area }) : a.name;
+  const team = t?.area ?? t?.name;
+  return team ? tx('data.agent_label.with_team', { name: a.name, team }) : a.name;
 }
 export const roleIcon = (a: Agent): string => (a.role === 'team-lead' ? 'flag' : (ROLES[a.role] || ROLES.builder!).icon);
 export const roleLabel = (a: Agent): string => (ROLES[a.role] || ROLES.builder!).label;
