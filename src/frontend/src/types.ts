@@ -93,6 +93,7 @@ export interface Project {
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;
+  importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
   importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;

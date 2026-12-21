@@ -104,6 +104,10 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 		return &web.AnswerRequestRequest{Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}
 	}
 	f.answer(t, "products", product, choose())
+	storetest.Exec(t, f.observer, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,'testing',$2)`, f.project, newID(t))
+	if err := finish(); !errors.Is(err, errNotWaiting) {
+		t.Fatal("Finish must wait for a replacement for the missing testing question", err)
+	}
 	sent = 0
 	id, err := ask("testing")
 	if err != nil {

@@ -11,9 +11,26 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
+func TestWriteEndResultImportScopeReady(t *testing.T) {
+	confirmation, refusal := toolRequest("write_end_result", json.RawMessage(`{"import_scope_ready":true}`))
+	if refusal != "" || !confirmation.GetWriteEndResult().GetImportScopeReady() {
+		t.Fatal(confirmation, refusal)
+	}
+	draft, refusal := toolRequest("write_end_result", json.RawMessage(`{"statements":[{"text":"Document the product."}]}`))
+	if refusal != "" || draft.GetWriteEndResult() == nil || draft.GetWriteEndResult().GetImportScopeReady() {
+		t.Fatal(draft, refusal)
+	}
+}
+
 func TestImportToolScopeAndResults(t *testing.T) {
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
+	for _, tool := range []string{"write_end_result", "ask_owner", "start_worker", "run_tests"} {
+		if !slices.Contains(importing.names(), tool) {
+			t.Fatal(tool)
+		}
+		requireToolDefinition(t, tool)
+	}
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
 			t.Fatal(name)
@@ -34,9 +51,6 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	}
 	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
 		t.Fatal("cross-project lookup allowed")
-	}
-	if !slices.Contains(importing.names(), "ask_owner") || !slices.Contains(importing.names(), "run_tests") {
-		t.Fatal("missing import lead tool")
 	}
 	req, refusal = toolRequest("ask_owner", json.RawMessage(`{"question":"Which product is active?","import_choice":"products","options":[{"label":"Site","description":"The active product.","component_paths":["apps/web","packages/ui"]},{"label":"Legacy","description":"Retired.","component_paths":["legacy","packages/ui"]}],"active_products":["Site"]}`))
 	if refusal != "" || len(req.GetAskOwner().GetOptions()) != 2 || !slices.Equal(req.GetAskOwner().Options[0].ComponentPaths, []string{"apps/web", "packages/ui"}) {

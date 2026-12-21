@@ -4,7 +4,7 @@
 // questions of the owner, so both are kept easy to change: the mode is one value, and `INITIAL_MODE` sets the opening.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { StepProps } from './index';
-import { Icon, cx } from '../../lib';
+import { Icon, cx, href } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtras_Path } from '@lgtm/api/projects';
 import { ImportPart } from '@lgtm/api/checkouts';
@@ -53,8 +53,8 @@ function useExtras({ s, project }: StepProps) {
   return { components, status: scope?.pending ? 'pending' as const : 'ready' as const, refresh: undefined };
 }
 
-export function ExtrasStep(props: StepProps) {
-  const { s, project, next } = props;
+export function ExtrasStep(props: StepProps & { settled: boolean }) {
+  const { s, project, next, settled } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
   const { components, status, refresh } = useExtras(props);
   const unavailable = status !== 'ready';
@@ -68,8 +68,8 @@ export function ExtrasStep(props: StepProps) {
   // The project watch and the save reply can arrive in either order.
   const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
-    if (confirmed && saved) next();
-  }, [confirmed, saved, next]);
+    if (confirmed && saved && settled) next();
+  }, [confirmed, saved, settled, next]);
   const [failed, setFailed] = useState(false);
 
   // Keep the existing provisional default. Unestimated cells remain available to select.
@@ -193,14 +193,16 @@ export function ExtrasStep(props: StepProps) {
             {total && <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>}</div>
           : <div class="ex-foot-sum"><b>{t('import_center.extras.nothing_up_front')}</b></div>}
         {failed && <p class="ex-error" role="alert">{t('import_center.extras.failed')}</p>}
+        {saved && !settled && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}
         <div class="ex-actions">
-          {saved ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
+          {saved && !settled ? <a class="btn primary" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
+            : saved ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               {mode === 'now'
                 ? <button type="button" class="btn primary" disabled={busy || unavailable || !items.length} onClick={() => finish(ImportExtras_Path.CHOOSE_NOW)}>
-                  {items.length ? t('import_center.extras.start_now', { count: items.length }) : t('import_center.extras.nothing_selected')}</button>
+                  {items.length ? t(s.server.agentMode ? 'import_center.extras.save_now' : 'import_center.extras.start_now', { count: items.length }) : t('import_center.extras.nothing_selected')}</button>
                 : <button type="button" class="btn primary" disabled={busy || unavailable || !(goOn.tests || goOn.ui)} onClick={() => finish(ImportExtras_Path.AS_YOU_GO)}>
-                  {goOn.tests || goOn.ui ? t('import_center.extras.start_go') : t('import_center.extras.nothing_on')}</button>}
+                  {goOn.tests || goOn.ui ? t(s.server.agentMode ? 'import_center.extras.save_go' : 'import_center.extras.start_go') : t('import_center.extras.nothing_on')}</button>}
               <button type="button" class="btn ghost ex-skip" disabled={busy || unavailable} onClick={() => finish(ImportExtras_Path.SKIP)}>{t('import_center.extras.skip')}</button>
             </>}
         </div>

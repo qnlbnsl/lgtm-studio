@@ -233,6 +233,7 @@ message lgtm.link.v1.ArchitectureScanStatus
   8 result_bytes uint64
   9 result_sha256 bytes
   10 revision string
+  11 preview lgtm.v1.ArchitecturePreview
 message lgtm.link.v1.ArchitectureScanStore
   1 id string
   2 kind string

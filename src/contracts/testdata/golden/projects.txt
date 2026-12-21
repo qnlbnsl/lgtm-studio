@@ -96,6 +96,7 @@ message lgtm.v1.Project
   25 local_import_base string
   26 import_github_repository string
   27 import_choices lgtm.v1.ImportScopeChoice repeated
+  28 import_scope_ready bool
 message lgtm.v1.ImportDiscoveryPart
   1 part string
   2 state string

@@ -45,19 +45,19 @@ function productsDecision(s: State, project: Project) {
   return saved || forms.length ? 'pending' : 'absent';
 }
 
-// The Extras decision can arrive before the lead leaves Define.
+// The Import step opens only after the owner has approved the confirmed scope.
 function scopeSettled(s: State, project: Project): boolean {
-  if (project.importExtras?.path) return true;
+  // Sample mode has no lead or approval watch. Finish advances its local wizard.
+  if (!s.server.agentMode && project.importExtras?.path) return true;
   const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }
 
-/** A single product has no question. A missing or interrupted report alone proves nothing. */
-// Products is skipped when no products question exists and either the lead recorded a single
-// product (the Products step's own rule) or the import's scope is already settled.
+/** A saved single product can reach Extras before the lead confirms the final scope. */
 export function skipsProducts(s: State, project: Project): boolean {
   if (productsDecision(s, project) !== 'absent') return false;
-  return singleProduct(s, project) || scopeSettled(s, project);
+  if (singleProduct(s, project) || scopeSettled(s, project)) return true;
+  return !!project.importScopeReady && !discoveryRunning(project) && !discoveryStopped(s, project);
 }
 
 export function reachedStep(s: State, project: Project): StepId {
@@ -65,7 +65,7 @@ export function reachedStep(s: State, project: Project): StepId {
   const decision = productsDecision(s, project);
   // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
-  if (decision === 'answered') return 'extras';
+  if (decision === 'answered' || project.importExtras?.path) return 'extras';
   if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
   if (skipsProducts(s, project)) return 'extras';
   return 'discover';
@@ -92,7 +92,11 @@ export function importNavigation(s: State, project: Project, requested: string |
   const scope = captureSession();
   const ready = !s.server.agentMode || ((!workOffered() || stageLoaded(project.id))
     && (!requestsOffered() || !!scope && requestRecordsReady(scope)));
-  const replacement = ready && requested && requested !== shown ? stepPath(project, shown) : undefined;
+  // A completed report and the lead's selection question are separate writes.
+  // Keep a Products deep link while the decision is still unknown.
+  const awaitingProducts = requested === 'products' && reached === 'discover' && !discoveryStopped(s, project)
+    && !discoveryRunning(project) && productsDecision(s, project) === 'absent' && !skipped;
+  const replacement = ready && !awaitingProducts && requested && requested !== shown ? stepPath(project, shown) : undefined;
   return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
 }
 
@@ -123,7 +127,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
     <div class="ic-body">
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
-        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} />
+        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
         : <ProgressStep {...props} />}
     </div>
   </div>;

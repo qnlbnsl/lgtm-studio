@@ -1852,8 +1852,10 @@ type Project struct {
 	ImportGithubRepository string `protobuf:"bytes,26,opt,name=import_github_repository,json=importGithubRepository,proto3" json:"import_github_repository,omitempty"`
 	// The latest decision for each scope question, even after it leaves WatchRequests.
 	ImportChoices []*ImportScopeChoice `protobuf:"bytes,27,rep,name=import_choices,json=importChoices,proto3" json:"import_choices,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The lead has settled discovery and every scope choice, including any deliberate omissions.
+	ImportScopeReady bool `protobuf:"varint,28,opt,name=import_scope_ready,json=importScopeReady,proto3" json:"import_scope_ready,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -2073,6 +2075,13 @@ func (x *Project) GetImportChoices() []*ImportScopeChoice {
 		return x.ImportChoices
 	}
 	return nil
+}
+
+func (x *Project) GetImportScopeReady() bool {
+	if x != nil {
+		return x.ImportScopeReady
+	}
+	return false
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -5465,7 +5474,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xf2\t\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xa0\n" +
+	"\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5495,7 +5505,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x10import_discovery\x18\x18 \x03(\v2\x1c.lgtm.v1.ImportDiscoveryPartR\x0fimportDiscovery\x12*\n" +
 	"\x11local_import_base\x18\x19 \x01(\tR\x0flocalImportBase\x128\n" +
 	"\x18import_github_repository\x18\x1a \x01(\tR\x16importGithubRepository\x12A\n" +
-	"\x0eimport_choices\x18\x1b \x03(\v2\x1a.lgtm.v1.ImportScopeChoiceR\rimportChoicesB\t\n" +
+	"\x0eimport_choices\x18\x1b \x03(\v2\x1a.lgtm.v1.ImportScopeChoiceR\rimportChoices\x12,\n" +
+	"\x12import_scope_ready\x18\x1c \x01(\bR\x10importScopeReadyB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +

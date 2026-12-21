@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
@@ -141,6 +142,11 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
     coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'')`, p.Id).Scan(&p.LocalImportBase, &p.ImportGithubRepository); err != nil {
 		return err
 	}
+	scope, err := importscope.Scope(ctx, tx, p.Id)
+	if err != nil {
+		return err
+	}
+	p.ImportScopeReady = scope.Ready()
 	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
 	if err != nil {
 		return err

@@ -434,3 +434,9 @@ Field 12 of `ListTests` and field 16 of `RunTestPart` can lower a runner's worke
 Zero keeps the existing client setting.
 Fields 7 to 9 of `TestPartEnded` report the group peak in bytes, the peak worker count and a fallback peak for a single command.
 Older runners omit these measurements and ignore the new ceiling.
+
+### Import discovery and approval
+
+On 2026-12-21, Personal and Connect extended revision 4 for direct imports.
+Field 11 of `ArchitectureScanStatus` carries a bounded preview of observed files and imports for the current job.
+Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after discovery and the applicable owner decisions.

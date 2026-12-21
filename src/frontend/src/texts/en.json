@@ -2420,6 +2420,7 @@
   "import_center.discover.counting": "Counting files",
   "import_center.discover.found": "Found so far",
   "import_center.discover.entries": "Entry points",
+  "import_center.discover.visible_entries": "Visible entry points",
   "import_center.discover.packages": "Packages",
   "import_center.discover.assignments": "Discovery assignments",
   "import_center.discover.stopped": "Discovery stopped for {name}",
@@ -5213,6 +5214,14 @@
   "import_center.extras.unknown": "A time estimate is unavailable.",
   "import_center.extras.sign_in": "The sign-in preview needs a test account with sample data.",
   "import_center.extras.database": "The server tests need an isolated test database.",
+  "import_center.extras.waiting": "Extras are saved. The lead is preparing the final requirements.",
+  "import_center.extras.ready": "The requirements are ready for approval.",
+  "import_center.extras.requirements": "Import requirements",
+  "import_center.extras.save_now": {
+    "one": "Save {count} extra",
+    "other": "Save {count} extras"
+  },
+  "import_center.extras.save_go": "Save as you go settings",
   "import_center.extras.progress": "Import progress",
   "import_center.extras.sample_previews": "The product runs with sample data.",
   "import_center.extras.absent_partial": "Counted only in part",

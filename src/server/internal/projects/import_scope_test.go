@@ -51,10 +51,12 @@ func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE import_local_delivery(project_id text, base_branch text);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text);
+INSERT INTO projects VALUES('p','original',true,'{"path":"PATH_SKIP"}');
+CREATE TABLE import_local_delivery(project_id text, base_branch text);
 CREATE TABLE import_github_delivery(project_id text, repository text);
 CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false);
-CREATE TABLE requests(project_id text, id text, outcome smallint, body bytea);
+CREATE TABLE requests(project_id text, id text, outcome smallint, body bytea, open boolean DEFAULT false);
 CREATE TABLE import_choices(project_id text, kind text, request_id text);
 INSERT INTO import_discovery VALUES('p','products','reported','worker','','',false);
 INSERT INTO import_choices VALUES('p','products','answer'), ('p','testing','replacement');
@@ -78,7 +80,7 @@ INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); er
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(work.ImportChoices)+len(work.ImportDiscovery) != 0 || len(project.ImportDiscovery) != 1 ||
+	if project.ImportScopeReady || len(work.ImportChoices)+len(work.ImportDiscovery) != 0 || len(project.ImportDiscovery) != 1 ||
 		len(project.ImportChoices) != 2 || !project.ImportChoices[0].Answered || project.ImportChoices[1].Answered ||
 		!slices.Equal(project.ImportChoices[0].ProductLabels, []string{"App", "Library"}) {
 		t.Fatalf("work %v, import %v", work, project)

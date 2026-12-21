@@ -820,6 +820,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: repeated lgtm.v1.ImportScopeChoice import_choices = 27;
    */
   importChoices: ImportScopeChoice[];
+
+  /**
+   * The lead has settled discovery and every scope choice, including any deliberate omissions.
+   *
+   * @generated from field: bool import_scope_ready = 28;
+   */
+  importScopeReady: boolean;
 };
 
 /**

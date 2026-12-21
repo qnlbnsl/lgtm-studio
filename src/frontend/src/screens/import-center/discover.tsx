@@ -52,7 +52,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const failed = job && jobEndedBadly(job) ? failureText(job) : '';
   const incomplete = failed || (architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || stateName(architecture.state) : '');
   const running = !settled && !stopped && !incomplete && discoveryRunning(project);
-  const mapped = !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
+  const mapped = map.available && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
     : running ? 'import_center.discover.running' : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
   const machine = machineOf(s, project.machine)?.name ?? project.machine;
@@ -81,7 +81,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       <section class="dc-sec">
         <h3>{t('import_center.discover.found')}</h3>
         <div class="dc-found">
-          {([[t('import_center.step.products'), map.products.length], [t('import_center.discover.entries'), map.entries],
+          {([[t('import_center.step.products'), map.products.length], [t(map.available ? 'import_center.discover.entries' : 'import_center.discover.visible_entries'), map.entries],
             [t('import_center.discover.packages'), map.packages]] as const).map(([label, value]) => <div key={label} class="dc-count">
             <b class="num">{value}</b><span>{label}</span>
           </div>)}
@@ -107,7 +107,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
         <h3>{t('import_center.discover.assignments')}</h3>
         {parts.length ? <ul class="dc-parts">
           {parts.map((part) => {
-            const path = part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : part.part === 'architecture' ? map.path() : '';
+            const path = part.part === 'architecture' ? map.path() : part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : '';
             return <li key={part.part} class="dc-part" data-state={part.state}>
               {path ? <a href={href(path)}>{partName(part.part)}</a> : <span>{partName(part.part)}</span>}
               <span class={cx('dc-tag', STATE_TONE[part.state])}>{stateName(part.state)}</span>

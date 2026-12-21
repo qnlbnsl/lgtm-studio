@@ -316,6 +316,8 @@ message ArchitectureJob {
   // True when the job reviews a version of the blueprint. A review is also a blueprint job,
   // because it scans nothing.
   bool review = 36;
+  // Temporary facts from this job, until it publishes a graph.
+  ArchitecturePreview preview = 37;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -1076,6 +1078,10 @@ message ArchitectureGraph {
   repeated ArchitectureHealthCheck checks = 10;
   // The tasks that explain recent changes, the task of the newest commit first. At most 50.
   repeated ArchitectureWork recent_work = 11;
+  // The package manifests across the entire scan, including nested packages.
+  uint32 package_count = 12;
+  // The toolchains identified by manifests and lockfiles in that scan.
+  repeated string toolchains = 13;
 }
 
 // ArchitectureHealthCheck says how much one health check had to look at.
@@ -1493,4 +1499,19 @@ message ArchitectureComponentPlacement {
   repeated string item_ids = 1;
   // The nearest area of the first matching file, when available.
   string area_label = 2;
+}
+
+// ArchitecturePreview names a bounded sample of parsed files and their imports.
+// It contains no file content or agent descriptions.
+message ArchitecturePreview {
+  // At most twelve files. Entry points have priority.
+  repeated ArchitecturePreviewFile files = 1;
+}
+
+// ArchitecturePreviewFile describes one source file in a running scan.
+message ArchitecturePreviewFile {
+  string path = 1;
+  bool entry_point = 2;
+  // At most two observed imports, resolved to tracked paths or external package names when known.
+  repeated string imports = 3;
 }

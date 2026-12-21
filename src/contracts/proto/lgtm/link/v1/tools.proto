@@ -1349,6 +1349,8 @@ message WriteEndResultRequest {
   optional string next_steps = 3;
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
+  // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+  bool import_scope_ready = 5;
 }
 
 // StatementSpec is one statement to add or change.

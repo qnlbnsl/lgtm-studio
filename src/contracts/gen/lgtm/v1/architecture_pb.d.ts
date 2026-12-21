@@ -266,6 +266,13 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
    * @generated from field: bool review = 36;
    */
   review: boolean;
+
+  /**
+   * Temporary facts from this job, until it publishes a graph.
+   *
+   * @generated from field: lgtm.v1.ArchitecturePreview preview = 37;
+   */
+  preview?: ArchitecturePreview | undefined;
 };
 
 /**
@@ -2798,6 +2805,20 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureWork recent_work = 11;
    */
   recentWork: ArchitectureWork[];
+
+  /**
+   * The package manifests across the entire scan, including nested packages.
+   *
+   * @generated from field: uint32 package_count = 12;
+   */
+  packageCount: number;
+
+  /**
+   * The toolchains identified by manifests and lockfiles in that scan.
+   *
+   * @generated from field: repeated string toolchains = 13;
+   */
+  toolchains: string[];
 };
 
 /**
@@ -4256,6 +4277,57 @@ export declare type ArchitectureComponentPlacement = Message<"lgtm.v1.Architectu
  * Use `create(ArchitectureComponentPlacementSchema)` to create a new message.
  */
 export declare const ArchitectureComponentPlacementSchema: GenMessage<ArchitectureComponentPlacement>;
+
+/**
+ * ArchitecturePreview names a bounded sample of parsed files and their imports.
+ * It contains no file content or agent descriptions.
+ *
+ * @generated from message lgtm.v1.ArchitecturePreview
+ */
+export declare type ArchitecturePreview = Message<"lgtm.v1.ArchitecturePreview"> & {
+  /**
+   * At most twelve files. Entry points have priority.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitecturePreviewFile files = 1;
+   */
+  files: ArchitecturePreviewFile[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitecturePreview.
+ * Use `create(ArchitecturePreviewSchema)` to create a new message.
+ */
+export declare const ArchitecturePreviewSchema: GenMessage<ArchitecturePreview>;
+
+/**
+ * ArchitecturePreviewFile describes one source file in a running scan.
+ *
+ * @generated from message lgtm.v1.ArchitecturePreviewFile
+ */
+export declare type ArchitecturePreviewFile = Message<"lgtm.v1.ArchitecturePreviewFile"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bool entry_point = 2;
+   */
+  entryPoint: boolean;
+
+  /**
+   * At most two observed imports, resolved to tracked paths or external package names when known.
+   *
+   * @generated from field: repeated string imports = 3;
+   */
+  imports: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitecturePreviewFile.
+ * Use `create(ArchitecturePreviewFileSchema)` to create a new message.
+ */
+export declare const ArchitecturePreviewFileSchema: GenMessage<ArchitecturePreviewFile>;
 
 /**
  * ArchitectureJobState is where a job stands.

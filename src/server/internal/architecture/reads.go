@@ -38,6 +38,7 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 		row.analysis, row.incompleteSentence = judge(entry.reader, row)
 	}
 	summary.Info = infoOf(entry.reader, row, entry.scan)
+	summary.PackageCount, summary.Toolchains = scanInventory(entry.scan)
 	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
 }
 

@@ -2,11 +2,14 @@ package board
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func TestImportChoicesInOpeningAndReview(t *testing.T) {
@@ -16,6 +19,8 @@ func TestImportChoicesInOpeningAndReview(t *testing.T) {
 		_, err := tx.Exec(ctx, `
 ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
 ALTER TABLE projects ADD COLUMN import_deliverables text;
+CREATE TABLE requests (id text, project_id text, open boolean, outcome smallint);
+CREATE TABLE import_choices(project_id text,kind text,request_id text);
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET goal='Begin Define. Start discovery workers.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
@@ -72,7 +77,14 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 				t.Fatalf("incorrect preparation recovery for deferred=%t: %s", deferred, current.Text)
 			}
 		}
-		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err == nil {
+			t.Fatal("seeded requirements alone started import")
+		}
+		result, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true})
+		if err != nil {
+			return err
+		}
+		if err = b.AgreeEndResult(ctx, tx, "p1", result.Revision); err != nil {
 			return err
 		}
 		current, err := b.OpeningSteps(ctx, tx, lead)
@@ -135,5 +147,93 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			}
 		}
 		return nil
+	})
+}
+
+func TestDirectImportScopeGate(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "scope.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fixtureOn(t, db, workflow.Migrations(), Migrations())
+	f.write("check direct import approvals", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
+ CREATE TABLE requests(id text, project_id text, open boolean, outcome smallint);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ UPDATE projects SET import_start_commit='original',import_request_id='import',import_deliverables='["Document the repository"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ INSERT INTO import_discovery(project_id,part) VALUES('p1','products');`); err != nil {
+			return err
+		}
+		if _, err := f.board.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		confirm := func() (*linkv1.WriteEndResultResult, error) {
+			return f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{ImportScopeReady: true})
+		}
+		blocked := func(rev uint32) {
+			t.Helper()
+			if err := f.board.AgreeEndResult(ctx, tx, "p1", rev); err == nil || !strings.Contains(err.Error(), "pending") {
+				t.Fatalf("scope gate: %v", err)
+			}
+		}
+		if _, err := confirm(); err == nil || !strings.Contains(err.Error(), "Extras") {
+			t.Fatalf("confirmed before Finish in Extras: %v", err)
+		}
+		if err := f.board.AgreeEndResult(ctx, tx, "p1", 1); err == nil || !strings.Contains(err.Error(), "Extras") {
+			t.Fatalf("approved before Finish in Extras: %v", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1'`); err != nil {
+			return err
+		}
+		blocked(1)
+		if _, err := confirm(); err == nil {
+			t.Fatal("confirmed while a scout was pending")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='reported'"); err != nil {
+			return err
+		}
+		blocked(1)
+		result, err := confirm()
+		if err != nil {
+			return err
+		}
+		next := "Review the repository guide."
+		edited, err := f.board.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{NextSteps: &next})
+		if err != nil {
+			return err
+		}
+		blocked(edited.Revision)
+		result, err = confirm()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO import_choices VALUES('p1','environment','first');
+ INSERT INTO requests VALUES('first','p1',true,0)`); err != nil {
+			return err
+		}
+		blocked(result.Revision)
+		if _, err = tx.Exec(ctx, `UPDATE requests SET open=false,outcome=$1`, int16(web.RequestOutcome_REQUEST_OUTCOME_TURN_ENDED)); err != nil {
+			return err
+		}
+		blocked(result.Revision)
+		if _, err = confirm(); err == nil {
+			t.Fatal("confirmed after cancellation")
+		}
+		if _, err = tx.Exec(ctx, `UPDATE import_choices SET request_id='second'; UPDATE projects SET import_scope_ready=false`); err != nil {
+			return err
+		}
+		if _, err = confirm(); err == nil {
+			t.Fatal("confirmed with a missing replacement")
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO requests VALUES('second','p1',false,$1)`, int16(web.RequestOutcome_REQUEST_OUTCOME_ANSWERED)); err != nil {
+			return err
+		}
+		blocked(result.Revision)
+		result, err = confirm()
+		if err != nil {
+			return err
+		}
+		return f.board.AgreeEndResult(ctx, tx, "p1", result.Revision)
 	})
 }

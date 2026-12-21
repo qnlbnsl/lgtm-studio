@@ -3,7 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import {
   ArchitectureAreaKind as Area, ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCardSchema, ArchitectureItemKind as Kind, ArchitectureLinkSchema,
   ArchitectureJobSchema, ArchitectureJobState, ArchitectureLinkKind as Link,
-  type ArchitectureBoard, type ArchitectureGraph, type ArchitectureState,
+  type ArchitectureBoard, type ArchitectureGraph, type ArchitecturePreview, type ArchitectureState,
 } from '@lgtm/api/architecture';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { go } from '../../lib';
@@ -22,6 +22,35 @@ function preview(name: string, products: string[]) {
     focus: root, breadcrumbs: [root], pages: 1,
     cards: products.length ? products.map((label, i) => ({ id: 'a:' + i, kind: Kind.AREA, label })) : [root],
   });
+}
+
+// A running scan has observed imports, but no reviewed boundaries or graph address.
+function scanBoard(name: string, facts: ArchitecturePreview) {
+  const board = preview(name, []);
+  board.cards = [];
+  const files = new Map(facts.files.map(f => [f.path, f]));
+  const ids = new Map<string, string>();
+  const card = (label: string) => {
+    const known = ids.get(label);
+    if (known) return known;
+    const file = files.get(label);
+    const id = 'preview:' + ids.size;
+    ids.set(label, id);
+    board.cards.push(create(ArchitectureCardSchema, {
+      id, label, kind: file ? Kind.FILE : Kind.AREA, entryPoint: file?.entryPoint,
+    }));
+    return id;
+  };
+  for (const file of files.values()) {
+    const from = card(file.path);
+    for (const target of file.imports) {
+      const to = card(target);
+      if (from !== to) board.links.push(create(ArchitectureLinkSchema, {
+        from, to, connections: 1, basis: Basis.OBSERVED, parts: [{ kind: Link.IMPORT, observed: 1 }],
+      }));
+    }
+  }
+  return board;
 }
 
 function sampleMap(project: Project, name: string, jobId: string, tick: number) {
@@ -58,8 +87,9 @@ function sampleMap(project: Project, name: string, jobId: string, tick: number) 
 export function useDiscoveryMap(s: State, project: Project, name: string, jobId: string, single: boolean) {
   const real = s.server.agentMode;
   const scope = real ? captureSession() : null;
-  const [state, setState] = useState<ArchitectureState>();
-  const [saved, setSaved] = useState<{ board: ArchitectureBoard; graph: ArchitectureGraph }>();
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; state: ArchitectureState }>();
+  const state = snapshot?.scope === scope && snapshot.state.repositoryId === project.repo ? snapshot.state : undefined;
+  const [saved, setSaved] = useState<{ scope: typeof scope; board: ArchitectureBoard; graph: ArchitectureGraph }>();
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState('');
   const [tick, setTick] = useState(0);
@@ -71,7 +101,7 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
   }, [real, project.id, tick]);
   useEffect(() => {
     if (!scope || !jobId || !architectureOffered()) return;
-    return watchArchitecture(scope, project.repo, value => { setState(value); setError(''); }, setError);
+    return watchArchitecture(scope, project.repo, value => { setSnapshot({ scope, state: value }); setError(''); }, setError);
   }, [scope, project.repo, jobId]);
 
   const job = jobId && state?.job?.id === jobId ? state.job : undefined;
@@ -83,43 +113,64 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
     setUnavailable('');
     const reader = graphReader(scope, graphId);
     let current = true;
-    Promise.all([reader.board({ itemId: rootId, page: 0, hiddenKinds: [], hiddenStatuses: [] }), reader.graph(project.repo)])
-      .then(([board, graph]) => { if (current) setSaved({ board, graph }); })
-      .catch(() => { if (current) setUnavailable(graphId); });
-    return () => { current = false; };
+    let delay = 250;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      try {
+        const [board, graph] = await Promise.all([
+          reader.board({ itemId: rootId, page: 0, hiddenKinds: [], hiddenStatuses: [] }), reader.graph(project.repo),
+        ]);
+        if (!current) return;
+        if (board.graphId !== graphId || graph.info?.id !== graphId) throw new Error('Unexpected architecture graph');
+        setSaved({ scope, board, graph });
+        setUnavailable('');
+      } catch {
+        if (!current || !scope.isCurrent()) return;
+        setUnavailable(graphId);
+        timer = setTimeout(read, delay);
+        delay = Math.min(delay * 2, 8000);
+      }
+    };
+    void read();
+    return () => { current = false; clearTimeout(timer); };
   }, [scope, project.repo, graphId, rootId]);
 
   const sample = useMemo(() => real ? null : sampleMap(project, name, jobId, tick), [real, project.id, name, jobId, tick]);
-  const match = graphId && saved?.graph.info?.id === graphId ? saved : undefined;
+  const match = graphId && saved?.scope === scope && saved.graph.info?.id === graphId ? saved : undefined;
   const options = s.requests.findLast(r => r.project === project.id && r.importChoice === 'products')?.options;
   const labelsOffered = project.importChoices?.find(c => c.kind === 'products')?.productLabels;
   const products = sample?.products ?? (single ? [match?.graph.info?.title || name]
     : options?.length ? options.map(o => o.label) : labelsOffered ?? []);
-  const board = sample?.board ?? match?.board ?? preview(name, products);
+  const board = sample?.board ?? match?.board ?? (job?.preview?.files.length ? scanBoard(name, job.preview) : preview(name, products));
   const cards = [...board.cards, ...board.uses, ...board.usedBy];
   const labels = new Map(cards.map(c => [c.id, c.label]));
   if (board.focus) labels.set(board.focus.id, board.focus.label);
   const uncertain = board.links.filter(l => l.basis === Basis.INFERRED).map(l => ({
     label: `${labels.get(l.from)} → ${labels.get(l.to)}`, detail: l.label || t('import_center.discover.inferred'),
   }));
-  const packages = cards.filter(c => c.areaKind === Area.LIBRARY || c.detailKind === 'package').length;
+  const packages = sample ? cards.filter(c => c.areaKind === Area.LIBRARY).length : match?.graph.packageCount ?? '–';
   const entries = match?.graph.entryPoints.length ?? cards.filter(c => c.entryPoint).length;
-  const path = (place: Partial<Place> = {}) => placeAddress(`/r/${project.repo}/design/architecture`, new URLSearchParams(), { ...HOME, graph: graphId, ...place });
-  const missing = graphId ? unavailable === graphId : real && !!state && !!jobId &&
+  const path = (place: Partial<Place> = {}) => match ? placeAddress(`/r/${project.repo}/design/architecture`, new URLSearchParams(), { ...HOME, graph: graphId, ...place }) : '';
+  const missing = graphId ? unavailable === graphId : real && (!!state || !jobId || !architectureOffered()) &&
     project.importDiscovery?.some(p => p.part === 'architecture' && (p.state === 'mapped' || p.state === 'reused'));
-  return { board, products, tools: sample?.tools ?? [], entries, packages, uncertain, path, job: sample?.job ?? job,
+  return { board, products, tools: sample?.tools ?? match?.graph.toolchains ?? [], entries, packages, uncertain, path,
+    available: !!sample || !!match, job: sample?.job ?? job,
     error: missing ? t('import_center.discover.unavailable') : error };
 }
 
 export function DiscoveryMap({ map }: { map: ReturnType<typeof useDiscoveryMap> }) {
   const [selected, select] = useState<string | null>(null);
   const [link, setLink] = useState<{ from: string; to: string } | null>(null);
+  const open = (place: Partial<Place> = {}) => {
+    const path = map.path(place);
+    if (path) go(path);
+  };
   return <div class="dc-map" role="region" aria-label={t('import_center.discover.map')}>
     <BoardView board={map.board} selected={selected} selectedLink={link}
-      onSelect={id => { setLink(null); select(id); }} onOpen={focus => go(map.path({ focus }))}
-      onUp={() => go(map.path())} onCrumb={focus => go(map.path({ focus }))} onPage={page => go(map.path({ page }))}
+      onSelect={id => { setLink(null); select(id); }} onOpen={focus => open({ focus })}
+      onUp={() => open()} onCrumb={focus => open({ focus })} onPage={page => open({ page })}
       onLink={(from, to) => {
-        if (map.board.graphId) go(map.path({ from, to }));
+        if (map.board.graphId) open({ from, to });
         else { select(null); setLink({ from, to }); }
       }} />
     {map.error && <p class="dc-error" role="status">{map.error}</p>}

@@ -482,3 +482,58 @@ func TestAgentMinutesMatchTheSharedCases(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignmentPreviewAndInventory(t *testing.T) {
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		f.hub.set(func(h *fakeHub) {
+			h.hold = true
+			h.next = makeScan("rev1", map[string]string{"main.go": "1", "app/pnpm-lock.yaml": "2"})
+			h.next.Packages = []*linkv1.ArchitectureScanPackage{{Id: ".", Ecosystem: "go"}, {Id: "app", Ecosystem: "npm"}}
+			h.preview = &lgtmv1.ArchitecturePreview{Files: []*lgtmv1.ArchitecturePreviewFile{{Path: "main.go", EntryPoint: true, Imports: []string{"fmt"}}}}
+		})
+		job := f.startJob(false, false)
+		f.until("the reading preview reaches the watch", func() bool {
+			state := f.state(f.repo)
+			return state.Graph == nil && state.Job.GetId() == job.Id && len(state.Job.GetPreview().GetFiles()) == 1
+		})
+		f.hub.set(func(h *fakeHub) {
+			h.preview = &lgtmv1.ArchitecturePreview{Files: []*lgtmv1.ArchitecturePreviewFile{{Path: "main.go"}, {Path: "app/start.ts"}}}
+		})
+		f.until("a second file reaches the watch", func() bool { return len(f.state(f.repo).Job.GetPreview().GetFiles()) == 2 })
+		f.hub.set(func(h *fakeHub) { h.hold = false })
+		ended := f.ended(job.Id)
+		if f.state(f.repo).Job.Preview != nil {
+			t.Fatal("preview survived publication")
+		}
+		summary, err := f.summary(f.repo, ended.graphID)
+		if err != nil || summary.PackageCount != 2 || !slices.Equal(summary.Toolchains, []string{"Go", "Node.js", "pnpm"}) {
+			t.Fatalf("inventory %v: %v", summary, err)
+		}
+	})
+}
+
+func TestImportBoardSurvivesNewerScans(t *testing.T) {
+	onBothStores(t, func(t *testing.T, f *fixture) {
+		f.stop()
+		f.importModels = stubImportModels{}
+		f.restart()
+		job := f.succeed(false)
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			project := newID(t)
+			if _, err := tx.Exec(ctx, `INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal) VALUES ($1,$2,$3,$4,$5,'Import','goal')`, project, f.repo, f.folder, f.machine, newID(t)); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO import_discovery(project_id,part,state,job_id) VALUES($1,'architecture','reused',$2)`, project, job.id)
+			return err
+		})
+		for i := 2; i <= 4; i++ {
+			f.hub.set(func(h *fakeHub) {
+				h.next = makeScan(fmt.Sprintf("rev%d", i), map[string]string{"main.go": fmt.Sprint(i)})
+			})
+			f.succeed(true)
+		}
+		if _, err := f.board(job.graphID); err != nil {
+			t.Fatalf("assigned map lost its scan: %v", err)
+		}
+	})
+}
