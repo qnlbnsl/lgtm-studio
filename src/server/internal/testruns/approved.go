@@ -52,13 +52,21 @@ func proposeDefinition(ctx context.Context, tx *store.Tx, repositoryID, runID, t
 	if bytes.Equal(sum[:], approved) {
 		return false, nil
 	}
-	id, err := store.NewID()
-	if err != nil {
+	_, problem := ParseDefinition(text)
+	if err := insertProposal(ctx, tx, repositoryID, runID, text, sum, problem); err != nil {
 		return false, err
 	}
+	return true, nil
+}
+
+func insertProposal(ctx context.Context, tx *store.Tx, repositoryID, runID, text string, sum [32]byte, validation error) error {
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
 	var problem *string
-	if _, err := ParseDefinition(text); err != nil {
-		sentence := err.Error()
+	if validation != nil {
+		sentence := validation.Error()
 		problem = &sentence
 	}
 	tag, err := tx.Exec(ctx, `
@@ -66,14 +74,12 @@ INSERT INTO test_proposals (id, repository_id, definition, sha256, error, run_id
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (repository_id, sha256) DO NOTHING`, id, repositoryID, text, sum[:], problem, runID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if tag.RowsAffected() == 1 {
-		if err := tx.Record(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Saved}); err != nil {
-			return false, err
-		}
+		return tx.Record(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Saved})
 	}
-	return true, nil
+	return nil
 }
 
 // RegisterDefinition validates and proposes the exact checkout file. The

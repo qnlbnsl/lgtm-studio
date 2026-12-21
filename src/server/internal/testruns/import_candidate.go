@@ -253,6 +253,9 @@ func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
 		if _, err = tx.Exec(ctx, `UPDATE test_proposals SET decision='approved',decided_at=clock_timestamp() WHERE repository_id=$1 AND sha256=$2 AND decision IS NULL AND error IS NULL`, repo, digest[:]); err != nil {
 			return err
 		}
+		if err := refreshAdditions(ctx, tx, repo, def, ""); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, "UPDATE import_options SET promoted=true WHERE project_id=$1", project)
 	if err != nil {
