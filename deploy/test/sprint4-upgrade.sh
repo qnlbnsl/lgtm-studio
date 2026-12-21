@@ -32,7 +32,7 @@ upgrade_filters='
     def website_ready:
         .healthy == true and .get_server.signedIn == true
         and .get_server.product == "lgtm-studio" and .get_server.sample != true
-        and .get_server.contract == 1
+        and .get_server.contract == 2
         and (.get_server.services | type == "array" and index("lgtm.v1.ProjectService") != null);
     def disk_record:
         (.event_number | positive) and (.digest | digest) and (.command_id | text)
@@ -312,7 +312,7 @@ upgrade_offline_observation() {
             frame("refusal"; 2; $action; $direction; $frame);
         def new_frame($direction; $frame): frame("new"; 3; "forwarded"; $direction; $frame);
         def discovery:
-            {signedIn: true, product: "lgtm-studio", contract: 1,
+            {signedIn: true, product: "lgtm-studio", contract: 2,
              services: ["lgtm.v1.ProjectService"]};
 
         {project: "lgtm-s4-offline", port: 18787, binding: "127.0.0.1:18787",

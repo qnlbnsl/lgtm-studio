@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
@@ -260,7 +261,7 @@ export async function serveRepositoryDiscovery(pageOrigin: string, discovery: Pa
         calls.push({ path: procedure.discovery, signedIn: accepts(context.requestHeader) });
         requested.open();
         await Promise.race([reply.reached, untilAborted(context.signal)]);
-        return { product: 'lgtm-studio', contract: 1, signedIn: accepts(context.requestHeader), ...discovery };
+        return { product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: accepts(context.requestHeader), ...discovery };
       },
       signIn(_request, context) {
         calls.push({ path: procedure.signIn, signedIn: accepts(context.requestHeader) });
@@ -506,7 +507,7 @@ export async function serveRepositorySession({ pageOrigin, hostname, listener, r
         async getServer(_request, context) {
           const signedIn = await record('discovery', context.requestHeader, context.signal, false);
           const services = controlled?.services ?? (sample ? [] : [ProjectService.typeName]);
-          return { product: 'lgtm-studio', contract: 1, sample, signedIn, services: websiteSettings ? [...services, SettingsService.typeName] : services };
+          return { product: 'lgtm-studio', contract: WEB_CONTRACT, sample, signedIn, services: websiteSettings ? [...services, SettingsService.typeName] : services };
         },
         async signIn(_request, context) {
           await record('signIn', context.requestHeader, context.signal, false);

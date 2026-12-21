@@ -66,8 +66,16 @@ func TestManualActionApprovalAndArtifacts(t *testing.T) {
 			t.Fatalf("The unapproved workflow returned %v.", err)
 		}
 	}
+	original, err := os.ReadFile(filepath.Join(f.checkout, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.WorkflowSha256 = fmt.Sprintf("%x", sha256.Sum256(original))
 	refuse()
-	req.WorkflowSha256 = f.approveWorkflow(t, "", f.repositoryID, path)
+	approved := f.approveWorkflow(t, "", f.repositoryID, path)
+	req.WorkflowSha256 = ""
+	refuse()
+	req.WorkflowSha256 = approved
 	watch := f.watchRuns(t, &webv1.WatchActionRunsRequest{RepositoryId: f.repositoryID})
 	res, err := f.actions.RunAction(t.Context(), s1RepoKeyed(req))
 	if err != nil {
@@ -82,10 +90,6 @@ func TestManualActionApprovalAndArtifacts(t *testing.T) {
 			t.Errorf("Job %d returned %q.", i, log)
 		}
 	}
-	original, err := os.ReadFile(filepath.Join(f.checkout, path))
-	if err != nil {
-		t.Fatal(err)
-	}
 	changed := bytes.Join([][]byte{original, []byte("# A changed file.\n")}, []byte("\n"))
 	s1RepoWriteCommit(t, f.checkout, path, string(changed))
 	refuse()
@@ -95,6 +99,7 @@ func TestManualActionApprovalAndArtifacts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.checkout, path), original, 0600); err != nil {
 		t.Fatal(err)
 	}
+	req.WorkflowSha256 = approved
 	res, err = f.actions.RunAction(t.Context(), s1RepoKeyed(req))
 	if err != nil {
 		t.Fatal(err)

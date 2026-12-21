@@ -36,7 +36,7 @@ const (
 	commitLock    = 377113
 	unknownMarker = "unused report field marker"
 	// linkRevision is the one link revision that both programs speak.
-	linkRevision = 4
+	linkRevision = 5
 )
 
 type ackGate struct {
@@ -488,7 +488,7 @@ func testRevisionOneRefusal(t *testing.T) {
 
 // TestLinkRevisionTwoRefusal sends a valid revision 2 Hello and a signed
 // Proof after the Challenge verified, and requires the revision refusal with
-// no change to admission or event state. A revision 4 control is admitted.
+// no change to admission or event state. A revision 5 control is admitted.
 func TestLinkRevisionTwoRefusal(t *testing.T) {
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
@@ -514,10 +514,10 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 	defer stream.CloseRequest()
 	defer stream.CloseResponse()
 	if welcome := authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, id, priorMark+1); welcome.GetLastEventNumber() != priorMark {
-		t.Fatalf("The revision 4 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
+		t.Fatalf("The revision 5 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
 	}
 	if !scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
-		t.Fatal("The revision 4 control was not admitted with its run.")
+		t.Fatal("The revision 5 control was not admitted with its run.")
 	}
 }
 

@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -63,7 +64,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, RequestService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
@@ -184,9 +185,9 @@ const rosterTest = test.extend<{ rig: Rig }>({
 });
 rosterTest.use({ ignoreHTTPSErrors: true });
 
-rosterTest('G2 opens a legacy Chat bookmark and applies one team filter to both roster layouts', async ({ page, rig }, info) => {
+rosterTest('G2 opens a conversation link and applies one team filter to both roster layouts', async ({ page, rig }, info) => {
   rosterTest.skip(info.project.name === 'phone', 'This check follows links across both desktop columns.');
-  await rig.open(`${root}/chat/${worker.id}?req=roster-request`);
+  await rig.open(`${root}/conversation/${worker.id}?req=roster-request`);
   await expect(page).toHaveURL(new RegExp(`#${root}/conversation/${worker.id}\\?req=roster-request$`));
   await expect(page.getByRole('heading', { name: worker.name, ...exact })).toBeVisible();
   await expect.poll(() => rig.threadAgents.includes(worker.id)).toBe(true);

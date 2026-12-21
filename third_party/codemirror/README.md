@@ -1,10 +1,7 @@
-# CodeMirror 6, the web mock's file editor
+# CodeMirror 6, the website's file editor
 
-The file `codemirror.bundle.js` is a single bundle of
-[CodeMirror 6](https://codemirror.net) and the packages it needs. The web mock in
-`design/mock/` uses it as the editor in a project's Files tab. The mock has no build
-step, so the packages are bundled once, here, into one file that the browser loads
-directly.
+The Files tab imports `codemirror.bundle.js` from `src/frontend/src/editor.tsx`.
+The bundle contains [CodeMirror 6](https://codemirror.net) and its dependencies.
 
 CodeMirror is copyright Marijn Haverbeke and others. Every bundled package is released
 under the MIT License. [LICENSE](LICENSE) holds the licence text of each package, with
@@ -49,11 +46,5 @@ changed.
 
 ## Where LGTM Studio uses it
 
-The web mock loads the bundle through `design/mock/vendor/codemirror`, a symbolic link to
-this folder, so the preview server can serve it. There, only `design/mock/js/editor.js`
-imports it.
-
-The web page's Files tab imports it in `packages/web/src/files/editor.tsx`, added on
-2026-11-14. The import is dynamic, so the bundle loads only when a file is opened. The
-bundle is unchanged. `codemirror.bundle.d.ts` is LGTM Studio's own file. It declares the
-names that `entry.js` exports, so TypeScript accepts the import.
+The [Files editor](../../src/frontend/src/editor.tsx) imports the bundle.
+The [type declarations](codemirror.bundle.d.ts) describe the names that `entry.js` exports.

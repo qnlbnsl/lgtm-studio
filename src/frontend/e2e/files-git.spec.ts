@@ -3,6 +3,7 @@
 // The website is the real build. A fixture server answers the watches that a project needs, and FileService and
 // GitService from files and a Git state in memory, so each check sees what the website sent and what it drew.
 // The paired checks A1 to A8 run the real server and client; these checks cover the website's half of them.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { createHash } from 'node:crypto';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
@@ -88,7 +89,7 @@ function fixture() {
   }));
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

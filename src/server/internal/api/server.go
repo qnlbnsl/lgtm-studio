@@ -110,7 +110,7 @@ type Options struct {
 	// texts and repository files that agents start with. GetServer lists it when it is mounted.
 	// Stage 2, part 10.
 	AgentFiles lgtmv1connect.AgentFilesServiceHandler
-	// HarnessSettings holds the harness defaults and the model assignments of stage 2, part 10.
+	// HarnessSettings handles harness setup. Settings owns model assignments.
 	HarnessSettings lgtmv1connect.HarnessSettingsServiceHandler
 	// Terminals is the terminals that the owner opens on machines. GetServer lists it when it is
 	// mounted. Stage 2, part 9, sprint C.
@@ -568,10 +568,6 @@ var webProcedures = map[string]bool{
 	// The harness settings and model rows, stage 2, part 10.
 	lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure: true,
 	lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure:   true,
-	lgtmv1connect.HarnessSettingsServiceWatchModelsProcedure:          true,
-	lgtmv1connect.HarnessSettingsServiceSaveModelRowProcedure:         true,
-	lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure:      true,
-	lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure:       true,
 	lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure:       true,
 	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
 	lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure:      true,
@@ -1066,10 +1062,6 @@ func NewHandler(options Options) http.Handler {
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.HarnessSettingsServiceWatchHarnessSettingsProcedure,
 			lgtmv1connect.HarnessSettingsServiceSetHarnessSettingsProcedure,
-			lgtmv1connect.HarnessSettingsServiceWatchModelsProcedure,
-			lgtmv1connect.HarnessSettingsServiceSaveModelRowProcedure,
-			lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure,
-			lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure,
 			lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure,
 			lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,
 			lgtmv1connect.HarnessSettingsServiceReadOwnSettingsProcedure)

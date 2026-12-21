@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, fromJson } from '@bufbuild/protobuf';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientSchema, ClientState } from '@lgtm/api/clients';
@@ -19,7 +20,7 @@ const compatibilityId = 'console';
 const workerId = 'discovery-worker';
 const simulationPeriod = 4200;
 // The sample answers these calls itself, so its discovery reply names their services.
-const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName, WorkflowService.typeName, AddonService.typeName, HomeService.typeName] };
+const sampleDiscovery = { contract: WEB_CONTRACT, sample: true, services: [WorkService.typeName, SettingsService.typeName, WorkflowService.typeName, AddonService.typeName, HomeService.typeName] };
 const addedProcedures = new Set([
   ...Object.values(AgentService.method).map((method) => `/${AgentService.typeName}/${method.name}`),
   ...[ProjectService.method.watchProjects, ProjectService.method.createRepository, ProjectService.method.createProject]
@@ -183,8 +184,8 @@ test.describe('discovery chooses the workspace and simulation', () => {
     });
   }
 
-  for (const invalid of [{ product: 'unrelated-product' }, { contract: 2 }]) {
-    test(`validates ${'product' in invalid ? 'product' : 'revision'} before loading a workspace`, async ({ page, website }) => {
+  for (const invalid of [{ product: 'unrelated-product' }, { contract: WEB_CONTRACT - 1 }, { contract: WEB_CONTRACT + 1 }]) {
+    test(`validates ${'product' in invalid ? 'product' : `revision ${invalid.contract}`} before loading a workspace`, async ({ page, website }) => {
       const web = await serveWebsite(website);
       const server = await serveRepositoryDiscovery(web.origin, { services: [projectService], ...invalid });
       try {
@@ -384,6 +385,12 @@ test.describe('discovery chooses the workspace and simulation', () => {
       expect(answered).toBe(true);
       await navigate(page, '/p/console/message-board/ch-console-leads');
       const composer = page.locator('.board-composer textarea');
+      // A note is informational. Only a question to one running agent schedules a reply.
+      const board = page.locator('.board-composer');
+      await board.getByRole('button', { name: 'Kind of post' }).click();
+      await page.getByRole('menuitemradio', { name: 'Question', exact: true }).click();
+      await board.getByRole('button', { name: 'Recipients' }).click();
+      await page.getByRole('menuitemradio', { name: /Review lead/i }).click();
       await composer.fill('Check delayed board responses');
       await composer.press('Enter');
       expect(await page.evaluate(() => window.lgtm.store.state.posts.some((post) => post.text === 'Check delayed board responses'))).toBe(true);

@@ -370,14 +370,6 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "requestPersonalFile";
   } | {
     /**
-     * Propose a row of models for the project. A project lead. Stage 2, part 10.
-     *
-     * @generated from field: lgtm.link.v1.ProposeModelsRequest propose_models = 45;
-     */
-    value: ProposeModelsRequest;
-    case: "proposeModels";
-  } | {
-    /**
      * Start a test run of the caller's checkout. A lead, a worker and the agent of a repository.
      * Stage 2, part 11.
      *
@@ -848,14 +840,6 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: RequestPersonalFileResult;
     case: "requestPersonalFile";
-  } | {
-    /**
-     * That the row is proposed.
-     *
-     * @generated from field: lgtm.link.v1.ProposeModelsResult propose_models = 45;
-     */
-    value: ProposeModelsResult;
-    case: "proposeModels";
   } | {
     /**
      * The test run that started.
@@ -5975,70 +5959,6 @@ export declare type RequestPersonalFileResult = Message<"lgtm.link.v1.RequestPer
  * Use `create(RequestPersonalFileResultSchema)` to create a new message.
  */
 export declare const RequestPersonalFileResultSchema: GenMessage<RequestPersonalFileResult>;
-
-/**
- * ProposeModelsRequest proposes a row of models for the lead's project, by rule 53b of the design.
- * The row shows as proposed, and the project's agents keep the current row until the owner
- * approves it. Stage 2, part 10.
- *
- * @generated from message lgtm.link.v1.ProposeModelsRequest
- */
-export declare type ProposeModelsRequest = Message<"lgtm.link.v1.ProposeModelsRequest"> & {
-  /**
-   * The kind of work: builder, test_writer, reviewer or lead.
-   *
-   * @generated from field: string role = 1;
-   */
-  role: string;
-
-  /**
-   * The complexity: low, medium or high.
-   *
-   * @generated from field: string complexity = 2;
-   */
-  complexity: string;
-
-  /**
-   * The harness slug.
-   *
-   * @generated from field: string harness = 3;
-   */
-  harness: string;
-
-  /**
-   * The model identifier, at most 128 bytes.
-   *
-   * @generated from field: string model_id = 4;
-   */
-  modelId: string;
-
-  /**
-   * The effort identifier, at most 128 bytes. Absent for the model's default.
-   *
-   * @generated from field: optional string effort_id = 5;
-   */
-  effortId?: string | undefined;
-};
-
-/**
- * Describes the message lgtm.link.v1.ProposeModelsRequest.
- * Use `create(ProposeModelsRequestSchema)` to create a new message.
- */
-export declare const ProposeModelsRequestSchema: GenMessage<ProposeModelsRequest>;
-
-/**
- * ProposeModelsResult says that the row is proposed. Stage 2, part 10.
- *
- * @generated from message lgtm.link.v1.ProposeModelsResult
- */
-export declare type ProposeModelsResult = Message<"lgtm.link.v1.ProposeModelsResult"> & {
-};
-
-/**
- * Describes the message lgtm.link.v1.ProposeModelsResult.
- * Use `create(ProposeModelsResultSchema)` to create a new message.
- */
-export declare const ProposeModelsResultSchema: GenMessage<ProposeModelsResult>;
 
 /**
  * RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the

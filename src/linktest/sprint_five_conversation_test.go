@@ -346,10 +346,10 @@ func testPairedGrowingAnswer(t *testing.T) {
 	project := f.projectsSeen.waitItem(t, "the project saved by the protected call", func(project *webv1.Project) bool {
 		return project.GetId() == p.project
 	})
-	if f.leg.observeSprintFive().welcomeRevision != 4 || project.GetClientId() != f.id ||
+	if f.leg.observeSprintFive().welcomeRevision != linkRevision || project.GetClientId() != f.id ||
 		project.GetRepositoryId() != f.repositoryID || project.GetFolderId() != repo.Msg.GetFolder().GetId() ||
 		project.GetLeadAgentId() != p.agent || project.GetGoal() != pairedFirstGoal {
-		t.Fatal("The watched project did not match the revision 4 route, selected checkout and lead.")
+		t.Fatal("The watched project did not match the current route, selected checkout and lead.")
 	}
 	watch := p.threadWatch(t)
 	initial := watch.initial

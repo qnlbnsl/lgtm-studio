@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { expect } from '@playwright/test';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -61,7 +62,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
  let releaseListing!: () => void;
  const listingGate = new Promise<void>((resolve) => { releaseListing = resolve; });
  const server = await serveAgentServer({ pageOrigin: served.origin, routes(router) {
-  router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName] }));
+  router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName] }));
   clients.register(router);
   router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
    yield { change: { case: 'all', value: { repositories: [] } } }; await untilAborted(signal);

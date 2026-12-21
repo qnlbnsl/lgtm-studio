@@ -189,8 +189,8 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 					t.Fatalf("GetServer returned HTTP %d or an invalid reply.", res.Code)
 				}
 				slices.Sort(reply.Services)
-				if reply.Contract != 1 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
-					t.Errorf("GetServer must return revision 1, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
+				if reply.Contract != 2 || reply.Sample || !slices.Equal(reply.Services, tc.want) {
+					t.Errorf("GetServer must return revision 2, sample false and exactly the mounted service names. Got revision %d, sample %t and %d names, want %d names.", reply.Contract, reply.Sample, len(reply.Services), len(tc.want))
 				}
 			})
 		}

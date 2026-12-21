@@ -4,6 +4,7 @@
 // tree's counts and its filter.
 //
 // The whole website runs against a fixture server that offers the request service.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -136,7 +137,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, ...(fixture.tests ? [TestService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

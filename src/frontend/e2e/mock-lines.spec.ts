@@ -4,6 +4,7 @@
 //
 // The website is the real build. A fixture server answers the watches that the pages need and records each changing
 // call with its request key, so each check sees what the website sent and what it drew.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
@@ -133,7 +134,7 @@ function fixture() {
   const view = () => ({ settings: state.settings, effectivePublicAddress: 'https://127.0.0.1:8443' });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SettingsService.typeName, RequestService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, still({ change: { case: 'all', value: { clients: [machine, laptop] } } }));

@@ -5,7 +5,6 @@ It is one of three parts. The other two are a server and a client, and the owner
 The three parts meet only through the contract in `src/contracts/`.
 The owner decided this on 2026-11-23.
 
-The folder began as `design/mock-vite/`, a port of `design/mock/` at commit `885021d7`.
 Design work happens here. A screen's rules are in `design/DESIGN.md`.
 
 ## How it reaches a server
@@ -60,15 +59,11 @@ Other scripts:
 
 ## Where its sample files and fonts are
 
-The website reads nothing from `design/mock/` since 2026-12-04.
-Its stylesheets are in `src/css/`.
-The generated `workflow-contracts.js` for the project's older Workflow tab is in `assets/`.
+The stylesheets are in `src/css/`.
 The sample's workflow editor reads definitions through the same contract as a server.
 The sprint plans of the sample data are in `assets/public/plans/`, and Vite serves that folder at the root of the website.
 The fonts are in `assets/public/fonts/`, as symbolic links to `third_party/inter` and `third_party/jetbrains-mono`, so each font is served with its licence file.
 The editor imports the CodeMirror bundle from `third_party/codemirror`.
-`src/workflow-contracts.ts` and `src/screens/design.tsx` import their files by relative paths, and no import name starts with `@mock/`.
-
 ## Rules for the code
 
 - A screen's look follows `design/DESIGN.md`. A change to a screen is checked at 1440 and at 1000 pixels, in dark and in light.
@@ -76,7 +71,7 @@ The editor imports the CodeMirror bundle from `third_party/codemirror`.
 - Import from `preact` and `preact/hooks` only. Do not use `preact/compat`, Signals or `defaultProps`.
 - Write the unit in every style value, such as `'12px'`, because Preact 11 no longer adds `px`.
 - The data model and the store's state are typed in `src/types.ts`. Component props are typed.
-- The modules in `src/live/` hold the older live website's behaviour, for the engine in `packages/`. They stay switched off, and each one leaves when its records move to the contract.
+- The modules in `src/live/` hold the older live website's behaviour, for an embedded connection used by browser fixtures. The standalone entry starts through the server contract.
 - The website names no person. The foot of the sidebar shows the server's address. A sample that needs a person's name, such as an account, uses Maya Okafor.
 - Preact 11 writes a data attribute whose value is `false` as `"false"`. The mock's older Preact left it out, and the styles depend on that, so `src/lib.tsx` keeps the old rule.
 

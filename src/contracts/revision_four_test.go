@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// The tests of this file hold link revision 4 and the website contract of sprints 6 and 7, as the
+// The tests of this file hold link revision 5 and the website contract of sprints 6 and 7, as the
 // design of 2026-11-27, section "Sprints 6 and 7 share one contract", describes them.
 
 const widestNumber = "9223372036854775807"
@@ -31,7 +31,7 @@ func revisionFourLimits(t *testing.T) map[string]int {
 	return limits
 }
 
-func TestRevisionFourLinkSchema(t *testing.T) {
+func TestCurrentLinkSchema(t *testing.T) {
 	t.Run("record and revision", func(t *testing.T) {
 		raw, err := os.ReadFile(frozenRecord)
 		if err != nil {
@@ -46,12 +46,12 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 		// The Architecture amendment of 2026-12-15 added architecture.proto.
 		want := []string{"actions.proto", "agents.proto", "architecture.proto", "commands.proto", "events.proto", "folders.proto", "labels.proto", "link.proto",
 			"previews.proto", "requests.proto", "serve.proto", "signins.proto", "tests.proto", "tools.proto", "usage.proto"}
-		if len(revisions) != 4 || revisions[3].Revision != 4 || len(revisions[3].Files) != len(want) {
-			t.Fatal("the final freeze record must be revision 4 and have fifteen files")
+		if len(revisions) != 5 || revisions[4].Revision != 5 || len(revisions[4].Files) != len(want) {
+			t.Fatal("the final freeze record must be revision 5 and have fifteen files")
 		}
 		for _, name := range want {
-			if _, ok := revisions[3].Files[name]; !ok {
-				t.Errorf("revision 4 does not record %s", name)
+			if _, ok := revisions[4].Files[name]; !ok {
+				t.Errorf("revision 5 does not record %s", name)
 			}
 		}
 		link := readLines(t, "link.proto")
@@ -59,13 +59,13 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 			{"client", "uint32 link_revision = 3;"},
 			{"server", "uint32 link_revision = 5;"},
 		} {
-			if !strings.Contains(normalize(commentBefore(t, link, row.field)), row.peer+" speaks, which is 4.") {
-				t.Errorf("the %s revision declaration must say 4", row.peer)
+			if !strings.Contains(normalize(commentBefore(t, link, row.field)), row.peer+" speaks, which is 5.") {
+				t.Errorf("the %s revision declaration must say 5", row.peer)
 			}
 		}
 	})
 	t.Run("descriptions", func(t *testing.T) {
-		matchDescription(t, "testdata/golden/link-revision-4.txt")
+		matchDescription(t, "testdata/golden/link-current.txt")
 	})
 	t.Run("arms", func(t *testing.T) {
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Command"), "action", linkV3Arm{"steer", "Steer", 24})

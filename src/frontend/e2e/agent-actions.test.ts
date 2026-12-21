@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -65,7 +66,7 @@ async function serveActionPeer(pageOrigin: string) {
     routes(router) {
       router.service(SessionService, {
         getServer: () => ({
-          product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+          product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
         }),
         signIn: () => ({ result: SignInResult.SIGNED_IN }),
         signOut: () => ({}),

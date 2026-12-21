@@ -300,7 +300,7 @@ func (p *commandPeer) challenge(stream *commandStream) error {
 		return err
 	}
 	hello := frame.GetHello()
-	if hello.GetMachineId() != commandMachineID || hello.GetLinkRevision() != 4 {
+	if hello.GetMachineId() != commandMachineID || hello.GetLinkRevision() != 5 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("wrong machine identity"))
 	}
 	first := hello.GetFirstEventNumber()
@@ -337,7 +337,7 @@ func (p *commandPeer) welcome(stream *commandStream, mark uint64, approved bool)
 		return err
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 4}
+	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 5}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "fixture machine"
 		welcome.ConnectionToken = "fixture-stream"

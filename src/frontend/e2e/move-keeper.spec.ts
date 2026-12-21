@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentFailureReason, AgentRole, AgentService, AgentState, HarnessDescriptionFailure, type AgentSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
@@ -40,7 +41,7 @@ async function open(page: Page, website: string, path: string, firstRun = false)
     pageOrigin: site.origin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName],
       }));
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {

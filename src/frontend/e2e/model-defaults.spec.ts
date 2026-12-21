@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
 import { expect, type Page } from '@playwright/test';
@@ -26,7 +27,7 @@ const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: 
     const keys: string[] = [];
     let failure: ConnectError | undefined;
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
-      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName] }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [{ id: 'workstation', name: 'Workstation', state: ClientState.ONLINE }] } } }; await untilAborted(signal);

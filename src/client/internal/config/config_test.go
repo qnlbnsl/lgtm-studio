@@ -132,8 +132,6 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
-// TestRepositoriesFolderDefault checks the default of 2026-12-10: a new install uses ~/studio-test,
-// an install whose ~/lgtm/repositories exists keeps that folder, and a saved setting always wins.
 func TestRepositoriesFolderDefault(t *testing.T) {
 	home := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing.json")
@@ -151,15 +149,15 @@ func TestRepositoriesFolderDefault(t *testing.T) {
 	}
 	for name, path := range map[string]string{"no file": missing, "no field": writeSettings(t, `{"version":1}`)} {
 		got, err := LoadSettings(path, home)
-		if err != nil || got.RepositoriesFolder != legacy {
-			t.Fatalf("%s with the earlier default: got %+v, %v; want %s", name, got, err, legacy)
+		if err != nil || got.RepositoriesFolder != filepath.Join(home, "studio-test") {
+			t.Fatalf("%s picked a folder based on disk contents: got %+v, %v", name, got, err)
 		}
 	}
 	got, err = LoadSettings(writeSettings(t, `{"version":1,"repositories_folder":"~/elsewhere"}`), home)
 	if err != nil || got.RepositoriesFolder != filepath.Join(home, "elsewhere") {
 		t.Fatalf("a saved setting: got %+v, %v; want ~/elsewhere", got, err)
 	}
-	if DefaultSettings(home).RepositoriesFolder != filepath.Join(home, "studio-test") || LegacyRepositoriesFolder("relative") != "" {
+	if DefaultSettings(home).RepositoriesFolder != filepath.Join(home, "studio-test") {
 		t.Fatal("The defaults of a new install changed.")
 	}
 }

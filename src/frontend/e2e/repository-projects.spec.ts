@@ -1,6 +1,7 @@
 // Item s1-repo-W1 of stage 1: projects in worktrees on the website. New project sends the merge target and names the
 // project's branch, All projects lists active, archived and waiting projects with their activity, "Archive" archives a
 // finished project, and the Code dialog shows the branch, the worktree and the machine and changes the merge target.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -61,7 +62,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };

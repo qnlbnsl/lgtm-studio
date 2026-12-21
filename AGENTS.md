@@ -25,7 +25,7 @@ The design in progress is in `docs/specs/`, in the newest file about the Go rewr
 
 ## Where things are
 
-- `packages/`, `design/mock/` and `plugins/` hold the old TypeScript engine and its page. They are a reference. New code does not go there.
+- The retired TypeScript engine and its prototype are available in Git history at `6581dded7`.
 - `src/mock-server/` is a server with sample data for the website.
 - A screen is designed in `src/frontend/`.
 - A change to what the parts exchange starts in `src/contracts/proto/`.
@@ -36,6 +36,7 @@ The design in progress is in `docs/specs/`, in the newest file about the Go rewr
 2. **Write down what you find.** A feature idea goes into [docs/features.md](docs/features.md). A problem goes into [docs/issues.md](docs/issues.md), with the next number after the highest in that file and in [docs/issues-closed.md](docs/issues-closed.md).
 3. **Finished work reaches the base branch through a pull request.** Inside a team's own branches, agents commit, push and merge without asking.
 4. **This repository is not a fork of [Herdr Synapse](https://github.com/vitalysim/herdr-synapse).** Nothing is pushed there.
+5. **Remove the replaced path.** On 2026-12-21, the owner decided that pre-release changes need no backward compatibility. Move callers and tests to the replacement in the same change. Remove the old entry points, contracts and unused fixtures.
 
 ## Writing style for documents
 

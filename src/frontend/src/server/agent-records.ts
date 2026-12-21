@@ -208,7 +208,7 @@ export function projectAgentRecords(s: State): void {
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras,
         importTestsAsYouGo: project.settings?.importTestsAsYouGo, importScreensAsYouGo: project.settings?.importScreensAsYouGo }),
-      goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
+      goal: project.goal, branch: project.branch ?? '', stage: 'Define',
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
       ...(removedRepositoryName && { removedRepositoryName }),

@@ -4,6 +4,7 @@
 // of Files and Git that "Open in Files" and the merge review use, and the project's settings, so each check sees what
 // the website sent and what it drew. The paired checks F1 to F5 run the real server and client; these checks cover the
 // website's half of them.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
@@ -102,7 +103,7 @@ function fixture() {
   });
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, FileService.typeName, GitService.typeName, SettingsService.typeName, ActionService.typeName, WorkService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
@@ -154,7 +155,7 @@ function fixture() {
         return { actions: actionFiles, reviewContent: new TextEncoder().encode(text) };
       },
       runAction: (request, context) => {
-        record('runAction', context, { projectId: request.projectId, path: request.path });
+        record('runAction', context, { projectId: request.projectId, path: request.path, workflowSha256: request.workflowSha256 });
         const run: Run = {
           id: 'run-check-2', projectId: 'ac-project', repositoryId: repository.id, path: request.path, name: 'Check', commit: '3333333ccccccc', branch,
           state: RunState.QUEUED, reason: '', createdAt: at(0), clientId: machine.id, role: ActionRole.CHECK, jobs: [],
@@ -288,7 +289,7 @@ actionsTest('Run action starts a run with a request key, and its steps and log g
   await page.getByRole('menuitem', { name: /^Check/ }).click();
   await expect.poll(() => site.server.callsOf('runAction').length).toBe(1);
   const call = site.server.callsOf('runAction')[0]!;
-  expect(call.body).toEqual({ projectId: 'ac-project', path: checkPath });
+  expect(call.body).toEqual({ projectId: 'ac-project', path: checkPath, workflowSha256: 'a'.repeat(64) });
   expect(call.key, 'A run carries a request key.').toMatch(/^[0-9a-f]{32}$/);
   await expect(page).toHaveURL(/actions\?run=run-check-2$/);
   await expect(detail(page)).toContainText('Queued');

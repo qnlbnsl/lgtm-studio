@@ -1,7 +1,7 @@
 # Add-ons, a Home people build, and fonts: the interface
 
 On 2026-12-14 the owner approved the interface below after eight versions of a clickable mock.
-The mock is [`design/builds/addons-and-home/mock.html`](../../design/builds/addons-and-home/mock.html), and its references are in [`design/references/addons-and-home.md`](../../design/references/addons-and-home.md).
+See the [screen captures](../../design/builds/addons-and-home/) and [design references](../../design/references/addons-and-home.md).
 This document covers the interface only.
 How an add-on is written, published, installed and trusted is a separate specification, which comes next.
 Until it exists, the screens read sample data.

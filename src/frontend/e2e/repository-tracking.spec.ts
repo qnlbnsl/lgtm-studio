@@ -5,6 +5,7 @@
 //
 // "Add a repository" and Settings run in the whole website against a fixture server. The probe in
 // support/repository-setup.probe.tsx exercises "Repository setup" directly with the same server feeds.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -58,7 +59,7 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, ...github ? [ConnectionService.typeName] : []],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

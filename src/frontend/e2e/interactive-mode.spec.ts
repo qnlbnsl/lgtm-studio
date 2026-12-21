@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentSchema, AgentService, AgentState, RunModeChangeState } from '@lgtm/api/agents';
@@ -48,7 +49,7 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
 
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, TerminalService.typeName, FileService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

@@ -1,4 +1,5 @@
 // Item W6-1 of sprint 6: a message sent while the lead works, "Resume" on a stopped or failed lead, and the new sentences.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -57,7 +58,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
       for (const endpoint of [clients, repositories, projects, agents, thread, send, resume]) endpoint.register(router);
       // The choice watch ends at once, so a browser's six connections leave one free for the writes beside the thread.

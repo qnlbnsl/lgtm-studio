@@ -3,6 +3,7 @@
 // the owner with "Approve" and "Decline", the checkouts and worktrees, the latest commits of the base branch, and the
 // plan, whose open line opens New project. The tree shows the repository agent, Settings → Machines lists the worktree of
 // every agent, and the tab Board opens the repository's board.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -99,7 +100,7 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
     routes(router) {
       setup.read.register(router);
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SignInService.typeName, ...(setup.enabled ? [FileService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

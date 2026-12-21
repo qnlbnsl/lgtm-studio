@@ -394,7 +394,7 @@ func (f *historyFixture) admit(t *testing.T, wantMark uint64) legObservation {
 	receive(t, gate.arrived, "the client to save Welcome's history adoption")
 	if trace.mark != wantMark || f.mark(t) != wantMark ||
 		trace.hello.machineID != f.id || trace.hello.runID == "" ||
-		trace.hello.revision != 4 || leg.observeSprintFive().welcomeRevision != 4 ||
+		trace.hello.revision != linkRevision || leg.observeSprintFive().welcomeRevision != linkRevision ||
 		slices.ContainsFunc(leg.observe().sends, isHistoryClientFrame) {
 		t.Fatal("The exact revision, machine or mark did not survive adoption before the first client frame.")
 	}

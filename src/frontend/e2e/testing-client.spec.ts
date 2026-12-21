@@ -2,6 +2,7 @@
 // TestService. The roles and slots of a machine, a runner's facts, the project's Actions tab with real runs and a run's
 // page, "Waiting for tests", the repository's Tests view with the approved definition, proposals and budgets, and the
 // bell's entries of a proposal and of a failed run of the owner.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
@@ -112,7 +113,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, TestService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, TestService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
       router.rpc(ClientService.method.approveClient, (body) => { calls.approve.push(body); return {}; });

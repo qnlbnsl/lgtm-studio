@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { ActionService, RunState } from '@lgtm/api/actions';
 import { CheckoutKind, FileKind, FileService } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -25,7 +26,7 @@ test('Repository Actions watches and starts repository runs and opens the workfl
   const opened: string[] = [];
   const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ActionService.typeName, FileService.typeName, ProjectService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

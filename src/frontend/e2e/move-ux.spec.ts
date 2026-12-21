@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentFilesService, RepositoryFileDecision } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -34,7 +35,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   let starts = 0;
   const approved: string[] = [];
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName, MockupService.typeName, SettingsService.typeName],
     }));
     // Every connection starts with the current snapshot, including a reconnect

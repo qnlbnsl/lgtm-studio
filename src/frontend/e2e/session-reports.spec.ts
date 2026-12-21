@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { HandlerContext } from '@connectrpc/connect';
 import { AgentService } from '@lgtm/api/agents';
@@ -33,7 +34,7 @@ async function reportsServer(pageOrigin: string, dashboard = false) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName] : [])],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: dashboard ? [{ id: 'machine', name: 'Desktop', state: ClientState.ONLINE }] : [] } } };

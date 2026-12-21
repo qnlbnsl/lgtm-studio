@@ -613,7 +613,7 @@ This check is deferred in both modes.
 - **Device pairing** (dropped for phones and browsers by the owner on
   2026-11-03, in favour of one password; a pairing code remains allowed for
   worker machines). A new device is added with a one-time pairing
-  code, as described in [SECURITY.md](../SECURITY.md).
+  code, as described in [the earlier security design](https://github.com/qnlbnsl/lgtm-studio/blob/cb44c4bc4f17c8db336dd9eefc7a5efe653de5b0/SECURITY.md).
 - **Live updates** (idea; partly built in the engine: unit 7a's `subscribe`
   streams events, and an agent sees only its own and its children's). Clients receive board posts, thread events, and
   agent states as a stream, not by polling.
@@ -712,16 +712,14 @@ an agent has stopped and nudges it back, or tells its lead.
   trailers for known agents, and footers such as "🤖 Generated with Claude
   Code". Human co-authors stay credited. The original commits are not
   rewritten. The client API exposes the setting, so it can be changed from a
-  phone. The code is T3 Code's own, copied with its MIT licence into
-  [third_party/t3code/](../third_party/t3code/README.md).
+  phone. The retired engine used [code from T3 Code](https://github.com/qnlbnsl/lgtm-studio/blob/6581dded7621bb56c8280b70ae7bc26027a066eb/third_party/t3code/README.md) under its original licence.
 
 ## 7. Repository, project, and team navigation
 
 - **A workspace folder chosen at installation** (agreed, 2026-11-05).
   Installation asks which folder contains the owner's repositories.
   Repository setup stays on the host. The mock uses known sample paths.
-- **Repositories contain projects** (agreed, 2026-11-05; mocked in
-  `design/mock/`). Repositories are the top level of navigation.
+- **Repositories contain projects** (agreed, 2026-11-05). Repositories are the top level of navigation.
   Each repository has a page listing its projects and an Add Project
   action. Multiple projects can work within the same repository.
 - **Exactly one lead per project** (agreed, 2026-11-05; mocked). Selecting
@@ -1182,8 +1180,8 @@ built in the engine. When an agent asks the owner a question, it writes a short
 brief of the question, one line of description, a short recommendation, what the
 question is about, why it matters, why it recommends its answer, and the files it
 cites. A thread shows the brief first, with Accept, Deny and Details, and the
-full card opens from Details. The mock in `design/mock/` shows the layout. The
-engine's question records and the agents' instructions would need these fields.
+full card opens from Details.
+The engine's question records and the agents' instructions would need these fields.
 
 ## A file explorer in the Git view
 
@@ -1192,7 +1190,7 @@ The owner asked for this on 2026-11-11. It is agreed. It was built on the branch
 project has a "Files" tab, beside its Git tab, that works like the file explorer of an
 editor such as Visual Studio Code. It shows a folder tree of the inspected worktree, and
 the open file beside it. References in questions, approvals and plans link to a file and
-open it here. The mock in `design/mock/` shows the tab at `/p/console/files`.
+open it here.
 
 ### Where the files come from
 
@@ -2111,12 +2109,7 @@ Questions, answers and follow-up messages must appear in order.
 A question card must not carry the whole proposed end result.
 The owner wants the design to work from the transcript of the project "We're trying issue 940".
 
-### The first draft in the mock
-
-The draft is a new Project tab in `design/mock/`, built in `js/screens/mission.js`, `js/define.js` and `css/mission.css`.
-The owner has not approved it.
-The sample project "We're trying issue 940" opens on it, at `#/p/naming/project`.
-Its conversation is the recorded Define conversation of that project, with the two proposal cards recut.
+### The original Project tab proposal
 
 The conversation with the project lead fills the centre, and the end result sits beside it on the right.
 A phase line above both shows where the project is in the build loop.
@@ -2152,9 +2145,6 @@ A consequence written inside an answer row could grow to a paragraph, so a row n
 The line "Choose an answer. Nothing is sent until you send it." stated the obvious, so the view carries no instructions.
 The owner then asked to try the docked form found on Mobbin, where the waiting decisions sit above the message box.
 The owner also asked that each decision opens and closes on its own, that opening one does not close another, and that an answered one keeps the same behaviour.
-The mock now does both.
-The mock now does this for every sample project, and `design/DESIGN.md` records the Project view.
-
 ### What is undecided
 
 Whether the new question form replaces the earlier cards in the Chat tab, a team's thread, the side panel and Home is undecided.
@@ -2166,10 +2156,6 @@ Whether a sent answer can still be changed before the lead acts on it is undecid
 Whether the Board and Chat tabs leave the project when the board moves to the repository is undecided.
 Whether the owner can edit a statement directly, and what happens to conflicting edits, is undecided.
 The open questions of a Define record do not yet count in the sidebar, the bell or Home.
-A newly created project shows an empty end result, because the sample lead is scripted only for the issue 940 project.
-The live website does not show the Project tab; wiring it to the engine is later work for builders.
-The engine has no record for a draft end result, its statements or its questions, and the client application programming interface (API) needs one.
-The lead's opening instruction in `packages/engine/src/project/lifecycle.ts` still tells the lead to put the full proposal in a card.
 
 ## Bringing a repository's existing mocks into LGTM Studio, and support for other languages and tools
 
@@ -2544,7 +2530,7 @@ An agent could read the use, name the cause of a large share, and propose a guar
 
 ### The first draft in the mock
 
-The draft is the Usage page in `design/mock/`, in `js/screens/usage.js`, and it awaits the owner's approval.
+The following notes describe the original Usage proposal.
 It has a period switch for today, this week, and 30 days.
 The Accounts table groups accounts by harness, and each account lists the limits that it reports, with the reset time of each.
 Each account shows its tokens, its share of all tokens, and the cost at API prices.
@@ -2654,7 +2640,7 @@ State: Suggested. The owner has decided none of them.
 
 ## Project view changes the owner asked for on 2026-11-20
 
-Status: designed in the mock, `design/mock/`. None of it is wired to the engine.
+These notes record the design as of 2026-11-20.
 
 The owner asked for these after the conversation moved to the left of every project view.
 `design/DESIGN.md` records each decision under "The Project view".
@@ -2711,25 +2697,11 @@ The Questions view of 2026-11-22 lists the questions that agents ask in a projec
 - **The questions of the Define phase.** The lead asks them about the end result. They have answers to pick and no report, so their full view would be shorter.
 - **A way to the next question.** After an answer, a button could open the question that has waited longest.
 
-### Moving the website to Preact 11 with a build step
+### Where the website and sample screens live
 
-The owner raised a move to another framework on 2026-11-22, because editing a screen in the mock had become slow. He decided the same day: the website stays on Preact, on version 11, with Vite as the bundler and TypeScript as the language. The port is builder work with a plan, and it is not started.
-
-The mock is written in Preact with htm, and it has no build step. A screen is a template string in a plain JavaScript file, with no types. The package `packages/studio` makes the live website by copying the mock and replacing pieces of its text at build time, with 17 replacement files. The styles are global, in a few large files.
-
-- **The build step is what helps.** Vite, TypeScript and JSX give types, components in their own files, and errors at build time. Vite 8.3.4 is already pinned, and `@preact/preset-vite` 2.10.6 accepts Vite 8.
-- **The mock and the website could share one source.** Each screen would take its data from a provider, sample data in the mock and the engine in the website. That would remove the replacement of text at build time.
-- **The cost is a port.** The mock is about 12,700 lines of JavaScript and styles, and the 795 tests of `packages/studio` read the mock's modules. "Where the website lives" in `AGENTS.md` would change.
-- **The rules for writing Preact belong in the lint settings and the types.** Imports come from `preact` and `preact/hooks`. Typing in a field is `onInput`. A style value carries its unit, because Preact 11 no longer adds `px`. `defaultProps` is not used.
-
-These were found on 2026-11-22 and are not decided:
-
-- **The compiler stays the Rust port.** The owner named tsgo. That was the preview of Microsoft's compiler in Go, and it became the `tsc` of TypeScript 7.0 on 2026-07-08. This repository pins `@tsc-rs/typescript` 0.8.0, a Rust port of that compiler, because T3 Code builds with it. The owner decided on 2026-11-22 to keep the Rust port, so one compiler checks the whole repository.
-- **The tests of a component.** Vitest can run tests in a real browser, with Playwright driving it. The package `vitest-browser-preact` 2.0.0 renders one Preact 11 component there. The assertion `toMatchScreenshot` compares the picture with a stored master and writes a picture of the difference.
-- **The tests of a whole journey.** Playwright is already here as `pnpm test:browser`, and it can compare a page with a master through `toHaveScreenshot`.
-- **Masters before the port.** Pictures of today's mock on sample data can be the masters. A ported screen is done when its picture matches.
-
-The port of the mock was built on 2026-11-22, in `design/mock-vite/`. It runs with `pnpm --filter @lgtm/mock-vite dev` on port 4179. It reads the styles, the fonts and CodeMirror from `design/mock/`, so the two cannot drift in look. Twelve routes were compared with the mock at 1440 and at 1000 pixels wide, and every element sits in the same place. It has no tests. Three steps remain. The build of the live website must be moved from `design/mock/` to the port. The old mock must then be removed, and `AGENTS.md` must name the new folder. The master pictures for the component tests can be taken from either mock until then.
+The [website](../src/frontend/README.md) uses Preact, TypeScript and Vite.
+The [sample server](../src/mock-server/README.md) provides example data.
+On 2026-12-21, Studio removed the separate TypeScript engine and design prototype.
 
 ## Ideas from the owner's review of the website on 2026-11-23
 
@@ -2988,7 +2960,7 @@ The [element picker research](research/2026-11-23-element-picker-and-browser.md)
 
 The following questions remain for a picker inside a managed website preview.
 
-- A page in a sandboxed frame from another origin cannot be read by the website. This is the rule that keeps a product's page away from the session, in [SECURITY.md](../SECURITY.md). A picker therefore needs a helper inside the product's page. The server can add the helper when it passes the page on, or the product can load a small script in development.
+- A page in a sandboxed frame from another origin cannot be read by the website. This is the rule that keeps a product's page away from the session, in [the earlier security design](https://github.com/qnlbnsl/lgtm-studio/blob/cb44c4bc4f17c8db336dd9eefc7a5efe653de5b0/SECURITY.md). A picker therefore needs a helper inside the product's page. The server can add the helper when it passes the page on, or the product can load a small script in development.
 - The helper sends the website only a description of the chosen element: its selector, its text, its size, and the source file when the product's build records one. The website treats that description as untrusted text.
 - What an agent receives: a line of text in the message, a picture of the element, or both.
 

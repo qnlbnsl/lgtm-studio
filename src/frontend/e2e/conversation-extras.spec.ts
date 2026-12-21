@@ -1,6 +1,7 @@
 // Item s2-extras-W1 of stage 2, part 8: the model and effort menus and the context share in the composer of a lead on
 // the server, "Compact conversation" in the agent actions menu, the five note sentences, and the lead's model and
 // effort in Project Settings → Agents. The paired checks E1 to E5 run these screens against the real server.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -69,7 +70,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
       for (const endpoint of [clients, repositories, projects, agents, thread, choices, compact]) endpoint.register(router);
       // The choice watch ends at once, so a browser's six connections leave one free for the writes beside the thread.

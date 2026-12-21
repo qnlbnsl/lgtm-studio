@@ -304,13 +304,13 @@ func (m *deployedMachine) nextWelcomed(t *testing.T, within time.Duration, what 
 	return nil
 }
 
-// requireWelcome checks an authenticated revision 4 Open and Welcome for this machine.
+// requireWelcome checks an authenticated revision 5 Open and Welcome for this machine.
 func (m *deployedMachine) requireWelcome(t *testing.T, leg *relayLeg, what string) legObservation {
 	t.Helper()
 	trace := leg.observe()
 	if !trace.welcomed || trace.proofs != 1 || trace.hello.machineID != m.id || trace.hello.revision != cutoverRevision ||
 		leg.observeSprintFive().welcomeRevision != cutoverRevision {
-		t.Fatalf("The %s was not an authenticated revision 4 Open and Welcome for the fixture machine.", what)
+		t.Fatalf("The %s was not an authenticated revision 5 Open and Welcome for the fixture machine.", what)
 	}
 	return trace
 }

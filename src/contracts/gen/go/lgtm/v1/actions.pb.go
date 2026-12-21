@@ -900,7 +900,7 @@ type RunActionRequest struct {
 	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
 	// Dispatch input values may be strings, numbers or booleans.
 	Inputs map[string]*structpb.Value `protobuf:"bytes,4,rep,name=inputs,proto3" json:"inputs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// The listed workflow digest. Older callers may omit it for an already approved file.
+	// The required digest of the workflow the owner selected. Approval alone cannot identify that version.
 	WorkflowSha256 string `protobuf:"bytes,5,opt,name=workflow_sha256,json=workflowSha256,proto3" json:"workflow_sha256,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

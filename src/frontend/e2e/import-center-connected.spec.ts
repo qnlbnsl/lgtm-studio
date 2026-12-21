@@ -3,6 +3,7 @@ import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ImportExtras_Path, ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
@@ -40,7 +41,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
     // before the Architecture watch starts. Multiplex them as the stack does.
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ArchitectureService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

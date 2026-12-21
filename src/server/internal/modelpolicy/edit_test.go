@@ -149,21 +149,24 @@ func TestRepositoryPreviewRejectsUnrelatedProject(t *testing.T) {
 	}
 }
 
-func TestCompatibilityWritesNewScopeAndPreservesReplay(t *testing.T) {
+func TestModelDefaultsReplayDoesNotWriteTwice(t *testing.T) {
 	s, _ := fixture(t)
-	r := connect.NewRequest(&v1.SaveModelRowRequest{ProjectId: proto.String("project"), BaseRevision: 0, Row: &v1.ModelRow{Harness: "codex", Role: "builder", Complexity: "medium", Choices: []*v1.ModelChoice{{ModelId: "gpt-6.1-sol", EffortId: "high"}}}})
-	r.Header().Set(store.RequestKeyHeader, "compat")
-	if _, e := s.SaveModelRow(t.Context(), r); e != nil {
-		t.Fatal(e)
-	}
 	v := view(t, s, projectScope())
-	if len(v.Local.WorkOverrides) != 9 || v.Local.Revision != 1 {
-		t.Fatal("Compatibility write did not expand into the new project scope")
+	r := connect.NewRequest(&v1.SetModelDefaultsRequest{
+		Scope: projectScope(), BaseRevision: v.Local.Revision, PreviewSources: v.Sources,
+		Edits: []*v1.ModelDefaultsEdit{emptyLead()},
+	})
+	r.Header().Set(store.RequestKeyHeader, "owner-edit")
+	for range 2 {
+		if _, err := s.SetModelDefaults(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, e := s.SaveModelRow(t.Context(), r); e != nil || view(t, s, projectScope()).Local.Revision != 1 {
-		t.Fatalf("Compatibility replay performed another edit: %v", e)
+	if got := view(t, s, projectScope()).Local.Revision; got != v.Local.Revision+1 {
+		t.Fatalf("Replaying one owner edit advanced the revision to %d", got)
 	}
 }
+
 func TestChangedInheritedListAndProfileEvidence(t *testing.T) {
 	for _, which := range []string{"inherited", "list", "profile"} {
 		t.Run(which, func(t *testing.T) {

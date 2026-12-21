@@ -2,7 +2,7 @@
 
 Surface. The website's Settings page and its Add-ons link in the sidebar footer.
 
-Reference. Screen 2 of the [approved clickable mock](addons-and-home/mock.html), the [approved screen design](../../docs/specs/2026-12-14-addons-home-and-fonts-ui.md#the-add-ons-page), and the [add-on interface](../../docs/specs/2026-12-14-addon-interface.md#activation-one-rule-for-every-source).
+Reference. The [Add-ons screen](../../src/frontend/src/screens/addons-page.tsx), the [approved screen design](../../docs/specs/2026-12-14-addons-home-and-fonts-ui.md#the-add-ons-page), and the [add-on interface](../../docs/specs/2026-12-14-addon-interface.md#activation-one-rule-for-every-source).
 
 State. The owner approved this design on 2026-12-14. The page is implemented against the sample server interface.
 

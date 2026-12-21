@@ -2,6 +2,7 @@
 // the project, its cross shows the whole repository, and the filter returns when the owner comes back to the project.
 // The list of workers has a ceiling, with the workers that run first.
 import { HomeService } from '@lgtm/api/addons';
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
@@ -79,7 +80,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName, UsageService.typeName, HomeService.typeName],
       }));
       router.rpc(HomeService.method.watchCommandCenters, async function* (_, { signal }) {

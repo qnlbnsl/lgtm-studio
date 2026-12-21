@@ -187,13 +187,6 @@ message lgtm.link.v1.RequestPersonalFileRequest
   1 path string
 message lgtm.link.v1.RequestPersonalFileResult
   1 copy_path string
-message lgtm.link.v1.ProposeModelsRequest
-  1 role string
-  2 complexity string
-  3 harness string
-  4 model_id string
-  5 effort_id string optional
-message lgtm.link.v1.ProposeModelsResult
 message lgtm.link.v1.RunTestsRequest
   1 scope lgtm.link.v1.TestScope
   2 suites string repeated

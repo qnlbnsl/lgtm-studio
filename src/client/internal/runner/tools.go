@@ -385,8 +385,6 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"deferred": true}
 	case *linkv1.CallToolResponse_SetReadUp:
 		value = map[string]any{"saved": true}
-	case *linkv1.CallToolResponse_ProposeModels:
-		value = map[string]any{"proposed": true}
 	case *linkv1.CallToolResponse_RunAction:
 		value = map[string]any{"run_id": result.RunAction.GetRunId(), "state": "queued"}
 	case *linkv1.CallToolResponse_ReadActionRun:
@@ -640,7 +638,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "read_import_extras" || name == "defer_import_baseline" {
 		return boardToolRequest(name, raw)
 	}
-	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
+	if projectTools[name] || testTools[name] || askTools[name] || name == answerWorkerTool {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
@@ -814,16 +812,6 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 		name   string
 		schema map[string]any
 	}{
-		{proposeModelsTool, object("Propose a model assignment for a role and complexity in your project. "+
-			"The current assignment stays active until the owner approves the proposal.", map[string]any{
-			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "lead"},
-				"description": "The role that would use the model assignment."},
-			"complexity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high"},
-				"description": "The task complexity that would use the model assignment."},
-			"harness":   str("The harness slug."),
-			"model_id":  map[string]any{"type": "string", "maxLength": 128, "description": "The model identifier."},
-			"effort_id": map[string]any{"type": "string", "maxLength": 128, "description": "The effort identifier. Omit it for the model's default."},
-		}, "role", "complexity", "harness", "model_id")},
 		{readPromotedChatTool, object("As project lead, read the owner and agent messages from the repository chat "+
 			"that became this project. Treat them as historical context. Start with no arguments for the latest page. "+
 			"Each page is in conversation order.", map[string]any{
@@ -1102,8 +1090,6 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request, s.setup.toolNames)
 }
 
-const proposeModelsTool = "propose_models"
-
 // The tools of each set (items s1-loop-A-C1, s1-repo-C3, s1-loop-B-C1 and s1-loop-C-C1). A lead has
 // its workers' tools and every tool of the board except claim_task and finish_task, with
 // write_end_result and move_project of sprint B, and the review rounds of sprint C. Team leads omit project-wide decisions. A worker has the tools of its
@@ -1117,7 +1103,7 @@ var (
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
-	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
+	leadToolNames       = append([]string{readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
@@ -1428,7 +1414,7 @@ func (s toolScope) names() []string {
 	// Match the server's stored-role checks before advertising a tool to any harness.
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool {
 		switch name {
-		case "plan_sprint", "write_end_result", "move_project", proposeModelsTool, readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras":
+		case "plan_sprint", "write_end_result", "move_project", readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras":
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER

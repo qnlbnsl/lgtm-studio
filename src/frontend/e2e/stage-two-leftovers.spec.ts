@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentFilesService, RepositoryFileDecision } from '@lgtm/api/agent_files';
@@ -45,7 +46,7 @@ const webTest = test.extend<{ fixture: { url: (path: string) => string; decision
     const decisions: string[] = [];
     const sha = (n: number) => new Uint8Array(32).fill(n);
     const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
-      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName, AgentFilesService.typeName] }));
       router.rpc(ClientService.method.watchClients, still({ change: { case: 'all', value: { clients: [machine] } } }));
       router.rpc(ProjectService.method.watchRepositories, still({ change: { case: 'all', value: { repositories: [repository] } } }));

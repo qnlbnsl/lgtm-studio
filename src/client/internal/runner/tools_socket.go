@@ -451,9 +451,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_SubmitSessionReport:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ProposeModels, *linkv1.CallToolRequest_AskOwner:
-		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner
-		// (part 9). The server refuses a caller that may not use the tool.
+	case *linkv1.CallToolRequest_AskOwner:
+		// The server checks whether this agent may ask the owner.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_RequestPersonalFile:
 		// The server asks the owner; the client copies the file after "Allow once" (sprint J).

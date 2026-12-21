@@ -187,7 +187,7 @@ print(value)
         ;;
     curl)
         [[ -z ${SHIM_CURL_FAIL:-} ]] || exit 7
-        body=${SHIM_CURL_BODY-'{"product": "lgtm-studio", "contract": 1}'}
+        body=${SHIM_CURL_BODY-'{"product": "lgtm-studio", "contract": 2}'}
         out=''
         fmt=''
         url=''
@@ -736,8 +736,8 @@ test_refuses_stack_not_answering() {
     local case_env
     local -a cases=(
         'SHIM_CURL_FAIL=1'
-        'SHIM_CURL_BODY={"product": "lgtm-studio", "contract": 1, "sample": true}'
-        'SHIM_CURL_BODY={"product": "other", "contract": 1}'
+        'SHIM_CURL_BODY={"product": "lgtm-studio", "contract": 2, "sample": true}'
+        'SHIM_CURL_BODY={"product": "other", "contract": 2}'
         'SHIM_CURL_BODY={"product": "lgtm-studio", "contract": 0}'
         'SHIM_CURL_BODY={"product": "lgtm-studio"}'
         'SHIM_CURL_BODY=not json'

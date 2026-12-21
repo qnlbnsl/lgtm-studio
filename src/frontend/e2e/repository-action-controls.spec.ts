@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionService, RunState, type RunActionRequest, type WatchActionRunsResponseSchema } from '@lgtm/api/actions';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -26,7 +27,7 @@ const test = base.extend<{ calls: { started: RunActionRequest[]; stopped: string
     const watch = controlledWatch<MessageInitShape<typeof WatchActionRunsResponseSchema>>();
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ActionService.typeName, ProjectService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

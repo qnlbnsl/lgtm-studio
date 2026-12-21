@@ -1,4 +1,5 @@
 // G6 drives the Git controls against typed checkout replies. The paired Go check owns the disposable remote.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
@@ -38,7 +39,7 @@ function fixture() {
   };
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

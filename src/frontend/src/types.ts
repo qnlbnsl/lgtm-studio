@@ -1,6 +1,6 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
-// The sample data is a design aid, not a contract for the engine. The engine's own types live
-// in packages/contracts. Fields that only some records carry are optional.
+// The sample data is a design aid. The service contract lives in src/contracts.
+// Fields that only some records carry are optional.
 import type { ImportExtras_Path } from '@lgtm/api/projects';
 import type { ImportPart } from '@lgtm/api/checkouts';
 import type { ComponentChildren } from 'preact';
@@ -103,12 +103,10 @@ export interface Project {
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
   removedRepositoryName?: string;
-  /** Project settings: the lead's permissions, the approved model assignment, and the credit setting. */
-  permissions?: Record<string, { setting?: string; granted?: boolean }>; assignment?: ProjectAssignment; removeCredits?: boolean;
+  /** Project settings: the lead's permissions and the credit setting. */
+  permissions?: Record<string, { setting?: string; granted?: boolean }>; removeCredits?: boolean;
   [more: string]: unknown;
 }
-/** Which harness, model and effort each kind of work uses in a project. */
-export interface ProjectAssignment { state: string; rows: Record<string, { harness: string; model: string; effort: string | null }>; changed?: string[] }
 export interface Team {
   id: Id; lead?: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[]; [more: string]: unknown;
 }

@@ -3,6 +3,7 @@
 // reviews for each project, so the owner's calls waited without end. A server that offers StreamService carries
 // every watch of the page on one shared stream, and the calls are answered. The fixture holds every watch open, as
 // the real server does, because a watch that fails at once frees its connection and hides the count.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { ConnectRouter } from '@connectrpc/connect';
@@ -86,7 +87,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, RequestService.typeName, UsageService.typeName, StreamService.typeName],
       }));
       watches(router);

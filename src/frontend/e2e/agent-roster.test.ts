@@ -3,16 +3,12 @@ import { expect, test } from '@playwright/test';
 import { serveAgentProbe } from './support/agent-server';
 import type {} from './support/agent-roster.probe';
 
-test('Chat bookmarks preserve their agent and query', async ({ page }) => {
+test('Agent links use the conversation route and encode the agent identifier', async ({ page }) => {
   const site = await serveAgentProbe(fileURLToPath(new URL('./support/agent-roster.probe.ts', import.meta.url)));
   try {
     await page.goto(site.origin);
-    const paths = await page.evaluate(() => [
-      window.agentRosterProbe.alias(['p', 'project', 'chat', 'worker']),
-      window.agentRosterProbe.alias(['p', 'project', 'chat']),
-      window.agentRosterProbe.alias(['p', 'project', 'chat', 'worker', 'other']),
-    ]);
-    expect(paths).toEqual(['/p/project/conversation/worker?req=request+1', '/p/project/conversation?req=request+1', undefined]);
+    const path = await page.evaluate(() => window.agentRosterProbe.workerLink('worker/1'));
+    expect(path).toBe('/p/project/conversation/worker%2F1');
   } finally {
     await site.stop();
   }

@@ -169,9 +169,9 @@ s4_projects_uses_existing_stack() {
         fail 'The configured password did not sign in through the deployed website.'
     response=$(session_call GetServer --cookie "$jar" <<<'{}') &&
         [[ ${response##*$'\n'} == 200 ]] &&
-        jq -e '.signedIn == true and .product == "lgtm-studio" and .sample != true and .contract == 1' \
+        jq -e '.signedIn == true and .product == "lgtm-studio" and .sample != true and .contract == 2' \
             <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
-        fail 'GetServer did not report a signed-in real server at website contract revision 1.'
+        fail 'GetServer did not report a signed-in real server at website contract revision 2.'
     jq -e '(.services // []) | index("lgtm.v1.ProjectService") != null' \
         <<<"${response%$'\n'*}" >/dev/null 2>&1 ||
         fail 'The signed-in GetServer response did not advertise lgtm.v1.ProjectService through the deployed website.'

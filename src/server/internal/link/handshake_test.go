@@ -652,8 +652,8 @@ func (handshakeCodec) Unmarshal(data []byte, message any) error {
 }
 
 func TestHandshakeDecisionOrder(t *testing.T) {
-	// The server of revision 4 refuses revision 3, the revision just before its own.
-	unsupportedRevision := uint32(3)
+	// The server refuses the preceding revision.
+	unsupportedRevision := uint32(LinkRevision - 1)
 	revisionSentence := fmt.Sprintf("The server speaks revision %d of the link.", LinkRevision)
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {

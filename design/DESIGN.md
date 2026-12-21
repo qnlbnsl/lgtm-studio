@@ -1168,9 +1168,8 @@ The picker fills the phone screen.
 
 ## Add-ons, a Home people build, and fonts, set on 2026-12-14
 
-The design is `docs/specs/2026-12-14-addons-home-and-fonts-ui.md`. The
-mock is `design/builds/addons-and-home/mock.html`, and the references
-are `design/references/addons-and-home.md`. Where this section and an
+See the [approved screens](../docs/specs/2026-12-14-addons-home-and-fonts-ui.md) and their [references](references/addons-and-home.md).
+Where this section and an
 earlier one disagree about Home or the first run, this section holds.
 
 ### Add-ons

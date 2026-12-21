@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -30,7 +31,7 @@ test('a question from 1 Define appears in Questions with its background and impa
       pageOrigin: web.origin, tls: true,
       routes(router) {
         router.rpc(SessionService.method.getServer, () => ({
-          product: 'lgtm-studio', contract: 1, signedIn: true,
+          product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
           services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, RequestService.typeName],
         }));
         router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

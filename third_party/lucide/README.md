@@ -1,6 +1,6 @@
 # Icon paths taken from Lucide
 
-The web mock draws its icons with paths copied from
+The website draws its icons with paths copied from
 [Lucide](https://lucide.dev), copyright Lucide Contributors 2022, with portions
 copyright Cole Bemis 2013 to 2022 as part of Feather (MIT License). Lucide is
 released under the ISC License. The licence text is in [LICENSE](LICENSE) next
@@ -73,35 +73,15 @@ LGTM Studio's own stylesheet sets the stroke width to 1.6 instead of Lucide's 2.
 
 The paths were inline in `design/workbench.html` (static buttons) and in the
 `paths` table near the top of `design/workbench.js`. Those two files were removed on
-2026-11-12, and the rebuilt mock's paths are in `design/mock/js/icons.js`, described
-below. The LGTM Studio logo mark is LGTM Studio's own drawing, not Lucide's.
+2026-11-12.
 
-## Production shell paths
-
-`packages/web/src/shell/Icon.tsx` reuses the credited `lucide-static` 0.460.0
-paths from `design/workbench.js` and `design/workbench.html` at LGTM Studio commit
-`bef4b1090a8dc783075f835e7c5e90dbc3b8aad9`.
-The source files are `icons/chevron-right.svg`, `icons/chevron-down.svg`,
-`icons/git-branch.svg`, `icons/check.svg`, `icons/x.svg`, `icons/command.svg`,
-`icons/house.svg`, `icons/search.svg`, `icons/smartphone.svg`, `icons/monitor.svg`,
-`icons/user.svg`, `icons/settings.svg`, `icons/panel-left.svg`, `icons/menu.svg`,
-`icons/bell.svg`, `icons/refresh-cw.svg`, and `icons/arrow-left.svg`.
-The elements are React JSX rather than HTML strings.
-The stylesheet keeps LGTM Studio's 1.6 stroke width.
-The production file retains the copyright and licence provenance comment.
-
-## The rebuilt mock's icon file, added on 2026-11-10
-
-The rebuilt mock in `design/mock/` keeps its icons in one generated file,
-`design/mock/js/icons.js`. The file holds 146 icons from the same
-`lucide-static` package, version 0.460.0. Each entry is the inner markup of
-`icons/<name>.svg`, unchanged, under the icon's Lucide name. Lucide's `<svg>`
-wrapper was not copied. The mock's own `Icon` component in
-`design/mock/js/lib.js` draws the wrapper and sets the stroke width. The names
-in that file are the list of icons the rebuilt mock may use.
+The current website stores its generated icon paths in `src/frontend/src/icons.ts`.
+The names in that file identify the source files in `lucide-static` 0.460.0.
+The website draws the wrapper around each icon.
+The Studio logo is an original drawing.
 
 ## The import wizard mockups
 
 The mockups in `docs/specs/2026-12-20-import-wizard/mockups/` were added on 2026-12-20.
-Their `icons.js` holds Lucide icon paths in the same form as the web mock.
+Their `icons.js` holds Lucide icon paths in the same form as the website.
 Each icon there is named by its Lucide name.

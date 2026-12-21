@@ -10,7 +10,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
@@ -82,33 +81,6 @@ func (s *Service) WatchHarnessSettings(ctx context.Context, _ *connect.Request[w
 		} else if msg.Saved != nil {
 			response.Change = &webv1.WatchHarnessSettingsResponse_Saved{Saved: *msg.Saved}
 		} else {
-			return nil
-		}
-		return transport.Send(ctx, func() error { return stream.Send(response) })
-	})
-}
-
-func (s *Service) WatchModels(ctx context.Context, req *connect.Request[webv1.WatchModelsRequest], stream *connect.ServerStream[webv1.WatchModelsResponse]) error {
-	if s.options.ModelPolicy != nil {
-		return s.options.ModelPolicy.WatchModels(ctx, req, stream)
-	}
-	project, err := projectID(req.Msg.ProjectId)
-	if err != nil {
-		return err
-	}
-	var revision uint64
-	return serveWatch(ctx, s, selection.ModelsTopic, "", func(ctx context.Context, tx *store.ReadTx) (*webv1.ModelTable, error) {
-		return selection.ModelTable(ctx, tx, project)
-	}, func(ctx context.Context, msg watch.Message[*webv1.ModelTable]) error {
-		response := &webv1.WatchModelsResponse{Position: &webv1.FeedPosition{Value: uint64(msg.Position)}}
-		switch {
-		case msg.Snapshot != nil:
-			response.Change = &webv1.WatchModelsResponse_All{All: &webv1.ModelTableList{Tables: msg.Snapshot.Records}}
-			revision = msg.Snapshot.Records[0].GetRevision()
-		case msg.Saved != nil && (*msg.Saved).GetRevision() != revision:
-			response.Change = &webv1.WatchModelsResponse_Saved{Saved: *msg.Saved}
-			revision = (*msg.Saved).GetRevision()
-		default:
 			return nil
 		}
 		return transport.Send(ctx, func() error { return stream.Send(response) })

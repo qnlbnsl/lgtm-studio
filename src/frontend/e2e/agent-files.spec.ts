@@ -1,6 +1,7 @@
 // Stage 2, part 10, item s2-guard-web-files: the page "Agent files" of each level, the history of a level, the restart
 // of changed agents, the approvals of a repository file with their entry on the bell, and the Setup of an agent's
 // start in its thread, against a scripted server that offers the AgentFilesService.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { mkdir, writeFile } from 'node:fs/promises';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -106,7 +107,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [desk] } } };

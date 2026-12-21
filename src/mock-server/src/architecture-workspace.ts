@@ -20,6 +20,7 @@
 //
 // `routes` is the whole server. serve.ts uses it when LGTM_MOCK_ARCHITECTURE is 1, and a browser
 // test passes it to its own fixture server. This file uses no file, no network and no Node API.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
@@ -219,7 +220,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
   const needSession = () => {};
 
   const routes = (router: ConnectRouter): void => {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', version: '0.9.0-sample', contract: 1, signedIn: true, services }));
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', version: '0.9.0-sample', contract: WEB_CONTRACT, signedIn: true, services }));
     router.rpc(ClientService.method.watchClients, (_, { signal }) => follow(signal,
       { change: { case: 'all' as const, value: { clients: [client()] } } },
       (push: (value: { change: { case: 'saved'; value: ReturnType<typeof client> } }) => void) => {

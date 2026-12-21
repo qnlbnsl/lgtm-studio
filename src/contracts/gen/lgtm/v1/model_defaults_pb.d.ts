@@ -761,40 +761,6 @@ export declare type ModelGuideCell = Message<"lgtm.v1.ModelGuideCell"> & {
 export declare const ModelGuideCellSchema: GenMessage<ModelGuideCell>;
 
 /**
- * ModelEvaluationRanking is a bounded model-policy record.
- *
- * @generated from message lgtm.v1.ModelEvaluationRanking
- */
-export declare type ModelEvaluationRanking = Message<"lgtm.v1.ModelEvaluationRanking"> & {
-  /**
-   * The classification being ranked.
-   *
-   * @generated from field: lgtm.v1.ModelWorkKey key = 1;
-   */
-  key?: ModelWorkKey | undefined;
-
-  /**
-   * The ordered evaluated candidates, at most 32.
-   *
-   * @generated from field: repeated lgtm.v1.ModelLadderRung candidates = 2;
-   */
-  candidates: ModelLadderRung[];
-
-  /**
-   * Independent investigation and review seats remain separate requirements.
-   *
-   * @generated from field: repeated string requirements = 3;
-   */
-  requirements: string[];
-};
-
-/**
- * Describes the message lgtm.v1.ModelEvaluationRanking.
- * Use `create(ModelEvaluationRankingSchema)` to create a new message.
- */
-export declare const ModelEvaluationRankingSchema: GenMessage<ModelEvaluationRanking>;
-
-/**
  * ModelLadderSource is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelLadderSource

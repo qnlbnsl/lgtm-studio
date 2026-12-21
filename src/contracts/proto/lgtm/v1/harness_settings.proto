@@ -1,5 +1,5 @@
 // The settings of harnesses: the defaults of new leads and of each harness, the run mode, the
-// models of each kind of work, the installation, and the import of the owner's own settings.
+// installation, and the import of the owner's own settings.
 // Stage 2, part 10, sprint B.
 syntax = "proto3";
 
@@ -20,27 +20,6 @@ service HarnessSettingsService {
   // INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
   // "Interactive is not available for this harness." A saved mode affects new agents only.
   rpc SetHarnessSettings(SetHarnessSettingsRequest) returns (SetHarnessSettingsResponse);
-  // WatchModels sends the models of each kind of work of a level, then each change. It only reads.
-  rpc WatchModels(WatchModelsRequest) returns (stream WatchModelsResponse);
-  // SaveModelRow saves a row of models of a level. A row without choices removes the level's row.
-  // The owner's own change of a row is approved at once. The change arrives through the watch.
-  // Governed compatibility writes require a user session and translate to the new scope store.
-  // Lead proposals cannot become persistent defaults.
-  rpc SaveModelRow(SaveModelRowRequest) returns (SaveModelRowResponse) {
-    option deprecated = true;
-  }
-  // ApproveModelRow makes a row that a lead proposed the project's row.
-  // Governed compatibility writes require a user session and translate to the new scope store.
-  // Lead proposals cannot become persistent defaults.
-  rpc ApproveModelRow(ApproveModelRowRequest) returns (ApproveModelRowResponse) {
-    option deprecated = true;
-  }
-  // RefuseModelRow removes a row that a lead proposed.
-  // Governed compatibility writes require a user session and translate to the new scope store.
-  // Lead proposals cannot become persistent defaults.
-  rpc RefuseModelRow(RefuseModelRowRequest) returns (RefuseModelRowResponse) {
-    option deprecated = true;
-  }
   // InstallHarness installs the pinned parts of a harness on a machine. A harness other than
   // claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
   // `failed_precondition`.
@@ -149,34 +128,7 @@ message SetHarnessSettingsResponse {
   HarnessSettings settings = 1;
 }
 
-// WatchModelsRequest names a level of the models.
-message WatchModelsRequest {
-  // The project of a project's level. Absent for the global level.
-  optional string project_id = 1;
-}
-
-// WatchModelsResponse carries the models of a level or a change to them.
-message WatchModelsResponse {
-  // The snapshot or the change. Exactly one is present.
-  oneof change {
-    // The first message holds the one record of the level.
-    ModelTableList all = 1;
-    // The level after a change.
-    ModelTable saved = 2;
-    // The shared removal field. A level is never removed.
-    string removed_id = 3;
-  }
-  // The position of this response in the server's change feed.
-  FeedPosition position = 4;
-}
-
-// ModelTableList holds the models of a level in one snapshot.
-message ModelTableList {
-  // The one record of the level.
-  repeated ModelTable tables = 1;
-}
-
-// ModelTable holds the models of each kind of work of one level.
+// ModelTable decodes existing stored rows during model policy initialization.
 message ModelTable {
   // The registry of the level after every level above it.
   repeated ModelRow effective = 1;
@@ -209,49 +161,6 @@ message ModelChoice {
   // The effort identifier.
   string effort_id = 2;
 }
-
-// SaveModelRowRequest saves a row of models of a level.
-message SaveModelRowRequest {
-  // The project of a project's level. Absent for the global level.
-  optional string project_id = 1;
-  // The revision that the page read.
-  uint64 base_revision = 2;
-  // The row.
-  ModelRow row = 3;
-}
-
-// SaveModelRowResponse is the empty receipt of a row. The change arrives through the watch.
-message SaveModelRowResponse {}
-
-// ApproveModelRowRequest names a proposed row of a project.
-message ApproveModelRowRequest {
-  // The project.
-  string project_id = 1;
-  // The harness slug of the row.
-  string harness = 2;
-  // The role of the row.
-  string role = 3;
-  // The complexity of the row.
-  string complexity = 4;
-}
-
-// ApproveModelRowResponse is the empty receipt of an approval.
-message ApproveModelRowResponse {}
-
-// RefuseModelRowRequest names a proposed row of a project.
-message RefuseModelRowRequest {
-  // The project.
-  string project_id = 1;
-  // The harness slug of the row.
-  string harness = 2;
-  // The role of the row.
-  string role = 3;
-  // The complexity of the row.
-  string complexity = 4;
-}
-
-// RefuseModelRowResponse is the empty receipt of a refusal.
-message RefuseModelRowResponse {}
 
 // InstallHarnessRequest names a machine and a harness to install.
 message InstallHarnessRequest {

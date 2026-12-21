@@ -7,6 +7,7 @@
 // - Issue 1595: a page outside a project names itself in the browser's tab and history.
 //
 // The website is the real build. A fixture server answers the watches that a project needs.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -38,7 +39,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -167,12 +168,11 @@ async function sampleTip(page: Page, site: string) {
   await page.goto(site + '/?sample=1#/home');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await page.evaluate(() => { location.hash = '/p/console/board'; });
-  // A sample project's model assignment waits for approval, so its Settings tab carries a marked dot.
-  const dot = row(page).getByRole('img', { name: 'The model assignment waits for your approval', ...exact });
-  await dot.hover();
+  await page.setViewportSize({ width: 880, height: 800 });
+  await row(page).getByRole('img', { name: 'The last full run failed', ...exact }).hover();
   const tip = page.locator('.row-tip');
   await expect(tip).toBeVisible();
-  await expect(tip).toHaveText('The model assignment waits for your approval');
+  await expect(tip).toHaveText('The last full run failed');
   const bar = (await row(page).boundingBox())!;
   const box = (await tip.boundingBox())!;
   const width = page.viewportSize()!.width;

@@ -75,7 +75,7 @@ The server waits for GitHub to confirm the merge and leaves the original working
 A browser cannot speak gRPC itself. The website uses the Connect protocol over `fetch`.
 A server that answers Connect can answer gRPC from the same files.
 
-The website contract stays at revision 1. A real server enables repository mode by listing
+The website contract is at revision 2. A real server enables repository mode by listing
 `lgtm.v1.ProjectService` in `GetServerResponse.services`. The website enables real-agent mode only
 when a non-sample reply lists `lgtm.v1.ProjectService` and `lgtm.v1.AgentService`. Entries are
 case-sensitive, fully qualified Protocol Buffers service names without slashes or method suffixes.
@@ -119,8 +119,9 @@ and the frame `EndNow` keep their numbers in every version.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 4. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the client defines link revision 4. The live peers switch from revision 3 together after the declaration freeze lands. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 5. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the client defines link revision 5. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal, self-hosted and sample installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
 - For revision 3, set `LGTM_LINK_BASE` to the full Git commit identifier of amended revision 2 in every checkout that checks the candidate. Check that the amended commit is an ancestor of the candidate and that the record adds exactly one line. Run the gate again against the same base on the exact landed commit. Move the shared baseline to the full revision 3 commit only after the reviewed freeze lands and that check passes. Rerun the gate with the new baseline.
@@ -213,7 +214,7 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
 - Answer a website on another origin only when that origin is allowed, and allow credentials for it. `src/mock-server/src/serve.ts` shows one rule.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
-- Serve the page of a codebase map as untrusted content. The page is an agent's output. The engine in `packages/` serves it from a separate hostname with a response sandbox. The mock server serves it from its own address with a sandbox only, because its page is sample data.
+- Serve the page of a codebase map as untrusted content. The page is an agent's output. The mock server serves it from its own address with a sandbox only, because its page is sample data.
 - Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product, which the mock server does not.
 
 ## Not here yet
@@ -444,7 +445,7 @@ Older runners omit these measurements and ignore the new ceiling.
 
 ### Import discovery and approval
 
-On 2026-12-21, Personal and Connect extended revision 4 for direct imports.
+On 2026-12-21, Personal and Connect added direct import fields to link revision 5.
 Field 11 of `ArchitectureScanStatus` carries a bounded preview of observed files and imports for the current job.
 Fields 63 and 64 let the Repository agent restore and permanently delete archived projects at the owner's request.
 Field 65 lets the Import lead read the owner's saved Extras choices and the suite keys for the baseline.
