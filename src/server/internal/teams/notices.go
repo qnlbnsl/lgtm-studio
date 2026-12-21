@@ -100,6 +100,17 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 		return nil
 	}
 	if change.Kind == agents.WorkerEnded && n.importBoard != nil {
+		// A completed task already notified its lead. Its routine cleanup
+		// is not another request for the lead's attention.
+		if change.State == "stopped" {
+			var retired bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM worker_retirements WHERE agent_id=$1)", change.WorkerID).Scan(&retired); err != nil {
+				return err
+			}
+			if retired {
+				return nil
+			}
+		}
 		current, recovery, err := board.ImportWorkerRecovery(ctx, tx, change.WorkerID)
 		if err != nil {
 			return err

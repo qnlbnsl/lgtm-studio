@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -92,6 +91,8 @@ const maxStartPointBytes = 255
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
+	// PreviousReviewer is resolved by the board from the submitted work.
+	PreviousReviewer                                                string
 	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
 	ReadOnlyBoundary                                                bool
@@ -144,6 +145,8 @@ type ReviewChoice struct {
 
 // StartedWorker names the worker that StartWorker stored and the start it queued.
 type StartedWorker struct {
+	// Continuing means the existing process needs the new brief after the claim.
+	Continuing                   bool
 	Resolution                   *webv1.ModelResolution
 	ID, Name, StartID, ProjectID string
 	// Branch is the branch of the worker's worktree, whether the lead named it or the server
@@ -514,9 +517,6 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	if held >= facts.GetAgentLimit() {
-		return StartedWorker{}, errWorkerMachineFull
-	}
 
 	// A lead that works in a worktree of its own starts its workers from that worktree. A worker's
 	// new branch then starts from the lead's commit, and a worker in the lead's checkout shares the
@@ -531,21 +531,34 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// The lead's worktree is not the attached folder, so the start names a worktree (issue 1718).
 		folderTarget = foldertarget.Worktree(roots)
 	}
-	var sameRole int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",
-		lead.projectID, roleText).Scan(&sameRole); err != nil {
+	name, err := workerLabel(ctx, tx, lead.projectID, request.LeadID, roleText, label, "")
+	if err != nil {
 		return StartedWorker{}, err
 	}
 	worker := StartedWorker{
-		Resolution: resolution, ID: workerID, Name: label + " " + strconv.Itoa(sameRole+1), ProjectID: lead.projectID, Branch: request.Branch,
+		Resolution: resolution, ID: workerID, Name: name, ProjectID: lead.projectID, Branch: request.Branch,
 		ModelID: launch.Model, EffortID: launch.Effort, Harness: launch.Harness, SameVendor: sameVendor,
+	}
+	if request.PreviousReviewer != "" && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && request.Branch == nil &&
+		(request.InLeadCheckout || request.Review != nil && request.Review.StartPoint != "" && len(request.Review.StartPoint) <= maxStartPointBytes) &&
+		permission == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY && request.UserModelGrantID == "" {
+		reused, e := s.reopenReviewer(ctx, tx, machineID, request, worker, launch, held < facts.GetAgentLimit())
+		if e != nil {
+			return StartedWorker{}, e
+		}
+		if reused.ID != "" {
+			return reused, nil
+		}
+	}
+	if held >= facts.GetAgentLimit() {
+		return StartedWorker{}, errWorkerMachineFull
 	}
 	if !request.InLeadCheckout {
 		switch {
 		case worker.Branch != nil:
 		case teamLead:
 			// A team lead's branch is lgtm/team-<number>-<six characters>.
-			worker.Branch = proto.String("lgtm/team-" + strconv.Itoa(sameRole+1) + "-" + workerID[len(workerID)-6:])
+			worker.Branch = proto.String("lgtm/team-" + strings.TrimPrefix(name, label+" ") + "-" + workerID[len(workerID)-6:])
 		default:
 			worker.Branch = proto.String(serverBranch(worker.Name, workerID))
 		}
@@ -1307,11 +1320,13 @@ WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
 	return worker, err
 }
 
-// ListWorkers reads the workers that the lead started, at most 256, in the order they were started.
+// ListWorkers lists the current team. Archived sessions remain readable by ID.
 // Chats and project leads can share a parent with workers but have independent threads.
 func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
 	rows, err := q.Query(ctx, workerSelect+`
-WHERE w.started_by_agent_id = $1 ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
+WHERE w.started_by_agent_id = $1 AND
+ (w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed'))
+ ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
 	if err != nil {
 		return nil, err
 	}

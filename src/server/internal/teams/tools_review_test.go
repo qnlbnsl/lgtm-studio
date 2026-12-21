@@ -27,6 +27,9 @@ type reviewWorkers struct {
 
 func (r *reviewWorkers) StartWorker(ctx context.Context, tx *store.Tx, machineID string, request agents.WorkerStart) (agents.StartedWorker, error) {
 	r.starts = append(r.starts, request)
+	if request.PreviousReviewer != "" {
+		return agents.StartedWorker{ID: request.PreviousReviewer, Name: "Reviewer 1", Harness: "codex", Continuing: true}, nil
+	}
 	r.count++
 	id := fmt.Sprintf("0190a000-0000-7000-8000-%012x", 0x900+r.count)
 	role, harness, branch := "builder", "claude", proto.String("lgtm/builder-1-abcdef")
@@ -96,6 +99,27 @@ func TestStartReviewerThroughTools(t *testing.T) {
 	}
 	if started.GetHarness() != "codex" || !started.GetSameVendor() || started.GetTaskLabel() != "1.2" {
 		t.Fatalf("start_worker answered %v, want the stand-in's codex with its mark, on task 1.2.", started)
+	}
+	// Recheck the first repair in the existing conversation. A second
+	// rejection by the same reviewer must get an independent replacement.
+	original := started.WorkerId
+	for i, revision := range []string{"e", "f"} {
+		mustCall(started.WorkerId, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Handle incomplete input.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Grade: proto.Uint32(4)})
+		commit = strings.Repeat(revision, 40)
+		mustCall(builder, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Repaired the parser.", Commit: proto.String(commit)})
+		review = ""
+		for _, listed := range mustCall(testLead, &linkv1.ListTasksRequest{}).GetListTasks().GetTasks() {
+			if listed.GetKind() == linkv1.TaskKind_TASK_KIND_REVIEW && listed.GetState() == linkv1.TaskState_TASK_STATE_QUEUED {
+				review = listed.GetTaskId()
+			}
+		}
+		if review == "" {
+			t.Fatal("Missing new review assignment")
+		}
+		started = mustCall(testLead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, TaskId: proto.String(review), InLeadCheckout: true}).GetStartWorker()
+		if (started.WorkerId == original) != (i == 0) || workers.starts[len(workers.starts)-1].Review.StartPoint != commit || len(workers.messages) != 1 || !strings.Contains(workers.messages[0], "fresh evidence") {
+			t.Fatalf("Wrong reviewer, revision or repair message in round %d", i+1)
+		}
 	}
 	mustCall(testLead, &linkv1.StartWorkerRequest{Role: linkv1.WorkerRole_WORKER_ROLE_REVIEWER, Task: "Read the plan."})
 	if choice := workers.starts[len(workers.starts)-1].Review; choice != nil {

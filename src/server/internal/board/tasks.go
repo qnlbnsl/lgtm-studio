@@ -834,6 +834,9 @@ func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Age
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker.ID); err != nil {
+		return err
+	}
 	if err := markReviewVendor(ctx, tx, task, worker); err != nil {
 		return err
 	}
@@ -1371,6 +1374,9 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 	}
 	if state == stateDone {
 		kind = linkv1.PostKind_POST_KIND_DONE
+		if err := retireWorker(ctx, tx, worker.ID); err != nil {
+			return nil, err
+		}
 	}
 	if err := b.importTaskPost(ctx, tx, task, worker, kind, req.GetSummary()); err != nil {
 		return nil, err
@@ -1401,6 +1407,11 @@ type TaskRef struct {
 // whether a task's holder ended, and the task's history records the end. It runs in the write of
 // the change.
 func WorkerChanged(ctx context.Context, tx *store.Tx, workerID string, ended bool) error {
+	if ended {
+		if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", workerID); err != nil {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, "SELECT id FROM tasks WHERE holder_agent_id = $1", workerID)
 	if err != nil {
 		return err

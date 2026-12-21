@@ -3836,3 +3836,21 @@ The ideas below would behave the same in every deployment mode with a server.
 
 - **The goal of an earlier project from the server** (idea, 2026-12-19). A saved checkpoint names its project, machine and time. The website adds the goal only when it still knows that project, so the checkpoint record could carry the goal itself.
 - **The sample dialog as a composer** (idea, 2026-12-19). The sample mode still draws the older form with one setting per row.
+
+## Team workers keep their place through a repair
+
+The owner decided on 2026-12-20 that an import uses the same worker lifecycle as other projects.
+The import wizard presents the workflow's choices.
+Each team numbers its active builders, test writers and reviewers separately.
+The Agents tab keeps ended sessions under Archived workers.
+A task's history opens its worker by identifier even after the number has been reused.
+
+The original builder keeps the work through review.
+When the reviewer asks for a repair, Studio tries to return the corrected submission to that reviewer.
+Each submission needs a new assignment, current evidence and its own verdict.
+Studio starts a fresh reviewer if the earlier session is unavailable or no longer eligible.
+Two consecutive requests for changes by the same reviewer also bring in a fresh reviewer.
+Unrelated tasks get separate conversations when a number is reused.
+
+Personal and server deployments use the same rules.
+The sample website groups its example workers locally and starts no processes.

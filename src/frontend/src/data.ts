@@ -1,3 +1,4 @@
+import { agentsOfProject } from './worker-history';
 import { t as tx } from './texts';
 // The mock's sample data and the functions that read it.
 // The data is plain objects. It is a design aid, not a contract for the engine.
@@ -567,8 +568,7 @@ export function teamName(team: Team | null | undefined): string {
   return team.area ? tx('data.team_name.with_area', { stage, area: team.area }) : tx('data.team_name.without_area', { stage });
 }
 export const teamsOf = (s: State, pid: Id): Team[] => s.teams.filter((t) => t.project === pid);
-export const agentsOfTeam = (s: State, tid: Id | null | undefined): Agent[] => s.agents.filter((a) => a.team === tid);
-export const agentsOfProject = (s: State, pid: Id): Agent[] => s.agents.filter((a) => a.project === pid);
+export { agentsOfProject, agentsOfTeam, archivedWorker } from './worker-history';
 export const leadOf = (s: State, p: Project): Agent => agentOf(s, p.lead);
 // Whether a model takes an effort setting.
 export const hasEffort = (harness: string, model: string): boolean => !(HARNESSES[harness]?.noEffort || []).includes(model);

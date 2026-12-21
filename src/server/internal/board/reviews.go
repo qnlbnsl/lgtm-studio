@@ -258,6 +258,9 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'done', holder_agent_id = NULL WHERE id = $1", subject.ID); err != nil {
 			return err
 		}
+		if err := retireWorker(ctx, tx, *subject.Holder); err != nil {
+			return err
+		}
 		return addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
 			note: "Review " + review.label() + " passed it" + grade + "."})
 	}

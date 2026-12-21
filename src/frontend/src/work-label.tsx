@@ -1,3 +1,4 @@
+import { archivedWorker } from './worker-history';
 import { routeForAgent, taskPath } from './data';
 import { href } from './lib';
 import { t } from './texts';
@@ -41,6 +42,11 @@ const fallback: Record<string, string> = {
 export function currentAssignment(s: State, agent: Agent): Assignment | undefined {
   const task = heldTask(s, agent);
   if (task) return { task, number: task.label, title: task.title, to: taskPath(task) };
+
+  if (archivedWorker(agent) && agent.assignmentTaskId) {
+    const prior = s.tasks.find((x) => x.project === agent.project && x.id === agent.assignmentTaskId);
+    if (prior) return { number: prior.label, title: prior.title, to: taskPath(prior) };
+  }
 
   // A launch can outlive its board task. Its saved subject must not replace the next assignment.
   const role = agent.state === 'working' || agent.state === 'starting' ? fallback[agent.role] : undefined;

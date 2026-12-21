@@ -845,7 +845,7 @@ function TaskEventLine({ s, e, commitLink }: { s: State; e: WireTask['history'][
   const what = e.kind === TaskEventKind.FINISHED ? tx('board.event.finished', { outcome: e.outcome ? OUTCOME_WORD[e.outcome] || '' : '' }) : EVENT_WORD[e.kind] || '';
   const runs = [e.harness && (HARNESSES[e.harness]?.name || e.harness), e.modelId, e.effortId].filter(Boolean).join(' · ');
   return <span>
-    <b>{who}</b> {what}
+    {agent && !e.byOwner ? <a class="link" href={href(routeForAgent(s, agent))}>{who}</a> : <b>{who}</b>} {what}
     {runs && <> {tx('board.event.on_runs', { runs })}</>}
     {e.commit && <> {commitLink ? <a class="link mono" href={commitLink} title={e.commit}>{e.commit.slice(0, 12)}</a>
       : <span class="mono">{e.commit.slice(0, 12)}</span>}</>}
@@ -1111,7 +1111,7 @@ function teamLeadOf(s: State, team: WireTeam): TeamLead {
 const startedBy = (a: Agent): string | undefined => (a as Agent & { startedByAgentId?: string }).startedByAgentId;
 /** The agents of a team that the website lists: its lead and the workers that the lead started, or that name the team. */
 const membersOf = (s: State, team: WireTeam): Agent[] =>
-  s.agents.filter((a) => a.project === team.projectId && (a.id === team.leadAgentId || startedBy(a) === team.leadAgentId || a.team === team.id));
+  agentsOfProject(s, team.projectId).filter((a) => (a.id === team.leadAgentId || startedBy(a) === team.leadAgentId || a.team === team.id));
 const tasksOfWireTeam = (team: WireTeam): WireTask[] =>
   work.tasksOfProject(team.projectId).filter((t) => team.sprintIds.includes(t.sprintId)).sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
 

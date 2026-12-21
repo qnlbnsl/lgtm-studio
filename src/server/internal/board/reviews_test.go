@@ -161,6 +161,19 @@ func TestReviews(t *testing.T) {
 		t.Fatalf("The review shows %v, %d, %v; want pass, 8, stub.", got.GetVerdict(), got.GetGrade(), got.GetFlags())
 	}
 
+	checkRetirement := func(id string, want bool) {
+		t.Helper()
+		f.write("check worker retirement", func(ctx context.Context, tx *store.Tx) error {
+			var queued bool
+			err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM worker_retirements WHERE agent_id=$1)", id).Scan(&queued)
+			if err == nil && queued != want {
+				t.Errorf("worker %s queued for retirement=%t, want %t", id, queued, want)
+			}
+			return err
+		})
+	}
+	checkRetirement(tester, true)
+	checkRetirement("reviewer-1", true)
 	// Tests first: the test writer never takes the build task of its tests, by a claim or from the
 	// lead. A builder does.
 	if _, err := f.claim(tester, proto.String(buildID)); !refusedAs(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_AUTHOR) {
@@ -188,6 +201,7 @@ func TestReviews(t *testing.T) {
 	if _, err := f.claim("reviewer-1", proto.String(second[0])); err != nil {
 		t.Fatalf("The reviewer could not claim the second review: %v", err)
 	}
+	checkRetirement("reviewer-1", false)
 	if f.task(second[0]).GetSameVendor() {
 		t.Error("A Codex review of a Claude Code build shows the same vendor.")
 	}
@@ -202,6 +216,7 @@ func TestReviews(t *testing.T) {
 		t.Fatalf("The builder was told %q, want the review's summary.", f.told)
 	}
 
+	checkRetirement(builder1, false)
 	// A second round: the builder holds another task when the changes come, so the task is blocked
 	// and stays with the builder.
 	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: buildID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
@@ -210,6 +225,13 @@ func TestReviews(t *testing.T) {
 	if len(third) != 2 {
 		t.Fatalf("The build task has the reviews %v, want two.", third)
 	}
+	f.write("select the reviewer of the returned task", func(ctx context.Context, tx *store.Tx) error {
+		worker, err := RepairWorker(ctx, tx, third[1])
+		if worker != "reviewer-1" {
+			t.Errorf("repair reviewer=%q, want reviewer-1", worker)
+		}
+		return err
+	})
 	if _, err := f.claim(builder1, proto.String(cacheID)); err != nil {
 		t.Fatalf("The builder could not claim another task while its task is in review: %v", err)
 	}

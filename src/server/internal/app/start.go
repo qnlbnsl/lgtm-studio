@@ -549,6 +549,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work := board.New(s, registry, workflows)
 	notices.SetImportBoard(work)
 	agentService.ContinueImport = work.ContinueImport
+	agentService.RetireCompleted = func(ctx context.Context) error { return work.RetireCompleted(ctx, agentService.StopWorker) }
 	work.SetModelPolicy(modelPolicy)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
