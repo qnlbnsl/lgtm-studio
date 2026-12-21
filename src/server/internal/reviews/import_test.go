@@ -15,10 +15,13 @@ import (
 )
 
 func TestImportRoundHistory(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
 			for _, scenario := range []string{"minor", "major", "progress", "repeated", "guard", "clean", "amendment"} {
 				t.Run(scenario, func(t *testing.T) {
+					t.Parallel()
 					checkImportRoundHistory(t, backend, scenario)
 				})
 			}
@@ -140,6 +143,7 @@ func checkImportRoundHistory(t *testing.T, backend, scenario string) {
 }
 
 func TestImportVerificationCommitsOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("verify an import through the board", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE import_discovery (project_id text,part text,state text,worker_id text,detail text);

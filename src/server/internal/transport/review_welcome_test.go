@@ -43,8 +43,10 @@ func (w *failingWelcomeFlushWriter) FlushError() error {
 }
 
 func TestSendLinkWelcomeReturnsFlushFailure(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range wireProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			injected := errors.New("The fixture could not flush the accepted Welcome bytes.")
 			type result struct {
 				sent, guarded error

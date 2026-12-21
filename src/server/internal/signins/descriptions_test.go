@@ -17,6 +17,7 @@ import (
 )
 
 func TestSignInChangeRefreshesHarnessAndRetiresMachineUsage(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "signins_descriptions")
 	machine := f.addMachine(t, "Studio", HarnessClaude)
 	queue := &heldLink{}
@@ -60,6 +61,7 @@ INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in) VALU
 }
 
 func TestCheckSignInDescriptionRecordsUsage(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "signins_check_usage")
 	machine := f.addMachine(t, "Studio", HarnessClaude)
 	signIn := f.add(t, HarnessClaude, "Personal", firstToken)
@@ -99,6 +101,7 @@ VALUES ($1, $2, 'describe_harness', $3, now(), now() + interval '5 minutes')`, c
 }
 
 func TestNamedProfileAfterTokenReplacement(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "named_profile_rotation")
 	machine := f.addMachine(t, "Studio", HarnessClaude)
 	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
@@ -162,6 +165,7 @@ func TestNamedProfileAfterTokenReplacement(t *testing.T) {
 }
 
 func TestAntigravityChecksKeepChoicesByAccountAndMachine(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "antigravity_descriptions")
 	machine := f.addMachine(t, "Studio", HarnessAntigravity)
 	otherMachine := f.addMachine(t, "Laptop", HarnessAntigravity)
@@ -226,6 +230,7 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND state = 'works'`, tc.id, tc.machin
 }
 
 func TestNativeProfileDoesNotRefuseAVerifiedRegistryAccount(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "signins_native_profile")
 	machine := f.addMachine(t, "Studio", HarnessClaude)
 	service := agents.NewService(f.store, nil, machines.NewRegistry(), &heldLink{}, nil, nil, t.Context())
@@ -271,6 +276,7 @@ ON CONFLICT (machine_id, harness) DO UPDATE SET describe_command_id=$1, sign_in_
 // The link observes usage before it applies the profile to the sign-in.
 // Both consumers must reject a late check, even when it names the same account.
 func TestRegistryUsageRequiresCurrentDelivery(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "registry_usage")
 	machine := f.addMachine(t, "Studio", HarnessClaude)
 	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()

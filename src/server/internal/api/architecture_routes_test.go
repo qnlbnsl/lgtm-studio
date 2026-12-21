@@ -17,6 +17,7 @@ import (
 // allowed. A procedure that the contract gained and the router forgot, as the consent for the map
 // tools was (issue 2407), fails here.
 func TestEveryArchitectureProcedureIsRouted(t *testing.T) {
+	t.Parallel()
 	options := agentRouterOptions(t, sessionDatabase{})
 	options.Architecture = lgtmv1connect.UnimplementedArchitectureServiceHandler{}
 	handler := api.NewHandler(options)
@@ -27,6 +28,7 @@ func TestEveryArchitectureProcedureIsRouted(t *testing.T) {
 	for i := range methods.Len() {
 		procedure := "/" + lgtmv1connect.ArchitectureServiceName + "/" + string(methods.Get(i).Name())
 		t.Run(string(methods.Get(i).Name()), func(t *testing.T) {
+			t.Parallel()
 			if !methods.Get(i).IsStreamingServer() {
 				res := serveRequest(handler, jsonProcedure(t, procedure, "{}"))
 				requireConnectJSONError(t, res, http.StatusUnauthorized, connect.CodeUnauthenticated, "Sign in to continue.")

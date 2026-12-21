@@ -14,6 +14,7 @@ import (
 // Stage 2, part 9, sprint B, check B4: a project with agent review off and 2 full rounds plans a
 // sprint whose copy of the workflow has both. A sprint planned before a change keeps its copy.
 func TestSprintCopyCarriesProjectValues(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	values := &webv1.ProjectSettings{AgentReview: proto.Bool(false), FullRounds: proto.Uint32(2)}
 	f.board.SetProjectValues(func(context.Context, *store.Tx, string) (*webv1.ProjectSettings, error) {

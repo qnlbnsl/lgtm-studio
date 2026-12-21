@@ -9,6 +9,7 @@ import (
 // TestMergeRefusalPhrasesOfTheRuleOfIdentity: the notice of a refused merge says which fault of the
 // rule of identity the main checkout has (issue 2033).
 func TestMergeRefusalPhrasesOfTheRuleOfIdentity(t *testing.T) {
+	t.Parallel()
 	for reason, want := range map[webv1.MergeRefusalReason]string{
 		webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING:       "the main checkout is absent",
 		webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY: "the main checkout is not a Git repository",

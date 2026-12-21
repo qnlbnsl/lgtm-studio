@@ -18,8 +18,15 @@ import (
 // manual analysis is complete. A partial graph reports its own sentence, and a folder map, a scan
 // without an agent and a graph of another revision or of a dirty checkout never map the import.
 func TestAnImportIsJudgedByTheGraphOfItsOwnJob(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { importIsJudgedByTheGraphOfItsOwnJob(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { importIsJudgedByTheGraphOfItsOwnJob(t, newPostgresFixture(t)) })
+	t.Parallel()
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		importIsJudgedByTheGraphOfItsOwnJob(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		importIsJudgedByTheGraphOfItsOwnJob(t, newPostgresFixture(t))
+	})
 }
 
 func importIsJudgedByTheGraphOfItsOwnJob(t *testing.T, f *fixture) {
@@ -132,8 +139,15 @@ func importIsJudgedByTheGraphOfItsOwnJob(t *testing.T, f *fixture) {
 // import cannot reuse it. A succeeded blueprint job saved no graph, so an import that waited on it
 // stays partial. Beside a scanned graph, the newest graph is still the scanned one.
 func TestABlueprintNeverCountsAsTheMapOfAnImport(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { blueprintNeverCountsAsTheMapOfAnImport(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { blueprintNeverCountsAsTheMapOfAnImport(t, newPostgresFixture(t)) })
+	t.Parallel()
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		blueprintNeverCountsAsTheMapOfAnImport(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		blueprintNeverCountsAsTheMapOfAnImport(t, newPostgresFixture(t))
+	})
 }
 
 func blueprintNeverCountsAsTheMapOfAnImport(t *testing.T, f *fixture) {

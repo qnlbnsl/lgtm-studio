@@ -9,6 +9,7 @@ import (
 // service, which the overview of several repositories shows: a plain name passes, and a path, a
 // secret or code is refused.
 func TestCheckServiceMarkRefusesPathsSecretsAndCode(t *testing.T) {
+	t.Parallel()
 	const sentence = "Sends the order confirmation to the phone of the customer."
 	for _, name := range []string{"Text messages", "Payment provider", "Maps", "Customer's email"} {
 		if reason := CheckServiceMark(name, sentence); reason != "" {

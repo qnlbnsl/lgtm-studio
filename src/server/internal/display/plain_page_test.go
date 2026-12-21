@@ -14,6 +14,7 @@ import (
 // (owner's decision of 2026-12-06). An HTTPS page and a request without a page origin keep the
 // address of the public setting.
 func TestAPlainPageGetsAPlainFrameAtItsOwnHost(t *testing.T) {
+	t.Parallel()
 	page := func(origin string) func(context.Context) (string, bool) {
 		return func(context.Context) (string, bool) { return origin, origin != "" }
 	}
@@ -42,6 +43,7 @@ func TestAPlainPageGetsAPlainFrameAtItsOwnHost(t *testing.T) {
 			want:    "http://192.0.2.10:PORT/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			options := tc.options
 			options.Ports, options.BindHost, options.Address = []int{0, 0}, "127.0.0.1", public
 			l := New(options)
@@ -79,6 +81,7 @@ func TestAPlainPageGetsAPlainFrameAtItsOwnHost(t *testing.T) {
 // With a plain public address saved, a frame opened from the stack's HTTPS page on loopback stays
 // at that page's host and on the HTTPS display port, which is published only on loopback.
 func TestAnHTTPSLoopbackPageKeepsItsHostWithAPlainPublicAddress(t *testing.T) {
+	t.Parallel()
 	page := func(origin string) func(context.Context) (string, bool) {
 		return func(context.Context) (string, bool) { return origin, origin != "" }
 	}
@@ -89,6 +92,7 @@ func TestAnHTTPSLoopbackPageKeepsItsHostWithAPlainPublicAddress(t *testing.T) {
 		{"no page", "", "https://studio.example.test:PORT/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			l := New(Options{
 				Ports: []int{0}, BindHost: "127.0.0.1", HTTPS: true, PlainPorts: []int{8830},
 				Address:    func(context.Context) (string, error) { return "http://studio.example.test:8790", nil },

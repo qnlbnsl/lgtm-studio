@@ -15,6 +15,7 @@ import (
 // the mark, and "other required" refuses it. A harness that the lead names follows the same rule.
 // Any other worker without a harness runs on its lead's harness.
 func TestStartReviewerOfOtherVendor(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 32)
 	lead := f.leadReport
 	all := []string{"medium", "high", "xhigh"}

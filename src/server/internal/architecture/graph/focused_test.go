@@ -11,6 +11,7 @@ import (
 // on one board: every step is a card in order, from different areas and depths, and the arrows
 // join the steps that connect, the way Floorplan's board of an answer does.
 func TestAFocusedBoardHoldsExactlyTheGivenItemsAndTheirConnections(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{Scan: shopScan(), Plan: shopPlan()})
 	if err != nil {
 		t.Fatal(err)

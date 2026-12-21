@@ -22,6 +22,7 @@ const (
 )
 
 func TestSavepointRollsBackRowsAndBufferedFeed(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	refused := errors.New("refused after selecting a model")
 	err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
@@ -250,6 +251,7 @@ SELECT position, key FROM feed WHERE position > $1 ORDER BY position LIMIT 1`, c
 }
 
 func TestFeedPositionsFollowCommitOrder(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, &feedTestTracer{after: feedDeferGate})
 	feedInstallGate(t, obs, false)
 	release := storetest.HoldAdvisoryGate(t, obs, feedTestGateID)
@@ -296,6 +298,7 @@ SELECT EXISTS (SELECT FROM feed WHERE key = 'b') AND NOT EXISTS (SELECT FROM fee
 }
 
 func TestFeedLockStartsAtFlush(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	pause, resume := storetest.Signal(t)
 	defer resume()
@@ -343,6 +346,7 @@ func feedOutcome(t *testing.T, err error, code string, outcome Outcome, retryabl
 }
 
 func TestFeedRollbackAndNotification(t *testing.T) {
+	t.Parallel()
 	tracer := &feedTestTracer{after: feedDeferGate}
 	s, cfg, obs := feedFixture(t, tracer)
 	listener := poolObserver(t, cfg)
@@ -401,6 +405,7 @@ func TestFeedRollbackAndNotification(t *testing.T) {
 }
 
 func TestFeedRejectsInsertOutsideFlush(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	storetest.Exec(t, obs, `
 BEGIN;
@@ -417,6 +422,7 @@ COMMIT;`)
 		{"watermark", "SET LOCAL lgtm.feed_prune = 'on'; DELETE FROM feed", "feed_delete_requires_watermark"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share a store and its feed state.
 			err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
 				_, err := tx.Exec(ctx, tc.sql)
 				return err
@@ -429,12 +435,14 @@ COMMIT;`)
 		})
 	}
 	t.Run("record", func(t *testing.T) {
+		// Serial. The cases share a store and its feed state.
 		feedWrite(t, s, "a")
 		feedRequireOrder(t, obs, "seed", "a")
 	})
 }
 
 func TestRecordValidationAndLimit(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	for _, tc := range []struct {
 		name   string
@@ -450,6 +458,7 @@ func TestRecordValidationAndLimit(t *testing.T) {
 		{"limit", feedRecord("overflow")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share a store and its feed state.
 			var recordErr error
 			err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
 				if _, err := tx.Exec(ctx, "INSERT INTO records VALUES ('a', 'a')"); err != nil {
@@ -478,6 +487,7 @@ func TestRecordValidationAndLimit(t *testing.T) {
 }
 
 func TestRecordOnceValidationAndLimit(t *testing.T) {
+	t.Parallel()
 	const capacity = 256
 	first := feedRecord("key-0")
 	fill := func(tx *Tx) error {
@@ -490,6 +500,7 @@ func TestRecordOnceValidationAndLimit(t *testing.T) {
 	}
 
 	t.Run("exact repeat at capacity", func(t *testing.T) {
+		// Serial. The cases share a store and its feed state.
 		s, _, obs := feedFixture(t, nil)
 		err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
 			if err := fill(tx); err != nil {
@@ -529,6 +540,7 @@ func TestRecordOnceValidationAndLimit(t *testing.T) {
 		{"different change", ChangeRef{Topic: first.Topic, Key: first.Key, Change: Removed}},
 	} {
 		t.Run(tc.name+" at capacity", func(t *testing.T) {
+			// Serial. The cases share a store and its feed state.
 			s, _, obs := feedFixture(t, nil)
 			var recordErr error
 			err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
@@ -550,6 +562,7 @@ func TestRecordOnceValidationAndLimit(t *testing.T) {
 	}
 
 	t.Run("sticky validation error", func(t *testing.T) {
+		// Serial. The cases share a store and its feed state.
 		s, _, obs := feedFixture(t, nil)
 		var validationErr, repeatErr error
 		err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
@@ -575,12 +588,14 @@ func TestRecordOnceValidationAndLimit(t *testing.T) {
 }
 
 func TestFeedLockDoesNotBlockUnrecordedWrites(t *testing.T) {
+	t.Parallel()
 	for _, cancelWaiter := range []bool{true, false} {
 		name := "lock timeout"
 		if cancelWaiter {
 			name = "caller cancellation"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			tracer := &feedTestTracer{}
 			s, _, obs := feedFixture(t, tracer)
 			release := storetest.HoldAdvisoryGate(t, obs, feedLockID)
@@ -631,8 +646,10 @@ WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE da
 }
 
 func TestFeedLockEndsWithTransaction(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"cancel", "panic", "commit rejection"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			tracer := &feedTestTracer{before: func(context.Context, pgx.Tx) error {
@@ -733,7 +750,9 @@ func storeTestDeadlockCallbacks(t *testing.T, obs *pgx.Conn) ([2]deadlockWrite, 
 }
 
 func TestFeedChecksDeferredDomainConstraintsBeforeLock(t *testing.T) {
+	t.Parallel()
 	t.Run("deferred foreign key", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		storetest.Exec(t, obs, `
 CREATE TABLE parent (id int PRIMARY KEY);
@@ -783,6 +802,7 @@ INSERT INTO parent VALUES (1);`)
 	})
 
 	t.Run("domain deadlock", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		writes, ready, release := storeTestDeadlockCallbacks(t, obs)
 		defer release()
@@ -820,6 +840,7 @@ INSERT INTO parent VALUES (1);`)
 }
 
 func TestFeedCommitErrorOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code string
 		outcome    Outcome
@@ -833,6 +854,7 @@ func TestFeedCommitErrorOutcome(t *testing.T) {
 		{"caller deadline", "", OutcomeUnknown, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			tracer := &feedTestTracer{after: feedDeferGate}
 			switch tc.name {
 			case "lock timeout":
@@ -892,6 +914,7 @@ func TestFeedCommitErrorOutcome(t *testing.T) {
 }
 
 func TestFeedStatementTimeoutDuringCommit(t *testing.T) {
+	t.Parallel()
 	tracer := &feedTestTracer{after: feedDeferGate, before: func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '3s'")
 		return err

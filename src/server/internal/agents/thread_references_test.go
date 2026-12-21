@@ -22,6 +22,7 @@ import (
 // in the message's order, and the thread item of a delivered post keeps the post's identifier. A
 // thread page and a save load both return them, so the website can show them as links.
 func TestThreadItemReferences(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), workflow.Migrations(), board.Migrations()), "The Board schema could not migrate.")

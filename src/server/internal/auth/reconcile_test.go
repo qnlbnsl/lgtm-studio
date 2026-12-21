@@ -221,6 +221,7 @@ func requireEqualDigestCall(t *testing.T, file string) {
 }
 
 func TestSessionMigration(t *testing.T) {
+	t.Parallel()
 	m := Migrations()
 	if m.Part != "auth" {
 		t.Fatalf("the manifest part is %q, want auth", m.Part)
@@ -295,6 +296,7 @@ WHERE i.indrelid = 'web_sessions'::regclass AND i.indisprimary`)
 func (v Verifier) bytes() []byte { return v[:] }
 
 func TestReconcilePassword(t *testing.T) {
+	t.Parallel()
 	requireEqualDigestCall(t, "reconcile.go")
 	one := mustPassword(t, "reconcile password one")
 	two := mustPassword(t, "reconcile password two")
@@ -421,6 +423,7 @@ func TestReconcilePassword(t *testing.T) {
 }
 
 func TestReconcileRollsBack(t *testing.T) {
+	t.Parallel()
 	one := mustPassword(t, "rollback password one")
 	two := mustPassword(t, "rollback password two")
 	T := fixtureNow
@@ -463,6 +466,7 @@ $$`, hex.EncodeToString(live2[:])))
 
 // A stale expired row must not decide the fate of the live rows (post-a 6).
 func TestReconcileIgnoresExpiredRowsWhenComparingBindings(t *testing.T) {
+	t.Parallel()
 	one := mustPassword(t, "reconcile expired one")
 	old := mustPassword(t, "reconcile expired old")
 	T := fixtureNow

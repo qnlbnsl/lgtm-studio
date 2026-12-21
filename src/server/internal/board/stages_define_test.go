@@ -21,6 +21,7 @@ import (
 // phase sends too. The lead is told nothing more, and its first write finds the project in that
 // phase.
 func TestNewProjectEntersItsFirstPhase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	shipped := workflow.Shipped().Workflow
 	define := workflow.FirstPhase(shipped, webv1.PhaseScope_PHASE_SCOPE_PROJECT)
@@ -81,6 +82,7 @@ func (f *fixture) stageFeed(projectID string) int {
 // feed, so a start that is refused after it publishes nothing. FirstStartQueued records both
 // changes of the stage, and the phase of the start's opening turn.
 func TestStageChangesFollowTheQueuedStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addProject("p3", "r1", "lead-3")
 	f.write("The project could not enter its first phase", func(ctx context.Context, tx *store.Tx) error {
@@ -102,6 +104,7 @@ func TestStageChangesFollowTheQueuedStart(t *testing.T) {
 // phase that was current when the start was queued, also when the project moved before the start
 // reported. A later turn counts in the project's phase as it is then.
 func TestOpeningTurnKeepsItsQueuedPhase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("The start could not be queued", func(ctx context.Context, tx *store.Tx) error {
 		return f.board.FirstStartQueued(ctx, tx, "p1", lead, "start-1", 1)
@@ -164,6 +167,7 @@ func sprintOnlyWorkflow(t *testing.T) []byte {
 // repository's file was removed, the project enters that workflow's first project phase at its
 // lead's next Board write, and the lead hears the phase's steps then.
 func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	file, _ := workflow.RepositoryFile("r3")
 	path := filepath.Join(f.folder, file)
@@ -205,6 +209,7 @@ func TestLateEntryAfterTheWorkflowGainsAProjectPhase(t *testing.T) {
 // of the phase that its project is in now, from the project's kept workflow. Any other agent hears
 // none.
 func TestOpeningStepsFollowTheProjectsPhase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var phase string
 	steps := func(agentID string) string {

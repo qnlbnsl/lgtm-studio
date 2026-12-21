@@ -28,6 +28,7 @@ VALUES ($1, $2, 'folder', 'machine', $1, 'Project', 'A goal.')
 RETURNING coalesce(to_jsonb(projects)->>'code', '')`
 
 func TestRepositoryAndProjectIdentifiers(t *testing.T) {
+	t.Parallel()
 	_, db, _ := authtest.ClockStore(t, time.Now(), projects.Migrations())
 	repository := func(id, name, want string) {
 		t.Helper()
@@ -74,6 +75,7 @@ FROM generate_series(2, 99) AS n`)
 }
 
 func TestExistingRepositoryAndProjectIdentifiers(t *testing.T) {
+	t.Parallel()
 	current := projects.Migrations()
 	entries, err := fs.ReadDir(current.Files, ".")
 	if err != nil {
@@ -113,6 +115,7 @@ VALUES ('two', 'second', 'folder', 'machine', 'lead-two', 'Project', 'A goal.', 
 }
 
 func TestProjectIdentifiersConcurrentAndRolledBack(t *testing.T) {
+	t.Parallel()
 	db, observer, _ := authtest.ClockStore(t, time.Now(), projects.Migrations())
 	// The store hides every error of a write except a declared one.
 	forcedRollback := store.NewDomainError("The fixture rolls back the assigned identifier.")
@@ -181,6 +184,7 @@ func TestProjectIdentifiersConcurrentAndRolledBack(t *testing.T) {
 // first. It takes the next identifier when the first commits, and the same one when the first rolls back.
 // A row written past the assigning trigger with an identifier that is in use is refused by the database.
 func TestIdentifiersWaitForAnOpenCreation(t *testing.T) {
+	t.Parallel()
 	db, observer, _ := authtest.ClockStore(t, time.Now(), projects.Migrations())
 	type result struct {
 		value string

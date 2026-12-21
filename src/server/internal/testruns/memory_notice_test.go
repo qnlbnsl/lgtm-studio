@@ -12,6 +12,7 @@ import (
 )
 
 func TestMemoryCapNoticeKeepsTheReasonAndWallTime(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_memory_notice")
 	data, tree := []byte("source"), strings.Repeat("a", 40)
 	if _, err := f.upload(t, f.header(tree, data), data); err != nil {
@@ -65,6 +66,7 @@ func TestMemoryCapNoticeKeepsTheReasonAndWallTime(t *testing.T) {
 }
 
 func TestFailedListKeepsScreenedDiagnostic(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_failed_list")
 	data, tree := []byte("source"), strings.Repeat("a", 40)
 	if _, err := f.upload(t, f.header(tree, data), data); err != nil {
@@ -105,6 +107,7 @@ func TestFailedListKeepsScreenedDiagnostic(t *testing.T) {
 }
 
 func TestFailurePagesAreCompleteAndScoped(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "failure_pages")
 	runner := f.addMachine(t, "runner", "Linux", "amd64", true)
 	source := uploadPresetSource(t, f, "a", "go.mod")

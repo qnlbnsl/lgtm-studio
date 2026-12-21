@@ -58,6 +58,7 @@ func gateRefusal(err error) string {
 // unmet gate only with the override, which the output records. Each phase that a sprint enters
 // sends the lead the steps of that phase.
 func TestGatedMoves(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Gates").GetSprintId()
 	if told := f.lastTold(); !strings.Contains(told, "Sprint 1, Gates, was planned in 3 Plan.") ||
@@ -163,6 +164,7 @@ func TestGatedMoves(t *testing.T) {
 // whose build steps differ, a new sprint's lead receives those steps, and an older sprint keeps
 // the shipped steps.
 func TestStepsFollowTheSprintsCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	old := f.plan(lead, "Old").GetSprintId()
 
@@ -201,6 +203,7 @@ func TestStepsFollowTheSprintsCopy(t *testing.T) {
 // agreed end result, the project lead makes the moves that the workflow gives the lead, and the
 // lead receives the steps of each phase that the project enters.
 func TestProjectMoves(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	moveProject := func(callerID, to, out string) (*linkv1.MoveProjectResult, error) {
 		return call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.MoveProjectResult, error) {
@@ -259,6 +262,7 @@ func TestProjectMoves(t *testing.T) {
 }
 
 func TestReviewClosedNeedsThisSprintsProductReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	written, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
 		{Text: "A person can see the report."}, {Text: "No export.", Exclusion: true},
@@ -348,6 +352,7 @@ VALUES ('accepted',1,1,$1,transaction_timestamp())`, candidate)
 }
 
 func TestProjectCompletionNeedsCurrentDelivery(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.board.SetProjectValues(func(context.Context, *store.Tx, string) (*webv1.ProjectSettings, error) {
 		return &webv1.ProjectSettings{AgentReview: proto.Bool(false)}, nil
@@ -418,8 +423,10 @@ func TestProjectCompletionNeedsCurrentDelivery(t *testing.T) {
 }
 
 func TestHandoverAndDoneBothRecheckTasks(t *testing.T) {
+	t.Parallel()
 	for _, to := range []string{"handover", "done"} {
 		t.Run(to, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			id := f.plan(lead, "Late task").GetSprintId()
 			for _, phase := range []string{"build", "verify", "review", "handover"} {
@@ -451,6 +458,7 @@ func TestHandoverAndDoneBothRecheckTasks(t *testing.T) {
 }
 
 func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
+	t.Parallel()
 	checks := productChecks(&webv1.Sprint{Id: "sprint", Goal: "Find every report."}, nil, nil)
 	if err := productEvidence(checks, "0123456789abcdef-1: The previous result passed."); err == nil {
 		t.Fatal("A stale product check counted as a single prose summary.")
@@ -461,6 +469,7 @@ func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
 }
 
 func TestLongProductReviewBriefKeepsAllKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var statements []*linkv1.StatementSpec
 	var numbers []uint32

@@ -50,6 +50,7 @@ func registryFixtureWithStore(t *testing.T, base *fixture) *registryFixture {
 func registryBackends(t *testing.T, schema string, test func(*testing.T, *registryFixture)) {
 	t.Helper()
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "signins.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -57,6 +58,7 @@ func registryBackends(t *testing.T, schema string, test func(*testing.T, *regist
 		test(t, registryFixtureWithStore(t, fixtureWithStore(t, db)))
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
 		test(t, newRegistryFixture(t, schema))
 	})
 }
@@ -134,6 +136,7 @@ func (f *registryFixture) accountResult(t *testing.T, harness, machine, command 
 }
 
 func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_peer_profiles")
 	for _, tc := range []struct{ harness, registry, mode string }{
 		{HarnessClaude, "claude-acp", "auto"},
@@ -142,6 +145,7 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 		{HarnessAntigravity, "antigravity-acp", "accept-edits"},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			// Serial. The cases share the sign-in fixture and its records.
 			doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"` + tc.registry + `","files":{"session":"b25l"}}`)}
 			if tc.registry == "claude-acp" {
 				doc = claudeDocument(t, `{"claudeAiOauth":{"accessToken":"fixture"}}`)
@@ -206,6 +210,7 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 }
 
 func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "registry_identity", func(t *testing.T, f *registryFixture) {
 		f.service.prepareProfile = f.agents.PrepareRegistryProfile
 		doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"codex-acp","files":{"session":"b25l"}}`)}
@@ -296,6 +301,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 }
 
 func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_reconnect")
 	transient := f.login(t, "Transient")
 	auth := f.login(t, "Needs login")
@@ -345,6 +351,7 @@ func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
 }
 
 func TestRegistryReconciliationIsolatesFailedEnqueue(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "registry_isolated_enqueue", func(t *testing.T, f *registryFixture) {
 		add := func(name string) string {
 			t.Helper()
@@ -425,6 +432,7 @@ func (q *failingRegistryQueue) EnqueueCommand(ctx context.Context, tx *store.Tx,
 }
 
 func TestRegistryPreferenceRequiresCurrentCheckOnAgentMachine(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_preference")
 	id := f.login(t, "Personal")
 	prefer := func() error {
@@ -465,6 +473,7 @@ func TestRegistryPreferenceRequiresCurrentCheckOnAgentMachine(t *testing.T) {
 }
 
 func TestRegistryVerifiedLoginSupersedesEarlierCheck(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_late_check")
 	id := f.login(t, "Personal")
 	old := f.checkID(t, f.peer, id)
@@ -492,6 +501,7 @@ func TestRegistryVerifiedLoginSupersedesEarlierCheck(t *testing.T) {
 }
 
 func TestRegistryRefreshPropagatesPastPendingCheck(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_refresh")
 	id, other := f.login(t, "Personal"), f.login(t, "Work")
 	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, 0)
@@ -557,6 +567,7 @@ func TestRegistryRefreshPropagatesPastPendingCheck(t *testing.T) {
 }
 
 func TestRegistryReauthenticationRequiresSameRefusedRevision(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_reauth")
 	id := f.login(t, "Personal")
 	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
@@ -588,6 +599,7 @@ func TestRegistryReauthenticationRequiresSameRefusedRevision(t *testing.T) {
 }
 
 func TestRegistrySharedSignInPreservesSignedOutMachine(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "registry_signed_out_peer", func(t *testing.T, f *registryFixture) {
 		id := f.login(t, "Personal")
 		oldCheck := f.checkID(t, f.peer, id)
@@ -654,6 +666,7 @@ func TestRegistrySharedSignInPreservesSignedOutMachine(t *testing.T) {
 }
 
 func TestRegistryReauthenticationCannotOverwriteRotation(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_reauth_race")
 	id := f.login(t, "Personal")
 	f.result(t, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
@@ -669,6 +682,7 @@ func TestRegistryReauthenticationCannotOverwriteRotation(t *testing.T) {
 }
 
 func TestRegistryProfileAuthenticationRefusal(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_profile_refusal")
 	id := f.add(t, HarnessClaude, "Personal", firstToken).GetId()
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -696,6 +710,7 @@ func TestRegistryProfileAuthenticationRefusal(t *testing.T) {
 }
 
 func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "interrupted_profile")
 	f.service.prepareProfile = f.agents.PrepareRegistryProfile
 	doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"codex-acp","files":{"session":"b25l"}}`)}
@@ -761,6 +776,7 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 }
 
 func TestDesktopRechecksSavedAccountsOnOneClient(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "desktop_checks", func(t *testing.T, f *registryFixture) {
 		first, second := f.login(t, "First"), f.login(t, "Second")
 		disabled, removed := f.login(t, "Off"), f.login(t, "Signed out")
@@ -832,6 +848,7 @@ func TestDesktopRechecksSavedAccountsOnOneClient(t *testing.T) {
 }
 
 func TestDesktopRecheckIsolatesOneFailedCommand(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "desktop_queue_failure", func(t *testing.T, f *registryFixture) {
 		failed, working := f.login(t, "Broken"), f.login(t, "Working")
 		queue := &failingRegistryQueue{Commands: f.service.commands, machine: f.writer, account: failed}
@@ -859,6 +876,7 @@ func claudeDocument(t *testing.T, profile string) *linkv1.PutSignInRequest_Sessi
 }
 
 func TestClaudeEmptyRenewalCannotReplaceSavedSession(t *testing.T) {
+	t.Parallel()
 	f := newRegistryFixture(t, "registry_claude_renewal")
 	saved := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"old","refreshToken":"renew","expiresAt":1}}`)
 	id := f.loginAccount(t, "Personal", HarnessClaude, "claude-acp", saved)

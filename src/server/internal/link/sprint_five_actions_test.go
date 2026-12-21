@@ -85,22 +85,28 @@ func sprintFiveActionCases() []sprintFiveActionCase {
 }
 
 func TestSprintFiveLinkActionShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range sprintFiveActionCases() {
 		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
 			t.Run("DeclaredFieldsOnly", func(t *testing.T) {
+				t.Parallel()
 				requireSprintFiveActionShape(t, tc.label, tc.action)
 			})
 			t.Run("FieldBoundaries", func(t *testing.T) {
+				t.Parallel()
 				testSprintFiveFieldBoundaries(t, tc.action)
 			})
 		})
 	}
 	t.Run("DescribeHarnessInstall", func(t *testing.T) {
+		t.Parallel()
 		requireSprintFiveActionShape(t, "describe_harness", &linkv1.Command{
 			Action: &linkv1.Command_DescribeHarness{DescribeHarness: &linkv1.DescribeHarness{Harness: "codex", Install: true}},
 		})
 	})
 	t.Run("MissingArm", func(t *testing.T) {
+		t.Parallel()
 		missing := []*linkv1.Command{
 			nil, {},
 			{Action: (*linkv1.Command_StartAgent)(nil)}, {Action: &linkv1.Command_StartAgent{}},
@@ -172,8 +178,10 @@ func testSprintFiveFieldBoundaries(t *testing.T, command *linkv1.Command) {
 	check := func(name protoreflect.Name, cases ...sprintFiveFieldCase) {
 		t.Helper()
 		t.Run(string(name), func(t *testing.T) {
+			t.Parallel()
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					input := proto.CloneOf(command)
 					nested := sprintFiveActionMessage(input)
 					field := nested.Descriptor().Fields().ByName(name)
@@ -318,6 +326,7 @@ func sprintFivePathCases(boundaries ...sprintFiveFieldCase) []sprintFiveFieldCas
 }
 
 func testSprintFiveCommandEnvelope(t *testing.T) {
+	t.Parallel()
 	const limit = 49152
 	id := fixtureStreamID(t)
 	expiry := time.Unix(1789366800, 123456000)
@@ -329,6 +338,7 @@ func testSprintFiveCommandEnvelope(t *testing.T) {
 	start.EffortId = proto.String(strings.Repeat("e", 128))
 	start.Goal = strings.Repeat("g", 32768)
 	t.Run("LargestDeclaredStart", func(t *testing.T) {
+		t.Parallel()
 		requireSprintFiveActionShape(t, "start_agent", action)
 		if !commandWithinBudget(action, id, expiry) {
 			t.Fatal("A start with every declared field at its maximum did not fit.")
@@ -350,6 +360,7 @@ func testSprintFiveCommandEnvelope(t *testing.T) {
 		{"AboveLimit", atLimit + "g", limit + 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			input := proto.CloneOf(action)
 			input.GetStartAgent().Goal = tc.goal
 			envelope := proto.CloneOf(full)
@@ -374,7 +385,9 @@ func testSprintFiveCommandEnvelope(t *testing.T) {
 }
 
 func TestSprintFiveLinkCommandRoutes(t *testing.T) {
+	t.Parallel()
 	t.Run("SingleCleanupProvider", func(t *testing.T) {
+		t.Parallel()
 		state := NewState(nil, nil, nil)
 		if err := state.RegisterPart(PartHooks{AllowAgentStart: sprintFiveCleanupClear}); err != nil {
 			t.Fatal("The first cleanup provider could not register.")
@@ -482,6 +495,7 @@ func openSprintFiveActionPeer(t *testing.T, f *handshakeFixture) (machines.Machi
 }
 
 func testSprintFiveActionDelivery(t *testing.T) {
+	t.Parallel()
 	f, cases := newSprintFiveActionFixture(t)
 	machine, peer := openSprintFiveActionPeer(t, f)
 	streamID := f.current(t, machine.ID).StreamID
@@ -562,6 +576,7 @@ func testSprintFiveActionDelivery(t *testing.T) {
 }
 
 func testSprintFiveActionRollback(t *testing.T) {
+	t.Parallel()
 	f, cases := newSprintFiveActionFixture(t)
 	machine, peer := openSprintFiveActionPeer(t, f)
 	head := f.head(t)
@@ -590,6 +605,7 @@ func testSprintFiveActionRollback(t *testing.T) {
 }
 
 func testSprintFiveActionTimeout(t *testing.T) {
+	t.Parallel()
 	f, cases := newSprintFiveActionFixture(t)
 	machine, _ := f.register(t, "sprint five offline stop")
 	f.approve(t, machine.ID)
@@ -608,6 +624,7 @@ func testSprintFiveActionTimeout(t *testing.T) {
 }
 
 func testSprintFiveActionRemoval(t *testing.T) {
+	t.Parallel()
 	f, cases := newSprintFiveActionFixture(t)
 	machine, _ := f.register(t, "sprint five offline creation")
 	f.approve(t, machine.ID)

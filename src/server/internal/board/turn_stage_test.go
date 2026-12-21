@@ -11,6 +11,7 @@ import (
 // the sprint whose task its agent holds, or else in the phase of the agent's project. A project
 // has its phase from the write that created it, so the first turns begin in 1 Define (issue 1894).
 func TestTurnStage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	stage := func(agentID string) string {
 		t.Helper()

@@ -17,6 +17,7 @@ import (
 // descriptions of that commit again, and a second client of the same repository reuses the
 // descriptions that the first client's analysis wrote.
 func TestARefreshReusesDescriptionsAcrossCommitsAndClients(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	refund := func(version string) *linkv1.ArchitectureScanFile {
 		return &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,

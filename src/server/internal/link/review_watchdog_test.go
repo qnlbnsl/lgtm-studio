@@ -12,8 +12,10 @@ import (
 )
 
 func TestRemovedIdleStreamRefusesBeforeHeartbeatTimeout(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			machine, key := f.register(t, "removed idle machine")
 			f.approve(t, machine.ID)

@@ -18,6 +18,7 @@ import (
 )
 
 func TestCursorInstallMigrationPreservesExistingInstalls(t *testing.T) {
+	t.Parallel()
 	current := link.Migrations()
 	files := fstest.MapFS{}
 	names, err := fs.ReadDir(current.Files, ".")
@@ -77,6 +78,7 @@ VALUES ($1, 'fixture-machine', 'describe_harness', ''::bytea, clock_timestamp(),
 }
 
 func TestInstallReceiptOutputAndSettlement(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "harness_install_watch", link.Migrations())
 	ctx := t.Context()
 	const machine = "fixture-machine"

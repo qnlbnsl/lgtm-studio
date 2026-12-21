@@ -108,6 +108,7 @@ func fastest(times int, run func()) time.Duration {
 }
 
 func TestLargeRepositoryMeetsTheTimeTargets(t *testing.T) {
+	// Serial. The timing check sets the process CPU limit.
 	if testing.Short() {
 		t.Skip("The large scan is skipped in short mode.")
 	}
@@ -237,6 +238,7 @@ func TestLargeRepositoryMeetsTheTimeTargets(t *testing.T) {
 // TestScanFile builds the graph of a real scan. It runs only when LGTM_ARCH_SCAN_FILE names a
 // file that holds an ArchitectureScan in the binary form of Protocol Buffers, packed with gzip.
 func TestScanFile(t *testing.T) {
+	t.Parallel()
 	name := os.Getenv("LGTM_ARCH_SCAN_FILE")
 	if name == "" {
 		t.Skip("LGTM_ARCH_SCAN_FILE is not set.")

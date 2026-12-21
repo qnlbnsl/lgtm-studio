@@ -17,6 +17,7 @@ import (
 // project lead's. The builder's changes go to the team lead, and the team lead's to the project
 // lead. A resumed team lead keeps the tools of a lead.
 func TestTeamLeadStart(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	var changes []WorkerChange

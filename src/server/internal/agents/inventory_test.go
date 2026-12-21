@@ -21,6 +21,7 @@ import (
 )
 
 func TestAgentStartsReconcile(t *testing.T) {
+	t.Parallel()
 	f := newInventoryFixture(t)
 	machine, otherMachine := f.machine(t), f.machine(t)
 	oldRun, run, staleRun := recordsID(t), recordsID(t), recordsID(t)
@@ -72,6 +73,7 @@ func TestAgentStartsReconcile(t *testing.T) {
 	), "The first fresh inventory did not commit.")
 
 	t.Run("Liveness", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		for name, lead := range map[string]reportLead{"living": living, "ownerLive": ownerLive, "other": other} {
 			if f.snapshot(t, lead).rows != unchanged[name].rows {
 				t.Errorf("Inventory changed the %s lead whose exact start and run live.", name)
@@ -79,6 +81,7 @@ func TestAgentStartsReconcile(t *testing.T) {
 		}
 		for name, lead := range map[string]reportLead{"missing": missing, "dead": dead, "conflicting": conflicting} {
 			t.Run(name, func(t *testing.T) {
+				// Serial. The cases inspect successive states of the same inventory.
 				f.requireLead(t, lead, "failed", run, 0, "process_not_reported", false, true, 2)
 				f.requireNote(t, lead, 2, 1, 2, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED)
 				f.requireCheckout(t, lead, true, nil)
@@ -96,6 +99,7 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 	})
 
 	t.Run("StartingAndFinalLeads", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		for name, lead := range map[string]reportLead{"neverOffered": neverOffered, "handedOver": handedOver} {
 			if f.snapshot(t, lead).rows != unchanged[name].rows {
 				t.Errorf("Inventory changed or bound the producer of the %s starting lead.", name)
@@ -122,6 +126,7 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 
 	var unknownStop, releasedStop string
 	t.Run("CleanupOnlyAndUnknownPairs", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		if f.snapshot(t, released).rows != unchanged["released"].rows {
 			t.Error("A pair reported after its own release changed the released lead.")
 		}
@@ -150,6 +155,7 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 	), "The second fresh inventory did not commit.")
 
 	t.Run("ConflictingClaimKeepsEachTuple", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		f.requireLead(t, living, "failed", run, 0, "process_not_reported", false, true, 2)
 		f.requireIntent(t, livingIntent, true)
 		claim := f.requireCleanup(t, machine, claimant.agent, claimant.start, true, nil)
@@ -181,6 +187,7 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 	})
 
 	t.Run("OmissionKeepsUnknownCleanup", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		reopened := reopenedSettlementService(t, f.leadReportsFixture)
 		releases := f.projects.releaseCalls.Load()
 		requireRecordsWrite(t, f.applyStarts(t, reopened, machine, ownerLive.held(run, true), handedOver.held(run, true)),
@@ -221,6 +228,7 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 }
 
 func TestAgentStartsCutoffOrder(t *testing.T) {
+	t.Parallel()
 	f := newInventoryFixture(t)
 	machine, run := f.machine(t), recordsID(t)
 	ending := f.boundLead(t, machine, "working", run)
@@ -235,6 +243,7 @@ func TestAgentStartsCutoffOrder(t *testing.T) {
 	starts := []*linkv1.HeldAgentStart{eligible.held(run, true), unknown.held(run, true)}
 
 	t.Run("StopEnqueueFailureRollsBack", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		f.commands.failStop.Store(true)
 		err := f.applyStarts(t, f.service, machine, starts...)
 		f.commands.failStop.Store(false)
@@ -256,6 +265,7 @@ func TestAgentStartsCutoffOrder(t *testing.T) {
 	})
 
 	t.Run("LivenessBeforeDeferredEffects", func(t *testing.T) {
+		// Serial. The cases inspect successive states of the same inventory.
 		// The deferred rows survive for the next fresh apply, also after a restart.
 		reopened := reopenedSettlementService(t, f.leadReportsFixture)
 		requireRecordsWrite(t, f.applyStarts(t, reopened, machine, starts...), "The retried inventory did not commit.")

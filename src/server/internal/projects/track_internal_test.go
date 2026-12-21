@@ -5,6 +5,7 @@ import "testing"
 // TestTrackedLinkRules checks which links can be tracked, the name each gives, and that the two
 // forms of an SSH link to one repository compare equal while the user name stays in the clone link.
 func TestTrackedLinkRules(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ link, origin, name string }{
 		{"https://github.com/owner/tool.git", "https://github.com/owner/tool.git", "tool"},
 		{"HTTPS://Example.TEST/group/sub/tool/", "https://example.test/group/sub/tool/", "tool"},

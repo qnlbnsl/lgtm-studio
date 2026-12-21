@@ -93,6 +93,7 @@ func (w *web) watch(t *testing.T, repositoryID string) func(what string, conditi
 }
 
 func TestWatchingAndUnrelatedCallsStartNoAnalysis(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
 	site := f.serve()
 	next := site.watch(t, f.repo)
@@ -162,6 +163,7 @@ func TestWatchingAndUnrelatedCallsStartNoAnalysis(t *testing.T) {
 // A client that no longer holds the files of the graph, such as after an update, cannot count what differs. The state
 // says that the checkout moved on, and that nothing was counted, so the page names no count of zero.
 func TestWatchMarksAStaleCheckoutWhoseFilesTheClientCouldNotCount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
 	first := f.startJob(true, false)
 	f.planning(first.GetId())
@@ -179,6 +181,7 @@ func TestWatchMarksAStaleCheckoutWhoseFilesTheClientCouldNotCount(t *testing.T) 
 }
 
 func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
 	first := f.startJob(true, false)
 	f.planning(first.GetId())
@@ -262,6 +265,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 }
 
 func TestExportStreamsTheFileInParts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
 	site := f.serve()
@@ -312,6 +316,7 @@ func TestExportStreamsTheFileInParts(t *testing.T) {
 }
 
 func TestServerListsTheArchitectureService(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	site := f.serve()
 	// Every procedure of the service is mounted behind the session check.
@@ -327,6 +332,7 @@ func TestServerListsTheArchitectureService(t *testing.T) {
 }
 
 func TestPostgresRunsAJobAndKeepsRepositoriesApart(t *testing.T) {
+	t.Parallel()
 	f := newPostgresFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -372,11 +378,13 @@ func TestPostgresRunsAJobAndKeepsRepositoriesApart(t *testing.T) {
 }
 
 func TestWatchDropsExitedAgentWithoutReload(t *testing.T) {
+	t.Parallel()
 	for name, event := range map[string]*linkv1.Event{
 		"stopped":      {Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{AgentId: "agent-1"}}},
 		"start failed": {Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{AgentId: "agent-1"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, _ := withAgent(t)
 			next := f.serve().watch(t, f.repo)
 			next("the live conversation", func(s *lgtmv1.ArchitectureState) bool { return s.GetChatId() == "chat-1" })

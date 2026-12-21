@@ -27,11 +27,18 @@ import (
 )
 
 func TestCommandSendAndSweep(t *testing.T) {
+	t.Parallel()
 	t.Run("sweep wins before the send fence", testSweepBeforeCommandSend)
 	t.Run("fenced flush defers only its machine", testSweepDuringCommandFlush)
 	t.Run("unaged replay preserves the original expiry", testUnagedCommandReplay)
-	t.Run("reported expiry wins before sweep", func(t *testing.T) { testReportedExpiryAndSweep(t, true) })
-	t.Run("timeout wins before reported expiry", func(t *testing.T) { testReportedExpiryAndSweep(t, false) })
+	t.Run("reported expiry wins before sweep", func(t *testing.T) {
+		t.Parallel()
+		testReportedExpiryAndSweep(t, true)
+	})
+	t.Run("timeout wins before reported expiry", func(t *testing.T) {
+		t.Parallel()
+		testReportedExpiryAndSweep(t, false)
+	})
 }
 
 func integrationCommandClient(t *testing.T, address string) linkv1connect.LinkServiceClient {
@@ -41,6 +48,7 @@ func integrationCommandClient(t *testing.T, address string) linkv1connect.LinkSe
 }
 
 func testSweepBeforeCommandSend(t *testing.T) {
+	t.Parallel()
 	trace := newIntegrationSweepTrace()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{configure: trace.configure})
 	m, key := f.register(t, "swept before send")
@@ -169,6 +177,7 @@ func (*integrationSweepTrace) sweep(ctx context.Context, state *State) error {
 }
 
 func testSweepDuringCommandFlush(t *testing.T) {
+	t.Parallel()
 	trace := newIntegrationSweepTrace()
 	trace.followupClaimCommitted = make(chan struct{}, 1)
 	f := newServerStreamFixture(t, handshakeFixtureOptions{configure: trace.configure})
@@ -262,6 +271,7 @@ func receiveIntegrationCommand(t *testing.T, stream *openClientStream, row claim
 }
 
 func testUnagedCommandReplay(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "unaged restart replay")
 	f.approve(t, m.ID)
@@ -347,6 +357,7 @@ func newIntegrationCommitGate(t *testing.T) *integrationCommitGate {
 }
 
 func TestCommandResultAndRemoval(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		resultFirst bool
@@ -355,6 +366,7 @@ func TestCommandResultAndRemoval(t *testing.T) {
 		{"removal commits first", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			resultCommit, removalCommit := newIntegrationCommitGate(t), newIntegrationCommitGate(t)
 			defer resultCommit.release()
 			defer removalCommit.release()
@@ -534,6 +546,7 @@ func requireIntegrationRemovedStream(t *testing.T, open *openClientStream) {
 }
 
 func TestCommandPolicyRefusalNeverReachesTransport(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "policy refusal")
 	f.approve(t, m.ID)

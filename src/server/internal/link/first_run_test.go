@@ -33,6 +33,7 @@ func openSSHKey(t *testing.T) string {
 // TestFirstRunCommands checks that the commands of the guided first run keep only their declared
 // fields and refuse a path that is neither absolute nor at the home.
 func TestFirstRunCommands(t *testing.T) {
+	t.Parallel()
 	kind, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_ScanFolder{ScanFolder: &linkv1.ScanFolder{
 		OperationId: firstRunOperation, Path: "~/projects"}}})
 	if err != nil || kind != string(CommandScanFolder) || clean.GetScanFolder().GetPath() != "~/projects" {
@@ -53,6 +54,7 @@ func TestFirstRunCommands(t *testing.T) {
 
 // TestCloneIntoParent checks the clone command's parent folder and the identity's signing flag.
 func TestCloneIntoParent(t *testing.T) {
+	t.Parallel()
 	parent := "~/code"
 	clone := cleanCloneRepository(&linkv1.CloneRepository{OperationId: firstRunOperation, CloneLink: "https://github.com/octo/alpha.git",
 		Name: "renamed", ParentFolder: &parent})
@@ -80,6 +82,7 @@ func TestCloneIntoParent(t *testing.T) {
 
 // TestFirstRunReports checks the shapes of the paged reports and of the signing key.
 func TestFirstRunReports(t *testing.T) {
+	t.Parallel()
 	scanned := func(report *linkv1.FolderScanned) ReportKind {
 		return firstRunReportKind(&linkv1.Event{Report: &linkv1.Event_FolderScanned{FolderScanned: report}})
 	}

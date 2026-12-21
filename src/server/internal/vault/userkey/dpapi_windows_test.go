@@ -8,6 +8,7 @@ import (
 )
 
 func TestProtectedBlobWindowsRejectsDamagedCiphertext(t *testing.T) {
+	t.Parallel()
 	for _, sealed := range [][]byte{nil, []byte("truncated synthetic ciphertext")} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, blobName)

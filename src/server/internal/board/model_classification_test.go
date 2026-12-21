@@ -12,6 +12,7 @@ import (
 )
 
 func TestTaskModelClassificationPersistsAndAdvances(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Classification")
 	spec := &linkv1.TaskSpec{Title: "Build the boundary", Brief: "Keep the boundary explicit.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, DoneWhen: "The boundary works.", Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "The authentication boundary changes.", RequiredCapabilities: []v1.ModelCapability{v1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}}
@@ -45,6 +46,7 @@ func TestTaskModelClassificationPersistsAndAdvances(t *testing.T) {
 }
 
 func TestReviewSubjectClassificationPersists(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Review boundary")
 	subject := f.add(sprint.SprintId, &linkv1.TaskSpec{Title: "Build it", Brief: "Build the boundary.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM})[0].TaskId
@@ -61,6 +63,7 @@ func TestReviewSubjectClassificationPersists(t *testing.T) {
 }
 
 func TestWebsiteTaskKeepsBlockedAssignmentResolution(t *testing.T) {
+	t.Parallel()
 	f := newFixtureAt(t, workflow.Migrations(), Migrations(), modelpolicy.Migrations())
 	sprint := f.plan(lead, "Model projection")
 	id := f.add(sprint.SprintId, &linkv1.TaskSpec{Title: "Build it", Brief: "Keep the original request.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM})[0].TaskId
@@ -87,6 +90,7 @@ func TestWebsiteTaskKeepsBlockedAssignmentResolution(t *testing.T) {
 }
 
 func TestOwnerTaskPreservesModelClassification(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Owner classification")
 	spec := &v1.TaskSpec{Title: "Build the boundary", Brief: "Save the owner's classification.", Kind: v1.TaskKind_TASK_KIND_BUILD, Complexity: v1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "A bounded parser change.", RequiredCapabilities: []v1.ModelCapability{v1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE}}

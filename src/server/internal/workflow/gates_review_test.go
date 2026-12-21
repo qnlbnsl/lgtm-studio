@@ -10,6 +10,7 @@ import (
 // From sprint C, the gate review_closed also needs the sprint's product review to be clean or
 // accepted, with no stuck statement waiting for the owner.
 func TestReviewClosedWithSeries(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		facts    workflow.Facts

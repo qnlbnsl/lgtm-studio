@@ -81,7 +81,9 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 }
 
 func TestAgentAppRegistration(t *testing.T) {
+	t.Parallel()
 	t.Run("MountedServices", func(t *testing.T) {
+		t.Parallel()
 		f := startProjectApp(t)
 		discovery, err := f.session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 		if err != nil {
@@ -133,6 +135,7 @@ func TestAgentAppRegistration(t *testing.T) {
 	})
 
 	t.Run("DuplicateRouteRefusesStartup", func(t *testing.T) {
+		t.Parallel()
 		cfg, _ := appConfig(t)
 		output := new(fixtureLog)
 		seams := agentAppSeams{beforeAgentHooks: func(state *link.State) error {
@@ -157,6 +160,7 @@ func TestAgentAppRegistration(t *testing.T) {
 	// Repair of item 9, finding 1 of the review post-build-item-9: both registrations succeed,
 	// so only the startup seal can refuse these owner sets before the listener opens.
 	t.Run("IncompleteOwnerRefusesStartup", func(t *testing.T) {
+		t.Parallel()
 		ctx := withAgentHookEdit(t.Context(), func(hooks *link.PartHooks) {
 			// The seal alone requires this report owner; the stream has no fallback refusal for it.
 			delete(hooks.ReportApplied, link.ReportHarnessesFound)
@@ -164,6 +168,7 @@ func TestAgentAppRegistration(t *testing.T) {
 		requireAppSealRefusal(t, ctx)
 	})
 	t.Run("MisassignedOwnerRefusesStartup", func(t *testing.T) {
+		t.Parallel()
 		seams := agentAppSeams{beforeAgentHooks: func(state *link.State) error {
 			// A third inventory participant collides with no route, so its registration succeeds.
 			return state.RegisterPart(link.PartHooks{
@@ -239,6 +244,7 @@ func describeAppHarness(t *testing.T, f *projectApp, peer *projectPeer, machineI
 }
 
 func TestAgentAppShutdown(t *testing.T) {
+	t.Parallel()
 	cfg, obs := appConfig(t)
 	release, unblock := storetest.Signal(t)
 	returned := make(chan *store.Store, 1)
@@ -353,6 +359,7 @@ func PrepareSprintFiveAppRelease(t *testing.T, cfg config.Config, obs *pgx.Conn,
 // post-build-item-9: only the installed Agents removal callback fails the lead, closes its turn and
 // clears its hold, while the project, the goal and the thread stay.
 func TestAgentAppMachineRemoval(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	// The removal must clear the lead's folder hold, which a repository project keeps.
 	machine, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)

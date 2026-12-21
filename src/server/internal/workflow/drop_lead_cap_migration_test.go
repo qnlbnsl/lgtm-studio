@@ -30,6 +30,7 @@ import (
 // The edited copy keeps its own design steps and gets the shipped build steps. The bodies at the
 // limit are rewritten within it, the overrides parse, and the copy that is not JSON stays as it was.
 func TestMigrationDropsTheLeadCapFromStoredBodies(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "workflow_drop_cap"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

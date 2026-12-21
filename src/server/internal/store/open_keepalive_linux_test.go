@@ -12,6 +12,7 @@ import (
 
 // Issue 1645: every pooled connection keeps TCP keepalive on with 30 seconds of idle time.
 func TestOpenSetsTCPKeepalive(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "keepalive")
 	cfg.MaxConns = 8
 	var mu sync.Mutex

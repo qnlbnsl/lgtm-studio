@@ -55,6 +55,7 @@ func (sharedRefusingProjects) WatchRepositories(context.Context, *connect.Reques
 // HTTP/1.1 connections to a server, so this client keeps two: one carries the shared stream with
 // eight watches, and the other carries every call beside it.
 func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token, err := fixture.sessions.Issue(t.Context())
 	if err != nil {
@@ -160,6 +161,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	}
 
 	t.Run("StopStream ends one watch", func(t *testing.T) {
+		// Serial. The cases share a stream and its cancellation context.
 		stop := connect.NewRequest(&webv1.StopStreamRequest{StreamId: streamID, WatchId: 3})
 		stop.Header().Set("Cookie", cookie(token))
 		if _, err := streams.StopStream(ctx, stop); err != nil {
@@ -176,6 +178,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	})
 
 	t.Run("A refused watch ends with its code", func(t *testing.T) {
+		// Serial. The cases share a stream and its cancellation context.
 		if err := start(token, streamID, 20, webrpc.ProjectServiceWatchRepositoriesProcedure, &webv1.WatchRepositoriesRequest{}); err != nil {
 			t.Fatalf("StartStream of the refused watch failed: %v", err)
 		}
@@ -186,6 +189,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	})
 
 	t.Run("Refusals", func(t *testing.T) {
+		// Serial. The cases share a stream and its cancellation context.
 		for _, tc := range []struct {
 			name      string
 			token     string
@@ -202,6 +206,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 			{"No session", "", streamID, 34, webrpc.ClientServiceWatchClientsProcedure, connect.CodeUnauthenticated},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share a stream and its cancellation context.
 				if err := start(tc.token, tc.streamID, tc.watchID, tc.procedure, &webv1.WatchClientsRequest{}); connect.CodeOf(err) != tc.want {
 					t.Errorf("StartStream returned %v, want %s.", err, tc.want)
 				}
@@ -210,6 +215,7 @@ func TestStreamServiceCarriesManyWatchesOverOneConnection(t *testing.T) {
 	})
 
 	t.Run("Closing the shared stream ends its watches", func(t *testing.T) {
+		// Serial. The cases share a stream and its cancellation context.
 		closeStream()
 		for clients.open.Load() > 0 {
 			select {

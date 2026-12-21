@@ -34,6 +34,7 @@ func filesRequest(action linkv1.RequestAction, paths ...string) *linkv1.Permissi
 // access, which also reaches files outside the folder; never Mode, Sandbox, a personal file or a
 // question; and never an allow that a denying rule matches.
 func TestLeadLevelRule(t *testing.T) {
+	t.Parallel()
 	inside := checkout + "/src/main.go"
 	outside := "/elsewhere/notes.md"
 	requests := map[string]*linkv1.PermissionAsked{
@@ -128,6 +129,7 @@ func (f *fixture) setLevel(t *testing.T, agent testAgent, level webv1.Permission
 // a question stays with the owner, a denying rule refuses the lead's allow, and a request of
 // another agent or one that closed is refused.
 func TestLeadAnswersItsWorker(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	edit := webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
 	lead := f.agent(t, "", edit)
@@ -208,6 +210,7 @@ VALUES ($1, $2, false, $3, 'folder', 'secret', '', now(), $4)`, newID(t), f.proj
 // request closes once, by whichever answer came first, with one command; the other answer is
 // refused as no longer waiting.
 func TestFirstAnswerWins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 	lead := f.agent(t, "", full)
@@ -285,6 +288,7 @@ func TestFirstAnswerWins(t *testing.T) {
 // shortened is still tested, and a subject that the server cannot test in full leaves the allow
 // with the owner.
 func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
+	t.Parallel()
 	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 	deny := []rule{{allow: false, action: actionExecute, kind: matchCommand, text: "make release"}}
 	longPreview := command("make release").Permission
@@ -321,6 +325,7 @@ func TestLeadAllowNeedsTheWholeSubject(t *testing.T) {
 // machine, and the answer locks the worker's machine without waiting. A worker's machine that is not
 // connected refuses the answer, and the request stays open for the owner.
 func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 	lead := f.agent(t, "", full)
@@ -376,6 +381,7 @@ func TestLeadAnswersItsWorkerOnAnotherMachine(t *testing.T) {
 // the answerer only when the answer tool would take the lead's allow, so a worker that the owner
 // lowered to Read only waits for the owner for its edit, and the lead's allow is refused.
 func TestWaitFollowsTheWorkersLevel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	edit := webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
 	lead := f.agent(t, "", edit)

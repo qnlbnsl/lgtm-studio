@@ -19,6 +19,7 @@ import (
 )
 
 func TestWatchKeepsJoiningThroughReplacementRollback(t *testing.T) {
+	t.Parallel()
 	f := newStreamRecordsFixture(t)
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 	service := link.NewStreamingService(t.Context(), f.s, f.tokens, f.reg, f.presence.State, f.hub, key,

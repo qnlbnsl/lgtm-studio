@@ -27,7 +27,9 @@ import (
 )
 
 func TestLeadReportLifecycle(t *testing.T) {
+	t.Parallel()
 	t.Run("StartAndImmediateFinish", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		machine := f.machine(t)
 		lead := f.lead(t, machine, "starting", true)
@@ -84,6 +86,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND started_at BETWEEN $2 AND $3
 	})
 
 	t.Run("AbsentStartChoices", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "starting", true)
 		report := lead.started(recordsID(t))
@@ -109,6 +112,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND started_at BETWEEN $2 AND $3
 		{"Failed", linkv1.TurnOutcome_TURN_OUTCOME_FAILED, webv1.ThreadNoteKind_THREAD_NOTE_KIND_TURN_FAILED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			lead := f.lead(t, f.machine(t), "working", true)
 			intent := f.intent(t, lead, false, true)
@@ -123,6 +127,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND started_at BETWEEN $2 AND $3
 	}
 
 	t.Run("StaleReportsAfterNewTurn", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "working", true)
 		other := f.machine(t)
@@ -160,6 +165,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 	})
 
 	t.Run("LateStartAfterTimeout", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "starting", true)
 		f.timeoutStarting(t, lead)
@@ -188,6 +194,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 }
 
 func TestLeadReleaseTransaction(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, state, wantState, wantReason string
 		reason                             linkv1.AgentReportReason
@@ -203,6 +210,7 @@ func TestLeadReleaseTransaction(t *testing.T) {
 		{"OwnerStopWhileIdle", "idle", "stopped", "", linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED, false, true, false, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_STOPPED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			lead := f.lead(t, f.machine(t), tc.state, true)
 			intent := f.intent(t, lead, false, tc.owner)
@@ -236,6 +244,7 @@ func TestLeadReleaseTransaction(t *testing.T) {
 	}
 
 	t.Run("WrongTupleAndInvalidEvidence", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "working", true)
 		other := f.machine(t)
@@ -273,6 +282,7 @@ func TestLeadReleaseTransaction(t *testing.T) {
 	})
 
 	t.Run("FirstCommitConflictPreservesSavedIdentity", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "working", true)
 		firstCommit := strings.Repeat("a", 40)
@@ -298,12 +308,14 @@ func TestLeadReleaseTransaction(t *testing.T) {
 	t.Run("ReplayedInterveningRunRollsBackAndKeepsProducer", testLeadReplayedCleanup)
 	t.Run("StartupStopBeforeInterruptedSettlement", testLeadStartupStopWatermark)
 	t.Run("ReplayAfterRunPromotionKeepsProducer", func(t *testing.T) {
+		t.Parallel()
 		testLeadCleanupReplay(t, true)
 	})
 	t.Run("OwnerStopOnLaterTurn", testLeadStopOnLaterTurn)
 }
 
 func testLeadStopOnLaterTurn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		idle bool
@@ -312,6 +324,7 @@ func testLeadStopOnLaterTurn(t *testing.T) {
 		{"Idle", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			lead := f.lead(t, f.machine(t), "working", true)
 			f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
@@ -356,8 +369,10 @@ FROM thread_items i WHERE agent_id = $1 AND number <= 2`
 }
 
 func testLeadExactStopIntentLookup(t *testing.T) {
+	t.Parallel()
 	for _, dimension := range []string{"SameAgent", "SameStart", "CrossMachine"} {
 		t.Run(dimension, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			lead := f.lead(t, f.machine(t), "working", true)
 			neighbor := lead
@@ -383,6 +398,7 @@ func testLeadExactStopIntentLookup(t *testing.T) {
 
 	for _, kind := range []string{"AgentEnded", "AgentStartFailed"} {
 		t.Run("Unknown"+kind, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			lead := f.lead(t, f.machine(t), "working", true)
 			known := f.installIntentCommand(t, f.intent(t, lead, false, true))
@@ -405,6 +421,7 @@ func testLeadExactStopIntentLookup(t *testing.T) {
 	}
 
 	t.Run("UnknownAlreadyReleasedPair", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadReportsFixture(t)
 		lead := f.lead(t, f.machine(t), "failed", false)
 		intent := f.intent(t, lead, true, false)
@@ -427,6 +444,7 @@ func testLeadExactStopIntentLookup(t *testing.T) {
 }
 
 func testLeadFinalStartFailureOnlyReleases(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	lead := f.lead(t, f.machine(t), "starting", true)
 	f.timeoutStarting(t, lead)
@@ -444,6 +462,7 @@ func testLeadFinalStartFailureOnlyReleases(t *testing.T) {
 }
 
 func testLeadReplayedCleanup(t *testing.T) {
+	t.Parallel()
 	testLeadCleanupReplay(t, false)
 }
 
@@ -548,6 +567,7 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND note
 // than the change feed allows in one write. The stop and the next event
 // must both commit, including the board's references in the same write.
 func TestStopWithLargeAgentHistory(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	peer, key := f.signedMachine(t)
 	lead := f.lead(t, peer.ID, "idle", true)
@@ -592,6 +612,7 @@ func TestStopWithLargeAgentHistory(t *testing.T) {
 }
 
 func testLeadStartupStopWatermark(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	peer, serverKey := f.signedMachine(t)
 	lead := f.lead(t, peer.ID, "starting", true)
@@ -668,6 +689,7 @@ FROM agents WHERE id = $1`, lead.agent, lead.folder).Scan(&stopped); err != nil 
 }
 
 func TestLeadRunPromotion(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	machine, other := f.machine(t), f.machine(t)
 	working := f.lead(t, machine, "working", true)
@@ -749,6 +771,7 @@ SELECT EXISTS (SELECT FROM agent_stop_intents WHERE machine_id = $1 AND agent_id
 }
 
 func testLeadPromotionKeepsOwnerStop(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	lead := f.lead(t, f.machine(t), "working", true)
 	state := link.NewState(f.db, f.registry, link.NewHub())

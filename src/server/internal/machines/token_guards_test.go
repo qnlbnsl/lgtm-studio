@@ -17,6 +17,7 @@ const base64url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 // TestDecodeTokenCanonicalGuards: one token has one text. Each case below decodes to the same
 // message as a good text, or to a near copy of it, so only a guard of DecodeToken refuses it.
 func TestDecodeTokenCanonicalGuards(t *testing.T) {
+	t.Parallel()
 	// A server address without a port gives a payload of 124 bytes, whose last character of
 	// base64 holds four unused bits.
 	e := newTokEnv(t, "http://127.0.0.1")
@@ -58,6 +59,7 @@ func TestDecodeTokenCanonicalGuards(t *testing.T) {
 
 // TestTokenAddressGuards: the cases that the earlier tests of NormalizeAddress leave out.
 func TestTokenAddressGuards(t *testing.T) {
+	t.Parallel()
 	for _, address := range []string{
 		"http://127.0.0.1:0",
 		"http://127.0.0.1:",

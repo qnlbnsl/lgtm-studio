@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeletedProjectRulesCannotAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	const commandText = "go test ./example"

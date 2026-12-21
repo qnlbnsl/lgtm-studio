@@ -48,11 +48,13 @@ const (
 )
 
 func TestAgentSendReceiptAndPrecedence(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	machine := f.connected
 	lead := f.idleLead(t, machine)
 
 	t.Run("RequestShapeBeforeAnyWrite", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		before := f.observe(t, lead)
 		valid := &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage}
 		for _, keys := range [][]string{nil, {""}, {actionKey(t), actionKey(t)}, {strings.Repeat("k", actionMaxKeyBytes+1)}} {
@@ -78,6 +80,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 
 	key := actionKey(t)
 	t.Run("OneTurnAndCommand", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		before := f.observe(t, lead)
 		head := recordsFeedHead(t, f.observer)
 		reply, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage}, key)
@@ -102,6 +105,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReplayAcrossEncodingsAndUnknownFields", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		before := f.observe(t, lead)
 		reply, err := callAction(t, f, f.jsonClient.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage}, key)
 		requireActionReply(t, err)
@@ -119,6 +123,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("ReplayOfflineAfterTurnCompletion", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		f.turnEnd(t, lead, lead.run, 2, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 		f.commands.disconnect(machine)
 		defer f.commands.connect(machine)
@@ -134,6 +139,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("KeyConflictAcrossBodyAndProcedure", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		before := f.observe(t, lead)
 		_, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage + "."}, key)
 		requireActionRefusal(t, err, connect.CodeAlreadyExists, actionKeyConflict)
@@ -145,6 +151,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("QueueRollback", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		retry := actionKey(t)
 		before := f.observe(t, lead)
 		head := recordsFeedHead(t, f.observer)
@@ -175,6 +182,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("ExactTextLimit", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		limited := f.idleLead(t, machine)
 		// 16,383 two-byte characters and two single-byte characters fill the limit exactly.
 		text := strings.Repeat("é", (actionMaxTextBytes-2)/2) + "ab"
@@ -194,6 +202,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("StateCollisions", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		final := f.lead(t, machine, "failed", true)
 		stopping := f.lead(t, machine, "working", true)
 		f.intent(t, stopping, false, true)
@@ -211,6 +220,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 			{"OfflineBeforeActive", offline, connect.CodeUnavailable, actionOffline},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the agent fixture and its state.
 				before := f.observe(t, tc.lead)
 				_, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: tc.lead.agent, Text: actionMessage}, actionKey(t))
 				requireActionRefusal(t, err, tc.code, tc.sentence)
@@ -220,6 +230,7 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 	})
 
 	t.Run("RemovedMachine", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		removed := f.connectedMachine(t)
 		historical := f.idleLead(t, removed)
 		saved := actionKey(t)
@@ -244,10 +255,12 @@ func TestAgentSendReceiptAndPrecedence(t *testing.T) {
 }
 
 func TestAgentCancelExactTurn(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	machine := f.connected
 
 	t.Run("ActiveTurn", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, machine, "working", true)
 		before := f.observe(t, lead)
 		head := recordsFeedHead(t, f.observer)
@@ -272,6 +285,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("StartingGoalIsInactive", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, machine, "starting", true)
 		before := f.observe(t, lead)
 		key := actionKey(t)
@@ -299,6 +313,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("EndedFinalAndSupersededTurns", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		ended := f.idleLead(t, machine)
 		final := f.lead(t, machine, "failed", true)
 		superseded := f.lead(t, machine, "working", true)
@@ -321,6 +336,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("TurnsThatNeverOpened", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, machine, "working", true)
 		// The cancelled turn adds a note at item 2. That number never opened a turn.
 		f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED)
@@ -336,6 +352,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("LaterHeldPrompt", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.idleLead(t, machine)
 		reply, err := callAction(t, f, f.client.SendMessage, &webv1.SendMessageRequest{AgentId: lead.agent, Text: actionMessage}, actionKey(t))
 		requireActionReply(t, err)
@@ -355,6 +372,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("ConnectionBeforeTurnAge", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		active := f.lead(t, machine, "working", true)
 		ended := f.idleLead(t, machine)
 		f.commands.disconnect(machine)
@@ -368,6 +386,7 @@ func TestAgentCancelExactTurn(t *testing.T) {
 	})
 
 	t.Run("RequestShape", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, machine, "working", true)
 		before := f.observe(t, lead)
 		valid := &webv1.CancelReplyRequest{AgentId: lead.agent, Turn: 1}
@@ -386,9 +405,11 @@ func TestAgentCancelExactTurn(t *testing.T) {
 }
 
 func TestAgentStopIntentReceipt(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 
 	t.Run("OfflineRepeatAndAutomaticCleanup", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		machine := f.connectedMachine(t)
 		lead := f.lead(t, machine, "working", true)
 		f.commands.disconnect(machine)
@@ -457,6 +478,7 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 	})
 
 	t.Run("OnlineOneAttemptPerIntent", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		machine := f.connectedMachine(t)
 		lead := f.lead(t, machine, "working", true)
 		starting := f.lead(t, machine, "starting", true)
@@ -496,6 +518,7 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 	})
 
 	t.Run("RequestShape", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, f.connected, "working", true)
 		before := f.observe(t, lead)
 		valid := &webv1.StopAgentRequest{AgentId: lead.agent}
@@ -515,9 +538,11 @@ func TestAgentStopIntentReceipt(t *testing.T) {
 
 // TestAgentActionGuards gives two guards of the agent actions a case of their own (issue 1773).
 func TestAgentActionGuards(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 
 	t.Run("HeldMachineNotApproved", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		var waiting machines.Machine
 		requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			var err error
@@ -542,6 +567,7 @@ func TestAgentActionGuards(t *testing.T) {
 	})
 
 	t.Run("StopOfIntentWithCommand", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, f.connected, "working", true)
 		// An automatic stop has queued its attempt before the owner's stop.
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {

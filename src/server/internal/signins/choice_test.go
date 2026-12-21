@@ -78,6 +78,7 @@ func names(choices []agents.SignInChoice) string {
 // be used there, in the order of the harness; the preferred one is the machine's mark while it can
 // be used, and otherwise the first candidate. A token serves every machine, a session only its own.
 func TestChoiceFollowsTheOrderTheMarkAndTheMachine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_choice")
 	first := f.addMachine(t, "studio", HarnessClaude, HarnessCodex)
 	second := f.addMachine(t, "laptop", HarnessClaude, HarnessCodex)
@@ -146,6 +147,7 @@ func (limited) Blocks(time.Time, string) bool { return true }
 // near its limit. A harness whose every sign-in is limited counts as limited, and a harness without
 // any usable sign-in as well; a description that offers nothing keeps its refusal.
 func TestWorkerChoiceSkipsALimitedSignIn(t *testing.T) {
+	t.Parallel()
 	candidates := []selection.Candidate{{Harness: HarnessClaude, Model: "opus"}, {Harness: HarnessClaude}}
 	all := func(selection.Candidate) bool { return true }
 	now := time.Now()
@@ -184,6 +186,7 @@ func (f *fixture) machineState(t *testing.T, id, machine string) *lgtmv1.SignInM
 // Rule 40: a description or a start records the outcome of its sign-in on its machine, with the
 // account that the harness reports. A machine that the owner signed out stays signed out.
 func TestOutcomeOfAStartOrDescription(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_outcome")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 	a := f.add(t, HarnessClaude, "A", firstToken)
@@ -263,6 +266,7 @@ func (f *fixture) renewal(t *testing.T, agentID string) string {
 // command settled; a new secret stops an idle agent at once and marks a starting one until its turn
 // ends; and a removal stops every living agent of the sign-in, keeping a stop already asked for.
 func TestSignInAgentsRenewAndStop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_agents")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 	a := f.add(t, HarnessClaude, "A", firstToken)
@@ -352,6 +356,7 @@ func describedReport(commandID, account string) *linkv1.HarnessDescribed {
 // shares. Each machine's reading is compared with the account that the same machine reported, and a
 // machine that reports another account under the sign-in drops the readings of the old one.
 func TestUsageOfASignInIsCountedOnce(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "signins_usage")
 	first := f.addMachine(t, "studio", HarnessClaude)
 	second := f.addMachine(t, "laptop", HarnessClaude)

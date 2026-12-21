@@ -35,7 +35,9 @@ func requireHandoff(t *testing.T, f *presenceFixture, id string, marked, dispatc
 }
 
 func TestCommandHandoffSurvivesReassignment(t *testing.T) {
+	t.Parallel()
 	t.Run("ClaimOnly", func(t *testing.T) {
+		t.Parallel()
 		f := newPresenceFixture(t, nil)
 		m := f.machine(t, bytes.Repeat([]byte{1}, 32), "claim without handoff")
 		f.approve(t, m.ID)
@@ -49,6 +51,7 @@ func TestCommandHandoffSurvivesReassignment(t *testing.T) {
 }
 
 func testStickyHandoffAcrossReplacement(t *testing.T) {
+	t.Parallel()
 	first, second := newCommandWireProbe(), newCommandWireProbe()
 	firstClaims, secondClaims := make(chan *linkv1.Command, 1), make(chan *linkv1.Command, 1)
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
@@ -95,8 +98,10 @@ type historySendProbe struct {
 }
 
 func TestCommandHandoffSurvivesDispatchFailure(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"marker rollback", "marker reply lost", "replacement after marker", "dispatch rollback"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			success, continueSend := storetest.Signal(t)
 			atCommit := make(chan struct{}, 1)
 			atReplacement := make(chan struct{}, 1)
@@ -185,6 +190,7 @@ func TestCommandHandoffSurvivesDispatchFailure(t *testing.T) {
 }
 
 func testHistorySharedSendBudget(t *testing.T) {
+	t.Parallel()
 	probe := newCommandWireProbe()
 	var armed atomic.Bool
 	var commits atomic.Int32
@@ -244,6 +250,7 @@ func testHistorySharedSendBudget(t *testing.T) {
 }
 
 func TestHistoryRestoredCommandSchema(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{3}, 32), "history outcome constraints")
 	f.approve(t, m.ID)

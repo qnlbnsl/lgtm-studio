@@ -11,6 +11,7 @@ import (
 // Stage 1, part 3: the shipped instructions describe the tools of each role's set. A lead plans on
 // the board and gives tasks; a worker reads its task, posts its questions, and finishes its task.
 func TestShippedInstructionsListTheBoardTools(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	leadTools := []string{
 		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
@@ -36,6 +37,7 @@ func TestShippedInstructionsListTheBoardTools(t *testing.T) {
 }
 
 func TestShippedLeadsFollowCommandsToCompletion(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	for role, recipient := range map[webv1.AgentRole]string{
 		webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD: "the owner",
@@ -68,6 +70,7 @@ func TestShippedLeadsFollowCommandsToCompletion(t *testing.T) {
 // Issue 1892: the project lead's and the team lead's shipped instructions name the two tools of a
 // review round where they describe a review.
 func TestShippedLeadsNameTheReviewRoundTools(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD} {
 		got, err := library.Compose(role, "Lead 1")
@@ -93,6 +96,7 @@ func TestShippedLeadsNameTheReviewRoundTools(t *testing.T) {
 }
 
 func TestAllShippedMessagingRules(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir("shipped")
 	if err != nil {
 		t.Fatal(err)

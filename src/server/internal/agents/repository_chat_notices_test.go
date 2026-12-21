@@ -23,6 +23,7 @@ func (repositoryChatCommands) AllowAgentStart(context.Context, *store.Tx, string
 }
 
 func TestRepositoryChatProjectNotices(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	parent := f.leadReport
 	storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", parent.project)
@@ -86,6 +87,7 @@ WHERE agent_id=$1 AND origin='notice' AND origin_agent_id=$2`, parent.agent, wor
 // Exercise upgrades of both stores with a project from before the routing fix.
 // A direct message from the same lead belongs to the chat even after retirement.
 func TestRepositoryChatNoticeUpgrade(t *testing.T) {
+	t.Parallel()
 	before := fstest.MapFS{}
 	all := Migrations()
 	names, err := fs.Glob(all.Files, "*.sql")
@@ -104,6 +106,7 @@ func TestRepositoryChatNoticeUpgrade(t *testing.T) {
 	}
 	for _, backend := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
 			var err error

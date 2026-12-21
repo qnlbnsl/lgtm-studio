@@ -33,6 +33,7 @@ UPDATE agents SET chat_id = $2, role = 'repository_chat', started_by_agent_id = 
 }
 
 func TestPromotionHistoryAndOpeningTurn(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	machine := f.machine(t)
 	f.saveChoice(t, machine)
@@ -168,6 +169,7 @@ FROM agents WHERE id = $1`, lead.Id) {
 }
 
 func TestPromotionHistoryBoundsOnlyTheHandover(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	machine := f.machine(t)
 	f.saveChoice(t, machine)

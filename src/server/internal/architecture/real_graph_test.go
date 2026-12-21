@@ -80,6 +80,7 @@ func labels(cards []*lgtmv1.ArchitectureCard) string {
 }
 
 func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	job := f.succeed(false)
 	info := f.state(f.repo).GetGraph()
@@ -158,6 +159,7 @@ func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
 }
 
 func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -305,6 +307,7 @@ func description(item, label, summary string) *lgtmv1.ArchitecturePlanDescriptio
 // architecture_describe when it passes the same check, and is saved with its fingerprint, so the
 // agent is not asked for it again.
 func TestPlanDescriptionsCountAndAreSaved(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -335,6 +338,7 @@ func TestPlanDescriptionsCountAndAreSaved(t *testing.T) {
 // TestAFocusedBoardIsReadOverTheService asks the service for the board of some items: it holds
 // those items, it refuses more than the limit, and it says not found when the graph holds none.
 func TestAFocusedBoardIsReadOverTheService(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	job := f.succeed(false)
 	read := func(ids ...string) (*lgtmv1.ArchitectureBoard, error) {
@@ -360,6 +364,7 @@ func TestAFocusedBoardIsReadOverTheService(t *testing.T) {
 // marks a finding as not a problem, it leaves the count and stays dismissed after a refresh, and it
 // returns when the same check finds something new about the file.
 func TestADismissedFindingStaysApartUntilItSaysSomethingNew(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	big := func(lines uint32) *linkv1.ArchitectureScanFile {
 		return &linkv1.ArchitectureScanFile{Path: "server/orders/big.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
@@ -418,6 +423,7 @@ func TestADismissedFindingStaysApartUntilItSaysSomethingNew(t *testing.T) {
 // rename stays applied through every refresh, and is marked for a look once the file changed what it
 // offers. An edit inside the body of the file does not mark it.
 func TestACorrectionIsFlaggedWhenItsItemChanges(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	refund := func(hash, signature string) *linkv1.ArchitectureScanFile {
 		return &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
@@ -485,6 +491,7 @@ func TestACorrectionIsFlaggedWhenItsItemChanges(t *testing.T) {
 // a walkthrough as a flow, the flow is listed after a refresh, and a step whose code is gone is left
 // out and counted.
 func TestASavedFlowIsDrawnOnEveryBuild(t *testing.T) {
+	t.Parallel()
 	f := newRealFixture(t)
 	refund := &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
 		Language: "go", Process: "server", Lines: 10, Bytes: 200, Hash: "refund"}

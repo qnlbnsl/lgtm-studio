@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -104,6 +105,8 @@ type fakeHub struct {
 	progress int
 	// hold keeps every scan running.
 	hold bool
+	// afterStart runs under the hub lock after the next start reply is built.
+	afterStart func()
 	// forget answers UNKNOWN to every poll and read, as a client does after a restart.
 	forget bool
 	// corrupt damages every part of a result.
@@ -220,7 +223,12 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 			scan = &clientScan{result: packScan(h.t, h.next)}
 			h.scans[action.Start.GetJobId()] = scan
 		}
-		return reply(&linkv1.ArchitectureCallReply{Result: &linkv1.ArchitectureCallReply_Start{Start: h.status(action.Start.GetJobId(), scan)}})
+		status := h.status(action.Start.GetJobId(), scan)
+		if h.afterStart != nil {
+			h.afterStart()
+			h.afterStart = nil
+		}
+		return reply(&linkv1.ArchitectureCallReply{Result: &linkv1.ArchitectureCallReply_Start{Start: status}})
 	case *linkv1.ArchitectureCall_Poll:
 		defer h.mu.Unlock()
 		h.calls = append(h.calls, "poll")
@@ -766,17 +774,50 @@ func newID(t testing.TB) string {
 	return id
 }
 
-// openSQLite opens a new SQLite database with the real migrations.
+// Build the empty schema once. Closing all connections checkpoints the write-ahead
+// log before we read the file. Only the immutable file contents are shared.
+var sqliteSchema = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "architecture-schema-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "studio.sqlite")
+	ctx := context.Background()
+	db, err := store.OpenSQLite(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	err = db.Migrate(ctx, fixtureMigrations()...)
+	db.Close()
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
+// Each live fixture polls its database every few milliseconds. With 78 polling
+// services the race build misses job deadlines even on separate databases.
+var sqliteSlots = make(chan struct{}, 8)
+
+// openSQLite gives each fixture its own writable copy of the migrated database.
 func openSQLite(t *testing.T) *store.Store {
 	t.Helper()
-	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
+	sqliteSlots <- struct{}{}
+	t.Cleanup(func() { <-sqliteSlots })
+	schema, err := sqliteSchema()
+	if err != nil {
+		t.Fatalf("The SQLite schema could not be prepared: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "studio.sqlite")
+	if err := os.WriteFile(path, schema, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.OpenSQLite(t.Context(), path)
 	if err != nil {
 		t.Fatalf("The SQLite store could not be opened: %v", err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), fixtureMigrations()...); err != nil {
-		t.Fatalf("The migrations could not be applied on SQLite: %v", err)
-	}
 	return db
 }
 

@@ -152,6 +152,7 @@ func randomID(t *testing.T) string {
 }
 
 func TestCreateWaitingAndRead(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	key := bytes.Repeat([]byte{0x11}, 32)
 	before := len(e.feed(t))
@@ -238,6 +239,7 @@ func TestCreateWaitingAndRead(t *testing.T) {
 }
 
 func TestCreateWaitingListOrder(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	a := e.create(t, 1, "a", false)
 	b := e.create(t, 2, "b", false)
@@ -268,6 +270,7 @@ func TestCreateWaitingListOrder(t *testing.T) {
 }
 
 func TestApproveRenameAndNames(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m1 := e.create(t, 1, "box", false)
 	m2 := e.create(t, 2, "other", false)
@@ -385,6 +388,7 @@ func TestApproveRenameAndNames(t *testing.T) {
 	}
 
 	t.Run("NormalizeName", func(t *testing.T) {
+		t.Parallel()
 		accepted := map[string]string{
 			" Box ":                              "Box",
 			"Box":                                "Box",
@@ -421,6 +425,7 @@ func TestApproveRenameAndNames(t *testing.T) {
 }
 
 func TestDeleteWaitingSparesApproved(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 1, "box", false)
 
@@ -519,6 +524,7 @@ func TestDeleteWaitingSparesApproved(t *testing.T) {
 }
 
 func TestDeleteWaitingAndDeleteRecordRemovals(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 1, "box", true)
 	if err := e.write(t, func(ctx context.Context, tx *store.Tx) error {

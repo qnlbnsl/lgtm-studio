@@ -50,6 +50,7 @@ func (f *fixture) startAgentRun(req *linkv1.RunActionRequest) (*linkv1.CallToolR
 // then takes its title, its event, its concurrency group and its dispatch defaults from the file.
 // The second rehearsal of the move found such a run with the file's name as its title and no event.
 func TestAnAgentsFirstRunWaitsForTheListingOfItsCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.link.files = []*linkv1.ActionFile{dispatchFile()}
 	req := &linkv1.RunActionRequest{Path: buildYml, Commit: headTwo,
@@ -109,6 +110,7 @@ func TestAnAgentsFirstRunWaitsForTheListingOfItsCheckout(t *testing.T) {
 
 // A listing that fails answers the waiting call with a refusal, not with another wait.
 func TestAnAgentsRunRefusedWhenTheListingFails(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.link.listErr = errors.New("no checkout")
 	req := &linkv1.RunActionRequest{Path: buildYml, Commit: headTwo}
@@ -127,6 +129,7 @@ func TestAnAgentsRunRefusedWhenTheListingFails(t *testing.T) {
 // run_action refuses up front a file that the listing marks "Not run here", with the listed parts,
 // and refuses inputs that the file does not declare or that do not fit their type.
 func TestRunActionRefusesWhatTheListingDoesNotRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	listener := &linkv1.ActionFile{Path: checkYml, Name: "Retry", TriggerLines: []string{"workflow_run:"},
 		Unsupported: []string{"on.workflow_run"}}
@@ -156,6 +159,7 @@ func TestRunActionRefusesWhatTheListingDoesNotRun(t *testing.T) {
 // The inputs of a run follow the declared inputs of its file: each given value in its input's type,
 // and the default of each other input.
 func TestDispatchValuesFollowTheDeclaredInputs(t *testing.T) {
+	t.Parallel()
 	options := fileOptions(dispatchFile())
 	options.DispatchInputs = append(options.DispatchInputs,
 		dispatchInput{Name: "publish", Type: "boolean", HasDefault: true},

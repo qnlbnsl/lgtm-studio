@@ -27,6 +27,7 @@ func dialectFixture(t *testing.T, setup string) *sql.Tx {
 }
 
 func TestSQLiteDialectAgentWrites(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `
  CREATE TABLE agents(id TEXT PRIMARY KEY,last_item_number INT,thread_revision INT,last_turn INT,active_turn INT);
  CREATE TABLE thread_items(agent_id TEXT,number INT,turn INT,began_at TEXT,revision INT,kind TEXT,request_id TEXT);
@@ -56,6 +57,7 @@ func TestSQLiteDialectAgentWrites(t *testing.T) {
 }
 
 func TestSQLiteDialectAccountOwnership(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `CREATE TABLE github_accounts(login_key TEXT,login TEXT,connected_at TEXT,refused INT,user_id INT,via TEXT DEFAULT 'token',PRIMARY KEY(login_key,via)) STRICT`)
 	upsert := sqliteSQL(`
  INSERT INTO github_accounts (login_key, login, connected_at, refused, user_id)
@@ -74,6 +76,7 @@ func TestSQLiteDialectAccountOwnership(t *testing.T) {
 }
 
 func TestSQLiteDialectTime(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, "SELECT 1")
 	origin := time.Date(2024, 2, 29, 23, 59, 59, 999999123, time.UTC)
 	for _, c := range []struct {
@@ -102,6 +105,7 @@ func TestSQLiteDialectTime(t *testing.T) {
 }
 
 func TestSQLiteDialectArraysAndLocks(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `CREATE TABLE tasks(id TEXT,depends_on TEXT,files TEXT);
  INSERT INTO tasks VALUES ('a','["b"]','["x","y"]'), ('b','["a","c"]','[]'), ('c','[]','[]');`)
 	q := sqliteSQL(`WITH RECURSIVE reach(id) AS (
@@ -121,6 +125,7 @@ func TestSQLiteDialectArraysAndLocks(t *testing.T) {
 }
 
 func TestSQLiteDialectUsage(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `CREATE TABLE usage_turns(tokens INT, cost_pico_usd TEXT);
  INSERT INTO usage_turns VALUES (9223372036854775807,'18446744073709551616000001'), (1,'499999');`)
 	q := sqliteSQL(`SELECT coalesce(sum(tokens), 0)::text, round(sum(cost_pico_usd) / 1000000)::text,
@@ -133,6 +138,7 @@ func TestSQLiteDialectUsage(t *testing.T) {
 }
 
 func TestSQLiteDialectPreservesStatementsAfterLocks(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, "CREATE TABLE marks (id TEXT PRIMARY KEY, written_at TEXT)")
 	dialect := sqliteTx{started: "2026-04-12 10:00:00.123456789"}
 	q := dialect.sql(`SELECT pg_advisory_xact_lock(hashtextextended('terminals ' || $1, 0));
@@ -146,6 +152,7 @@ func TestSQLiteDialectPreservesStatementsAfterLocks(t *testing.T) {
 }
 
 func TestSQLiteDialectRetentionBatches(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `CREATE TABLE folder_operations(id TEXT PRIMARY KEY,state TEXT,retention_started_at TEXT);
  INSERT INTO folder_operations(id,state) VALUES('a','done'),('b','open'),('c','done');`)
 	q := sqliteSQL(`
@@ -175,6 +182,7 @@ func TestSQLiteDialectRetentionBatches(t *testing.T) {
 }
 
 func TestSQLiteDialectTestSelection(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `
  CREATE TABLE scoped(selection ANY,changed_paths TEXT) STRICT;
  CREATE TABLE merges(paths TEXT);
@@ -206,6 +214,7 @@ func TestSQLiteDialectTestSelection(t *testing.T) {
 }
 
 func TestSQLiteDialectFullProgress(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, `
  CREATE TABLE test_runs(id TEXT PRIMARY KEY,repository_id TEXT,full_branch TEXT,created_at TEXT,project_id TEXT,selection_error TEXT,full_certified INT);
  INSERT INTO test_runs VALUES ('ok','repo','main','2026-04-01',NULL,'',0),('old','repo','main','2026-03-01',NULL,'',0),
@@ -233,6 +242,7 @@ func TestSQLiteDialectFullProgress(t *testing.T) {
 }
 
 func TestSQLiteDialectTransactionClock(t *testing.T) {
+	t.Parallel()
 	tx := dialectFixture(t, "SELECT 1")
 	dialect := sqliteTx{started: "2026-04-12 10:00:00.123456789"}
 	q := dialect.sql(`SELECT CURRENT_TIMESTAMP, now(), transaction_timestamp(),

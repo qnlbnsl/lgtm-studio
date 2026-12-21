@@ -19,6 +19,7 @@ import (
 // of the file reaches the next sprint, and the kept copy stays. GetWorkflow answers with the
 // project's effective workflow, its file, its SHA-256 and the problems of the overrides.
 func TestKeptCopyAndGetWorkflow(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "workflow_copies"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

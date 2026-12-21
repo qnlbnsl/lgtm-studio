@@ -9,6 +9,7 @@ import (
 )
 
 func TestRecordPathsIncludeStatesAndComponents(t *testing.T) {
+	t.Parallel()
 	request := &linkv1.RecordMocksRequest{
 		Commit: "0123456789abcdef0123456789abcdef01234567",
 		Screens: []*linkv1.MockScreenRecord{{
@@ -31,6 +32,7 @@ func TestRecordPathsIncludeStatesAndComponents(t *testing.T) {
 }
 
 func TestScreenRevisionPreservesApprovalUntilChange(t *testing.T) {
+	t.Parallel()
 	approved := webv1.MockStatus_MOCK_STATUS_APPROVED
 	old := &screenState{rev: 3, status: approved}
 	rev, status := nextScreen(old, false)

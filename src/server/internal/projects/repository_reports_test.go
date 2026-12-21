@@ -232,7 +232,9 @@ func (f *repositoryMadeFixture) acceptCreationResult(t *testing.T, state *link.S
 }
 
 func TestRepositoryMadeEvidence(t *testing.T) {
+	t.Parallel()
 	t.Run("CapturedRootAndReplay", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)
 		f.replaceCurrentRoot(t)
@@ -270,6 +272,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("ContradictoryFacts", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		saved, folder := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{first: new("existing-commit")})
 		for _, tc := range []struct {
@@ -289,6 +292,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{"OmittedRemote", func(facts *linkv1.FolderFacts) { facts.RemoteOmitted = true }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				f.root.root = madeRoot
 				op := f.admitCreation(t)
 				f.replaceCurrentRoot(t)
@@ -307,6 +311,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("FixedRefusals", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		for _, tc := range []struct {
 			name     string
@@ -320,6 +325,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{"InitializationFailed", linkv1.RepositoryRefusal_REPOSITORY_REFUSAL_INITIALIZATION_FAILED, connect.CodeFailedPrecondition, "The machine could not initialize the repository."},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				op := f.admitCreation(t)
 				before := f.databaseTime(t)
 				f.applyMade(t, madeRefusal(op, tc.refusal))
@@ -334,6 +340,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("OrdinaryOutcomes", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		for _, tc := range []struct {
 			outcome         link.SettlementOutcome
@@ -348,6 +355,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{link.OutcomeHistoryRestored, "unknown", repositoryCreationUnknown},
 		} {
 			t.Run(string(tc.outcome), func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				op := f.admitCreation(t)
 				before := f.databaseTime(t)
 				cmd := madeCommand(op.row, op.call.name)
@@ -363,6 +371,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("Correlation", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op, other := f.admitCreation(t), f.admitCreation(t)
 		before, otherBefore := f.row(t, op.row), f.row(t, other.row)
@@ -374,6 +383,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{"Command", func(made *linkv1.RepositoryMade) { made.CommandId = other.row.command }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				made := op.evidence()
 				tc.edit(made)
 				f.applyMade(t, made)
@@ -383,6 +393,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			})
 		}
 		t.Run("Machine", func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			peer := f.registerPeer(t, "Other creation fixture")
 			f.open(t, peer, 0)
 			result, err := f.madeEvent(t, peer.ID, repositoryStreamID(t, f.reportFixture, peer.ID), 1, op.evidence())
@@ -396,6 +407,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 				name = "Add"
 			}
 			t.Run(name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				look := f.admit(t, projectMigrationID(t), add)
 				lookBefore := f.row(t, look)
 				made := op.evidence()
@@ -408,6 +420,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			})
 		}
 		t.Run("ValidAfterMismatches", func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			f.applyMade(t, op.evidence())
 			f.requireCreationReply(t, op)
 		})
@@ -415,6 +428,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 
 	// A settlement closes a creation only when its machine, operation and command all match (issue 1756).
 	t.Run("SettlementCorrelation", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		peer := f.registerPeer(t, "Other settlement fixture")
 		op, other := f.admitCreation(t), f.admitCreation(t)
@@ -429,6 +443,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			{"Command", f.machine, func(cmd *linkv1.Command) { cmd.Id = other.row.command }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				cmd := madeCommand(op.row, op.call.name)
 				tc.edit(cmd)
 				f.settle(t, tc.machine, cmd, link.OutcomeExpired)
@@ -437,6 +452,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			})
 		}
 		t.Run("ValidAfterMismatches", func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			f.settle(t, f.machine, madeCommand(op.row, op.call.name), link.OutcomeExpired)
 			f.requireCreationFailure(t, op, "failed", connect.CodeDeadlineExceeded, "The machine did not take the folder command.")
 			f.requireUnchanged(t, other.row, otherBefore)
@@ -444,6 +460,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("NoEvidence", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)
 		before := f.row(t, op.row)
@@ -461,8 +478,10 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("FolderSeenCannotSettleCreation", func(t *testing.T) {
+		t.Parallel()
 		for _, arm := range []string{"Facts", "Refusal"} {
 			t.Run(arm, func(t *testing.T) {
+				t.Parallel()
 				f := newRepositoryMadeFixture(t)
 				op := f.admitCreation(t)
 				before := f.row(t, op.row)
@@ -482,6 +501,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("SettlementKinds", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		for _, add := range []bool{false, true} {
 			name := "Inspect"
@@ -489,6 +509,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 				name = "Add"
 			}
 			t.Run("MakeCannotSettle"+name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				look := f.admit(t, projectMigrationID(t), add)
 				before := f.row(t, look)
 				f.settle(t, f.machine, madeCommand(look, "new-repository"), link.OutcomeExpired)
@@ -503,6 +524,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 			})
 		}
 		t.Run("LookCannotSettleCreation", func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			op := f.admitCreation(t)
 			before := f.row(t, op.row)
 			f.settle(t, f.machine, lookCommand(op.row), link.OutcomeDone)
@@ -523,6 +545,7 @@ func TestRepositoryMadeEvidence(t *testing.T) {
 	})
 
 	t.Run("Removed", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)
 		f.exec(t, `UPDATE folder_operations SET state = 'failed', failure = 'machine_removed',
@@ -536,6 +559,7 @@ retention_started_at = clock_timestamp() WHERE id = $1`, op.row.id)
 	})
 
 	t.Run("RowLockBeforeAttachment", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)
 		f.exec(t, `
@@ -580,6 +604,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_observe_creation_attachment();`)
 	})
 
 	t.Run("AtomicRollback", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		op := f.admitCreation(t)
 		before := f.row(t, op.row)
@@ -623,6 +648,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_refuse_creation_feed();`)
 }
 
 func testRepositoryMadeFeedRefresh(t *testing.T) {
+	t.Parallel()
 	f := newRepositoryMadeFixture(t)
 	add, caller := startRepositoryAdd(t, f.reportFixture, f.machine, nil, "~/manual")
 	op := f.admitCreation(t)
@@ -664,8 +690,10 @@ func testRepositoryMadeFeedRefresh(t *testing.T) {
 }
 
 func TestRepositoryMadeSharesAttachment(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"ManualThenCreation", "CreationThenManual"} {
 		t.Run(order, func(t *testing.T) {
+			t.Parallel()
 			f := newRepositoryMadeFixture(t)
 			op := f.admitCreation(t)
 			manualFacts := repositoryOrigin{

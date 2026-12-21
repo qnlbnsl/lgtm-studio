@@ -21,6 +21,7 @@ import (
 )
 
 func TestReviewEndedAttemptReplay(t *testing.T) {
+	t.Parallel()
 	var outputs attemptOutputs
 	outputs.open("old")
 	outputs.put("old", 0, []byte("synthetic-private-continuation"), "")
@@ -43,6 +44,7 @@ func TestReviewEndedAttemptReplay(t *testing.T) {
 }
 
 func TestReviewServerEndedAttemptReplay(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "sign_in_ended_output")
 	machine := f.addMachine(t, "Terminal machine", HarnessClaude)
 	f.link.online[machine] = true
@@ -95,6 +97,7 @@ func TestReviewServerEndedAttemptReplay(t *testing.T) {
 }
 
 func TestLegacyClaudeTerminalCleanup(t *testing.T) {
+	t.Parallel()
 	current := Migrations()
 	before := fstest.MapFS{}
 	entries, err := fs.ReadDir(current.Files, ".")

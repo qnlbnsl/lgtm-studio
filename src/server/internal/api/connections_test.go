@@ -14,6 +14,7 @@ import (
 
 // GetServer lists the Connection service once it is mounted, and each of its calls needs a session.
 func TestConnectionServiceRoutes(t *testing.T) {
+	t.Parallel()
 	for _, mounted := range []bool{false, true} {
 		options := agentRouterOptions(t, sessionDatabase{})
 		if mounted {

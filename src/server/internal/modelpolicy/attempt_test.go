@@ -10,6 +10,7 @@ import (
 )
 
 func TestDefinitiveRefusalRetriesButUncertainAttemptMustReconcile(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	load := s.options.Inventory
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
@@ -73,6 +74,7 @@ func TestDefinitiveRefusalRetriesButUncertainAttemptMustReconcile(t *testing.T) 
 }
 
 func TestUncertainAttemptSurvivesServiceRestartAndNumberedCleanupReconciles(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	var resolution string
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -111,6 +113,7 @@ func TestUncertainAttemptSurvivesServiceRestartAndNumberedCleanupReconciles(t *t
 }
 
 func TestUndispatchedRestartPreservesReviewAuthor(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer,work_area integer,required_capabilities integer[] DEFAULT '{}',complexity_reason text,classification_revision bigint DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,files text[] DEFAULT '{}',state text,holder_agent_id text,read_only_boundary boolean DEFAULT false);
@@ -172,6 +175,7 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,stat
 }
 
 func TestPersonalCancelUndispatchedStart(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "cancel.db"))
 	if err != nil {
 		t.Fatal(err)

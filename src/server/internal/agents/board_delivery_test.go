@@ -16,6 +16,7 @@ import (
 // Exercise the persisted outbox, the deferred notice queue and the check
 // immediately before transport. No model or connected client is needed.
 func TestBoardDeliveryBoundary(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
@@ -144,6 +145,7 @@ func TestBoardDeliveryBoundary(t *testing.T) {
 // A receiver busy on a different machine must not deadlock the caller.
 // Its own sweep delivers the committed post once after releasing the lock.
 func TestConcurrentMachineBoardDelivery(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	if err := f.db.Migrate(t.Context(), append(workersParts(), board.Migrations())...); err != nil {
@@ -195,6 +197,7 @@ func TestConcurrentMachineBoardDelivery(t *testing.T) {
 // Personal uses the same queue, including the nonblocking machine lock,
 // thread links and the last check before transport.
 func TestPersonalBoardDispatch(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	if err := f.db.Migrate(t.Context(), append(workersParts(), chats.Migrations(), board.Migrations())...); err != nil {
 		t.Fatal(err)

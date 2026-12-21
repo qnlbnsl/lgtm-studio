@@ -16,6 +16,7 @@ import (
 )
 
 func TestWatchClientsSharedFollower(t *testing.T) {
+	t.Parallel()
 	f := newClientsWatchFixture(t)
 	initial := f.create(t, "initial machine")[0]
 	token, err := f.sessions.Issue(t.Context())

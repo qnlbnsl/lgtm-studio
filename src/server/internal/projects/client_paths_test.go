@@ -7,6 +7,7 @@ import (
 )
 
 func TestWindowsReportedCreationPath(t *testing.T) {
+	t.Parallel()
 	const parent = "D:\\My Projects\\code"
 	const repo = parent + "\\checkout"
 	if got, ok := cleanParentFolder(parent); !ok || got != parent {

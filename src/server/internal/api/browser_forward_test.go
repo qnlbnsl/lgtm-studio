@@ -44,6 +44,7 @@ func (client *pageClient) Call(ctx context.Context, machine string, request mach
 }
 
 func TestBrowserForwardLease(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "pages.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +131,7 @@ func TestBrowserForwardLease(t *testing.T) {
 }
 
 func TestBrowserForwardBareOrigin(t *testing.T) {
+	t.Parallel()
 	if !matchingPage("http://localhost:4179", "http://localhost:4179/") || matchingPage("http://localhost:4179", "http://localhost:4179/other") {
 		t.Fatal("the native browser canonicalizes the root slash only")
 	}

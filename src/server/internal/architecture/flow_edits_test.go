@@ -16,6 +16,7 @@ import (
 // note of a stop of the tour. Both edits are drawn again after a refresh, on both stores. A step
 // that is gone leaves its edit listed and not applied.
 func TestEditedFlowStepsAndTourStopsSurviveEveryBuild(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, func(t *testing.T, f *fixture) {
 		started := f.startJob(true, false)
 		f.planning(started.GetId())

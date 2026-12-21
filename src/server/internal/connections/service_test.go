@@ -213,6 +213,7 @@ func noToken(t *testing.T, msg proto.Message) {
 
 // The owner connects an account, finds its repositories, sees the stored one, and removes it.
 func TestConnectSearchAndDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "connections_flow")
 	ctx := t.Context()
 	f.github.setToken(octoToken, "Octo")
@@ -297,6 +298,7 @@ VALUES ('repo-alpha', 'alpha', 'main', 'ssh://github.com/octo/Alpha', false, fal
 
 // Refused requests store nothing, and a token at the byte limit reaches GitHub and connects.
 func TestConnectRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "connections_refusals")
 	ctx := t.Context()
 
@@ -345,6 +347,7 @@ func TestConnectRefusals(t *testing.T) {
 
 // A search pages through every account, and an account whose token GitHub refuses is marked.
 func TestSearchPagesAndMarksRefusedAccounts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "connections_pages")
 	ctx := t.Context()
 	f.github.setToken(octoToken, "octo")
@@ -430,6 +433,7 @@ func TestSearchPagesAndMarksRefusedAccounts(t *testing.T) {
 
 // The production address of GitHub's API is HTTPS; plain HTTP is allowed only to loopback.
 func TestNewServiceChecksTheAPIAddress(t *testing.T) {
+	t.Parallel()
 	for _, base := range []string{"http://api.github.com", "ftp://127.0.0.1", "https://user:pw@api.github.com", "https://api.github.com/path?q=1"} {
 		if _, err := connections.NewService(nil, &memorySecrets{}, connections.Options{APIBase: base}); err == nil {
 			t.Errorf("NewService accepted the address %q.", base)
@@ -459,6 +463,7 @@ func (c *cancelingSecrets) WriteSecret(ctx context.Context, name string, value [
 // request key that was used for another account, and a late retry of an earlier connection, change
 // nothing in OpenBao. A new account whose row does not commit leaves no token behind.
 func TestKeyedConnectWritesTheTokenOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "connections_keyed")
 	ctx := t.Context()
 	const newerOctoToken = "ghp_octoNEWERtokenThatReplacesTheOld4"
@@ -550,6 +555,7 @@ func (g *beginGate) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndD
 // A's cleanup runs while B has not committed yet. After both calls the account is connected, so
 // its token from B must still be in OpenBao.
 func TestConcurrentConnectKeepsTheStoredToken(t *testing.T) {
+	t.Parallel()
 	config := storetest.NewDatabase(t, "connections_race")
 	gate := &beginGate{release: make(chan struct{})}
 	config.ConnConfig.Tracer = gate
@@ -629,6 +635,7 @@ SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() A
 }
 
 func TestDesktopChecksGitHubTokens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "desktop_github")
 	ctx := t.Context()
 	f.github.setToken(octoToken, "octo")

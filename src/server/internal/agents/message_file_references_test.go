@@ -14,6 +14,7 @@ import (
 )
 
 func TestSendMessageFileReference(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	foreign := f.idleLead(t, f.connected)

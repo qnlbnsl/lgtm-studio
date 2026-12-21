@@ -17,6 +17,7 @@ import (
 // the cancellation at an earlier event, so the owner receives the cancellation first. A stop staged
 // at the same event as the cancellation and enqueued after it follows the cancellation.
 func TestCoveredResultsSettleByStagedEventNumber(t *testing.T) {
+	t.Parallel()
 	const (
 		agent = "019abcde-0001-7000-8000-000000000001"
 		start = "019abcde-0002-7000-8000-000000000002"

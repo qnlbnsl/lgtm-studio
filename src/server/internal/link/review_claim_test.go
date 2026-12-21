@@ -20,6 +20,7 @@ import (
 )
 
 func TestClaimScanAfterExhaustedAttempt(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC)
 	f, _ := newCommandDecisionClock(t, now)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "exhausted scan")
@@ -52,6 +53,7 @@ func TestClaimScanAfterExhaustedAttempt(t *testing.T) {
 }
 
 func TestCommandDecisionTimeBoundaries(t *testing.T) {
+	t.Parallel()
 	claimTime := time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC)
 	sweepTime := claimTime.Add(time.Hour)
 	f, setClock := newCommandDecisionClock(t, claimTime)
@@ -104,6 +106,7 @@ func newCommandDecisionClock(t *testing.T, at time.Time) (*presenceFixture, func
 }
 
 func TestApprovedRemovalFinalizesPendingRestart(t *testing.T) {
+	t.Parallel()
 	var armed atomic.Bool
 	atCommit := make(chan uint32, 1)
 	held, release := storetest.Signal(t)

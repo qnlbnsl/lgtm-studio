@@ -42,6 +42,7 @@ func runFixture(t *testing.T, dir, program string, args ...string) string {
 }
 
 func TestGoFixture(t *testing.T) {
+	t.Parallel()
 	dir, source := fixture(t, map[string]string{
 		"go.mod":        "module example.test/project\n\ngo 1.22\n",
 		"base/value.go": "package base\nconst Value = 42",
@@ -89,6 +90,7 @@ func TestApp(t *testing.T) { if Result != 42 { t.Fail() } }`,
 }
 
 func TestTypeScriptFixture(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node.js is unavailable")
 	}

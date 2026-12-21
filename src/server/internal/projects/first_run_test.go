@@ -73,6 +73,7 @@ func (f *setupFixture) applyScanned(t *testing.T, report *linkv1.FolderScanned) 
 // report in the order of the request, marks a repository that Studio already has, and maps a
 // refusal.
 func TestScanFolders(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	saved := seedSprintFiveRepository(t, f.observer)
 	f.addFolder(t, f.machine, saved, "/work/tool", nil)
@@ -159,6 +160,7 @@ func TestScanFolders(t *testing.T) {
 // TestScanFoldersDisagreeingPages checks that a page whose count of pages differs from the first
 // fails the scan.
 func TestScanFoldersDisagreeingPages(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	done := make(chan operationResult, 1)
 	go func() {
@@ -174,6 +176,7 @@ func TestScanFoldersDisagreeingPages(t *testing.T) {
 
 // TestListFolders checks the folder tree's list of child folders and its refusal.
 func TestListFolders(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	list := func(path string) operationResult {
 		return runProjectCall(t.Context(), f.service.ListFolders, &webv1.ListFoldersRequest{ClientId: f.machine, Path: path})
@@ -220,6 +223,7 @@ func TestListFolders(t *testing.T) {
 // TestSetUpRepositoryNameAndParent checks a set-up with a chosen folder name and parent folder,
 // the clone's report into that parent, and the two new refusals of a parent.
 func TestSetUpRepositoryNameAndParent(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-chosen").GetId()
 	setUp := func(key string, name, parent *string) operationResult {

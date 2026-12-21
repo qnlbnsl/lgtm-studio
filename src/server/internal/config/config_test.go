@@ -58,9 +58,11 @@ func verifiesServer(c *tls.Config, host string) bool {
 }
 
 func TestReadServerSettings(t *testing.T) {
+	t.Parallel()
 	secret := writeSecret(t, hexPassword+"\n", 0o440)
 
 	t.Run("loopback defaults", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE": secret,
 			"LGTM_WEB_PASSWORD":           webPassword,
@@ -103,6 +105,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("website publishing address differs from server listener", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE": secret,
 			"LGTM_WEB_ADDRESS":            "0.0.0.0",
@@ -113,6 +116,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("listener address derives the public origin", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE": secret,
 			"LGTM_LISTEN_ADDR":            "127.0.0.1:9191",
@@ -123,6 +127,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("complete Compose environment", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_WEB_PASSWORD":            webPassword,
 			"LGTM_LISTEN_ADDR":             ":8080",
@@ -164,6 +169,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("explicit database settings", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE": secret,
 			"LGTM_POSTGRES_HOST":          "[::1]",
@@ -181,6 +187,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("opt-in decides plaintext to the private service", func(t *testing.T) {
+		t.Parallel()
 		with := map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE": secret,
 			"LGTM_POSTGRES_HOST":          "postgres",
@@ -209,6 +216,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("other hosts verify TLS even with the opt-in", func(t *testing.T) {
+		t.Parallel()
 		for _, host := range []string{"db", "openbao", "postgres.example.test", "db.internal", "pg", "192.0.2.10", "postgresql", "Postgres"} {
 			for _, optIn := range []string{"", "true"} {
 				values := map[string]string{
@@ -230,6 +238,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("web password stays optional for reconciliation", func(t *testing.T) {
+		t.Parallel()
 		for name, values := range map[string]map[string]string{
 			"unset": {"LGTM_POSTGRES_PASSWORD_FILE": secret},
 			"empty": {"LGTM_POSTGRES_PASSWORD_FILE": secret, "LGTM_WEB_PASSWORD": ""},
@@ -249,6 +258,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("web password keeps its bytes", func(t *testing.T) {
+		t.Parallel()
 		for _, value := range []string{" ", "  lead", "trail  ", "tab\tinside", "ünï", "a\nb", strings.Repeat("x", 5000), "\xff\xfe"} {
 			cfg := mustLoad(t, map[string]string{"LGTM_POSTGRES_PASSWORD_FILE": secret, "LGTM_WEB_PASSWORD": value})
 			if cfg.Password != value {
@@ -258,6 +268,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("malformed origin configuration is retained", func(t *testing.T) {
+		t.Parallel()
 		cfg := mustLoad(t, map[string]string{
 			"LGTM_POSTGRES_PASSWORD_FILE":  secret,
 			"LGTM_PUBLIC_URL":              "not a url at all",
@@ -278,6 +289,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("password file protection", func(t *testing.T) {
+		t.Parallel()
 		refused := map[string]os.FileMode{
 			"world readable":  0o644,
 			"world writable":  0o666,
@@ -328,6 +340,7 @@ func TestReadServerSettings(t *testing.T) {
 	})
 
 	t.Run("password file format", func(t *testing.T) {
+		t.Parallel()
 		compose := func(content string) (Config, error) {
 			return Load(lookupOf(map[string]string{
 				"LGTM_POSTGRES_PASSWORD_FILE": writeSecret(t, content, 0o440),
@@ -379,6 +392,7 @@ func TestReadServerSettings(t *testing.T) {
 }
 
 func TestSettingsErrorsRedactValues(t *testing.T) {
+	t.Parallel()
 	secret := writeSecret(t, hexPassword+"\n", 0o440)
 	base := func() map[string]string {
 		return map[string]string{
@@ -401,6 +415,7 @@ func TestSettingsErrorsRedactValues(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			values := base()
 			values[c.setting] = c.value
 			cfg, err := Load(lookupOf(values))
@@ -426,6 +441,7 @@ func TestSettingsErrorsRedactValues(t *testing.T) {
 	}
 
 	t.Run("password file formats", func(t *testing.T) {
+		t.Parallel()
 		const leaked = "leaked-secret-9c1d"
 		for name, setup := range map[string]func() map[string]string{
 			"world readable": func() map[string]string {
@@ -452,6 +468,7 @@ func TestSettingsErrorsRedactValues(t *testing.T) {
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				values := setup()
 				cfg, err := Load(lookupOf(values))
 				if err == nil {
@@ -474,6 +491,7 @@ func TestSettingsErrorsRedactValues(t *testing.T) {
 	})
 
 	t.Run("later-stage settings survive a database error", func(t *testing.T) {
+		t.Parallel()
 		values := base()
 		values["LGTM_POSTGRES_PORT"] = "bad"
 		values["LGTM_PUBLIC_URL"] = "https://app.example.test"
@@ -493,6 +511,7 @@ func TestSettingsErrorsRedactValues(t *testing.T) {
 	})
 
 	t.Run("web password is not echoed even when it is the invalid value", func(t *testing.T) {
+		t.Parallel()
 		values := base()
 		values["LGTM_POSTGRES_PORT"] = webPassword
 		_, err := Load(lookupOf(values))

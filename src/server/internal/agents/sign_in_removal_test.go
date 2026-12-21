@@ -10,6 +10,7 @@ import (
 )
 
 func TestSignInInAgentWatch(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	lead := f.lead(t, f.machine(t), "idle", true)
 	id := recordsID(t)
@@ -27,6 +28,7 @@ func TestSignInInAgentWatch(t *testing.T) {
 }
 
 func TestSignInRemovalExplainsStop(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	lead := f.lead(t, f.machine(t), "idle", true)
 	owner := stopOwnerSignInRemoved

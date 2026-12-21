@@ -21,6 +21,7 @@ import (
 )
 
 func TestLinkRevisionTwoMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	cfg := storetest.NewDatabase(t, "public")
 	s, err := store.Open(ctx, cfg, store.ConnectionPolicy{})
@@ -131,6 +132,7 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 	}
 
 	t.Run("command stage and indexes", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		stage := fixtureStreamID(t)
 		const stagedWatermark int64 = math.MaxInt64
 		folderPayload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_LookAtFolder{
@@ -165,6 +167,7 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 			{"stage on a terminal row", terminal, proto.String("done"), proto.Int64(43)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the migration database and its observer.
 				requireLinkMigrationConstraint(t, obs, "23514", `UPDATE link_commands
 					SET staged_outcome = $2, staged_event_number = $3 WHERE id = $1`, tc.id, tc.outcome, tc.number)
 			})
@@ -207,6 +210,7 @@ func TestLinkRevisionTwoMigration(t *testing.T) {
 	})
 
 	t.Run("run boundaries and removal", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		run, superseded := fixtureStreamID(t), fixtureStreamID(t)
 		outboxFixtureExec(t, obs, `INSERT INTO link_runs (machine_id, run_id, replay_through)
 			VALUES ($1, $2, $4), ($1, $3, $4), ($5, $2, 0)`, approved.ID, run, superseded, int64(math.MaxInt64), waiting.ID)

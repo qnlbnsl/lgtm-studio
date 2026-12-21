@@ -18,6 +18,7 @@ var lowercaseUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // identifier of its receipt, so the machine answers it from its record; another request under the
 // key is refused.
 func TestReceiptKeepsTheCallIdentifier(t *testing.T) {
+	t.Parallel()
 	receipts := NewReceipts(migrated.NewStore(t, "machinecalls_receipts"))
 	header := func(keys ...string) http.Header {
 		h := http.Header{}

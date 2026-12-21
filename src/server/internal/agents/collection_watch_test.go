@@ -30,7 +30,9 @@ import (
 const leadsCollectionTopic = "agents"
 
 func TestAgentCollectionWatches(t *testing.T) {
+	t.Parallel()
 	t.Run("SnapshotChangesAndRefresh", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		firstMachine, secondMachine := f.machine(t), f.machine(t)
 		f.saveChoice(t, firstMachine)
@@ -90,6 +92,7 @@ func TestAgentCollectionWatches(t *testing.T) {
 	})
 
 	t.Run("IdleSessionRevocationWinsOverRefresh", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		client, token, sessions := serveCollections(t, f, nil)
 		agents, harnesses := openCollections(t, client, token)
@@ -108,6 +111,7 @@ func TestAgentCollectionWatches(t *testing.T) {
 	// This case waits for the shared follower's periodic session check, every 30 seconds in the watch, which has no setting
 	// in this package. It took 34 seconds alone with the race detector on 2026-11-29.
 	t.Run("SessionRevocationWhileIdleAndBlocked", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		machine := f.machine(t)
 		choice := f.saveChoice(t, machine)
@@ -143,6 +147,7 @@ func TestAgentCollectionWatches(t *testing.T) {
 // TestAgentCollectionStateRevision requires the thread revision at which the lead's state last
 // changed, not the head of its thread, on the snapshot and on a later save (issue 1746).
 func TestAgentCollectionStateRevision(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	machine := f.machine(t)
 	choice := f.saveChoice(t, machine)
@@ -258,6 +263,7 @@ func requireCollectionSnapshots(t *testing.T, agents *connect.ServerStreamForCli
 	t.Helper()
 	// Report the two stubs independently when neither returns a snapshot.
 	t.Run("Leads", func(t *testing.T) {
+		// Serial. The caller checks both snapshots before consuming more frames.
 		a := nextCollectionFrame(t, agents, "the lead snapshot")
 		if a.GetPosition() == nil || a.GetPosition().GetValue() != position || a.GetAll() == nil ||
 			!slices.EqualFunc(a.GetAll().GetAgents(), leads, func(a, b *webv1.Agent) bool { return proto.Equal(a, b) }) {
@@ -265,6 +271,7 @@ func requireCollectionSnapshots(t *testing.T, agents *connect.ServerStreamForCli
 		}
 	})
 	t.Run("Choices", func(t *testing.T) {
+		// Serial. The caller checks both snapshots before consuming more frames.
 		c := nextCollectionFrame(t, harnesses, "the choice snapshot")
 		if c.GetPosition() == nil || c.GetPosition().GetValue() != position || c.GetAll() == nil ||
 			!slices.EqualFunc(c.GetAll().GetChoices(), choices, func(a, b *webv1.HarnessChoice) bool { return proto.Equal(a, b) }) {

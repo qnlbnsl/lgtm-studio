@@ -10,6 +10,7 @@ import (
 )
 
 func TestReviewLegacyGitMessageEffortPresence(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	original := &v1.GitMessagesModel{Harness: "codex", ModelId: "gpt-6-luna"}
 	data, _ := proto.Marshal(&v1.ServiceSettings{GitMessages: original})
@@ -37,6 +38,7 @@ func TestReviewLegacyGitMessageEffortPresence(t *testing.T) {
 }
 
 func TestGitCompatibilityEffortPresence(t *testing.T) {
+	t.Parallel()
 	for _, effort := range []string{"", "high"} {
 		chosen := &v1.GitMessagesModel{Harness: "codex", ModelId: "gpt-6-luna"}
 		if effort != "" {

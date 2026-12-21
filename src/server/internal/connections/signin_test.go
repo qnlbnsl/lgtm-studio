@@ -334,6 +334,7 @@ func (f *signInFixture) await(t *testing.T, ctx context.Context, id string) *web
 // TestDeviceSignIn runs the device flow against the fake GitHub: pending answers and slow_down
 // until approval, then the stored account, the installations and the identity.
 func TestDeviceSignIn(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "device_sign_in")
 	f.github.repos = []standInRepo{repo("Octo", "alpha", true, "")}
 	ctx := session(1)
@@ -414,6 +415,7 @@ func TestDeviceSignIn(t *testing.T) {
 
 // TestDeviceSignInEnds checks the expired, denied and canceled sign-ins.
 func TestDeviceSignInEnds(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "device_sign_in_ends")
 	ctx := session(1)
 	for answer, want := range map[string]webv1.GithubSignInState{
@@ -469,6 +471,7 @@ func (f *signInFixture) signIn(t *testing.T) {
 // TestSignInPushToken checks GetPushToken for a clone and for a repository folder from the
 // sign-in, the cap of the reported expiry, and the renewal with the refresh token.
 func TestSignInPushToken(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "sign_in_push_token")
 	f.github.repos = []standInRepo{repo("Octo", "alpha", true, "")}
 	f.github.noEmails = true
@@ -577,6 +580,7 @@ func keysOf(values url.Values) []string {
 // registered on GitHub once, with a key that GitHub already lists and one that GitHub refuses as
 // already in use.
 func TestSigningKeys(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "signing_keys")
 	ctx := t.Context()
 	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -662,6 +666,7 @@ func signingKey(n int) string {
 // key of a removed machine, and deletes every key on sign-out while the token still works. A key
 // that GitHub does not delete leaves the sign-out done and is named in the log by its fingerprint.
 func TestSigningKeysDeleted(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "signing_keys_deleted")
 	ctx := t.Context()
 	if err := f.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -798,6 +803,7 @@ func keyFingerprint(t *testing.T, key string) string {
 // TestSignInFinishesBeforeStop checks that the server's worker of the sign-ins waits for a sign-in
 // that GitHub approved before the server stopped, and that no sign-in starts after the stop.
 func TestSignInFinishesBeforeStop(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "sign_in_finishes_before_stop")
 	reached, release := make(chan struct{}, 1), make(chan struct{})
 	f.github.locked(func() { f.github.userReached, f.github.userRelease = reached, release })
@@ -844,6 +850,7 @@ func TestSignInFinishesBeforeStop(t *testing.T) {
 // that ListGitHubAccounts reports it, that a repository that the sign-in does not cover then uses
 // the machine's own credentials, and that a sign-out returns the mode to the token. Issue 2095.
 func TestSignInMode(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t, "sign_in_mode")
 	f.github.repos = []standInRepo{repo("Octo", "alpha", true, "")}
 	f.signIn(t)

@@ -14,6 +14,7 @@ import (
 )
 
 func TestSendNowCancelsAndPromptsBeforeWaitingMessages(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -103,6 +104,7 @@ func TestSendNowCancelsAndPromptsBeforeWaitingMessages(t *testing.T) {
 }
 
 func TestSendNowOnIdleAndWhenCancellationFails(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	reply, err := callAction(t, f.actionsFixture, f.client.SendMessage, &webv1.SendMessageRequest{

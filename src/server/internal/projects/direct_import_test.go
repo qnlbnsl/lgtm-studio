@@ -11,6 +11,7 @@ import (
 )
 
 func TestDirectImportDiscoveryAssignments(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "discovery_assignments"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal(err)

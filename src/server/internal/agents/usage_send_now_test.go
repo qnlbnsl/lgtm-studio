@@ -8,6 +8,7 @@ import (
 )
 
 func TestSendNowLeadsTheUsageQueueAfterReset(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	slot := holdAccount(t, f.actionsFixture, lead)

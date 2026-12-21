@@ -12,6 +12,7 @@ import (
 )
 
 func TestRepositoryFullRunTrendCountsFinishedProjectRunsByWeek(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	monday := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

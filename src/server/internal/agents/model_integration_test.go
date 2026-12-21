@@ -22,6 +22,7 @@ import (
 )
 
 func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The model policy schema could not be installed: %v", err)
@@ -184,6 +185,7 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 }
 
 func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
@@ -237,6 +239,7 @@ func TestGovernedWorkerDefinitiveQuotaRefusalRetriesOnce(t *testing.T) {
 }
 
 func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
@@ -302,6 +305,7 @@ func TestGovernedAdHocTestWriterStartsAgainstVerifiedBuilder(t *testing.T) {
 }
 
 func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -323,12 +327,14 @@ func TestReviewLegacyQueuedFollowupSurvivesPolicyEnablement(t *testing.T) {
 }
 
 func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
+	t.Parallel()
 	for _, selected := range []bool{false, true} {
 		name := "without a model selection"
 		if selected {
 			name = "with a blocked model selection"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newSteerFixture(t)
 			lead := f.idleLead(t, f.connected)
 			if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
@@ -367,6 +373,7 @@ func TestOwnerMessagesDoNotValidateModelBinding(t *testing.T) {
 }
 
 func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)
@@ -407,6 +414,7 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 	// The stored origin supplies owner authority. Missing bindings never supply it.
 	for _, sender := range []struct{ name, id string }{{"lead", f.leadReport.agent}, {"worker", worker.ID}} {
 		t.Run(sender.name+" requires a binding", func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			storetest.Exec(t, f.observer, "UPDATE thread_items SET origin='agent',origin_agent_id=$3 WHERE agent_id=$1 AND number=$2", worker.ID, message.Item, sender.id)
 			for _, action := range []*linkv1.Command{command, {Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{AgentId: worker.ID, StartId: worker.StartID, Turn: message.Item}}}} {
 				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
@@ -422,6 +430,7 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 }
 
 func TestGovernedReviewerRepair(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)

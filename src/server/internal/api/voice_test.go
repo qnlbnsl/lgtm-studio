@@ -11,6 +11,7 @@ import (
 )
 
 func TestVoiceCallRequiresOriginAndSession(t *testing.T) {
+	t.Parallel()
 	h := api.NewHandler(api.Options{Voice: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unguarded call") }), CheckOrigin: func(req *http.Request) (auth.CookieMode, error) {
 		var mode auth.CookieMode
 		if req.Header.Get("Origin") != "https://studio.example" {

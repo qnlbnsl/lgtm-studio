@@ -31,6 +31,7 @@ func configuredGrok(t *testing.T) codec {
 }
 
 func TestGrokSpeech(t *testing.T) {
+	t.Parallel()
 	c := configuredGrok(t)
 	sent, err := c.encode(&v.HostFrame{Payload: &v.HostFrame_Audio{Audio: &v.InputAudio{Pcm: []byte{0, 1}}}})
 	if err != nil || len(sent) != 1 || sent[0]["type"] != "input_audio_buffer.append" || sent[0]["audio"] != "AAE=" {
@@ -70,6 +71,7 @@ func TestGrokSpeech(t *testing.T) {
 }
 
 func TestGrokToolBatch(t *testing.T) {
+	t.Parallel()
 	c := configuredGrok(t)
 	for _, id := range []string{"a", "b"} {
 		frames, err := c.decode([]byte(`{"type":"response.function_call_arguments.done","response_id":"r","call_id":"` + id + `","name":"get_status","arguments":"{\"lead_ref\":\"lead\"}"}`))
@@ -104,6 +106,7 @@ func TestGrokToolBatch(t *testing.T) {
 }
 
 func TestGrokRefusals(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		`{"type":"error","error":{"message":"private"}}`,
 		`{"type":"response.output_audio.delta","response_id":"r","delta":"?"}`,
@@ -120,6 +123,7 @@ func TestGrokRefusals(t *testing.T) {
 }
 
 func TestGrokOnlyDispatchesTheCompletedTurn(t *testing.T) {
+	t.Parallel()
 	for _, end := range []string{
 		`{"type":"response.done","response":{"id":"r","status":"cancelled"}}`,
 		`{"type":"response.done","response":{"id":"another","status":"completed"}}`,

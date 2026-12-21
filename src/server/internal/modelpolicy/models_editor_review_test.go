@@ -14,6 +14,7 @@ import (
 )
 
 func TestRepositoryPreviewSourcesCanSaveRepository(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	save(t, s, "project-first", projectScope(), emptyLead())
 	var preview *v1.ResolvedModelDefaults
@@ -42,6 +43,7 @@ func TestRepositoryPreviewSourcesCanSaveRepository(t *testing.T) {
 }
 
 func TestForbiddenEditorRungNamesItsMissingTag(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, serviceScope())
 	req := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: serviceScope(), BaseRevision: v.Local.Revision, PreviewSources: v.Sources, Edits: []*v1.ModelDefaultsEdit{{Change: &v1.ModelDefaultsEdit_WorkOverride{WorkOverride: &v1.ModelWorkOverride{
@@ -56,6 +58,7 @@ func TestForbiddenEditorRungNamesItsMissingTag(t *testing.T) {
 }
 
 func TestEditorProjectsAuthoritativeChoicePermissions(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, serviceScope())
 	// Reflection keeps this regression runnable before the public projection is extended.
@@ -83,6 +86,7 @@ func editorInventory(t *testing.T, s *Service) {
 }
 
 func TestEditorPermissionsRespectEachKindAndWithdrawnTags(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	editorInventory(t, s)
 	check := func(withdrawn bool) {
@@ -127,6 +131,7 @@ func TestEditorPermissionsRespectEachKindAndWithdrawnTags(t *testing.T) {
 }
 
 func TestEditorChoicesDoNotOverflowSaveReceipts(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	editorInventory(t, s)
 	v := view(t, s, serviceScope())
@@ -143,6 +148,7 @@ func TestEditorChoicesDoNotOverflowSaveReceipts(t *testing.T) {
 }
 
 func TestSaveTestCounterpart(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	editorInventory(t, s)
 	v := view(t, s, serviceScope())

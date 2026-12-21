@@ -18,6 +18,7 @@ import (
 )
 
 func TestPushTokenIsForTheConnectedAccountAndMachineFolder(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "push_token", projects.Migrations(), settings.Migrations(), connections.Migrations())
 	secrets := &memorySecrets{values: make(map[string][]byte)}
 	github := httptest.NewServer(new(gitHub))

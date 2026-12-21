@@ -177,7 +177,9 @@ func requireRecordRemoval(t *testing.T, stream *connect.ServerStreamForClient[we
 }
 
 func TestCreateClientToken(t *testing.T) {
+	t.Parallel()
 	t.Run("request key is refused before issuance", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		for _, key := range []string{"record-key", ""} {
 			req := recordRequest(f, &webv1.CreateClientTokenRequest{}, "")
@@ -191,6 +193,7 @@ func TestCreateClientToken(t *testing.T) {
 	})
 
 	t.Run("reply and join", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		before := recordScalar[time.Time](t, f, "SELECT clock_timestamp()")
 		reply, err := f.clients.CreateClientToken(t.Context(), recordRequest(f, &webv1.CreateClientTokenRequest{}, ""))
@@ -223,7 +226,9 @@ func TestCreateClientToken(t *testing.T) {
 }
 
 func TestRevokeClientToken(t *testing.T) {
+	t.Parallel()
 	t.Run("unused and unknown tokens", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		token := f.issue(t, false)
 		for _, id := range []string{unknownRecordID, token.GetTokenId()} {
@@ -242,6 +247,7 @@ func TestRevokeClientToken(t *testing.T) {
 	})
 
 	t.Run("used by a waiting machine", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		token := f.issue(t, false)
 		id := f.join(t, token, 0x32)
@@ -259,6 +265,7 @@ func TestRevokeClientToken(t *testing.T) {
 	})
 
 	t.Run("approval holds the machine lock", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		token := f.issue(t, false)
 		id := f.join(t, token, 0x33)
@@ -309,6 +316,7 @@ SELECT EXISTS (
 }
 
 func TestRemoveClient(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	waiting := f.create(t, 0x41, "waiting.example.test", false)
 	hostsServer := f.join(t, f.issue(t, true), 0x42)
@@ -347,11 +355,13 @@ func TestRemoveClient(t *testing.T) {
 }
 
 func TestApproveClient(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	waiting := f.create(t, 0x41, "waiting.example.test", false)
 	other := f.create(t, 0x42, "other.example.test", false)
 
 	t.Run("approval is offline and writes only the machine", func(t *testing.T) {
+		// Serial. The cases share the machine records and their state.
 		beforeTables := recordTables(t, f, "machines", "feed")
 		beforeFeed := recordScalar[int64](t, f, "SELECT COALESCE(max(position), 0) FROM feed")
 		reply, err := f.clients.ApproveClient(t.Context(), recordRequest(f, &webv1.ApproveClientRequest{Id: waiting.ID, Name: " Box "}, ""))
@@ -388,6 +398,7 @@ FROM feed WHERE position > $1`, beforeFeed); events != wantFeed {
 		{"taken name", other.ID, "box", "Another machine already has that name.", connect.CodeAlreadyExists},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			_, err := f.clients.ApproveClient(t.Context(), recordRequest(f, &webv1.ApproveClientRequest{Id: tc.id, Name: tc.name}, ""))
 			requireRecordError(t, err, tc.code, tc.sentence)
 		})
@@ -395,6 +406,7 @@ FROM feed WHERE position > $1`, beforeFeed); events != wantFeed {
 }
 
 func TestRenameClient(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	m := f.create(t, 0x41, "waiting.example.test", false)
 	_, err := f.clients.RenameClient(t.Context(), recordRequest(f, &webv1.RenameClientRequest{Id: m.ID, Name: "Early"}, ""))
@@ -449,6 +461,7 @@ func recordTables(t *testing.T, f *recordsFixture, exclude ...string) map[string
 }
 
 func TestScanAndReconnectRefused(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	waiting := f.create(t, 0x41, "waiting.example.test", false)
 	approved := f.create(t, 0x42, "approved.example.test", false)
@@ -467,6 +480,7 @@ func TestScanAndReconnectRefused(t *testing.T) {
 		{"unknown", unknownRecordID, "No machine has that id.", "No machine has that id.", connect.CodeNotFound},
 	} {
 		t.Run(tc.label+"/scan", func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			before := recordTables(t, f)
 			_, err := f.clients.ScanClientHarnesses(t.Context(), recordRequest(f, &webv1.ScanClientHarnessesRequest{Id: tc.id}, "scan-fixture"))
 			requireRecordError(t, err, tc.code, tc.scan)
@@ -475,6 +489,7 @@ func TestScanAndReconnectRefused(t *testing.T) {
 			}
 		})
 		t.Run(tc.label+"/reconnect", func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			before := recordTables(t, f)
 			_, err := f.clients.ReconnectClient(t.Context(), recordRequest(f, &webv1.ReconnectClientRequest{Id: tc.id}, "reconnect-fixture"))
 			requireRecordError(t, err, tc.code, tc.reconnect)
@@ -486,7 +501,9 @@ func TestScanAndReconnectRefused(t *testing.T) {
 }
 
 func TestKeyedCallsReplay(t *testing.T) {
+	t.Parallel()
 	t.Run("taken name and key conflict", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		first := f.create(t, 0x41, "first.example.test", false)
 		second := f.create(t, 0x42, "second.example.test", false)
@@ -521,6 +538,7 @@ func TestKeyedCallsReplay(t *testing.T) {
 	})
 
 	t.Run("lock timeout can be retried", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		m := f.create(t, 0x41, "blocked.example.test", false)
 		// The advisory lock stays held until the request returns. While it is held, the trigger
@@ -565,6 +583,7 @@ FOR EACH ROW EXECUTE FUNCTION records_wait_for_lock();`)
 	})
 
 	t.Run("a lost approval reply survives rename and removal", func(t *testing.T) {
+		t.Parallel()
 		f := newRecordsFixture(t)
 		m := f.create(t, 0x41, "lost-reply.example.test", false)
 		// The address changes during commit, after the handler must have projected the reply.
@@ -706,12 +725,14 @@ func (f *recordsFixture) jsonRequest(t *testing.T, procedure, body string, signe
 }
 
 func TestRecordCallsNeedSessionAndRedactMalformedJSON(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	before := recordTables(t, f)
 	const malformed = `{"submitted_field_marker":submitted_syntax_marker}`
 	for _, procedure := range recordProcedures {
 		_, method, _ := strings.Cut(procedure[1:], "/")
 		t.Run(method, func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			checkRecordJSONError(t, f, procedure, "{}", false, http.StatusUnauthorized, connect.CodeUnauthenticated)
 			checkRecordJSONError(t, f, procedure, malformed, true, http.StatusBadRequest, connect.CodeInvalidArgument,
 				"submitted_field_marker", "submitted_syntax_marker")

@@ -32,12 +32,14 @@ func (p deadlineProtocol) setHeaders(header http.Header, token string) {
 }
 
 func TestProtocolDeadlineIncludesSessionLookup(t *testing.T) {
+	t.Parallel()
 	millis := strconv.FormatInt(sessionLookupTimeout.Milliseconds(), 10)
 	for _, protocol := range []deadlineProtocol{
 		{"Connect", "Connect-Timeout-Ms", millis, connect.WithProtoJSON()},
 		{"gRPC", "Grpc-Timeout", millis + "m", connect.WithGRPC()},
 	} {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			t.Run("SignOut", func(t *testing.T) {
 				t.Parallel()
 				testLockedSignOut(t, protocol)

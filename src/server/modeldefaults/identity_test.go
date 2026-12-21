@@ -3,6 +3,7 @@ package modeldefaults
 import "testing"
 
 func TestVersionedAdapterIdentity(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	for _, family := range []string{"opus", "sonnet", "haiku"} {
 		canonical := "claude-" + family + "-5-5"

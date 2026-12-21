@@ -10,6 +10,7 @@ import (
 )
 
 func TestImportQuestion(t *testing.T) {
+	t.Parallel()
 	req := &linkv1.AskOwnerRequest{Question: "Override the label?", Header: "Override", ImportDeliverables: []string{"Map the fixtures."}}
 	if err := validateImportProposal(req); err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestImportQuestion(t *testing.T) {
 }
 
 func TestImportDecisionRequiresExactOption(t *testing.T) {
+	t.Parallel()
 	for _, answers := range [][]*webv1.QuestionAnswer{
 		{{Text: proto.String("Start import project")}},
 		{{Options: []uint32{0}, Text: proto.String("No")}},

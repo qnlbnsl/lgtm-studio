@@ -174,12 +174,14 @@ func historyScanRequest(t *testing.T, route removalFixture, id, key string) erro
 }
 
 func TestWatchClientsListsRestoredRequests(t *testing.T) {
+	t.Parallel()
 	t.Run("ResetAndSnapshot", testWatchRestoredRequestsReset)
 	t.Run("ArrivalReference", testWatchRestoredRequestsArrivalReference)
 	t.Run("PersistedProjection", testWatchPersistedHistoryFailure)
 }
 
 func testWatchPersistedHistoryFailure(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	route := historyWatchRoutes(t, f)
 	wire := f.wire(t, handshakeWireOptions{})
@@ -197,6 +199,7 @@ func testWatchPersistedHistoryFailure(t *testing.T) {
 }
 
 func testWatchRestoredRequestsArrivalReference(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	wire := f.wire(t, handshakeWireOptions{})
 	target := historyWatchMachine(t, f, wire, "failed-request arrival transaction")
@@ -228,6 +231,7 @@ func testWatchRestoredRequestsArrivalReference(t *testing.T) {
 }
 
 func testWatchRestoredRequestsReset(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	route := historyWatchRoutes(t, f)
 	wire := steadyWire(t, f, streamTestOptions{timeout: 30 * time.Second})
@@ -293,7 +297,9 @@ func testWatchRestoredRequestsReset(t *testing.T) {
 }
 
 func TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval(t *testing.T) {
+	t.Parallel()
 	t.Run("signed retry and removal", func(t *testing.T) {
+		t.Parallel()
 		var holdRetry atomic.Bool
 		retryInInsert := make(chan int32, 1)
 		retryHold, releaseRetry := storetest.Signal(t)
@@ -421,6 +427,7 @@ func TestWatchClientsDismissesRestoredRequestsOnRetryAndRemoval(t *testing.T) {
 	})
 
 	t.Run("delayed watch reads the current list", func(t *testing.T) {
+		t.Parallel()
 		hold, release := storetest.Signal(t)
 		defer release()
 		var armed atomic.Bool
@@ -544,7 +551,9 @@ func historyNoticesCleared(t *testing.T, f *handshakeFixture, id string) bool {
 }
 
 func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
+	t.Parallel()
 	t.Run("startup, locked page and rollback", func(t *testing.T) {
+		t.Parallel()
 		probe := new(historyExpiryTrace)
 		f := newServerStreamFixture(t, handshakeFixtureOptions{configure: func(cfg *pgxpool.Config) {
 			cfg.ConnConfig.Tracer = probe
@@ -664,6 +673,7 @@ func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
 	})
 
 	t.Run("retry wins after expiry selects a row", func(t *testing.T) {
+		t.Parallel()
 		probe := new(historyExpiryTrace)
 		f := newServerStreamFixture(t, handshakeFixtureOptions{configure: func(cfg *pgxpool.Config) {
 			cfg.ConnConfig.Tracer = probe
@@ -717,6 +727,7 @@ func TestWatchClientsExpiresRestoredRequestsWhileIdle(t *testing.T) {
 	})
 
 	t.Run("one pass clears both request kinds", func(t *testing.T) {
+		t.Parallel()
 		f := newServerStreamFixture(t, handshakeFixtureOptions{})
 		wire := steadyWire(t, f, streamTestOptions{timeout: 30 * time.Second})
 		target := historyWatchMachine(t, f, wire, "two due requests")

@@ -27,6 +27,7 @@ func (promotionCommands) AllowAgentStart(context.Context, *store.Tx, string) (bo
 }
 
 func TestPromotionSeesRecoveryClaimCommittedWhileWaiting(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	machine := &promotionMachine{}
 	f, service, promoter := newRepositoryChatService(t, machine)
@@ -115,8 +116,10 @@ func (m *promotionMachine) Call(_ context.Context, _ string, req machinecalls.Re
 }
 
 func TestPromoteRepositoryChat(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"idle", "stopped"} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			f := newActionsFixture(t)
 			machine := f.connected
 			parent := f.idleLead(t, machine)

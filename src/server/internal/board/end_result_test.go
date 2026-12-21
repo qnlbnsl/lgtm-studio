@@ -81,6 +81,7 @@ func numbered(number uint32, text string) *linkv1.StatementSpec {
 // next write is refused. Reopen makes the end result a draft again. A sprint names the statements
 // that it delivers.
 func TestEndResult(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	refused(f, "plan_sprint in 1 Define", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PROJECT_IN_DEFINE,
 		func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {

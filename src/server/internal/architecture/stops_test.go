@@ -31,6 +31,7 @@ func (f *fixture) toolRefused(agentID, subject string) {
 }
 
 func TestTheJobSaysHowTheAgentStopped(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, theJobSaysHowTheAgentStopped)
 }
 
@@ -100,6 +101,7 @@ func theJobSaysHowTheAgentStopped(t *testing.T, f *fixture) {
 }
 
 func TestADescribingJobSaysHowTheAgentStopped(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, aDescribingJobSaysHowTheAgentStopped)
 }
 

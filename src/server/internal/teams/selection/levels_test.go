@@ -10,6 +10,7 @@ import (
 // whose description is not known is refused nothing by this rule, and a lowering takes the next
 // lower level that the harness offers.
 func TestOffersLevel(t *testing.T) {
+	t.Parallel()
 	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	edit := webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
 	codex := LevelsOf(&webv1.HarnessDescription{Levels: []webv1.PermissionLevel{1, 3, 4, 5}})

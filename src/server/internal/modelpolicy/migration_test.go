@@ -17,6 +17,7 @@ import (
 )
 
 func TestLegacyMigrationPreservesOrderAuditAndSettings(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "model_migration", projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations())
 	s := New(Options{Store: db})
 	old := &v1.ModelTable{Overrides: []*v1.ModelRow{{Harness: "codex", Role: "builder", Complexity: "medium", Choices: []*v1.ModelChoice{{ModelId: "gpt-6.1-sol", EffortId: "high"}, {ModelId: "old-model", EffortId: "xhigh"}}}, {Harness: "codex", Role: "lead", Complexity: "medium", Choices: []*v1.ModelChoice{{ModelId: "gpt-6.1-sol", EffortId: "medium"}}}, {Harness: "claude", Role: "lead", Complexity: "high", Proposed: true, Choices: []*v1.ModelChoice{{ModelId: "claude-opus-5-5", EffortId: "high"}}}}}
@@ -68,6 +69,7 @@ func TestLegacyMigrationPreservesOrderAuditAndSettings(t *testing.T) {
 }
 
 func TestMigratedHarnessDefaultsCannotCompeteWithModels(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "model_harness_migration", machines.Migrations(), link.Migrations(), projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations())
 	s := New(Options{Store: db})
 	hs := harnesssettings.New(harnesssettings.Options{Store: db})
@@ -97,6 +99,7 @@ func TestMigratedHarnessDefaultsCannotCompeteWithModels(t *testing.T) {
 }
 
 func TestApprovedProjectMigrationStaysLocalAndRunsOnce(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	if err := db.Migrate(t.Context(), projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)

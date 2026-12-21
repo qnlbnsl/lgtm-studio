@@ -33,6 +33,7 @@ import (
 )
 
 func TestGitHubAppManifestTargetsTheChosenOrganization(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_app_manifest", connections.Migrations(), settings.Migrations())
 	service, err := connections.NewService(db, &memorySecrets{values: make(map[string][]byte)}, connections.Options{
 		PublicAddress: "https://studio.example.com",
@@ -82,6 +83,7 @@ func TestGitHubAppManifestTargetsTheChosenOrganization(t *testing.T) {
 }
 
 func TestGitHubAppCredentialsFollowTheInstallationAndServerMode(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_app_credentials", projects.Migrations(), agents.Migrations(), settings.Migrations(), connections.Migrations())
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -456,6 +458,7 @@ func ownerTokenReply(suffix string) map[string]any {
 }
 
 func TestRefusedPushInstallationMarksOnlyTheIssuedApp(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_push_refusal", connections.Migrations(), notify.Migrations())
 	service, err := connections.NewService(db, &memorySecrets{}, connections.Options{
 		NotifyPushFailure: notify.RecordGitHubPushFailure,

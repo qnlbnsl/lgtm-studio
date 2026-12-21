@@ -48,6 +48,7 @@ func (f *fixture) startFiles(t *testing.T, machineID string, p project, page uin
 // The files of a start of 600 KiB come in three pages of whole files, and together they have the
 // hash that the start carries (rules 21 and 22, check H15).
 func TestStartFilesComeInPagesWithTheirHash(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_setup_pages")
 	p := f.addProject(t, "", HarnessCodex)
 	projectID := p.id
@@ -110,6 +111,7 @@ func TestStartFilesComeInPagesWithTheirHash(t *testing.T) {
 // The guardrail text follows the role's text after a blank line, and the instructions' hash
 // follows the composed text (rule 17).
 func TestGuardrailFollowsTheRoleText(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_setup_guardrail")
 	p := f.addProject(t, "", HarnessClaude)
 	f.saveText(t, LevelRef{ProjectID: p.id}, 0, "Never push to main.", lgtmv1.LevelMode_LEVEL_MODE_ADD)
@@ -135,6 +137,7 @@ func TestGuardrailFollowsTheRoleText(t *testing.T) {
 // Setup shows what the current start received, and says when a save since then changes it (rules
 // 38 and 38e).
 func TestAgentSetupShowsTheStartAndItsChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_setup_changed")
 	p := f.addProject(t, "", HarnessClaude)
 	projectID := p.id
@@ -163,9 +166,11 @@ func TestAgentSetupShowsTheStartAndItsChange(t *testing.T) {
 }
 
 func TestManagedFilesReceiptMatchesOnlyTheCurrentStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_setup_delivery")
 	for _, harness := range Harnesses {
 		t.Run(harness, func(t *testing.T) {
+			// Serial. The cases share the file setup fixture.
 			p := f.addProject(t, "", harness)
 			plan := f.plan(t, p.id, harness)
 			hash := f.saveStart(t, p, plan)
@@ -221,6 +226,7 @@ func TestManagedFilesReceiptMatchesOnlyTheCurrentStart(t *testing.T) {
 }
 
 func TestAntigravitySetupOnlyShowsInstallableSettings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_antigravity_settings")
 	p := f.addProject(t, "", HarnessAntigravity)
 	_, err := f.service.SaveDocument(t.Context(), request(f, &lgtmv1.SaveDocumentRequest{
@@ -249,6 +255,7 @@ func TestAntigravitySetupOnlyShowsInstallableSettings(t *testing.T) {
 // content goes with every later start of the repository, and a refusal withdraws it (rules 34 to
 // 34e).
 func TestRepositoryFileSkipsOldAgentsRequests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_auto_import")
 	p := f.addProject(t, "", HarnessClaude)
 	f.saveStart(t, p, f.plan(t, p.id, HarnessClaude))
@@ -267,6 +274,7 @@ func TestRepositoryFileSkipsOldAgentsRequests(t *testing.T) {
 }
 
 func TestRepositoryFileWaitsForTheOwner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_setup_repository_file")
 	p := f.addProject(t, "", HarnessClaude)
 	f.saveStart(t, p, f.plan(t, p.id, HarnessClaude))

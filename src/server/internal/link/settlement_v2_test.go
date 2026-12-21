@@ -19,6 +19,7 @@ import (
 )
 
 func TestStagedResultSurvivesRestartAndSweep(t *testing.T) {
+	t.Parallel()
 	server := newServerStreamFixture(t, handshakeFixtureOptions{})
 	f := server.presenceFixture
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "restart settlement")
@@ -99,6 +100,7 @@ func TestStagedResultSurvivesRestartAndSweep(t *testing.T) {
 }
 
 func TestResultFenceKeepsAttemptAndCommandRules(t *testing.T) {
+	t.Parallel()
 	t.Run("OnlyEligibleAttemptsCanStage", testOnlyEligibleResultsCanStage)
 	t.Run("CoveredWatermarksAndBounds", testCoveredResultWatermarks)
 	t.Run("CoveredDuplicateKeepsFirstStage", testCoveredDuplicateKeepsFirstStage)
@@ -110,6 +112,7 @@ func TestResultFenceKeepsAttemptAndCommandRules(t *testing.T) {
 }
 
 func testOnlyEligibleResultsCanStage(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	target := f.machine(t, bytes.Repeat([]byte{1}, 32), "target for result fences")
 	other := f.machine(t, bytes.Repeat([]byte{2}, 32), "other result sender")
@@ -163,6 +166,7 @@ func testOnlyEligibleResultsCanStage(t *testing.T) {
 }
 
 func testCoveredResultWatermarks(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "covered result")
 	f.approve(t, machine.ID)
@@ -215,6 +219,7 @@ func testCoveredResultWatermarks(t *testing.T) {
 }
 
 func testStagedStandingNotice(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "standing settlement")
 	f.approve(t, machine.ID)
@@ -239,6 +244,7 @@ func testStagedStandingNotice(t *testing.T) {
 }
 
 func testCoveredDuplicateKeepsFirstStage(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "duplicate staged result")
 	f.approve(t, machine.ID)
@@ -261,6 +267,7 @@ func testCoveredDuplicateKeepsFirstStage(t *testing.T) {
 type settlementSweepContextKey struct{}
 
 func testStageBeforeSweepLock(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		stage func(*testing.T, *presenceFixture, string, string, string)
@@ -276,6 +283,7 @@ func testStageBeforeSweepLock(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			atLock := make(chan struct{})
 			hold, resume := storetest.Signal(t)
 			var entered sync.Once
@@ -322,6 +330,7 @@ func testStageBeforeSweepLock(t *testing.T) {
 }
 
 func testSweepBeforeStagingResult(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "sweep before result")
 	f.approve(t, machine.ID)
@@ -347,6 +356,7 @@ func testSweepBeforeStagingResult(t *testing.T) {
 }
 
 func testSweepSettlementRollback(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "sweep rollback")
 	f.approve(t, machine.ID)
@@ -399,6 +409,7 @@ func testSweepSettlementRollback(t *testing.T) {
 }
 
 func testSettlementEnqueuesFollowups(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "result with followups")
 	f.approve(t, machine.ID)

@@ -22,6 +22,7 @@ import (
 // result, and the lead receives each statement's number and text after the message. A number that
 // is no statement of the project is refused before anything is written.
 func TestSendMessageStatementReferences(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), workflow.Migrations(), board.Migrations()), "The Board schema could not migrate.")

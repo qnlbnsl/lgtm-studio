@@ -121,8 +121,10 @@ func recoverySnapshotClient(t *testing.T, snapshot *webv1.WatchClientsResponse, 
 }
 
 func TestAdmissionHistoryCommitReplyLost(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"rollback", "confirmed before Welcome", "reset reply lost", "raise reply lost"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			cut := make(chan struct{}, 1)
 			hold, release := storetest.Signal(t)
 			defer release()
@@ -267,6 +269,7 @@ func TestAdmissionHistoryCommitReplyLost(t *testing.T) {
 }
 
 func TestResetWaitsForFirstClientFrame(t *testing.T) {
+	t.Parallel()
 	logger, logs := historyLogger()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{logger: logger})
 	f.svc.streaming.options.Commands = f.state

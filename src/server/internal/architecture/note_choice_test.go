@@ -20,6 +20,7 @@ import (
 // changed files ends complete with only the notes that the agent chose, without a warning and
 // without asking for more, and that a sixteenth note is refused.
 func TestTheAgentChoosesTheNotesOfALargeTask(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, agentChoosesTheNotesOfALargeTask)
 }
 
@@ -84,6 +85,7 @@ func agentChoosesTheNotesOfALargeTask(t *testing.T, f *fixture) {
 // whose handler did not change and a test that the task changed take none, and that the notes
 // leave the coverage as it is.
 func TestARouteTakesANoteAndATestTakesNone(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		f.succeed(false)
 		before := strings.Repeat("1", 40)
@@ -152,14 +154,21 @@ func TestARouteTakesANoteAndATestTakesNone(t *testing.T) {
 			t.Errorf("The note changed the coverage: %v, was %v", got, coverage)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, withTeams(t, false)) })
-	t.Run("postgres", func(t *testing.T) { test(t, withTeams(t, true)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, withTeams(t, false))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, withTeams(t, true))
+	})
 }
 
 // TestTheDescribeLimitsMatchTheContract checks that the server takes as many descriptions and notes
 // in one call as the link contract states, 40 and 15, and that the note bound is the bound of the
 // graph.
 func TestTheDescribeLimitsMatchTheContract(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 // not typed sets it only while no attached page has typed. A stop revokes input, and the terminal
 // still belongs to the agent.
 func TestInteractiveTerminalHasNoHolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()

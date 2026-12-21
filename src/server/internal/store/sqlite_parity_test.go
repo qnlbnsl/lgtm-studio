@@ -10,6 +10,7 @@ import (
 // Compare the installed schemas after every part's real migrations. A new
 // column can be missing from a native override even when every query parses.
 func TestSQLiteSchemaParity(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	pg, _, observer := poolOpen(t, "parity")
 	local := openLocalDB(t, filepath.Join(t.TempDir(), "parity.db"))
@@ -105,7 +106,9 @@ WHERE c.table_schema=current_schema() AND t.table_type='BASE TABLE'`)
 // Run the same writes on both engines. The SQLite half also runs without
 // the optional PostgreSQL fixture.
 func TestSQLiteMigrationWrites(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db := openLocalDB(t, filepath.Join(t.TempDir(), "writes.db"))
 		checkMigrationWrites(t, db)
 		sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")
@@ -116,6 +119,7 @@ func TestSQLiteMigrationWrites(t *testing.T) {
 		}
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
 		db, _, _ := poolOpen(t, "writes")
 		checkMigrationWrites(t, db)
 	})

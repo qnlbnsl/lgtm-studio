@@ -18,6 +18,7 @@ var allRoles = []webv1.AgentRole{
 // The four shipped files compose within the limits, each role has its own text, and the lead's
 // text lists LGTM Studio's five tools.
 func TestShippedInstructions(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	seen := map[[sha256.Size]byte]bool{}
 	for _, role := range allRoles {
@@ -49,6 +50,7 @@ func TestShippedInstructions(t *testing.T) {
 }
 
 func TestComposeRefusesUnknownRoleAndName(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	if _, err := library.Compose(webv1.AgentRole_AGENT_ROLE_UNSPECIFIED, "Builder 1"); err == nil {
 		t.Error("A role without a file composed instructions.")
@@ -61,6 +63,7 @@ func TestComposeRefusesUnknownRoleAndName(t *testing.T) {
 }
 
 func TestImportLeadInstructions(t *testing.T) {
+	t.Parallel()
 	l := Library{}
 	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD} {
 		regular, err := l.Compose(role, "Lead")
@@ -85,6 +88,7 @@ func TestImportLeadInstructions(t *testing.T) {
 }
 
 func TestImportBrowserInstructions(t *testing.T) {
+	t.Parallel()
 	l := Library{}
 	for _, role := range []webv1.AgentRole{
 		webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,

@@ -22,6 +22,7 @@ const secretValue = "fixture-github-token-value"
 // TestNamedSecretRoundTrip writes, replaces, reads and deletes a named secret through the fixture
 // that the server's own tests use.
 func TestNamedSecretRoundTrip(t *testing.T) {
+	t.Parallel()
 	address, file := vaulttest.Start(t, fixtureSeed)
 	c := openClient(t, address, file)
 	ctx := t.Context()
@@ -57,6 +58,7 @@ func TestNamedSecretRoundTrip(t *testing.T) {
 // TestNamedSecretNames refuses a name outside the allowed form before any request is sent,
 // and never lets a name reach the signing key.
 func TestNamedSecretNames(t *testing.T) {
+	t.Parallel()
 	wire := startSecretWire(t, func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("A refused name reached OpenBao.")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -86,11 +88,13 @@ func TestNamedSecretNames(t *testing.T) {
 // TestNamedSecretWire checks the paths, the methods, the body and the token of each call, and the
 // handling of every reply that is not a success.
 func TestNamedSecretWire(t *testing.T) {
+	t.Parallel()
 	const name = "github/octo-cat"
 	const dataPath = "/v1/lgtm/data/server/" + name
 	const metadataPath = "/v1/lgtm/metadata/server/" + name
 
 	t.Run("requests", func(t *testing.T) {
+		t.Parallel()
 		var mu sync.Mutex
 		var written []byte
 		wire := startSecretWire(t, func(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +156,7 @@ func TestNamedSecretWire(t *testing.T) {
 		{"redirect", http.StatusTemporaryRedirect, ``},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			wire := startSecretWire(t, func(w http.ResponseWriter, r *http.Request) {
 				if scenario.status == http.StatusTemporaryRedirect {
 					w.Header().Set("Location", "http://127.0.0.1:1/elsewhere")
@@ -181,6 +186,7 @@ func TestNamedSecretWire(t *testing.T) {
 	}
 
 	t.Run("absent_with_metadata", func(t *testing.T) {
+		t.Parallel()
 		// A soft-deleted entry answers 404 with its metadata. It holds no value.
 		wire := startSecretWire(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
@@ -192,6 +198,7 @@ func TestNamedSecretWire(t *testing.T) {
 	})
 
 	t.Run("delete_absent", func(t *testing.T) {
+		t.Parallel()
 		wire := startSecretWire(t, func(w http.ResponseWriter, _ *http.Request) {
 			replyAbsent(w)
 		})

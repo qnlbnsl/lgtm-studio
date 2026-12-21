@@ -17,6 +17,7 @@ import (
 )
 
 func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "shared_account_session")
 	first := f.addMachine(t, "studio", HarnessCodex)
 	second := f.addMachine(t, "laptop", HarnessCodex)
@@ -87,6 +88,7 @@ func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
 }
 
 func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "registry_account_two_clients")
 	if address := os.Getenv("LGTM_TEST_REGISTRY_BAO"); address != "" {
 		secrets, err := vault.Open(address, os.Getenv("LGTM_TEST_REGISTRY_BAO_CREDENTIAL"), false)
@@ -162,6 +164,7 @@ func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {
 }
 
 func TestDedicatedTestRunnerSkipsAccountSync(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "test_only_account")
 	runner := f.addMachine(t, "runner", "gemini")
 	f.link.online[runner] = true
@@ -228,6 +231,7 @@ func TestDedicatedTestRunnerSkipsAccountSync(t *testing.T) {
 }
 
 func TestRegistryReconciliationRecoversEachMachineIndependently(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "registry_recovery")
 	mac := f.addMachine(t, "first")
 	remote := f.addMachine(t, "second")

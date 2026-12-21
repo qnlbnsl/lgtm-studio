@@ -14,8 +14,10 @@ import (
 )
 
 func TestRecommendations(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
 			if engine == "SQLite" {
@@ -173,6 +175,7 @@ func TestRecommendations(t *testing.T) {
 }
 
 func TestRecommendationEvidenceValidation(t *testing.T) {
+	t.Parallel()
 	for _, input := range []string{"invalid", "null", `[{"reports":[0,0],"category":"rule","change":"duplicate"}]`, `[{"reports":[-1],"category":"rule","change":"bad"}]`, `[{"reports":[0],"category":"file","change":"bad"}]`} {
 		if _, ok := parseProposals(input, 1); ok {
 			t.Fatal(input)

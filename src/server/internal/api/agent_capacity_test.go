@@ -16,6 +16,7 @@ import (
 )
 
 func TestLinkOpenLargerFramesOnlyForInventory(t *testing.T) {
+	t.Parallel()
 	probe := installReportProbe{received: make(chan *linkv1.Event, 1)}
 	server := startHTTP2(t, api.NewHandler(api.Options{Link: probe}))
 	client := linkrpc.NewLinkServiceClient(server.Client(), server.URL, connect.WithGRPC())

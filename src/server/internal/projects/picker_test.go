@@ -8,6 +8,7 @@ import (
 )
 
 func TestPickerMissingPathMapping(t *testing.T) {
+	t.Parallel()
 	refusal := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND
 	if got := folderScanRefusal(refusal); got != webv1.FolderScanRefusal_FOLDER_SCAN_REFUSAL_NOT_FOUND {
 		t.Errorf("scan refusal = %v", got)

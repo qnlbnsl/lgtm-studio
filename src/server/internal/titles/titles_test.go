@@ -7,6 +7,7 @@ import (
 )
 
 func TestFromText(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ text, want string }{
 		{"", ""},
 		{" \t\n ", ""},

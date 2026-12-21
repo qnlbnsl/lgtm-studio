@@ -19,6 +19,7 @@ import (
 )
 
 func TestSharedStreamOnAPlainNetworkOrigin(t *testing.T) {
+	t.Parallel()
 	const host = "studio.example.test:8080"
 	const origin = "http://" + host
 	const other = "http://other.example.test:8080"
@@ -41,6 +42,7 @@ func TestSharedStreamOnAPlainNetworkOrigin(t *testing.T) {
 		{name: "Same host with an unrelated internal header", origin: origin, suppliedHost: "other.example.test:8080"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The parent closes the shared stream when it returns.
 			start := originWatchStart(stream.id, tc.origin, cookie)
 			if tc.suppliedHost != "" {
 				start.Header().Set("X-Lgtm-Stream-Host", tc.suppliedHost)

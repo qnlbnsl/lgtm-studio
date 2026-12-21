@@ -13,7 +13,9 @@ import (
 )
 
 func TestAgentHistoryCutoff(t *testing.T) {
+	t.Parallel()
 	t.Run("OrderedEffectsAndRestart", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		lead := f.lead(t, machine, "working", true)
@@ -77,6 +79,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 	})
 
 	t.Run("AlreadyRecordedCancellation", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		lead := f.lead(t, machine, "working", true)
@@ -100,6 +103,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 	})
 
 	t.Run("CoveredStartAndRepairReasons", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		ordinary := f.lead(t, machine, "starting", true)
@@ -119,6 +123,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 		}
 		for _, tc := range cases {
 			t.Run(string(tc.outcome), func(t *testing.T) {
+				// Serial. The cases share the agent fixture and its state.
 				lead := f.lead(t, machine, "starting", true)
 				result := agentSettlement(t, lead, link.CommandStartAgent, tc.outcome, 0)
 				before := f.snapshot(t, lead)
@@ -141,6 +146,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 	})
 
 	t.Run("DoneRequiresTerminalEvidence", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		waiting := f.lead(t, machine, "working", true)
@@ -172,6 +178,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 	})
 
 	t.Run("OrdinaryPromptFailureBeforeCancellation", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		lead := f.lead(t, machine, "working", true)
@@ -195,6 +202,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 	})
 
 	t.Run("ExactTurnAndMachine", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine, otherMachine := f.machine(t), f.machine(t)
 		lead := f.lead(t, machine, "working", true)
@@ -218,6 +226,7 @@ SELECT EXISTS (SELECT FROM agent_deferred_settlements WHERE machine_id = $1 AND 
 }
 
 func TestAgentHistoryFanout(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine := f.machine(t)
 	var leads []reportLead

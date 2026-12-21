@@ -19,8 +19,10 @@ import (
 )
 
 func TestProcessCrashPendingInput(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"recovered", "refused", "exhausted", "disabled", "disabled later", "expired", "removed", "missing assignment"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f, _ := newSurvivalFixture(t)
 			watch := &v1.StallWatch{On: scenario != "disabled", CrashRestarts: 1}
 			f.service.SetStallHooks(StallHooks{

@@ -24,6 +24,7 @@ const survivalWaitingMessage = "Also update the changelog."
 // without a turn. The worker becomes idle and the lead working, and neither carries a loss. A new
 // client program that cannot keep the lead after the inventory resumes it at once.
 func TestAutomaticResume(t *testing.T) {
+	t.Parallel()
 	f, notices := newSurvivalFixture(t)
 	lead := f.leadReport
 	worker := f.idleSurvivalWorker(t)
@@ -41,6 +42,7 @@ func TestAutomaticResume(t *testing.T) {
 	}
 
 	t.Run("MarkedBeforeTheInventory", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		for name, agent := range map[string]reportLead{"lead": lead, "worker": worker} {
 			record := f.record(t, agent.agent)
 			if record.GetState() != webv1.AgentState_AGENT_STATE_FAILED ||
@@ -83,6 +85,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 	resumedWorker.start = storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id = $1", worker.agent)
 
 	t.Run("LeadResumesWithATurn", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		if leadStart.GetAgentId() != lead.agent || leadStart.GetResumeSessionId() != "scripted-session" ||
 			leadStart.GetGoal() != restartMessage+"\n\n"+repeatLine+"\n"+survivalWaitingMessage {
 			t.Fatalf("The first start resumed %s with goal %q, want the lead's session with the fixed message and the waiting message.",
@@ -109,6 +112,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
 	})
 
 	t.Run("WorkerResumesWithoutATurn", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		if workerStart.GetAgentId() != worker.agent || workerStart.GetResumeSessionId() != "scripted-session" ||
 			workerStart.GetGoal() != "" || workerStart.GetOpeningTurn() != 0 {
 			t.Fatalf("The second start resumed %s with goal %q and opening turn %d, want the worker's session without a message.",
@@ -131,6 +135,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
 	})
 
 	t.Run("ClientUpdatedAfterTheInventory", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", f.connected)
 			return err
@@ -160,6 +165,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND kind = 'note' AN
 // is open, the automatic resume is refused: the agents stay failed with "machine restarted" and
 // their loss, the waiting message is marked as not delivered, and the lead hears of its worker.
 func TestAutomaticResumeRefused(t *testing.T) {
+	t.Parallel()
 	f, notices := newSurvivalFixture(t)
 	lead := f.leadReport
 	worker := f.idleSurvivalWorker(t)

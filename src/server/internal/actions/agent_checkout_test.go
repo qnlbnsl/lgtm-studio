@@ -11,6 +11,7 @@ import (
 )
 
 func TestAgentActionUsesItsEffectiveCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -39,6 +40,7 @@ VALUES ('main-worker', 'p1', '`+laptop+`', 'f1', '`+lead+`'),
 		{"wrong-machine", "", "", "", ""},
 	} {
 		t.Run(test.agent, func(t *testing.T) {
+			// Serial. The cases share the checkout and its state.
 			var run *webv1.ActionRun
 			err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				var err error

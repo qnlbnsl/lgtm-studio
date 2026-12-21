@@ -16,12 +16,17 @@ import (
 const fixtureRepositoryRoot = "/fixture/repositories"
 
 func TestSprintFiveCurrentRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("MachinesInput", testRepositoryRootMachinesInput)
 	t.Run("Waiting", testWaitingRepositoryRoot)
 	t.Run("RetainedThroughCutoff", testRetainedRepositoryRoot)
 	t.Run("FreshPresent", testFreshRepositoryRoot)
-	t.Run("FreshAbsentAfterPresent", func(t *testing.T) { testReplaceRepositoryRoot(t, nil) })
+	t.Run("FreshAbsentAfterPresent", func(t *testing.T) {
+		t.Parallel()
+		testReplaceRepositoryRoot(t, nil)
+	})
 	t.Run("FreshInvalidAfterPresent", func(t *testing.T) {
+		t.Parallel()
 		testReplaceRepositoryRoot(t, proto.String("/fixture/../repositories"))
 	})
 	t.Run("Rollback", testRepositoryRootRollback)
@@ -57,6 +62,7 @@ func requireRepositoryFacts(t *testing.T, got *linkv1.Facts, cores uint32, root 
 }
 
 func testRepositoryRootMachinesInput(t *testing.T) {
+	t.Parallel()
 	valid := proto.String(fixtureRepositoryRoot)
 	atLimit := "/" + strings.Repeat("é", 4095) + "x"
 	for _, tc := range []struct {
@@ -79,6 +85,7 @@ func testRepositoryRootMachinesInput(t *testing.T) {
 		{"OverByteLimit", proto.String(atLimit + "x"), nil, machines.ApprovalApproved, 4, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := prepareRepositoryRootFacts(fixtureRepositoryFacts(7, tc.root), tc.approval, tc.number, tc.cutoff)
 			requireRepositoryFacts(t, got, 7, tc.want)
 		})
@@ -135,6 +142,7 @@ func requireCurrentRepositoryRoot(t *testing.T, f *presenceFixture, machine, wan
 }
 
 func testWaitingRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "waiting root")
 	peer, stream := openInventoryPeer(t, f, inventoryWire(t, f), m.ID, key, fixtureStreamID(t), 1, 0, 0, 0)
@@ -149,6 +157,7 @@ func testWaitingRepositoryRoot(t *testing.T) {
 }
 
 func testRetainedRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "retained root")
 	f.approve(t, m.ID)
@@ -164,6 +173,7 @@ func testRetainedRepositoryRoot(t *testing.T) {
 }
 
 func testFreshRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "fresh root")
 	f.approve(t, m.ID)
@@ -202,6 +212,7 @@ func testReplaceRepositoryRoot(t *testing.T, replacement *string) {
 }
 
 func testRepositoryRootRollback(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "root rollback")
 	f.approve(t, m.ID)
@@ -237,6 +248,7 @@ func testRepositoryRootRollback(t *testing.T) {
 }
 
 func testRepositoryRootExactHandle(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, _ := f.register(t, "exact welcomed root handle")
 	f.approve(t, m.ID)
@@ -264,6 +276,7 @@ func testRepositoryRootExactHandle(t *testing.T) {
 }
 
 func testRepositoryRootSuccessor(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "root successor")
 	f.approve(t, m.ID)
@@ -305,6 +318,7 @@ func testRepositoryRootSuccessor(t *testing.T) {
 // plan. The lookup screens the stored root itself: with approval, the flag and the exact welcomed
 // handle all in place, an invalid stored path still gives an empty result.
 func TestSprintFiveRepositoryRootStoredInvalid(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, root string }{
 		{"Empty", ""},
 		{"Relative", "fixture/repositories"},
@@ -312,6 +326,7 @@ func TestSprintFiveRepositoryRootStoredInvalid(t *testing.T) {
 		{"TrailingSeparator", fixtureRepositoryRoot + "/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, _ := f.register(t, "stored invalid root")
 			f.approve(t, m.ID)

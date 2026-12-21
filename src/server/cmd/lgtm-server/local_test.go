@@ -11,6 +11,7 @@ import (
 )
 
 func TestDesktopPipeLifetime(t *testing.T) {
+	t.Parallel()
 	input, parent := io.Pipe()
 	defer input.Close()
 	defer parent.Close()
@@ -34,6 +35,7 @@ func TestDesktopPipeLifetime(t *testing.T) {
 }
 
 func TestLocalCommandsRejectMixedSettingsBeforeOpening(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "unused")
 	env := map[string]string{
 		"LGTM_SERVER_PROFILE":          "local",

@@ -68,6 +68,7 @@ func receiptStart(t *testing.T, s *Store, ctx context.Context, req Request, writ
 }
 
 func TestWriteOnceConcurrentRetry(t *testing.T) {
+	t.Parallel()
 	s, cfg, obs := feedFixture(t, nil)
 	second := storeTestOpen(t, cfg)
 	goOn, release := storetest.Signal(t)
@@ -139,7 +140,9 @@ func TestWriteOnceConcurrentRetry(t *testing.T) {
 }
 
 func TestWriteOnceMismatch(t *testing.T) {
+	t.Parallel()
 	t.Run("saved request", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		req := receiptRequest()
 		req.Procedure = "SaveRecordX"
@@ -177,6 +180,7 @@ func TestWriteOnceMismatch(t *testing.T) {
 	})
 
 	t.Run("invalid request", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		req := receiptRequest()
 		word := receiptLockWord(t, obs, req)
@@ -198,6 +202,7 @@ func TestWriteOnceMismatch(t *testing.T) {
 			{"no safety declaration", func(r *Request) { r.ReceiptSafe = false }, ErrInvalidRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the same receipt store.
 				req := receiptRequest()
 				tc.change(&req)
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -228,6 +233,7 @@ func receiptDigest(req Request) [32]byte {
 }
 
 func TestWriteOnceVersionedReplay(t *testing.T) {
+	t.Parallel()
 	s, cfg, obs := feedFixture(t, nil)
 	v1 := receiptRequest()
 	want := []byte{0, 1, 2, 255}
@@ -275,7 +281,9 @@ SELECT request_hash, fingerprint_version FROM receipts WHERE principal_hash = $1
 }
 
 func TestWriteOnceRollbackAndUnkeyed(t *testing.T) {
+	t.Parallel()
 	t.Run("failed commit leaves the key reusable", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, &feedTestTracer{after: feedDeferGate})
 		feedInstallGate(t, obs, true)
 		release := storetest.HoldAdvisoryGate(t, obs, feedTestGateID)
@@ -325,6 +333,7 @@ FOR EACH ROW EXECUTE FUNCTION receipt_test_before_feed();`)
 	})
 
 	t.Run("unkeyed calls both execute", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		for _, key := range []string{"a", "b"} {
 			want := []byte(key)
@@ -339,6 +348,7 @@ FOR EACH ROW EXECUTE FUNCTION receipt_test_before_feed();`)
 	})
 
 	t.Run("reply limit", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		req := receiptRequest()
 		reply, err := s.WriteOnce(t.Context(), req, receiptWrite("a", make([]byte, 65537)))
@@ -355,6 +365,7 @@ FOR EACH ROW EXECUTE FUNCTION receipt_test_before_feed();`)
 }
 
 func TestWriteOnceRetriesAfterDeadlock(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	writes, ready, release := storeTestDeadlockCallbacks(t, obs)
 	defer release()
@@ -406,8 +417,10 @@ func TestWriteOnceRetriesAfterDeadlock(t *testing.T) {
 }
 
 func TestWriteOnceReleasesKeyLock(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"cancel", "panic", "commit rejection"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var tracer *feedTestTracer
 			if name == "commit rejection" {
 				tracer = &feedTestTracer{after: feedDeferGate}
@@ -504,12 +517,14 @@ func (conn *receiptCommitReplyConn) Read(buffer []byte) (int, error) {
 }
 
 func TestWriteOnceAfterLostCommitReply(t *testing.T) {
+	t.Parallel()
 	for _, keyed := range []bool{true, false} {
 		name := "unkeyed"
 		if keyed {
 			name = "keyed"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, cfg, obs := feedFixture(t, nil)
 			var armed atomic.Bool
 			arrived := make(chan struct{}, 1)

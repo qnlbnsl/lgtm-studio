@@ -78,6 +78,7 @@ func startLocal(t *testing.T, cfg config.Config, keys *testUserKeys) *Server {
 }
 
 func TestLocalProfileRestart(t *testing.T) {
+	t.Parallel()
 	cfg, keys := localConfig(t), new(testUserKeys)
 	if _, err := CreateLocalJoinToken(t.Context(), cfg, keys, true); err == nil {
 		t.Fatal("A join command initialized the local server.")
@@ -142,6 +143,7 @@ func TestLocalProfileRestart(t *testing.T) {
 }
 
 func TestLocalIdentityMismatch(t *testing.T) {
+	t.Parallel()
 	cfg, original := localConfig(t), new(testUserKeys)
 	server := startLocal(t, cfg, original)
 	key := server.SigningPublicKey()
@@ -177,6 +179,7 @@ func TestLocalIdentityMismatch(t *testing.T) {
 }
 
 func TestLocalAccountSecretsSurviveRestart(t *testing.T) {
+	t.Parallel()
 	cfg, keys := localConfig(t), new(testUserKeys)
 	server := startLocal(t, cfg, keys)
 	client := appClient(t)

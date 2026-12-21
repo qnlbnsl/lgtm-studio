@@ -20,6 +20,7 @@ import (
 // client merges headers and trailers into one metadata value, so only the raw response shows that
 // the reason travels in the trailer and in no initial header.
 func TestJoinRefusalIsATrailerOverGRPC(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, msg := e.newToken(t)
 

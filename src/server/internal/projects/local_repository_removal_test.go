@@ -10,6 +10,7 @@ import (
 )
 
 func TestRemoveLocalRepositoryPreservesProjectHistory(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)

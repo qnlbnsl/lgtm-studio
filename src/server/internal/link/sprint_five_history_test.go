@@ -101,6 +101,7 @@ func seedSprintFiveHistoryStage(t *testing.T, f *presenceFixture, machineID, str
 }
 
 func TestSprintFiveHistoryResetSettlements(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                        string
 		oldFirst, first, last, wait uint64
@@ -110,6 +111,7 @@ func TestSprintFiveHistoryResetSettlements(t *testing.T) {
 		{"pending prior run", 14, 12, 12, 11},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			const mark = 10
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "history reset settlements")
@@ -238,12 +240,14 @@ func TestSprintFiveHistoryResetSettlements(t *testing.T) {
 }
 
 func TestSprintFiveHistoryRaisedMark(t *testing.T) {
+	t.Parallel()
 	for _, alsoReset := range []bool{false, true} {
 		name := "raise and replay"
 		if alsoReset {
 			name = "raise before reset"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newReportFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, name)
 			f.approve(t, m.ID)
@@ -334,6 +338,7 @@ func TestSprintFiveHistoryRaisedMark(t *testing.T) {
 }
 
 func TestSprintFiveSettlementDeferMatrix(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name    string
 		outcome SettlementOutcome
@@ -351,6 +356,7 @@ func TestSprintFiveSettlementDeferMatrix(t *testing.T) {
 	}
 	for _, mode := range modes {
 		t.Run(mode.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, make([]byte, 32), "settlement matrix")
 			f.approve(t, m.ID)
@@ -402,6 +408,7 @@ func TestSprintFiveSettlementDeferMatrix(t *testing.T) {
 			}
 			for i, action := range actions {
 				t.Run(action.label, func(t *testing.T) {
+					// Serial. The cases share the history and settlement state.
 					outcome := mode.outcome
 					var watermark *uint64
 					if outcome == "" {
@@ -429,6 +436,7 @@ func TestSprintFiveSettlementDeferMatrix(t *testing.T) {
 }
 
 func testSprintFivePendingEffectAtLostWelcome(t *testing.T) {
+	t.Parallel()
 	var arm atomic.Bool
 	reached := make(chan struct{}, 1)
 	hold, release := storetest.Signal(t)
@@ -522,6 +530,7 @@ func seedSprintFiveCoveredResults(t *testing.T, f *presenceFixture, machineID, s
 }
 
 func TestSprintFiveCoveredResultsFeedBudget(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		count int
@@ -530,6 +539,7 @@ func TestSprintFiveCoveredResultsFeedBudget(t *testing.T) {
 		{"two covered results", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, make([]byte, 32), "covered result threshold")
 			f.approve(t, m.ID)
@@ -571,6 +581,7 @@ func TestSprintFiveCoveredResultsFeedBudget(t *testing.T) {
 	}
 
 	t.Run("covered backlog", func(t *testing.T) {
+		t.Parallel()
 		f := newPresenceFixture(t, nil)
 		m := f.machine(t, make([]byte, 32), "covered result backlog")
 		f.approve(t, m.ID)
@@ -625,6 +636,7 @@ func TestSprintFiveCoveredResultsFeedBudget(t *testing.T) {
 	})
 
 	t.Run("run promotion", func(t *testing.T) {
+		t.Parallel()
 		f := newPresenceFixture(t, nil)
 		m := f.machine(t, make([]byte, 32), "promotion publication")
 		f.approve(t, m.ID)

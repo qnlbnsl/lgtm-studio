@@ -148,6 +148,7 @@ func validConnectionToken(token string) bool {
 }
 
 func TestBecomeCurrent(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	if !storetest.Scalar[bool](t, f.obs, `SELECT to_regclass('link_machines') IS NOT NULL
 		AND to_regclass('link_connections') IS NOT NULL
@@ -227,6 +228,7 @@ func TestBecomeCurrent(t *testing.T) {
 }
 
 func TestHeartbeatAndDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
 	a := f.admit(t, m.ID, 1)
@@ -279,6 +281,7 @@ func (f *presenceFixture) connectionCount(t *testing.T, id string) int64 {
 }
 
 func TestClearConnections(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	lock, err := f.s.AcquireServerInstance(t.Context(), 5*time.Second)
 	if err != nil {
@@ -315,6 +318,7 @@ func TestClearConnections(t *testing.T) {
 }
 
 func TestForget(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
 	f.admit(t, m.ID, 1)

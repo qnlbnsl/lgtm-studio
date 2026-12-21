@@ -19,6 +19,7 @@ import (
 )
 
 func TestResumeReportsRefusedIsolation(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	f.service.commands = resumeCommandFixture{f.commands}
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)

@@ -25,6 +25,7 @@ func root(digit string) string { return strings.Repeat(digit, 40) }
 // saved set and the folder's set are compared only when both are known and not empty, and then
 // they must share a root. It is the same table as the client's.
 func TestTheRuleOfIdentity(t *testing.T) {
+	t.Parallel()
 	a, b, c := root("a"), root("b"), root("c")
 	for _, tc := range []struct {
 		name          string
@@ -49,6 +50,7 @@ func TestTheRuleOfIdentity(t *testing.T) {
 // TestReportedRoots checks the roots of a folder report: a sorted set of at most 32 identifiers,
 // whose least is the first commit, and none for a shallow history.
 func TestReportedRoots(t *testing.T) {
+	t.Parallel()
 	a, b := root("a"), root("b")
 	long := strings.Repeat("c", 64)
 	many := make([]string, 33)
@@ -86,6 +88,7 @@ func TestReportedRoots(t *testing.T) {
 // take the reported set together, a set that shares a root replaces the stored one, and a set that
 // shares none changes nothing.
 func TestRecordRoots(t *testing.T) {
+	t.Parallel()
 	a, b, c := root("a"), root("b"), root("c")
 	db, observer, _ := authtest.ClockStore(t, time.Now(), auth.Migrations(), machines.Migrations(), projects.Migrations())
 	storetest.Exec(t, observer, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repository', 'lake', 'main', false)`)
@@ -132,6 +135,7 @@ INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path) VA
 // alone still joins the repository. A folder whose saved roots share none with a report is refused
 // before anything changes.
 func TestRecordRootsDerivesTheRepositorysSet(t *testing.T) {
+	t.Parallel()
 	a, b, c := root("a"), root("b"), root("c")
 	db, observer, _ := authtest.ClockStore(t, time.Now(), auth.Migrations(), machines.Migrations(), projects.Migrations())
 	storetest.Exec(t, observer, `
@@ -170,6 +174,7 @@ INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path, ro
 // and then deletes its folders. The Look locks the repository before the folder, so it waits for
 // the removal and then finds the folder gone, and neither write is aborted.
 func TestRecordRootsWaitsForTheRemovalOfItsRepository(t *testing.T) {
+	t.Parallel()
 	a := root("a")
 	db, observer, _ := authtest.ClockStore(t, time.Now(), auth.Migrations(), machines.Migrations(), projects.Migrations())
 	storetest.Exec(t, observer, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repository', 'lake', 'main', false)`)

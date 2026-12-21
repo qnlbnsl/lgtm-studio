@@ -9,6 +9,7 @@ import (
 )
 
 func TestImportScopeChoices(t *testing.T) {
+	t.Parallel()
 	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
 	makeForm := func(r *linkv1.AskOwnerRequest) *linkv1.QuestionAsked {
 		return &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Choose", Options: r.Options, OwnText: true}}}

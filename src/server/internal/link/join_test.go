@@ -159,6 +159,7 @@ func leaks(text string, tok machines.NewToken, msg *linkv1.JoinToken) []string {
 }
 
 func TestJoinCall(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok, msg := e.newToken(t)
 	key := keyOf(0x31)
@@ -213,6 +214,7 @@ func TestJoinCall(t *testing.T) {
 }
 
 func TestJoinRefusalMetadata(t *testing.T) {
+	t.Parallel()
 	type scenario struct {
 		reason  string
 		prepare func(t *testing.T, e *env, tok machines.NewToken, msg *linkv1.JoinToken) *connect.Request[linkv1.JoinRequest]
@@ -248,6 +250,7 @@ func TestJoinRefusalMetadata(t *testing.T) {
 	for _, protocol := range []string{"connect", "grpc"} {
 		for _, sc := range scenarios {
 			t.Run(protocol+"/"+sc.reason, func(t *testing.T) {
+				t.Parallel()
 				e := newEnv(t)
 				client := e.connect
 				if protocol == "grpc" {
@@ -288,6 +291,7 @@ func TestJoinRefusalMetadata(t *testing.T) {
 	}
 
 	t.Run("success carries no secret", func(t *testing.T) {
+		t.Parallel()
 		e := newEnv(t)
 		tok, msg := e.newToken(t)
 		res, err := e.connect.Join(t.Context(), request(msg, keyOf(0x31), "box"))
@@ -308,6 +312,7 @@ func TestJoinRefusalMetadata(t *testing.T) {
 }
 
 func TestJoinValueRules(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok, msg := e.newToken(t)
 	machinesBefore, tokensBefore := e.machineCount(t), e.tokenState(t)
@@ -334,6 +339,7 @@ func TestJoinValueRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. The cases check the same token and machine records.
 			_, err := e.connect.Join(t.Context(), c.req)
 			ce := requireCode(t, c.name, err, connect.CodeInvalidArgument)
 			if ce.Meta().Get(refusalKey) != "" {
@@ -374,6 +380,7 @@ func TestJoinValueRules(t *testing.T) {
 }
 
 func TestJoinDatabaseDown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, msg := e.newToken(t)
 	e.s.Close()
@@ -406,6 +413,7 @@ func (b *logBuffer) String() string {
 }
 
 func TestJoinKeepsSecretsOutOfLogs(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	logs := new(logBuffer)
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
@@ -431,6 +439,7 @@ func TestJoinKeepsSecretsOutOfLogs(t *testing.T) {
 }
 
 func TestOpenUnimplemented(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	stream := e.connect.Open(t.Context())
 	_ = stream.Send(&linkv1.OpenRequest{})

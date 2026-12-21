@@ -29,6 +29,7 @@ func mustPassword(t *testing.T, value string) Password {
 }
 
 func TestPasswordMatchesExactBytes(t *testing.T) {
+	t.Parallel()
 	p := mustPassword(t, bindingPassword)
 
 	if !p.Matches(bindingPassword) {
@@ -169,6 +170,7 @@ func checkDigestSource(t *testing.T) {
 }
 
 func TestEqualDigest(t *testing.T) {
+	t.Parallel()
 	var a, b [32]byte
 	for i := range a {
 		a[i] = byte(i)
@@ -201,6 +203,7 @@ func bindingFixture() (salt [16]byte, verifier [32]byte, created time.Time) {
 func hexTag(tag [32]byte) string { return hex.EncodeToString(tag[:]) }
 
 func TestPasswordBindingVector(t *testing.T) {
+	t.Parallel()
 	const want = "bb95f4bbe7cfe1874b6899129e91dc7c7566b70670fd95355088eab81641e1df"
 	salt, verifier, created := bindingFixture()
 	p := mustPassword(t, "fixture password")
@@ -251,6 +254,7 @@ func TestPasswordBindingVector(t *testing.T) {
 // The oracle rebuilds the documented layout with the libraries themselves, so a wrong cost,
 // label, byte order or time unit fails here as well as against the frozen vector.
 func TestPasswordBindingLayout(t *testing.T) {
+	t.Parallel()
 	salt, verifier, created := bindingFixture()
 	p := mustPassword(t, "fixture password")
 

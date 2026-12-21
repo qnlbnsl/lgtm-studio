@@ -125,6 +125,7 @@ func parseExport(t *testing.T, raw string) jsonExport {
 // work hold the grouping of the board: each task with its label, title, what was asked for and what
 // was done, its changed files, the other changes, and the change note of each card.
 func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
+	t.Parallel()
 	g := workGraph(t)
 	recent := &lgtmv1.ArchitectureExportContents{RecentWork: true}
 
@@ -223,6 +224,7 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 // TestExportsWithoutRecentWorkNameNoTask is the negative fixture: a page or a JSON export without
 // the recent work holds no word of a task anywhere in the file, whatever else it holds.
 func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
+	t.Parallel()
 	g := workGraph(t)
 	words := []string{}
 	for _, w := range []Work{queueTask, secretTask} {
@@ -288,6 +290,7 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 // a task: a sentence that holds a path of the computer, a link, a long span of code, or anything
 // that looks like a pasted line of source or of a chat is left out whole.
 func TestATaskSentenceThatNamesAPathOrCodeStaysOutOfAnExport(t *testing.T) {
+	t.Parallel()
 	kept := []string{
 		"The orders client reads the queue.",
 		"Rename `orderStore` to `orders`.",

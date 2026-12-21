@@ -16,6 +16,7 @@ import (
 )
 
 func TestOpenPencilArgumentsStayInsideTheToolEnvelope(t *testing.T) {
+	t.Parallel()
 	for _, request := range []*linkv1.OpenPencilRequest{
 		{Operation: "call", Tool: "openpencil/tool"},
 		{Operation: "call", Tool: "list_pages", ArgumentsJson: "[]"},
@@ -42,6 +43,7 @@ func TestOpenPencilArgumentsStayInsideTheToolEnvelope(t *testing.T) {
 }
 
 func TestOpenPencilAdapterExchangesOnlyOneDocument(t *testing.T) {
+	t.Parallel()
 	original := []byte{0xff, 0x00, 0x11}
 	after := []byte{0x02, 0x00, 0x11}
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +106,7 @@ func (m *guardedDesignMachine) Call(_ context.Context, machine string, req machi
 }
 
 func TestEditorAndOpenPencilShareTheGuardedCheckoutWrite(t *testing.T) {
+	t.Parallel()
 	machine := &guardedDesignMachine{t: t, data: []byte("original")}
 	service := New(Options{Machines: machine})
 	checkout := place{machine: "machine", checkout: "/checkout"}

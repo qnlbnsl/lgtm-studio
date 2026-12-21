@@ -10,8 +10,10 @@ import (
 )
 
 func TestFreshAssignmentRequiresTheRunningPlacementAndDoesNotLeavePartialWrites(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"compatible", "account", "machine", "credential", "grant"} {
 		t.Run(change, func(t *testing.T) {
+			t.Parallel()
 			s, db := fixture(t)
 			var original *v1.ModelResolution
 			if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

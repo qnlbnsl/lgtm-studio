@@ -82,6 +82,7 @@ func get(t *testing.T, address string, header http.Header) (*http.Response, stri
 // A request without the key or its cookie gets 404. The key in the address sets the cookie of the
 // frame's port, and a later request with only the cookie reaches the page without the key.
 func TestFrameNeedsItsKeyThenItsCookie(t *testing.T) {
+	t.Parallel()
 	c := &clock{now: time.Unix(1_800_000_000, 0)}
 	l := newListener(t, 1, c)
 	page := &seen{}
@@ -132,6 +133,7 @@ func TestFrameNeedsItsKeyThenItsCookie(t *testing.T) {
 // The page never receives the website's session cookie or a frame's cookie, a response that sets a
 // cookie of the website is refused, and a WebSocket upgrade gets 501.
 func TestFrameStaysApartFromTheWebsite(t *testing.T) {
+	t.Parallel()
 	c := &clock{now: time.Unix(1_800_000_000, 0)}
 	l := newListener(t, 2, c)
 	page := &seen{}
@@ -175,6 +177,7 @@ func TestFrameStaysApartFromTheWebsite(t *testing.T) {
 // A page frame ends 10 minutes after it opens, a preview frame 10 minutes after its last request,
 // and a released frame at once. Each frame holds one port, and a frame beyond the ports is refused.
 func TestFramesEndAndFreeTheirPorts(t *testing.T) {
+	t.Parallel()
 	c := &clock{now: time.Unix(1_800_000_000, 0)}
 	l := newListener(t, 2, c)
 	page, err := l.Open(t.Context(), Spec{Kind: KindPage, Owner: "map", Handler: (&seen{}).handler(nil)})

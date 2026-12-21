@@ -33,6 +33,7 @@ func (f *fixture) requireReminders(want int, when string) []*lgtmv1.Notification
 // comes 15 minutes after the oldest open request opened, the next 60 minutes after the last one,
 // each counts the agents that wait, and none comes while no request is open.
 func TestOwnerReminders(t *testing.T) {
+	t.Parallel()
 	f := newLimitedFixture(t, "notify_reminders", true, 15*time.Minute, time.Hour)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.askQuestion("q1", "Which colour should the bell be?")
@@ -81,6 +82,7 @@ func TestOwnerReminders(t *testing.T) {
 // TestOwnerRemindersInQuietHours checks that quiet hours hold a reminder as any notification that
 // is not urgent, and that their end sends only the newest reminder while a request still waits.
 func TestOwnerRemindersInQuietHours(t *testing.T) {
+	t.Parallel()
 	f := newLimitedFixture(t, "notify_reminders_quiet", true, 15*time.Minute, time.Hour)
 	now := time.Now().UTC()
 	quiet := &lgtmv1.QuietHours{On: true, Start: now.Add(-time.Hour).Format("15:04"), End: now.Add(90 * time.Minute).Format("15:04"),
@@ -140,7 +142,9 @@ func (f *fixture) sentReminders() []received {
 // that a newer reminder replaced is not sent, and a reminder names the waiting agents as they are
 // when it leaves.
 func TestStaleReminderIsNotSent(t *testing.T) {
+	t.Parallel()
 	t.Run("closed", func(t *testing.T) {
+		t.Parallel()
 		f := newLimitedFixture(t, "notify_reminder_closed", true, 15*time.Minute, time.Hour, time.Hour)
 		f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 		f.askQuestion("q1", "Ship it?")
@@ -162,6 +166,7 @@ func TestStaleReminderIsNotSent(t *testing.T) {
 		}
 	})
 	t.Run("replaced", func(t *testing.T) {
+		t.Parallel()
 		f := newLimitedFixture(t, "notify_reminder_replaced", true, 15*time.Minute, time.Hour, 2*time.Hour)
 		f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 		f.askQuestion("q1", "Ship it?")
@@ -183,6 +188,7 @@ func TestStaleReminderIsNotSent(t *testing.T) {
 		}
 	})
 	t.Run("count", func(t *testing.T) {
+		t.Parallel()
 		f := newLimitedFixture(t, "notify_reminder_count", true, 15*time.Minute, time.Hour)
 		now := time.Now().UTC()
 		quiet := &lgtmv1.QuietHours{On: true, Start: now.Add(-time.Hour).Format("15:04"), End: now.Add(30 * time.Minute).Format("15:04"), TimeZone: "UTC"}

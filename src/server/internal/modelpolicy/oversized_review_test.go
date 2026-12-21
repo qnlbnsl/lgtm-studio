@@ -14,6 +14,7 @@ import (
 )
 
 func TestReviewOversizedLegacyLadderRemainsEditable(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	if err := db.Migrate(t.Context(), projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)

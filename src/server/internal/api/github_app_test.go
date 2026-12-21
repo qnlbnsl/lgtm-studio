@@ -12,6 +12,7 @@ import (
 )
 
 func TestGitHubAppCallbackRequiresTheOwnerSession(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_callback_session", auth.Migrations())
 	password := newTestPassword(t, testPassword)
 	sessions := auth.NewSessions(db, password)
@@ -61,6 +62,7 @@ func TestGitHubAppCallbackRequiresTheOwnerSession(t *testing.T) {
 // plain public address of the local network gets the same-origin continuation, and the continuation
 // still needs the owner's session.
 func TestGitHubAppReturnOverPlainHTTPContinuesOnTheOrigin(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_callback_plain", auth.Migrations())
 	sessions := auth.NewSessions(db, newTestPassword(t, testPassword))
 	called := 0
@@ -104,6 +106,7 @@ func TestGitHubAppReturnOverPlainHTTPContinuesOnTheOrigin(t *testing.T) {
 }
 
 func TestGitHubAppCallbackChecksThePlainNetworkHost(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	handler := api.NewHandler(api.Options{
 		Sessions: fixture.sessions,

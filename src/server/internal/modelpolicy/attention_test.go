@@ -40,6 +40,7 @@ func summary(t *testing.T, s *Service, id string) AttentionSummary {
 	return out
 }
 func TestAttentionCoalescingAttemptsConfirmationAndRemoval(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	save(t, s, "empty", projectScope(), emptyLead())
 	first := resolve(t, s, "one", "first")
@@ -116,6 +117,7 @@ func TestAttentionCoalescingAttemptsConfirmationAndRemoval(t *testing.T) {
 	}
 }
 func TestAttentionRecoveryAndReopening(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	// A saved eligible choice becomes unavailable after the edit.
 	v := view(t, s, serviceScope())
@@ -165,6 +167,7 @@ func TestAttentionRecoveryAndReopening(t *testing.T) {
 }
 
 func TestAttentionRecoveryRequiresEveryAffectedMachine(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	base := s.options.Inventory
 	enabled := map[string]bool{"machine-a": true, "machine-b": true}
@@ -215,6 +218,7 @@ func TestAttentionRecoveryRequiresEveryAffectedMachine(t *testing.T) {
 	}
 }
 func TestSmallJobFallbacksShareRepositoryItemAcrossProjects(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	e := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, e := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal) VALUES('second','repo','folder','machine','second-lead','Second','Goal')`)
@@ -252,6 +256,7 @@ func TestSmallJobFallbacksShareRepositoryItemAcrossProjects(t *testing.T) {
 	}
 }
 func TestResolutionAndAttentionRollbackTogether(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	save(t, s, "empty", projectScope(), emptyLead())
 	e := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -278,6 +283,7 @@ func TestResolutionAndAttentionRollbackTogether(t *testing.T) {
 }
 
 func TestFallbackResolutionRacesBothSkippedAndReplacementEdits(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	lead := proto.CloneOf(view(t, s, serviceScope()).SuggestedUpdates[0])
 	save(t, s, "service", serviceScope(), &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_GroupSlot{GroupSlot: lead}})

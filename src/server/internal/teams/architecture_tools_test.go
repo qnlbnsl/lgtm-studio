@@ -132,6 +132,7 @@ func (f toolsFixture) receipts(t *testing.T, agentID string) int {
 // TestArchitectureToolRoute checks the route of the Architecture tools: only the dedicated
 // Architecture agent reaches them, and that agent reaches nothing else.
 func TestArchitectureToolRoute(t *testing.T) {
+	t.Parallel()
 	f, answers := newArchitectureToolsFixture(t)
 
 	reply, err := f.call(t, architectureCall(architectureAgent, "find-1", architectureLookup("orders")))
@@ -218,6 +219,7 @@ func TestArchitectureToolRoute(t *testing.T) {
 // TestArchitectureToolReceipts checks which Architecture tools are stored. A lookup and a source
 // read are answered on each call. A plan and an answer are written once.
 func TestArchitectureToolReceipts(t *testing.T) {
+	t.Parallel()
 	f, answers := newArchitectureToolsFixture(t)
 	source := &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_ReadSource{ReadSource: &linkv1.ArchitectureSourceRead{
 		Path: "src/orders.go", StartLine: 1, LineCount: 40,
@@ -270,6 +272,7 @@ func TestArchitectureToolReceipts(t *testing.T) {
 // TestArchitectureToolsWithoutService checks the route before the Architecture part is installed,
 // and over a record of workers that knows no Architecture agent.
 func TestArchitectureToolsWithoutService(t *testing.T) {
+	t.Parallel()
 	f, answers := newArchitectureToolsFixture(t)
 	f.part.SetArchitecture(nil)
 	f.part.SetMapLookup(nil)

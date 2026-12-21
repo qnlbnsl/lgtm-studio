@@ -15,6 +15,7 @@ import (
 )
 
 func TestAccountUsageClearFencesProviderRefusals(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_restriction_clear")
 	id := accountID()
 	slot := SlotID(f.machine, "codex")
@@ -116,6 +117,7 @@ FROM usage_accounts WHERE id = $1`, slot).Scan(&storedDecision, &storedWindows)
 }
 
 func TestAccountUsageClearFencesWindowlessSignIn(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_windowless_clear")
 	signInID := newID(t)
 	slot, id := SignInSlotID(signInID), windowlessAccountID(signInID)

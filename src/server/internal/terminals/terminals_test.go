@@ -309,6 +309,7 @@ func wantInput(t *testing.T, stream *fakeStream, callID, data string) {
 
 // The switch: an open is refused while terminals are off, and turning them off closes the open one.
 func TestTerminalsSwitch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	stream, _ := f.connect()
 
@@ -336,6 +337,7 @@ func TestTerminalsSwitch(t *testing.T) {
 // One page holds the input: the first attachment holds it, a second watches and is refused, a
 // repeated sequence is dropped, and Take over moves the input.
 func TestInputHolderAndBytes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -405,6 +407,7 @@ func TestInputHolderAndBytes(t *testing.T) {
 // the offset it has, and the page keeps its output. A terminal that the machine no longer holds
 // ends. A restart of the server attaches from the oldest output the machine keeps.
 func TestReattachAfterNewStream(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, drop := f.connect()
@@ -464,6 +467,7 @@ func TestReattachAfterNewStream(t *testing.T) {
 
 // A terminal without a page ends after the idle limit, and the machine closes its shell.
 func TestTerminalWithoutPageEnds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{Idle: 300 * time.Millisecond})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -488,6 +492,7 @@ func TestTerminalWithoutPageEnds(t *testing.T) {
 // Names and the limit: a new terminal is "Terminal {n}", a name is 1 to 64 bytes, and a machine
 // runs at most 8 terminals.
 func TestNamesAndLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -534,6 +539,7 @@ func waitState(t *testing.T, f *fixture, id, state string) {
 // machine's refusal of its folder reaches the page with the client's sentence of the fault, apart
 // from a missing checkout.
 func TestOpenNamesItsFolderTarget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -572,6 +578,7 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 }
 
 func TestStudioViewFollowsMachineInputHolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()

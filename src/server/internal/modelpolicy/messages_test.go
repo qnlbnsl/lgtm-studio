@@ -10,6 +10,7 @@ import (
 )
 
 func TestPostWakeRetainsEachRecipientAndOriginalAuthor(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE posts(id text PRIMARY KEY,project_id text);INSERT INTO posts VALUES('post','project'),('reply','project')"); err != nil {
@@ -99,6 +100,7 @@ func TestPostWakeRetainsEachRecipientAndOriginalAuthor(t *testing.T) {
 }
 
 func TestContinuationChecksActualMachineAccountRevisionAndMode(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	s.options.ProcessBinding = nil
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

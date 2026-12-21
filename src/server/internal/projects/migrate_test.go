@@ -32,6 +32,7 @@ import (
 const expectedProjectsVersion = 36
 
 func TestProjectMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
 	previous := []store.Migrations{auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations()}
@@ -131,6 +132,7 @@ SELECT EXISTS (
 }
 
 func TestProjectStorageConstraints(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
 	_, observer, _ := authtest.ClockStore(t, at, projects.Migrations())
 	requireProjectMigrationTables(t, observer, true)
@@ -155,6 +157,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 		{name: "withheld remote with text", repoName: "sample", branch: "main", remote: "https://example.com/sample", omitted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the migration database and its observer.
 			rejectProjectMigrationSQL(t, observer, "23514", insertRepo, projectMigrationID(t),
 				tc.repoName, tc.branch, tc.remote, tc.commit, tc.omitted)
 		})
@@ -164,13 +167,16 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
 VALUES ($1, $2, $3, $4)`
 	t.Run("orphan folder", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		rejectProjectMigrationSQL(t, observer, "23503", insertFolder, projectMigrationID(t),
 			projectMigrationID(t), machineID, "/workspace/orphan")
 	})
 	t.Run("empty resolved path", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		rejectProjectMigrationSQL(t, observer, "23514", insertFolder, projectMigrationID(t), repositoryID, machineID, "")
 	})
 	t.Run("resolved path over byte limit", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		rejectProjectMigrationSQL(t, observer, "23514", insertFolder, projectMigrationID(t),
 			repositoryID, machineID, "/"+strings.Repeat("é", 4096))
 	})
@@ -192,6 +198,7 @@ FROM repository_folders WHERE id = $2`, string(path), folderID) {
 		t.Fatal("The folder did not keep the full 8,192-byte path under the C collation.")
 	}
 	t.Run("restrict deletion with a saved folder", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		rejectProjectMigrationSQL(t, observer, "23503", "DELETE FROM repositories WHERE id = $1", repositoryID)
 	})
 
@@ -209,6 +216,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 	execProjectMigrationSQL(t, observer, insertOperation, projectMigrationID(t), machineID,
 		"failed-operation", "inspect", nil, projectMigrationID(t), "failed", nil, "not_a_folder", at)
 	t.Run("duplicate command identifier", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		rejectProjectMigrationSQL(t, observer, "23505", insertOperation, projectMigrationID(t), projectMigrationID(t),
 			"another-operation", "inspect", nil, commandID, "open", nil, nil, nil)
 	})
@@ -230,6 +238,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 		{name: "failure with both results", kind: "inspect", state: "failed", reply: []byte{1}, failure: "not_a_folder"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the migration database and its observer.
 			rejectProjectMigrationSQL(t, observer, "23514", insertOperation, projectMigrationID(t), machineID,
 				"invalid-operation", tc.kind, tc.target, projectMigrationID(t), tc.state, tc.reply, tc.failure, tc.retention)
 		})
@@ -271,6 +280,7 @@ SELECT EXISTS (
 
 	// A settled operation keeps its target and reply after its repository is deleted (issue 1680).
 	t.Run("settled operation outlives its repository", func(t *testing.T) {
+		// Serial. The cases share the migration database and its observer.
 		targetID, operationID := projectMigrationID(t), projectMigrationID(t)
 		execProjectMigrationSQL(t, observer, insertRepo, targetID, "removed", "main", nil, nil, false)
 		execProjectMigrationSQL(t, observer, insertOperation, operationID, machineID,

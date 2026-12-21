@@ -19,6 +19,7 @@ const secretValue = "ghp_SECRETvalueThatMustNeverReachTheDatabase01"
 // reference, the start's files carry the harness's form, and only GetStartSecrets hands the value
 // to the start's machine (rules 15 to 15e).
 func TestSecretsAreNamedByReference(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_secrets_reference")
 	p := f.addProject(t, "", HarnessClaude)
 	projectID := p.id
@@ -84,6 +85,7 @@ func TestSecretsAreNamedByReference(t *testing.T) {
 
 // A secret that no document names is removed from the database and from OpenBao.
 func TestUnusedSecretIsRemoved(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_secrets_remove")
 	if _, err := f.service.SetToolSecret(t.Context(), request(f, &lgtmv1.SetToolSecretRequest{Name: "API_KEY", Value: "value"})); err != nil {
 		t.Fatalf("SetToolSecret failed: %v", err)

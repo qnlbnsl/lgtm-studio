@@ -13,6 +13,7 @@ import (
 )
 
 func TestStartupClearsStalePresenceBeforeListening(t *testing.T) {
+	t.Parallel()
 	fixture := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, observer := fixtureLinkConfig(t, fixture)
 	clients := fixture.Clients(t)

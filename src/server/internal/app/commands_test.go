@@ -21,6 +21,7 @@ import (
 )
 
 func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	owner := server.Clients(t)
 	machine := joinAppLink(t, server, owner, "waiting to install a harness")
@@ -63,6 +64,7 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 }
 
 func TestServerRoutesStoredCommands(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	_, obs := fixtureLinkConfig(t, server)
 	owner := server.Clients(t)
@@ -260,7 +262,9 @@ func appPollCommand(t *testing.T, failure string, observe func(context.Context) 
 }
 
 func TestServerCommandSweepLifecycle(t *testing.T) {
+	t.Parallel()
 	t.Run("startup pass", func(t *testing.T) {
+		t.Parallel()
 		server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 		_, obs := fixtureLinkConfig(t, server)
 		action, standing := seedStoppedCommandSweep(t, server, obs)
@@ -277,6 +281,7 @@ func TestServerCommandSweepLifecycle(t *testing.T) {
 	})
 
 	t.Run("shutdown cancels blocked sweep", func(t *testing.T) {
+		t.Parallel()
 		server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 		_, obs := fixtureLinkConfig(t, server)
 		action, standing := seedStoppedCommandSweep(t, server, obs)
@@ -369,6 +374,7 @@ func appCommandStillQueued(t *testing.T, obs *pgx.Conn, id string) bool {
 }
 
 func TestServerCommandOwnerBoundary(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	_, obs := fixtureLinkConfig(t, server)
 	owner := server.Clients(t)
@@ -461,6 +467,7 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 			}
 		}
 		t.Run(mode.name, func(t *testing.T) {
+			// Serial. The cases share the running server and its command state.
 			beforeDenial := appOwnerCommandDigest(t, obs)
 			for _, route := range routes {
 				if err := route.call(appOpenContext(t), unsigned, mode.headers); err == nil || connect.CodeOf(err) != mode.want {
@@ -473,6 +480,7 @@ func TestServerCommandOwnerBoundary(t *testing.T) {
 		})
 	}
 	t.Run("signed-in owner", func(t *testing.T) {
+		// Serial. The cases share the running server and its command state.
 		owner := server.Clients(t)
 		if err := routes[2].call(appOpenContext(t), owner, nil); err != nil {
 			t.Fatal("The application did not queue the authorized owner's scan.")

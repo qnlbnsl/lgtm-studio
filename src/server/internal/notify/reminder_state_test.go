@@ -9,6 +9,7 @@ import (
 // current and the counts of the open requests together, and it has no work when the count is zero,
 // even while no newer reminder replaced it.
 func TestReminderStateIsOneRead(t *testing.T) {
+	t.Parallel()
 	if (reminderState{current: true}).live() {
 		t.Fatal("A current reminder with no open request is live.")
 	}
@@ -24,6 +25,7 @@ func TestReminderStateIsOneRead(t *testing.T) {
 // reminder that waited past the repeat does not leave, because the next reminder is due, whichever
 // of the two the dispatcher reaches first.
 func TestReminderRetryPastTheRepeatIsReplaced(t *testing.T) {
+	t.Parallel()
 	made := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	state := reminderState{current: true, created: made, open: openRequests{agents: 1, requests: 1}}
 	if !state.sendable(made.Add(59*time.Minute), time.Hour) {

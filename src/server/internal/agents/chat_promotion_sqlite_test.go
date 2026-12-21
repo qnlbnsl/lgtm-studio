@@ -41,6 +41,7 @@ func (m *blockedPromotionMachine) Call(ctx context.Context, machine string, req 
 }
 
 func TestSQLiteChatPromotionReleasesWriterDuringStaging(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "chats.sqlite"))
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 // notices: a notice to an idle lead begins a turn, and a notice to a lead that stops waits until
 // the lead is resumed and has started.
 func TestWorkerNotices(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {

@@ -18,6 +18,7 @@ import (
 )
 
 func TestWatchAndRemoveStandingRule(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	sessions := auth.NewSessions(f.db, auth.Password{})

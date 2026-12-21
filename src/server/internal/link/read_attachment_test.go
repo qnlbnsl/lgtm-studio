@@ -20,6 +20,7 @@ import (
 // answers, and a reply of one mebibyte, above the 64 kibibytes of the other unary calls. Stage 2,
 // part 8.
 func TestReadAttachmentCall(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	unary := f.route()
 	client := f.wire(t, handshakeWireOptions{wrap: func(open http.Handler) http.Handler {

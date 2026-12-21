@@ -25,6 +25,7 @@ import (
 )
 
 func TestChatServiceAcrossAgentLifecycle(t *testing.T) {
+	t.Parallel()
 	f, account := chatFixture(t, 8)
 	err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations())
 	if err != nil {
@@ -127,6 +128,7 @@ func finishChatOpening(t *testing.T, f *workersFixture, source *webv1.Chat) repo
 // Use both services together. Only the machine's staging result is scripted.
 // A conflict must leave a single pending chat that can still be approved.
 func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
+	t.Parallel()
 	machine := &promotionMachine{conflict: true}
 	f, service, promoter := newRepositoryChatService(t, machine)
 	const first = "Check offline search."
@@ -252,6 +254,7 @@ WHERE p.id = $1 AND p.lead_agent_id = $2 AND p.goal = $3 AND i.number = 1 AND i.
 }
 
 func TestChatSweepWaitsForMachineBeforeLockingChat(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	f, service, _ := newRepositoryChatService(t, &promotionMachine{})
 	source := startRepositoryChat(t, f, service, "Check offline search.")
@@ -301,6 +304,7 @@ AND $1=ANY(pg_blocking_pids(pid)))`, pid)
 }
 
 func TestChatPromotionRejectsChangedSourceAndCleansReservation(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	machine := &promotionMachine{}
 	f, service, _ := newRepositoryChatService(t, machine)
@@ -337,6 +341,7 @@ FROM chats c JOIN agents a ON a.id=c.agent_id WHERE c.id=$1`, source.Id) {
 }
 
 func TestChatPromotionReservesSourceUntilDeclined(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	machine := &promotionMachine{beforeReply: func(*linkv1.MachineCall) error { return context.DeadlineExceeded }}
 	f, service, _ := newRepositoryChatService(t, machine)

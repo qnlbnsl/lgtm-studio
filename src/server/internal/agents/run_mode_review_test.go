@@ -19,6 +19,7 @@ import (
 // TestFirstRunModeChangeShowsOnTheWatch checks that the agents watch shows the first change of an
 // ACP agent, whose writer fence is still zero, while it runs and when its stop fails.
 func TestFirstRunModeChangeShowsOnTheWatch(t *testing.T) {
+	t.Parallel()
 	f, client, acp := newInteractiveAgent(t)
 	watched := func() *webv1.Agent {
 		t.Helper()
@@ -61,6 +62,7 @@ func TestFirstRunModeChangeShowsOnTheWatch(t *testing.T) {
 // closed while an unknown start kept the machine's start gate shut starts its replacement as soon
 // as the cleanup of that start opens the gate, as an ordinary restart does.
 func TestRunModeChangeStartsWhenTheLastUnknownStartIsReleased(t *testing.T) {
+	t.Parallel()
 	f, client, acp := newInteractiveAgent(t)
 	f.service.commands = gatedStartCommands{resumeCommandFixture{f.commands}, f.service}
 	unknown := reportLead{machine: acp.machine, agent: recordsID(t), start: recordsID(t)}
@@ -114,6 +116,7 @@ func (g gatedStartCommands) EnqueueCommand(ctx context.Context, tx *store.Tx, ma
 // stop that keeps its checkout once the deadline passes and again at each later deadline, and the
 // replacement starts only on the release report.
 func TestClosingProgramHasADeadline(t *testing.T) {
+	t.Parallel()
 	f, client, native, start := newChangedInteractiveAgent(t)
 	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
@@ -191,6 +194,7 @@ func (f interactiveActionsFixture) closeCommandIDs(t *testing.T, lead reportLead
 // errors with its cause, keeps the writer fence and sends nothing more. The start stays the agent's
 // start, and its later release ends the agent without a replacement.
 func TestClosingProgramErrorsAfterThreeStops(t *testing.T) {
+	t.Parallel()
 	f, client, native, start := newChangedInteractiveAgent(t)
 	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
@@ -240,6 +244,7 @@ func TestClosingProgramErrorsAfterThreeStops(t *testing.T) {
 // finding 2: a keeper that reports NOT_IDLE after CLOSING keeps the program in the interactive mode,
 // the change errors with the keeper's cause, and no deadline stays behind.
 func TestNotIdleAfterClosingKeepsTheProgram(t *testing.T) {
+	t.Parallel()
 	f, client, native, start := newChangedInteractiveAgent(t)
 	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {

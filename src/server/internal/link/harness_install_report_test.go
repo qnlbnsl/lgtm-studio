@@ -8,6 +8,7 @@ import (
 )
 
 func TestHarnessInstallOutputReport(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		harness string
 		size    int

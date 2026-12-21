@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenRefusesCredentialSymlink(t *testing.T) {
+	t.Parallel()
 	const address = "https://example.test"
 	file := credentialFile(t, credentials, 0o600)
 	if client, err := vault.Open(address, file, false); err != nil || client == nil {
@@ -25,6 +26,7 @@ func TestOpenRefusesCredentialSymlink(t *testing.T) {
 }
 
 func TestOpenRefusesCredentialOwnedByAnotherUser(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() != 0 {
 		t.Skip("Changing the fixture file to another owner requires the superuser.")
 	}

@@ -70,6 +70,7 @@ func checkOneLine(t *testing.T, f *presenceFixture, first, second func(context.C
 }
 
 func TestWritesOfOneMachineFormOneLine(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		admitFirst bool
@@ -81,6 +82,7 @@ func TestWritesOfOneMachineFormOneLine(t *testing.T) {
 		{"admission then disconnect", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
 			a := f.admit(t, m.ID, 1)
@@ -127,6 +129,7 @@ func TestWritesOfOneMachineFormOneLine(t *testing.T) {
 }
 
 func TestOldStreamCannotChangeRecord(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
 	a := f.admit(t, m.ID, 1)

@@ -13,6 +13,7 @@ import (
 // context window routes as ContextObserved only within its bounds; and the runner's notes of a
 // compaction are accepted thread output.
 func TestConversationExtrasShapes(t *testing.T) {
+	t.Parallel()
 	choices := &linkv1.SetChoices{AgentId: revisionFourAgent, StartId: revisionFourStart, ModelId: "model", EffortId: proto.String("high")}
 	kind, admitted, err := agentCommandAction(&linkv1.Command{Action: &linkv1.Command_SetChoices{SetChoices: choices}})
 	if err != nil || kind != string(CommandSetChoices) || !proto.Equal(admitted.GetSetChoices(), choices) {

@@ -14,6 +14,7 @@ import (
 // that repeats the plain one is refused by its field. An accepted one is saved with the
 // description, survives a restart of the server, and is on the card.
 func TestTechnicalSentencesAreCheckedSavedAndShown(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, technicalSentencesAreCheckedSavedAndShown)
 }
 

@@ -163,6 +163,7 @@ func requireCommandSessions(t *testing.T, obs *pgx.Conn, count int) {
 // side. Alone with the race detector on 2026-11-29, the test took 32 seconds with its cases one after another and
 // 29 seconds with them side by side. Its cause above 20 seconds is not found.
 func TestStartupDiagnostics(t *testing.T) {
+	t.Parallel()
 	t.Run("unusable password and malformed database settings", func(t *testing.T) {
 		t.Parallel()
 		result := callRun(t.Context(), nil, lookupMap(map[string]string{
@@ -263,6 +264,7 @@ SELECT EXISTS (
 			name = "aborted removal does not claim revocation"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			cfg := storetest.NewDatabase(t, "public")
 			seedCommandSession(t, cfg)
 			obs := commandObserver(t, cfg)
@@ -341,6 +343,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()
 
 	for _, retired := range []string{"LGTM_POSTGRES_URL", "LGTM_SERVER_LISTEN_ADDR"} {
 		t.Run("retired "+retired, func(t *testing.T) {
+			t.Parallel()
 			result := callRun(t.Context(), nil, lookupMap(map[string]string{
 				retired: privateDetail, "LGTM_POSTGRES_PORT": "invalid",
 			}))
@@ -371,6 +374,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()
 		{"invalid vault credential", "LGTM_OPENBAO_CREDENTIAL_FILE", privateDetail, "LGTM_OPENBAO_CREDENTIAL_FILE"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			cfg := storetest.NewDatabase(t, "public")
 			seedCommandSession(t, cfg)
 			env := commandSettings(t, cfg)
@@ -388,6 +392,7 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_command_pin()
 }
 
 func TestAgentMigrationFailureFromCommand(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "public")
 	obs := commandObserver(t, cfg)
 	// The existing table collides with the first statement of the Agents migration.
@@ -441,7 +446,9 @@ func healthResult(t *testing.T, ctx context.Context, address string) commandResu
 }
 
 func TestHealthCommand(t *testing.T) {
+	// Serial. The test changes the process environment.
 	t.Run("no proxy lookup", func(t *testing.T) {
+		// Serial. The test changes the process environment.
 		var requests atomic.Int32
 		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			requests.Add(1)
@@ -461,6 +468,7 @@ func TestHealthCommand(t *testing.T) {
 	})
 
 	t.Run("wildcard maps to a ready local app", func(t *testing.T) {
+		t.Parallel()
 		env := commandSettings(t, storetest.NewDatabase(t, "public"))
 		cfg, err := config.Load(lookupMap(env))
 		if err != nil {
@@ -483,6 +491,7 @@ func TestHealthCommand(t *testing.T) {
 	})
 
 	t.Run("closed port", func(t *testing.T) {
+		t.Parallel()
 		address, _ := loopbackAddress(t)
 		if result := healthResult(t, t.Context(), address); result.code != 1 {
 			t.Error("The health command did not fail when the port was closed.")
@@ -491,6 +500,7 @@ func TestHealthCommand(t *testing.T) {
 
 	for _, status := range []int{http.StatusOK, http.StatusTemporaryRedirect} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
 			var reached, redirected atomic.Bool
 			fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/redirected" {
@@ -515,6 +525,7 @@ func TestHealthCommand(t *testing.T) {
 	}
 
 	t.Run("stalled reply has a two second bound", func(t *testing.T) {
+		t.Parallel()
 		arrived := make(chan time.Time, 1)
 		release := make(chan struct{})
 		fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -552,6 +563,7 @@ func TestHealthCommand(t *testing.T) {
 	})
 
 	t.Run("invalid command syntax", func(t *testing.T) {
+		t.Parallel()
 		for _, args := range [][]string{{"unknown-fixture-command"}, {"health", "unexpected-fixture-argument"}} {
 			got := callRun(t.Context(), args, lookupMap(nil))
 			if got.code != 2 {
