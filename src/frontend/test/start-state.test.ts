@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { homeTab } from '../src/define';
 import { store } from '../src/lib';
+import { RepoCenter } from '../src/screens/center';
 import { RepositorySetupSettings } from '../src/screens/repository-import';
 import { StartImportGate } from '../src/screens/start-import';
 import { ImportCenter, importNavigation } from '../src/screens/import-center';
@@ -103,7 +104,7 @@ it.each(['archived', 'removed', 'missing', 'missing on refresh', 'timeout'])('re
   again();
 });
 
-function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['repositorySetup']) {
+function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['repositorySetup'], withWidgets = false) {
   const s = emptyState() as State;
   Object.assign(s.server, { repositoryMode: true, agentMode: true });
   const repo: Repo = { id: 'shop', prefix: 'SH', name: 'Shop', main: 'main', folders: { laptop: 'shop' },
@@ -117,12 +118,71 @@ function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['
     state = useStartState(s, repo, tab);
     if (tab === 'setup') return h(RepositorySetupSettings, { s, repo, start: state });
     if (tab === 'other') return null;
-    return h(StartImportGate, { s, repo, state, children: null });
+    return withWidgets ? h(RepoCenter, { s, repo, start: state }) : h(StartImportGate, { s, repo, state, children: null });
   }
   const draw = () => render(h(Page, {}), root);
   draw();
   return { s, repo, draw, open(next: typeof tab) { tab = next; draw(); }, get state() { return state; } };
 }
+
+it('keeps projects and an open request available when an imported checkout is offline and during retry', async () => {
+  const commit = 'a'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let resume!: () => void;
+  const retry = new Promise<void>(resolve => { resume = resolve; });
+  const machine = { id: 'laptop', name: 'Laptop', status: 'offline' } as State['machines'][number];
+  const scan = vi.fn(async () => {
+    if (machine.status === 'offline') throw Error('The checkout machine is offline.');
+    await retry;
+    return create(RepositorySetupResponseSchema, { inventory, state: 'ready', commit });
+  });
+  const page = repositoryPage(scan, true);
+  const { s, repo } = page;
+  store.state = s;
+  s.ui = {} as State['ui'];
+  s.machines.push(machine);
+  s.repos.push(repo);
+  s.projects.push({ id: 'search', name: 'Search page', repo: repo.id, lead: 'lead' } as Project);
+  s.agents.push({ ...repositoryAgent('lead', repo.id), role: 'project-lead', project: 'search' });
+  s.requests.push({ id: 'question', agent: 'lead', project: 'search', kind: 'question', title: 'Which filters?', status: 'open', createdAt: Date.now() });
+  page.draw();
+  const checkWidgets = () => {
+    expect(root.querySelector('[aria-label="Projects"] a')?.textContent).toBe('Search page');
+    expect(root.querySelector('[aria-label="Open requests"] a[href]')?.textContent).toContain('Which filters?');
+    expect(root.textContent).not.toMatch(/Start importing|Use saved setup/);
+  };
+  await vi.waitFor(() => expect(root.querySelector('[data-start-import] [role=alert]')?.textContent).toContain('offline'));
+  checkWidgets();
+  const grid = root.querySelector('.cc-grid');
+  machine.status = 'online';
+  root.querySelector<HTMLButtonElement>('[data-start-import] button')!.click();
+  await vi.waitFor(() => expect(scan).toHaveBeenCalledTimes(2));
+  expect(root.querySelector('.cc-grid')).toBe(grid);
+  checkWidgets();
+  resume();
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('imported'));
+  expect(root.querySelector('[data-start-import]')).toBeNull();
+  checkWidgets();
+  // Let the grid finish clearing edit mode before the shared store is restored.
+  page.open('other');
+  await vi.waitFor(() => expect(s.ui.ccEdit).toBe(false));
+});
+
+it('withholds restore after a failed full scan until a fresh inventory confirms the saved setup', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide' };
+  let fail = true;
+  const scan = vi.fn(async ({ setupOnly }: { setupOnly?: boolean }) => {
+    if (!setupOnly && fail) throw Error('The checkout disconnected.');
+    return create(RepositorySetupResponseSchema, { inventory });
+  });
+  const page = repositoryPage(scan);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('failed'));
+  expect(root.textContent).not.toMatch(/Start importing|Use saved setup/);
+  fail = false;
+  root.querySelector('button')!.click();
+  await vi.waitFor(() => expect(root.querySelector('button')?.textContent).toBe('Use saved setup'));
+  expect(scan.mock.calls.map(([request]) => request.setupOnly)).toEqual([true, false, true, false]);
+});
 
 it('shares the full scan failure and follows the watched import through archive', async () => {
   const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
@@ -134,10 +194,12 @@ it('shares the full scan failure and follows the watched import through archive'
   });
   const page = repositoryPage(repositorySetup);
   await vi.waitFor(() => expect(page.state.view).toEqual({ kind: 'failed', reason: 'Scan interrupted.' }));
+  expect(root.textContent).not.toMatch(/Start importing|Use saved setup/);
   expect(repositorySetup.mock.calls.map(([request]) => request.setupOnly)).toEqual([true, false]);
   fail = false;
   page.state.scan.refresh();
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+  expect(root.querySelector('button')?.textContent).toContain('Start importing');
   activeImportProjectId = 'project';
   const project = { id: activeImportProjectId, repo: page.repo.id, kind: 'import', importRequestId: 'request' } as Project;
   page.s.projects.push(project);

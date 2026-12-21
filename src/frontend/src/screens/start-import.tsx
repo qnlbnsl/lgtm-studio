@@ -6,7 +6,7 @@
 // the owner sends a message, and the import starts when the owner presses Start importing. Both read one state of
 // the repository, so a loading or failed scan never reads as not imported.
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { Icon, go, href, update, uid } from '../lib';
 import { finishSampleDiscovery, sampleAssignments, sampleFiles } from './import-center/discovery-sample';
@@ -61,7 +61,7 @@ interface PanelProps {
   restore?: { run: () => void; busy: boolean; disabled?: boolean } | undefined;
   /** Statements above the button, such as where the import is delivered. */
   facts?: ComponentChildren;
-  /** What stands in place of the Start importing button, such as the reason that the repository cannot be scanned. */
+  /** What stands in place of the Start importing button for a saved setup. */
   notice?: ComponentChildren;
   error?: string | undefined;
 }
@@ -124,12 +124,19 @@ const machineName = (s: State, id: string) => s.machines.find((m) => m.id === id
 export function StartImportGate({ s, repo, state, children }: { s: State; repo: Repo; state: StartState; children: ComponentChildren }) {
   const [failure, report] = useState<{ folder: string; message: string }>();
   const { view } = state;
+  // Keep the server widgets mounted while the same checkout retries. Never reuse its scan or actions.
+  const failedFolder = useRef<string | undefined>(undefined);
+  const folder = state.folder?.id;
+  const retrying = view.kind === 'loading' && !!folder && failedFolder.current === folder;
+  useLayoutEffect(() => {
+    if (!retrying) failedFolder.current = view.kind === 'failed' ? folder : undefined;
+  }, [view.kind, folder, retrying]);
   const machine = state.client ? machineName(s, state.client) : sampleMachine(s, repo)?.name ?? '';
   const sample = !s.server.repositoryMode;
   switch (view.kind) {
     case 'none': case 'imported': return <>{children}</>;
-    case 'loading': return <p class="si-reading" role="status">{t('start_import.reading')}</p>;
-    case 'failed': return <FailedScan name={repo.name} machine={machine} error={view.reason} retry={state.scan.refresh} />;
+    case 'loading': return <><p class="si-reading" role="status">{t('start_import.reading')}</p>{retrying && children}</>;
+    case 'failed': return <><FailedScan name={repo.name} machine={machine} error={view.reason} retry={state.scan.refresh} />{children}</>;
     case 'importing': return <><ImportingNote name={repo.name} project={view.project} />{children}</>;
     case 'finish': return <><p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
     default:
@@ -155,8 +162,13 @@ function SamplePanel({ s, repo, machine }: { s: State; repo: Repo; machine: stri
 }
 
 function FailedScan({ name, machine, error, retry }: { name: string; machine: string; error: string; retry: () => void }) {
-  return <StartImportPanel name={name} machine={machine} title={t('start_import.title_unknown', { name })} languages={[]} error={error || t('start_import.scan_failed', { name })}
-    notice={<div class="si-go"><button type="button" class="btn lg" onClick={retry}>{t('start_import.retry')}</button></div>} />;
+  return <div class="si-failure" data-start-import>
+    <div>
+      <h2 class="si-title">{t('start_import.title_unknown', { name })}</h2>
+      <p class="error-text" role="alert">{machine && `${machine} · `}{error || t('start_import.scan_failed', { name })}</p>
+    </div>
+    <button type="button" class="btn" onClick={retry}>{t('start_import.retry')}</button>
+  </div>;
 }
 
 /** The lines that say where the import is delivered. The request carries exactly these values. */
