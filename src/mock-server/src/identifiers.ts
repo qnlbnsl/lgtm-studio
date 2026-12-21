@@ -12,6 +12,9 @@ export const sampleProjects = {
   phone: { id: 'phone', repositoryId: 'lgtm', name: 'Phone companion', code: 'A03' },
   apiref: { id: 'apiref', repositoryId: 'atlas-docs', name: 'API reference', code: 'A02' },
   exports: { id: 'exports', repositoryId: 'billing-api', name: 'Invoice exports', code: 'A01' },
+  importbilling: { id: 'importbilling', repositoryId: 'billing-api', name: 'Import billing-api', code: 'A02' },
+  importatlas: { id: 'importatlas', repositoryId: 'atlas-docs', name: 'Import atlas-docs', code: 'A03' },
+  importlgtm: { id: 'importlgtm', repositoryId: 'lgtm', name: 'Import lgtm-studio', code: 'A04' },
   docsrefresh: { id: 'docsrefresh', repositoryId: 'atlas-docs', name: 'Docs refresh', code: 'A01', archived: true },
 } satisfies Record<string, Pick<Project, 'id' | 'repositoryId' | 'name' | 'code'> & Partial<Pick<Project, 'archived'>>>;
 
