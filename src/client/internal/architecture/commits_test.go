@@ -137,3 +137,96 @@ func TestTheLineEvidenceIgnoresTheDiffPrefixSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestImportProbeCommittedPathsOnly(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	writeFile(t, root, "app.go", "package app")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "first")
+	head := strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "app.go", "package changed")
+	req := &linkv1.ArchitectureProbe{ImportSince: head}
+	reply, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || len(reply.GetImportCommits()) != 0 {
+		t.Fatal(reply, err)
+	}
+	gitIn(t, root, "commit", "-qam", "second")
+	reply, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || len(reply.GetImportCommits()) != 1 || !slices.Equal(reply.ImportCommits[0].Paths, []string{"app.go"}) {
+		t.Fatal(reply, err)
+	}
+}
+
+func TestImportHistoryKeepsOutsideChanges(t *testing.T) {
+	// Studio merged its team after an outside change to the same path.
+	// The team also has unfinished intermediate commits and a lead commit.
+	history := "merge outside lead\nlead task\ntask middle\nmiddle base\noutside base\n"
+	tips := []*linkv1.ImportHistoryTip{{Commit: "merge", ProjectMerge: true}, {Commit: "task"}}
+	if got := outsideHistory(history, "merge", tips); !slices.Equal(got, []string{"outside"}) {
+		t.Fatal(got)
+	}
+	if got := outsideHistory("finish outside\noutside base\n", "finish", []*linkv1.ImportHistoryTip{{Commit: "finish"}}); !slices.Equal(got, []string{"outside"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestImportProbeDeliveryAndRewrite(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(text string) string {
+		writeFile(t, root, "app.go", text)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", text)
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("base")
+	outside := commit("outside")
+	commit("guide")
+	tip := commit("delivery")
+	req := &linkv1.ArchitectureProbe{ImportSince: base, ImportTips: []*linkv1.ImportHistoryTip{{Commit: tip, DeliveryBase: outside}}}
+	reply, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || !reply.GetImportCompared() || len(reply.ImportCommits) != 1 || reply.ImportCommits[0].Hash != outside || !slices.Equal(reply.ImportCommits[0].Paths, []string{"app.go"}) {
+		t.Fatal(reply, err)
+	}
+	req.ImportSince = outside
+	reply, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || !reply.GetImportCompared() || len(reply.ImportCommits) != 0 {
+		t.Fatal(reply, err)
+	}
+	req.ImportSince = strings.Repeat("a", 40)
+	reply, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || reply.GetImportCompared() {
+		t.Fatal(reply, err)
+	}
+}
+
+func TestImportProbeOwnerMergesKeptBranch(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(path, text string) string {
+		writeFile(t, root, path, text)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", text)
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("app.go", "base")
+	gitIn(t, root, "switch", "-c", "kept")
+	commit(".lgtm/repository.md", "guide")
+	tip := commit(".lgtm/studio.json", "setup")
+	gitIn(t, root, "switch", "main")
+	outside := commit("app.go", "outside")
+	gitIn(t, root, "merge", "--no-ff", "--no-edit", "kept")
+	req := &linkv1.ArchitectureProbe{ImportSince: base, ImportTips: []*linkv1.ImportHistoryTip{{Commit: tip, DeliveryBase: base}}}
+	for _, since := range []string{base, outside} {
+		req.ImportSince = since
+		reply, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || !reply.GetImportCompared() {
+			t.Fatal(err, reply)
+		}
+		got := reply.ImportCommits
+		if since == base && (len(got) != 1 || got[0].Hash != outside) || since == outside && len(got) != 0 {
+			t.Fatal(since, got)
+		}
+	}
+}

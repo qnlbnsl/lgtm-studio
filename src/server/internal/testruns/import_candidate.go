@@ -70,7 +70,7 @@ func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, s
 func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
 	var def, head, run, extras string
 	var preset bool
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id,p.import_extras
+	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,coalesce(nullif(o.baseline_commit,''),p.import_start_commit),o.run_id,p.import_extras
  FROM import_options o JOIN projects p ON p.id=o.project_id
  JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
  WHERE p.id=$1 AND a.id=$2 AND p.machine_id=$3 AND a.machine_id=$3 AND p.import_request_id IS NOT NULL
@@ -89,7 +89,7 @@ func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine s
 	}
 	s := req.Source
 	if def == "" || s.GetWithChanges() || s.GetCommit() != head || !matchingBaseline(extras, req.Suites) || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
-		return fail("Use scope all on the clean import starting commit with the exact settings and suite keys from read_import_extras. Do not substitute another revision.")
+		return fail("Use scope all on the clean baseline commit for this session with the exact settings and suite keys from read_import_extras. Do not substitute another revision.")
 	}
 	digest := sha256.Sum256([]byte(def))
 	return approvedDefinition{Text: def, SHA256: digest[:]}, "", nil
@@ -124,7 +124,7 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 			return "The baseline source could not be prepared. Retry run_tests after recovery or use defer_import_baseline with commit " + failed + " to record it as not run.", nil
 		}
 		if run == "" {
-			return "Start the selected baseline on the original commit with run_tests, scope all and the exact suite keys from read_import_extras.", nil
+			return "Start the selected baseline on the assigned commit with run_tests, scope all and the exact suite keys from read_import_extras.", nil
 		}
 		var finished bool
 		if err := tx.QueryRow(ctx, "SELECT finished_at IS NOT NULL FROM test_runs WHERE id=$1 AND project_id=$2 AND definition=$3", run, project, def).Scan(&finished); err != nil {

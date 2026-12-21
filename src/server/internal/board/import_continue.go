@@ -49,12 +49,12 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	var projectID string
 	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  JOIN agents a ON a.id=p.lead_agent_id
- WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
+ WHERE p.lead_agent_id=$1 AND p.import_status=$2 AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
  AND ps.phase_id='import' AND ps.end_result_agreed AND a.state='idle'
  AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id=p.id AND r.open)
  AND NOT EXISTS (SELECT 1 FROM posts WHERE project_id=p.id AND author_agent_id=a.id AND status=2 AND NOT purged)
  AND NOT EXISTS (SELECT 1 FROM agent_waiting_notices n WHERE n.lead_id=a.id)
- AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))`, lead).Scan(&projectID)
+ AND NOT EXISTS (SELECT 1 FROM agents w WHERE w.project_id=p.id AND w.state IN ('starting','working'))`, lead, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&projectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -111,6 +111,16 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 			if stale != "" {
 				return b.reopenImportReview(ctx, tx, p, stale, w, problem)
 			}
+		}
+		// On refresh the lead still has to reconcile the guide with the
+		// map. An idle turn (even the map notification) is not that signal.
+		base, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		if err != nil || waiting {
+			return err
+		}
+		if base != "" {
+			next = "Reconcile the guide with the refreshed map at " + base + ", then call move_project to delivery. Do not ask the owner for Git work."
+			break
 		}
 		// A lead may have committed the complete setup and ended its turn without
 		// moving the project. Run the same verification as an explicit move.

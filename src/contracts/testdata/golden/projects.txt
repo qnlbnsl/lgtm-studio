@@ -96,7 +96,14 @@ message lgtm.v1.Project
   26 import_github_repository string
   27 import_choices lgtm.v1.ImportScopeChoice repeated
   28 import_scope_ready bool
+  29 import_status lgtm.v1.ImportStatus
   reserved 21-21
+enum lgtm.v1.ImportStatus
+  0 IMPORT_STATUS_UNSPECIFIED
+  1 IMPORT_STATUS_IN_PROGRESS
+  2 IMPORT_STATUS_COMPLETE
+  3 IMPORT_STATUS_PARTIAL
+  4 IMPORT_STATUS_NEEDS_REFRESH
 message lgtm.v1.ImportDiscoveryPart
   1 part string
   2 state string

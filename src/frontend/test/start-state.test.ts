@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { RepositorySetupRead, RepositorySetupResponseSchema } from '@lgtm/api/checkouts';
-import { ProjectSchema } from '@lgtm/api/projects';
+import { ImportStatus, ProjectSchema } from '@lgtm/api/projects';
 import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
@@ -229,7 +229,7 @@ it('keeps a failed full scan across tabs until the checkout changes', async () =
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
 });
 
-it('offers a selected import in Settings only after the previous import is archived', async () => {
+it.each(['archived', 'complete'])('offers a selected import in Settings when the previous import is %s', async status => {
   const commit = 'd'.repeat(40);
   const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide', targetedImport: true };
   const page = repositoryPage(async () => create(RepositorySetupResponseSchema, { directImport: true, inventory, state: 'ready', commit }));
@@ -238,7 +238,8 @@ it('offers a selected import in Settings only after the previous import is archi
   page.open('setup');
   await vi.waitFor(() => expect(root.textContent).toContain('Repository setup saved'));
   expect(root.querySelector('fieldset')).toBeNull();
-  project.archived = true;
+  if (status === 'archived') project.archived = true;
+  else project.importStatus = ImportStatus.COMPLETE;
   page.draw();
   await vi.waitFor(() => expect(root.querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(false));
 });
@@ -326,6 +327,30 @@ it('releases the start and refreshes the repository even when the reply opens th
     expect(page.state.held).toBe(false);
     const release = holdStart(page.repo.id)!;
     release();
+  } finally {
+    location.hash = previousHash;
+  }
+});
+
+it.each([ImportStatus.PARTIAL, ImportStatus.NEEDS_REFRESH])('restarts import %s from the Command center with the original choices', async status => {
+  const commit = 'a'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide', localImportDelivery: true };
+  let activeImportProjectId = '';
+  const previousHash = location.hash;
+  try {
+    const page = repositoryPage(async request => {
+      if (request.action === 'start_import') {
+        expect(request.mergeLocalImport).toBeFalsy();
+        activeImportProjectId = request.resumeImportProjectId ?? '';
+      }
+      return create(RepositorySetupResponseSchema, { inventory, state: 'ready', commit, activeImportProjectId,
+        resumableImportProjectId: activeImportProjectId ? '' : 'prior' });
+    });
+    page.s.projects.push({ id: 'prior', repo: page.repo.id, kind: 'import', importRequestId: 'request', importStatus: status } as Project);
+    page.draw();
+    await vi.waitFor(() => expect(root.querySelector('button')?.textContent).toContain('Start importing'));
+    root.querySelector('button')!.click();
+    await vi.waitFor(() => expect(location.hash).toBe('#/p/prior/center'));
   } finally {
     location.hash = previousHash;
   }

@@ -159,6 +159,20 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
    * @generated from field: string revision = 2;
    */
   revision: string;
+
+  /**
+   * For an import check, list committed paths since this revision.
+   *
+   * @generated from field: string import_since = 3;
+   */
+  importSince: string;
+
+  /**
+   * Studio deliveries, project merges and task finishes for this repository.
+   *
+   * @generated from field: repeated lgtm.link.v1.ImportHistoryTip import_tips = 4;
+   */
+  importTips: ImportHistoryTip[];
 };
 
 /**
@@ -166,6 +180,35 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
  * Use `create(ArchitectureProbeSchema)` to create a new message.
  */
 export declare const ArchitectureProbeSchema: GenMessage<ArchitectureProbe>;
+
+/**
+ * Follow a delivery back to its base, a merge through its first parent,
+ * and a task finish through all its parents. Only the latter skips one commit.
+ *
+ * @generated from message lgtm.link.v1.ImportHistoryTip
+ */
+export declare type ImportHistoryTip = Message<"lgtm.link.v1.ImportHistoryTip"> & {
+  /**
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string delivery_base = 2;
+   */
+  deliveryBase: string;
+
+  /**
+   * @generated from field: bool project_merge = 3;
+   */
+  projectMerge: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportHistoryTip.
+ * Use `create(ImportHistoryTipSchema)` to create a new message.
+ */
+export declare const ImportHistoryTipSchema: GenMessage<ImportHistoryTip>;
 
 /**
  * ArchitectureProbeReply holds the measure of a checkout.
@@ -242,6 +285,27 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
    * @generated from field: uint32 files_cached = 10;
    */
   filesCached: number;
+
+  /**
+   * Local history only. Uncommitted edits never invalidate an import.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanCommit import_commits = 11;
+   */
+  importCommits: ArchitectureScanCommit[];
+
+  /**
+   * History exceeded the reply limit.
+   *
+   * @generated from field: bool import_commits_truncated = 12;
+   */
+  importCommitsTruncated: boolean;
+
+  /**
+   * A successful comparison may have no outside commits.
+   *
+   * @generated from field: bool import_compared = 13;
+   */
+  importCompared: boolean;
 };
 
 /**

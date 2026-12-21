@@ -145,9 +145,9 @@ func TestRepositoryAgentTools(t *testing.T) {
 		}
 	}
 	exec(`
-CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL);
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL, import_status integer DEFAULT 1, lead_agent_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, role text NOT NULL,
-    state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text);
+    state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text, session_id text);
 CREATE TABLE started_projects (effort text NOT NULL);
 INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r1', 'work', false), ('old-p', 'r1', 'repository', true)`)
 	exec(`

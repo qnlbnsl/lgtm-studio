@@ -229,5 +229,12 @@ func (b *Board) ArchitectureReady(ctx context.Context, tx *store.Tx, projectID s
  AND NOT EXISTS(SELECT 1 FROM requests WHERE project_id=$1 AND open)`, projectID, p.LeadID).Scan(&ready); err != nil || !ready {
 		return err
 	}
+	stage, ok, err := readStage(ctx, tx, projectID)
+	if err != nil || !ok {
+		return err
+	}
+	if stage.PhaseID != "define" {
+		return b.tellProjectLead(ctx, tx, p, "Studio finished checking the architecture map. Report its recorded result and continue only the outstanding import work. The owner decides when the import ends.")
+	}
 	return b.tellProjectLead(ctx, tx, p, "The final discovery input is available. Review the recorded evidence and complete the definition.")
 }

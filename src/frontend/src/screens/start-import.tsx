@@ -199,7 +199,9 @@ function RealPanel({ repo, state, machine, error, report }: {
     try {
       const reply = await scope.clients.files.repositorySetup({
         checkout: { place: { case: 'folderId', value: folder } }, action, head: inv.head, expectedBranch: inv.branch,
-        ...(action === 'start_import' && { mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository }),
+        ...(action === 'start_import' && (data.resumableImportProjectId
+          ? { resumeImportProjectId: data.resumableImportProjectId }
+          : { mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository })),
       }, actionOptions(scope, requestKey(), scope.signal));
       if (!scope.isCurrent()) return;
       refresh();
@@ -213,6 +215,14 @@ function RealPanel({ repo, state, machine, error, report }: {
   };
   if (!inv) return null;
   const common = { name: repo.name, machine, branch: inv.branch, commit: inv.head, files: inv.files, languages: languagesOf(data), error };
+  if (state.view.kind === 'resume') return <div class="si-finish" data-start-import>
+    <p>{t('start_import.resume', { name: repo.name, machine, branch: inv.branch })}</p>
+    {agentState && <p role="status">{t('start_import.agent_busy', { state: agentState })}</p>}
+    {error && <p role="alert">{error}</p>}
+    <button type="button" class="btn primary" disabled={disabled} aria-busy={busy} onClick={() => void send('start_import')}>
+      {busy ? t('start_import.starting') : t('start_import.start')}
+    </button>
+  </div>;
   if (state.view.kind === 'restore') {
     return <StartImportPanel {...common} title={t('start_import.title_saved', { name: repo.name })}
       restore={{ busy, disabled, run: () => void send('restore') }}

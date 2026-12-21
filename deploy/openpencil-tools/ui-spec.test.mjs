@@ -35,7 +35,7 @@ test('A repeated import keeps linked identities and detects nested editor change
   assert.equal(nodes.size,3);
 });
 
-test('An inserted sibling retains the linked instance and remaps references',()=>{
+function drawing() {
   const nodes = new Map();
   function add(id,parentId,type,name,props={}) {
     const n={id,parentId,type,name,childIds:[],...props};
@@ -46,6 +46,11 @@ test('An inserted sibling retains the linked instance and remaps references',()=
   const graph={nodes,getNode:id=>nodes.get(id),getChildren:id=>nodes.get(id).childIds.map(i=>nodes.get(i)),
     updateNode:(id,props)=>Object.assign(nodes.get(id),props)};
   add('page',null,'CANVAS','Page');
+  return {graph,nodes,add};
+}
+
+test('An inserted sibling retains the linked instance and remaps references',()=>{
+  const {graph,nodes,add}=drawing();
   const old=add('a','page','FRAME','Screen');
   add('c','a','INSTANCE','Button',{componentId:'m'});
   const first=snapshot(graph,old);
@@ -62,6 +67,36 @@ test('An inserted sibling retains the linked instance and remaps references',()=
   assert.equal(nodes.get('c').componentId,'m');
   assert.equal(nodes.get('insert').parentId,'a');
   assert.ok(!nodes.has('d') && !nodes.has('b'));
+});
+
+test('Replacing a master keeps existing screen assignments bound to the new layers',()=>{
+  const {graph,add}=drawing();
+  const label={id:'old-label',name:'Label',type:'TEXT',defaultValue:'Save'};
+  const master=add('button','page','COMPONENT','Button',{componentPropertyDefinitions:[label]});
+  add('title','button','TEXT','Title',{componentPropertyReferences:[{field:'TEXT',propertyId:label.id}]});
+  const screen=add('home','page','FRAME','Home');
+  const instance=add('copy','home','INSTANCE','Button',{
+    componentId:master.id,componentPropertyAssignments:{[label.id]:''},
+    instanceOverrides:{self:new Map(),descendants:new Map()}
+  });
+  const initial=snapshot(graph,screen);
+  const fresh=add('new','page','COMPONENT','Button',{componentPropertyDefinitions:[
+    {id:'hint',name:'Hint',type:'TEXT',defaultValue:'New'},
+    {...label,id:'new-label',defaultValue:'Send'}
+  ]});
+  add('hint-text','new','TEXT','Hint',{componentPropertyReferences:[{field:'TEXT',propertyId:'hint'}]});
+  add('new-title','new','TEXT','Title',{componentPropertyReferences:[{field:'TEXT',propertyId:'new-label'}]});
+  replaceTree(graph,master,fresh,{});
+  const [hint,title]=graph.getChildren(master.id);
+  const [newHint,newLabel]=master.componentPropertyDefinitions;
+  assert.equal(newHint.id,'hint');
+  assert.equal(hint.componentPropertyReferences[0].propertyId,newHint.id);
+  assert.deepEqual(newLabel,{...label,defaultValue:'Send'});
+  assert.equal(title.componentPropertyReferences[0].propertyId,newLabel.id);
+  assert.equal(instance.componentPropertyAssignments[newLabel.id],'');
+  assert.equal(snapshot(graph,screen),initial);
+  instance.componentPropertyAssignments[newLabel.id]='Owner label';
+  assert.notEqual(snapshot(graph,screen),initial);
 });
 
 test('A nested displacement fails placement even at the correct root size',async()=>{
@@ -103,6 +138,28 @@ test('An inherited master edit is independent of instance overrides and placemen
   instance.x=0;
   instance.componentId='other';
   assert.notEqual(hash(),initial);
+});
+
+test('A new inherited layer adds a source link but only its explicit overrides change the screen',()=>{
+  const label = new Map([['sourceComponentId','master-label']]);
+  const descendants = new Map([['generated-label',label]]);
+  const instance = {id:'i',type:'INSTANCE',componentId:'button',
+    instanceOverrides:{self:new Map(),descendants}};
+  const hash = ()=>snapshot({},instance);
+  const original = hash();
+  const hint = new Map([['sourceComponentId','master-hint']]);
+  descendants.set('generated-hint',hint);
+  assert.equal(hash(),original);
+  hint.set('text','Owner label');
+  const edited = hash();
+  assert.notEqual(edited,original);
+  descendants.delete('generated-hint');
+  descendants.set('reopened-hint',hint);
+  assert.equal(hash(),edited);
+  hint.delete('text');
+  label.set('text','Owner label');
+  assert.notEqual(hash(),edited);
+  assert.equal(hint.get('sourceComponentId'),'master-hint');
 });
 
 test('Reopened override maps protect edits independently of generated child IDs',()=>{

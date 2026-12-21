@@ -80,3 +80,12 @@ func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
 		t.Errorf("A folder map says %q.", got)
 	}
 }
+
+func TestImportMapNotice(t *testing.T) {
+	for _, state := range []string{"failed", "interrupted", "blocked", "working", "mapped", "partial", "reused"} {
+		mapped := state == "mapped" || state == "partial" || state == "reused"
+		if importMapNotice("delivery", state, false) || importMapNotice("import", state, true) != mapped || importMapNotice("define", state, false) != (state != "working") {
+			t.Fatal(state)
+		}
+	}
+}

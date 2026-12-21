@@ -661,6 +661,11 @@ UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2,
 WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
+	if commit != nil {
+		if err := recordMergeCommit(ctx, tx, id, *commit); err != nil {
+			return err
+		}
+	}
 	if s.mergeTests != nil && commit != nil {
 		if err := s.mergeTests.RecordBaseMerge(ctx, tx, id, done); err != nil {
 			return err
@@ -932,4 +937,11 @@ func deref(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+// Each project can merge repeatedly before the next import probe.
+func recordMergeCommit(ctx context.Context, tx *store.Tx, project, commit string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id)
+ SELECT repository_id,$2 FROM projects WHERE id=$1 ON CONFLICT(repository_id,commit_id) DO NOTHING`, project, commit)
+	return err
 }

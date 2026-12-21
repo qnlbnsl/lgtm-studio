@@ -610,6 +610,21 @@ message Project {
   repeated ImportScopeChoice import_choices = 27;
   // The lead has settled discovery and every scope choice, including any deliberate omissions.
   bool import_scope_ready = 28;
+  // Only import projects have a status. Studio derives it from verified work.
+  ImportStatus import_status = 29;
+}
+
+// The lifecycle of an import project.
+enum ImportStatus {
+  IMPORT_STATUS_UNSPECIFIED = 0;
+  // The lead is working.
+  IMPORT_STATUS_IN_PROGRESS = 1;
+  // All selected parts were imported.
+  IMPORT_STATUS_COMPLETE = 2;
+  // Some selected work remains.
+  IMPORT_STATUS_PARTIAL = 3;
+  // An outside commit changed covered files.
+  IMPORT_STATUS_NEEDS_REFRESH = 4;
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.

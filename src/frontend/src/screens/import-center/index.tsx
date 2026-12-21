@@ -4,6 +4,7 @@
 // The steps are Discover, Products, Extras and Import. Each step lives in its own file in this folder,
 // with its own stylesheet and its own block of texts, so the steps can be built side by side.
 // The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
+import { ImportStatus } from '@lgtm/api/projects';
 import type { Project, State } from '../../types';
 import { useEffect } from 'preact/hooks';
 import { go, Icon, swap } from '../../lib';
@@ -122,6 +123,14 @@ export function ImportSteps({ navigation }: { navigation: Navigation }) {
   </ol>;
 }
 
+const statusText = {
+  [ImportStatus.UNSPECIFIED]: 'import_center.status.active',
+  [ImportStatus.IN_PROGRESS]: 'import_center.status.active',
+  [ImportStatus.COMPLETE]: 'import_center.status.complete',
+  [ImportStatus.PARTIAL]: 'import_center.status.partial',
+  [ImportStatus.NEEDS_REFRESH]: 'import_center.status.refresh',
+} as const;
+
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, replacement, settled, skipped } = navigation;
   useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
@@ -129,6 +138,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
+    <div class="ic-status" role="status">{t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}</div>
     <div class="ic-body">
       <PreviewFailures failures={failures} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />

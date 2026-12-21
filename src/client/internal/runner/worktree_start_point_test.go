@@ -387,3 +387,115 @@ func TestImportWorktreeSurvivesClientUpdate(t *testing.T) {
 		t.Fatal("a fresh launch must still refuse a branch beyond the pinned commit")
 	}
 }
+
+func TestImportWorktreeRefresh(t *testing.T) {
+	f := newWorktreeFixture(t)
+	req := f.request("lgtm-studio-import")
+	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.first
+	tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+	if tree == nil {
+		t.Fatal(reason)
+	}
+	defer tree.Dir.Close()
+	req.ImportRefreshCommit = f.head
+	advance := func() bool {
+		return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "") == importRefreshReady
+	}
+	dirty := filepath.Join(tree.Path, "unsaved")
+	if err := os.WriteFile(dirty, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("refresh missed the watched commit")
+	}
+	if data, err := os.ReadFile(dirty); err != nil || string(data) != "mine" {
+		t.Fatal("refresh lost the untracked file", err)
+	}
+	req.CheckoutRecovery = &linkv1.CheckoutRecovery{Branch: req.GetWorktreeBranch()}
+	req.WorktreeBranch = nil
+	req.ImportRefreshCommit = f.first
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("retry lost newer work")
+	}
+	req.TeamLead = true
+	if advance() {
+		t.Fatal("a team lead refreshed the import")
+	}
+}
+
+func TestImportWorktreeDivergedPartial(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		req := f.request("lgtm-studio-import")
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+		tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if tree == nil {
+			t.Fatal(reason)
+		}
+		defer tree.Dir.Close()
+		commit := func(dir, path, content string) string {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f.run(t, dir, "add", path)
+			f.run(t, dir, "commit", "-qm", content)
+			return f.run(t, dir, "rev-parse", "HEAD")
+		}
+		partial := commit(tree.Path, "guide", "partial")
+		path := "product"
+		if conflict {
+			path = "guide"
+		}
+		req.ImportRefreshCommit = commit(f.lead, path, "outside")
+		advance := func() importRefreshOutcome {
+			return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "")
+		}
+		if conflict {
+			if advance() != importRefreshConflict || advance() != importRefreshConflict || f.run(t, tree.Path, "rev-parse", "HEAD") != partial || f.run(t, tree.Path, "ls-files", "-u") == "" {
+				t.Fatal("the lead needs the unresolved merge on this start and on retry")
+			}
+			previous := req.ImportRefreshCommit
+			req.ImportRefreshCommit = commit(f.lead, "later", "newer")
+			if advance() != importRefreshConflict || f.run(t, tree.Path, "rev-parse", "MERGE_HEAD") != previous {
+				t.Fatal("a later refresh must leave the unfinished merge with the lead")
+			}
+			goal := importRefreshGoal("Resume the guide.", req.ImportRefreshCommit)
+			if !strings.Contains(goal, "conflict") || !strings.Contains(goal, req.ImportRefreshCommit) || !strings.HasSuffix(goal, "Resume the guide.") {
+				t.Fatal("the lead needs the conflict notice, latest revision and original goal")
+			}
+			req.ImportRefreshCommit = f.head
+			if advance() != importRefreshConflict {
+				t.Fatal("an ancestor check hid the unfinished merge")
+			}
+			continue
+		}
+		draft := filepath.Join(tree.Path, "guide")
+		if err := os.WriteFile(draft, []byte("draft"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		collision := filepath.Join(tree.Path, path)
+		if err := os.WriteFile(collision, []byte("mine"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if advance() != importRefreshRefused || f.run(t, tree.Path, "rev-parse", "HEAD") != partial {
+			t.Fatal("Git must refuse to overwrite an untracked file")
+		}
+		if data, err := os.ReadFile(collision); err != nil || string(data) != "mine" {
+			t.Fatal("refresh lost the conflicting file", err)
+		}
+		if err := os.Remove(collision); err != nil {
+			t.Fatal(err)
+		}
+		if advance() != importRefreshReady {
+			t.Fatal("diverged Partial refused")
+		}
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "draft" {
+			t.Fatal("refresh lost the unrelated guide edit", err)
+		}
+		merged := f.run(t, tree.Path, "rev-parse", "HEAD")
+		if f.run(t, tree.Path, "rev-parse", "HEAD^1") != partial || f.run(t, tree.Path, "rev-parse", "HEAD^2") != req.ImportRefreshCommit || advance() != importRefreshReady || f.run(t, tree.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "rev-parse", "HEAD") != req.ImportRefreshCommit {
+			t.Fatal("lost partial work or moved the base")
+		}
+	}
+}

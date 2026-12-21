@@ -233,6 +233,7 @@ func (s *Service) agentExited(ctx context.Context, tx *store.Tx, machineID strin
 // ends. It then waits for the drivers of this process. A job stays running in the database when
 // the server stops, and the next start picks it up.
 func (s *Service) Run(ctx context.Context) {
+	var nextImportCheck time.Time
 	ticker := time.NewTicker(s.limits.Tick)
 	defer ticker.Stop()
 	for {
@@ -240,6 +241,10 @@ func (s *Service) Run(ctx context.Context) {
 			s.log.WarnContext(ctx, "The Architecture jobs could not be read.", "error", err)
 		}
 		if s.importModels != nil {
+			if time.Now().After(nextImportCheck) {
+				nextImportCheck = time.Now().Add(time.Minute)
+				s.checkFinishedImports(ctx)
+			}
 			if err := s.reconcileImports(ctx); err != nil && ctx.Err() == nil {
 				s.log.WarnContext(ctx, "Could not update import discovery.", "error", err)
 			}

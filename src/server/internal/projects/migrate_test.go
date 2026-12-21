@@ -30,7 +30,8 @@ import (
 // Versions 28 through 35 add inventory, basic setup, discovery, choices and delivery.
 // Version 37 adds the import project kind. Version 38 drops basic setup.
 // Version 39 adds as-you-go choices. Version 40 records the lead's scope confirmation.
-const expectedProjectsVersion = 40
+// Version 41 stores the import status, report and last checked commit.
+const expectedProjectsVersion = 41
 
 func TestProjectMigration(t *testing.T) {
 	ctx := t.Context()

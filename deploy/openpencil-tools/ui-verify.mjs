@@ -54,6 +54,12 @@ export async function verifyImport(request) {
   master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
   const changed = await run(master);
   assert.ok(!changed.preserved && changed.node===button.node);
+  // Check the saved assignment before recapture can recreate it from the script.
+  const updated = await readFigFile(file,{populate:'all'});
+  const property = updated.getNode(button.node).componentPropertyDefinitions.find(p=>p.name==='Label');
+  assert.ok(property);
+  assert.equal(updated.getNode(instance).componentPropertyAssignments[property.id],'');
+  assert.equal(updated.getChildren(instance).find(n=>n.name==='Label').text,'');
   const recaptured = await run(home);
   assert.ok(!recaptured.preserved && recaptured.node===source.node);
   assert.equal(recaptured.instances[0].node_id,instance);

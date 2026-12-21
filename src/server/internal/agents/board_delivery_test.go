@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -310,7 +311,11 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='selected' WHERE id=$1", project); err != nil {
+		data, err := proto.Marshal(&linkv1.ImportSession{Remaining: &linkv1.ImportRemainder{Revision: strings.Repeat("b", 40)}})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='selected',import_session=$2 WHERE id=$1", project, data); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE agents SET branch='lgtm-studio-import' WHERE id=$1", lead); err != nil {
@@ -335,8 +340,8 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 			return err
 		}
 		retry := &linkv1.StartAgent{}
-		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || retry.RecoverImportBranch || retry.GetWorktreeStartPoint() != "selected" {
-			t.Fatalf("A failed first launch lost its pin: %v %v", retry, err)
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || !retry.RecoverImportBranch || retry.ImportRefreshCommit != strings.Repeat("b", 40) || retry.GetWorktreeStartPoint() != "selected" {
+			t.Fatalf("A refused resume lost its retained branch: %v %v", retry, err)
 		}
 		var state string
 		if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND folder_id=$2", repo, folder).Scan(&state); err != nil || state != "importing" {
@@ -384,7 +389,7 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts := f.starts(t)
-	if len(starts) != 1 || !starts[0].RecoverImportBranch || starts[0].GetWorktreeStartPoint() != "selected" || starts[0].GetWorktreeBranch() != "lgtm-studio-import" {
+	if len(starts) != 1 || !starts[0].RecoverImportBranch || starts[0].ImportRefreshCommit != strings.Repeat("b", 40) || starts[0].GetWorktreeStartPoint() != "selected" || starts[0].GetWorktreeBranch() != "lgtm-studio-import" {
 		t.Fatal("outbox lost import recovery", starts)
 	}
 }

@@ -40,7 +40,7 @@ func TestImportToolScopeAndResults(t *testing.T) {
 		}
 		requireToolDefinition(t, tool)
 	}
-	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "set_read_up"} {
+	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
 			t.Fatal(name)
 		}
@@ -53,6 +53,13 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	req, refusal := toolRequest("set_read_up", json.RawMessage(`{"text":"One site with shared libraries.","single_product":true}`))
 	if refusal != "" || !req.GetSetReadUp().GetSingleProduct() {
 		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Guide reviewed."}`))
+	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." || slices.Contains(team.names(), "finish_import") || slices.Contains(worker.names(), "finish_import") {
+		t.Fatal(req, refusal)
+	}
+	if _, why := toolRequest("finish_import", json.RawMessage(`{"status":"complete","session_report":"Guide reviewed."}`)); why == "" {
+		t.Fatal("The lead chose its own status.")
 	}
 	req, refusal = toolRequest("read_import_extras", json.RawMessage(`{}`))
 	if refusal != "" || req.GetReadImportExtras() == nil {

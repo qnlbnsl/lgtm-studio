@@ -1,6 +1,7 @@
 // What the greeting of a repository and its Command center share while the repository is not imported: the checkout that
 // is selected, the one scan of it, the state that the scan means, and the lock that lets one start run at a time.
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { ImportStatus } from '@lgtm/api/projects';
 import { store } from '../lib';
 import { observeWatchUpdates, type SessionScope } from '../server/sync';
 import { projectStage } from '../server/work-records';
@@ -108,15 +109,15 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const checkout = useCheckout(s, repo);
   const { agent, folder } = checkout;
   const real = s.server.repositoryMode && s.server.agentMode && filesOffered();
-  const imports = real ? s.projects.filter(p => p.repo === repo.id && p.kind === 'import' && !p.archived)
-    .map(p => [p.id, p.importRequestId, projectStage(p.id)?.phaseId]) : [];
+  const projects = real ? s.projects.filter(p => p.repo === repo.id && p.kind === 'import' && !p.archived) : [];
+  const imports = projects.map(p => [p.id, p.importRequestId, p.importStatus, projectStage(p.id)?.phaseId]);
   const revision = JSON.stringify([epochs.get(repo.id), folder?.id, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
   // Once requested, the full read (including a failure) stays authoritative across tabs for this checkout.
   const fullFor = useRef('');
   const expanded = page === 'setup' || fullFor.current === revision;
   const quick = useInventory(real && !expanded && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
   const initial = startView(quick);
-  const needsFull = expanded || (page === 'center' && (initial.kind === 'new' || initial.kind === 'restore'));
+  const needsFull = expanded || (page === 'center' && (initial.kind === 'new' || initial.kind === 'restore' || initial.kind === 'resume'));
   useLayoutEffect(() => { fullFor.current = needsFull ? revision : ''; }, [needsFull, revision]);
   const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
   const scan = { ...(needsFull ? full : quick), refresh: () => rescan(repo.id) };
@@ -131,5 +132,6 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
     const status = agent?.state ?? scanned;
     return status && AGENT_BUSY.includes(status) ? status : '';
   };
-  return { ...checkout, scan, view, hasLiveImport: imports.length > 0, held: held.has(repo.id), busyAgent, revision };
+  return { ...checkout, scan, view, hasLiveImport: projects.some(p => p.importStatus !== ImportStatus.COMPLETE),
+    hasCompletedImport: projects.some(p => p.importStatus === ImportStatus.COMPLETE), held: held.has(repo.id), busyAgent, revision };
 }

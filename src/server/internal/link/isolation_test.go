@@ -208,6 +208,18 @@ func TestStartAgentCheckoutRecovery(t *testing.T) {
 		}
 	}
 	check()
+	start.ImportRefreshCommit = strings.Repeat("b", 40)
+	if validStartAgent(start) {
+		t.Fatal("team lead received a refresh")
+	}
+	start.TeamLead = false
+	start.CheckoutRecovery.Branch = "lgtm-studio-import"
+	check()
+	start.ImportRefreshCommit = "main"
+	if validStartAgent(start) {
+		t.Fatal("accepted a moving refresh target")
+	}
+	start.ImportRefreshCommit = ""
 	start.TeamLead, start.ImportLead, start.ImportWorker = false, false, true
 	start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 	check()

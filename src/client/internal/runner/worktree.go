@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
@@ -82,6 +83,75 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 	}
 	checkout.Roots = roots
 	return checkout, reason, nil
+}
+
+type importRefreshOutcome uint8
+
+const (
+	importRefreshRefused importRefreshOutcome = iota
+	importRefreshReady
+	importRefreshConflict
+)
+
+func importRefreshGoal(goal, revision string) string {
+	return "The import worktree has a conflict or an unfinished merge commit. Complete that merge first. Then merge the latest refresh revision " + revision + " into the import branch if it is not already included. Preserve outside changes and approved import assets. If a decision is needed, describe the conflict without asking the owner for Git work.\n\n" + goal
+}
+
+// After claiming either a retained or a recreated import checkout, advance
+// only its own branch. A retry may already contain the revision and new work.
+func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *folders.Reserved, request *linkv1.StartAgent, stateDir string) importRefreshOutcome {
+	revision := request.ImportRefreshCommit
+	branch := request.GetWorktreeBranch()
+	if request.CheckoutRecovery != nil {
+		branch = request.CheckoutRecovery.Branch
+	}
+	if !request.ImportLead || request.TeamLead || !fullCommitName(revision) || !importdestination.IsLocalBranch(branch) ||
+		tree == nil || tree.Branch == nil || *tree.Branch != branch || tree.Path != ownWorktreePath(workspace, agent) || !acpDirectoryMatches(tree.Dir) {
+		return importRefreshRefused
+	}
+	git := worktreeGit()
+	run := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, tree.Path, args...) }
+	// An unfinished merge can predate the watched revision. Let the lead
+	// finish it even if the branch already includes the requested commit.
+	pending := func() bool {
+		_, err := run("rev-parse", "--verify", "MERGE_HEAD")
+		return err == nil
+	}
+	if pending() {
+		return importRefreshConflict
+	}
+	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err == nil {
+		return importRefreshReady
+	}
+	args := folders.FallbackMergeIdentityArgs()
+	if identity := request.GitIdentity; identity != nil {
+		if !folders.ValidIdentity(identity) {
+			return importRefreshRefused
+		}
+		args = folders.IdentityArgs(identity)
+		if signing.Bot(identity) {
+			args = append(args, "-c", "commit.gpgSign=false")
+		} else if identity.Sign {
+			if key := signing.ReadyKey(stateDir); key != "" {
+				for _, setting := range signing.KeySettings(key) {
+					args = append(args, "-c", setting.Key+"="+setting.Value)
+				}
+			}
+		}
+	}
+	// Git can preserve unrelated edits and untracked files. Let it reject
+	// overlaps without stashing work or overwriting ignored files.
+	args = append(args, "merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "Refresh the import from its base", revision)
+	if _, err := run(args...); err != nil {
+		if pending() {
+			return importRefreshConflict
+		}
+		return importRefreshRefused
+	}
+	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err != nil {
+		return importRefreshRefused
+	}
+	return importRefreshReady
 }
 
 // clientWorktree says whether the resolved path is a worktree in the client's folder of worktrees

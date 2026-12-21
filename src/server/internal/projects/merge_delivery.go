@@ -316,6 +316,11 @@ WHERE project_id = $1 AND delivery_phase = $2 AND requested_at = $3 AND target =
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
+		if commit != "" {
+			if err := recordMergeCommit(ctx, tx, job.id, commit); err != nil {
+				return err
+			}
+		}
 		if job.verified != nil && phase == deliverySync {
 			if !deliveryCommit.MatchString(commit) {
 				return errReviewRemote

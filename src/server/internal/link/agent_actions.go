@@ -44,6 +44,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				PromotionSourceAgentId: start.PromotionSourceAgentId,
 				ImportLead:             start.ImportLead,
 				RecoverImportBranch:    start.RecoverImportBranch,
+				ImportRefreshCommit:    start.ImportRefreshCommit,
 				TeamLead:               start.TeamLead,
 				ImportWorker:           start.ImportWorker,
 				CheckoutRecovery:       proto.CloneOf(start.CheckoutRecovery),
@@ -321,10 +322,14 @@ func validPermissionLevel(level linkv1.PermissionLevel) bool {
 		level <= linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 }
 
+var refreshCommit = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
+
 func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
 		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
-		validStartScope(start) && validCheckoutRecovery(start) && validOptionalReportText(start.FirstCommit, 128) &&
+		validStartScope(start) && validCheckoutRecovery(start) &&
+		(start.ImportRefreshCommit == "" || start.ImportLead && !start.TeamLead && (start.RecoverImportBranch || start.CheckoutRecovery != nil) && refreshCommit.MatchString(start.ImportRefreshCommit)) &&
+		validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&
 		(!start.RestoreSessionBackup || (start.Harness == "claude" || start.Harness == "codex") && sessionbackup.ValidID(start.GetResumeSessionId()) && start.SignInId != nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&

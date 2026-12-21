@@ -15,6 +15,22 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
+func testingStage(stage string) webv1.ImportProgressPart_TestingStage {
+	switch stage {
+	case "configure":
+		return webv1.ImportProgressPart_TESTING_STAGE_CONFIGURE
+	case "baseline":
+		return webv1.ImportProgressPart_TESTING_STAGE_BASELINE
+	case "deferred":
+		return webv1.ImportProgressPart_TESTING_STAGE_DEFERRED
+	case "documentation":
+		return webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION
+	case "documented":
+		return webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED
+	}
+	return webv1.ImportProgressPart_TESTING_STAGE_UNSPECIFIED
+}
+
 type importResult struct {
 	suite, platform, item string
 	outcome               linkv1.TestItemOutcome
@@ -33,7 +49,7 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
  coalesce(r.id,''), CASE WHEN r.selection_error='' THEN r.test_files END
  FROM import_options o JOIN projects p ON p.id=o.project_id
  LEFT JOIN test_runs r ON r.id=o.run_id AND r.project_id=p.id AND r.repository_id=p.repository_id
- AND r.definition=o.test_definition AND r.commit=p.import_start_commit AND NOT r.with_changes
+ AND r.definition=o.test_definition AND r.commit=coalesce(nullif(o.baseline_commit,''),p.import_start_commit) AND NOT r.with_changes
  AND r.scope=$2 AND r.class='check' AND o.testing='baseline' AND NOT o.baseline_deferred
  WHERE p.id=$1 AND o.testing IN ('configure','baseline')`, project, int32(linkv1.TestScope_TEST_SCOPE_ALL)).Scan(&text, &stage, &state, &run, &files)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -109,10 +125,11 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 			continue
 		}
 		part.Capability = kind
-		part.TestingStage = stage
-		part.RunState = state
+		part.TestingStage = testingStage(stage)
+		part.RunState = webv1.TestRunState(webv1.TestRunState_value["TEST_RUN_STATE_"+strings.ToUpper(state)])
 		part.Component = progressComponent(extras, kind, part.Directory)
 		if paths := owners[part.Suite]; len(paths) > 0 {
+			part.SuiteComponents = paths
 			if len(paths) == 1 {
 				part.Component = paths[0]
 			} else if !slices.Contains(paths, part.Component) {
@@ -147,7 +164,7 @@ func testDocumentation(ctx context.Context, q querier, project string, extras *w
 				stage = "documented"
 			}
 		}
-		out.Parts = append(out.Parts, &webv1.ImportProgressPart{Capability: cell.Part, Component: cell.Component, TestingStage: stage})
+		out.Parts = append(out.Parts, &webv1.ImportProgressPart{Capability: cell.Part, Component: cell.Component, TestingStage: testingStage(stage)})
 	}
 	return nil
 }

@@ -360,11 +360,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
 				}
 			}
-			if to.GetId() == "handover" || (to.GetId() == "delivery" && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE) {
-				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready' WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
-					return err
-				}
-			}
+			// Delivery verifies the assets. The lead ends the session with finish_import.
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -413,11 +409,13 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	}
 	met, sentence, found := ownerMove(w, stage.PhaseID, toPhaseID, stage.facts())
 	if !found && p.Import && stage.PhaseID == "delivery" && toPhaseID == "handover" && workflow.Phase(w, "handover") != nil {
-		local, err := localImport(ctx, tx, p.ID)
-		if err != nil {
+		// A local destination retries its exact merge. A branch-only
+		// destination can keep the verified tip. GitHub must confirm its merge.
+		var github bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)", p.ID).Scan(&github); err != nil {
 			return "", err
 		}
-		met, found = local, local
+		met, found = !github, !github
 	}
 	switch {
 	case !found:

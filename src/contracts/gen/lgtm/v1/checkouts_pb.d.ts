@@ -2574,6 +2574,13 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: repeated string import_parts = 15;
    */
   importParts: string[];
+
+  /**
+   * A restart must still refer to the same unfinished project.
+   *
+   * @generated from field: string resume_import_project_id = 16;
+   */
+  resumeImportProjectId: string;
 };
 
 /**
@@ -2639,6 +2646,13 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: bool direct_import = 11;
    */
   directImport: boolean;
+
+  /**
+   * Partial or Needs refresh on this checkout and branch.
+   *
+   * @generated from field: string resumable_import_project_id = 18;
+   */
+  resumableImportProjectId: string;
 };
 
 /**

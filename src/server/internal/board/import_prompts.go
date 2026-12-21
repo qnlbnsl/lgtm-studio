@@ -43,10 +43,10 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 	if stage.PhaseID == "define" {
 		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}
-	var head, testing, setup, run, failed, parts string
+	var head, testing, setup, run, failed, parts, baseline string
 	var deferred bool
-	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts
- FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred, &parts)
+	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts,o.baseline_commit
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred, &parts, &baseline)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
@@ -75,6 +75,9 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 				fmt.Fprintf(&b, ". %s Pause the affected interface work. Continue independent work.\n", failure.Sentence)
 			}
 		}
+		if baseline != "" {
+			fmt.Fprintf(&b, "The baseline commit for this session is %s. It replaces the original commit for run_tests and defer_import_baseline.\n", baseline)
+		}
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
 		}
@@ -86,7 +89,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		case failed != "":
 			fmt.Fprintf(&b, "Baseline preparation failed before registration on %s. Resolve preparation or record a deferral if recovery is impossible.\n", failed)
 		case testing == "baseline":
-			b.WriteString("The owner selected Configure and run. Check read_import_extras first. If extras.suites is empty, do not run tests. Start the one outstanding baseline only when authorized on the original commit with run_tests, scope all and suites set to exactly the nonempty list from read_import_extras. Never run an unfiltered Extras baseline.\n")
+			b.WriteString("The owner selected Configure and run. Check read_import_extras first. If extras.suites is empty, do not run tests. Start the one outstanding baseline only when authorized on this session’s baseline commit with run_tests, scope all and suites set to exactly the nonempty list from read_import_extras. Never run an unfiltered Extras baseline.\n")
 		case testing == "configure":
 			b.WriteString("The owner selected Configure testing. Save settings without a run.\n")
 		case testing == "discover":

@@ -95,11 +95,15 @@ export function snapshot(graph, root) {
       delete props.childIds;
       const state = node.instanceOverrides;
       if (state) {
-        // Reopening regenerates child IDs. Identify each override by the
-        // corresponding layer in the master, including nested instances.
-        const descendants = [...state.descendants].map(([id,fields]) => [
-          fields.get('sourceComponentId') ?? graph.getNode(id)?.componentId ?? id, fields,
-        ]);
+        // The reader links every expanded child to its master layer, even
+        // without edits. Use that link to identify real overrides across
+        // reopens, where the expanded child IDs can change.
+        const descendants = [];
+        for (const [id,fields] of state.descendants) {
+          if (!fields.size || (fields.size === 1 && fields.has('sourceComponentId'))) continue;
+          const layer = fields.get('sourceComponentId') ?? graph.getNode(id)?.componentId ?? id;
+          descendants.push([layer,fields]);
+        }
         descendants.sort(([a],[b])=>String(a).localeCompare(String(b)));
         props.instanceOverrides = { self:state.self, descendants };
       }
@@ -168,12 +172,28 @@ export function replaceTree(graph, old, fresh, links) {
   // Resolve all identities before rewriting any parent. Retain the original
   // layer's source record, including links and the persistent file identity.
   const remap = id => pairs.get(id)?.id ?? id;
+  // JSX allocates new property IDs on every render. Existing instances assign
+  // values by ID, and the fig writer drops assignments with no definition.
+  // Keep the IDs for matching properties, including on newly bound layers.
+  const propertyIds = new Map();
+  for (const def of fresh.componentPropertyDefinitions ?? []) {
+    const prior = old.componentPropertyDefinitions.find(p => p.name === def.name && p.type === def.type);
+    if (prior) propertyIds.set(def.id,prior.id);
+  }
   function transfer(n,parentId) {
     const id = remap(n.id);
     const childIds = children(n).map(child => transfer(child,id));
     const { source, id: ignored, ...properties } = n;
     for (const field of ['componentId','mainComponentId','sourceNodeId','instanceOf']) {
       if (properties[field]) properties[field] = remap(properties[field]);
+    }
+    if (n === fresh && propertyIds.size) {
+      properties.componentPropertyDefinitions = n.componentPropertyDefinitions.map(def =>
+        ({...def,id:propertyIds.get(def.id) ?? def.id}));
+    }
+    if (propertyIds.size && n.componentPropertyReferences?.length) {
+      properties.componentPropertyReferences = n.componentPropertyReferences.map(ref =>
+        ({...ref,propertyId:propertyIds.get(ref.propertyId) ?? ref.propertyId}));
     }
     if (properties.instanceOverrides) {
       const state = properties.instanceOverrides;

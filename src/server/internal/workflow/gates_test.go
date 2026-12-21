@@ -197,8 +197,16 @@ func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
 		if !strings.Contains(message, "preview_failure") || !strings.Contains(message, "pause the affected interface work and report its reason") {
 			t.Fatalf("%s omits the preview failure instructions", id)
 		}
-		if !strings.Contains(message, steps) || !strings.Contains(steps, "one baseline by the import lead") || !strings.Contains(steps, ".lgtm/studio.json") {
+		if !strings.Contains(message, steps) || !strings.Contains(steps, "finish_import") || !strings.Contains(steps, "session_report") || !strings.Contains(steps, "one baseline by the import lead") || !strings.Contains(steps, ".lgtm/studio.json") {
 			t.Fatal(message)
 		}
+	}
+	steps := workflow.Phase(w, "import").Steps
+	for _, tool := range []string{"record_ui_inventory", "capture_ui_page", "add_ui_flow", "check_ui_item", "decide_ui_region", "record_design", "move_project", "finish_import"} {
+		_, rest, found := strings.Cut(steps, tool)
+		if !found {
+			t.Fatalf("Import omits %s or places it out of order", tool)
+		}
+		steps = rest
 	}
 }

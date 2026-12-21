@@ -594,12 +594,13 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         </> : project.localImportBase && phase === 'handover' ? <p>Studio merged the verified import into {project.localImportBase} on the original machine.</p>
         : phase === 'delivery' ? <>
           <h3 class="mc-label">Imported locally</h3>
-          <p>The verified setup is committed on this machine. You can publish it to GitHub later.</p>
+          <p>The verified setup is on the import branch. Keeping it there leaves the base branch unchanged.</p>
           <div class="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
+            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Keep on branch</button>
+            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
           </div>
         </> : <p class="muted">{phase === 'publishing' ? (pull ? 'GitHub pull request #' + pull.number + ' is awaiting merge.' : 'Imported locally. Studio is preparing the GitHub pull request.')
-          : phase === 'handover' ? 'The import is complete. Each deliverable includes its evidence.'
+          : phase === 'handover' ? 'The verified import is on its branch. Each deliverable includes its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
           : 'The import lead is preparing the requirements. After approval, independent deliverables can run together.'}</p>}
         {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>

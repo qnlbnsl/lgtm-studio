@@ -11,6 +11,7 @@ import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
 import type { ImportPart } from "./checkouts_pb.js";
+import type { TestRunState } from "./tests_pb.js";
 import type { AgentRole } from "./agents_pb.js";
 
 /**
@@ -2130,20 +2131,18 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
   component: string;
 
   /**
-   * The authorized testing stage, configure, baseline or deferred. A selected
-   * cell without a runnable suite has no measures. Its stage is documentation
-   * until the guide passes review, then documented.
+   * The authorized test work.
    *
-   * @generated from field: string testing_stage = 11;
+   * @generated from field: lgtm.v1.ImportProgressPart.TestingStage testing_stage = 11;
    */
-  testingStage: string;
+  testingStage: ImportProgressPart_TestingStage;
 
   /**
    * The linked run state, independent of how many items have run.
    *
-   * @generated from field: string run_state = 12;
+   * @generated from field: lgtm.v1.TestRunState run_state = 12;
    */
-  runState: string;
+  runState: TestRunState;
 
   /**
    * True if a completed interface assignment needs a fresh review.
@@ -2172,6 +2171,13 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: lgtm.v1.ImportMeasure components_verified = 16;
    */
   componentsVerified?: ImportMeasure | undefined;
+
+  /**
+   * A shared suite counts once and supplies evidence for each of these components.
+   *
+   * @generated from field: repeated string suite_components = 17;
+   */
+  suiteComponents: string[];
 };
 
 /**
@@ -2179,6 +2185,60 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
  * Use `create(ImportProgressPartSchema)` to create a new message.
  */
 export declare const ImportProgressPartSchema: GenMessage<ImportProgressPart>;
+
+/**
+ * The authorized testing stage, configure, baseline or deferred. A selected
+ * cell without a runnable suite has no measures. Its stage is documentation
+ * until the guide passes review, then documented.
+ *
+ * @generated from enum lgtm.v1.ImportProgressPart.TestingStage
+ */
+export enum ImportProgressPart_TestingStage {
+  /**
+   * @generated from enum value: TESTING_STAGE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Only configuration was selected.
+   *
+   * @generated from enum value: TESTING_STAGE_CONFIGURE = 1;
+   */
+  CONFIGURE = 1,
+
+  /**
+   * A baseline was authorized.
+   *
+   * @generated from enum value: TESTING_STAGE_BASELINE = 2;
+   */
+  BASELINE = 2,
+
+  /**
+   * The baseline was deferred.
+   *
+   * @generated from enum value: TESTING_STAGE_DEFERRED = 3;
+   */
+  DEFERRED = 3,
+
+  /**
+   * The guide awaits verification.
+   *
+   * @generated from enum value: TESTING_STAGE_DOCUMENTATION = 4;
+   */
+  DOCUMENTATION = 4,
+
+  /**
+   * The guide passed verification.
+   *
+   * @generated from enum value: TESTING_STAGE_DOCUMENTED = 5;
+   */
+  DOCUMENTED = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportProgressPart.TestingStage.
+ */
+export declare const ImportProgressPart_TestingStageSchema: GenEnum<ImportProgressPart_TestingStage>;
 
 /**
  * GetImportProgressResponse holds server-derived counts of an import project.

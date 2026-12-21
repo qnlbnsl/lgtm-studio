@@ -77,7 +77,7 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
-	for _, scenario := range []string{"local", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal", "personal-fast-forward", "personal-retry-local"} {
+	for _, scenario := range []string{"local", "handover", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal", "personal-handover", "personal-github", "personal-github-offline", "personal-fast-forward", "personal-retry-local"} {
 		t.Run(scenario, func(t *testing.T) {
 			delivery := scenario
 			var f *fixture
@@ -301,6 +301,9 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						t.Fatal("recheck failed", err)
 					}
 				}
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='original' WHERE id='p1'"); err != nil {
+					return err
+				}
 				head := strings.Repeat("a", 40)
 				published := false
 				automatic := delivery == "fast-forward" || delivery == "retry-local"
@@ -329,12 +332,52 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					published = true
 					return nil
 				})
+				wantBase := "original"
+				if delivery == "handover" {
+					wantBase = "refreshed"
+					if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,refresh_base) VALUES('p1','refreshed');
+ INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','working')`); err != nil {
+						return err
+					}
+					if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "pending") {
+						t.Fatal("delivered before the map", err)
+					}
+					before = len(f.told)
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+						t.Fatal("prompted for delivery before the map", err)
+					}
+					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='mapped' WHERE part='architecture'"); err != nil {
+						return err
+					}
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.Contains(f.told[before], "move_project") {
+						t.Fatal("the idle lead needs a reminder to reconcile the guide", err, f.told[before:])
+					}
+					if _, err := tx.Exec(ctx, "INSERT INTO thread_items VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
+						return err
+					}
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 {
+						t.Fatal("repeated the refresh reminder", err)
+					}
+					if current, _, err := readStage(ctx, tx, "p1"); err != nil || current.PhaseID != "import" {
+						t.Fatal("delivered before the guide", err)
+					}
+				}
 				if delivery == "local" {
 					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
 						t.Fatal(err)
 					}
 				} else if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
 					t.Fatal(err)
+				}
+				var verifiedBase string
+				if err := tx.QueryRow(ctx, "SELECT delivery_base FROM studio_history WHERE repository_id='r1' AND commit_id=$1", head).Scan(&verifiedBase); err != nil || verifiedBase != wantBase {
+					t.Fatal("missing verification history", verifiedBase, err)
+				}
+				if delivery == "handover" {
+					var refresh string
+					if err := tx.QueryRow(ctx, "SELECT refresh_base FROM import_options WHERE project_id='p1'").Scan(&refresh); err != nil || refresh != "" {
+						t.Fatal("verified delivery left the refresh pending", refresh, err)
+					}
 				}
 				if delivery == "github" || delivery == "github-offline" {
 					var saved string
@@ -343,6 +386,9 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					}
 					current, _, err := readStage(ctx, tx, "p1")
 					if delivery == "github-offline" {
+						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err == nil {
+							t.Fatal("GitHub confirmation bypassed")
+						}
 						if published || current.PhaseID != "delivery" || err != nil {
 							t.Fatal("Lost verification without GitHub credentials", err)
 						}
@@ -372,8 +418,12 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					return nil
 				}
 				var localState string
-				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != "ready" || published {
-					t.Fatal("verified local setup was blocked on owner action", err)
+				wantState := "importing"
+				if delivery == "fast-forward" {
+					wantState = "ready"
+				}
+				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != wantState || published {
+					t.Fatal("Unexpected repository setup state before finish_import", localState, err)
 				}
 				if automatic {
 					if attempts != 1 {
@@ -430,8 +480,8 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					}
 				}
 				var state string
-				if err = tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&state); err != nil || state != "ready" {
-					t.Fatal("import not ready", err)
+				if err = tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&state); err != nil || state != "importing" {
+					t.Fatal("Delivery ended the import without the session report.", err)
 				}
 				return nil
 			})

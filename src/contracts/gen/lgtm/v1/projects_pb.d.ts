@@ -819,6 +819,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: bool import_scope_ready = 28;
    */
   importScopeReady: boolean;
+
+  /**
+   * Only import projects have a status. Studio derives it from verified work.
+   *
+   * @generated from field: lgtm.v1.ImportStatus import_status = 29;
+   */
+  importStatus: ImportStatus;
 };
 
 /**
@@ -2766,6 +2773,51 @@ export enum PlanGoalState {
  * Describes the enum lgtm.v1.PlanGoalState.
  */
 export declare const PlanGoalStateSchema: GenEnum<PlanGoalState>;
+
+/**
+ * The lifecycle of an import project.
+ *
+ * @generated from enum lgtm.v1.ImportStatus
+ */
+export enum ImportStatus {
+  /**
+   * @generated from enum value: IMPORT_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The lead is working.
+   *
+   * @generated from enum value: IMPORT_STATUS_IN_PROGRESS = 1;
+   */
+  IN_PROGRESS = 1,
+
+  /**
+   * All selected parts were imported.
+   *
+   * @generated from enum value: IMPORT_STATUS_COMPLETE = 2;
+   */
+  COMPLETE = 2,
+
+  /**
+   * Some selected work remains.
+   *
+   * @generated from enum value: IMPORT_STATUS_PARTIAL = 3;
+   */
+  PARTIAL = 3,
+
+  /**
+   * An outside commit changed covered files.
+   *
+   * @generated from enum value: IMPORT_STATUS_NEEDS_REFRESH = 4;
+   */
+  NEEDS_REFRESH = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportStatus.
+ */
+export declare const ImportStatusSchema: GenEnum<ImportStatus>;
 
 /**
  * ProjectKind is whether a project is ordinary work or the repository's own project.
