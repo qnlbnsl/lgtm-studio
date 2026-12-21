@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/url"
+	"path"
+	"regexp"
 	"strings"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -79,10 +82,10 @@ func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) [
 	}
 	for _, s := range req.Screens {
 		route := s.GetRoute()
-		if route == "" {
+		if route == "" || !validPath(s.SourcePath) || uiOwner(extras, s.SourcePath) != req.Cell {
 			return nil
 		}
-		if _, err := liveRoute(&link.ReadDesignRecordRequest{PreviewId: proto.String("inventory"), Route: &route}); err != nil || !add("", "", route, s.States) {
+		if _, err := liveRoute(&link.ReadDesignRecordRequest{PreviewId: proto.String("inventory"), Route: &route}); err != nil || !add(s.SourcePath, "", route, s.States) {
 			return nil
 		}
 	}
@@ -113,7 +116,60 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
 	return projects.ImportExtras(ctx, tx, c.projectID)
 }
 
-func recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
+// Confirm source references against the immutable import commit. Literal
+// routes, parameterized router paths and file-based pages all occur in
+// normal imports. The live check still has to reach the exact URL.
+var routeLiteral = regexp.MustCompile("['\"`](/[^'\"`\\s]*)['\"`]")
+
+func uiSourceMatches(item *link.UiItem, data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	if item.Route == "" {
+		return regexp.MustCompile("(^|[^a-zA-Z0-9_$])" + regexp.QuoteMeta(item.Name) + "([^a-zA-Z0-9_$]|$)").Match(data)
+	}
+	u, err := url.Parse(item.Route)
+	if err != nil {
+		return false
+	}
+	want := strings.Trim(u.Path, "/")
+	matches := func(pattern string) bool {
+		parts := strings.Split(strings.Trim(pattern, "/"), "/")
+		actual := strings.Split(want, "/")
+		if len(parts) != len(actual) {
+			return false
+		}
+		for i, s := range parts {
+			if s == actual[i] {
+				continue
+			}
+			if actual[i] == "" || !(strings.HasPrefix(s, ":") || strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") || strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, m := range routeLiteral.FindAllSubmatch(data, -1) {
+		if matches(string(m[1])) {
+			return true
+		}
+	}
+	file := strings.TrimSuffix(item.SourcePath, path.Ext(item.SourcePath))
+	for _, prefix := range []string{"/pages/", "/app/", "/routes/"} {
+		if _, suffix, ok := strings.Cut("/"+file, prefix); ok {
+			switch path.Base(suffix) {
+			case "index", "page", "+page":
+				suffix = strings.TrimSuffix(path.Dir(suffix), ".")
+			}
+			if matches(suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string, req *link.RecordUiInventoryRequest) (*link.CallToolResponse, error) {
 	extras, err := uiScope(ctx, tx, c, role)
 	if err != nil {
 		return nil, err
@@ -122,25 +178,61 @@ func recordUIInventory(ctx context.Context, tx *store.Tx, c caller, role string,
 	if len(items) == 0 {
 		return toolRefusal(errInvalid)
 	}
-	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, items); err != nil {
+	var commit string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(import_start_commit,'') FROM projects WHERE id=$1", c.projectID).Scan(&commit); err != nil {
+		return nil, err
+	}
+	if commit == "" {
+		return toolRefusal(errInvalid)
+	}
+	sources := map[string][]*link.UiItem{}
+	for _, item := range items {
+		sources[item.SourcePath] = append(sources[item.SourcePath], item)
+	}
+	for file, refs := range sources {
+		data, err := s.readDesignBytes(ctx, c.place, &commit, file)
+		if err != nil {
+			return previewUnavailable("Studio could not read the declared interface source at the original import commit. Check the source path and machine connection."), nil
+		}
+		for _, item := range refs {
+			if !uiSourceMatches(item, data) {
+				return previewUnavailable("The declared component or route was not found in its source at the original import commit. Name the defining file."), nil
+			}
+		}
+	}
+	team := ""
+	if role == "team_lead" {
+		team = c.agent
+	}
+	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, team, items); err != nil {
+		if err == errUIScope {
+			return uiRefusal(err)
+		}
 		return nil, err
 	}
 	return &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryResult{Items: items}}}, nil
 }
 
-func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell string, items []*link.UiItem) error {
+func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team string, items []*link.UiItem) error {
 	// A declaration lists all states of one symbol or route. Retire missing
 	// states from this import without deleting their repository drawings.
 	type identity struct{ source, name, route string }
+	// Moving a router file does not change the identity of its routes.
+	identityOf := func(source, name, route string) identity {
+		if route != "" {
+			source = ""
+		}
+		return identity{source, name, route}
+	}
 	declared := map[identity]map[string]bool{}
 	for _, item := range items {
-		id := identity{item.SourcePath, item.Name, item.Route}
+		id := identityOf(item.SourcePath, item.Name, item.Route)
 		if declared[id] == nil {
 			declared[id] = map[string]bool{}
 		}
 		declared[id][item.Key] = true
 	}
-	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route FROM ui_items
+	rows, err := tx.Query(ctx, `SELECT item_key,source_path,component_name,route,inventory_team FROM ui_items
  WHERE repository_id=$1 AND inventory_project=$2 AND cell=$3`, repo, project, cell)
 	if err != nil {
 		return err
@@ -148,10 +240,15 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell string, 
 	var retired []string
 	for rows.Next() {
 		var id identity
-		var key string
-		if err = rows.Scan(&key, &id.source, &id.name, &id.route); err != nil {
+		var key, owner string
+		if err = rows.Scan(&key, &id.source, &id.name, &id.route, &owner); err != nil {
 			rows.Close()
 			return err
+		}
+		id = identityOf(id.source, id.name, id.route)
+		if declared[id] != nil && team != "" && owner != "" && owner != team {
+			rows.Close()
+			return errUIScope
 		}
 		if states := declared[id]; states != nil && !states[key] {
 			retired = append(retired, key)
@@ -173,11 +270,11 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell string, 
 		}
 	}
 	for _, item := range items {
-		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
- ON CONFLICT (repository_id,item_key) DO UPDATE SET cell=excluded.cell,inventory_project=excluded.inventory_project,
- checked=ui_items.checked AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
- RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project).Scan(&item.NodeId)
+		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+ ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,inventory_team=excluded.inventory_team,
+ checked=ui_items.checked AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
+ RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team).Scan(&item.NodeId)
 		if err != nil {
 			return err
 		}

@@ -252,6 +252,7 @@ print(value)
         esac
         exit 0
         ;;
+    node|npm) exit 0 ;;
     go)
         [[ -z ${SHIM_GO_FAIL:-} ]] || { printf 'go: stand-in build failed\n' >&2; exit 1; }
         if [[ ${SHIM_HOLD_BUILD:-} == 1 ]]; then
@@ -399,7 +400,7 @@ tool_names=(bash env cat mktemp mv rm mkdir rmdir chmod stat sed grep awk tr hea
     basename readlink realpath cp ln ls tar gzip od cut wc uniq tee xargs find git printf true false test
     expr touch install diff cmp dd hostname timeout seq flock whoami logname printenv groups base64 tty
     getconf nproc nohup sync mkfifo shuf)
-shim_names=(go docker systemctl loginctl launchctl uname id stat curl jq plutil sha256sum shasum)
+shim_names=(npm node go docker systemctl loginctl launchctl uname id stat curl jq plutil sha256sum shasum)
 
 # ---------------------------------------------------------------------------
 # One folder for each run of a scenario
@@ -547,6 +548,8 @@ test_installs_linux_user_service() {
         test -n "$a" -a -n "$b" -a -n "$c" -a "${a:-0}" -lt "${b:-0}" -a "${b:-0}" -lt "${c:-0}"
     check 'lingering is turned on for the user' has_line "loginctl enable-linger $ME"
     check 'go builds with the version flag' has_re '^go build .*-X main\.version=0\.0\.0-'
+    check 'capture installs the pinned Playwright package' has_re '^npm install .*@playwright/test@1.64.1'
+    check 'capture installs Chromium with the pinned command' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install chromium'
     check 'go builds the client command' has_re '^go build .*\./src/client/cmd/lgtm-client'
     check 'the output says what was built' out_has 'built lgtm-client 0.0.0-'
     check 'the output ends with the service sentence' out_has 'lgtm-client runs as the user service lgtm-client.service'
@@ -678,7 +681,7 @@ test_join_failure_installs_no_service() {
     check 'the output holds the join refusal' out_has 'join_refused'
     check 'the output says the client could not join' out_has 'lgtm-client could not join the server.'
     check 'neither the program nor the unit exists' nothing_installed
-    check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)"
+    check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)" ! -path "$H/.local/bin/lgtm-ui"
     check 'no service was enabled' no_re '^systemctl --user enable'
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1
     check 'a second run exits 1' rc_is 1

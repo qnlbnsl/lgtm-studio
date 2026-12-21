@@ -2489,12 +2489,14 @@ message UiScreen {
   string route = 1;
   // Distinct named states to draw and check.
   repeated string states = 2;
+  // The router or page file at the original import commit.
+  string source_path = 3;
 }
 // A stable inventory entry in this repository.
 message UiItem {
   // The stable key returned by inventory.
   string key = 1;
-  // The repository-relative component source.
+  // The repository-relative source of the component or screen.
   string source_path = 2;
   // The component name in the source.
   string name = 3;
@@ -2529,6 +2531,10 @@ message CaptureUiPageResult {
   bool preserved_edit = 3;
   // The repository-relative drawing file.
   string design_path = 4;
+  // A missing previously imported drawing or layer was recreated.
+  bool recreated = 5;
+  // Studio kept an unsupported registered drawing and used design.fig.
+  bool used_fallback = 6;
 }
 // One placement of a previously captured component.
 message UiInstanceNode {
@@ -2543,6 +2549,8 @@ message CheckUiItemRequest {
   string key = 1;
   // Zero for a fresh check, otherwise the returned page offset.
   uint32 offset = 2;
+  // An authorized live replacement for the original capture preview.
+  string preview_id = 3;
 }
 // Independent checks and one entry per unique discrepancy.
 message CheckUiItemResult {
@@ -2632,8 +2640,10 @@ message AddUiFlowRequest {
   string screen_key = 1;
   // The source instance node in the screen.
   string instance_id = 2;
-  // The destination screen inventory key.
+  // The destination screen inventory key. Omit when removing the link.
   string destination_key = 3;
+  // Remove the recorded click from this placement.
+  bool remove = 4;
 }
 // The saved prototype link in the design.
 message AddUiFlowResult {

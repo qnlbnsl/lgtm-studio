@@ -61,7 +61,11 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	// drawings that a previous import already saved in the repository.
 	selected = (extras == nil || selected) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	if selected && extras != nil {
-		if err := uiMeasures(ctx, q, project, extras, out, "", nil); err != nil {
+		file, digest, err := registeredUIDrawing(ctx, q, project)
+		if err != nil {
+			return err
+		}
+		if err := uiMeasures(ctx, q, project, extras, out, file, digest); err != nil {
 			return err
 		}
 	} else if selected {

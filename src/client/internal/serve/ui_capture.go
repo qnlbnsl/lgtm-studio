@@ -47,6 +47,7 @@ type uiPacket struct {
 	Headers map[string]string
 	Result  json.RawMessage
 	Failure bool
+	Runtime bool
 }
 type uiResource struct {
 	Status  uint32            `json:"status"`
@@ -90,17 +91,40 @@ var (
 	errUIComparison = errors.New("The interface renders could not be compared.")
 )
 
+// CheckUIRuntime checks the pinned modules and Chromium without opening a browser.
+func CheckUIRuntime(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	data, err := (uiExchange{}).execute(ctx, "", map[string]bool{"probe": true})
+	if err != nil || string(data) != "true" {
+		return errUIRuntime
+	}
+	return nil
+}
+
 func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMessage, error) {
 	// Never load Node packages from the project being imported.
+	node, browsers := "node", os.Getenv("PLAYWRIGHT_BROWSERS_PATH")
 	dependencies := os.Getenv("LGTM_UI_NODE_MODULES")
 	if dependencies == "" {
 		exe, err := os.Executable()
 		if err != nil {
 			return nil, errUIRuntime
 		}
-		dependencies = filepath.Join(filepath.Dir(exe), "node_modules")
+		runtime := filepath.Join(filepath.Dir(exe), "lgtm-ui")
+		dependencies = filepath.Join(runtime, "node_modules")
+		browsers = filepath.Join(runtime, "browsers")
+		candidate := filepath.Join(runtime, "node")
+		if _, err := os.Stat(candidate); err == nil {
+			node = candidate
+		}
 	}
 	if !filepath.IsAbs(dependencies) {
+		return nil, errUIRuntime
+	}
+	var pkg struct{ Version string }
+	meta, err := os.ReadFile(filepath.Join(dependencies, "@playwright", "test", "package.json"))
+	if err != nil || json.Unmarshal(meta, &pkg) != nil || pkg.Version != "1.64.1" {
 		return nil, errUIRuntime
 	}
 	dir, err := os.MkdirTemp("", "studio-ui-")
@@ -111,13 +135,16 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 	if err = os.CopyFS(dir, capture.Files); err != nil {
 		return nil, errUIRuntime
 	}
-	cmd := exec.CommandContext(ctx, "node", "studio.mjs")
+	cmd := exec.CommandContext(ctx, node, "studio.mjs")
 	cmd.Dir = dir
 	cmd.Env = []string{"NODE_PATH=" + dependencies}
-	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "PLAYWRIGHT_BROWSERS_PATH", "XDG_CACHE_HOME"} {
+	for _, name := range []string{"PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "XDG_CACHE_HOME"} {
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
+	}
+	if browsers != "" {
+		cmd.Env = append(cmd.Env, "PLAYWRIGHT_BROWSERS_PATH="+browsers)
 	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -140,6 +167,9 @@ func (p uiExchange) execute(ctx context.Context, id string, job any) (json.RawMe
 	for i := 0; i < 1024 && scanner.Scan(); i++ {
 		var msg uiPacket
 		if json.Unmarshal(scanner.Bytes(), &msg) != nil {
+			return nil, errUIRuntime
+		}
+		if msg.Runtime {
 			return nil, errUIRuntime
 		}
 		if msg.Failure {

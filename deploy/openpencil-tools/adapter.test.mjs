@@ -53,8 +53,9 @@ test('The bounded import can create a drawing without widening ordinary tool lim
   const argument = { Action: 'capture', spec: 'x'.repeat(65536) };
   const input = { operation: 'ui_import', arguments: argument, canSave: true };
   assert.equal((await handler(request(input))).status, 200);
+  assert.equal((await handler(request({ ...input, arguments:{Action:'capture',Node:'1:2'} }))).status, 200);
   for (const patch of [{ canSave: false }, { operation: 'list' }, { arguments: { Action: 'flow' } },
-    { arguments: { Action: 'capture', Node: '1:2' } }]) {
+    { arguments: { Action: 'capture', Node: '1:2', Masters: { button: '1:1' } } }]) {
     assert.equal((await handler(request({ ...input, ...patch }))).status, 422);
   }
 });

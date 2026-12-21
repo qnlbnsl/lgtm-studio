@@ -248,7 +248,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
 		return s.prepareUI(ctx, tx, caller, role, req)
 	case *linkv1.CallToolRequest_RecordUiInventory:
-		return recordUIInventory(ctx, tx, caller, role, tool.RecordUiInventory)
+		return s.recordUIInventory(ctx, tx, caller, role, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
 		if tool.ReadDesignRecord.GetKind() == "preview" {
 			if !validBrowserOptions(tool.ReadDesignRecord) {
@@ -313,6 +313,15 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			// tool advertisement on a client is not an authorization check.
 			if role != "lead" && role != "team_lead" {
 				return toolRefusal(errDesignRole)
+			}
+			if role == "team_lead" {
+				var shared bool
+				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND inventory_project=$2)", caller.repositoryID, caller.projectID).Scan(&shared); err != nil {
+					return nil, err
+				}
+				if shared {
+					return previewUnavailable("Only the Import lead can register the shared interface drawing."), nil
+				}
 			}
 			// The watch outlives the import worktree. A direct import can
 			// precede the repository chat, so use the project's linked folder.

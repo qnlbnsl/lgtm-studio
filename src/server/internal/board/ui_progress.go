@@ -39,7 +39,7 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 			owners[cell.Component] = true
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.design_path,i.checked_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
+	rows, err := q.Query(ctx, `SELECT i.cell,i.item_key,i.source_path,i.route,i.design_path,i.checked_digest,i.node_id<>'' AND i.snapshot<>'' AND i.capture IS NOT NULL,
  i.checked AND i.placement_ok AND i.interaction_ok AND i.visual_ok FROM ui_items i JOIN projects p ON p.repository_id=i.repository_id
  WHERE p.id=$1 AND i.inventory_project=p.id ORDER BY i.cell,i.item_key`, project)
 	if err != nil {
@@ -48,21 +48,21 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	defer rows.Close()
 	var screens, components uiCounts
 	for rows.Next() {
-		var owner, key, source, file string
+		var owner, key, source, route, file string
 		var checked []byte
 		var drawn, passed bool
-		if err := rows.Scan(&owner, &key, &source, &file, &checked, &drawn, &passed); err != nil {
+		if err := rows.Scan(&owner, &key, &source, &route, &file, &checked, &drawn, &passed); err != nil {
 			return err
 		}
 		if !owners[owner] || source != "" && progressComponent(extras, kind, path.Dir(source)) != owner {
 			continue
 		}
-		passed = passed && (requiredFile == "" || bytes.Equal(checked, digest))
+		passed = passed && requiredFile != "" && bytes.Equal(checked, digest)
 		drawn = drawn && file != "" && (requiredFile == "" || file == requiredFile)
 		part := &web.ImportProgressPart{Component: owner, Capability: kind, Directory: owner}
 		var one uiCounts
 		one.add(drawn, passed)
-		if source == "" {
+		if route != "" {
 			screens.add(drawn, passed)
 			part.ScreenId = key
 			part.ScreensRecorded, part.ScreensVerified = one.measures()
@@ -79,6 +79,19 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	out.ScreensRecorded, out.ScreensVerified = screens.measures()
 	out.ComponentsRecorded, out.ComponentsVerified = components.measures()
 	return nil
+}
+
+func registeredUIDrawing(ctx context.Context, q querier, project string) (string, []byte, error) {
+	var body, digest []byte
+	err := q.QueryRow(ctx, `SELECT record,content_digest FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1`, project).Scan(&body, &digest)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, err
+	}
+	var design link.RecordDesignRequest
+	if proto.Unmarshal(body, &design) != nil || design.File == "" || design.Commit == "" || len(digest) != sha256.Size {
+		return "", nil, nil
+	}
+	return design.File, digest, nil
 }
 
 // Delivery is the first point at which all teams' drawing work must
@@ -105,17 +118,15 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	if err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND setup_policy='skip')", project).Scan(&skipped); err != nil || skipped {
 		return "", err
 	}
-	var body, digest []byte
-	err = q.QueryRow(ctx, `SELECT record,content_digest FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1`, project).Scan(&body, &digest)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	file, digest, err := registeredUIDrawing(ctx, q, project)
+	if err != nil {
 		return "", err
 	}
-	var design link.RecordDesignRequest
-	if proto.Unmarshal(body, &design) != nil || design.File == "" || design.Commit == "" || len(digest) != sha256.Size {
+	if file == "" {
 		return "The selected interface needs a registered drawing.", nil
 	}
 	var out web.GetImportProgressResponse
-	if err := uiMeasures(ctx, q, project, extras, &out, design.File, digest); err != nil {
+	if err := uiMeasures(ctx, q, project, extras, &out, file, digest); err != nil {
 		return "", err
 	}
 	for _, part := range out.Parts {

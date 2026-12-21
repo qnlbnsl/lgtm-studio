@@ -1,7 +1,7 @@
 // Runs outside the checkout. The only page requests go through the existing
 // managed preview exchange. Page scripts contain data, never executable code.
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { boxesOf } from './lib/regions.mjs';
 import { decode, encode } from './lib/png.mjs';
@@ -15,7 +15,13 @@ const base64 = buf => buf.toString('base64');
 
 async function capture(script) {
   const { chromium } = createRequire(import.meta.url)('@playwright/test');
-  const browser = await chromium.launch({ chromiumSandbox: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: chromium.executablePath(), chromiumSandbox: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+  } catch {
+    send({ runtime: true });
+    return;
+  }
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
@@ -80,7 +86,15 @@ async function capture(script) {
       ]);
     });
     const screen = !script.selector;
-    const shot = screen ? await page.screenshot() : await root.screenshot();
+    // A click may have scrolled the window. Coordinates in the node tree
+    // and in the full document screenshot must have the same origin.
+    if (screen) await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const w = Math.max(innerWidth, document.documentElement.scrollWidth);
+      const h = Math.max(innerHeight, document.documentElement.scrollHeight);
+      if (w > 4096 || h > 16384 || w * h > 4096 * 2048) throw Error('document too large');
+    });
+    const shot = screen ? await page.screenshot({ fullPage: true }) : await root.screenshot();
     const spec = await root.evaluate((el, script) => {
       const lib = window.uiCapture;
       if (!script.selector) return lib.node(el, { viewport: true });
@@ -155,8 +169,13 @@ function compare({ browser, design, spec, kind }) {
 
 try {
   const job = await read();
-  const result = job.compare ? compare(job.compare) : await capture(job.capture);
-  send({ result });
+  if (job.probe) {
+    accessSync(createRequire(import.meta.url)('@playwright/test').chromium.executablePath(), constants.X_OK);
+    send({ result: true });
+  } else {
+    const result = job.compare ? compare(job.compare) : await capture(job.capture);
+    if (result) send({ result });
+  }
 } catch {
   send({ failure: true });
 } finally {

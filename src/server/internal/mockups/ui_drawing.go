@@ -41,19 +41,31 @@ type uiCapture struct {
 }
 type uiJob struct {
 	Action, Key, Node, Snapshot, Name, Kind, Path string
+	PendingSnapshot                               string
+	fallback                                      bool
 	Masters                                       map[string]string
 	Links                                         map[string]string
+	Retired                                       map[string]string
 	Flow                                          *pb.AddUiFlowRequest
 	Capture                                       uiCapture
 	destinations                                  map[string]uiDestination
 	pending                                       []byte
+	blocked                                       *web.ImportPreviewFailure
+	owner                                         place
 	machine                                       string
 	launch                                        previews.Launch
 }
 type uiDrawing struct {
-	Node, Snapshot string
-	Instances      []*pb.UiInstanceNode
-	Preserved      bool
+	Node, Snapshot       string
+	Instances            []*pb.UiInstanceNode
+	Preserved, Recreated bool
+}
+
+func (d uiDrawing) validIdentity(j *uiJob) bool {
+	if d.Recreated {
+		return j.Action == "capture" && j.Node != ""
+	}
+	return j.Node == "" || j.Node == d.Node
 }
 
 func selectedUI(extras *web.ImportExtras, cell, source string) bool {
@@ -112,6 +124,10 @@ func validUIScript(item *pb.UiItem, script *pb.UiPageScript) bool {
 	return valid(script.Defaults)
 }
 
+type uiPreviewFailure struct{ failure *web.ImportPreviewFailure }
+
+func (e *uiPreviewFailure) Error() string { return e.failure.Sentence }
+
 func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*uiJob, error) {
 	extras, err := uiScope(ctx, tx, c, role)
 	if err != nil {
@@ -129,7 +145,15 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	}
 	capReq, check, flow := req.GetCaptureUiPage(), req.GetCheckUiItem(), req.GetAddUiFlow()
 	job := &uiJob{Action: "check", Key: check.GetKey(), Flow: flow, Masters: map[string]string{}, Links: map[string]string{}, machine: c.machine}
+	// A team supplies its preview and script. All drawing I/O goes to the
+	// project's lead, including rechecks after the team's sprint closes.
+	if err := tx.QueryRow(ctx, `SELECT a.machine_id, a.worktree_path, a.id
+ FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+ WHERE p.id=$1 AND a.worktree_path<>''`, c.projectID).Scan(&job.owner.machine, &job.owner.checkout, &job.owner.agent); err != nil {
+		return nil, err
+	}
 	if capReq != nil || flow != nil {
+		// EffectiveLevel includes the Import lead ceiling for team leads.
 		level, err := agents.EffectiveLevel(ctx, tx, c.agent)
 		if err != nil {
 			return nil, err
@@ -137,10 +161,10 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		if !agents.CanSaveDrawing(level) {
 			return nil, errDesignRole
 		}
-		if failure, err := previews.ImportFailure(ctx, tx, c.projectID); err != nil {
+		if failure, err := previews.AssignmentFailure(ctx, tx, c.projectID, c.agent); err != nil {
 			return nil, err
 		} else if failure != nil {
-			return nil, errors.New(failure.Sentence)
+			return nil, &uiPreviewFailure{failure}
 		}
 		if capReq != nil {
 			job.Action, job.Key = "capture", capReq.Key
@@ -151,6 +175,15 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 	item, path, snap, _, err := uiItem(ctx, tx, c.repositoryID, c.projectID, job.Key, extras)
 	if err != nil {
 		return nil, err
+	}
+	if role == "team_lead" {
+		var own bool
+		if err := tx.QueryRow(ctx, "SELECT inventory_team=$3 FROM ui_items WHERE repository_id=$1 AND item_key=$2", c.repositoryID, job.Key, c.agent).Scan(&own); err != nil {
+			return nil, err
+		}
+		if !own {
+			return nil, errUIScope
+		}
 	}
 	job.Node, job.Snapshot, job.Path = item.NodeId, snap, path
 	job.Kind, job.Name = "component", item.Name+" · "+item.State
@@ -170,6 +203,10 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 				return nil, e
 			} else {
 				job.Path = record.record.File
+				if !strings.HasSuffix(job.Path, ".fig") {
+					job.Path = "design.fig"
+					job.fallback = true
+				}
 			}
 		} else if err != nil {
 			return nil, err
@@ -198,6 +235,9 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 	}
 	if capReq != nil || check != nil && check.Offset == 0 {
+		if check.GetPreviewId() != "" {
+			job.Capture.Preview = check.PreviewId
+		}
 		job.launch, err = previews.ImportLaunch(ctx, tx, job.Capture.Preview, c.agent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errUIScope
@@ -206,7 +246,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 			return nil, err
 		}
 		if err = tx.QueryRow(ctx, `SELECT v.machine_id FROM previews v JOIN import_preview_launches b ON b.preview_id=v.id
- WHERE v.id=$1 AND v.project_id=$2 AND (b.agent_id=$3 OR $4='lead')`, job.Capture.Preview, c.projectID, c.agent, role).Scan(&job.machine); err != nil {
+ WHERE v.id=$1 AND v.project_id=$2 AND (b.agent_id=$3 OR $4='lead' OR b.agent_id=$5)`, job.Capture.Preview, c.projectID, c.agent, role, job.owner.agent).Scan(&job.machine); err != nil {
 			return nil, err
 		}
 	}
@@ -229,15 +269,26 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		}
 		job.Masters[inst.Key] = master.NodeId
 	}
-	if flow != nil {
+	if flow != nil && (flow.InstanceId == "" || item.Route == "" || flow.Remove != (flow.DestinationKey == "")) {
+		return nil, errInvalid
+	}
+	if flow != nil && !flow.Remove {
 		dest, file, _, _, err := uiItem(ctx, tx, c.repositoryID, c.projectID, flow.DestinationKey, extras)
 		if err != nil {
 			return nil, err
 		}
-		if flow.InstanceId == "" || item.Route == "" || dest.Route == "" || dest.NodeId == "" || file != job.Path {
+		if dest.Route == "" || dest.NodeId == "" || file != job.Path {
 			return nil, errUIScope
 		}
 		job.Links[flow.InstanceId] = dest.NodeId
+	} else if flow != nil {
+		var recorded bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3)", c.repositoryID, job.Key, flow.InstanceId).Scan(&recorded); err != nil {
+			return nil, err
+		}
+		if !recorded {
+			return nil, errUIScope
+		}
 	} else if item.Route != "" {
 		rows, err := tx.Query(ctx, `SELECT f.instance_id,d.node_id,d.route,d.capture,d.inventory_project,d.cell FROM ui_flows f JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key WHERE f.repository_id=$1 AND f.screen_key=$2`, c.repositoryID, job.Key)
 		if err != nil {
@@ -250,10 +301,17 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 			if err := rows.Scan(&id, &node, &route, &data, &project, &cell); err != nil {
 				return nil, err
 			}
+			if project != c.projectID || !selectedUI(extras, cell, "") {
+				if job.Retired == nil {
+					job.Retired = map[string]string{}
+				}
+				job.Retired[id] = node
+				continue
+			}
 			job.Links[id] = node
 			if check != nil {
 				var dest uiCapture
-				if project != c.projectID || !selectedUI(extras, cell, "") || json.Unmarshal(data, &dest) != nil {
+				if json.Unmarshal(data, &dest) != nil {
 					return nil, errUIScope
 				}
 				if job.destinations == nil {
@@ -274,21 +332,26 @@ func (s *Service) uiExchange(ctx context.Context, machine string, req *pb.HttpEx
 		return errMachineReply
 	}
 	result, err := s.options.Machines.Call(ctx, machine, machinecalls.Request{Call: &pb.MachineCall{Kind: &pb.MachineCall_HttpExchange{HttpExchange: req}}, Upload: body, Download: uiBytes})
+	for _, failure := range []*pb.CallError{result.Reply.GetError(), result.EndError} {
+		if detail := failure.GetDetail(); detail != "" && len(detail) <= 1024 {
+			return errors.New(detail)
+		}
+	}
 	if err != nil || result.EndError != nil || result.Reply.GetHttpExchange().GetStatus() != 200 || len(result.Data) > uiBytes || json.Unmarshal(result.Data, out) != nil {
 		return errors.New("The client could not capture or compare this page. The managed sample preview, selectors, Node and Chromium must be available.")
 	}
 	return nil
 }
 
-func (s *Service) uiDocument(ctx context.Context, c caller, j *uiJob) ([]byte, []byte, error) {
-	info, kind := s.statDesignFile(ctx, c.place, j.Path, nil)
-	if kind == pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND && j.Action == "capture" && j.Node == "" && j.Path == "design.fig" && len(j.Masters) == 0 {
+func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, error) {
+	info, kind := s.statDesignFile(ctx, j.owner, j.Path, nil)
+	if kind == pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND && j.Action == "capture" && len(j.Masters) == 0 {
 		return nil, nil, nil
 	}
 	if info == nil {
 		return nil, nil, errNoDesign
 	}
-	doc, err := s.readDesignBytes(ctx, c.place, nil, j.Path)
+	doc, err := s.readDesignBytes(ctx, j.owner, nil, j.Path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,7 +380,7 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
 		// No capture, render or comparison holds the link's machine lock.
-		doc, base, err := s.uiDocument(ctx, c, job)
+		doc, base, err := s.uiDocument(ctx, job)
 		if job.Action == "check" {
 			if e := s.invalidateUI(ctx, c, role, req, job, base); e != nil {
 				return uiRefusal(e)
@@ -371,13 +434,13 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 				return s.finishUICheck(ctx, c, role, req, job, base, raw)
 			}
 
-			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || job.Node != "" && job.Node != drawing.Node || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved {
+			if json.Unmarshal(raw, &drawing) != nil || drawing.Node == "" || !drawing.validIdentity(job) || drawing.Snapshot == "" || len(drawing.Instances) > 384 || len(updated) == 0 && !drawing.Preserved {
 				return toolRefusal(errMachineReply)
 			}
 
 			if !drawing.Preserved {
 				if err = s.stageUIDrawing(ctx, c, role, req, job, &work, drawing, updated); err != nil {
-					return uiRefusal(err)
+					return job.saveRefusal(err)
 				}
 			}
 		}
@@ -387,9 +450,8 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if e != nil || fresh != c {
 				return errUIScope
 			}
-			now, e := uiPlan(ctx, tx, c, role, req)
-			if e != nil || !sameUIPlan(now, job) {
-				return errUIScope
+			if e := revalidateUISave(ctx, tx, c, role, req, job); e != nil {
+				return e
 			}
 			reply, e = saveUIDrawing(ctx, tx, c.repositoryID, &work, drawing)
 			if e != nil {
@@ -421,19 +483,42 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 			if recovered {
 				return nil
 			}
-			if _, status := s.writeDesignBytes(ctx, c.place, req.CallId, job.Path, base, updated); status != http.StatusNoContent {
+			if _, status := s.writeDesignBytes(ctx, job.owner, req.CallId, job.Path, base, updated); status != http.StatusNoContent {
 				return errPencilChanged
 			}
 			return nil
 		})
 		if err != nil {
-			return uiRefusal(err)
+			return job.saveRefusal(err)
 		}
 		return reply, nil
 	})
 }
 
+// The store sanitizes arbitrary callback errors. Keep the typed refusal
+// outside the rollback and let only the domain sentinel cross that boundary.
+func revalidateUISave(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest, job *uiJob) error {
+	now, err := uiPlan(ctx, tx, c, role, req)
+	if failed, ok := err.(*uiPreviewFailure); ok {
+		job.blocked = failed.failure
+	}
+	if err != nil || !sameUIPlan(now, job) {
+		return errUIScope
+	}
+	return nil
+}
+
+func (j *uiJob) saveRefusal(err error) (*pb.CallToolResponse, error) {
+	if j.blocked != nil {
+		return previewBlocked(j.blocked), nil
+	}
+	return uiRefusal(err)
+}
+
 func uiRefusal(err error) (*pb.CallToolResponse, error) {
+	if failed, ok := err.(*uiPreviewFailure); ok {
+		return previewBlocked(failed.failure), nil
+	}
 	switch err {
 	case errUIMaster, errUIScope, errPencilChanged, errInvalid, errDesignRole, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
@@ -447,7 +532,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 
 func uiPNG(data []byte) bool {
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	return err == nil && cfg.Width <= 4096 && cfg.Height <= 4096 && cfg.Width*cfg.Height <= 4096*2048
+	return err == nil && cfg.Width <= 4096 && cfg.Height <= 16384 && cfg.Width*cfg.Height <= 4096*2048
 }
 
 func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d uiDrawing) (*pb.CallToolResponse, error) {
@@ -455,17 +540,38 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 		if d.Preserved {
 			return nil, errPencilChanged
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ($1,$2,$3,$4)
+		var err error
+		if f.Remove {
+			_, err = tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3", repo, j.Key, f.InstanceId)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ($1,$2,$3,$4)
  ON CONFLICT(repository_id,screen_key,instance_id) DO UPDATE SET destination_key=excluded.destination_key`, repo, j.Key, f.InstanceId, f.DestinationKey)
+		}
 		if err != nil {
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, `UPDATE ui_items SET snapshot=$3,interaction_ok=false,checked=false WHERE repository_id=$1 AND item_key=$2`, repo, j.Key, d.Snapshot)
 		return &pb.CallToolResponse{Result: &pb.CallToolResponse_AddUiFlow{AddUiFlow: &pb.AddUiFlowResult{InstanceId: f.InstanceId, DestinationNodeId: j.Links[f.InstanceId]}}}, err
 	}
-	result := &pb.CaptureUiPageResult{NodeId: d.Node, DesignPath: j.Path, PreservedEdit: d.Preserved, Instances: d.Instances}
+	result := &pb.CaptureUiPageResult{NodeId: d.Node, DesignPath: j.Path, UsedFallback: j.fallback, PreservedEdit: d.Preserved, Recreated: d.Recreated, Instances: d.Instances}
 	if d.Preserved {
 		d.Snapshot = j.Snapshot
+		if d.Snapshot == "" {
+			d.Snapshot = j.PendingSnapshot
+		}
+	}
+	if !d.Preserved {
+		for id := range j.Retired {
+			if _, err := tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3", repo, j.Key, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if d.Recreated {
+		// The deleted source's placements no longer exist in the drawing.
+		if _, err := tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2", repo, j.Key); err != nil {
+			return nil, err
+		}
 	}
 	j.Capture.Instances = d.Instances
 	data, err := json.Marshal(j.Capture)
@@ -512,11 +618,15 @@ func (s *Service) recoverUIDrawing(ctx context.Context, c caller, req *pb.CallTo
 	if err != nil {
 		return uiDrawing{}, false, err
 	}
-	if !bytes.Equal(base, intent.Digest) {
+	// A changed launch or script requires a fresh capture. Keep the staged
+	// snapshot as an edit guard even if a different item changed the file.
+	// The next stage replaces the obsolete intent by compare-and-swap.
+	if intent.Checkout != j.owner.checkout || intent.Snapshot != j.Snapshot {
 		return uiDrawing{}, false, nil
 	}
-	if !bytes.Equal(intent.Request, hash) || intent.Checkout != c.checkout || intent.Snapshot != j.Snapshot || intent.Launch != j.launch {
-		return uiDrawing{}, false, errUIScope
+	if !bytes.Equal(base, intent.Digest) || !bytes.Equal(intent.Request, hash) || intent.Launch != j.launch {
+		j.PendingSnapshot = intent.Drawing.Snapshot
+		return uiDrawing{}, false, nil
 	}
 	j.Capture = intent.Capture
 	return intent.Drawing, true, nil
@@ -544,14 +654,13 @@ func (s *Service) stageUIDrawing(ctx context.Context, c caller, role string, req
 		return err
 	}
 	digest := sha256.Sum256(updated)
-	data, err := json.Marshal(uiSaveIntent{Request: hash, Digest: digest[:], Checkout: c.checkout, Snapshot: job.Snapshot, Launch: job.launch, Capture: work.Capture, Drawing: d})
+	data, err := json.Marshal(uiSaveIntent{Request: hash, Digest: digest[:], Checkout: job.owner.checkout, Snapshot: job.Snapshot, Launch: job.launch, Capture: work.Capture, Drawing: d})
 	if err != nil {
 		return err
 	}
 	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		now, e := uiPlan(ctx, tx, c, role, req)
-		if e != nil || !sameUIPlan(now, job) {
-			return errUIScope
+		if e := revalidateUISave(ctx, tx, c, role, req, job); e != nil {
+			return e
 		}
 		return swapUIIntent(ctx, tx, c.repositoryID, job.Key, work.pending, data)
 	})

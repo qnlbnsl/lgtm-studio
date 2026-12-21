@@ -67,16 +67,36 @@ export function renderSpec(job, masterNames) {
   return { jsx, images, placements };
 }
 
+// A first save may be present even when Studio lost the machine reply.
+// A nested layer or a different kind of node cannot stand in for the item.
+export function importedRoot(graph, job) {
+  const recorded = graph.getNode(job.Node);
+  if (job.Action !== 'capture') return recorded;
+  // A new file may reuse the old numeric ID for another imported item.
+  const otherKey = recorded?.name?.match(/ \[([0-9a-f]{12})\]$/)?.[1];
+  if (recorded && (otherKey===job.Key.slice(0,12) ||
+      (!otherKey && graph.getNode(recorded.parentId)?.type === 'CANVAS'))) return recorded;
+  const type = job.Kind === 'component' ? 'COMPONENT' : 'FRAME';
+  const name = job.Name + ' [' + job.Key.slice(0,12) + ']';
+  const matches = [...graph.nodes.values()].filter(n => n.type === type && n.name === name &&
+    graph.getNode(n.parentId)?.type === 'CANVAS');
+  if (matches.length > 1) throw Error('Several top-level layers have this import key.');
+  return matches[0];
+}
+
 export function snapshot(graph, root) {
   const hash = createHash('sha256');
   function visit(node) {
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
+    // A reopened instance expands the current master. Only its own
+    // properties, overrides and prototype actions belong to this screen.
+    if (node.type === 'INSTANCE') delete props.childIds;
     hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
     }));
-    graph.getChildren(node.id).forEach(visit);
+    if (node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
   return hash.digest('hex');

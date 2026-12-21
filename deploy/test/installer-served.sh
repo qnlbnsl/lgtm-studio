@@ -155,7 +155,7 @@ esac
 exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
-for name in uname systemctl loginctl sudo launchctl stat; do ln -s shim "$shims/$name" || exit 1; done
+for name in node npm uname systemctl loginctl sudo launchctl stat; do ln -s shim "$shims/$name" || exit 1; done
 # The local server is the only origin that answers: curl refuses every other address. A name of the
 # local network, studio.example.test, stands for the same server over plain HTTP. Each call's
 # arguments are recorded, one line for each call.

@@ -55,7 +55,7 @@ func TestRoleToolAgreement(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
-			if strings.Contains(line, "The project lead keeps") || (!rule.start.ImportLead && rule.role == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.HasPrefix(line, "For selected interface cells during Import,"))) {
+			if strings.Contains(line, "The project lead keeps") || (!rule.start.ImportLead && rule.role == "team-lead" && (strings.Contains(line, "start_import_preview") || strings.Contains(line, "For selected interface cells during Import,"))) {
 				continue
 			}
 			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")

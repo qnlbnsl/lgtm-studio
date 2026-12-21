@@ -177,6 +177,9 @@ func Run(ctx context.Context, opts Options) (status int) {
 		return 1
 	}
 	logger.Info("client_starting", "state_dir", paths.Dir, "repositories_folder", settings.RepositoriesFolder)
+	if err := serve.CheckUIRuntime(ctx); err != nil {
+		logger.Warn("ui_capture_unavailable", "message", err.Error())
+	}
 	// A clone that a stop of the client cut off left its temporary folder, which its note names.
 	if err := folders.RemoveCutClones(paths.Dir); err != nil {
 		logger.Warn("clone_cleanup_failed", "message", "Could not remove the temporary folder of a clone that was cut off.")

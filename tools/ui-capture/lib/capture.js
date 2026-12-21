@@ -392,7 +392,8 @@
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {
       if (opts.viewport) {
-        const W = innerWidth, H = innerHeight;
+        const W = Math.max(innerWidth, document.documentElement.scrollWidth);
+        const H = Math.max(innerHeight, document.documentElement.scrollHeight);
         const ctx = { root: el, clip: { left: 0, right: W, top: 0, bottom: H } };
         const kids = walk(el, ctx);
         const bgc = color(getComputedStyle(el).backgroundColor) || color(getComputedStyle(document.documentElement).backgroundColor) || '#ffffff';

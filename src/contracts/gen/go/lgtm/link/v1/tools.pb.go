@@ -14223,7 +14223,9 @@ type UiScreen struct {
 	// The root-relative preview route.
 	Route string `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
 	// Distinct named states to draw and check.
-	States        []string `protobuf:"bytes,2,rep,name=states,proto3" json:"states,omitempty"`
+	States []string `protobuf:"bytes,2,rep,name=states,proto3" json:"states,omitempty"`
+	// The router or page file at the original import commit.
+	SourcePath    string `protobuf:"bytes,3,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14272,12 +14274,19 @@ func (x *UiScreen) GetStates() []string {
 	return nil
 }
 
+func (x *UiScreen) GetSourcePath() string {
+	if x != nil {
+		return x.SourcePath
+	}
+	return ""
+}
+
 // A stable inventory entry in this repository.
 type UiItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The stable key returned by inventory.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// The repository-relative component source.
+	// The repository-relative source of the component or screen.
 	SourcePath string `protobuf:"bytes,2,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	// The component name in the source.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
@@ -14483,7 +14492,11 @@ type CaptureUiPageResult struct {
 	// Whether a design edit prevented replacement.
 	PreservedEdit bool `protobuf:"varint,3,opt,name=preserved_edit,json=preservedEdit,proto3" json:"preserved_edit,omitempty"`
 	// The repository-relative drawing file.
-	DesignPath    string `protobuf:"bytes,4,opt,name=design_path,json=designPath,proto3" json:"design_path,omitempty"`
+	DesignPath string `protobuf:"bytes,4,opt,name=design_path,json=designPath,proto3" json:"design_path,omitempty"`
+	// A missing previously imported drawing or layer was recreated.
+	Recreated bool `protobuf:"varint,5,opt,name=recreated,proto3" json:"recreated,omitempty"`
+	// Studio kept an unsupported registered drawing and used design.fig.
+	UsedFallback  bool `protobuf:"varint,6,opt,name=used_fallback,json=usedFallback,proto3" json:"used_fallback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14544,6 +14557,20 @@ func (x *CaptureUiPageResult) GetDesignPath() string {
 		return x.DesignPath
 	}
 	return ""
+}
+
+func (x *CaptureUiPageResult) GetRecreated() bool {
+	if x != nil {
+		return x.Recreated
+	}
+	return false
+}
+
+func (x *CaptureUiPageResult) GetUsedFallback() bool {
+	if x != nil {
+		return x.UsedFallback
+	}
+	return false
 }
 
 // One placement of a previously captured component.
@@ -14607,7 +14634,9 @@ type CheckUiItemRequest struct {
 	// The stable key returned by inventory.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// Zero for a fresh check, otherwise the returned page offset.
-	Offset        uint32 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Offset uint32 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	// An authorized live replacement for the original capture preview.
+	PreviewId     string `protobuf:"bytes,3,opt,name=preview_id,json=previewId,proto3" json:"preview_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14654,6 +14683,13 @@ func (x *CheckUiItemRequest) GetOffset() uint32 {
 		return x.Offset
 	}
 	return 0
+}
+
+func (x *CheckUiItemRequest) GetPreviewId() string {
+	if x != nil {
+		return x.PreviewId
+	}
+	return ""
 }
 
 // Independent checks and one entry per unique discrepancy.
@@ -15091,10 +15127,12 @@ type AddUiFlowRequest struct {
 	ScreenKey string `protobuf:"bytes,1,opt,name=screen_key,json=screenKey,proto3" json:"screen_key,omitempty"`
 	// The source instance node in the screen.
 	InstanceId string `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	// The destination screen inventory key.
+	// The destination screen inventory key. Omit when removing the link.
 	DestinationKey string `protobuf:"bytes,3,opt,name=destination_key,json=destinationKey,proto3" json:"destination_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Remove the recorded click from this placement.
+	Remove        bool `protobuf:"varint,4,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AddUiFlowRequest) Reset() {
@@ -15146,6 +15184,13 @@ func (x *AddUiFlowRequest) GetDestinationKey() string {
 		return x.DestinationKey
 	}
 	return ""
+}
+
+func (x *AddUiFlowRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
 }
 
 // The saved prototype link in the design.
@@ -16293,10 +16338,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\vsource_path\x18\x01 \x01(\tR\n" +
 	"sourcePath\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
-	"\x06states\x18\x03 \x03(\tR\x06states\"8\n" +
+	"\x06states\x18\x03 \x03(\tR\x06states\"Y\n" +
 	"\bUiScreen\x12\x14\n" +
 	"\x05route\x18\x01 \x01(\tR\x05route\x12\x16\n" +
-	"\x06states\x18\x02 \x03(\tR\x06states\"\x94\x01\n" +
+	"\x06states\x18\x02 \x03(\tR\x06states\x12\x1f\n" +
+	"\vsource_path\x18\x03 \x01(\tR\n" +
+	"sourcePath\"\x94\x01\n" +
 	"\x06UiItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1f\n" +
 	"\vsource_path\x18\x02 \x01(\tR\n" +
@@ -16311,19 +16358,23 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x122\n" +
-	"\x06script\x18\x03 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"\xb2\x01\n" +
+	"\x06script\x18\x03 \x01(\v2\x1a.lgtm.link.v1.UiPageScriptR\x06script\"\xf5\x01\n" +
 	"\x13CaptureUiPageResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12:\n" +
 	"\tinstances\x18\x02 \x03(\v2\x1c.lgtm.link.v1.UiInstanceNodeR\tinstances\x12%\n" +
 	"\x0epreserved_edit\x18\x03 \x01(\bR\rpreservedEdit\x12\x1f\n" +
 	"\vdesign_path\x18\x04 \x01(\tR\n" +
-	"designPath\";\n" +
+	"designPath\x12\x1c\n" +
+	"\trecreated\x18\x05 \x01(\bR\trecreated\x12#\n" +
+	"\rused_fallback\x18\x06 \x01(\bR\fusedFallback\";\n" +
 	"\x0eUiInstanceNode\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId\">\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\"]\n" +
 	"\x12CheckUiItemRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
-	"\x06offset\x18\x02 \x01(\rR\x06offset\"\x83\x02\n" +
+	"\x06offset\x18\x02 \x01(\rR\x06offset\x12\x1d\n" +
+	"\n" +
+	"preview_id\x18\x03 \x01(\tR\tpreviewId\"\x83\x02\n" +
 	"\x11CheckUiItemResult\x12!\n" +
 	"\fplacement_ok\x18\x01 \x01(\bR\vplacementOk\x12%\n" +
 	"\x0einteraction_ok\x18\x02 \x01(\bR\rinteractionOk\x12\x1b\n" +
@@ -16362,13 +16413,14 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"g\n" +
 	"\x14DecideUiRegionResult\x12\x1c\n" +
 	"\tlocations\x18\x01 \x01(\rR\tlocations\x121\n" +
-	"\averdict\x18\x02 \x01(\x0e2\x17.lgtm.link.v1.UiVerdictR\averdict\"{\n" +
+	"\averdict\x18\x02 \x01(\x0e2\x17.lgtm.link.v1.UiVerdictR\averdict\"\x93\x01\n" +
 	"\x10AddUiFlowRequest\x12\x1d\n" +
 	"\n" +
 	"screen_key\x18\x01 \x01(\tR\tscreenKey\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
 	"instanceId\x12'\n" +
-	"\x0fdestination_key\x18\x03 \x01(\tR\x0edestinationKey\"b\n" +
+	"\x0fdestination_key\x18\x03 \x01(\tR\x0edestinationKey\x12\x16\n" +
+	"\x06remove\x18\x04 \x01(\bR\x06remove\"b\n" +
 	"\x0fAddUiFlowResult\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12.\n" +

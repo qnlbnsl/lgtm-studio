@@ -31,6 +31,10 @@ export async function verifyImport(request) {
     return result;
   }
   const button = await run(master);
+  const adopted = await run({...master,Node:'',Snapshot:'',PendingSnapshot:button.snapshot});
+  assert.equal(adopted.node,button.node);
+  assert.ok(!adopted.preserved);
+  master.Snapshot=adopted.snapshot;
   const checked = await run({...master,Action:'check'});
   assert.ok(checked.placement && checked.interaction && checked.renders.length===2);
   const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Masters:{button:button.node},Links:{},
@@ -44,9 +48,21 @@ export async function verifyImport(request) {
       {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
     ]}} };
   const target = await run(next);
+  // Change inherited content, reopen, then update the dependent screen.
+  // Its explicit empty override and its placement must remain independent.
+  master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
+  const changed = await run(master);
+  assert.ok(!changed.preserved && changed.node===button.node);
+  const recaptured = await run(home);
+  assert.ok(!recaptured.preserved && recaptured.node===source.node);
+  assert.equal(recaptured.instances[0].node_id,instance);
   home.Links[instance]=target.node;
   const linked=await run({...home,Action:'flow',Flow:{instance_id:instance}});
   home.Snapshot=linked.snapshot;
+  const removed=await run({...home,Action:'flow',Links:{},Flow:{instance_id:instance,remove:true}});
+  home.Snapshot=removed.snapshot;
+  assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
+  home.Snapshot=(await run({...home,Action:'flow',Flow:{instance_id:instance}})).snapshot;
   const repeated=await run(home);
   assert.ok(!repeated.preserved && repeated.node===source.node && repeated.instances[0].node_id===instance);
   const graph = await readFigFile(file,{populate:'all'});
@@ -66,5 +82,8 @@ export async function verifyImport(request) {
   const moved = await run({...home,Action:'check'});
   assert.equal(moved.placement,false);
   assert.equal(moved.interaction,true);
+  file=undefined;
+  const restored=await run(master);
+  assert.ok(restored.recreated && !restored.preserved);
   console.log('The imported master, instance, image, vector and click destination survived export.');
 }

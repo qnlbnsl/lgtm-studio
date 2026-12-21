@@ -5,6 +5,17 @@
 This document replaces the user interface part of the import in [the build plan](plan.md).
 It changes the meaning of units 7 and 8 there.
 
+## Decisions of 2026-12-21
+
+The coordinator made this decision pending the owner's review.
+In every deployment mode, the Import lead owns the one drawing in the Import lead's checkout.
+Team leads record the inventory and page scripts for their assigned states.
+They may request captures of those states.
+The tools `capture_ui_page`, `add_ui_flow` and `check_ui_item` all use that same file.
+A capture uses the Import lead's preview or an authorized team preview that is still running.
+After integration, the Import lead can start a new preview and pass its identifier to the checks.
+Only the Import lead commits and registers the combined drawing.
+
 ## What the user interface import produces
 
 The owner decided on 2026-12-20 that the user interface import has two outputs.

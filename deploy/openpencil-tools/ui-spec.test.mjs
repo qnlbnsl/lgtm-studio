@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
+import { importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
@@ -74,4 +74,40 @@ test('A nested displacement fails placement even at the correct root size',async
   assert.ok(placementMatches(graph,root,screen));
   child.x=2;
   assert.ok(!placementMatches(graph,root,screen));
+});
+
+test('An inherited master edit is independent of instance overrides and placement',()=>{
+  const label={id:'l',type:'TEXT',text:'Save'};
+  const instance={id:'i',type:'INSTANCE',componentId:'m',childIds:['l'],overrides:{Label:''},x:0};
+  const graph={getChildren:id=>id==='i'?[label]:[]};
+  const hash=()=>snapshot(graph,instance);
+  const initial=hash();
+  label.text='Send';
+  instance.childIds=['expanded'];
+  assert.equal(hash(),initial);
+  instance.overrides.Label='Go';
+  assert.notEqual(hash(),initial);
+  instance.overrides.Label='';
+  instance.x=5;
+  assert.notEqual(hash(),initial);
+  instance.x=0;
+  instance.componentId='other';
+  assert.notEqual(hash(),initial);
+});
+
+test('A lost reply adopts only a unique top-level layer with the right key and kind',()=>{
+  const job={Action:'capture',Kind:'screen',Key:'abcdefgh1234rest',Name:'Home'};
+  const nodes=new Map([['page',{type:'CANVAS'}]]);
+  const graph={nodes,getNode:id=>nodes.get(id)};
+  const frame={type:'FRAME',name:'Home [abcdefgh1234]',parentId:'page'};
+  nodes.set('nested',{...frame,parentId:'container'});
+  nodes.set('master',{...frame,type:'COMPONENT'});
+  assert.equal(importedRoot(graph,job),undefined);
+  nodes.set('unrelated',{...frame,name:'Other [abcdef123456]'});
+  job.Node='unrelated';
+  assert.equal(importedRoot(graph,job),undefined);
+  nodes.set('saved',frame);
+  assert.equal(importedRoot(graph,job),frame);
+  nodes.set('copy',{...frame});
+  assert.throws(()=>importedRoot(graph,job));
 });

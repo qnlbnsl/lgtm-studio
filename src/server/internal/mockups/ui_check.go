@@ -93,7 +93,7 @@ func uiCrop(data []byte, w, h int) ([]byte, error) {
 }
 
 func (r uiRegion) evidence() (string, string, string, error) {
-	if len(r.Element) == 0 || len(r.Element) > 512 || strings.ContainsRune(r.Element, 0) || r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X > 4096 || r.Y > 4096 || r.W > 4096 || r.H > 4096 || r.Scores == nil {
+	if len(r.Element) == 0 || len(r.Element) > 512 || strings.ContainsRune(r.Element, 0) || r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X > 4096 || r.Y > 16384 || r.W > 4096 || r.H > 16384 || r.Scores == nil {
 		return "", "", "", errMachineReply
 	}
 	count := 0
@@ -366,13 +366,31 @@ func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *w
 }
 
 func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte) (*pb.CallToolResponse, error) {
-	check, err := s.compareUI(ctx, j, raw)
+	// A replacement preview after integration supplies the comparison pixels
+	// too. Keep the original plan untouched for the final authorization.
+	comparison := *j
+	var live uiCapture
+	if req.GetCheckUiItem().GetPreviewId() != "" {
+		if err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &live); err != nil {
+			return pencilRefusal(err)
+		}
+		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
+			return toolRefusal(errMachineReply)
+		}
+		comparison.Capture.Browser = live.Browser
+	}
+	check, err := s.compareUI(ctx, &comparison, raw)
 	if err != nil {
 		return pencilRefusal(err)
 	}
 	check.digest = base
-	check.Interaction = check.Interaction && s.uiInteractions(ctx, j)
-	_, current, err := s.uiDocument(ctx, c, j)
+	if check.Interaction {
+		check.Interaction, err = s.uiInteractions(ctx, j, live)
+		if err != nil {
+			return pencilRefusal(err)
+		}
+	}
+	_, current, err := s.uiDocument(ctx, j)
 	if err != nil || !bytes.Equal(base, current) {
 		return pencilRefusal(errPencilChanged)
 	}
@@ -420,17 +438,22 @@ type uiDestination struct {
 	state json.RawMessage
 }
 
-func (s *Service) uiInteractions(ctx context.Context, j *uiJob) bool {
+func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) (bool, error) {
+	var err error
 	replay := func(script *pb.UiPageScript, want uiDestination) bool {
 		var actual uiCapture
-		err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
+		err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
 		return err == nil && actual.Landed == want.route && len(want.state) > 0 && bytes.Equal(actual.State, want.state)
 	}
-	if !replay(proto.Clone(j.Capture.Script).(*pb.UiPageScript), uiDestination{j.Capture.Landed, j.Capture.State}) {
-		return false
+	if live.Browser != nil {
+		if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
+			return false, nil
+		}
+	} else if !replay(proto.Clone(j.Capture.Script).(*pb.UiPageScript), uiDestination{j.Capture.Landed, j.Capture.State}) {
+		return false, err
 	}
 	if len(j.destinations) == 0 {
-		return true
+		return true, nil
 	}
 	var locators []string
 	var visit func(json.RawMessage) bool
@@ -456,7 +479,7 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob) bool {
 		return true
 	}
 	if !visit(j.Capture.Spec) || len(locators) != len(j.Capture.Instances) {
-		return false
+		return false, nil
 	}
 	verified := 0
 	for i, inst := range j.Capture.Instances {
@@ -469,9 +492,9 @@ func (s *Service) uiInteractions(ctx context.Context, j *uiJob) bool {
 		script.Instances = nil
 		script.Hover, script.Focus = "", ""
 		if !replay(script, dest) {
-			return false
+			return false, err
 		}
 		verified++
 	}
-	return verified == len(j.destinations)
+	return verified == len(j.destinations), nil
 }

@@ -35,8 +35,8 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
 			return err
 		}
-		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", Route: "/", State: "Home"}}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", items); err != nil {
+		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", SourcePath: "web/router.ts", Route: "/", State: "Home"}}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
 			return err
 		}
 		if items[0].NodeId != "" {
@@ -45,7 +45,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE item_key='k'"); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", items); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
 			return err
 		}
 		if items[0].NodeId != "1:2" {
@@ -57,7 +57,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if err := checkUINoisyPages(t, ctx, tx); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "p", "web", []*link.UiItem{{Key: "new", Route: "/", State: "New"}}); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", []*link.UiItem{{Key: "new", SourcePath: "web/router.ts", Route: "/", State: "New"}}); err != nil {
 			return err
 		}
 		var retired string
@@ -100,7 +100,7 @@ func TestUIInventoryKeys(t *testing.T) {
 		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/skip"},
 	}}
 	c := &link.UiComponent{SourcePath: "web/button.ts", Name: "Button", States: []string{"Default", "Disabled"}}
-	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{Route: "/home", States: []string{"Default"}}}}
+	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{SourcePath: "web/router.ts", Route: "/home", States: []string{"Default"}}}}
 	got := uiInventory(extras, req)
 	if len(got) != 3 || got[0].Key == got[1].Key || got[2].Route != "/home" {
 		t.Fatal(got)
@@ -143,5 +143,24 @@ func TestUIScriptScope(t *testing.T) {
 	script.Route = "//outside"
 	if validUIScript(screen, script) {
 		t.Fatal("external route")
+	}
+}
+
+func TestUISourceMatches(t *testing.T) {
+	for _, tc := range []struct {
+		file, route, name, data string
+		want                    bool
+	}{
+		{"web/buttons.ts", "", "Button", "export function Button(){}", true},
+		{"web/buttons.ts", "", "Button", "export function MyButton(){}", false},
+		{"web/routes.ts", "/next", "", "routes=['/next']", true},
+		{"web/routes.ts", "/no", "", "routes=['/none']", false},
+		{"web/routes.ts", "/users/7?tab=a", "", "path: '/users/:id'", true},
+		{"web/app/settings/page.tsx", "/settings", "", "export default Settings", true},
+		{"web/pages/index.tsx", "/", "", "export default App", true},
+	} {
+		if uiSourceMatches(&link.UiItem{SourcePath: tc.file, Route: tc.route, Name: tc.name}, []byte(tc.data)) != tc.want {
+			t.Error(tc)
+		}
 	}
 }

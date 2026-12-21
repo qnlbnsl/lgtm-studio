@@ -6796,6 +6796,13 @@ export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
    * @generated from field: repeated string states = 2;
    */
   states: string[];
+
+  /**
+   * The router or page file at the original import commit.
+   *
+   * @generated from field: string source_path = 3;
+   */
+  sourcePath: string;
 };
 
 /**
@@ -6818,7 +6825,7 @@ export declare type UiItem = Message<"lgtm.link.v1.UiItem"> & {
   key: string;
 
   /**
-   * The repository-relative component source.
+   * The repository-relative source of the component or screen.
    *
    * @generated from field: string source_path = 2;
    */
@@ -6946,6 +6953,20 @@ export declare type CaptureUiPageResult = Message<"lgtm.link.v1.CaptureUiPageRes
    * @generated from field: string design_path = 4;
    */
   designPath: string;
+
+  /**
+   * A missing previously imported drawing or layer was recreated.
+   *
+   * @generated from field: bool recreated = 5;
+   */
+  recreated: boolean;
+
+  /**
+   * Studio kept an unsupported registered drawing and used design.fig.
+   *
+   * @generated from field: bool used_fallback = 6;
+   */
+  usedFallback: boolean;
 };
 
 /**
@@ -7000,6 +7021,13 @@ export declare type CheckUiItemRequest = Message<"lgtm.link.v1.CheckUiItemReques
    * @generated from field: uint32 offset = 2;
    */
   offset: number;
+
+  /**
+   * An authorized live replacement for the original capture preview.
+   *
+   * @generated from field: string preview_id = 3;
+   */
+  previewId: string;
 };
 
 /**
@@ -7283,11 +7311,18 @@ export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> 
   instanceId: string;
 
   /**
-   * The destination screen inventory key.
+   * The destination screen inventory key. Omit when removing the link.
    *
    * @generated from field: string destination_key = 3;
    */
   destinationKey: string;
+
+  /**
+   * Remove the recorded click from this placement.
+   *
+   * @generated from field: bool remove = 4;
+   */
+  remove: boolean;
 };
 
 /**

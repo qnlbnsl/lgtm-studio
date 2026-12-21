@@ -13,6 +13,7 @@ CREATE TABLE ui_items (
     snapshot TEXT NOT NULL DEFAULT '',
     capture BYTEA,
     inventory_project TEXT NOT NULL DEFAULT '',
+    inventory_team TEXT NOT NULL DEFAULT '',
     checked_digest BYTEA,
     pending_save BYTEA,
     placement_ok BOOLEAN NOT NULL DEFAULT false,
@@ -21,7 +22,7 @@ CREATE TABLE ui_items (
     checked BOOLEAN NOT NULL DEFAULT false,
     PRIMARY KEY (repository_id, item_key),
     CHECK ((source_path <> '' AND component_name <> '' AND route = '') OR
-           (source_path = '' AND component_name = '' AND route <> ''))
+           (source_path <> '' AND component_name = '' AND route <> ''))
 );
 CREATE INDEX ui_items_by_cell ON ui_items (repository_id, cell);
 

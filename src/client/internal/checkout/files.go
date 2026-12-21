@@ -387,9 +387,9 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 	}
 	name := request.GetPath()
 	if design && len(request.BaseSha256) == 0 {
-		// Creation is reserved for the importer's initial drawing. Link the
+		// An import can recreate a missing drawing at its registered path. Link the
 		// flushed temporary file without replacing a concurrent editor save.
-		if name != "design.fig" || len(text) == 0 {
+		if path.Ext(name) != ".fig" || len(text) == 0 {
 			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
 		}
 		if err := c.saveFile(name, text, 0644, true); err != nil {

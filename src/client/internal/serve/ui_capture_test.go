@@ -39,6 +39,22 @@ func TestUIExchangeScope(t *testing.T) {
 	}
 }
 
+func TestUIRuntimeMissing(t *testing.T) {
+	t.Setenv("LGTM_UI_NODE_MODULES", t.TempDir())
+	if CheckUIRuntime(t.Context()) != errUIRuntime {
+		t.Fatal("missing dependencies accepted")
+	}
+	deps, err := filepath.Abs("../../../../node_modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LGTM_UI_NODE_MODULES", deps)
+	t.Setenv("PLAYWRIGHT_BROWSERS_PATH", t.TempDir())
+	if CheckUIRuntime(t.Context()) != errUIRuntime {
+		t.Fatal("missing browser accepted")
+	}
+}
+
 func TestUICompareClient(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node is unavailable")
@@ -109,7 +125,7 @@ func TestUICaptureBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LGTM_UI_NODE_MODULES", deps)
-	fake := &fakePreviews{response: []byte(`<!doctype html><button onclick="this.textContent='Saved'">Save</button>`)}
+	fake := &fakePreviews{response: []byte(`<!doctype html><button onclick="this.textContent='Saved'">Save</button><div style="height:1200px"></div><footer>Below the fold</footer>`)}
 	p := uiExchange{fake}
 	for _, selector := range []string{"button", ""} {
 		script := &link.UiPageScript{Route: "/demo", Selector: selector, Clicks: []string{"button"}}
@@ -137,6 +153,11 @@ func TestUICaptureBrowser(t *testing.T) {
 		want := []byte(`"text":"Saved"`)
 		if selector == "" {
 			want = []byte(`"Label":""`)
+			cfg, err := png.DecodeConfig(bytes.NewReader(out.Browser))
+			var frame struct{ H int }
+			if err != nil || json.Unmarshal(out.Spec, &frame) != nil || cfg.Height < 1200 || frame.H != cfg.Height || !bytes.Contains(out.Spec, []byte("Below the fold")) {
+				t.Fatal("clipped screen", cfg.Height, frame.H, err)
+			}
 			if !bytes.Contains(out.Spec, []byte(`"locator":"button >> nth=0"`)) {
 				t.Fatal("missing click target")
 			}

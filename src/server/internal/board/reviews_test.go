@@ -287,7 +287,7 @@ VALUES ('task-x', 'p2', 'capped', 1, 'x', 'Build x.', 1, '{x.go}', '{}', '', 3, 
        ('task-z', 'p2', 'capped', 3, 'z', 'Build z.', 1, '{z.go}', '{}', '', 3, 2, 'queued', false)`)
 		return err
 	})
-	if err := f.db.Migrate(t.Context(), workflow.Migrations(), Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), Migrations()); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

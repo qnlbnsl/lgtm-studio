@@ -54,6 +54,11 @@ func TestDesignFileFirstSaveIsExclusive(t *testing.T) {
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	req := &linkv1.WriteFile{DesignFile: true, Path: "design.fig", Size: 3}
+	req.Path = "notes.txt"
+	if _, err := c.WriteFile(req, []byte("one")); err == nil {
+		t.Fatal("created non-drawing")
+	}
+	req.Path = "custom.fig"
 	if _, err := c.WriteFile(req, []byte("one")); err != nil {
 		t.Fatal(err)
 	}

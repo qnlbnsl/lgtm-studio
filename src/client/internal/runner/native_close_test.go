@@ -164,6 +164,7 @@ func newNativeCloseFixture(t *testing.T, options ...func(*Options)) (*runnerFixt
 	native := nativeFixture(t)
 	f := newRunnerFixture(t, build, 2, func(o *Options) {
 		o.StartGuard = startGuard
+		o.toolsSocket = shortRunnerSocket(t)
 		o.Env = append(o.Env, "PATH=/usr/bin:/bin")
 		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
 		for _, option := range options {

@@ -99,6 +99,19 @@ service_path() {
     printf '%s' "$result"
 }
 
+# Keep capture dependencies separate from any repository or global npm install.
+install_capture() {
+    local runtime=${bin%/*}/lgtm-ui
+    check_install_folder "$runtime"
+    mkdir -p -- "$runtime" || fail 'Cannot create the capture runtime folder.'
+    (
+        cd -- "$runtime" || exit 1
+        export PATH="$(service_path)"
+        npm install --prefix "$runtime" --ignore-scripts --no-audit --no-fund --save-exact @playwright/test@1.64.1 &&
+            PLAYWRIGHT_BROWSERS_PATH="$runtime/browsers" node "$runtime/node_modules/playwright/cli.js" install chromium
+    ) || fail 'Interface capture needs Node, npm, Playwright 1.64.1 and Chromium. Check the installation log and run the installer again.'
+}
+
 cleanup() {
     if [[ -n $tmp_bin ]]; then rm -f -- "$tmp_bin"; fi
     if [[ -n $tmp_unit ]]; then rm -f -- "$tmp_unit"; fi
@@ -724,6 +737,7 @@ main() {
             version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
     fi
     if [[ -n $server ]]; then install_served_act; else install_act; fi
+    install_capture
 
     if (( joined )); then
         printf '%s\n' 'lgtm-client is already joined.'

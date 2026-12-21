@@ -34,7 +34,7 @@ export function makePencilHandler(definitions, run, inspectFonts, importUI) {
         const job = input.arguments;
         const save = job?.Action !== 'check';
         if (!['capture','flow','check'].includes(job?.Action) || save !== input.canSave ||
-            (file === null ? job.Action !== 'capture' || job.Node : !validDocument || file.name !== 'document.fig')) {
+            (file === null ? job.Action !== 'capture' || Object.keys(job.Masters ?? {}).length > 0 : !validDocument || file.name !== 'document.fig')) {
           return refused('The interface drawing request is invalid.');
         }
         const { result, document } = await importUI(job, file, save, request.signal);

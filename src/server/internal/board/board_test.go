@@ -57,6 +57,11 @@ func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 	return fixtureOn(t, db, migrations...)
 }
 
+// Every upgrade must include the parts already recorded by the fixture.
+func (f *fixture) migrate(migrations ...store.Migrations) error {
+	return f.db.Migrate(f.t.Context(), append(migrations, previews.Migrations())...)
+}
+
 func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *fixture {
 	t.Cleanup(db.Close)
 	f := &fixture{t: t, db: db}
@@ -83,7 +88,7 @@ INSERT INTO agents VALUES
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), append(migrations, previews.Migrations())...); err != nil {
+	if err := f.migrate(migrations...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

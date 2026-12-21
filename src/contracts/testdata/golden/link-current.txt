@@ -448,6 +448,7 @@ message lgtm.link.v1.UiComponent
 message lgtm.link.v1.UiScreen
   1 route string
   2 states string repeated
+  3 source_path string
 message lgtm.link.v1.UiItem
   1 key string
   2 source_path string
@@ -466,12 +467,15 @@ message lgtm.link.v1.CaptureUiPageResult
   2 instances lgtm.link.v1.UiInstanceNode repeated
   3 preserved_edit bool
   4 design_path string
+  5 recreated bool
+  6 used_fallback bool
 message lgtm.link.v1.UiInstanceNode
   1 key string
   2 node_id string
 message lgtm.link.v1.CheckUiItemRequest
   1 key string
   2 offset uint32
+  3 preview_id string
 message lgtm.link.v1.CheckUiItemResult
   1 placement_ok bool
   2 interaction_ok bool
@@ -514,6 +518,7 @@ message lgtm.link.v1.AddUiFlowRequest
   1 screen_key string
   2 instance_id string
   3 destination_key string
+  4 remove bool
 message lgtm.link.v1.AddUiFlowResult
   1 instance_id string
   2 destination_node_id string

@@ -121,7 +121,8 @@ for (const s of scrs) {
   for (const [sel, nm] of Object.entries(s.names || {})) await page.evaluate(([a, b]) => document.querySelectorAll(a).forEach((e) => e.setAttribute('data-name', b)), [sel, nm]);
   const id = `screen/${slug(s.name)}`;
   const shot = `browser/s-${slug(s.name)}.png`;
-  await page.screenshot({ path: join(out, shot) });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: join(out, shot), fullPage: true });
   const spec = await page.evaluate((name) => window.uiCapture.node(document.body, { viewport: true, name }), s.name);
   // Gradient backgrounds: raster the element alone.
   const rasters = [];

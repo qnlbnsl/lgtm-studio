@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -308,7 +309,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
-const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea);`
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/');`
 
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) { testProgressSkipPreviews(t, personalWorkflow(t)) })
@@ -352,7 +353,7 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 || out.ScreensRecorded != nil {
 			t.Fatal("lost deferred preview", &out)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual';"+progressItems); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'; CREATE TABLE design_file_revisions(repository_id text, revision integer, record bytea, content_digest bytea);"+progressItems); err != nil {
 			return err
 		}
 		out.Reset()
@@ -431,13 +432,16 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
  ('r1','web/skip','skipped','','design.fig','1:4','c','data',1,1,1,1)`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET route='' WHERE item_key='save'"); err != nil {
+			return err
+		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: kind, Selected: true}, {Component: "web/skip", Part: kind}}}
 		var out webv1.GetImportProgressResponse
 		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
 			t.Fatal(err)
 		}
-		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
+		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 0 {
 			t.Fatal(&out)
 		}
 		return nil
@@ -466,7 +470,7 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 		}
 		gap("empty", true)
 		for i, cell := range []string{"web", "lib"} {
-			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2)`, cell, digest); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/')`, cell, digest); err != nil {
 				return err
 			}
 			gap("selected coverage", i == 0)
@@ -486,6 +490,46 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		gap("same path replaced", true)
+		file, latest, err := registeredUIDrawing(ctx, tx, "p1")
+		if err != nil {
+			return err
+		}
+		var out webv1.GetImportProgressResponse
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: true}}}
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+			return err
+		}
+		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
+			t.Fatal("replacement kept progress credit", &out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
+			return err
+		}
+		out.Reset()
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+			return err
+		}
+		if out.ScreensVerified.Count != 1 {
+			t.Fatal("recheck missing", &out)
+		}
+		gap("rechecked", false)
+		return nil
+	})
+}
+
+func TestSQLiteUIReviewInventory(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text);
+ UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1';
+ INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
+			return err
+		}
+		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
+		if err != nil || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") {
+			t.Fatal(got, err)
+		}
 		return nil
 	})
 }
