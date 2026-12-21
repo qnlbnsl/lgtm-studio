@@ -202,6 +202,7 @@ export function displayRequest(record: RequestRecord): ServerRequest {
     if (closedAt !== undefined) display.answeredAt = closedAt;
   }
   const { body } = record;
+  if (body.case === 'question' && body.value.importChoice) display.importChoice = body.value.importChoice;
   if (body.case === 'permission') {
     const asked = body.value;
     display.title = asked.title;
