@@ -8,7 +8,7 @@ test('Products confirmation unlocks the inventory and only Extras settles testin
   await plan(request, { turns: [[
     { call: { tool: 'ask_owner', result: 'products-choice', arguments: {
       question: 'Which products are active?', import_choice: 'products', active_products: ['Site'],
-      options: [{ label: 'Site', description: 'The active product.', component_paths: ['Root'] },
+      options: [{ label: 'Site', description: 'The active product.', component_paths: ['site'] },
         { label: 'Legacy', description: 'A retired product.', component_paths: ['legacy'] }],
     } } },
   ], [
@@ -36,7 +36,7 @@ test('Products confirmation unlocks the inventory and only Extras settles testin
   const link = dock.getByRole('link', { name: 'The Extras step records this decision.' });
   await expect(link).toHaveAttribute('href', '#/p/' + projectId + '/center/extras');
   const saved = await inventory();
-  expect(saved.componentPaths).toEqual(['Root']);
+  expect(saved.componentPaths).toEqual(['site']);
   expect(saved.inventory.head).toBeTruthy();
   await page.reload();
   await expect(link).toBeVisible();

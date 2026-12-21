@@ -289,7 +289,8 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 			return client.GetId() == s.machineID && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
 		})
 	})
-	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts", desktop)
+	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts", desktop,
+		spec == "import-direct.spec.ts" || spec == "import-options.spec.ts")
 	// A terminal login is not a credential that Studio can put in an agent's private home.
 	// The device-sign-in spec exercises account setup itself.
 	if !codex {
@@ -396,7 +397,9 @@ func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 }
 
 // addRepository adds a disposable Git checkout of the machine as a repository.
-func (s *stack) addRepository(t *testing.T, design, testingOptions, sample bool) {
+// products adds two source folders, site and legacy, so the scan finds two components
+// that a products question can name.
+func (s *stack) addRepository(t *testing.T, design, testingOptions, sample, products bool) {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t, "r"), "browser-repository")
 	s.checkout = checkout
@@ -405,6 +408,14 @@ func (s *stack) addRepository(t *testing.T, design, testingOptions, sample bool)
 	} else if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
 		os.WriteFile(filepath.Join(checkout, "src", "tracked"), []byte("fixture\n"), 0o600) != nil {
 		t.Fatal("Could not create the disposable checkout.")
+	}
+	if products {
+		for name, body := range map[string]string{"site/index.ts": "export const site = 1;\n", "legacy/main.go": "package main\n\nfunc main() {}\n"} {
+			file := filepath.Join(checkout, name)
+			if os.MkdirAll(filepath.Dir(file), 0o700) != nil || os.WriteFile(file, []byte(body), 0o600) != nil {
+				t.Fatal("Could not create the product folders.")
+			}
+		}
 	}
 	if testingOptions {
 		folder := filepath.Join(checkout, ".lgtm")
