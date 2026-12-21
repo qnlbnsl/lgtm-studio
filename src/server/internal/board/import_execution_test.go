@@ -524,15 +524,15 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 	for i := range 65 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
 	}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted 65 distinct screens")
 	}
 	items[64] = items[0]
-	if err := checkImportCapacity(items); err != nil {
+	if err := checkImportCapacity(items, inventoryBudget{}); err != nil {
 		t.Fatal("counted shared screen twice", err)
 	}
 	items[0] = statementRow{Text: "- [screens:65] Combined."}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted impossible combined count")
 	}
 }

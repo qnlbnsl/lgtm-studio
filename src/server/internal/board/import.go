@@ -182,8 +182,12 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 	if err != nil {
 		return "", err
 	}
-	if err := checkImportCapacity(items); err != nil {
-		return "", importProblem(capacityProblem)
+	budget, err := projectInventoryBudget(ctx, tx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	if err := checkImportCapacity(items, budget); err != nil {
+		return "", importProblem(err.Error())
 	}
 	var numbers []int
 	for n, item := range items {
@@ -468,22 +472,37 @@ const capacityProblem = "A combined mockup record holds at most 64 screens, 128 
 
 // Each count describes the final combined record. Named screens from
 // different assignments all have to survive the last registration.
-func checkImportCapacity(items map[int]statementRow) error {
+func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) error {
 	names := map[string]bool{}
 	for _, item := range items {
 		if item.Exclusion || item.Removed || item.Dropped {
 			continue
 		}
+		required := map[string]bool{}
+		count := 0
 		for _, tag := range registrationTargets(item.Text) {
 			key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
 			switch key {
 			case "screen":
+				if !inventoryScreenID.MatchString(value) {
+					return invalid(screenIDProblem)
+				}
 				names[value] = true
+				required[value] = true
 			case "screens":
-				if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 64 {
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 1 || n > 64 {
 					return invalid(capacityProblem)
 				}
+				count = max(count, n)
+			case "components":
+				if value != "standalone" {
+					count = max(count, 1)
+				}
 			}
+		}
+		if budget.screenBytes(required, max(count, len(required))) > maxInventoryBytes {
+			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. A smaller selection fits.")
 		}
 	}
 	if len(names) > 64 {

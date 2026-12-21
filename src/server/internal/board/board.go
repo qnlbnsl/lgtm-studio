@@ -59,6 +59,7 @@ const (
 	maxPlanBytes        = 32 << 10
 	maxPlanPathBytes    = 1024
 	maxOutputBytes      = 4096
+	maxInventoryBytes   = 8192
 	maxOutputURLBytes   = 2048
 	maxTasksPerCall     = 16
 	maxTasksCallBytes   = 61_440

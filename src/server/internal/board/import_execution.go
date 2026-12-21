@@ -34,6 +34,12 @@ func importStageOutput(ctx context.Context, q querier, id, phase string) (string
 // Match only a complete answer so a list such as "none, settings" stays intact.
 var emptyScreenInventory = regexp.MustCompile(`(?i)^none(\s+\([^()]*\))?\.?$`)
 
+// Match the screen identifiers accepted by record_mocks. In particular,
+// '*' and '#N' are path references and can never be screen identifiers.
+var inventoryScreenID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+const screenIDProblem = "Screen identifiers allow 1 to 64 lowercase letters, digits or hyphens."
+
 func inventoryScreens(text string) []string {
 	var ids []string
 	for line := range strings.SplitSeq(text, "\n") {
@@ -53,6 +59,9 @@ func checkInventory(goal, text string) error {
 	}
 	seen := map[string]bool{}
 	for _, id := range inventoryScreens(text) {
+		if !inventoryScreenID.MatchString(id) {
+			return invalid(screenIDProblem)
+		}
 		if seen[id] {
 			return invalid("Use each inventory screen identifier only once.")
 		}
@@ -87,6 +96,12 @@ func checkInventory(goal, text string) error {
 	return nil
 }
 
+func importMockupRecord(ctx context.Context, q querier, project string) ([]byte, error) {
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1),''::bytea)`, "project:"+project).Scan(&raw)
+	return raw, err
+}
+
 // A count alone would let a different page or component replace an agreed one.
 func inventoryGap(ctx context.Context, q querier, project, id string, checks []*acceptance.Check) (string, error) {
 	text, err := importStageOutput(ctx, q, id, "inventory")
@@ -104,8 +119,8 @@ func inventoryGap(ctx context.Context, q querier, project, id string, checks []*
 	if len(ids) == 0 && len(components) == 0 {
 		return "", nil
 	}
-	var raw []byte
-	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1),''::bytea)`, "project:"+project).Scan(&raw); err != nil {
+	raw, err := importMockupRecord(ctx, q, project)
+	if err != nil {
 		return "", err
 	}
 	var m linkv1.RecordMocksRequest

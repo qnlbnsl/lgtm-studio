@@ -52,7 +52,7 @@ CREATE TABLE sprint_outputs (
     gate_overridden INT NOT NULL DEFAULT false CHECK (gate_overridden IN (0, 1)),
     PRIMARY KEY (sprint_id, number),
     CONSTRAINT sprint_outputs_fields CHECK (
-        number > 0 AND octet_length(text) <= 4096
+        number > 0 AND octet_length(text) <= CASE WHEN phase_id = 'inventory' THEN 8192 ELSE 4096 END
         AND (url IS NULL OR octet_length(url) BETWEEN 1 AND 2048)
     )
 ) STRICT;

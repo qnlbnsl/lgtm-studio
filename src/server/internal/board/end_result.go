@@ -171,7 +171,11 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 			}
 			draft[n] = statementRow{Text: spec.Text, Exclusion: spec.Exclusion}
 		}
-		if err := checkImportCapacity(draft); err != nil {
+		budget, err := projectInventoryBudget(ctx, tx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkImportCapacity(draft, budget); err != nil {
 			return nil, err
 		}
 	}

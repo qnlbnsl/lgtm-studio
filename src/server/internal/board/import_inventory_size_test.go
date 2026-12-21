@@ -1,0 +1,214 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestSQLiteFullImportInventory(t *testing.T) {
+	for _, width := range []int{32, 64} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			testFullImportInventory(t, personalWorkflow(t), width)
+		})
+	}
+}
+
+func TestFullImportInventory(t *testing.T) {
+	testFullImportInventory(t, newFixture(t), 64)
+}
+
+func testFullImportInventory(t *testing.T, f *fixture, width int) {
+	const goal = "- [screens:64] Retain the complete screen inventory."
+	const extras = `{"path":"PATH_CHOOSE_NOW","cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","selected":true}]}`
+	var ids []string
+	var record linkv1.RecordMocksRequest
+	for i := range 64 {
+		id := fmt.Sprintf("page-%0*d", width-5, i)
+		ids = append(ids, id)
+		record.Screens = append(record.Screens, &linkv1.MockScreenRecord{Id: id, Path: id + ".html"})
+	}
+	raw, err := proto.Marshal(&record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := strings.Join(ids, ",")
+	inventory := "Screens: " + list + "\nScreen path: * = apps/web\nScreen path: #1,#64 = packages/button kit\nRetain loaded and empty states from apps/web. Exclude test fixtures."
+	if width == 32 && (len(inventory) > 4096 || len("Screens: "+list+"\nScreen path: "+list+" = apps/web") <= 4096) {
+		t.Fatal("expected the compact mapping alone to fix the 32-byte case")
+	}
+	var id string
+	f.write("approve and record a full import inventory", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ CREATE TABLE agent_waiting_notices(lead_id text);
+ CREATE TABLE requests(project_id text,open boolean);
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
+ ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN resume_mark text;
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES ('project:p1',1,$1)", raw); err != nil {
+			return err
+		}
+		b := f.board
+		if _, err := b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		request := &linkv1.WriteEndResultRequest{
+			Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: goal}},
+		}
+		// Each path fits the Extras limit, but their UTF-8 bytes together
+		// exceed the available space even with one wildcard per path.
+		var paths []string
+		for i := range 7 {
+			paths = append(paths, fmt.Sprintf(`{"component":"%d/%s","part":"IMPORT_PART_INTERFACE","selected":true}`, i, strings.Repeat("界界界界界界界界界界/", 28)+"app"))
+		}
+		oversize := `{"path":"PATH_CHOOSE_NOW","cells":[` + strings.Join(paths, ",") + `]}`
+		setPaths := func(raw string) {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=$1 WHERE id='p1'", raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setPaths(oversize)
+		if _, err := b.WriteEndResult(ctx, tx, lead, request); err == nil || !strings.Contains(err.Error(), "8,192") {
+			t.Fatal("accepted oversized draft", err)
+		}
+		if width == 32 {
+			// Sixteen potential owners fit with the actual retained names.
+			// Charging all 64 of them at maximum width would reject the draft.
+			paths = nil
+			for i := range 16 {
+				paths = append(paths, fmt.Sprintf(`{"component":"apps/web%d","part":"IMPORT_PART_INTERFACE","selected":true}`, i))
+			}
+			setPaths(`{"path":"PATH_CHOOSE_NOW","cells":[` + strings.Join(paths, ",") + `]}`)
+			budget, err := projectInventoryBudget(ctx, tx, "p1")
+			if err != nil || budget.screenBytes(nil, 64) > maxInventoryBytes || len(budget.retained) != 64 {
+				t.Fatal("did not account for actual retained identifiers", err)
+			}
+		}
+		setPaths(extras)
+		draft, err := b.WriteEndResult(ctx, tx, lead, request)
+		if err != nil {
+			return err
+		}
+		setPaths(oversize)
+		if _, err := prepareImportAssignments(ctx, tx, project{ID: "p1"}, stageRow{PhaseID: "define"}); err == nil || !strings.Contains(err.Error(), "8,192") {
+			t.Fatal("approval ignored changed paths", err)
+		}
+		setPaths(extras)
+		if err := b.AgreeEndResult(ctx, tx, "p1", draft.Revision); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND goal=$1", goal).Scan(&id); err != nil {
+			return err
+		}
+		if err := b.StartTeam(ctx, tx, lead, builder1, id, ""); err != nil {
+			return err
+		}
+		brief, err := TeamBrief(ctx, tx, id, "")
+		if err != nil || !strings.Contains(brief, "Screen path: *") || !strings.Contains(brief, "Screen path: #1") {
+			t.Fatal("team lacks compact mapping instructions", err)
+		}
+		if width == 64 {
+			inventory += strings.Repeat("x", 8192-len(inventory))
+			if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: id, ToPhaseId: "decompose", Output: inventory + "x"}); err == nil {
+				t.Fatal("accepted more than 8192 bytes")
+			}
+		}
+		advanceImport(t, b, ctx, tx, id, "decompose", inventory)
+		if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: id, ToPhaseId: "execute", Output: "Solo: cannot split the work " + strings.Repeat("x", 4096)}); err == nil {
+			t.Fatal("extended the limit for a regular move")
+		}
+		return nil
+	})
+	f.write("read the recorded screen identities and owners", func(ctx context.Context, tx *store.Tx) error {
+		saved, err := importStageOutput(ctx, tx, id, "inventory")
+		if err != nil || saved != inventory {
+			t.Fatal("lost inventory text", err)
+		}
+		brief, err := TeamBrief(ctx, tx, id, "")
+		if err != nil || !strings.Contains(brief, inventory) {
+			t.Fatal("team lost inventory on resume", err)
+		}
+		if gap, err := inventoryGap(ctx, tx, "p1", id, nil); err != nil || gap != "" {
+			t.Fatal(gap, err)
+		}
+		selected, err := importscope.DecodeExtras(extras)
+		if err != nil {
+			return err
+		}
+		var out webv1.GetImportProgressResponse
+		if err := screenMeasures(ctx, tx, "p1", selected, &out); err != nil {
+			return err
+		}
+		if len(out.Parts) != 66 || out.ScreensRecorded.GetCount() != 64 || out.ScreensVerified.GetTotal() != 64 {
+			t.Fatal("lost or double-counted shared screens", len(out.Parts), out.ScreensRecorded, out.ScreensVerified)
+		}
+		for _, part := range out.Parts {
+			if part.Component == "packages/button kit" && part.ScreenId != ids[0] && part.ScreenId != ids[63] {
+				t.Fatal("wrong shared screen", part)
+			}
+		}
+		advanceImport(t, f.board, ctx, tx, id, "execute", "Solo: only one worker is available.")
+		advanceImport(t, f.board, ctx, tx, id, "collect", "Integrated the existing record.")
+		advanceImport(t, f.board, ctx, tx, id, "verify", "Checked the retained pages.")
+		review, err := PrepareImportReview(ctx, tx, lead, builder1)
+		if err != nil || !strings.Contains(review.Brief, inventory) {
+			t.Fatal("reviewer lost the original inventory", err)
+		}
+		return nil
+	})
+}
+
+func TestScreenInventoryByteBudget(t *testing.T) {
+	// A count may include unnamed screens alongside a named one.
+	required := map[string]bool{"home": true}
+	paths := map[string]bool{"apps/界": true, "packages/ui": true}
+	budget := inventoryBudget{selected: paths}
+	list := "Screens: home," + strings.Repeat("a", 64) + "," + strings.Repeat("b", 64)
+	mapping := "\nScreen path: #2,#3 = apps/界\nScreen path: #2,#3 = packages/ui"
+	if got := budget.screenBytes(required, 3); got != len(list+mapping) {
+		t.Fatalf("budgeted %d bytes, want %d", got, len(list+mapping))
+	}
+	delete(paths, "packages/ui")
+	if got := budget.screenBytes(required, 3); got != len(list+"\nScreen path: * = apps/界") {
+		t.Fatal("unexpected single-path budget", got)
+	}
+	for _, id := range []string{"*", "#1", strings.Repeat("a", 65)} {
+		goal := "- [screen:" + id + "] Save this page."
+		if checkImportCapacity(map[int]statementRow{1: {Text: goal}}, budget) == nil || checkInventory(goal, "Screens: "+id) == nil {
+			t.Errorf("accepted invalid screen identifier %q", id)
+		}
+	}
+}
+
+func TestCompactScreenReferences(t *testing.T) {
+	const screens = "Screens: 2,home,1\n"
+	paths, err := inventoryScreenPaths(screens + "Screen path: * = web\nScreen path: #1, 1 = shared")
+	if err != nil || strings.Join(paths["2"], ",") != "web,shared" || strings.Join(paths["1"], ",") != "web,shared" || strings.Join(paths["home"], ",") != "web" {
+		t.Fatal("literal numeric identifiers and positions must remain distinct", paths, err)
+	}
+	for _, ref := range []string{"#0", "#4", "#", "#-1", "#01", "#1,2", "*,#1", "#1,#1", "* = web\nScreen path: #3"} {
+		if _, err := inventoryScreenPaths(screens + "Screen path: " + ref + " = web"); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+	if _, err := inventoryScreenPaths("Screens: none\nScreen path: * = web"); err == nil {
+		t.Fatal("mapped an empty inventory")
+	}
+}
