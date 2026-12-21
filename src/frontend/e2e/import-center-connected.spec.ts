@@ -51,7 +51,7 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
         const projects = scenarios.map(({ id, products, extra }) => ({
           id, name: 'Import ' + id, clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
           kind: ProjectKind.IMPORT, importDiscovery: [
-            { part: 'products', state: id === 'failed' ? 'pending' : 'reported' },
+            { part: 'products', state: id === 'failed' ? 'pending' : 'reported', singleProduct: id === 'headless' },
             { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' ? 'scan' : '' },
           ],
           importChoices: [

@@ -131,7 +131,8 @@ siteTest('the products step marks the map, refuses once, retries, and turns read
     closeIt();
     // A saved answer moves the import on, and the step stays open to read through its button.
     await expect(storefront).toBeHidden();
-    await page.getByRole('button', { name: /Products$/ }).click();
+    await expect(page.getByRole('button', { name: /Extras$/ })).toHaveAttribute('aria-current', 'step');
+    await page.locator('.ic-steps .done').getByRole('button', { name: /Products$/ }).click();
     // The server's record wins over the pick: only the first product stays chosen, and it cannot change.
     await expect(storefront).toBeChecked();
     await expect(storefront).toBeDisabled();
@@ -148,6 +149,7 @@ siteTest('a question that closed with text only shows the text and moves on', as
     await step.getByRole('button', { name: /Continue with/ }).click();
     await expect(step).toBeHidden();
     await expect(page.getByRole('button', { name: /Extras$/ })).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.ic-steps .done').getByRole('button', { name: /Products$/ })).toBeEnabled();
   });
 });
 

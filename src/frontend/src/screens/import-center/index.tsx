@@ -8,7 +8,7 @@ import type { Project, State } from '../../types';
 import { useEffect } from 'preact/hooks';
 import { go, Icon, swap } from '../../lib';
 import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
-import { requestRecordsReady, requestsOffered } from '../../server/requests';
+import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
 import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
 import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
@@ -35,7 +35,12 @@ export function isImportProject(project: Project): boolean {
 function productsDecision(s: State, project: Project) {
   const saved = project.importChoices?.find(c => c.kind === 'products');
   const forms = s.requests.filter(r => r.project === project.id && r.importChoice === 'products');
-  if (forms.some(r => r.status === 'open')) return 'pending';
+  const open = forms.find(r => r.status === 'open');
+  if (open) {
+    // An answer from either Products or Questions can be saved before the request watch catches up.
+    const scope = s.server.agentMode && captureSession();
+    return scope && questionSubmission(scope, open.id)?.submitted ? 'answered' : 'pending';
+  }
   if (saved?.answered || forms.some(r => r.status === 'answered')) return 'answered';
   return saved || forms.length ? 'pending' : 'absent';
 }
@@ -59,8 +64,9 @@ export function reachedStep(s: State, project: Project): StepId {
   const decision = productsDecision(s, project);
   // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
+  if (decision === 'answered') return 'extras';
   if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
-  if (decision === 'answered' || skipsProducts(s, project)) return 'extras';
+  if (skipsProducts(s, project)) return 'extras';
   return 'discover';
 }
 
@@ -72,9 +78,14 @@ export function importNavigation(s: State, project: Project, requested: string |
   const skipped = skipsProducts(s, project);
   const reachedAt = STEPS.indexOf(reached);
   const enabled = (step: StepId, index: number) => index <= reachedAt && !(step === 'products' && skipped);
-  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? reached;
+  // While the scouts still run, the center opens on Discover and its live map; later steps that
+  // are already reached stay one click away.
+  const landing: StepId = discoveryRunning(project) && reached !== 'import' ? 'discover' : reached;
+  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? landing;
   const open = (step: StepId) => go(stepPath(project, step));
-  const nextStep = STEPS.find((step, i) => i > STEPS.indexOf(shown) && enabled(step, i));
+  // Discover offers only reached steps. The forms call next after saving, using the callback
+  // from before the save unlocked the following step. The destination still checks its own route.
+  const nextStep = STEPS.find((step, i) => i > STEPS.indexOf(shown) && (shown !== 'discover' || enabled(step, i)));
   const next = () => { if (nextStep) open(nextStep); };
   // A deep link can arrive before either watch has sent its first snapshot.
   const scope = captureSession();
