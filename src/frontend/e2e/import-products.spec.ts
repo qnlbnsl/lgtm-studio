@@ -54,9 +54,15 @@ test('a card of the map holds a path when it is the path or lies above or below 
 
 /** Serves the sample architecture with the import project, and the requests that `feed` yields one list after another. */
 async function open(page: import('@playwright/test').Page, website: Parameters<typeof serveWebsite>[0], feed: (signal: AbortSignal) => AsyncGenerator<MessageInitShape<typeof RequestSchema>[]>, use: (ctx: { workspace: ReturnType<typeof architectureWorkspace>; refresh: () => void; step: import('@playwright/test').Locator; answer: ReturnType<typeof controlledAgentUnary<typeof RequestService.method.answerRequest.input, typeof RequestService.method.answerRequest.output>> }) => Promise<void>) {
-  const web = await serveWebsite(website);
   const answer = controlledAgentUnary(RequestService.method.answerRequest);
   const workspace = architectureWorkspace({ stepMs: 0 });
+  const api = createClient(ArchitectureService, createRouterTransport(workspace.routes));
+  const { job } = await api.startArchitectureAnalysis({
+    repositoryId: repo.id, checkout: { place: { case: 'folderId', value: project.folderId } },
+  }, { headers: { 'Lgtm-Request-Key': 'import-products-scan' } });
+  workspace.control.advance(20);
+  const importing = { ...project, importDiscovery: [{ part: 'architecture', state: 'mapped', jobId: job!.id }] };
+  const web = await serveWebsite(website);
   const own = new Set<unknown>([ProjectService.method.watchProjects, AgentService.method.watchAgents, RequestService.method.watchRequests, RequestService.method.answerRequest]);
   try {
     const server = await serveAgentServer({
@@ -65,7 +71,7 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
         const rpc = router.rpc.bind(router);
         workspace.routes(Object.assign(Object.create(router), { rpc: (method: unknown, handler: unknown) => { if (!own.has(method)) (rpc as (m: unknown, h: unknown) => void)(method, handler); return router; } }));
         answer.register(router);
-        router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) { yield { change: { case: 'all', value: { projects: [project] } } }; await untilAborted(signal); });
+        router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) { yield { change: { case: 'all', value: { projects: [importing] } } }; await untilAborted(signal); });
         router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) { yield { change: { case: 'all', value: { agents: [lead] } } }; await untilAborted(signal); });
         router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
           for await (const requests of feed(signal)) yield { change: { case: 'all', value: { requests } } };
@@ -195,7 +201,7 @@ test('only a settled single product on this project skips Products without a que
   expect(productsOf(state, current)?.recorded).toEqual([0]);
 });
 
-siteTest('a graph refresh while inside Website reopens the root and keeps the picks', async ({ page, website }, info) => {
+siteTest('an unrelated graph refresh keeps the import map inside Website and preserves the picks', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
   await open(page, website, once([question]), async ({ step, refresh }) => {
     const map = step.getByRole('region', { name: 'Map of the repository' });
@@ -203,8 +209,9 @@ siteTest('a graph refresh while inside Website reopens the root and keeps the pi
     await map.locator('[data-card="a:web"]').press('Enter');
     await expect(map.locator('[data-id="a:web.api"]')).toHaveAttribute('data-mark', 'answer');
     refresh();
-    await expect(map.locator('[data-id="a:legacy"]')).toHaveAttribute('data-mark', 'answer');
-    await expect(map.locator('[data-id="a:web.api"]')).toHaveCount(0);
+    await expect(step.getByRole('checkbox', { name: 'Old importer' })).toBeChecked();
+    await expect(map.locator('[data-id="a:web.api"]')).toHaveAttribute('data-mark', 'answer');
+    await expect(map.locator('[data-id="a:legacy"]')).toHaveCount(0);
   });
 });
 

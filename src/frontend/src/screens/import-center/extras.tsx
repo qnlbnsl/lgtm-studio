@@ -12,6 +12,7 @@ import { importExtrasInventory } from '../../server/settings';
 import {
   CAPS, combine, componentsOf, eligible, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
+import { discoveryRunning, discoveryStopped } from './discover';
 import { sampleExtras } from './extras-sample';
 import { sampleProductScope, storeChoice } from './extras-answers';
 import { CAP_ICON, CellPanel, Complexity, GoPanel, Time, absentText, capName, countText } from './extras-parts';
@@ -102,13 +103,20 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const goNames = (cap: Cap) => components.filter(c => eligible(c[cap])).map(c => c.name);
   const goFocus: Cap = focus?.path === '' ? focus.cap : 'tests';
 
+  const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
+  const stopped = !settled && discoveryStopped(s, project);
+  const running = discoveryRunning(project);
+  const complete = !stopped && !running && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const modes: Mode[] = ['now', 'go'];
   return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
-      <div class="ex-done"><Icon name="circle-check" size={18} /><div>
+      {complete ? <div class="ex-done"><Icon name="circle-check" size={18} /><div>
         <b>{t('import_center.extras.done_title')}</b>
         <span>{t('import_center.extras.done_text')}</span>
-      </div></div>
+      </div></div> : <p class="ex-note" role="status">
+        {stopped ? t('import_center.discover.stopped', { name: repoName }) : running ? t('import_center.extras.discovery_pending')
+          : t('import_center.discover.incomplete', { name: repoName })}
+      </p>}
       <div class="ex-bar">
         <h2>{t('import_center.extras.more')}</h2>
         <div class="ex-seg" role="radiogroup" aria-label={t('import_center.extras.path')}>

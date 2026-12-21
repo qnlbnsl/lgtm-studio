@@ -9,6 +9,7 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { Icon, go, href, update, uid } from '../lib';
+import { finishSampleDiscovery, sampleAssignments, sampleFiles } from './import-center/discovery-sample';
 import { startDefine } from '../define';
 import { t } from '../texts';
 import { ThreadView, type ThreadRow } from '../thread';
@@ -46,7 +47,7 @@ export function languagesOf(data: RepositorySetupResponse | undefined): Language
   return rest > 0 && ranked.length > 3 ? [...shown, { name: t('start_import.other_languages'), share: rest }] : shown;
 }
 
-const SAMPLE = { files: 1380, commit: '4e1c9a2', languages: [
+const SAMPLE = { files: sampleFiles, commit: '4e1c9a2', languages: [
   { name: 'TypeScript', share: 58 }, { name: 'Go', share: 27 }, { name: 'Swift', share: 12 }, { name: t('start_import.other_languages'), share: 3 },
 ] satisfies Language[] };
 const LANGUAGE_COLORS = ['var(--color-primary)', 'var(--color-info)', 'var(--color-success)', 'var(--color-line-strong)'];
@@ -296,7 +297,7 @@ export function startSampleImport(s: State, repoId: string): void {
     const id = uid('p'); const lead = id + '-lead'; const machine = sampleMachine(st, repo);
     st.projects.push({ id, repo: repo.id, name: 'Import', prefix: 'IM', goal: 'Import ' + repo.name, stage: 'Define', phase: 'define', branch: IMPORT_BRANCH,
       folder: `${machine ? repo.folders[machine.id] ?? '' : ''}/.worktrees/${IMPORT_BRANCH}`, machine: machine?.id ?? '', lead, shell: 'zsh', createdAt: Date.now(),
-      hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: uid('i') });
+      hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: uid('i'), importDiscovery: sampleAssignments(id) });
     st.agents.push({ id: lead, project: id, team: null, role: 'project-lead', name: 'Import lead', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Automatic review',
       state: 'working', activity: 'Reading the repository', task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
     st.threads[lead] = [{ id: uid('m'), type: 'agent', ts: Date.now(), text: t('start_import.sample_reply', { name: repo.name }) }];
@@ -305,7 +306,9 @@ export function startSampleImport(s: State, repoId: string): void {
     repo.sampleImport = { state: 'importing', project: id };
     opened = id;
   });
-  if (opened) go('/p/' + opened + '/center');
+  if (!opened) return;
+  setTimeout(() => update(st => { if (st === s) finishSampleDiscovery(st, opened); }), 1800);
+  go('/p/' + opened + '/center');
 }
 
 /** The column of a sample repository that has no agent yet. */

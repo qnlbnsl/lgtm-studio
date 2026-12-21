@@ -221,6 +221,8 @@ export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
   interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
   onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
+  // The add-on placements saved by the project grid also apply to its repository.
+  projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
   repoCenterHidden: string[];
   // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).
   repoCenterOrder: string[]; repoCenterWide: Record<string, boolean>;

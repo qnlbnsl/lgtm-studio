@@ -32,12 +32,14 @@ button.cc-chip:hover { background: var(--color-hover, var(--color-raised)); }
 .cc .work-label > .truncate { white-space: nowrap; overflow: hidden; }
 
 .cc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); grid-auto-flow: dense; }
+/* Add-ons retain their saved span out of twelve. Built-ins still fit two, three or four per row. */
 @container (min-width: 560px) {
-  .cc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cc-grid > .wide { grid-column: span 2; }
+  .cc-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); --cc-unit: 6; }
+  .cc-grid > .cc-w { grid-column: span var(--cc-span, var(--cc-unit)); }
+  .cc-grid > .wide { grid-column: span var(--cc-span, calc(2 * var(--cc-unit))); }
 }
-@container (min-width: 940px) { .cc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (min-width: 1280px) { .cc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 940px) { .cc-grid { --cc-unit: 4; } }
+@container (min-width: 1280px) { .cc-grid { --cc-unit: 3; } }
 
 /* ---- one widget ---- */
 .cc-w {
