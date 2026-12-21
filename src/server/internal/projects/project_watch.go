@@ -16,8 +16,9 @@ import (
 const projectSelect = `
 SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch, code,
     kind, coalesce(merge_target, ''), archived, started_by_agent_id, plan_goal_id, read_only_folders, removed_machine_name,
-    CASE WHEN archived AND folder_id = '' THEN (
-        SELECT r.name FROM repositories r WHERE r.id = projects.repository_id AND r.removed AND NOT r.tracked
+    CASE WHEN archived THEN (
+        SELECT r.name FROM repositories r WHERE r.id = projects.repository_id AND r.removed
+            AND (NOT r.tracked OR projects.kind IS DISTINCT FROM 'repository')
     ) END,
     coalesce(import_source_agent_id,''),coalesce(import_request_id,''),import_deliverables,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,

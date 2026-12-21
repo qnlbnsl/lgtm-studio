@@ -313,7 +313,11 @@ func forgetRepository(ctx context.Context, tx *store.Tx, id string) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM repository_setups WHERE repository_id = $1", id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE repositories SET removed = true WHERE id = $1", id)
+		if _, err := tx.Exec(ctx, "UPDATE repositories SET removed = true WHERE id = $1", id); err != nil {
+			return err
+		}
+		// Both removal paths change the repository name delivered by the projects watch.
+		err = tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectsRefreshKey, Change: store.Saved})
 	} else {
 		// The set-up row goes with the repository.
 		_, err = tx.Exec(ctx, "DELETE FROM repositories WHERE id = $1", id)

@@ -93,9 +93,6 @@ WHERE checkout_folder_id IN (SELECT id FROM repository_folders WHERE repository_
 		return err
 	}
 	if archived.RowsAffected() > 0 {
-		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectsRefreshKey, Change: store.Saved}); err != nil {
-			return err
-		}
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
 			return err
 		}

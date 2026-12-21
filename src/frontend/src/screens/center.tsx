@@ -1192,7 +1192,7 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
     'projects-merged': <ProjectsMerged s={s} r={r} now={now} />,
     runs: actions.actionsOffered() ? <ServerFullRuns key={r.id} repositoryId={r.id} />
       : <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
-    usage: <UsageByProject s={s} r={r} project={project} />,
+    usage: <UsageByProject key={JSON.stringify([r.id, project?.id])} s={s} r={r} project={project} />,
     base: <BaseActivity s={s} r={r} now={now} />,
     about: <Checkouts s={s} r={r} project={project} />,
   }} />;
