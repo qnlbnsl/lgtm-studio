@@ -191,7 +191,7 @@ pageTest('recovering a setup never starts a survey or spends an agent turn', asy
   await first.fill('Where is the shopping cart?');
   await start.click();
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
-  expect(peer.createProject.calls[0]!.body).toMatchObject({ goal: 'Where is the shopping cart?', importRepository: false });
+  expect(peer.createProject.calls[0]!.body).toMatchObject({ goal: 'Where is the shopping cart?' });
   peer.createProject.calls[0]!.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
   expect(calls.map(c => c.body.action)).toEqual(['', '', 'restore', '']);
 });
@@ -235,7 +235,7 @@ pageTest('switching machines discards an import invitation while the new check r
   const chat = peer.createProject.calls[0]!;
   expect(chat.body).toMatchObject({
     kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id,
-    goal: 'What changed?', importRepository: false,
+    goal: 'What changed?',
   });
   chat.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
   expect(calls.map(call => call.body.action)).toEqual(['', '']);

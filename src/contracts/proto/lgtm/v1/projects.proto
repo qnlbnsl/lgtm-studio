@@ -630,6 +630,9 @@ enum ProjectKind {
   PROJECT_KIND_WORK = 1;
   // The repository's own project, whose lead is the agent of the repository.
   PROJECT_KIND_REPOSITORY = 2;
+  // A repository's import project, started by the owner. A repository has at most one. It works like
+  // a work project, and the server alone creates it, so a project request cannot ask for this kind.
+  PROJECT_KIND_IMPORT = 3;
 }
 
 // ProjectMerge is the merge of a project's branch into its merge target.
@@ -797,8 +800,7 @@ message CreateProjectRequest {
   string recover_backup_id = 17;
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
-  // Start a repository import before allowing work projects.
-  bool import_repository = 19;
+  reserved 19;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

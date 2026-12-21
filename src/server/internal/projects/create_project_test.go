@@ -624,6 +624,7 @@ func testCreateProjectMalformedInputs(t *testing.T) {
 		{"GoalWithZeroByte", func(m *webv1.CreateProjectRequest) { m.Goal = "a\x00b" }, createInvalidGoal},
 		{"MalformedGoal", func(m *webv1.CreateProjectRequest) { m.Goal = "a\xffb" }, createInvalidGoal},
 		{"OversizedGoal", func(m *webv1.CreateProjectRequest) { m.Goal = strings.Repeat("é", 16384) + "a" }, createInvalidGoal},
+		{"ImportKind", func(m *webv1.CreateProjectRequest) { m.Kind = webv1.ProjectKind_PROJECT_KIND_IMPORT }, createInvalidChoice},
 		{"EmptyHarness", func(m *webv1.CreateProjectRequest) { m.Harness = "" }, createInvalidChoice},
 		{"MalformedHarness", func(m *webv1.CreateProjectRequest) { m.Harness = "claude\xff" }, createInvalidChoice},
 		{"HarnessWithZeroByte", func(m *webv1.CreateProjectRequest) { m.Harness = "cla\x00ude" }, createInvalidChoice},

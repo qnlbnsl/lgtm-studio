@@ -226,6 +226,9 @@ const (
 	ProjectKind_PROJECT_KIND_WORK ProjectKind = 1
 	// The repository's own project, whose lead is the agent of the repository.
 	ProjectKind_PROJECT_KIND_REPOSITORY ProjectKind = 2
+	// A repository's import project, started by the owner. A repository has at most one. It works like
+	// a work project, and the server alone creates it, so a project request cannot ask for this kind.
+	ProjectKind_PROJECT_KIND_IMPORT ProjectKind = 3
 )
 
 // Enum value maps for ProjectKind.
@@ -234,11 +237,13 @@ var (
 		0: "PROJECT_KIND_UNSPECIFIED",
 		1: "PROJECT_KIND_WORK",
 		2: "PROJECT_KIND_REPOSITORY",
+		3: "PROJECT_KIND_IMPORT",
 	}
 	ProjectKind_value = map[string]int32{
 		"PROJECT_KIND_UNSPECIFIED": 0,
 		"PROJECT_KIND_WORK":        1,
 		"PROJECT_KIND_REPOSITORY":  2,
+		"PROJECT_KIND_IMPORT":      3,
 	}
 )
 
@@ -2431,10 +2436,8 @@ type CreateProjectRequest struct {
 	RecoverBackupId string `protobuf:"bytes,17,opt,name=recover_backup_id,json=recoverBackupId,proto3" json:"recover_backup_id,omitempty"`
 	// The owner selected an offline source and accepted stopping it on reconnect.
 	RecoverDisconnectedStartId string `protobuf:"bytes,18,opt,name=recover_disconnected_start_id,json=recoverDisconnectedStartId,proto3" json:"recover_disconnected_start_id,omitempty"`
-	// Start a repository import before allowing work projects.
-	ImportRepository bool `protobuf:"varint,19,opt,name=import_repository,json=importRepository,proto3" json:"import_repository,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -2591,13 +2594,6 @@ func (x *CreateProjectRequest) GetRecoverDisconnectedStartId() string {
 		return x.RecoverDisconnectedStartId
 	}
 	return ""
-}
-
-func (x *CreateProjectRequest) GetImportRepository() bool {
-	if x != nil {
-		return x.ImportRepository
-	}
-	return false
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -5264,7 +5260,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xdf\a\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xb8\a\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5286,8 +5282,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x15owner_harness_default\x18\x0f \x01(\bR\x13ownerHarnessDefault\x12-\n" +
 	"\x10recover_agent_id\x18\x10 \x01(\tH\aR\x0erecoverAgentId\x88\x01\x01\x12*\n" +
 	"\x11recover_backup_id\x18\x11 \x01(\tR\x0frecoverBackupId\x12A\n" +
-	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartId\x12+\n" +
-	"\x11import_repository\x18\x13 \x01(\bR\x10importRepositoryB\v\n" +
+	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartIdB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
@@ -5296,7 +5291,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\r_plan_goal_idB\r\n" +
 	"\v_sign_in_idB\v\n" +
 	"\t_run_modeB\x13\n" +
-	"\x11_recover_agent_id\"\x9f\x01\n" +
+	"\x11_recover_agent_idJ\x04\b\x13\x10\x14\"\x9f\x01\n" +
 	"\x15CreateProjectResponse\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\"\n" +
@@ -5494,11 +5489,12 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\rPlanGoalState\x12\x1f\n" +
 	"\x1bPLAN_GOAL_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PLAN_GOAL_STATE_OPEN\x10\x01\x12\x18\n" +
-	"\x14PLAN_GOAL_STATE_DONE\x10\x02*_\n" +
+	"\x14PLAN_GOAL_STATE_DONE\x10\x02*x\n" +
 	"\vProjectKind\x12\x1c\n" +
 	"\x18PROJECT_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11PROJECT_KIND_WORK\x10\x01\x12\x1b\n" +
-	"\x17PROJECT_KIND_REPOSITORY\x10\x02*\xe7\x01\n" +
+	"\x17PROJECT_KIND_REPOSITORY\x10\x02\x12\x17\n" +
+	"\x13PROJECT_KIND_IMPORT\x10\x03*\xe7\x01\n" +
 	"\x11ProjectMergeState\x12#\n" +
 	"\x1fPROJECT_MERGE_STATE_UNSPECIFIED\x10\x00\x12)\n" +
 	"%PROJECT_MERGE_STATE_WAITING_FOR_OWNER\x10\x01\x12\x1f\n" +

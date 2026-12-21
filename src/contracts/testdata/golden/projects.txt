@@ -126,7 +126,6 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
-  19 import_repository bool
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
@@ -245,6 +244,7 @@ enum lgtm.v1.ProjectKind
   0 PROJECT_KIND_UNSPECIFIED
   1 PROJECT_KIND_WORK
   2 PROJECT_KIND_REPOSITORY
+  3 PROJECT_KIND_IMPORT
 enum lgtm.v1.ProjectMergeState
   0 PROJECT_MERGE_STATE_UNSPECIFIED
   1 PROJECT_MERGE_STATE_WAITING_FOR_OWNER

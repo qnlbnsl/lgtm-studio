@@ -28,7 +28,14 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 	if !validBranchName(branch) || branch == directBranch || request == "" || s.stages == nil {
 		return "", projectError(connect.CodeFailedPrecondition, "Select the base branch for the import.")
 	}
-	msg := &web.CreateProjectRequest{RepositoryId: repo, ClientId: machine, Kind: web.ProjectKind_PROJECT_KIND_WORK,
+	var existing bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND NOT archived AND NOT deleted)", repo).Scan(&existing); err != nil {
+		return "", err
+	}
+	if existing {
+		return "", projectError(connect.CodeFailedPrecondition, "This repository already has an import project.")
+	}
+	msg := &web.CreateProjectRequest{RepositoryId: repo, ClientId: machine, Kind: web.ProjectKind_PROJECT_KIND_IMPORT,
 		MergeTarget: proto.String(branch), RunMode: web.RunMode_RUN_MODE_ACP.Enum(), Goal: discoveryGoal(head, parts)}
 	if choice != nil {
 		if !projectHarness(choice.Harness) || !validOptionalProjectText(choice.ModelId, maxProjectChoiceBytes) || !validOptionalProjectText(choice.EffortId, maxProjectChoiceBytes) ||

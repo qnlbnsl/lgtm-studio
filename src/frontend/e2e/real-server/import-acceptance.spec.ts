@@ -29,7 +29,7 @@ test('an approved import requires all three checks even without child tasks', as
   ]] });
   const created = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
     headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' },
-    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.', importRepository: true,
+    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.',
       kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' },
   });
   expect(created.ok(), await created.text()).toBe(true);
