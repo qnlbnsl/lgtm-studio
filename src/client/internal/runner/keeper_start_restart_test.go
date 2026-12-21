@@ -16,7 +16,7 @@ import (
 // refused the StartAgent at once, and the server failed the agent with "start interrupted"
 // (finding M1 of the conformance review of full survival).
 func TestKeptStartInSetupIsAnsweredByItsKeeper(t *testing.T) {
-	t.Parallel()
+	// Serial. Ending the kept agent stops its process group across a client restart.
 	// The adapter holds its answer to session/new until the test writes "open", so the start
 	// stays in its setup across the restart of the client.
 	script := acpScript{}.initialize().expect("session/new", nil).mark("opening").wait("open").

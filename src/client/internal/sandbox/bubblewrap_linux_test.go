@@ -114,7 +114,7 @@ func TestChooseBubblewrap(t *testing.T) {
 // TestSandboxConfinesAShell runs a shell in a real bubblewrap with the plan of a worker start and
 // checks the rows of the paths table from inside.
 func TestSandboxConfinesAShell(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program := testBubblewrap(t)
 	l := newLayout(t)
 	spec := l.spec

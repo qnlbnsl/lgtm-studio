@@ -11,7 +11,7 @@ import (
 // The first two plans coexist, as two live agents do. Each shell writes the same home name.
 // A fresh plan for the first agent must still see only its own file after start cleanup.
 func TestSandboxShellsHaveSeparateHomesAndCanResume(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	var program string
 	switch runtime.GOOS {
 	case "linux":

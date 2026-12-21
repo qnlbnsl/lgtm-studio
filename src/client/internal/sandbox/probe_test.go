@@ -99,7 +99,7 @@ func leftovers(t *testing.T, opts ProbeOptions) []string {
 
 // TestProbeWorks runs the probe in a real bubblewrap: the five checks pass, and nothing is left.
 func TestProbeWorks(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	opts := probeLayout(t, testBubblewrap(t))
 	result := Probe(context.Background(), opts)
 	if result.State != StateWorks || result.Kind != KindBubblewrap || result.Version == "" || result.Program != opts.Pinned {
@@ -152,7 +152,7 @@ func TestProbeWithoutProgramIsMissing(t *testing.T) {
 // TestProbeChecksTheNestedSandboxOfCodex: the probe runs Codex's sandbox with true inside (rule 33)
 // and names Codex only when it started.
 func TestProbeChecksTheNestedSandboxOfCodex(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program := testBubblewrap(t)
 	for name, tc := range map[string]struct {
 		body   string
@@ -162,7 +162,6 @@ func TestProbeChecksTheNestedSandboxOfCodex(t *testing.T) {
 		"is refused": {`exit 1`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			opts := probeLayout(t, program)
 			opts.Codex = []string{fakeProgram(t, tc.body)}
 			result := Probe(context.Background(), opts)

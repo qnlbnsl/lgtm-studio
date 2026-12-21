@@ -157,7 +157,7 @@ func TestSandboxStartReportsSkippedReadOnlyFolders(t *testing.T) {
 }
 
 func TestSandboxMemoryLimitReportsStartupFailure(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the write descriptor of the fake scope controller until exec.
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux starts a systemd scope")
 	}
@@ -185,7 +185,7 @@ func TestSandboxMemoryLimitReportsStartupFailure(t *testing.T) {
 }
 
 func TestSandboxScopeAttributesItsOwnKill(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the write descriptor of the fake scope controller until exec.
 	root := t.TempDir()
 	ctl := isolationTestScript(t, root, "systemctl", `
 case "$2" in

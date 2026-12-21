@@ -354,7 +354,7 @@ func TestListJobRunsEveryItem(t *testing.T) {
 // A runner holds one job at a time: another job is refused with FAILED, and StopTestJob ends the
 // running one as stopped.
 func TestBusyRunnerAndStop(t *testing.T) {
-	t.Parallel()
+	// Serial. Stopping the job can kill its running process group.
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
 	r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = time.Minute })
@@ -409,7 +409,7 @@ func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
 
 // A client that restarts during a part reports it as interrupted (rule 47).
 func TestInterruptedJobAfterRestart(t *testing.T) {
-	t.Parallel()
+	// Serial. Stopping the job can kill its running process group.
 	state := t.TempDir()
 	source := packSource(t, map[string]string{"x": ""})
 	first := newRecorder()

@@ -58,7 +58,7 @@ func TestStopLimit(t *testing.T) {
 
 // A process past its limit ends with every process of its group, as "Stopped at the limit".
 func TestProcessStoppedAtLimit(t *testing.T) {
-	t.Parallel()
+	// Serial. The deadline kills the entire group of sleeping processes.
 	var l *launcher
 	started := time.Now()
 	result := l.run(context.Background(), process{

@@ -591,11 +591,10 @@ func sprint5Checkout(t *testing.T, home, name string) string {
 // harness session, and it outlives the client" in docs/specs/2026-12-01-full-survival-design.md),
 // so each case kills the start's keeper with the client, as a crash of both does (issue 1860).
 func TestSprint5NativeRecoveryBeforeDial(t *testing.T) {
-	t.Parallel()
+	// Serial. Each case can kill the entire client process group during cleanup.
 	tools := buildSprint5Tools(t)
 	for _, point := range []string{"spawn marker", "before-agent-started-buffered", "after-agent-started-buffered", "guard exits first"} {
 		t.Run(point, func(t *testing.T) {
-			t.Parallel()
 			testSprint5RecoveryBeforeDial(t, tools, point)
 		})
 	}
@@ -722,7 +721,7 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 }
 
 func TestSprint5OpenedDirectoryLaunch(t *testing.T) {
-	t.Parallel()
+	// Serial. Each case can kill the entire client process group during cleanup.
 	tools := buildSprint5Tools(t)
 	for _, substitute := range []bool{true, false} {
 		name := "an unchanged checkout receives one goal"
@@ -730,7 +729,6 @@ func TestSprint5OpenedDirectoryLaunch(t *testing.T) {
 			name = "a same-commit checkout substituted at the saved name"
 		}
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			testSprint5OpenedDirectory(t, tools, substitute)
 		})
 	}

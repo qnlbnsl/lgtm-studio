@@ -9,7 +9,7 @@ import (
 )
 
 func TestSandboxHidesExternalLinkedCheckout(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	var program string
 	switch runtime.GOOS {
 	case "linux":

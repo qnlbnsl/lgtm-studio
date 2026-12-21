@@ -112,7 +112,7 @@ func waitKeeperEnd(t *testing.T, record guardJournal, group int, limit time.Dura
 // 1863: such keepers outlived their tests by hours at a fifth of a core each. The test takes about
 // fifteen seconds, because the keeper's bound covers a normal stop of its agent.
 func TestKeeperWithoutClientEndsWithoutSpinning(t *testing.T) {
-	t.Parallel()
+	// Serial. Cleanup signals the whole process group recorded before removing the keeper state.
 	f := newKeeperFixture(t, acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay"))
 	f.clientWait = time.Second
 	record, group := keepAlone(t, f)
@@ -123,7 +123,7 @@ func TestKeeperWithoutClientEndsWithoutSpinning(t *testing.T) {
 // 1863: SIGTERM only asked for the agent's stop, and the keeper then waited for an end that never
 // came.
 func TestKeeperEndsOnSIGTERM(t *testing.T) {
-	t.Parallel()
+	// Serial. Cleanup signals the whole process group recorded before removing the keeper state.
 	f := newKeeperFixture(t, acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay"))
 	record, group := keepAlone(t, f)
 	if unix.Kill(record.KeeperPID, unix.SIGTERM) != nil {

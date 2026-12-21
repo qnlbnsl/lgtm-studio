@@ -250,7 +250,7 @@ jobs:
 	commit := gitCommand(t, repo, "rev-parse", "HEAD")
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "11111111-2222-4333-8444-666666666666"
+	id := newActionRunID()
 	req := approvedRun(t, id, repo, commit, ".github/workflows/checkout.yml")
 	req.Branch, req.Repository = "main", "local/shop"
 	outcome := r.Run(req, rec.emit)

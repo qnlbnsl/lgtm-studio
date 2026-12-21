@@ -80,7 +80,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	})
 
 	t.Run("the kernel's own answer for a group of zombies counts as gone", func(t *testing.T) {
-		t.Parallel()
+		// Serial. This case sends real signals to a zombie process group.
 		group := startSignalTestGroup(t, true)
 		if err := group.signal(unix.SIGTERM); err != nil {
 			t.Error("the first signal to a group of zombies did not count as gone")

@@ -18,7 +18,7 @@ import (
 // Each case starts a real client, supervisor, guard, adapter and child from this binary, and
 // waits for real process exits, so it takes a few seconds.
 func TestSprint9GuardClientGroupKill(t *testing.T) {
-	t.Parallel()
+	// Serial. Each case kills whole process groups and checks the host process table for survivors.
 	kill := func(t *testing.T, target int) {
 		t.Helper()
 		if err := unix.Kill(target, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
@@ -56,7 +56,6 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 	}
 
 	t.Run("the client's whole group", func(t *testing.T) {
-		t.Parallel()
 		fixture, record, client, adapter, child := start(t)
 		kill(t, -client)
 		fixture.requireRecovery(t, adapter, child, record.GuardPID)
@@ -66,7 +65,6 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 	})
 
 	t.Run("every process at once", func(t *testing.T) {
-		t.Parallel()
 		fixture, record, client, adapter, child := start(t)
 		kill(t, record.SupervisorPID)
 		kill(t, -record.GroupID)
@@ -81,7 +79,6 @@ func TestSprint9GuardClientGroupKill(t *testing.T) {
 	})
 
 	t.Run("only the supervisor and the client", func(t *testing.T) {
-		t.Parallel()
 		fixture, record, client, adapter, _ := start(t)
 		defer kill(t, -record.GroupID)
 		kill(t, record.SupervisorPID)

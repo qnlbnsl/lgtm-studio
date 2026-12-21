@@ -316,7 +316,7 @@ func TestSandboxGitFolderIsTrusted(t *testing.T) {
 // is the start's own, and the start's temporary folder is gone after the guard proved the end
 // (rule 23).
 func TestSandboxedLaunchThroughTheGuard(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program := testSandboxProgram(t)
 	build := buildACPFixture(t)
 	layout := newSandboxTestLayout(t)

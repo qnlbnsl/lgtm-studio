@@ -23,7 +23,7 @@ import (
 // Test the installed, digest-verified adapter and Codex against a local model.
 // The model asks for a read and a write in an empty disposable checkout.
 func TestCodexSeatbeltAdapter(t *testing.T) {
-	t.Parallel()
+	// Serial. This test uses the installed Codex adapter cache and the account home.
 	cache := os.Getenv("STUDIO_TEST_CODEX_CACHE")
 	if cache == "" {
 		t.Skip("requires pinned Codex cache")

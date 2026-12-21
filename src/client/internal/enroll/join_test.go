@@ -31,6 +31,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 // callBudget is a ceiling for one call, so that a broken client fails a test and does not
@@ -95,7 +96,7 @@ func newFolder(t *testing.T) *state.Folder {
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f, err := state.Open(filepath.Join(root, "state"))
+	f, err := statetest.Folder(t, filepath.Join(root, "state"))
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)
 	}

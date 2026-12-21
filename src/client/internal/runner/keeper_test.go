@@ -272,7 +272,7 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 // The removal of the client ends the agents that keepers hold, and the next client then reports
 // the end.
 func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
-	t.Parallel()
+	// Serial. Ending the kept agent stops its process group across a client restart.
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay")
 	f := newKeeperFixture(t, script)
 	first, cancelFirst := f.open(t, "client-run-one")

@@ -11,7 +11,7 @@ import (
 )
 
 func TestGlobalChatSystemSandbox(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	var program string
 	switch runtime.GOOS {
 	case "linux":
@@ -249,7 +249,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 // TestArchitectureChatSystemSandbox runs the Architecture chat's plan in the system sandbox. The
 // process inside sees the tool socket and the client program, and still cannot write its folder.
 func TestArchitectureChatSystemSandbox(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	var program string
 	switch runtime.GOOS {
 	case "linux":

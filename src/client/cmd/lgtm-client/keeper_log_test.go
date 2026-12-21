@@ -20,7 +20,7 @@ import (
 // such as this test or a service manager with a pipe, waits until every holder closes it. The
 // keeper's log goes to a file of the client's state folder instead (issue 1819).
 func TestKilledClientStderrClosesWhileKeeperLives(t *testing.T) {
-	t.Parallel()
+	// Serial. Cleanup can kill the client and scripted child process groups.
 	if runtime.GOOS != "linux" {
 		t.Skip("the check reads the keeper's standard error from /proc")
 	}

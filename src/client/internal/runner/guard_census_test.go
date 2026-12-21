@@ -101,7 +101,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("a group that forks during the final sweep is proved gone only when nothing lives", func(t *testing.T) {
-		t.Parallel()
+		// Serial. This case kills a forking group while checking the host process table.
 		group := startForkingGroup(t)
 		watch, closeWatch, err := watchGuardExit(group.pid)
 		if err != nil {

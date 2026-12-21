@@ -46,7 +46,7 @@ func mustOpen(t *testing.T, dir string) *Folder {
 }
 
 func TestOpenCreatesPrivateFolders(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock across close and reopen.
 	root := newRoot(t)
 	dir := filepath.Join(root, "a", "state")
 	f := mustOpen(t, dir)
@@ -222,7 +222,7 @@ func TestOpenSyncsWholeChain(t *testing.T) {
 }
 
 func TestOpenRefusesSecondHolder(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock across close and reopen.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 
@@ -273,7 +273,7 @@ func TestOpenRefusesSecondHolder(t *testing.T) {
 }
 
 func TestClaimAllowsOneStoreEach(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock across close and reopen.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)

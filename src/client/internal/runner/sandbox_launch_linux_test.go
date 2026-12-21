@@ -14,7 +14,7 @@ import (
 
 // A missing system pasta is installed before the result is reported, then reused by launches.
 func TestIsolationInstallsPinnedPasta(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	source := os.Getenv("LGTM_TEST_PASTA")
 	if source == "" {
 		var ok bool

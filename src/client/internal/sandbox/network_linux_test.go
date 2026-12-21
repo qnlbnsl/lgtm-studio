@@ -197,7 +197,7 @@ func pastaProcesses() map[string]bool {
 // loopback port that the probe opened outside is unreachable, a name lookup works where the machine
 // resolves names, and pasta ends with the sandbox (rules 53, 55 and 56).
 func TestProbeOfThePrivateNetwork(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program := testBubblewrap(t)
 	pasta := testPasta(t)
 	before := pastaProcesses()
@@ -231,7 +231,7 @@ func TestProbeOfThePrivateNetwork(t *testing.T) {
 // TestProbeOfThePrivateNetworkWithoutPasta: a machine without pasta reports the private network
 // Missing and keeps a working sandbox, whose starts share the machine's network (rule 57).
 func TestProbeOfThePrivateNetworkWithoutPasta(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	opts := probeLayout(t, testBubblewrap(t))
 	opts.Pasta = filepath.Join(t.TempDir(), "pasta")
 	result := Probe(context.Background(), opts)
@@ -340,7 +340,7 @@ func TestProbeOfThePrivateNetworkWithPinnedPasta(t *testing.T) {
 }
 
 func TestProbePrefersSystemPasta(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	opts := probeLayout(t, testBubblewrap(t))
 	opts.Pasta = testPasta(t)
 	// A working trusted system program wins even when a cached candidate is unusable.

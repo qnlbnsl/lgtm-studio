@@ -12,7 +12,7 @@ import (
 )
 
 func TestDotenvSandbox(t *testing.T) {
-	t.Parallel()
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program, ok := Choose("")
 	if runtime.GOOS == "linux" {
 		program = testBubblewrap(t)
@@ -21,7 +21,6 @@ func TestDotenvSandbox(t *testing.T) {
 	}
 	for _, kind := range []string{"agent", "read-only", "job"} {
 		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
 			l := newLayout(t)
 			spec := l.spec
 			spec.ToolSocket, spec.SSHAuthSocket = "", ""

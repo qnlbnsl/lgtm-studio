@@ -181,7 +181,7 @@ func TestPinnedActFixture(t *testing.T) {
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "11111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	r.opts.ExtraArgs = []string{"--local-repository", "example/greet@v1=" + filepath.Join(workspace, worktreesFolder, id, ".github", "actions", "greet")}
 	req := approvedRun(t, id, repo, commit, ".github/workflows/check.yml")
 	req.Branch = "feature/x"
@@ -251,7 +251,7 @@ func TestPinnedActFailuresAndRefusal(t *testing.T) {
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "21111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	req := approvedRun(t, id, repo, commit, ".github/workflows/edge.yml")
 	req.Branch = "main"
 	r.Run(req, rec.emit)
@@ -288,7 +288,7 @@ func TestPinnedActCancellation(t *testing.T) {
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "31111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
 	waitFor(t, func() bool { return len(r.runProcesses(id, "")) >= 3 }, "the step's processes did not start")
 	if outcome := r.Cancel(&linkv1.CancelActionRun{RunId: id}); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
@@ -314,7 +314,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, 100*time.Millisecond)
 	rec := newRecorder()
-	const id = "41111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	begun := time.Now()
 	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
 	ended := rec.wait(t, 30*time.Second)
@@ -357,8 +357,9 @@ func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
 // by the next client, and that its temporary worktree is removed.
 func TestRestartReportsACutRun(t *testing.T) {
 	t.Parallel()
+	id := newActionRunID()
 	state, workspace := t.TempDir(), t.TempDir()
-	worktree := filepath.Join(workspace, worktreesFolder, testRunID)
+	worktree := filepath.Join(workspace, worktreesFolder, id)
 	if err := os.MkdirAll(worktree, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestRestartReportsACutRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.saveRecord(&record{RunID: testRunID, Worktree: worktree, Scratch: filepath.Join(first.runsRoot(), testRunID)}); err != nil {
+	if err := first.saveRecord(&record{RunID: id, Worktree: worktree, Scratch: filepath.Join(first.runsRoot(), id)}); err != nil {
 		t.Fatal(err)
 	}
 	first.Shutdown()
@@ -378,10 +379,10 @@ func TestRestartReportsACutRun(t *testing.T) {
 	rec := newRecorder()
 	second.Bind(context.Background(), rec.emit)
 	ended := rec.wait(t, 10*time.Second)
-	if ended.GetRunId() != testRunID || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonClientStopped {
+	if ended.GetRunId() != id || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonClientStopped {
 		t.Fatalf("end = %v", ended)
 	}
-	waitFor(t, func() bool { return !fileExists(second.recordPath(testRunID)) && !fileExists(worktree) }, "the record or the worktree stays")
+	waitFor(t, func() bool { return !fileExists(second.recordPath(id)) && !fileExists(worktree) }, "the record or the worktree stays")
 }
 
 // TestRecordedOutputOfThePinnedRelease reads the output that the pinned release wrote for the

@@ -36,6 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -357,12 +358,12 @@ func commandStateDir(t *testing.T) string {
 
 func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongServerKey bool) {
 	t.Helper()
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not open the private command state fixture: %v", err)
 	}
 	defer func() {
-		if f.Close() != nil {
+		if statetest.CloseFolder(t, f) != nil {
 			t.Error("could not close the command state fixture")
 		}
 	}()
@@ -370,7 +371,7 @@ func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongS
 	if err != nil {
 		t.Fatal("could not create the command fixture machine key")
 	}
-	store, err := link.CreateStore(f, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, f, link.StoreOptions{})
 	if err != nil {
 		t.Fatal("could not create the command fixture database")
 	}

@@ -417,10 +417,9 @@ func runnerTurnText(rows []*linkv1.Event, turn uint64) string {
 }
 
 func TestSprint5StopBeforeSpawn(t *testing.T) {
-	t.Parallel()
+	// Serial. The first case recovers a guard lease that a concurrent fork can retain after shutdown.
 	build := buildACPFixture(t)
 	t.Run("stop latches durably during preparation", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("forbidden-goal").wait("stay"), false)
@@ -829,8 +828,8 @@ func (f *runnerFixture) open(t *testing.T) {
 			stopACPFixture(t, guard.process)
 		}
 	})
-	if r.Recover(f.ctx) != nil {
-		t.Fatal("the runner could not recover its scratch lifecycle state")
+	if err := r.Recover(f.ctx); err != nil {
+		t.Fatalf("the runner could not recover its scratch lifecycle state: %v", err)
 	}
 }
 

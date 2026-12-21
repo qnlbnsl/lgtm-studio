@@ -134,7 +134,7 @@ func TestNativePermissionEndsWhenItsToolCompletes(t *testing.T) {
 //     hold the denial.
 //   - A permission hook that outlives the program's own limit denies the call (onFailure).
 func TestInteractiveHookDelivery(t *testing.T) {
-	t.Parallel()
+	// Serial. The simulated harness kills the process group of a timed-out permission hook.
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

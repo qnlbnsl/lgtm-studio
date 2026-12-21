@@ -12,7 +12,7 @@ import (
 )
 
 func TestMemoryCapRequiresAUsableScope(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can keep the fake scope programs open for writing during exec.
 	controllers, err := os.ReadFile(filepath.Join(cgroupRoot, "cgroup.controllers"))
 	if err != nil || !containsWord(string(controllers), "memory") {
 		t.Skip("The fixture needs the Linux memory controller.")
@@ -37,7 +37,7 @@ func TestMemoryCapRequiresAUsableScope(t *testing.T) {
 
 // Only the scope that systemd marks as killed at the cap receives the memory outcome.
 func TestMemoryCapAttributesTheScope(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can keep the fake scope programs open for writing during exec.
 	root := t.TempDir()
 	writeTool := func(name, script string) {
 		t.Helper()

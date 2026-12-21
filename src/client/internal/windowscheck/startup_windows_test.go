@@ -31,6 +31,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -46,7 +47,7 @@ func check(t *testing.T, err error) {
 
 func openState(t *testing.T, dir string) *state.Folder {
 	t.Helper()
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	check(t, err)
 	t.Cleanup(func() { check(t, f.Close()) })
 	return f
@@ -68,7 +69,7 @@ func TestWindowsPrivateStateAndRestart(t *testing.T) {
 	if _, err := enroll.Create(paths.Key); !errors.Is(err, enroll.ErrKeyExists) {
 		t.Fatalf("key replacement should fail: %v", err)
 	}
-	store, err := link.CreateStore(first, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, first, link.StoreOptions{})
 	check(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	payload := []byte("durable fixture event")
@@ -95,7 +96,7 @@ func TestWindowsPrivateStateAndRestart(t *testing.T) {
 	if !ed25519.Verify(key.PublicKey(), payload, reloaded.Sign(payload)) {
 		t.Fatal("machine identity changed")
 	}
-	reopened, err := link.OpenStore(second, link.StoreOptions{})
+	reopened, err := statetest.Store(t, link.OpenStore, second, link.StoreOptions{})
 	check(t, err)
 	defer reopened.Close()
 	events, err := reopened.Read(number, 1)
@@ -130,7 +131,7 @@ func TestWindowsRefusesExposedState(t *testing.T) {
 	paths := folder.Paths()
 	_, err := enroll.Create(paths.Key)
 	check(t, err)
-	store, err := link.CreateStore(folder, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, folder, link.StoreOptions{})
 	check(t, err)
 	check(t, store.Close())
 	allowForeignReader(t, paths.Key)
@@ -138,7 +139,7 @@ func TestWindowsRefusesExposedState(t *testing.T) {
 		t.Fatalf("unexpected key policy result: %v", err)
 	}
 	allowForeignReader(t, paths.Store)
-	if db, err := link.OpenStore(folder, link.StoreOptions{}); !errors.Is(err, link.ErrStoreUnsafe) {
+	if db, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{}); !errors.Is(err, link.ErrStoreUnsafe) {
 		if db != nil {
 			db.Close()
 		}

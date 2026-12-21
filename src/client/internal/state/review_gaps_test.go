@@ -18,7 +18,7 @@ func TestPathsOfNilFolder(t *testing.T) {
 }
 
 func TestWriteRefusesLockAndStoreNames(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)
@@ -79,7 +79,7 @@ func TestCreateReportsPlacedWhenTempStays(t *testing.T) {
 
 // A second client that finds the folder held leaves the files of the holder alone.
 func TestOpenKeepsTempsOfTheHolder(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)
@@ -122,7 +122,7 @@ func TestOpenRefusesLinkedLock(t *testing.T) {
 // A folder above the state folder may be searchable and not readable, as a shared folder of mode
 // 0711 is. Open does not fail on the sync of such a folder.
 func TestOpenBelowUnreadableAncestor(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	if os.Geteuid() == 0 {
 		t.Skip("the superuser reads a folder of any mode")
 	}

@@ -38,7 +38,7 @@ func groupAlive(group int) bool { return !errors.Is(syscall.Kill(-group, 0), sys
 // G2, the client's half: a client restart stops its previews, and the next client reports each one
 // as stopped, also when the earlier client ended without its stop.
 func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
-	t.Parallel()
+	// Serial. Crash cleanup signals the saved preview process group.
 	stateDir := t.TempDir()
 	first := newRunner(t, stateDir)
 	got := newReports()
@@ -134,7 +134,7 @@ func TestPreviewRequiresVerifiedSandbox(t *testing.T) {
 }
 
 func TestSandboxedPreviewServes(t *testing.T) {
-	t.Parallel()
+	// Serial. Shutdown signals the sandboxed preview process group.
 	dir := t.TempDir()
 	exe, err := os.Executable()
 	if err != nil {

@@ -151,7 +151,7 @@ func TestLimiterWrapsInAScope(t *testing.T) {
 // of its own, on a machine with a systemd user session. The slice's properties are runtime ones
 // and are reverted at the end.
 func TestProbeRunsInTheAgentsSlice(t *testing.T) {
-	t.Parallel()
+	// Serial. This test stops and reverts a slice in the systemd user manager.
 	opts := probeLayout(t, testBubblewrap(t))
 	limiter := NewLimiter()
 	if !limiter.Available(context.Background()) {

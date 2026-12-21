@@ -18,7 +18,7 @@ import (
 )
 
 func TestInstallFromNodeIndex(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can keep the extracted Node executable open for writing during its probe.
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools inside the Linux worker on Windows.")
 	}
@@ -49,7 +49,6 @@ func TestInstallFromNodeIndex(t *testing.T) {
 		{name: "download too large", jobs: 1, limit: 64, wantError: "size limit"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			t.Parallel()
 			var downloads atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
