@@ -247,6 +247,36 @@ func sqliteImportLead(t *testing.T) (*architectureChatFixture, string) {
 	return f, lead
 }
 
+func TestSQLiteImportRegistrationUnderAsk(t *testing.T) {
+	f, lead := sqliteImportLead(t)
+	const ask = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return ask, nil }})
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE sprints (id text PRIMARY KEY, goal text);
+INSERT INTO sprints VALUES
+ ('archive','- [design:design/archive.fig] The original is registered and opens unchanged.'),
+ ('original','- [design:design/original.pen] The source is registered.'),
+ ('placeholder','- [design:*] The design record includes the existing file.'),
+ ('guide','Document the commands.');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sprint := range []string{"archive", "original", "placeholder", "guide"} {
+		before := len(f.starts(t))
+		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := f.service.StartWorker(ctx, tx, f.machine, WorkerStart{
+				LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, AssignmentSprintID: sprint,
+			})
+			return err
+		})
+		starts := f.starts(t)
+		if err != nil || len(starts) != before+1 || starts[before].GetPermissionLevel() != linkv1.PermissionLevel(ask) {
+			t.Errorf("%s should launch once under Ask, got %d starts and %v", sprint, len(starts)-before, err)
+		}
+	}
+}
+
 func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	f, lead := sqliteImportLead(t)
 	setting := levelReadOnly
@@ -285,11 +315,12 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	// A caller cannot bypass that decision by changing the task text.
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE sprints (id text PRIMARY KEY, goal text);
-INSERT INTO sprints VALUES ('guide','Document the commands.'),
- ('original','- [design:design/original.pen] The source is registered.'),
- ('placeholder','- [design:*] The drawing is recorded.'),
+INSERT INTO sprints VALUES
+ ('placeholder','- [design-edit:*] The drawing includes a new page.'),
+ ('mixed','- [screen:home] The home screen opens.
+- [design-edit:design/app.fig] The drawing includes the new home screen.'),
  ('drawing','Capture the interface.
-- [design:design/app.fig] The drawing includes all states.');`)
+- [design-edit:design/app.fig] The drawing includes all states.');`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -314,10 +345,8 @@ INSERT INTO sprints VALUES ('guide','Document the commands.'),
 	blockedDrawing()
 	team.AssignmentSprintID = "placeholder"
 	blockedDrawing()
-	team.AssignmentSprintID = "guide"
-	start(team, setting)
-	team.AssignmentSprintID = "original"
-	start(team, setting)
+	team.AssignmentSprintID = "mixed"
+	blockedDrawing()
 	team.AssignmentSprintID = "drawing"
 	setting = levelEdit
 	team.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE

@@ -847,7 +847,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  str("Omit. A legacy model must match the exact owner grant."),
 			"effort_id": str("Omit. A legacy effort must match the exact owner grant."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. A .fig or wildcard design target requires OpenPencil save permission, unavailable with ask_before_every_change. If blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. Under ask_before_every_change, [design:path] registration and inspection can proceed. Only [design-edit:path] requires OpenPencil save permission at team launch. If an edit is blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
@@ -1330,7 +1330,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"rev": map[string]any{"type": "integer", "minimum": 1,
 				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
 		}, "comment_id", "text")},
-		{"record_design", object("Record or import the repository's OpenPencil file from a commit. During import this binds the current revision to your worktree for openpencil, even before sample pages exist. To import an existing .fig archive, "+
+		{"record_design", object("Record or import the repository's OpenPencil file from a commit. Registration leaves the file unchanged and works with Ask before every change. During import this binds the current revision to your worktree for openpencil, even before sample pages exist. To import an existing .fig archive, "+
 			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
@@ -1341,7 +1341,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
 		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. During import use the worktree that registered the current drawing. "+
-			"OpenPencil can inspect .pen originals but saves only .fig drawings. Saving requires permission to edit without a prompt. With Ask before every change, pause edits for an owner decision. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
+			"With Ask before every change, inspect .fig and .pen files without base_sha256. Pause blocked edits for an owner decision. OpenPencil saves only .fig files and checks permission to edit without a prompt on every save. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
 			"Commit and record the saved design to publish a new revision.", map[string]any{
 			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},
 				"description": "The operation to perform on OpenPencil's tool list or a native tool."},
@@ -1671,7 +1671,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
-					"text":      text(2048, "The statement's text."),
+					"text":      text(2048, "The statement's text. For imports, begin a check with [design:path] for registration and inspection of an unchanged original or [design-edit:path] for any drawing creation or edit. Both require registration."),
 					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
 					"proposed": flag("Set true for new scope suggested by the agent. Omit routine workflow steps entirely. Studio creates the import settings file automatically. False or absent means the owner requested it. " +
 						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),
