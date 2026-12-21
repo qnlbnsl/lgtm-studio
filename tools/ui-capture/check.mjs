@@ -4,6 +4,8 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
 import { decode, encode, compareTolerant } from './lib/png.mjs';
+import { compareLocal } from './lib/compare-local.mjs';
+import { groupPatches, labelRegion } from './lib/regions.mjs';
 import { existsSync } from 'node:fs';
 const out = resolve(dirname(fileURLToPath(import.meta.url)), process.env.UIC_OUT || 'out');
 const t0 = Date.now();
@@ -38,17 +40,23 @@ for (const it of tr.items) {
     const cropTo = (I, w, h) => { if (I.w === w && I.h === h) return I; const d = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y++) I.data.copy(d, y * w * 4, y * I.w * 4, (y * I.w + w) * 4); return { w, h, data: d }; };
     const mw = Math.min(A.w, B.w), mh = Math.min(A.h, B.h);
     const res = compareTolerant(cropTo(A, mw, mh), cropTo(B, mw, mh), { align: it.kind === 'component' });
+    // Diagnostic second comparison: both images are already cropped to the common box and captured without focus (unless the variant forces it).
+    // Its flags are grouped into regions and named after the captured element; they never change the status.
+    const ia = cropTo(A, mw, mh), ib = cropTo(B, mw, mh), patches = [];
+    const matte = [ia.data[0], ia.data[1], ia.data[2]];
+    const loc = compareLocal(ia, ib, { matte, onRegion: (r) => patches.push(r) });
+    it.local = { patches: patches.length, regions: groupPatches(patches).map((r) => ({ ...r, element: labelRegion(r, it.boxes || []) })) };
     const dfile = `diff/${it.id.replace(/\//g, '-')}.png`;
     writeFileSync(join(out, dfile), encode(res.diff));
     Object.assign(it, { diffRatio: +res.ratio.toFixed(5), inkRatio: +res.inkRatio.toFixed(4), worstTile: +res.worstTile.toFixed(3), shift: res.shift, sizes: res.size, opImage: file, diffImage: dfile });
     // The fix log is written by hand between runs: { "<id>": { rounds: [{ found, fixed }], override: "reason" } }.
     const log = fixlog[it.id] || { rounds: [] };
-    const metrics = (log.metrics = log.metrics || []); metrics.push(it.diffRatio); fixlog[it.id] = log;
+    const metrics = (log.metrics = log.metrics || []); metrics.push(it.diffRatio); (log.localRegions = log.localRegions || []).push(it.local.regions.length); fixlog[it.id] = log;
     it.rounds = log.rounds; it.firstRatio = metrics[0]; it.runs = metrics.length;
     it.status = res.ratio <= LIMIT[it.kind] ? 'pass' : (log.rounds.length >= 3 && log.override ? 'override' : (log.rounds.length >= 3 ? 'fail' : 'not passed'));
     if (log.override) it.override = log.override;
   } catch (e) { it.status = 'failed'; it.error = String(e.message).slice(0, 200); }
-  console.log(it.id.padEnd(40), it.status.padEnd(10), 'clear', it.diffRatio, 'ink', it.inkRatio, 'tile', it.worstTile, 'shift', JSON.stringify(it.shift), 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
+  console.log(it.id.padEnd(40), it.status.padEnd(10), 'clear', it.diffRatio, 'ink', it.inkRatio, 'tile', it.worstTile, 'shift', JSON.stringify(it.shift), 'sizes', JSON.stringify(it.sizes), 'local', it.local.regions.length, 'nodes', it.nodes, it.error || '');
 }
 tr.checkMs = Date.now() - t0;
 writeFileSync(join(out, 'tracking.json'), JSON.stringify(tr, null, 2));

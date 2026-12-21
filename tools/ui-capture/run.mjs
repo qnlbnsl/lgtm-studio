@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
+import { boxesOf } from './lib/regions.mjs';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
 import { signIn } from './lib/live.mjs';
@@ -26,8 +27,8 @@ const lib = {
     { selector: 'input.input', of: 'TextField', variant: (el) => ({ Size: el.classList.contains('lg') ? 'Large' : 'Default', State: el.classList.contains('lg') ? 'Focused' : (!el.value && el.placeholder ? 'Placeholder' : 'Enabled'), Font: el.classList.contains('mono') ? 'Mono' : 'Sans' }), text: (el) => ({ Value: el.value || el.placeholder || '' }) },
   ],
 };
-for (const f of process.argv.slice(2)) { const m = await import(join(here, f)); m.components(lib); }
-for (const f of process.argv.slice(2)) { const m = await import(join(here, f)); m.screens(lib); }
+for (const f of process.argv.slice(2)) { const m = await import(resolve(here, f)); m.components(lib); }
+for (const f of process.argv.slice(2)) { const m = await import(resolve(here, f)); m.screens(lib); }
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -38,7 +39,7 @@ else { await page.goto(BASE); await page.waitForTimeout(1500); if (!process.env.
 await page.addScriptTag({ content: readFileSync(join(here, 'lib/capture.js'), 'utf8') });
 await page.evaluate(() => window.uiCapture.freeze());
 // A route is a hash, or a function that drives the page (a read-only click on a link) to the screen.
-const go = async (route) => { if (typeof route === 'function') await route(page); else await page.evaluate((r) => { location.hash = r; }, route); await page.waitForTimeout(900); await page.mouse.move(0, 0); };
+const go = async (route) => { if (typeof route === 'function') await route(page); else await page.evaluate((r) => { location.hash = r; }, route); await page.waitForTimeout(900); if (!(await page.evaluate(() => !!window.uiCapture))) { await page.addScriptTag({ content: readFileSync(join(here, "lib/capture.js"), "utf8") }); await page.evaluate(() => window.uiCapture.freeze()); } await page.mouse.move(0, 0); };
 mkdirSync(join(out, 'browser'), { recursive: true });
 
 // 1. Components.
@@ -56,7 +57,7 @@ for (const c of comps) {
   const comp = await page.evaluate(([el, name, variant, texts]) => window.uiCapture.component(el, name, variant, texts), [handle, c.name, c.variant, c.texts || {}]);
   if (!sets.has(c.name)) sets.set(c.name, []);
   sets.get(c.name).push({ ...comp, id, shot });
-  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: String(c.route).slice(0, 60), selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot });
+  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: String(c.route).slice(0, 60), selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot, boxes: boxesOf(comp.spec) });
 }
 let jsx = '', y = 0;
 const fixups = [];
@@ -114,13 +115,13 @@ for (const s of scrs) {
   const walkR = (n) => { if (n.raster) rasters.push(n); (n.children || []).forEach(walkR); };
   walkR(spec);
   for (const n of rasters) {
-    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.dataset.uicV = e.style.visibility; e.style.visibility = 'hidden'; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.dataset.uicC = h.style.color; h.style.color = 'transparent'; }, n.raster);
-    const file = `browser/r-${n.raster}.png`;
+    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.dataset.uicV = e.style.visibility; e.style.visibility = 'hidden'; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.dataset.uicC = h.style.color; if (!h.hasAttribute('data-uic-icon')) h.style.color = 'transparent'; }, n.raster);
+    const file = `browser/r-${slug(id)}-${n.raster}.png`;
     await page.locator(`[data-uic="${n.raster}"]`).screenshot({ path: join(out, file) });
     await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.style.visibility = e.dataset.uicV; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.style.color = h.dataset.uicC; }, n.raster);
-    n.rasterFile = file; n.name = n.name + ' ' + n.raster;
+    n.rasterFile = file; n.name = n.name + " " + slug(id) + "-" + n.raster;
   }
-  screenSpecs.push({ id, spec, rasters, shot, route: 'x', name: s.name, x: sx });
+  screenSpecs.push({ id, spec, boxes: boxesOf(spec), rasters, shot, route: 'x', name: s.name, x: sx });
   sx += 1280 + 80;
 }
 await page.evaluate(() => 0);
@@ -144,7 +145,7 @@ await browser.close();
 // 3. Map names to node ids and write the tracking file.
 const tree = op.tool('get_page_tree', {}, doc);
 writeFileSync(join(out, 'page-tree.json'), JSON.stringify(tree));
-for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), browser: s.shot });
+for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), browser: s.shot, boxes: s.boxes });
 function lib_count(n) { return 1 + (n.children || []).reduce((a, c) => a + lib_count(c), 0); }
 const t1 = Date.now();
 const ids = Object.fromEntries(tracking.map((t) => [t.id, t]));

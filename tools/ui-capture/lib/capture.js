@@ -51,6 +51,12 @@
   // ---- helpers -------------------------------------------------------------------------
   const abs = (r) => ({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height });
   // OpenType features as the browser computed them: 'tnum' 1, 'liga' 0 ... and font-variant-ligatures: none.
+  // A bundled web font is often named "<Family>_<weight><Style>" (Expo Google Fonts: PlusJakartaSans_600SemiBold). The design file wants the plain family and a weight.
+  const face = (family, cssWeight) => {
+    const m = /^([A-Za-z0-9]+)_(\d{3})[A-Za-z]*$/.exec(family);
+    if (!m) return { font: family, weight: parseInt(cssWeight, 10) || 400 };
+    return { font: m[1].replace(/([a-z0-9])([A-Z])/g, '$1 $2'), weight: parseInt(m[2], 10) };
+  };
   function features(cs) {
     const f = {};
     const raw = cs.fontFeatureSettings;
@@ -115,7 +121,7 @@
     return [{
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: right - left, h: lh * lines.length, lines: lines.length,
-      font: families[0], families, size, weight: parseInt(cs.fontWeight, 10) || 400, italic: cs.fontStyle === 'italic',
+      ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
       lh: R(lh), ls: cs.letterSpacing === 'normal' ? 0 : R(parseFloat(cs.letterSpacing)),
       color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       deco: deco && deco !== 'none' ? deco : null, features: features(cs),
@@ -146,8 +152,8 @@
     const w = text ? c.measureText(text).width : 0;
     return [{
       t: 'text', name: text || 'value', text, prop: 'Value',
-      ax: r.left + pl + scrollX, ay: top + scrollY, w, h, lines: 1, font: families[0], families, size,
-      weight: parseInt(cs.fontWeight, 10) || 400, italic: false, lh: R(lh), ls: 0, color: color(col) || '#000000', align: 'left', deco: null, features: features(cs),
+      ax: r.left + pl + scrollX, ay: top + scrollY, w, h, lines: 1, ...face(families[0], cs.fontWeight), families, size,
+      italic: false, lh: R(lh), ls: 0, color: color(col) || '#000000', align: 'left', deco: null, features: features(cs),
     }];
   }
 
@@ -275,6 +281,12 @@
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
     const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
+    // An icon font glyph (private-use characters only) cannot be drawn by the design tool: keep it as a picture of the element.
+    if (!el.children.length && /^[\uE000-\uF8FF\s]+$/.test(el.textContent) && el.textContent.trim()) {
+      const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
+      el.setAttribute('data-uic', f.raster); el.setAttribute('data-uic-icon', '1');
+      return [f];
+    }
     // Children.
     const kids = [];
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
