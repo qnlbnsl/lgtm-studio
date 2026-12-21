@@ -1,7 +1,7 @@
 # The Add-ons step of the guided first run
 
 surface:    app screen, step 4 of 5 of the guided first run
-reference:  the approved mock `design/builds/addons-and-home/mock.html`, screen "1", and the section "The first-run step" of `docs/specs/2026-12-14-addons-home-and-fonts-ui.md`. The spec wins where the two differ. The frame and the foot come from the Agents step, `src/frontend/src/screens/agents-step.tsx`.
+reference:  The [first-run screen](../../src/frontend/src/screens/addons-step.tsx) follows the [approved design](../../docs/specs/2026-12-14-addons-home-and-fonts-ui.md). The frame and the foot come from the Agents step, `src/frontend/src/screens/agents-step.tsx`.
 state:      built on 2026-12-14 on sample data and, for the states a sample cannot show, on a fake server. Changed the same day after the independent review R3 (task T4b, parts 1 and 2). The owner decided the mock on 2026-12-02, so no part of its look was reopened.
 
 ## The plan

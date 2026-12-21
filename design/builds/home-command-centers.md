@@ -1,7 +1,7 @@
 # Home as command centers that people build
 
 surface:    app screen
-reference:  the approved mock, screen 3, in `design/builds/addons-and-home/mock.html`, and its references in `design/references/addons-and-home.md`. Taken from them: tabs for several dashboards with a tab that adds one (Twenty), a side panel that lists widgets with "Add" while Home stays visible (Asana), and the author under each widget's name (Jira). The three sizes follow the widgets on an iPhone.
+reference:  The [Home screen](../../src/frontend/src/screens/home.tsx) and its [design references](../references/addons-and-home.md). Taken from them: tabs for several dashboards with a tab that adds one (Twenty), a side panel that lists widgets with "Add" while Home stays visible (Asana), and the author under each widget's name (Jira). The three sizes follow the widgets on an iPhone.
 state:      built on 2026-12-14 from the specification `docs/specs/2026-12-14-addons-home-and-fonts-ui.md`, section "Home", and fixed the same day after the review R3 (task T6b).
 
 ## The plan

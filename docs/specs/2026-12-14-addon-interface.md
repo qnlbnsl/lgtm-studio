@@ -2,7 +2,7 @@
 
 This document is a design, revised on 2026-12-14 after an independent review.
 It was written against the code at commit `2c84b446`.
-It serves the screens of [the approved add-on interface](2026-12-14-addons-home-and-fonts-ui.md) and its [mock](../../design/builds/addons-and-home/mock.html).
+It serves the screens of [the approved add-on interface](2026-12-14-addons-home-and-fonts-ui.md) and its [Add-ons page](../../src/frontend/src/screens/addons-page.tsx).
 The research behind it is in [HACS and Home Assistant](../research/addon-interface/hacs-and-home-assistant.md) and [VS Code, Grafana and Obsidian](../research/addon-interface/vscode-grafana-obsidian.md).
 Anything that does not exist in the code yet is a proposal.
 Claims about today's code name a file and a line.

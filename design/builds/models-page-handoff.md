@@ -6,14 +6,9 @@ platforms: The desktop website at 1440 × 900 and 1024 × 900 pixels.
 The phone website at 390 × 844 pixels.
 
 status: The owner approved this design on 2026-12-13.
-It is not built yet.
-This file is the build contract until the build replaces it with the hand-over record.
-
-reference: The reference record is in [the reference list](../references/models-page.md).
-The approved mock is [mock.html](models-page/mock.html).
-It runs from the file system with sample data.
-It shows layout and behaviour.
-It is not source to copy, because it uses its own sample model and its own markup.
+The [Models page](../../src/frontend/src/screens/model-defaults.tsx) uses the [matrix and side panel](../../src/frontend/src/screens/models/).
+The [built screens](models-page/built/) show the implementation.
+The [reference list](../references/models-page.md) and pictures below record the original design.
 
 | Picture | What it shows |
 |---|---|
@@ -32,7 +27,7 @@ It is not source to copy, because it uses its own sample model and its own marku
 3. The step named “Apply to draft” is removed. Every edit changes the draft at once. One Save writes the draft atomically.
 4. The screen says “order” and “fallback”. It does not say “ladder” or “rung”. Code and the contract keep their names.
 5. A cell shows a short model name such as “Opus 5.5”. The launch identifier appears in the model menu.
-6. The side panel uses a numbered chain of choices, as the mock shows.
+6. The side panel uses a numbered chain of choices, as the [panel capture](models-page/panel-menu-light.png) shows.
 
 The decisions of 2026-12-08 that remain in force are in [the design contract](../DESIGN.md) under “Models”.
 A Guide cell is never a setting.
