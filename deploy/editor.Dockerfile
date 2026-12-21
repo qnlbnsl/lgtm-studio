@@ -49,10 +49,12 @@ RUN cmp /tmp/vendored-LICENSE LICENSE \
     && sha256sum --check /tmp/upstream-inputs.sha256 \
     && test "$(bun --version)" = 1.4.4 \
     && bun install --frozen-lockfile --ignore-scripts
-# This is upstream's public-package build graph. It compiles packages and starts no service.
-RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
+# The integration patches go in before the packages are built, since some of them change package
+# source that the tools and the command line run from the built output.
 COPY --from=integration . /tmp/lgtm-editor
 RUN bun /tmp/lgtm-editor/install.mjs
+# This is upstream's public-package build graph. It compiles packages and starts no service.
+RUN bun run build:packages && sha256sum --check /tmp/upstream-inputs.sha256
 COPY --from=openpencil_adapter adapter.mjs editor.mjs fonts.mjs /src/packages/mcp/
 RUN mkdir /tmp/editor-tools-runtime \
     && tar --exclude=node_modules -cf - package.json bun.lock Cargo.lock LICENSE packages tools vite patches \

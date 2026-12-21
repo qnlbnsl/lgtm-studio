@@ -1,6 +1,6 @@
 // Install the checkout binding at the pinned editor's successful read and regular Save, and keep
 // the editor's own first-run questions closed, since LGTM Studio embeds it in its design screen.
-import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const binding = '@/app/document/io/lgtm-design-file'
 const files = 'src/app/shell/menu/files.ts'
@@ -91,3 +91,40 @@ replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigF
       if (saved) designFiles.delete(state)
       return saved
     }),`)
+
+// Prototype links: a layer's click opens a frame, kept in the .fig file in Figma's own form
+// (`prototypeInteractions`, with the flow start in `prototypeStartingPoint`), which the editor
+// already carries unread. The model, the four tools, the saved-GUID remap and the connector drawn
+// for a selected layer are LGTM Studio's, and each is reached from the editor at one place.
+const core = 'packages/core/src'
+mkdirSync(`${core}/prototype`, { recursive: true })
+copyFileSync(new URL('./prototype.ts', import.meta.url), `${core}/prototype/links.ts`)
+copyFileSync(new URL('./prototype-tools.ts', import.meta.url), `${core}/tools/prototype.ts`)
+copyFileSync(new URL('./prototype-overlay.ts', import.meta.url), `${core}/canvas/overlays/prototype-links.ts`)
+copyFileSync(
+  new URL('./prototype-export.ts', import.meta.url),
+  'packages/fig/src/node-change/export/prototype.ts'
+)
+
+const registry = `${core}/tools/registry/extended.ts`
+replace(registry, "import type { ToolDef } from '#core/tools/schema'",
+  "import { PROTOTYPE_TOOLS } from '#core/tools/prototype'\nimport type { ToolDef } from '#core/tools/schema'")
+replace(registry, '  // Create (advanced)\n', '  // Prototype links\n  ...PROTOTYPE_TOOLS,\n  // Create (advanced)\n')
+
+const overlayPass = `${core}/canvas/renderer/overlay-pass.ts`
+replace(overlayPass, "import { drawPixelGrid } from '#core/canvas/overlays/pixel-grid'",
+  "import { drawPixelGrid } from '#core/canvas/overlays/pixel-grid'\nimport { drawPrototypeLinks } from '#core/canvas/overlays/prototype-links'")
+replace(overlayPass,
+  '  drawHoverHighlight(r, canvas, graph, hoveredNodeId, overlays.rotationPreview)\n',
+  '  drawHoverHighlight(r, canvas, graph, hoveredNodeId, overlays.rotationPreview)\n' +
+  '  if (!measuring) drawPrototypeLinks(r, canvas, graph, selectedIds)\n')
+
+const exportNode = 'packages/fig/src/node-change/export/node.ts'
+replace(exportNode, "import { generatedFrameRecord, writesGeneratedFrame } from './generated'",
+  "import { generatedFrameRecord, writesGeneratedFrame } from './generated'\nimport { remapPrototypeInteractions } from './prototype'")
+replace(exportNode, '  applyRawFigmaNodeFields(context, node, nc)\n  applyVariableModes(context, node, nc)\n',
+  '  applyRawFigmaNodeFields(context, node, nc)\n  remapPrototypeInteractions(context, node, nc, localIdCounter)\n  applyVariableModes(context, node, nc)\n')
+
+// A frame's flow starting point is kept with the layer's other raw fields, as its links are.
+replace('packages/fig/src/node-change/convert.ts', "  'prototypeInteractions',\n",
+  "  'prototypeInteractions',\n  'prototypeStartingPoint',\n")
