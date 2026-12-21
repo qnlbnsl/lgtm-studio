@@ -1,0 +1,7 @@
+/* The Import center shell: the stepper and the step body. Each step has its own stylesheet. */
+.ic { display: flex; flex-direction: column; gap: 16px; }
+.ic-steps { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.ic-steps button { display: inline-flex; align-items: center; gap: 8px; }
+.ic-steps .on button { font-weight: 600; }
+.ic-step-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-size: 12px; }
+.ic-body { min-height: 0; flex: 1; }

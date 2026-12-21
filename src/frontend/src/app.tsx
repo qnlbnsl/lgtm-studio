@@ -46,6 +46,7 @@ import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
+import { ImportCenter, isImportProject } from './screens/import-center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -877,7 +878,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
-    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
+    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: isImportProject(project) ? tx('import_center.tab') : tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
     !live.on && (proposals || project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
@@ -965,6 +966,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'team' ? <NotConnected what="Team" />
     : realPage && serverAgentDetails ? <AgentPage key={serverAgentDetails.id} s={s} project={project} agent={serverAgentDetails} />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
+    : realPage && tab === 'center' && isImportProject(project) ? <ImportCenter s={s} project={project} />
     : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
     : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
@@ -996,7 +998,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <StatusNav s={s} project={project} current="result" />
     <EndResultView s={s} project={project} />
   </div>;
-  else if (defined && (tab === 'conversation' || tab === 'center')) body = <ProjectCenter s={s} project={project} />;
+  else if (defined && (tab === 'conversation' || tab === 'center')) body = isImportProject(project) ? <ImportCenter s={s} project={project} /> : <ProjectCenter s={s} project={project} />;
   else if ((tab === 'end-result' || tab === 'conversation') && !live.on) body = <EndResultView s={s} project={project} />;
   else if (tab === 'board') body = <Board s={s} project={project} route={route} />;
   else if (tab === 'sprint') body = <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />;
@@ -1077,7 +1079,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
-            {current === 'center' && !s.server.agentMode && <ProjectWidgets s={s} />}
+            {current === 'center' && !s.server.agentMode && !isImportProject(project) && <ProjectWidgets s={s} />}
             <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
               <Icon name="panel-right" size={15} />
             </button>} />
