@@ -173,9 +173,14 @@ func sqliteError(err error) *Error {
 	switch e.Code() {
 	case sqlite3.SQLITE_CONSTRAINT_UNIQUE, sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
 		code = "23505"
+		// The driver appends the numeric result code after the complete column list.
+		_, columns, _ := strings.Cut(e.Error(), "UNIQUE constraint failed: ")
+		columns, _, _ = strings.Cut(columns, " (")
 		switch {
 		case strings.Contains(e.Error(), "index 'machines_approved_name'"):
 			constraint = "machines_approved_name"
+		case strings.Contains(e.Error(), "index 'projects_one_import'"), columns == "projects.repository_id":
+			constraint = "projects_one_import"
 		case strings.Contains(e.Error(), "previews.project_id, previews.name"):
 			constraint = "previews_project_name"
 		case strings.Contains(e.Error(), "previews.repository_id, previews.name"):

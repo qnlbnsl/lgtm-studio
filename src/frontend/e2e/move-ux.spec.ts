@@ -147,7 +147,7 @@ test('adding a folder opens the repository directly after the editable first mes
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
     const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
     const goal = start.getByRole('textbox', { name: 'First message', ...exact });
-    await expect(goal).toHaveValue(/^Survey this repository/);
+    await expect(goal).toHaveValue('');
     await goal.fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
     await expect(start).toHaveCount(0);

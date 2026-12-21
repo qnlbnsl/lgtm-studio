@@ -276,7 +276,7 @@ func (b *Board) post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if !found {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The agent's project was not found.")
 	}
-	if caller.isChat() {
+	if caller.isChat() && !(caller.Role == "repository_chat" && req.ToProjectId != nil) {
 		return nil, errPostAddressed
 	}
 	if caller.Role == "lead" && req.ToProjectId == nil && req.ReplyToPostId != nil {

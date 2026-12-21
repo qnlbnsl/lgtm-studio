@@ -73,6 +73,20 @@ func (f *fakeRepositories) ArchiveProject(context.Context, *store.Tx, string, st
 	return projects.ErrAgentProjectUnknown
 }
 
+func (f *fakeRepositories) RestoreProject(_ context.Context, _ *store.Tx, repository, id string) error {
+	if id != testProject || repository == "" {
+		return projects.ErrAgentProjectUnknown
+	}
+	return nil
+}
+
+func (f *fakeRepositories) DeleteProject(_ context.Context, _ *store.Tx, repository, id string) error {
+	if id != testProject || repository == "" {
+		return projects.ErrAgentProjectUnknown
+	}
+	return nil
+}
+
 func (f *fakeRepositories) ListPlan(context.Context, *store.Tx, string) ([]*linkv1.PlanLine, error) {
 	return nil, nil
 }
@@ -98,6 +112,10 @@ func repositoryCall(agentID string, n int, tool any) *linkv1.CallToolRequest {
 		req.Tool = &linkv1.CallToolRequest_MessageProject{MessageProject: tool}
 	case *linkv1.MergeProjectRequest:
 		req.Tool = &linkv1.CallToolRequest_MergeProject{MergeProject: tool}
+	case *linkv1.RestoreProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_RestoreProject{RestoreProject: tool}
+	case *linkv1.DeleteProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_DeleteProject{DeleteProject: tool}
 	case *linkv1.ArchiveProjectRequest:
 		req.Tool = &linkv1.CallToolRequest_ArchiveProject{ArchiveProject: tool}
 	case *linkv1.SetPlanGoalRequest:
@@ -245,6 +263,14 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		}
 		reply, err = f.call(t, repositoryCall(testLead, 14, &linkv1.ArchiveProjectRequest{ProjectId: testProject}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
+		reply, err = f.call(t, repositoryCall(testLead, 16, &linkv1.RestoreProjectRequest{ProjectId: testProject}))
+		if err != nil || reply.GetRestoreProject() == nil {
+			t.Fatal(reply, err)
+		}
+		reply, err = f.call(t, repositoryCall(testLead, 17, &linkv1.DeleteProjectRequest{ProjectId: testProject}))
+		if err != nil || reply.GetDeleteProject() == nil {
+			t.Fatal(reply, err)
+		}
 		repositories.planErr = projects.ErrPlanFull
 		reply, err = f.call(t, repositoryCall(testLead, 15, &linkv1.SetPlanGoalRequest{Title: "One more"}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL)

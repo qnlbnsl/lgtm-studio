@@ -321,10 +321,10 @@ func checkRepository(ctx context.Context, q machines.Querier, repositoryID strin
 // readProposals reads the open proposals of a repository, or one open proposal by its identifier.
 func readProposals(ctx context.Context, q machines.Querier, repositoryID, id string) ([]*lgtmv1.TestProposal, error) {
 	rows, err := q.Query(ctx, `
-SELECT t.id, t.definition, t.sha256, t.error, t.seen_at, t.run_id, w.project_id
-FROM test_proposals t LEFT JOIN test_import_waits w ON w.proposal_id=t.id
+SELECT t.id, t.definition, t.sha256, t.error, t.seen_at, t.run_id
+FROM test_proposals t
 WHERE t.decision IS NULL AND ($1 = '' OR t.repository_id = $1) AND ($2 = '' OR t.id = $2)
-ORDER BY t.seen_at, t.id, w.project_id`, repositoryID, id)
+ORDER BY t.seen_at, t.id`, repositoryID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -334,20 +334,12 @@ ORDER BY t.seen_at, t.id, w.project_id`, repositoryID, id)
 		proposal := &lgtmv1.TestProposal{}
 		var digest []byte
 		var seen time.Time
-		var project *string
-		if err := rows.Scan(&proposal.Id, &proposal.Definition, &digest, &proposal.Error, &seen, &proposal.RunId, &project); err != nil {
+		if err := rows.Scan(&proposal.Id, &proposal.Definition, &digest, &proposal.Error, &seen, &proposal.RunId); err != nil {
 			return nil, err
 		}
-		if n := len(proposals); n > 0 && proposals[n-1].Id == proposal.Id {
-			proposal = proposals[n-1]
-		} else {
-			proposal.Sha256 = hexText(digest)
-			proposal.SeenAt = timestamppb.New(seen)
-			proposals = append(proposals, proposal)
-		}
-		if project != nil {
-			proposal.WaitingImportProjectIds = append(proposal.WaitingImportProjectIds, *project)
-		}
+		proposal.Sha256 = hexText(digest)
+		proposal.SeenAt = timestamppb.New(seen)
+		proposals = append(proposals, proposal)
 	}
 	return proposals, rows.Err()
 }
@@ -364,15 +356,7 @@ func (p *Part) DecideTestProposal(ctx context.Context, req *connect.Request[lgtm
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	approve := req.Msg.GetApprove()
-	project := req.Msg.GetImportProjectId()
-	fields := []string{id, strconv.FormatBool(approve)}
-	if project != "" {
-		if !lowerUUID.MatchString(project) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
-		}
-		fields = append(fields, project)
-	}
-	write := receipt(key, lgtmv1connect.TestServiceDecideTestProposalProcedure, fields...)
+	write := receipt(key, lgtmv1connect.TestServiceDecideTestProposalProcedure, id, strconv.FormatBool(approve))
 	_, err = p.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var repositoryID, definition string
 		var digest []byte
@@ -398,16 +382,6 @@ SELECT repository_id, definition, sha256, error, decision FROM test_proposals WH
 		}
 		if decision != nil {
 			return nil, errProposalClosed
-		}
-		if project != "" {
-			var matches bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM test_import_waits w JOIN projects p ON w.project_id=p.id
-     WHERE w.project_id=$1 AND w.proposal_id=$2 AND p.repository_id=$3 AND NOT p.deleted AND NOT p.archived AND p.import_request_id IS NOT NULL)`, project, id, repositoryID).Scan(&matches); err != nil {
-				return nil, err
-			}
-			if !matches {
-				return nil, errNoProposal
-			}
 		}
 		outcome := "rejected"
 		if approve {

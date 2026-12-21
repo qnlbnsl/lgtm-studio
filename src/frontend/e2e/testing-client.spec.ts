@@ -355,19 +355,11 @@ testingTest('the bell holds a proposal and a failed run of the owner, and each e
   await expect(page.getByRole('button', { name: /test proposal/ })).toHaveCount(0);
 });
 
-testingTest('the import chat decides only its bound test proposal', async ({ page, rig }) => {
-  await enter(page, rig, `/p/${PROJECT}/conversation`);
-  const proposal = { ...settings.proposals![0]!, waitingImportProjectIds: [PROJECT] };
+testingTest('repository test proposals stay in Tests during an import', async ({ page, rig }) => {
+  await enter(page, rig, '/p/' + PROJECT + '/conversation');
   await sendBell(rig, { change: { case: 'all', value: { entries: [
-    { repositoryId: REPO, entry: { case: 'proposal', value: settings.proposals![1]! } },
-    { repositoryId: REPO, entry: { case: 'proposal', value: proposal } },
+    { repositoryId: REPO, entry: { case: 'proposal', value: settings.proposals![0]! } },
   ] } } });
-  const card = page.getByRole('region', { name: 'Approve the repository’s test commands?' });
-  await card.locator('summary').click();
-  await expect(card.locator('pre')).toHaveText(proposal.definition!);
-  await card.getByRole('button', { name: 'Approve and continue' }).click();
-  const decision = await recorded(rig.calls.decide, 0, 'The approval reached the test service.');
-  expect(decision.body).toMatchObject({ proposalId: PROPOSAL, importProjectId: PROJECT, approve: true });
-  rig.bell.attempts.at(-1)!.send({ change: { case: 'removedId', value: PROPOSAL } });
-  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /test proposal/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Approve the repository’s test commands?' })).toHaveCount(0);
 });

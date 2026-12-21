@@ -125,7 +125,11 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 
 func verifiedImport(ctx context.Context, tx *store.Tx, id string) (*linkv1.VerifiedImportPush, error) {
 	v := &linkv1.VerifiedImportPush{}
-	err := tx.QueryRow(ctx, "SELECT repository,base_branch,base_commit,verified_commit,previous_basic FROM import_github_delivery WHERE project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic)
+	var branch string
+	err := tx.QueryRow(ctx, "SELECT d.repository,d.base_branch,d.base_commit,d.verified_commit,d.previous_basic,p.branch FROM import_github_delivery d JOIN projects p ON p.id=d.project_id WHERE d.project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic, &branch)
+	if branch == importdestination.LocalBranch(id) {
+		v.ReplacementProjectId = id
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -133,7 +137,7 @@ func verifiedImport(ctx context.Context, tx *store.Tx, id string) (*linkv1.Verif
 }
 
 func matchesImport(v *linkv1.VerifiedImportPush, remote, target, branch string) bool {
-	return importdestination.ValidPush(&linkv1.PushBranch{VerifiedImport: v, RemoteBranch: branch}) && v.Repository == importdestination.Repository(remote) && v.BaseBranch == target
+	return importdestination.ValidPush(&linkv1.PushBranch{VerifiedImport: v, RemoteBranch: importdestination.Branch}) && branch == importdestination.LocalBranch(v.ReplacementProjectId) && v.Repository == importdestination.Repository(remote) && v.BaseBranch == target
 }
 
 type dueMergeDelivery struct {
@@ -230,6 +234,7 @@ WHERE project_id = $1`, job.id)
 func (s *Service) advanceMergeDelivery(ctx context.Context, job dueMergeDelivery) error {
 	pull := connections.PullRequest{Title: job.title, Head: job.branch, Base: job.target, Body: job.body}
 	if job.verified != nil {
+		pull.Head = importdestination.Branch
 		pull.ExpectedBase = job.verified.BaseCommit
 	}
 	switch job.phase {
@@ -393,16 +398,16 @@ SELECT EXISTS (SELECT FROM project_merges WHERE delivery_phase = 'pushing' AND d
     AND state = 'waiting')`, checkout.machineID).Scan(&active); err != nil || active {
 			return err
 		}
-		source := job.branch
+		source, destination := job.branch, job.branch
 		if job.verified != nil {
 			if checkout.baseBranch != job.target || project.mergeTarget != job.target || project.branch == nil || *project.branch != job.branch || !project.direct {
 				return s.blockImport(ctx, tx, job.id, "The import base or branch changed. Review the verified branch before publication.")
 			}
-			source = ""
+			source, destination = "", importdestination.Branch
 		}
 		commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
-				FolderId: checkout.folderID, Branch: source, RemoteBranch: job.branch, VerifiedImport: job.verified,
+				FolderId: checkout.folderID, Branch: source, RemoteBranch: destination, VerifiedImport: job.verified,
 				ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			}},
 		}, folderCommandTTL)

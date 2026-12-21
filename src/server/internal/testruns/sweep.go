@@ -58,9 +58,6 @@ func (p *Part) pass(ctx context.Context) error {
 	if err := p.dispatch(ctx); err != nil {
 		return err
 	}
-	if err := p.deliverImportDecisions(ctx); err != nil {
-		return err
-	}
 	return p.deliverNotices(ctx)
 }
 

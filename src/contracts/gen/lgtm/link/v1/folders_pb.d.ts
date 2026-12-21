@@ -957,7 +957,7 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
   folderTarget?: FolderTarget | undefined;
 
   /**
-   * A verified import is always published from and to lgtm-studio-import.
+   * A verified import is always published to lgtm-studio-import.
    *
    * @generated from field: lgtm.link.v1.VerifiedImportPush verified_import = 7;
    */
@@ -1017,6 +1017,13 @@ export declare type VerifiedImportPush = Message<"lgtm.link.v1.VerifiedImportPus
    * @generated from field: string previous_basic = 6;
    */
   previousBasic: string;
+
+  /**
+   * A replacement import uses its own local branch. Empty for the original branch.
+   *
+   * @generated from field: string replacement_project_id = 7;
+   */
+  replacementProjectId: string;
 };
 
 /**

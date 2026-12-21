@@ -12,10 +12,10 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project, restore_project, delete_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
-// agent of the repository, and that a project a call names is a work project of the same
-// repository. The project tools act on every work project of the repository. The tools that read
+// repository agent or an active repository chat. The target must be a work or import project
+// of the same repository. Only the owner can start an import. The tools that read
 // and list workers never return a project's lead.
 //
 // In sprint 7 only a lead had these tools. The server checks every call against its records:
@@ -107,9 +107,9 @@ message CallToolRequest {
     CloseReviewRoundRequest close_review_round = 31;
     // Start a work project with its own lead. The agent of a repository.
     StartProjectRequest start_project = 32;
-    // List the repository's work projects. The agent of a repository.
+    // List the repository's work and import projects. The agent of a repository.
     ListProjectsRequest list_projects = 33;
-    // Read one work project. The agent of a repository.
+    // Read one work or import project. The agent of a repository.
     ReadProjectRequest read_project = 34;
     // Send a message to a project's lead. The agent of a repository.
     MessageProjectRequest message_project = 35;
@@ -117,7 +117,7 @@ message CallToolRequest {
     StopProjectRequest stop_project = 36;
     // Merge a project's branch into its merge target. The agent of a repository.
     MergeProjectRequest merge_project = 37;
-    // Archive a work project whose agents are final. The agent of a repository.
+    // Archive a work or import project whose agents are final. The agent of a repository.
     ArchiveProjectRequest archive_project = 38;
     // List the lines of the repository's plan. The agent of a repository.
     ListPlanRequest list_plan = 39;
@@ -170,8 +170,12 @@ message CallToolRequest {
     DeferImportBaselineRequest defer_import_baseline = 61;
     // A project or team lead can recover its own checkout or a direct worker's.
     RepairCheckoutRequest repair_checkout = 62;
+    // Restore an archived project of this repository.
+    RestoreProjectRequest restore_project = 63;
+    // Permanently remove an archived project of this repository.
+    DeleteProjectRequest delete_project = 64;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository. The numbers 65 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -229,7 +233,7 @@ message CallToolResponse {
     CloseReviewRoundResult close_review_round = 31;
     // The project that was started.
     StartProjectResult start_project = 32;
-    // The repository's work projects.
+    // The repository's work and import projects.
     ListProjectsResult list_projects = 33;
     // The project's state.
     ReadProjectResult read_project = 34;
@@ -289,6 +293,10 @@ message CallToolResponse {
     DeferImportBaselineResult defer_import_baseline = 61;
     // The client consumes the assignment before returning a status to the lead.
     RepairCheckoutResult repair_checkout = 62;
+    // Restore an archived project of this repository.
+    RestoreProjectResult restore_project = 63;
+    // Permanently remove an archived project of this repository.
+    DeleteProjectResult delete_project = 64;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -785,7 +793,7 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT = 39;
   // The tool belongs to the agent of a repository, and the caller is not one.
   TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT = 40;
-  // The project does not exist, or it is not a work project of the caller's repository.
+  // The project does not exist, or it is not a work or import project of the caller's repository.
   TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
   // An agent of the project is not final, so it cannot be archived.
   TOOL_REFUSAL_KIND_PROJECT_LIVING = 42;
@@ -1262,7 +1270,7 @@ message PostRequest {
   repeated lgtm.v1.ModelContinuationBinding continuations = 10;
   // The saved author binding for later reply wakes.
   lgtm.v1.ModelContinuationBinding author_continuation = 11;
-  // A repository agent can address a work project lead on this machine.
+  // The repository agent or its chat can address a work or import lead on any linked machine of this repository.
   optional string to_project_id = 12;
   // Request one action without a reply. Only a targeted request, blocker or handoff qualifies.
   bool action_required = 13;
@@ -1668,16 +1676,16 @@ message StartProjectResult {
   lgtm.v1.ModelResolution model_resolution = 7;
 }
 
-// ListProjectsRequest asks for the repository's work projects that are not archived.
+// ListProjectsRequest asks for the repository's work and import projects that are not archived.
 message ListProjectsRequest {}
 
-// ListProjectsResult lists the repository's work projects.
+// ListProjectsResult lists the repository's work and import projects.
 message ListProjectsResult {
-  // Each work project of the repository that is not archived.
+  // Each work or import project of the repository that is not archived.
   repeated ProjectSummary projects = 1;
 }
 
-// ProjectSummary is a short record of a work project.
+// ProjectSummary is a short record of a work or import project.
 message ProjectSummary {
   // The identifier of the project.
   string project_id = 1;
@@ -1693,7 +1701,7 @@ message ProjectSummary {
   bool started_by_caller = 6;
 }
 
-// ReadProjectRequest names one work project of the caller's repository.
+// ReadProjectRequest names one work or import project of the caller's repository.
 message ReadProjectRequest {
   // The identifier of the project.
   string project_id = 1;
@@ -1799,7 +1807,7 @@ enum ProjectMergeState {
   PROJECT_MERGE_STATE_DECLINED = 5;
 }
 
-// ArchiveProjectRequest archives a work project whose agents are all final.
+// ArchiveProjectRequest archives a work or import project whose agents are all final.
 message ArchiveProjectRequest {
   // The identifier of the project.
   string project_id = 1;
@@ -1807,6 +1815,24 @@ message ArchiveProjectRequest {
 
 // ArchiveProjectResult says that the project is archived.
 message ArchiveProjectResult {}
+
+// RestoreProjectRequest restores a project of the caller's repository.
+message RestoreProjectRequest {
+  // The archived project.
+  string project_id = 1;
+}
+
+// RestoreProjectResult confirms the project is active.
+message RestoreProjectResult {}
+
+// DeleteProjectRequest removes a project without removing its checkout.
+message DeleteProjectRequest {
+  // The archived project.
+  string project_id = 1;
+}
+
+// DeleteProjectResult confirms the project was deleted.
+message DeleteProjectResult {}
 
 // ListPlanRequest asks for every line of the repository's plan.
 message ListPlanRequest {}
@@ -2286,9 +2312,7 @@ message AskOwnerRequest {
   // The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
   // one, and only for a setting of "ask".
   LeadGrantKind grant = 10;
-  // For the initial import agent only. Propose 1 to 12 single-line deliverables
-  // of at most 140 bytes each. The server supplies the question and choices.
-  repeated string import_deliverables = 11;
+  reserved 11;
   // For a direct import lead during Define. The server supplies the appropriate choices.
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.

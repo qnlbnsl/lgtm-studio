@@ -1,4 +1,3 @@
-import { expectImport } from './import-navigation';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
 import { AgentFailureReason, AgentState, type MessageReferenceSchema, type PermissionLevel } from '@lgtm/api/agents';
@@ -642,13 +641,9 @@ export function agentRunModePending(scope: SessionScope, agentId: string): boole
 export async function answerRequestOnServer(scope: SessionScope, requestId: string, answer: RequestAnswer): Promise<boolean> {
   if (questionSubmission(scope, requestId)?.submitted) return false;
   const body: MessageInitShape<typeof AnswerRequestRequestSchema> = { requestId, ...answer };
-  const from = globalThis.location?.hash;
-  const selected = answer.answer?.case === 'answers' && answer.answer.value.answers?.[0]?.options?.[0] === 0;
   const reply = await retainedServerCall(scope, answerTarget(requestId), body,
     (options) => scope.clients.requests.answerRequest(body, options),
     (error) => {
-      // Only a server-confirmed import project bound to this request can cause navigation.
-      if (!error && selected && from) expectImport(scope, requestId, from);
       setQuestionSubmission(scope, requestId, error === undefined ? { submitted: true } : { submitted: false, error });
     });
   return reply !== undefined;

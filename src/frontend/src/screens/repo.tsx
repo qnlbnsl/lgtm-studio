@@ -354,15 +354,14 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const [manualLead, setManualLead] = useState(false);
   const basic = entry?.kind === 'basic';
   const direct = scan.data?.directImport && (entry?.kind === 'import' || basic);
-  const importing = !direct && entry?.kind === 'import';
   const canChat = basic && !entry.pending;
   const choosing = direct && (!basic || canChat) && !scan.loading && !scan.error;
   const [showSettings, setShowSettings] = useState(false);
   const saved = entry?.kind === 'restore';
   const emptyChat = entry?.kind === 'active' || entry?.kind === 'ready';
-  const goal = customGoal ?? (emptyChat || saved || canChat ? '' : t('repositories.page.first_message_template'));
-  const ready = !scan.loading && !scan.error && (!entry || importing || canChat || emptyChat);
-  const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
+  const goal = customGoal ?? '';
+  const ready = !scan.loading && !scan.error && (!entry || canChat || emptyChat);
+  const canStart = ready && (!!goal.trim() || (!scan.data?.inventory && !(emptyChat || saved || canChat))) && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
@@ -418,18 +417,12 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ importRepository: importing, repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
-      if (scan.data?.inventory && importing) {
-        await scope.clients.files.repositorySetup({
-          checkout: { place: { case: 'folderId', value: scan.folder } },
-          action: 'register_tests', head: scan.data.inventory.head, expectedBranch: scan.data.inventory.branch,
-        }, actionOptions(scope, requestKey(), scope.signal));
-      }
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
       if (!reply) return setPhase('idle');
       // The agent joins through the watches, and its conversation then takes this column's place.
@@ -544,10 +537,6 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         {phase === 'idle' ? 'Use saved setup' : 'Restoring…'}
       </button></div>
     </div>}
-    {importing && <div class="col" style="gap:var(--space-2);overflow-wrap:anywhere">
-      <strong>Studio</strong>
-      <span>No saved setup was found on {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)}. Start an import to survey this repository.</span>
-    </div>}
     {!setupShown && field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
     {setupShown && <div class="col setup-recap">
       <strong>{canChat ? 'Basic setup saved' : basic ? 'Finish basic setup' : 'Set up this repository'}</strong>
@@ -614,11 +603,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       <button type="button" class="btn sm" onClick={() => edit(scan.refresh)}>Refresh setup</button>
     </div>}
     {ready && <>
-      {importing ? <details><summary>Edit import instructions</summary>{firstMessage}</details> : firstMessage}
+      {firstMessage}
       {chatSettings}
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
       <span class="row"><button type="submit" class="btn primary" disabled={!canStart || phase !== 'idle'} aria-busy={phase !== 'idle'}>
-        {phase === 'idle' ? importing ? 'Start import' : t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
+        {phase === 'idle' ? t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
       </button></span>
     </>}
   </form>;

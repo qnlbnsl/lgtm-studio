@@ -986,7 +986,7 @@ message RepositorySetupResponse {
   repeated string screens = 8;
   // The repository may already be importing through another checkout.
   string active_import_project_id = 9;
-  bool proposal_open = 10;
+  reserved 10;
   bool direct_import = 11;
   string basic_base = 12;
   string basic_branch = 13;

@@ -1968,7 +1968,7 @@ type PushBranch struct {
 	// The attached folder at resolved_path. The client checks it before it asks for credentials, and
 	// fails the push otherwise. Issue 1718.
 	FolderTarget *FolderTarget `protobuf:"bytes,6,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
-	// A verified import is always published from and to lgtm-studio-import.
+	// A verified import is always published to lgtm-studio-import.
 	VerifiedImport *VerifiedImportPush `protobuf:"bytes,7,opt,name=verified_import,json=verifiedImport,proto3" json:"verified_import,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -2068,8 +2068,10 @@ type VerifiedImportPush struct {
 	BasicOnly bool `protobuf:"varint,5,opt,name=basic_only,json=basicOnly,proto3" json:"basic_only,omitempty"`
 	// A full import may advance its own previously published basic setup.
 	PreviousBasic string `protobuf:"bytes,6,opt,name=previous_basic,json=previousBasic,proto3" json:"previous_basic,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// A replacement import uses its own local branch. Empty for the original branch.
+	ReplacementProjectId string `protobuf:"bytes,7,opt,name=replacement_project_id,json=replacementProjectId,proto3" json:"replacement_project_id,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *VerifiedImportPush) Reset() {
@@ -2140,6 +2142,13 @@ func (x *VerifiedImportPush) GetBasicOnly() bool {
 func (x *VerifiedImportPush) GetPreviousBasic() string {
 	if x != nil {
 		return x.PreviousBasic
+	}
+	return ""
+}
+
+func (x *VerifiedImportPush) GetReplacementProjectId() string {
+	if x != nil {
+		return x.ReplacementProjectId
 	}
 	return ""
 }
@@ -3092,7 +3101,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
 	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12I\n" +
 	"\x0fverified_import\x18\a \x01(\v2 .lgtm.link.v1.VerifiedImportPushR\x0everifiedImportB\x0f\n" +
-	"\r_first_commit\"\xe5\x01\n" +
+	"\r_first_commit\"\x9b\x02\n" +
 	"\x12VerifiedImportPush\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -3104,7 +3113,8 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\x0fverified_commit\x18\x04 \x01(\tR\x0everifiedCommit\x12\x1d\n" +
 	"\n" +
 	"basic_only\x18\x05 \x01(\bR\tbasicOnly\x12%\n" +
-	"\x0eprevious_basic\x18\x06 \x01(\tR\rpreviousBasic\"\xa4\x01\n" +
+	"\x0eprevious_basic\x18\x06 \x01(\tR\rpreviousBasic\x124\n" +
+	"\x16replacement_project_id\x18\a \x01(\tR\x14replacementProjectId\"\xa4\x01\n" +
 	"\fPushCheckout\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12/\n" +

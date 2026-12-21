@@ -233,6 +233,34 @@ func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
 	}
 }
 
+func TestImportReplacementKeepsArchivedCheckout(t *testing.T) {
+	for _, advanced := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		const oldBranch = "lgtm-studio-import"
+		old := f.request(oldBranch)
+		old.AgentId, old.ImportLead, old.WorktreeStartPoint = "old-import", true, &f.head
+		archived, reason := openWorktree(t.Context(), f.workspace, old.AgentId, old)
+		if archived == nil {
+			t.Fatal(reason)
+		}
+		defer archived.Dir.Close()
+		if advanced {
+			f.run(t, archived.Path, "commit", "--allow-empty", "-m", "Prior import")
+		}
+		tip := f.run(t, archived.Path, "rev-parse", "HEAD")
+		next := f.request(oldBranch + "-0190a000-0000-7000-8000-000000000001")
+		next.AgentId, next.ImportLead, next.WorktreeStartPoint = "next-import", true, &f.head
+		current, reason := openWorktree(t.Context(), f.workspace, next.AgentId, next)
+		if current == nil {
+			t.Fatal(reason)
+		}
+		defer current.Dir.Close()
+		if f.run(t, current.Path, "rev-parse", "HEAD") != f.head || f.run(t, archived.Path, "rev-parse", "HEAD") != tip || f.run(t, archived.Path, "branch", "--show-current") != oldBranch {
+			t.Fatal("The replacement moved the old checkout or started at the wrong commit")
+		}
+	}
+}
+
 func TestImportWorktreeContinuesAfterBasicMerge(t *testing.T) {
 	f := newWorktreeFixture(t)
 	const branch = "lgtm-studio-import"

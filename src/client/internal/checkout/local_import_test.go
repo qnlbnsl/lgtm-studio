@@ -8,7 +8,7 @@ import (
 )
 
 func TestLocalImportDelivery(t *testing.T) {
-	for _, scenario := range []string{"basic", "full", "changed", "dirty", "remote", "other base", "wrong type", "ignored file"} {
+	for _, scenario := range []string{"basic", "full", "replacement", "changed", "dirty", "remote", "other base", "wrong type", "ignored file"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newFixture(t)
 			c := f.open(t, f.main)
@@ -20,10 +20,15 @@ func TestLocalImportDelivery(t *testing.T) {
 			}
 			req := &link.CommitSetup{Head: head, ImportBranch: importBranch, LocalTargetBranch: "main", LocalImportCommit: saved.Commit, BasicOnly: true}
 			switch scenario {
-			case "full":
-				run(t, f.worktree, "switch", importBranch)
+			case "full", "replacement":
+				if scenario == "replacement" {
+					req.ImportBranch = "lgtm-studio-import-0190a000-0000-7000-8000-000000000001"
+					run(t, f.worktree, "switch", "-c", req.ImportBranch, saved.Commit)
+				} else {
+					run(t, f.worktree, "switch", importBranch)
+				}
 				work := f.open(t, f.worktree)
-				full, err := work.CommitSetup(ctx, &link.CommitSetup{Head: saved.Commit, ImportBranch: importBranch, Summary: "Imported guide."})
+				full, err := work.CommitSetup(ctx, &link.CommitSetup{Head: saved.Commit, ImportBranch: req.ImportBranch, Summary: "Imported guide."})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -45,7 +50,10 @@ func TestLocalImportDelivery(t *testing.T) {
 				write(t, filepath.Join(f.main, setupPath), "untouched")
 			}
 			result, err := c.CommitSetup(ctx, req)
-			if scenario != "basic" && scenario != "full" {
+			if scenario == "replacement" && run(t, f.main, "rev-parse", importBranch) != saved.Commit {
+				t.Fatal("The archived branch moved")
+			}
+			if scenario != "basic" && scenario != "full" && scenario != "replacement" {
 				if err == nil || run(t, f.main, "rev-parse", "HEAD") != head {
 					t.Fatal("advanced an unverified base")
 				}

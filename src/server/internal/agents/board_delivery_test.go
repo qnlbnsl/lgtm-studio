@@ -8,6 +8,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
@@ -246,5 +247,69 @@ func TestPersonalBoardDispatch(t *testing.T) {
 	}
 	if scalar[int](t, f, "SELECT count(*) FROM thread_items WHERE post_id IS NOT NULL") != 2 || scalar[int](t, f, "SELECT count(*) FROM agent_waiting_notices") != 0 {
 		t.Fatal("Unexpected pending or duplicate wakes.")
+	}
+}
+
+func TestSQLiteImportProjectActions(t *testing.T) {
+	f := newArchitectureChatFixture(t)
+	if err := f.db.Migrate(t.Context(), append(workersParts(), chats.Migrations(), board.Migrations())...); err != nil {
+		t.Fatal(err)
+	}
+	lead := f.seedCountLead(t, f.machine, "stopped", false)
+	repo, folder := recordsID(t), recordsID(t)
+	service := projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		// Deletion also removes the project's requests from the watch.
+		if _, err := tx.Exec(ctx, "CREATE TABLE requests(id text, project_id text)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES($1,'Catalog','main',false)", repo); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES($1,$2,$3,'/work/catalog')", folder, repo, f.machine); err != nil {
+			return err
+		}
+		var project string
+		if err := tx.QueryRow(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,archived,import_request_id)
+ SELECT project_id,$2,$3,machine_id,id,'Catalog','The guide describes the repository','import','lgtm-studio-import','main',true,$4 FROM agents WHERE id=$1 RETURNING id`, lead, repo, folder, recordsID(t)).Scan(&project); err != nil {
+			return err
+		}
+		if err := service.RestoreAgentProject(ctx, tx, recordsID(t), project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Foreign restore: %v", err)
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		var state string
+		if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND folder_id=$2", repo, folder).Scan(&state); err != nil || state != "importing" {
+			t.Fatalf("Missing claim: %s %v", state, err)
+		}
+		if err := service.DeleteAgentProject(ctx, tx, repo, project); err == nil {
+			t.Fatal("Deleted an active import")
+		}
+		if err := service.ArchiveAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES($1,$2,'ready','saved')", repo, folder); err != nil {
+			return err
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.ArchiveAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.DeleteAgentProject(ctx, tx, recordsID(t), project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Foreign delete: %v", err)
+		}
+		if err := service.DeleteAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Deleted import restored: %v", err)
+		}
+		return tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND state='ready' AND commit_id='saved'", repo).Scan(&state)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -11,7 +11,18 @@ import (
 )
 
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
-	f := newFixture(t, "candidate")
+	testImportBaselineIsPrivateAndPinned(t, newFixture(t, "candidate"))
+}
+
+func TestSQLiteImportBaselineIsPrivateAndPinned(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "candidate.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testImportBaselineIsPrivateAndPinned(t, newFixtureFromStore(t, db))
+}
+
+func testImportBaselineIsPrivateAndPinned(t *testing.T, f *fixture) {
 	head := strings.Repeat("a", 40)
 	data := []byte("candidate")
 	if _, err := f.upload(t, f.header(head, data), data); err != nil {
@@ -45,6 +56,14 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
 			return err
+		}
+		worker := newID(t)
+		if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,start_id,run_id,last_turn,holds_folder,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
+VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'Read tests')`, worker, f.project, f.agentMachine, newID(t), newID(t), f.agent); err != nil {
+			return err
+		}
+		if _, _, err := importBaseline(ctx, tx, f.project, worker, f.agentMachine, req); err == nil {
+			t.Fatal("A non-lead could start the authorized import baseline")
 		}
 		failure := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{
 			Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
@@ -179,7 +198,7 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 				if !strings.Contains(detail, head+" · not run") || !strings.Contains(detail, "Deferred") || !strings.Contains(detail, "256 MiB") {
 					t.Fatal(detail)
 				}
-				if _, _, err := importBaseline(ctx, tx, f.project, &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
+				if _, _, err := importBaseline(ctx, tx, f.project, f.agent, f.agentMachine, &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
 					t.Fatal("Deferred baseline started")
 				}
 				return PromoteImport(ctx, tx, f.project)

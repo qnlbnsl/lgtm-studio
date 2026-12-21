@@ -127,9 +127,9 @@ message lgtm.link.v1.RequestChoice
 message lgtm.link.v1.QuestionAsked
   1 message string
   2 questions lgtm.link.v1.Question repeated
-  3 import_deliverables string repeated
   4 import_choice string
   5 suggested_options uint32 repeated
+  reserved 3-3
 message lgtm.link.v1.Question
   1 header string
   2 text string
@@ -509,6 +509,12 @@ message lgtm.link.v1.MergeProjectResult
 message lgtm.link.v1.ArchiveProjectRequest
   1 project_id string
 message lgtm.link.v1.ArchiveProjectResult
+message lgtm.link.v1.RestoreProjectRequest
+  1 project_id string
+message lgtm.link.v1.RestoreProjectResult
+message lgtm.link.v1.DeleteProjectRequest
+  1 project_id string
+message lgtm.link.v1.DeleteProjectResult
 message lgtm.link.v1.ListPlanRequest
 message lgtm.link.v1.ListPlanResult
   1 lines lgtm.link.v1.PlanLine repeated

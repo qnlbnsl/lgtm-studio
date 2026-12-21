@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
 // Share the public choice labels, never private owner notes. The agreed
@@ -30,16 +31,23 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 func importOpening(ctx context.Context, q querier, stage stageRow, goal string) (string, error) {
 	var b strings.Builder
 	if stage.PhaseID == "define" {
-		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments from the opening goal.\n")
+		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments.\n")
 	}
-	var head, testing, setup, run, failed string
+	var head, testing, setup, run, failed, parts string
 	var deferred bool
-	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred
- FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred)
+	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred,o.parts
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred, &parts)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
 	if err == nil {
+		if stage.PhaseID == "define" {
+			var selected []string
+			if parts != "" {
+				selected = strings.Split(parts, ",")
+			}
+			b.WriteString(roles.DiscoveryPrompt(head, selected) + "\n")
+		}
 		fmt.Fprintf(&b, "Original import commit %s.\n", head)
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved preparation policy %s.\n", setup)

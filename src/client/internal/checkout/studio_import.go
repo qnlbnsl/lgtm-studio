@@ -236,7 +236,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		}
 	}
 	// An import may upgrade its own committed basic document only in a clean worktree.
-	if automatic && req.ImportBranch == importBranch {
+	if automatic && importdestination.IsLocalBranch(req.ImportBranch) {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
 		if prior.BasicSetup || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {

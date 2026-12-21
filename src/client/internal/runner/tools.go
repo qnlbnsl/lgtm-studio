@@ -362,6 +362,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"stop": "asked"}
 	case *linkv1.CallToolResponse_ArchiveProject:
 		value = map[string]any{"archived": true}
+	case *linkv1.CallToolResponse_RestoreProject:
+		value = map[string]any{"restored": true}
+	case *linkv1.CallToolResponse_DeleteProject:
+		value = map[string]any{"deleted": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
 	case *linkv1.CallToolResponse_RepairCheckout:
@@ -1112,7 +1116,7 @@ var (
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
 	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
-		"stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
+		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
 )
 
@@ -1131,7 +1135,7 @@ var boardTools = map[string]bool{
 // absent, as for start_worker.
 var projectTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
-	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
+	"merge_project": true, "archive_project": true, "restore_project": true, "delete_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
 	"propose_promotion": true, "set_read_up": true,
 }
 
@@ -1205,9 +1209,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
 				"description": "Only during Define for a direct import. Give the question and evidence. For products add options with names and supporting paths, plus active_products. For previews offer only feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
-			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
-				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Omit automatic Studio setup, publishing and merging. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
-			"header": text(128, "A short header of the question. Absent for none."),
+			"header":          text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
 				"description": "The options to choose from. Absent for an answer in the owner's own words."},
 			"multiple": map[string]any{"type": "boolean", "description": "True when the owner may choose several options."},
@@ -1413,7 +1415,7 @@ func teamControlTool(name string) bool {
 	case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", answerWorkerTool:
 		return true
 	}
-	return boardTools[name] && !slices.Contains(projectChatToolNames, name)
+	return name != "post" && boardTools[name] && !slices.Contains(projectChatToolNames, name)
 }
 
 func (s toolScope) names() []string {
@@ -1425,7 +1427,7 @@ func (s toolScope) names() []string {
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-		case "ask_owner":
+		case "ask_owner", "run_tests":
 			return s.importWorker || (s.importLead && s.teamLead)
 		case browserTabTool:
 			return s.importLead || s.importWorker
@@ -1637,7 +1639,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		}, "task_id", "outcome", "summary")},
 		{"post", object("Use the Studio message board for all agent communication. Name one actor. A question with needs_reply opens a request. Only the addressee's first linked answer resolves it and wakes the author. Use note for passive team progress. Never repeat an automatic handoff. Check wake_outcomes for refusals.", map[string]any{
 			"action_required": flag("One targeted request, blocker or handoff requires work without an answer. Do not combine with needs_reply."),
-			"to_project_id":   str("Repository agent only. Name one work project on your machine."),
+			"to_project_id":   str("Repository agent or repository chat only. Name one active work or import project in this repository on any linked machine. Repository chats must use this field."),
 			"to_agent_ids":    list(16, path, "The agents that the post is for."),
 			"to_lead":         flag("True for your lead."),
 			"to_team":         flag("True for your team's channel."),
@@ -1719,7 +1721,7 @@ func projectToolDefinitions(str func(string) map[string]any,
 	words := func(description string, values ...string) map[string]any {
 		return map[string]any{"type": "string", "enum": values, "description": description}
 	}
-	project := map[string]any{"project_id": str("The identifier of a work project of your repository.")}
+	project := map[string]any{"project_id": str("The identifier of a work or import project of your repository.")}
 	return []toolSchema{
 		{"start_project", object("Start a work project of your repository on your machine, with a lead of its own. The lead "+
 			"works in a new worktree of your main checkout, on a branch of the project's own made from the head of the merge "+
@@ -1738,9 +1740,9 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"merge_target": text(255, "The branch that the project merges into. Absent for the repository's main branch."),
 			"plan_goal_id": str("A line of the plan that the project carries. Absent without one."),
 		}, "goal")},
-		{"list_projects", object("List each work project of your repository that is not archived, with its identifier, name, "+
+		{"list_projects", object("List each work or import project of your repository that is not archived, with its identifier, name, "+
 			"the lead's state, its branch, the state of its merge, and whether you started it.", map[string]any{})},
-		{"read_project", object("Read a work project: the lead's state, active turn and failure, the branch, the folder of its "+
+		{"read_project", object("Read a work or import project: the lead's state, active turn and failure, the branch, the folder of its "+
 			"worktree, the merge target, the state of its merge with its commit or its conflicted files, the lead's last answer, "+
 			"and each worker.", project, "project_id")},
 		{"message_project", object("Retired. Use post with to_project_id.", map[string]any{
@@ -1748,14 +1750,16 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"text":       text(32768, "The message."),
 		}, "project_id", "text")},
 		{"stop_project", object("Ask a project's lead and each of its living workers to stop.", project, "project_id")},
-		{"merge_project", object("Merge a project's branch into its merge target in your main checkout, without fast-forward. A "+
+		{"merge_project", object("Merge a work project's branch into its merge target in your main checkout, without fast-forward. A "+
 			"merge into the repository's main branch waits for the owner's approval; a merge into another branch is sent at once. "+
 			"A conflict is undone, and its files reach you in a notice. Returns sent, waiting_for_owner or already_merged.", map[string]any{
 			"project_id": project["project_id"],
 			"message":    text(4096, "The message of the merge commit. Absent for a message that names the project's branch."),
 		}, "project_id")},
-		{"archive_project", object("Archive a work project whose lead and workers have all stopped or failed. It leaves the tree, "+
-			"and its agents cannot be resumed.", project, "project_id")},
+		{"archive_project", object("Archive a work or import project whose lead and workers have all stopped or failed. It leaves the tree, "+
+			"and its agents cannot resume until restored.", project, "project_id")},
+		{"restore_project", object("Restore an archived work or import project of this repository on the owner's request. Only one import may be active.", project, "project_id")},
+		{"delete_project", object("Permanently delete an archived work or import project of this repository only on the owner's explicit request. Its checkout remains on disk.", project, "project_id")},
 		{"list_plan", object("List every line of your repository's plan, in its order, with its identifier, title, state, note "+
 			"and the project that carries it.", map[string]any{})},
 		{"set_plan_goal", object("Add a line to your repository's plan, at most 100 lines, or rewrite one line whole. Returns the "+

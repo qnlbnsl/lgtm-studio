@@ -12,7 +12,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -86,23 +85,6 @@ WHERE open AND kind = $8 AND `+condition+` RETURNING id`, append(append([]any{in
 // TurnEnded closes the open requests of the start's turn as "turn ended". The Agents part calls it
 // in the write that applies TurnEnded.
 func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
-	if s.imports != nil {
-		if err := s.missingImport(ctx, tx, agentID, startID, turn); err != nil {
-			return err
-		}
-		// A completed survey with nothing to import ends here. A pending
-		// ask_owner or a failed turn keeps the same survey available for retry.
-		if _, err := tx.Exec(ctx, `UPDATE repository_imports SET state='ready', proposal_id=NULL
- WHERE state='importing' AND NOT `+importscope.DirectProjectSQL+` AND repository_id IN (
- SELECT p.repository_id FROM projects p JOIN agents a ON p.lead_agent_id=a.id
- WHERE a.id=$1 AND a.start_id=$2 AND a.last_answer_turn=$3 AND p.kind='repository'
- AND NOT p.deleted AND NOT p.archived AND p.folder_id=repository_imports.folder_id
- AND NOT EXISTS(SELECT 1 FROM projects i WHERE i.import_source_agent_id=a.id AND NOT i.deleted AND NOT i.archived)
- AND NOT EXISTS(SELECT 1 FROM requests q WHERE q.agent_id=$1 AND q.by_tool AND q.open)
- )`, agentID, startID, turn); err != nil {
-			return err
-		}
-	}
 	return s.closeWhere(ctx, tx, link.UseFeedRefresh(ctx), webv1.RequestOutcome_REQUEST_OUTCOME_TURN_ENDED,
 		// A question of ask_owner outlives the turn that asked it. Stage 2, part 9, sprint I.
 		`agent_id = $2 AND start_id = $3 AND turn = $4 AND NOT by_tool`, agentID, startID, turn)

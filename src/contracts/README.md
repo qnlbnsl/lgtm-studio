@@ -331,7 +331,6 @@ In Personal and Connect, a client advertises this operation through `isolated_se
 Only the new client can create a basic setup on a separate branch from a read-only repository folder.
 The website supplies the observed branch and commit for either choice.
 A start after a skip must also identify the saved basic commit.
-Older clients retain the survey handoff.
 
 On 2026-12-19, link revision 4 added the Explorer worker role and the optional team_name field to StartWorkerRequest.
 In Personal and Connect, import discovery requires an updated client that can request an explorer.
@@ -343,7 +342,6 @@ On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWork
 In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
 A scout's report never counts as independent verification.
 An older client can omit the field.
-Existing survey handoffs keep their original workflow.
 
 On 2026-12-18, link revision 4 added the import scope question fields to `AskOwnerRequest` and `QuestionAsked`.
 In Personal and Connect, the import lead can ask about products, coverage, original designs and feasible previews.

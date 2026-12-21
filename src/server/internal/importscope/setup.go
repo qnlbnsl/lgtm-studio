@@ -2,16 +2,6 @@ package importscope
 
 import web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 
-// DirectProjectSQL distinguishes an import in its own worktree from a survey
-// run by the repository agent. Both use the same 'importing' setup state.
-// The outer query must use the full repository_imports table name.
-const DirectProjectSQL = `EXISTS (
- SELECT 1 FROM projects ip
- WHERE ip.repository_id=repository_imports.repository_id
- AND ip.import_request_id IS NOT NULL AND ip.import_start_commit IS NOT NULL
- AND NOT ip.deleted AND NOT ip.archived
-)`
-
 // SetupProblem is shared by owner actions and automatic delivery. An older
 // client's empty summary does not distinguish a missing file from a failed read.
 func SetupProblem(inv *web.RepositoryInventory) string {

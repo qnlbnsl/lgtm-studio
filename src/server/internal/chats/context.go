@@ -145,7 +145,7 @@ func projectBrief(ctx context.Context, tx *store.Tx, projectID string) (string, 
 SELECT p.goal, coalesce(s.phase_id, 'not recorded')
 FROM projects p JOIN repositories r ON r.id = p.repository_id AND NOT r.removed
 LEFT JOIN project_stages s ON s.project_id = p.id AND s.repository_id = p.repository_id
-WHERE p.id = $1 AND coalesce(p.kind, 'work') = 'work' AND NOT p.archived AND NOT p.deleted`, projectID).Scan(&goal, &phase)
+WHERE p.id = $1 AND coalesce(p.kind, 'work') IN ('work', 'import') AND NOT p.archived AND NOT p.deleted`, projectID).Scan(&goal, &phase)
 	if err != nil {
 		return "", err
 	}

@@ -1083,9 +1083,9 @@ message lgtm.link.v1.AskOwnerRequest
   8 task_id string optional
   9 statement uint32 optional
   10 grant lgtm.link.v1.LeadGrantKind
-  11 import_deliverables string repeated
   12 import_choice string
   13 active_products string repeated
+  reserved 11-11
 message lgtm.link.v1.AskOwnerResult
   1 request_id string
 enum lgtm.link.v1.LeadGrantKind

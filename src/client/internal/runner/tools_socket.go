@@ -413,7 +413,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
-		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
+		*linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
 		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()

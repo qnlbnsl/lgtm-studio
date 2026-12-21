@@ -17,7 +17,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -113,26 +112,18 @@ RETURNING s.size_bytes, s.sha256`, source.GetTreeId(), agentID, startID).Scan(&s
 		return nil, err
 	}
 	var repositoryID, projectID, projectKind string
-	var importing, staged, survey bool
-	var assignments string
+	var importing bool
 	err = tx.QueryRow(ctx, `
-SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL, p.import_start_commit IS NOT NULL, p.import_deliverables,
-    coalesce(p.kind,'work')='repository' AND EXISTS (SELECT 1 FROM repository_imports
-     WHERE repository_imports.repository_id=p.repository_id AND state='importing' AND NOT `+importscope.DirectProjectSQL+`)
+SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL
  FROM agents a JOIN projects p ON p.id = a.project_id
-WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing, &staged, &assignments, &survey)
+WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The agent belongs to no repository.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	// Honor already commissioned diagnostics from older installations. New
-	// surveys cannot run tests. Direct imports require a separate owner decision.
-	direct := importing && (staged || !legacyTestAssignment(assignments))
-	if survey {
-		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, importscope.HealthCorrection)
-	}
+	// An import's baseline run needs a separate owner decision.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", repositoryID); err != nil {
 		return nil, err
 	}
@@ -144,9 +135,9 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	if err != nil {
 		return nil, err
 	}
-	if direct {
+	if importing {
 		var previous string
-		effective, previous, err = importBaseline(ctx, tx, projectID, req)
+		effective, previous, err = importBaseline(ctx, tx, projectID, agentID, machineID, req)
 		if err != nil {
 			return nil, err
 		}
@@ -156,46 +147,20 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		found = true
 	}
 	approvedDigest := effective.SHA256
-	if importing && !direct && source.Definition == nil {
-		// A repository without test settings may still use its preset.
-		// A missing file must never bypass an approval or an open decision.
-		var proposed bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM test_proposals WHERE repository_id=$1)", repositoryID).Scan(&proposed); err != nil {
-			return nil, err
-		}
-		if found || proposed {
-			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TEST_DEFINITION, "No tests ran. The import checkout has no .lgtm/tests.json. Check the source and report the missing configuration to the import lead.")
-		}
-	}
 	usedPreset := !found
-	if !found && (!importing || source.Definition == nil) {
+	if !found && !importing {
 		effective, found, err = rememberSourcePreset(ctx, tx, repositoryID, source.GetMarkers())
 		if err != nil {
 			return nil, err
 		}
 	}
 	differs := false
-	if !direct && source.Definition != nil {
+	if !importing && source.Definition != nil {
 		proposalRunID := runID
-		if !found || importing {
+		if !found {
 			proposalRunID = ""
 		}
 		if differs, err = proposeDefinition(ctx, tx, repositoryID, proposalRunID, source.GetDefinition(), approvedDigest); err != nil {
-			return nil, err
-		}
-	}
-	if importing && differs {
-		return nil, waitForImportTests(ctx, tx, repositoryID, projectID, source.GetDefinition())
-	}
-	if importing && !direct && source.Definition != nil {
-		// A successful retry before the delivery loop runs needs no second wake.
-		var old string
-		err := tx.QueryRow(ctx, "DELETE FROM test_import_waits WHERE project_id=$1 RETURNING proposal_id", projectID).Scan(&old)
-		if err == nil {
-			if err := tx.RecordOnce(store.ChangeRef{Topic: bellTopic, Key: old, Change: store.Saved}); err != nil {
-				return nil, err
-			}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
 	}
@@ -232,7 +197,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		}
 	}
 	var project *string
-	if projectKind == "work" {
+	if projectKind == "work" || projectKind == "import" {
 		project = &projectID
 	}
 	_, err = tx.Exec(ctx, `
@@ -247,7 +212,7 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 	if err != nil {
 		return nil, err
 	}
-	if direct {
+	if importing {
 		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2,failed_baseline_commit='' WHERE project_id=$1", projectID, runID); err != nil {
 			return nil, err
 		}
@@ -852,9 +817,4 @@ func hexText(data []byte) string {
 func digestText(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hexText(sum[:])
-}
-
-func legacyTestAssignment(raw string) bool {
-	var titles []string
-	return json.Unmarshal([]byte(raw), &titles) == nil && slices.ContainsFunc(titles, importscope.TestExecution)
 }

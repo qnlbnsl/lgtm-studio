@@ -2648,11 +2648,6 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
   activeImportProjectId: string;
 
   /**
-   * @generated from field: bool proposal_open = 10;
-   */
-  proposalOpen: boolean;
-
-  /**
    * @generated from field: bool direct_import = 11;
    */
   directImport: boolean;

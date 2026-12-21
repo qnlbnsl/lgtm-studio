@@ -85,6 +85,46 @@ func texts(posts []*linkv1.PostView) []string {
 	return out
 }
 
+func TestRepositoryProjectPostAcrossMachines(t *testing.T) {
+	f := personalWorkflow(t)
+	var wakes wakeRecorder
+	wakes.install(f)
+	f.write("Set up a repository chat and remote import", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN kind text;
+ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+UPDATE projects SET kind='repository' WHERE id='p1';
+UPDATE projects SET kind='import', machine_id='m2', import_request_id='req' WHERE id='p2';
+UPDATE agents SET machine_id='m2' WHERE id='lead-2';
+UPDATE agents SET role='repository_chat' WHERE id='builder-1'`)
+		return err
+	})
+	target := "p2"
+	question := &linkv1.PostRequest{ToProjectId: &target, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Which products are included?", NeedsReply: true}
+	if _, err := f.post(lead, question); err == nil {
+		t.Fatal("A different repository received a question")
+	}
+	f.write("Link the import to the same repository", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET repository_id='r1' WHERE id='p2'")
+		return err
+	})
+	if _, err := f.post(builder2, question); err == nil {
+		t.Fatal("A worker addressed another project")
+	}
+	for _, author := range []string{lead, builder1} {
+		q, err := f.post(author, question)
+		if err != nil || !slices.Equal(wakes.take(), []string{"lead-2"}) {
+			t.Fatalf("Question from %s: %v", author, err)
+		}
+		_, err = f.post("lead-2", &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "The website.", ReplyToPostId: &q.PostId})
+		if err != nil || !slices.Equal(wakes.take(), []string{author}) {
+			t.Fatalf("Answer to %s: %v", author, err)
+		}
+		if got := texts(f.readPosts(author, false)); !slices.Equal(got, []string{"The website."}) {
+			t.Fatalf("Private reply for %s: %v", author, got)
+		}
+	}
+}
+
 // LA4's server half: a question that needs a reply wakes the lead, and the lead's reply answers it
 // and wakes the worker. A team note without a reply wakes no agent, and read_posts returns it once.
 func TestPostWakeRule(t *testing.T) {

@@ -582,12 +582,12 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         {(phase === 'delivery' || phase === 'publishing') && merge?.deliveryError && <p role="alert" class="warn-text">{merge.deliveryError}</p>}
         {project.importGithubRepository && phase === 'delivery' ? <>
           <h3 class="mc-label">GitHub delivery paused</h3>
-          <p>The verified work is safe on the import branch. Check access to {project.importGithubRepository} and confirm the original base is unchanged.</p>
+          <p>The verified work is safe on the import branch. Delivery requires access to {project.importGithubRepository} and an unchanged base branch.</p>
           <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Retry GitHub delivery</button>
         </> : project.importGithubRepository && phase === 'handover' ? <p>GitHub merged the import into {project.importGithubRepository}. Your local checkout was left alone.</p>
         : project.localImportBase && phase === 'delivery' ? <>
           <h3 class="mc-label">Local merge pending</h3>
-          <p>The verified setup is safe on the import branch. Check that {project.localImportBase} is clean and unchanged on the original machine and that no remote has been added.</p>
+          <p>The verified setup is safe on the import branch. A local merge requires a clean, unchanged {project.localImportBase} checkout on the original machine with no remote.</p>
           <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Retry local merge</button></div>
         </> : project.localImportBase && phase === 'handover' ? <p>Studio merged the verified import into {project.localImportBase} on the original machine.</p>
         : phase === 'delivery' ? <>
@@ -597,9 +597,9 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
             <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
           </div>
         </> : <p class="muted">{phase === 'publishing' ? (pull ? 'GitHub pull request #' + pull.number + ' is awaiting merge.' : 'Imported locally. Studio is preparing the GitHub pull request.')
-          : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
+          : phase === 'handover' ? 'The import is complete. Each deliverable includes its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
-          : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
+          : 'The import lead is preparing the requirements. After approval, independent deliverables can run together.'}</p>}
         {discovering && !agreed && <ImportDiscovery project={project} />}
         {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
@@ -616,7 +616,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       })}
       {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
-        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
+        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? 'Each proposal needs a decision before approval.' : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
             <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>

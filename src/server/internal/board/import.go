@@ -87,7 +87,7 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE project_stages SET end_result_revision=1, next_steps=$2 WHERE project_id=$1`, projectID, "Review the requirements with the import lead, then approve the deliverables."); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE project_stages SET end_result_revision=1, next_steps=$2 WHERE project_id=$1`, projectID, "Approval starts work on the agreed deliverables."); err != nil {
 		return err
 	}
 	for n, item := range items {

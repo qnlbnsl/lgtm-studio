@@ -164,7 +164,7 @@ type Agent struct {
 // IsLead reports whether the agent is a lead: a project lead or a team lead.
 func (a Agent) IsLead() bool { return a.Role == "lead" || a.Role == roleTeamLead }
 
-// A chat can read the project team channel but takes no assignments or posts.
+// A chat takes no team assignments. Repository chats can address project leads directly.
 func (a Agent) isChat() bool {
 	return a.Role == "project_chat" || a.Role == "repository_chat" || a.Role == "global_chat"
 }

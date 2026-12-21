@@ -20,7 +20,7 @@ SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, bran
         SELECT r.name FROM repositories r WHERE r.id = projects.repository_id AND r.removed
             AND (NOT r.tracked OR projects.kind IS DISTINCT FROM 'repository')
     ) END,
-    coalesce(import_source_agent_id,''),coalesce(import_request_id,''),import_deliverables,
+    coalesce(import_request_id,''),import_deliverables,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
     ` + projectSettingsColumns + `
 FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
@@ -103,7 +103,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch, &project.Code,
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
 		&project.ReadOnlyFolders, &project.RemovedMachineName, &project.RemovedRepositoryName,
-		&project.ImportSourceAgentId, &project.ImportRequestId, &deliverables,
+		&project.ImportRequestId, &deliverables,
 		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
 		settings.targets()...)...); err != nil {
 		return nil, err
@@ -127,12 +127,14 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		project.Kind = webv1.ProjectKind_PROJECT_KIND_WORK
 	case *kind == projectKindRepository:
 		project.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	case *kind == projectKindImport:
+		project.Kind = webv1.ProjectKind_PROJECT_KIND_IMPORT
 	}
 	return &project, nil
 }
 
 func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) error {
-	if p.ImportRequestId == "" || p.ImportSourceAgentId != "" {
+	if p.ImportRequestId == "" {
 		return nil
 	}
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
