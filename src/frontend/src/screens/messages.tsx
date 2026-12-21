@@ -9,7 +9,7 @@ import {
   useQuery,
 } from '../lib';
 import {
-  agentOf, teamOf, teamName, archivedWorker, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
+  agentOf, teamOf, teamName, workerArchive, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
   requestLabel, taskByLabel, HARNESSES, permissionModesOf, machineOf, agentLabel, KIND_LABEL, subLabel,
   taskPath, CONTEXT_WARN_PERCENT, USAGE_WARN_PERCENT,
 } from '../data';
@@ -845,7 +845,8 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   const all = agentsOfProject(s, project.id); const teams = s.teams.filter((t) => t.project === project.id);
   const filter = !real || team === 'none' || teams.some((t) => t.id === team) ? team : null;
   // The project's lead is project-wide. Its own team ID also identifies its team's work and peers.
-  const archived = s.agents.filter((a) => a.project === project.id && archivedWorker(a));
+  const inArchive = workerArchive(s);
+  const archived = s.agents.filter((a) => a.project === project.id && inArchive(a));
   const showHistory = history && archived.length > 0;
   const roster = showHistory ? archived.sort((a, b) => b.startedAt - a.startedAt) : all;
   const agents = filter === 'none' ? roster.filter((a) => !a.team || (real && a.id === project.lead && a.team === project.lead))

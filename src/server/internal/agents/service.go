@@ -66,8 +66,11 @@ type Service struct {
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
 	// Direct imports have no parent to receive a worker notice.
-	ContinueImport  func(context.Context, *store.Tx, string) error
-	RetireCompleted func(context.Context) error
+	ContinueImport func(context.Context, *store.Tx, string) error
+	// A board also tracks claims that must survive a stopped worker.
+	WorkerBoard interface {
+		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
+	}
 	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.
 	waitNotices WaitNoticeFunc
 	// roles composes the role instructions of each start. Without it a start carries none.

@@ -438,6 +438,18 @@ func testWorkerHistory(t *testing.T, shared bool) {
 	if list, err := ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 0 {
 		t.Fatalf("active workers: %v (%v)", list, err)
 	}
+	f.service.WorkerBoard = b
+	storetest.Exec(t, f.observer, `INSERT INTO sprints (id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+	VALUES ('s',$1,'repo',1,'Review','Review',1,'build',1,1,'{}','',decode(repeat('00',32),'hex'))`, first.ProjectID)
+	storetest.Exec(t, f.observer, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,holder_agent_id,added_by_owner,files_changed)
+	VALUES ('repair',$1,'s',1,'Review','Check',3,'{}','{}','',1,'blocked',$2,false,'{}')`, first.ProjectID, first.ID)
+	if list, err := f.service.ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 1 || list[0].ID != first.ID {
+		t.Fatalf("lost stopped holder: %v (%v)", list, err)
+	}
+	storetest.Exec(t, f.observer, "UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id='repair'")
+	if list, err := f.service.ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 0 {
+		t.Fatalf("retained released holder: %v (%v)", list, err)
+	}
 	if _, err := WorkerOf(t.Context(), f.observer, r.LeadID, first.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -194,7 +194,7 @@ func (s *Service) ReadWorker(ctx context.Context, q machines.Querier, leadID, wo
 // ListWorkers reads the workers that the lead started, with their waits, as the package's
 // ListWorkers does.
 func (s *Service) ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
-	workers, err := ListWorkers(ctx, q, leadID)
+	workers, err := listWorkers(ctx, q, leadID, s.WorkerBoard != nil)
 	if err != nil {
 		return nil, err
 	}

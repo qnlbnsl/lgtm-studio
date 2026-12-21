@@ -568,7 +568,7 @@ export function teamName(team: Team | null | undefined): string {
   return team.area ? tx('data.team_name.with_area', { stage, area: team.area }) : tx('data.team_name.without_area', { stage });
 }
 export const teamsOf = (s: State, pid: Id): Team[] => s.teams.filter((t) => t.project === pid);
-export { agentsOfProject, agentsOfTeam, archivedWorker } from './worker-history';
+export { agentsOfProject, agentsOfTeam, workerArchive } from './worker-history';
 export const leadOf = (s: State, p: Project): Agent => agentOf(s, p.lead);
 // Whether a model takes an effort setting.
 export const hasEffort = (harness: string, model: string): boolean => !(HARNESSES[harness]?.noEffort || []).includes(model);

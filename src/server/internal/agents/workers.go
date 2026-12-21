@@ -1323,10 +1323,18 @@ WHERE w.id = $1 AND w.started_by_agent_id = $2`, workerID, leadID))
 // ListWorkers lists the current team. Archived sessions remain readable by ID.
 // Chats and project leads can share a parent with workers but have independent threads.
 func ListWorkers(ctx context.Context, q machines.Querier, leadID string) ([]Worker, error) {
+	return listWorkers(ctx, q, leadID, false)
+}
+
+func listWorkers(ctx context.Context, q machines.Querier, leadID string, withBoard bool) ([]Worker, error) {
+	// A stopped worker can still be responsible for a blocked task. Its
+	// lead needs that identifier until the task is assigned or released.
+	current := `w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed')`
+	if withBoard {
+		current += ` OR EXISTS (SELECT 1 FROM tasks t WHERE t.holder_agent_id=w.id)`
+	}
 	rows, err := q.Query(ctx, workerSelect+`
-WHERE w.started_by_agent_id = $1 AND
- (w.role NOT IN ('builder','test_writer','reviewer') OR w.state NOT IN ('stopped','failed'))
- ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
+WHERE w.started_by_agent_id = $1 AND (`+current+`) ORDER BY w.id LIMIT $2`, leadID, maxWorkersListed)
 	if err != nil {
 		return nil, err
 	}

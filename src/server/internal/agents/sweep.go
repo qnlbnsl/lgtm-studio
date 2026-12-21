@@ -35,8 +35,8 @@ func (s *Service) RunSweep(ctx context.Context, report func(error)) {
 	ticks := time.NewTicker(s.limits.Sweep)
 	defer ticks.Stop()
 	for ctx.Err() == nil {
-		if s.RetireCompleted != nil {
-			if err := s.RetireCompleted(ctx); err != nil && report != nil && ctx.Err() == nil {
+		if s.WorkerBoard != nil {
+			if err := s.WorkerBoard.RetireCompleted(ctx, s.StopWorker); err != nil && report != nil && ctx.Err() == nil {
 				report(err)
 			}
 		}

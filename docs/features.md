@@ -3843,6 +3843,7 @@ The owner decided on 2026-12-20 that an import uses the same worker lifecycle as
 The import wizard presents the workflow's choices.
 Each team numbers its active builders, test writers and reviewers separately.
 The Agents tab keeps ended sessions under Archived workers.
+A stopped worker with an unfinished task stays visible until the task is reassigned or closed.
 A task's history opens its worker by identifier even after the number has been reused.
 
 The original builder keeps the work through review.
