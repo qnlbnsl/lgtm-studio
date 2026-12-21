@@ -43,7 +43,7 @@ export const SAMPLE_PROGRESS: ProgressInput = {
     { sprintId: 'sp-api-tests', suite: 'server', directory: 'api-server/test', testsMapped: { count: 162, total: 0, totalKnown: false }, testsRun: { count: 0, total: 162, totalKnown: true } },
     { sprintId: 'sp-fe-ui', component: 'apps/frontend', suite: '', directory: '', screensRecorded: { count: 38, total: 38, totalKnown: true }, screensVerified: { count: 12, total: 38, totalKnown: true } },
     { sprintId: 'sp-fe-tests', suite: 'web', directory: 'apps/frontend/tests', testsMapped: { count: 232, total: 0, totalKnown: false }, testsRun: { count: 142, total: 232, totalKnown: true } },
-    { sprintId: 'sp-ui-kit', component: 'ui-kit', suite: '', directory: '', screensRecorded: { count: 46, total: 46, totalKnown: true }, screensVerified: { count: 46, total: 46, totalKnown: true } },
+    { sprintId: 'sp-ui-kit', component: 'ui-kit', suite: '', directory: '', componentsRecorded: { count: 46, total: 46, totalKnown: true }, componentsVerified: { count: 46, total: 46, totalKnown: true } },
     { sprintId: '', suite: 'sdk', directory: 'SDK/tests', testsMapped: { count: 900, total: 0, totalKnown: false }, testsRun: { count: 900, total: 900, totalKnown: true } },
   ],
   agentsWorking: 3,

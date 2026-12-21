@@ -28,6 +28,10 @@ test('paused work keeps every question, and a finished sprint does not hide an o
 test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {
   const [discovery, screens, tests] = group('running');
   expect(discovery.estimate).toBeUndefined();
+  expect(group('done')[1]).toMatchObject({ primary: 'components_verified', done: 46, total: 46, pct: 100, measures: [
+    { id: 'components_recorded', count: 46, total: 46 },
+    { id: 'components_verified', count: 46, total: 46 },
+  ] });
   expect(screens).toMatchObject({ primary: 'screens_verified', done: 12, total: 38, pct: 32, estimate: { low: 60, high: 120 } });
   expect(screens.measures).toEqual([
     { id: 'screens_recorded', count: 38, total: 38, pct: 100 },
@@ -188,6 +192,21 @@ test('documenting commands never adds executable work or blocks a mixed baseline
   expect(mixed.overall).toMatchObject({ pct: 100, total: 3, done: 3, deliverables: 1, deliverablesDone: 1 });
 });
 
+test('a standalone component and a screen with the same identifier count separately and shared demos count once', () => {
+  const done = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'kit', component: 'kit', directory: 'kit/src', suite: '' };
+  const demo = { ...part, componentId: 'search', componentsRecorded: done, componentsVerified: done };
+  const input: ProgressInput = { ...empty, cells: [{ kind: 'interface', component: 'kit', selected: true }],
+    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
+      { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
+  const result = buildProgress(input);
+  expect(result.groups[0].items[0]).toMatchObject({ primary: 'interface_verified', done: 1, total: 2, pct: 50 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(buildProgress({ ...input, parts: [demo, { ...demo, sprintId: 'other' }] }).overall)
+    .toMatchObject({ done: 1, total: 1, pct: 100 });
+});
+
 test('Skip previews leaves the agreed guide and any separate substitute in the total', () => {
   const guide = { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } };
   const scope: ProgressInput = { ...empty, decision: { path: 'now', tests: false, screens: false, suites: [] },
@@ -217,4 +236,24 @@ test('each assigned component shows its review of a shared page while overall co
   expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverablesDone: 2 });
   parts[1].screensVerified = { ...measure, count: 0 };
   expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+});
+
+test('shared pages and library demos with the same identifier each contribute once across owners', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const owners = ['apps/web', 'packages/kit'];
+  const input: ProgressInput = {
+    ...empty,
+    cells: owners.map(component => ({ kind: 'interface', component, selected: true })),
+    sprints: owners.map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    parts: owners.flatMap((component, i) => {
+      const part = { sprintId: component, component, directory: '', suite: '' };
+      return [
+        { ...part, screenId: 'search', screensRecorded: measure, screensVerified: measure },
+        { ...part, componentId: 'search', componentsRecorded: measure, componentsVerified: { ...measure, count: 1 - i } },
+      ];
+    }),
+  };
+  const result = buildProgress(input);
+  expect(result.groups[0].items.map(x => x.pct)).toEqual([50, 50]);
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
 });

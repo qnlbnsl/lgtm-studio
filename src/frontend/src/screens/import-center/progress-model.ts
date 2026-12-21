@@ -4,7 +4,7 @@ import { scopeWork, type Capability, type Decision, type Estimate, type Scope, t
 
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved' | 'documentation';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
-export type MeasureId = 'screens_recorded' | 'screens_verified' | 'tests_mapped' | 'tests_run';
+export type MeasureId = 'screens_recorded' | 'screens_verified' | 'components_recorded' | 'components_verified' | 'interface_verified' | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
   id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
@@ -36,7 +36,7 @@ export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; o
 
 const OK = new Set(['reported', 'reused', 'mapped']);
 const BAD = new Set(['failed', 'interrupted', 'blocked']);
-const MEASURES: MeasureId[] = ['screens_recorded', 'screens_verified', 'tests_mapped', 'tests_run'];
+const MEASURES: MeasureId[] = ['screens_recorded', 'screens_verified', 'components_recorded', 'components_verified', 'tests_mapped', 'tests_run'];
 const percent = (done: number, total: number) => done === total ? 100 : Math.min(99, Math.round(done / total * 100));
 
 function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
@@ -63,7 +63,13 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
     }
     // Recording alone cannot complete verification. Mapping alone cannot
     // complete an authorized run. Both stages remain visible in the row.
-    const primary = item.measures.at(-1);
+    let primary = item.measures.at(-1);
+    const screens = row.measures?.screens_verified, components = row.measures?.components_verified;
+    if (screens && components) {
+      const count = screens.count + components.count;
+      const total = screens.totalKnown && components.totalKnown ? screens.total + components.total : undefined;
+      primary = { id: 'interface_verified', count, total, pct: total ? percent(count, total) : undefined };
+    }
     if (primary) {
       item.primary = primary.id;
       item.done = primary.count;

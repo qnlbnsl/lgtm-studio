@@ -9,12 +9,13 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
-	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable"} {
+	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable", "library"} {
 		t.Run(scenario, func(t *testing.T) { testImportInventory(t, newFixture(t), scenario) })
 	}
 }
@@ -25,6 +26,10 @@ func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
 
 func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	b := f.board
+	goal, inventory := "- [screens:2] Save both pages.", "Screens: home, settings"
+	if scenario == "library" {
+		goal, inventory = libraryGoal, "Screens: none\nComponents: home, settings"
+	}
 	var id string
 	var tasks []string
 	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
@@ -45,13 +50,24 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		if err != nil {
 			return err
 		}
+		if scenario == "library" {
+			if _, err := tx.Exec(ctx, `UPDATE projects SET import_deliverables='["Record sample-data mockups"]' WHERE id='p1'`); err != nil {
+				return err
+			}
+		}
 		if _, err = b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 			return err
 		}
-		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+		draft, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{
+			Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: goal}},
+		})
+		if err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `UPDATE sprints SET goal='- [screens:2] Save both pages.' WHERE project_id='p1' RETURNING id`).Scan(&id); err != nil {
+		if err = b.AgreeEndResult(ctx, tx, "p1", draft.Revision); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND goal=$1", goal).Scan(&id); err != nil {
 			return err
 		}
 		if err = b.StartTeam(ctx, tx, lead, builder1, id, ""); err != nil {
@@ -64,7 +80,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		if err = move("decompose", "Screens: home, home"); err == nil {
 			t.Fatal("duplicate inventory accepted")
 		}
-		advanceImport(t, b, ctx, tx, id, "decompose", "Screens: home, settings")
+		advanceImport(t, b, ctx, tx, id, "decompose", inventory)
 		if err = move("execute", "I will handle this myself."); err == nil {
 			t.Fatal("unexplained solo work")
 		}
@@ -107,7 +123,12 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			second = "settings"
 		}
 		record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}}
-		if scenario == "automatic" || scenario == "progress" {
+		if scenario == "library" {
+			record.Screens = nil
+			for _, key := range []string{"home", "settings"} {
+				record.Components = append(record.Components, &linkv1.MockComponentRecord{Id: key, Name: key, SourcePath: "kit/src/" + key + ".tsx", DemoPath: "samples/" + key + ".html"})
+			}
+		} else if scenario == "automatic" || scenario == "progress" {
 			record.Screens[0].Path = "design/mockups/home.html"
 			record.Components = []*linkv1.MockComponentRecord{
 				{Id: "header", SourcePath: "apps/web/header/view.ts", ScreenIds: []string{"home"}},
@@ -133,13 +154,13 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 		}
 		r, err := PrepareImportReview(ctx, tx, lead, builder1)
-		if err != nil || !strings.Contains(r.Brief, "Screens: home, settings") || strings.Count(r.Brief, "verified by review task") != 2 {
+		if err != nil || !strings.Contains(r.Brief, inventory) || strings.Count(r.Brief, "verified by review task") != 2 {
 			t.Fatal("missing inventory", err)
 		}
 		if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 			return err
 		}
-		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
+		check := acceptance.Checks("sprint/"+id, goal, "")[0]
 		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
 		if scenario == "scoped" {
 			checks := acceptance.Checks("sprint/"+id, "- [screens:2] Keep both.\n- [screen:home] Verify home.", "")
@@ -229,6 +250,9 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				t.Fatal("stalled verification was retried", err)
 			}
 			return nil
+		}
+		if scenario == "library" {
+			return checkLibraryReview(t, ctx, tx, b, id, r, check)
 		}
 		checkOwners := func() {
 			t.Helper()
@@ -374,7 +398,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			return nil
 		}
-		if gap, err := inventoryGap(ctx, tx, "p1", id); err != nil || !strings.Contains(gap, "settings") {
+		if gap, err := inventoryGap(ctx, tx, "p1", id, []*acceptance.Check{check}); err != nil || !strings.Contains(gap, "settings") {
 			t.Fatal("substituted screen passed", gap, err)
 		}
 		if ok, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !ok {
@@ -467,4 +491,89 @@ func TestInventoryWithoutScreens(t *testing.T) {
 			t.Fatalf("lost an identifier in %q: %v", text, ids)
 		}
 	}
+}
+
+const libraryGoal = "- [components:standalone] Each control has a source and a working demo."
+
+func TestStandaloneComponentInventory(t *testing.T) {
+	if got := preserveRegistration(importStatement(importscope.Screens), libraryGoal); got != libraryGoal {
+		t.Fatal("the default page minimum survived a library-only selection", got)
+	}
+	if got := preserveRegistration(libraryGoal, "The library is recorded."); !strings.Contains(got, "[components:standalone]") {
+		t.Fatal("the component requirement disappeared", got)
+	}
+	for _, inventory := range []string{"Screens: none", "Components: none", "Components: button, button"} {
+		if checkInventory(libraryGoal, inventory) == nil {
+			t.Fatal("accepted incomplete inventory", inventory)
+		}
+	}
+	const inventory = "Screens: none\nComponents: button, field"
+	if err := checkInventory(libraryGoal, inventory); err != nil {
+		t.Fatal(err)
+	}
+	if checkInventory(libraryGoal+"\n- [components:linked] Pages.", inventory) == nil {
+		t.Fatal("standalone controls waived the linked page check")
+	}
+}
+
+func TestSQLiteImportStandaloneComponents(t *testing.T) {
+	testImportInventory(t, personalWorkflow(t), "library")
+}
+
+func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Board, id string, r ImportReview, check *acceptance.Check) error {
+	t.Helper()
+	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "kit", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: true}}}
+	progress := func(want uint32, stale bool) {
+		t.Helper()
+		var out webv1.GetImportProgressResponse
+		if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Parts) != 2 || out.ScreensRecorded.GetTotal() != 0 || out.ComponentsRecorded.GetCount() != 2 ||
+			!out.ComponentsVerified.GetTotalKnown() || out.ComponentsVerified.Total != 2 || out.ComponentsVerified.Count != want {
+			t.Fatal("unexpected standalone progress", &out)
+		}
+		for _, part := range out.Parts {
+			if part.Component != "kit" || part.ComponentId == "" || part.ScreenId != "" || part.ScreensRecorded != nil || part.AcceptanceStale != stale {
+				t.Fatal("incorrect standalone assignment", part)
+			}
+		}
+	}
+	for i, outcome := range []string{"viewed", "changed", "changed"} {
+		target := "demo:home"
+		if i == 2 {
+			target = "demo:settings"
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte{byte('a' + i)}, outcome); err != nil {
+			return err
+		}
+		progress(uint32(i), false)
+		gap, repair, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], []*acceptance.Check{check})
+		if err != nil || repair || (gap == "") != (i == 2) || i == 0 && !strings.Contains(gap, "working interaction on demo:home") {
+			t.Fatal("demo verification did not require each interaction", gap, repair, err)
+		}
+	}
+	verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Checked both sources and observed changes in both demos."}],"findings":[]}`, check.Id)
+	if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+		return err
+	}
+	var phase string
+	if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+		t.Fatal(phase, err)
+	}
+	progress(2, false)
+	if sprint, reason, err := staleImport(ctx, tx, "p1"); err != nil || sprint != "" || reason != "" {
+		t.Fatal("delivery rejected the verified library", sprint, reason, err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+		return err
+	}
+	progress(0, true)
+	if _, err := tx.Exec(ctx, "UPDATE sprint_outputs SET text='Components: home, missing' WHERE sprint_id=$1 AND phase_id='inventory'", id); err != nil {
+		return err
+	}
+	if gap, err := inventoryGap(ctx, tx, "p1", id, []*acceptance.Check{check}); err != nil || !strings.Contains(gap, "missing inventory component missing") {
+		t.Fatal("a different demo replaced an agreed component", gap, err)
+	}
+	return nil
 }

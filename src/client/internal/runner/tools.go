@@ -1309,7 +1309,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		"website_value": str("The value on the website."),
 	}, "group", "name")
 	return []toolSchema{
-		{"record_mocks", object("Record the complete mockup inventory from a local commit. Include real components, source_path, demo_path and screen_ids. Compose interactive pages with sample data. Studio verifies the paths and serves previews without a push. For As you go, link each original screen source_path to its screen_ids before assigning edits. The call returns the revision and the screens whose pages changed. "+
+		{"record_mocks", object("Record the complete mockup inventory from a local commit. For imports include each source_path and a separate interactive demo_path. Link every screen that uses the component in screen_ids. For [components:standalone] use the IDs from the Components: inventory. Send empty screens and screen_ids arrays for a library alone. For [components:linked] compose interactive pages with sample data. Studio verifies the paths and serves previews without a push. For As you go, link each original screen source_path to its screen_ids before assigning edits. The call returns the revision and the screens whose pages changed. "+
 			"The request may hold at most 60 KiB.", map[string]any{
 			"commit":     commit,
 			"screens":    list(64, screen, "The screens of the mockups."),

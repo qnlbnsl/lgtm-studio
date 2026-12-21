@@ -2054,7 +2054,7 @@ export declare type ImportLeftOut = Message<"lgtm.v1.ImportLeftOut"> & {
 export declare const ImportLeftOutSchema: GenMessage<ImportLeftOut>;
 
 /**
- * ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+ * ImportProgressPart attaches counts to a screen, a standalone component or a group of tests.
  *
  * @generated from message lgtm.v1.ImportProgressPart
  */
@@ -2146,11 +2146,32 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
   runState: string;
 
   /**
-   * True if a completed screen assignment needs a fresh review.
+   * True if a completed interface assignment needs a fresh review.
    *
    * @generated from field: bool acceptance_stale = 13;
    */
   acceptanceStale: boolean;
+
+  /**
+   * The standalone component identifier, distinct from the selected directory.
+   *
+   * @generated from field: string component_id = 14;
+   */
+  componentId: string;
+
+  /**
+   * Standalone components recorded with a source and a separate demo.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure components_recorded = 15;
+   */
+  componentsRecorded?: ImportMeasure | undefined;
+
+  /**
+   * Standalone components whose demo passed browser verification.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure components_verified = 16;
+   */
+  componentsVerified?: ImportMeasure | undefined;
 };
 
 /**
@@ -2206,6 +2227,20 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportProgressPart parts = 6;
    */
   parts: ImportProgressPart[];
+
+  /**
+   * Distinct components recorded from the standalone inventories.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure components_recorded = 7;
+   */
+  componentsRecorded?: ImportMeasure | undefined;
+
+  /**
+   * Components verified by all assignments that own them.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure components_verified = 8;
+   */
+  componentsVerified?: ImportMeasure | undefined;
 };
 
 /**

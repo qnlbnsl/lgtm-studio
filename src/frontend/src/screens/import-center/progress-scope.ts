@@ -7,8 +7,9 @@ export interface Cell { kind: Capability; component: string; selected: boolean; 
 export interface Estimate { kind: Capability; component: string; low: number; high: number }
 export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
-  sprintId: string; directory: string; suite: string; screenId?: string;
+  sprintId: string; directory: string; suite: string; screenId?: string; componentId?: string;
   screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
+  componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
   testsMapped?: MeasureInput; testsRun?: MeasureInput;
 }
 export interface Decision { path: 'go' | 'skip' | 'now'; tests: boolean; screens: boolean; suites: readonly string[] }
@@ -39,6 +40,8 @@ function add(work: Work, part: Part) {
   const include = (id: MeasureId, m?: MeasureInput) => { if (m) measures[id] = merge(measures[id], m); };
   include('screens_recorded', part.screensRecorded);
   include('screens_verified', part.screensVerified);
+  include('components_recorded', part.componentsRecorded);
+  include('components_verified', part.componentsVerified);
   include('tests_mapped', part.testsMapped);
   include('tests_run', part.testsRun);
 }
@@ -46,6 +49,7 @@ function add(work: Work, part: Part) {
 const unique = <T>(items: T[]) => items.length === 1 ? items[0] : undefined;
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}/]+/gu, ' ').trim();
 const names = (s: string, path: string) => [path, display(path)].some(p => !!norm(p) && (' ' + norm(s) + ' ').includes(' ' + norm(p) + ' '));
+const interfacePart = (p: Part) => !!(p.screensRecorded || p.componentsRecorded);
 const namedPart = (s: SprintInput): Capability | undefined => {
   if (/\b(tests?|testing|suites?)\b/i.test(s.name)) return 'tests';
   if (/\b(screens?|interface|ui|mockups?)\b/i.test(s.name)) return 'interface';
@@ -68,11 +72,11 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       (component !== undefined && grid.some(c => !c.selected && c.component === component)));
     const ownerOf = (dir: string) => paths.filter(p => p === dir || dir.startsWith(p + '/')).sort((a,b) => b.length - a.length)[0];
     const skipped = leftOut.some(x => x.kind === kind);
-    const candidates = sprints.filter(s => namedPart(s) === kind && !parts.some(p => p.sprintId === s.id && (kind === 'tests' ? p.screensRecorded : p.testsMapped)));
-    const ofKind = parts.filter(p => p.kind ? p.kind === kind : kind === 'tests' ? !!p.testsMapped : !!p.screensRecorded);
+    const candidates = sprints.filter(s => namedPart(s) === kind && !parts.some(p => p.sprintId === s.id && (kind === 'tests' ? interfacePart(p) : p.testsMapped)));
+    const ofKind = parts.filter(p => p.kind ? p.kind === kind : kind === 'tests' ? !!p.testsMapped : interfacePart(p));
     const documentation = new Map(ofKind.filter(p => kind === 'tests' && p.component && !p.suite &&
       (p.testingStage === 'documentation' || p.testingStage === 'documented')).map(p => [p.component, p.testingStage]));
-    const screens = new Map<string, { rows: Work[]; part: Part }>();
+    const assets = new Map<string, { rows: Work[]; part: Part }>();
     // A named assignment can establish ownership for another review of
     // the same page whose combined inventory has no path of its own.
     const assigned = new Map<string, string>();
@@ -125,15 +129,17 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         pending.pending = true;
         continue;
       }
-      const previous = part.screenId && screens.get(part.screenId);
+      const asset = part.screenId ? 'screen:' + part.screenId : part.componentId && 'component:' + part.componentId;
+      const previous = asset && assets.get(asset);
       const row = previous && !component ? previous.rows[0]! : ensure(component, sp, part.suite || part.sprintId);
       if (part.acceptanceStale) row.stale = true;
       if (previous) {
-        // Shared inventories can require the same screen to pass two checks.
+        // Shared inventories can require the same asset to pass two checks.
         // It has one unit of weight and needs evidence for both assignments.
         if (sp) attach(row, sp);
         if (!previous.rows.includes(row)) previous.rows.push(row);
-        for (const key of ['screensRecorded', 'screensVerified'] as const) {
+        const measures = part.componentId ? ['componentsRecorded', 'componentsVerified'] as const : ['screensRecorded', 'screensVerified'] as const;
+        for (const key of measures) {
           const a = previous.part[key]!, b = part[key]!;
           previous.part[key] = { count: Math.min(a.count, b.count), total: 1, totalKnown: a.totalKnown && b.totalKnown };
         }
@@ -142,14 +148,15 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
           row.testingStage = part.testingStage;
           row.runState = part.runState;
         }
-        if (part.screenId) screens.set(part.screenId, { rows: [row], part: { ...part } });
+        if (asset) assets.set(asset, { rows: [row], part: { ...part } });
         else add(row, part);
       }
     }
-    for (const { rows, part } of screens.values()) {
+    for (const { rows, part } of assets.values()) {
       for (const [index, row] of rows.entries()) {
         add(row, part);
-        if (index > 0 && part.screensVerified) row.repeated = merge(row.repeated, part.screensVerified);
+        const verified = part.componentsVerified ?? part.screensVerified;
+        if (index > 0 && verified) row.repeated = merge(row.repeated, verified);
       }
     }
     for (const sp of candidates) {

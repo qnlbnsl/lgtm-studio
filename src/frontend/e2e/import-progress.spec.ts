@@ -111,3 +111,34 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await web.stop();
   }
 });
+
+test('the completed library counts 46 verified components with no screens', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    const open = await openDiscovery(page, web.origin);
+    await page.evaluate(({ project, extras, parts }) => {
+      const state = window.lgtm.store.state;
+      const sample = state.projects.find(p => p.id === project)!;
+      sample.importExtras = extras;
+      sample.sampleImportParts = parts;
+      state.sprints.push({ id: 'kit', project, name: 'User interface · Kit', phaseId: 'done', phase: 'Verified',
+        label: 'Kit', goal: 'Library', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'done', dependsOn: [] });
+    }, {
+      project: PROJECT,
+      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: [], cells: [{ component: 'kit', part: ImportPart.INTERFACE, selected: true }] },
+      parts: Array.from({ length: 46 }, (_, i) => create(ImportProgressPartSchema, {
+        capability: ImportPart.INTERFACE, sprintId: 'kit', component: 'kit', componentId: 'control-' + i, directory: 'kit/src',
+        componentsRecorded: { count: 1, total: 1, totalKnown: true }, componentsVerified: { count: 1, total: 1, totalKnown: true },
+      })),
+    });
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    const done = step.getByRole('list', { name: 'Done', exact: true });
+    await expect(done.locator('[data-measure="components_recorded"]')).toContainText('Components recorded 46 of 46 (100%)');
+    await expect(done.locator('[data-measure="components_verified"]')).toContainText('46 of 46 (100%)');
+    await expect(step.locator('[data-measure^="screens_"]')).toHaveCount(0);
+    await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  } finally {
+    await web.stop();
+  }
+});

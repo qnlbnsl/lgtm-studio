@@ -2,6 +2,7 @@ package mockups
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -133,7 +134,22 @@ VALUES ('project', 'repo', 'design', $1, true, true, $2)`, make([]byte, 32), rev
 }
 
 func TestImportComponentLinks(t *testing.T) {
-	db := migrated.NewStore(t, "import_links", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
+	checkImportComponentLinks(t, migrated.NewStore(t, "import_links", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
+}
+
+func TestSQLiteImportComponentLinks(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "components.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkImportComponentLinks(t, db)
+}
+
+func checkImportComponentLinks(t *testing.T, db *store.Store) {
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)`); err != nil {
 			return err
@@ -171,6 +187,29 @@ func TestImportComponentLinks(t *testing.T) {
 		check("settings")
 		c.ScreenIds = append(c.ScreenIds, "settings")
 		check("")
+		if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('u','p','r',3,'Kit','- [components:standalone] Library.',1,'collect',1,3,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('u',1,'inventory','Components: field',false)`); err != nil {
+			return err
+		}
+		field := &linkv1.MockComponentRecord{Id: "field", SourcePath: "kit/field.tsx", DemoPath: "sample/field.html"}
+		record.Components = append(record.Components, field)
+		check("")
+		field.DemoPath = field.SourcePath
+		check("separate interactive demo")
+		field.DemoPath = "sample/field.html"
+		c.ScreenIds = nil
+		check("back") // Only the assigned standalone component may omit its links.
+		if _, err := tx.Exec(ctx, "DELETE FROM sprints WHERE id IN ('s','t')"); err != nil {
+			return err
+		}
+		record.Screens = nil
+		record.Components = record.Components[1:]
+		check("")
+		field.SourcePath = ""
+		check("separate interactive demo")
 		return nil
 	})
 	if err != nil {

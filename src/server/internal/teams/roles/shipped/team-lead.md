@@ -27,6 +27,7 @@ For embedded documents, verify the expected content inside each visible frame in
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 A live check covers the served worktree only.
 Check the integrated, saved revision independently before handoff.
+For `[components:standalone]`, list the assigned identifiers on a `Components:` line, separated by commas. Record each source and separate interactive demo. Check every saved demo with desktop clicks that show a visible change. Link components to every screen that uses them. For a library alone, send empty `screens` and `screen_ids` arrays. For `[components:linked]`, keep the screen inventory and links.
 
 For ordinary work, you run the build loop for that sprint: you split it into tasks, start workers with LGTM Studio's tools, read their results, commit, and report to the project lead.
 Workers write the tests, the code and the reviews. You check their work and decide what happens next.
