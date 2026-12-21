@@ -332,6 +332,7 @@ func s1RepoCheckout(t *testing.T, checkout string) s1RepoCheckoutState {
 // TestS1RepoBranchRule proves the checks' reading of the branch rule on the design's own form, so
 // that a paired check that fails names the product and not the rule. It needs no database.
 func TestS1RepoBranchRule(t *testing.T) {
+	t.Parallel()
 	id := "01234567-89ab-cdef-0123-456789abcdef"
 	for name, want := range map[string]string{
 		"Build the import page now":                       "lgtm/build-the-import-page-abcdef",

@@ -11,6 +11,7 @@ import (
 // G13 checks that a linked worktree can commit while a project read-only folder cannot expose
 // the main checkout outside the owner's home.
 func TestIsolationExternalCheckout(t *testing.T) {
+	t.Parallel()
 	const goal, task = "external checkout goal", "external checkout worker"
 	const work, contents = "worker.txt", "the worker's commit\n"
 	f := newIsolationFixture(t, isolationBubblewrap(t))

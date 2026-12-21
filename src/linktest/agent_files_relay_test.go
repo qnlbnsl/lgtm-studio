@@ -87,6 +87,7 @@ func (p *agentFilesSidePeer) GetStartSecrets(_ context.Context, call *connect.Re
 // sprint 5 forward GetStartFiles and GetStartSecrets with the client's token and return the
 // server's answer. It needs no database.
 func TestAgentFilesPassTheRelayAndTheTap(t *testing.T) {
+	t.Parallel()
 	peer := new(agentFilesSidePeer)
 	_, handler := linkv1connect.NewLinkServiceHandler(peer)
 	upstream := httptest.NewUnstartedServer(handler)

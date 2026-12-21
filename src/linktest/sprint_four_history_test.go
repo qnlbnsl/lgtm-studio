@@ -24,6 +24,7 @@ import (
 )
 
 func TestSprintFourCorruptRequiredHistoryStops(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	r := startRelay(t, server.Link())
@@ -81,6 +82,7 @@ func requireSingleHistoryStop(t *testing.T, logs *diagnostics, code string) {
 }
 
 func TestServerAuthorityOnHistory(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("H1", parallel(testHistoryOlderFile))
 	t.Run("H2", parallel(testHistoryMissingFile))

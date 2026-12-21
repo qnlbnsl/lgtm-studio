@@ -12,6 +12,7 @@ import (
 // preview marks the report cut for display and leaves its command whole, so that the server tests
 // the owner's rules against it, while a shortened command is not whole.
 func TestRequestSubjectWholeApartFromDisplay(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, command, description string
 		cut, whole                 bool
@@ -21,6 +22,7 @@ func TestRequestSubjectWholeApartFromDisplay(t *testing.T) {
 		{"a_short_command_is_whole", "make release", "Run", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			session, _ := requestTestSession(t, claudeHarness)
 			request := requestTestPermission(t, `{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Run","kind":"execute","rawInput":{"command":"`+
 				tc.command+`","description":"`+tc.description+`"}},"options":`+requestTestOptions("allow-once", "allow_once", "reject", "reject_once")+`}`)
@@ -53,10 +55,12 @@ func jsonText(s string) string {
 // subject whole only when nothing between the harness and the report shortened, joined or changed
 // the part that a rule matches.
 func TestRequestSubjectNotWholeWhenLost(t *testing.T) {
+	t.Parallel()
 	session, _ := requestTestSession(t, claudeHarness)
 	fetch := requestCall{kind: "fetch"}
 
 	t.Run("a_host_cut_inside_the_address's_authority", func(t *testing.T) {
+		// Serial. The cases use the same session.
 		// The read bound of the address falls inside the host after the user part: the runner reads
 		// "example.c" of "example.com.elsewhere.org".
 		address := "https://" + strings.Repeat("u", requestURLRead-len("https://")-len("@example.c")) + "@example.com.elsewhere.org/x"
@@ -70,6 +74,7 @@ func TestRequestSubjectNotWholeWhenLost(t *testing.T) {
 		}
 	})
 	t.Run("a_command_joined_from_its_arguments", func(t *testing.T) {
+		// Serial. The cases use the same session.
 		execute := requestCall{kind: "execute"}
 		if asked := subjectTestAsk(t, session, "execute", "Run", `{"command":["git","commit","-m","a b"]}`, execute); asked.GetCommand() != "git commit -m a b" || asked.GetSubjectWhole() {
 			t.Fatalf("a joined command reads as %q, whole %t, want it not whole", asked.GetCommand(), asked.GetSubjectWhole())
@@ -82,6 +87,7 @@ func TestRequestSubjectNotWholeWhenLost(t *testing.T) {
 		}
 	})
 	t.Run("a_command_that_the_display_screening_changed", func(t *testing.T) {
+		t.Parallel()
 		masking, _ := requestTestSession(t, claudeHarness)
 		display := masking.filter.Display
 		masking.filter.Display = func(text string, limit int) string {
@@ -97,6 +103,7 @@ func TestRequestSubjectNotWholeWhenLost(t *testing.T) {
 		}
 	})
 	t.Run("a_tool_name_cut_by_the_tool_update", func(t *testing.T) {
+		t.Parallel()
 		codex, _ := requestTestSession(t, codexHarness)
 		long := strings.Repeat("t", toolNameRead+6)
 		for name, input := range map[string]string{

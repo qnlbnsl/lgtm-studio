@@ -47,6 +47,7 @@ func (r *fakeRepository) Facts(name string) *FileFacts { return r.facts[name] }
 func (r *fakeRepository) Language(name string) string { return LanguageOf(name) }
 
 func TestParseGoModReadsRequirementsAndLocalReplacements(t *testing.T) {
+	t.Parallel()
 	module := parseGoMod("services/shop", []byte(`module example.com/shop // the shop
 
 go 1.24
@@ -82,6 +83,7 @@ replace example.com/far => github.com/acme/far v1.2.3
 }
 
 func TestGoResolverLeadsImportsToFilesAndPackages(t *testing.T) {
+	t.Parallel()
 	repo := &fakeRepository{
 		files: map[string]string{
 			"go.mod":                       "module example.com/shop\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.7.2\n\tgolang.org/x/sync v0.10.0\n)\n\nreplace example.com/money => ./third/money\n",
@@ -152,6 +154,7 @@ func TestGoResolverLeadsImportsToFilesAndPackages(t *testing.T) {
 }
 
 func TestProgramKindReadsTheNameOfAProgram(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{
 		"lgtm-server": "server", "lgtm-client": "client", "shop-agent": "client", "api": "server", "webserver": "server",
 		"worker": "worker", "shopctl": "", "seed": "", "shopd": "", "web": "website", "desktop": "desktop", "shop-cli": "command",

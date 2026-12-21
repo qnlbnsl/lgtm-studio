@@ -9,6 +9,7 @@ import (
 )
 
 func TestWebsiteSettingsKeepRequestAndEffectiveStateSeparate(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/website-settings.txt")
 	settings := (&lgtmv1.ServiceSettings{}).ProtoReflect().Descriptor().Fields()
 	for _, name := range []protoreflect.Name{"site_enabled", "site_port", "site_check_interval_seconds"} {

@@ -249,6 +249,7 @@ func secretsOf(token string) []string {
 }
 
 func TestJoinCommitVerifiedEnrollment(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	useFakeClock(t)
 	f := newFolder(t)
 	var seen *linkv1.JoinRequest
@@ -346,6 +347,7 @@ func TestJoinCommitVerifiedEnrollment(t *testing.T) {
 	}
 	for name, reply := range badReplies {
 		t.Run("bad reply/"+name, func(t *testing.T) {
+			// Serial. The parent changes shared process state.
 			f := newFolder(t)
 			link, url := startLink(t, func(context.Context, *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
 				return connect.NewResponse(reply), nil
@@ -368,6 +370,7 @@ func TestJoinCommitVerifiedEnrollment(t *testing.T) {
 }
 
 func TestEnrollmentRejectsCertificatePinWithPlainHTTP(t *testing.T) {
+	t.Parallel()
 	server := Server{
 		Address:              "http://127.0.0.1:8787",
 		MachineID:            fakeMachineID,
@@ -376,12 +379,14 @@ func TestEnrollmentRejectsCertificatePinWithPlainHTTP(t *testing.T) {
 		CertificateKeySHA256: bytes.Repeat([]byte{0x44}, sha256.Size),
 	}
 	t.Run("SaveServer", func(t *testing.T) {
+		t.Parallel()
 		f := newFolder(t)
 		if err := SaveServer(f, server); !errors.Is(err, ErrEnrollmentInvalid) {
 			t.Fatalf("SaveServer with a pin on plain HTTP gave %v, want ErrEnrollmentInvalid", err)
 		}
 	})
 	t.Run("LoadServer", func(t *testing.T) {
+		t.Parallel()
 		f := newFolder(t)
 		data, err := json.Marshal(map[string]any{
 			"version":              1,
@@ -402,8 +407,10 @@ func TestEnrollmentRejectsCertificatePinWithPlainHTTP(t *testing.T) {
 }
 
 func TestJoinReusesDurableKey(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	for _, lost := range []string{"unavailable error", "aborted reply"} {
 		t.Run(lost, func(t *testing.T) {
+			// Serial. This case changes the shared joinNow setting.
 			useFakeClock(t)
 			f := newFolder(t)
 			var mu sync.Mutex
@@ -469,6 +476,7 @@ func TestJoinReusesDurableKey(t *testing.T) {
 	}
 
 	t.Run("a new process reuses the pending key", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		var keys [][]byte
@@ -492,6 +500,7 @@ func TestJoinReusesDurableKey(t *testing.T) {
 	})
 
 	t.Run("a committed identity prevents a second join", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		link, url := startLink(t, answerGood)
@@ -517,6 +526,7 @@ func TestJoinReusesDurableKey(t *testing.T) {
 	})
 
 	t.Run("an invalid identity file also prevents a join", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		link, url := startLink(t, answerGood)
@@ -536,7 +546,9 @@ func TestJoinReusesDurableKey(t *testing.T) {
 }
 
 func TestJoinRejectsAddressAndRedirect(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	t.Run("a token for another origin", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		linkA, urlA := startLink(t, answerGood)
@@ -558,6 +570,7 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 	})
 
 	t.Run("a redirect cannot reach a second server", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		linkB, urlB := startLink(t, answerGood)
@@ -584,6 +597,7 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 	})
 
 	t.Run("a signer other than the token's yields no identity", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		link, url := startLink(t, func(context.Context, *connect.Request[linkv1.JoinRequest]) (*connect.Response[linkv1.JoinResponse], error) {
@@ -602,6 +616,7 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 	})
 
 	t.Run("an oversized reply yields no identity and no echo", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		huge := strings.Repeat("A", 70<<10)
@@ -626,6 +641,7 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 	})
 
 	t.Run("a bad token reaches no server", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		link, url := startLink(t, answerGood)
 		good := goodSpec(url)
@@ -677,9 +693,11 @@ func TestJoinRejectsAddressAndRedirect(t *testing.T) {
 }
 
 func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	// Each of the five reasons stops at once and shows only its fixed code.
 	for _, reason := range []string{"token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed"} {
 		t.Run("reason "+reason, func(t *testing.T) {
+			// Serial. This case changes the shared joinNow setting.
 			clock := useFakeClock(t)
 			f := newFolder(t)
 			link, url := startLink(t, refuse(connect.CodePermissionDenied, reason))
@@ -721,6 +739,7 @@ func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
 	}
 	for _, c := range stops {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. This case changes the shared joinNow setting.
 			clock := useFakeClock(t)
 			f := newFolder(t)
 			link, url := startLink(t, refuse(c.code, c.reason))
@@ -743,6 +762,7 @@ func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
 	}
 
 	t.Run("the reply is lost and the token has expired", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		clock := useFakeClock(t)
 		f := newFolder(t)
 		var n atomic.Int32
@@ -768,6 +788,7 @@ func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
 	})
 
 	t.Run("the retries have a fixed total budget", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		clock := useFakeClock(t)
 		f := newFolder(t)
 		link, url := startLink(t, refuse(connect.CodeUnavailable, ""))
@@ -810,6 +831,7 @@ func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
 	})
 
 	t.Run("a cancelled context ends the retries", func(t *testing.T) {
+		// Serial. This case changes the shared joinNow setting.
 		useFakeClock(t)
 		f := newFolder(t)
 		ctx, cancel := context.WithCancel(context.Background())
@@ -837,6 +859,7 @@ func TestJoinRejectsExpiredAndRedactsRefusal(t *testing.T) {
 }
 
 func TestLoadServerRejectsUnsafeFile(t *testing.T) {
+	t.Parallel()
 	good := Server{
 		Address: "http://127.0.0.1:8787", MachineID: fakeMachineID,
 		ClientPublicKey: bytes.Repeat([]byte{0x07}, 32), PublicKey: serverKey.Public().(ed25519.PublicKey),
@@ -860,6 +883,7 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 	}
 
 	t.Run("a good file loads", func(t *testing.T) {
+		t.Parallel()
 		f := newFolder(t)
 		if err := os.WriteFile(f.Paths().Identity, fields(nil), 0o600); err != nil {
 			t.Fatal(err)
@@ -872,6 +896,7 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 	})
 
 	t.Run("an absent file", func(t *testing.T) {
+		t.Parallel()
 		f := newFolder(t)
 		if _, err := LoadServer(f); !errors.Is(err, ErrEnrollmentMissing) {
 			t.Fatalf("LoadServer gave %v, want ErrEnrollmentMissing", err)
@@ -967,6 +992,7 @@ func TestLoadServerRejectsUnsafeFile(t *testing.T) {
 	}
 	for name, setup := range invalid {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFolder(t)
 			setup(t, f)
 			if got, err := LoadServer(f); !errors.Is(err, ErrEnrollmentInvalid) {
@@ -989,6 +1015,7 @@ func write(t *testing.T, f *state.Folder, data []byte, mode os.FileMode) {
 }
 
 func TestJoinSyncFailureKeepsKey(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	useFakeClock(t)
 	f := newFolder(t)
 	link, url := startLink(t, answerGood)
@@ -1037,6 +1064,7 @@ func TestJoinSyncFailureKeepsKey(t *testing.T) {
 }
 
 func TestSaveServerSyncFailureKeepsFile(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	f := newFolder(t)
 	key, err := Create(f.Paths().Key)
 	if err != nil {
@@ -1061,6 +1089,7 @@ func TestSaveServerSyncFailureKeepsFile(t *testing.T) {
 }
 
 func TestJoinHostNameFollowsWireRules(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	sent := func(t *testing.T, name string) string {
 		t.Helper()
 		useFakeClock(t)
@@ -1119,6 +1148,7 @@ func TestJoinHostNameFollowsWireRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. The parent changes shared process state.
 			got := sent(t, c.in)
 			check(t, got)
 			if got != c.want {
@@ -1128,6 +1158,7 @@ func TestJoinHostNameFollowsWireRules(t *testing.T) {
 	}
 
 	t.Run("bytes that are not UTF-8", func(t *testing.T) {
+		// Serial. The parent changes shared process state.
 		for _, in := range []string{"ab\xffcd", "\xc3", long("a", 254) + "\xc3", "\xf0\x9f\x98", long("é", 130) + "\xe2\x82"} {
 			got := sent(t, in)
 			check(t, got)

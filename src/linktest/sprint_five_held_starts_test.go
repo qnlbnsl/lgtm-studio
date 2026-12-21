@@ -31,6 +31,7 @@ const (
 // (pairedParallel). Its longest case, ServerBehindUnknownStart/Queued, took 26 seconds of client, guard and server
 // round trips; it waits for no limit of the product.
 func TestSprintFiveHeldStarts(t *testing.T) {
+	t.Parallel()
 	t.Run("OldInventoryLostWelcome", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Retained", parallel(testHeldStartsLostWelcome))

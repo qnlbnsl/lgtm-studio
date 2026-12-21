@@ -14,6 +14,7 @@ import (
 )
 
 func TestSprint5RepositoryCreationPreparationTimeout(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newSprint5Peer(t)
 		store := mustCreate(t, f.opts.Folder, StoreOptions{})

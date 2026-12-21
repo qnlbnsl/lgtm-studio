@@ -16,6 +16,7 @@ import (
 // through the guard.
 
 func TestSignedIdentityInTheAgentsEnvironment(t *testing.T) {
+	// Serial. This case changes the process environment.
 	identity := &linkv1.GitIdentity{Name: "Maya Okafor", Email: "1+maya@users.noreply.github.com", Sign: true}
 	// The owner's pairs already give Git one setting.
 	env := []string{"PATH=/usr/bin", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.editor", "GIT_CONFIG_VALUE_0=vi",
@@ -55,6 +56,7 @@ func TestSignedIdentityInTheAgentsEnvironment(t *testing.T) {
 }
 
 func TestSandboxGitSettingsKeepTheSigningKeyLast(t *testing.T) {
+	t.Parallel()
 	planEnv := []string{"TMPDIR=/tmp", "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",
 		"GIT_CONFIG_KEY_1=push.gpgSign", "GIT_CONFIG_VALUE_1=false"}
 	env := gitenv.AppendConfig([]string{"PATH=/bin"}, gitenv.Setting{Key: "core.editor", Value: "vi"},
@@ -73,6 +75,7 @@ func TestSandboxGitSettingsKeepTheSigningKeyLast(t *testing.T) {
 }
 
 func TestSandboxSigningKeyShowsOnlyTheMachinesKey(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen is not installed.")
 	}

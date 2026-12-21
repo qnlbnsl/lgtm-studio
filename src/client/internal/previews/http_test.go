@@ -34,6 +34,7 @@ func runningPreview(t *testing.T) *Runner {
 // The server's request reaches the product on loopback with its method, target and body, without
 // the headers that name a hop, and the response comes back without them either.
 func TestExchangePassesARequestToLoopback(t *testing.T) {
+	t.Parallel()
 	runner := runningPreview(t)
 	request := &linkv1.HttpExchange{PreviewId: previewOne, Method: "POST", Target: "/echo?a=1", Headers: []*linkv1.HttpHeader{
 		{Name: "Host", Value: "display.example:8790"},
@@ -82,6 +83,7 @@ func TestExchangePassesARequestToLoopback(t *testing.T) {
 
 // A request for a preview that does not run, to another host, or with an upgrade is refused.
 func TestExchangeRefusals(t *testing.T) {
+	t.Parallel()
 	runner := runningPreview(t)
 	cases := []struct {
 		name    string
@@ -107,6 +109,7 @@ func TestExchangeRefusals(t *testing.T) {
 }
 
 func TestHTTPSPreviewPinsTheLocalServerAndNeverReplaysARequest(t *testing.T) {
+	t.Parallel()
 	var probes, posts atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
@@ -168,6 +171,7 @@ func TestHTTPSPreviewPinsTheLocalServerAndNeverReplaysARequest(t *testing.T) {
 }
 
 func TestPreviewReadinessRequiresAWebResponse(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
@@ -203,6 +207,7 @@ func TestPreviewReadinessRequiresAWebResponse(t *testing.T) {
 }
 
 func TestPreviewDiscoveryBeforeWebProbe(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, reply string
 		ready       bool
@@ -212,6 +217,7 @@ func TestPreviewDiscoveryBeforeWebProbe(t *testing.T) {
 		{"TLS alert", "\x15\x03\x03\x00\x02\x02\x28", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {

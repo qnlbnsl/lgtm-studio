@@ -38,6 +38,7 @@ const (
 // The check builds the client and the stand-in and starts a project lead, which can pass 20
 // seconds on a loaded host.
 func TestStageTwoRestG4Map(t *testing.T) {
+	t.Parallel()
 	f := newRestGFixture(t, true)
 	nine := &sprintNineFixture{sprintSevenFixture: f.sprintSevenFixture, starts: make(map[string]int)}
 	nine.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestCommandPartFindsMissingItemsOnAnotherRunner(t *testing.T) {
+	t.Parallel()
 	suite := &Suite{Key: "commands", Command: &CommandSuite{List: "printf 'present\\n'", Run: "true {item}"}}
 	kind := &commandKind{suite: suite}
 	w := &workspace{suite: suite, folders: partFolders{source: t.TempDir()}, env: os.Environ()}

@@ -95,11 +95,13 @@ const (
 var lifecycleReleaseKinds = []string{"agent_ended", "agent_start_failed"}
 
 func TestSprintFiveClientProcess(t *testing.T) {
+	t.Parallel()
 	if input := os.Getenv(lifecycleProcessVariable); input != "" {
 		// The subprocess runs the real client and leaves without the test framework's output.
 		os.Exit(runLifecycleClientProcess(input))
 	}
 	t.Run("Control", func(t *testing.T) {
+		t.Parallel()
 		t.Run("FileGate", testLifecycleFileGateControl)
 		t.Run("Launch", testLifecycleLaunchControl)
 	})
@@ -108,6 +110,7 @@ func TestSprintFiveClientProcess(t *testing.T) {
 // This group of 15 paired cases took 24 to 52 seconds alone with the race detector on 2026-11-29, four cases at a
 // time (pairedParallel). Its longest case took 19 seconds. ExpiredStop uses short limits of the stop and the sweep.
 func TestSprintFiveTermination(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Scripts", parallel(testLifecycleScriptControl))
@@ -127,6 +130,7 @@ func TestSprintFiveTermination(t *testing.T) {
 // This group took 25 seconds alone with the race detector on 2026-11-29, four cases at a time (pairedParallel). Its
 // longest case, StartTimeoutUnsent, took 16 seconds with a start lifetime of three seconds and a sweep of one second.
 func TestSprintFiveClientRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("Running", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, "") })
 	t.Run("BeforeStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleBeforeStarted) })
 	t.Run("AfterStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleAfterStarted) })
@@ -634,6 +638,7 @@ func testLifecycleScriptControl(t *testing.T) {
 		{"FailsSession", lifecycleFailsSession},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (agent).
 			checkout, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -1372,6 +1377,7 @@ func (p *lifecycleProcess) calls(t *testing.T, checkpoint string) []lifecycleFil
 }
 
 func testLifecycleFileGateControl(t *testing.T) {
+	t.Parallel()
 	gate := &lifecycleFileGate{dir: t.TempDir(), holds: []string{lifecycleBeforeFirstDial}}
 	p := &lifecycleProcess{control: gate.dir}
 	const startID = "10000000-0000-4000-8000-000000000061"
@@ -2087,6 +2093,7 @@ func requireLifecycleHeldThroughout(t *testing.T, records []*webv1.Agent, what s
 }
 
 func testLifecycleLaunchControl(t *testing.T) {
+	t.Parallel()
 	f := newLifecycleFixture(t, lifecycleOptions{process: true})
 	first := f.leg.observe().hello
 	if first.machineID != f.id || first.runID == "" {

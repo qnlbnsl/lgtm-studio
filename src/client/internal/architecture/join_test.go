@@ -8,6 +8,7 @@ import (
 )
 
 func TestWebMatchFindsTheEndpointOfACall(t *testing.T) {
+	t.Parallel()
 	l := &linker{byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
 	add := func(method, address string) *endpointGroup {
 		group := &endpointGroup{kind: KindHTTP, method: method, segments: webaddress.Segments(address), callers: map[string]int{}, id: strings.TrimSpace(method + " " + address)}
@@ -48,6 +49,7 @@ func TestWebMatchFindsTheEndpointOfACall(t *testing.T) {
 }
 
 func TestKeysJoinHandlersWithDeclarations(t *testing.T) {
+	t.Parallel()
 	l := &linker{byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
 	declare := func(kind, id string, keys ...string) *endpointGroup {
 		group := &endpointGroup{kind: kind, id: id, callers: map[string]int{}}

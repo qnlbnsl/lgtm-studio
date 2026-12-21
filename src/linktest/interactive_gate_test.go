@@ -37,6 +37,7 @@ type interactiveGateRecord struct {
 // mode for Claude Code. The case starts a server, a client and the stand-in, and waits for no limit
 // of the product.
 func TestInteractiveRequestsAndSteering(t *testing.T) {
+	t.Parallel()
 	const goal = "ASK make check; ASK make check; ASK git push"
 	const message = "Write the release notes too."
 	f := newInteractiveFixture(t)

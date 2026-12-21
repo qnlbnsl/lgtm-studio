@@ -8,6 +8,7 @@ import (
 )
 
 func TestCappedPostgresList(t *testing.T) {
+	t.Parallel()
 	if _, ok := postgresTools(t)["docker"]; !ok {
 		t.Skip("Docker with the PostgreSQL image is required")
 	}

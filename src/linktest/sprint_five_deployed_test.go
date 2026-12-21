@@ -71,13 +71,23 @@ var (
 // TestSprintFiveDeployed is the full private smoke of the exact candidate. Outside the
 // launcher's driver it skips at its one marked line. Inside the driver it never skips.
 func TestSprintFiveDeployed(t *testing.T) {
+	// Serial. The cases restart the same deployed stack.
 	stack := openDeployedStack(t)
 	// One real client helper and one scripted agent serve every machine of the run, so
 	// both digest controls name the same local executable.
 	tools := itemSevenTools(t, "", nil)
-	t.Run("HTTPS", func(t *testing.T) { testDeployedHTTPS(t, stack) })
-	t.Run("Lead", func(t *testing.T) { testDeployedLead(t, stack, tools) })
-	t.Run("AdapterDigest", func(t *testing.T) { testDeployedAdapterDigest(t, stack, tools) })
+	t.Run("HTTPS", func(t *testing.T) {
+		// Serial. The cases restart the same deployed stack.
+		testDeployedHTTPS(t, stack)
+	})
+	t.Run("Lead", func(t *testing.T) {
+		// Serial. The cases restart the same deployed stack.
+		testDeployedLead(t, stack, tools)
+	})
+	t.Run("AdapterDigest", func(t *testing.T) {
+		// Serial. The cases restart the same deployed stack.
+		testDeployedAdapterDigest(t, stack, tools)
+	})
 }
 
 // deployedStack is the launcher's owned stack, reached only through its loopback proxy.
@@ -837,6 +847,7 @@ func testDeployedAdapterDigest(t *testing.T, stack *deployedStack, tools itemSev
 	watches := openDeployedWatches(t, stack)
 
 	t.Run("Wrong", func(t *testing.T) {
+		// Serial. The cases restart the same deployed stack.
 		// Sample the processes from before the start until the refusal is reported.
 		var mu sync.Mutex
 		var seen []int
@@ -897,6 +908,7 @@ func testDeployedAdapterDigest(t *testing.T, stack *deployedStack, tools itemSev
 	})
 
 	t.Run("Matching", func(t *testing.T) {
+		// Serial. The cases restart the same deployed stack.
 		m := newDeployedMachine(t, stack, tools, tools.AdapterSHA256, "Matching digest fixture", deployedDescribeScenario)
 		m.requireWelcome(t, m.nextWelcomed(t, 60*time.Second, "the approved stream of the matching-digest machine"), "approved stream")
 		describe := m.wire.waitCommand(t, "the DescribeHarness command of the matching-digest machine", func(c itemSevenCommand) bool {

@@ -13,6 +13,7 @@ import (
 
 // This check starts a paired server and client and downloads the published artifact actions.
 func TestWorkflowCompatibilityAcrossTheLink(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	const file = ".github/workflows/compatibility.yml"

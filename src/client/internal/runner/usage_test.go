@@ -29,6 +29,7 @@ const (
 // The account key is made once, belongs to the owner only, and gives every reader the same
 // identifier for the same harness and subject.
 func TestUsageAccountIdentifier(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	key, err := loadUsageKey(root)
 	if err != nil || len(key) != usageKeySize {
@@ -60,6 +61,7 @@ func TestUsageAccountIdentifier(t *testing.T) {
 // A signed-in Claude Code description reads the account and the plan windows from the pinned
 // companion. Only the opaque identifier and the allowlisted windows leave the machine.
 func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	script := describeACPChoices("fixture", true, acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto")))
 
@@ -134,12 +136,14 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 		return report.GetDescription()
 	}
 	t.Run("without_an_address", func(t *testing.T) {
+		t.Parallel()
 		description := describeWith(t, claudeCompanionLines("")...)
 		if description.AccountId == nil || description.GetAccountId() != "" || description.GetAccountUsage() != nil {
 			t.Fatalf("A sign-in without an address was not reported as an unknown identity: %v.", description)
 		}
 	})
 	t.Run("failed_read", func(t *testing.T) {
+		t.Parallel()
 		description := describeWith(t, `{"type":"system","subtype":"init"}`,
 			`{"type":"control_response","response":{"subtype":"error","request_id":"lgtm-usage-1","error":"unsupported"}}`)
 		if description.AccountId != nil || description.GetAccountUsage() != nil {
@@ -152,6 +156,7 @@ func TestClaudeDescriptionReadsAccountUsage(t *testing.T) {
 // another or an unverifiable one fails with account changed, and a resume or an unbound start is
 // not checked. The client's runner rereads the limits once after an unexplained exhaustion.
 func TestStartChecksBoundAccount(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root := claimTestRoot(t)
 	launch := adapterLaunch{Program: build.agent, Args: []string{"unused"}, Members: map[string][32]byte{build.agent: build.digest}}
@@ -276,6 +281,7 @@ func TestStartChecksBoundAccount(t *testing.T) {
 // keeps a bucket's model, and drops a bucket that is not machine-readable. Without a verified
 // account the identity is unknown.
 func TestCodexUsageRead(t *testing.T) {
+	t.Parallel()
 	limits := `{"ordinaryUsageAllowed":false,` +
 		`"rateLimits":{"limitId":"single","primary":{"usedPercent":1,"windowDurationMins":300,"resetsAt":null}},` +
 		`"rateLimitsByLimitId":{` +
@@ -336,6 +342,7 @@ func TestCodexUsageRead(t *testing.T) {
 // overage, and its turn's end carries the tokens of each model in disjoint categories. A model that
 // the filter refuses joins the row without a model.
 func TestClaudeLiveLimitsAndTurnUsage(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	update := func(session, kind string) acpFields {
 		return acpFields{"method": "session/update", "params": acpFields{"sessionId": session, "update": acpFields{
@@ -397,6 +404,7 @@ func TestClaudeLiveLimitsAndTurnUsage(t *testing.T) {
 
 // Codex counts cached input inside input and has no cache writes.
 func TestCodexTurnUsageRows(t *testing.T) {
+	t.Parallel()
 	number := func(value float64) *float64 { return &value }
 	var row acpQuotaRow
 	row.Model = "gpt-fixture"
@@ -544,6 +552,7 @@ func waitUsageEvent(t *testing.T, mu *sync.Mutex, emitted *[]*linkv1.Event, nth 
 // A Codex start's relay forwards Codex's output unchanged, reports its limit update as a reading,
 // and drops the limits that follow an account update.
 func TestCodexUsageRelay(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root := claimTestRoot(t)
 	r, err := New(t.Context(), Options{
@@ -627,6 +636,7 @@ func TestCodexUsageRelay(t *testing.T) {
 // which its limit request was sent, not the time at which the probe ended, so that a live reading
 // that arrived meanwhile is newer and the server keeps it.
 func TestUsageProbeSampleTime(t *testing.T) {
+	t.Parallel()
 	// serve answers each request line of the probe with answer, and waits before the answer to the
 	// limit request, whose line contains limitMethod. It returns when that answer was written.
 	serve := func(t *testing.T, limitMethod string, answer func(line string) string, read func(*guardProcess) (usageAccount, error)) (usageAccount, time.Time, time.Time) {
@@ -670,10 +680,10 @@ func TestUsageProbeSampleTime(t *testing.T) {
 			t.Fatalf("The reading was sampled at %v, want before the answer at %v.", account.sampledAt, answered)
 		}
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
 	t.Run("codex", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
 		account, before, answered := serve(t, "account/rateLimits/read", func(line string) string {
 			switch {
 			case strings.Contains(line, `"initialize"`):
@@ -688,6 +698,9 @@ func TestUsageProbeSampleTime(t *testing.T) {
 		check(t, account, before, answered)
 	})
 	t.Run("claude", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
 		lines := claudeCompanionLines(usageFixtureEmail)
 		account, before, answered := serve(t, "get_usage", func(line string) string {
 			switch {
@@ -703,6 +716,7 @@ func TestUsageProbeSampleTime(t *testing.T) {
 }
 
 func TestOverlappingUsageReadsStayWithTheirAccountAndRevision(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	first := adapterLaunch{SignIn: &harnessSignIn{SignInID: signInTestID, CredentialRevision: 3}}
 	addUsageCompanion(t, &first, root)
@@ -733,6 +747,7 @@ func TestOverlappingUsageReadsStayWithTheirAccountAndRevision(t *testing.T) {
 }
 
 func TestUsageRefreshAfterTurn(t *testing.T) {
+	t.Parallel()
 	var u runnerUsage
 	now := time.Now()
 	for _, harness := range []string{"claude", "codex"} {
@@ -763,6 +778,7 @@ func TestUsageRefreshAfterTurn(t *testing.T) {
 }
 
 func TestCodexEmptyBucketsKeepDefaultWindow(t *testing.T) {
+	t.Parallel()
 	account, _ := runCodexProbe(t, `{"accountId":"fixture","rateLimitsByLimitId":{},"rateLimits":{"primary":{"usedPercent":17,"windowDurationMins":300}}}`)
 	if len(account.limits) != 1 || account.limits[0].GetUsedBasisPoints() != 1700 {
 		t.Fatalf("Missing fallback reading: %v", account.limits)

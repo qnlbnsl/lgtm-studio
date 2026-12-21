@@ -206,6 +206,7 @@ func cutoverLookup(record map[string]any, path string) any {
 // today and is a control: the example fits, and each broken variant names the
 // broken field without its value.
 func TestSprintFiveCutoverShape(t *testing.T) {
+	t.Parallel()
 	shape := readCutoverShape(t)
 	if err := checkCutoverRecord(shape, shape.Example); err != nil {
 		t.Fatalf("The example of the shared shape does not fit the shape: %v.", err)
@@ -407,6 +408,7 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 // client gets a revision 5 Welcome, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
+	t.Parallel()
 	shape := readCutoverShape(t)
 	target := openCutoverTarget(t)
 	record := runCutoverAdmission(t, target)

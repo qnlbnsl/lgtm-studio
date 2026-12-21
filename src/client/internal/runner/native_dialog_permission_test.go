@@ -17,6 +17,7 @@ import (
 // would report holds the secret neither when the program wrapped it over two rows nor when a
 // zero-width formatting mark divides it.
 func TestPermissionDialogKeepsARegisteredSecret(t *testing.T) {
+	t.Parallel()
 	const secret = "fixture-credential-7Q3xK9mZ2p"
 	const option = "   2. Yes, and always allow access to /checkout from this project"
 	data, err := os.ReadFile(filepath.Join("..", "screen", "testdata", "permission-proceed.json"))
@@ -50,6 +51,7 @@ func TestPermissionDialogKeepsARegisteredSecret(t *testing.T) {
 			option: "   2. Yes, and always allow access to /checkout/" + secret[:half] + "‎" + secret[half:] + " from this project"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := screen.New(120, 40)
 			s.Feed([]byte(strings.Replace(recorded, option, tc.option, 1)))
 			seen := screen.ForHarness("claude").Read(s)

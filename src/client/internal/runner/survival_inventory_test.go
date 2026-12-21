@@ -24,6 +24,7 @@ func inventoryOf(t *testing.T, r *Runner) *linkv1.HeldAgentStart {
 // A client that attached a start's keeper in its recovery names the start kept, with its own run,
 // and its end of every agent after a verified removal ends the agent and the keeper at once.
 func TestKeptStartInInventoryAndEndAgents(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("never")
 	f := newKeeperFixture(t, script)
 

@@ -19,6 +19,7 @@ import (
 // TestPastaForwardsNothing: pasta joins the namespace of the sandbox's first process with no port
 // forwarded in either direction and no address mapped to the machine's loopback (rule 53).
 func TestPastaForwardsNothing(t *testing.T) {
+	t.Parallel()
 	args := PastaArgs(SystemPasta, 4242)
 	if args[0] != SystemPasta || args[len(args)-1] != "4242" {
 		t.Fatalf("PastaArgs = %v, want pasta first and the process last", args)
@@ -43,6 +44,7 @@ func TestPastaForwardsNothing(t *testing.T) {
 // hands bubblewrap the two descriptors of the join after the plan's own (rule 52). The sandbox
 // shows the resolver file of the private network over the machine's.
 func TestBubblewrapCommandWithPrivateNetwork(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	plan, err := NewPlan(l.spec)
 	if err != nil {
@@ -106,6 +108,7 @@ func TestBubblewrapCommandWithPrivateNetwork(t *testing.T) {
 // TestUsePrivateNetworkRefusesAnUntrustedPasta: a pasta that the owner's user can change is not
 // used (rule 54), and the plan stays on the machine's network.
 func TestUsePrivateNetworkRefusesAnUntrustedPasta(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	plan, err := NewPlan(l.spec)
 	if err != nil {
@@ -127,6 +130,7 @@ func TestUsePrivateNetworkRefusesAnUntrustedPasta(t *testing.T) {
 // TestResolvConf: a loopback resolver of the machine is unreachable from the private network, so
 // the sandbox's file names DNSForward instead, which pasta maps to it. Other lines stay.
 func TestResolvConf(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ host, want string }{
 		"a loopback resolver": {
 			"# stub\nnameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n",
@@ -150,6 +154,7 @@ func TestResolvConf(t *testing.T) {
 
 // TestPrivateNetworkInFacts: the probe's state of the private network reaches Facts.isolation.
 func TestPrivateNetworkInFacts(t *testing.T) {
+	t.Parallel()
 	for state, want := range map[State]linkv1.IsolationState{
 		StateWorks:   linkv1.IsolationState_ISOLATION_STATE_WORKS,
 		StateMissing: linkv1.IsolationState_ISOLATION_STATE_MISSING,
@@ -192,6 +197,7 @@ func pastaProcesses() map[string]bool {
 // loopback port that the probe opened outside is unreachable, a name lookup works where the machine
 // resolves names, and pasta ends with the sandbox (rules 53, 55 and 56).
 func TestProbeOfThePrivateNetwork(t *testing.T) {
+	t.Parallel()
 	program := testBubblewrap(t)
 	pasta := testPasta(t)
 	before := pastaProcesses()
@@ -225,6 +231,7 @@ func TestProbeOfThePrivateNetwork(t *testing.T) {
 // TestProbeOfThePrivateNetworkWithoutPasta: a machine without pasta reports the private network
 // Missing and keeps a working sandbox, whose starts share the machine's network (rule 57).
 func TestProbeOfThePrivateNetworkWithoutPasta(t *testing.T) {
+	t.Parallel()
 	opts := probeLayout(t, testBubblewrap(t))
 	opts.Pasta = filepath.Join(t.TempDir(), "pasta")
 	result := Probe(context.Background(), opts)
@@ -237,6 +244,7 @@ func TestProbeOfThePrivateNetworkWithoutPasta(t *testing.T) {
 // lets the probe reach its port, and a pasta that fails ends the sandbox; both are Refused, and the
 // sandbox itself still works (rule 56).
 func TestProbeOfThePrivateNetworkRefusesALeak(t *testing.T) {
+	// Serial. This case changes the shared pastaArgs setting.
 	program := testBubblewrap(t)
 	testPasta(t)
 	for name, tc := range map[string]struct {
@@ -249,6 +257,7 @@ func TestProbeOfThePrivateNetworkRefusesALeak(t *testing.T) {
 		"fails": {func(string, int) []string { return []string{"/bin/false"} }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared pastaArgs setting.
 			if tc.needsGateway && len(gatewayAddresses()) == 0 {
 				t.Skip("the machine has no default gateway to map")
 			}
@@ -267,6 +276,7 @@ func TestProbeOfThePrivateNetworkRefusesALeak(t *testing.T) {
 
 // A cache copy needs its pinned digest, rather than system ownership.
 func TestPinnedPastaRequiresItsDigest(t *testing.T) {
+	t.Parallel()
 	data := []byte("#!/bin/sh\nexit 0\n")
 	path := filepath.Join(t.TempDir(), "pasta")
 	if err := os.WriteFile(path, data, 0o500); err != nil {
@@ -292,6 +302,7 @@ func TestPinnedPastaRequiresItsDigest(t *testing.T) {
 
 // The production probe accepts an installed copy without trusting arbitrary user programs.
 func TestProbeOfThePrivateNetworkWithPinnedPasta(t *testing.T) {
+	// Serial. This case changes the shared pastaArgs setting.
 	source := os.Getenv("LGTM_TEST_PASTA")
 	if source == "" {
 		source = testPasta(t)
@@ -329,6 +340,7 @@ func TestProbeOfThePrivateNetworkWithPinnedPasta(t *testing.T) {
 }
 
 func TestProbePrefersSystemPasta(t *testing.T) {
+	t.Parallel()
 	opts := probeLayout(t, testBubblewrap(t))
 	opts.Pasta = testPasta(t)
 	// A working trusted system program wins even when a cached candidate is unusable.

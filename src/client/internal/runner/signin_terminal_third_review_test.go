@@ -11,11 +11,13 @@ import (
 // The website and the emulator disagree on these operations after delayed wrap.
 // Neither display is a safe source for an automatically stored credential.
 func TestThirdReviewMarginMatchesWebsite(t *testing.T) {
+	t.Parallel()
 	for name, control := range map[string]string{
 		"erase to end of line":    "\x1b[K",
 		"cursor save and restore": "\x1b7\x1b8",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wire := signInScriptToken + "YZ" + control + "X\r\nStore this token securely."
 			store, reports, outcome := secondReviewConversation(t, wire)
 			_, puts, _ := store.state()
@@ -30,6 +32,7 @@ func TestThirdReviewMarginMatchesWebsite(t *testing.T) {
 }
 
 func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
+	t.Parallel()
 	controls := map[string]string{
 		"save": "\x1b7", "restore": "\x1b8", "cursor": "\x1b[D",
 		"erase line": "\x1b[K", "erase screen": "\x1b[2J",
@@ -52,6 +55,7 @@ func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
 		} {
 			for name, control := range controls {
 				t.Run(fmt.Sprintf("%d/%s/%s", columns, row, name), func(t *testing.T) {
+					t.Parallel()
 					for _, split := range []bool{false, true} {
 						var scanner claudeTokenScanner
 						scanner.resize(columns, 24)
@@ -98,6 +102,7 @@ func TestClaudeScreenPendingWrapRefusesControls(t *testing.T) {
 }
 
 func TestClaudeScreenPendingWrapAllowsTextAndLineBreaks(t *testing.T) {
+	t.Parallel()
 	for name, continuation := range map[string]string{
 		"print": "X\r\n", "carriage return": "\r\n", "line feed": "\n",
 		"rendition after print":           "X\x1b[0m\r\n",
@@ -105,6 +110,7 @@ func TestClaudeScreenPendingWrapAllowsTextAndLineBreaks(t *testing.T) {
 		"rendition after line feed":       "\n\x1b[0m",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wire := signInScriptToken + "YZ" + continuation + "Store this token securely."
 			for _, chunk := range []int{1, len(wire)} {
 				var scanner claudeTokenScanner
@@ -127,6 +133,7 @@ func TestClaudeScreenPendingWrapAllowsTextAndLineBreaks(t *testing.T) {
 		})
 	}
 	t.Run("cursor at margin without pending wrap", func(t *testing.T) {
+		t.Parallel()
 		var scanner claudeTokenScanner
 		defer scanner.close()
 		wire := strings.Repeat(" ", 79) + "\x1b[0m\r" + signInScriptToken + "\r\nStore this token securely."
@@ -140,6 +147,7 @@ func TestClaudeScreenPendingWrapAllowsTextAndLineBreaks(t *testing.T) {
 // Claude Code output at some window widths. Color changes and hyperlink ends
 // move no cursor in any terminal, so they must not refuse the sign-in.
 func TestClaudeScreenPendingWrapAllowsColorAndHyperlinkEnds(t *testing.T) {
+	t.Parallel()
 	pad := strings.Repeat(" ", 80-len(signInScriptToken))
 	for name, end := range map[string]string{
 		"color reset":    "\x1b[39m",
@@ -148,6 +156,7 @@ func TestClaudeScreenPendingWrapAllowsColorAndHyperlinkEnds(t *testing.T) {
 		"color then end": "\x1b[0m\x1b]8;;\a",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wire := pad + "\x1b[32m" + signInScriptToken + end + "\r\nStore this token securely."
 			store, reports, outcome := secondReviewConversation(t, wire)
 			_, puts, _ := store.state()

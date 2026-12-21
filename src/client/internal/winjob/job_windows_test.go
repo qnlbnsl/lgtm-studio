@@ -12,6 +12,7 @@ import (
 // Both the parent and its child are this test executable. No external
 // program or interactive session is required.
 func TestWindowsJobOwnsDescendants(t *testing.T) {
+	t.Parallel()
 	const helper = "STUDIO_JOB_TEST_ROLE"
 	executable, err := os.Executable()
 	if err != nil {

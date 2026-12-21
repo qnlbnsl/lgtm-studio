@@ -17,6 +17,7 @@ import (
 // The case starts a server, a client, a lead and two workers, so it takes longer than 20 seconds
 // on a loaded host; it waits for no limit of the product.
 func TestPartThreeABoard(t *testing.T) {
+	t.Parallel()
 	f := newPartThreeAFixture(t)
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)

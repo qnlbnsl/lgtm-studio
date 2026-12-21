@@ -39,6 +39,7 @@ func compatibilityCheckout(t *testing.T) (string, string, string) {
 }
 
 func TestCompatibilityListingKeepsTheLargeWorkflow(t *testing.T) {
+	t.Parallel()
 	_, checkout, _ := compatibilityCheckout(t)
 	reply, err := List(checkout)
 	if err != nil {
@@ -54,6 +55,7 @@ func TestCompatibilityListingKeepsTheLargeWorkflow(t *testing.T) {
 }
 
 func TestCompatibilityRunnerKeepsArtifactsAndSeparateMatrixLogs(t *testing.T) {
+	t.Parallel()
 	workspace, checkout, commit := compatibilityCheckout(t)
 	program := filepath.Join(t.TempDir(), "act-stand-in")
 	if err := os.WriteFile(program, []byte(`#!/bin/sh
@@ -112,6 +114,7 @@ func runCompatibility(t *testing.T, program, workspace, checkout, commit string)
 }
 
 func TestCompatibilityEventCarriesTypedInputs(t *testing.T) {
+	t.Parallel()
 	workflowFile, err := os.ReadFile("testdata/compatibility/ci.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +148,7 @@ func TestCompatibilityEventCarriesTypedInputs(t *testing.T) {
 }
 
 func TestCompatibilityRunnerUsesTheRegisteredFoldersToken(t *testing.T) {
+	t.Parallel()
 	workspace, checkout, commit := compatibilityCheckout(t)
 	program := filepath.Join(t.TempDir(), "act-stand-in")
 	if err := os.WriteFile(program, []byte(`#!/bin/sh
@@ -186,6 +190,7 @@ exit 1
 }
 
 func TestCompatibilityRefusesDeploymentJobs(t *testing.T) {
+	t.Parallel()
 	workflow := Parse(compatibilityFile, []byte(`on: push
 jobs:
   external:

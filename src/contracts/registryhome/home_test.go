@@ -6,6 +6,7 @@ import (
 )
 
 func TestRegistrySessionSizeIncludesEncodingOverhead(t *testing.T) {
+	t.Parallel()
 	for _, size := range []int{FileBytes, FileBytes + 1} {
 		doc, err := json.Marshal(Document{Agent: "fixture", Files: map[string][]byte{"auth.json": make([]byte, size)}})
 		if err != nil {

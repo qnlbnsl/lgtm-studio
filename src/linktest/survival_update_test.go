@@ -30,6 +30,7 @@ import (
 // TestSurvivalOtherKeeperProtocolEnds covers the client's half, and the server's automatic resume
 // after "client updated" is the same path as after "machine restarted", which V6 checks.
 func TestSurvivalUpdate(t *testing.T) {
+	t.Parallel()
 	t.Run("NextIdleMoment", parallel(testSurvivalUpdateHandover))
 }
 

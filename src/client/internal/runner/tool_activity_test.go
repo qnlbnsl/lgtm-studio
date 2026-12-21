@@ -8,8 +8,10 @@ import (
 )
 
 func TestNativeLateHooksLeaveTheNextInboxAlone(t *testing.T) {
+	t.Parallel()
 	for _, event := range []string{"PostToolUse", "PostToolUseFailure", "Stop", "StopFailure"} {
 		t.Run(event, func(t *testing.T) {
+			t.Parallel()
 			f := newTranscriptReviewFixture(t)
 			h := reviewHookState(f)
 			reviewApply(t, h, `"hook_event_name":"UserPromptSubmit","prompt":"Old","prompt_id":"old"`)
@@ -40,6 +42,7 @@ func TestNativeLateHooksLeaveTheNextInboxAlone(t *testing.T) {
 }
 
 func TestNativeToolResultsOnlyAdvanceTheirOwnTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Old","prompt_id":"old"`)
 	f.append(t, `{"type":"assistant","uuid":"first","message":{"content":[{"type":"tool_use","id":"shell","name":"Bash"}]}}`)
@@ -86,6 +89,7 @@ func TestNativeToolResultsOnlyAdvanceTheirOwnTurn(t *testing.T) {
 }
 
 func TestACPToolResultDoesNotCreateACall(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{"orphan", strings.Repeat("x", 128<<10)} {
 		script := toolUpdateFrame(`"toolCallId":"old",`+textContent(body)+`,"status":"completed","sessionUpdate":"tool_call_update"`) +
 			toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"current","status":"in_progress","title":"Current"`) +
@@ -100,6 +104,7 @@ func TestACPToolResultDoesNotCreateACall(t *testing.T) {
 }
 
 func TestACPToolFailureSurvivesStaleUpdates(t *testing.T) {
+	t.Parallel()
 	script := toolCallFrame(1, "tool_call", "in_progress", "Current") +
 		toolCallFrame(1, "tool_call_update", "completed", "") +
 		toolCallFrame(1, "tool_call_update", "pending", "") +
@@ -119,6 +124,7 @@ func TestACPToolFailureSurvivesStaleUpdates(t *testing.T) {
 }
 
 func TestACPUnboundBodyRespectsTheOutputBudget(t *testing.T) {
+	t.Parallel()
 	script := toolUpdateFrame(`"toolCallId":"call",` + textContent(strings.Repeat("x", 128<<10)) + `,"status":"failed","sessionUpdate":"tool_call"`)
 	rows, notes := runOutputReports(t, 4096, script)
 	if len(rows) != 1 || len(notes) != 1 || notes[0] != unboundToolDiagnostic || rows[0].GetTool().GetStatus() != linkv1.ToolStatus_TOOL_STATUS_FAILED {
@@ -127,6 +133,7 @@ func TestACPUnboundBodyRespectsTheOutputBudget(t *testing.T) {
 }
 
 func TestNativeQueuedAnswerEvidenceExpiresWithTheTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	h := reviewHookState(f)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Old","prompt_id":"old"`)
@@ -150,6 +157,7 @@ func TestNativeQueuedAnswerEvidenceExpiresWithTheTurn(t *testing.T) {
 }
 
 func TestACPOrphanDoesNotSplitTheAnswer(t *testing.T) {
+	t.Parallel()
 	script := outputTextFrame("Before ") +
 		toolUpdateFrame(`"toolCallId":"old","rawOutput":"late","status":"completed","sessionUpdate":"tool_call_update"`) +
 		outputTextFrame("after") +

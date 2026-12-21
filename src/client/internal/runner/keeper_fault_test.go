@@ -18,6 +18,7 @@ import (
 // keeper is marked gone. Before the fix, the client's reader closed the connection at once, the
 // keeper could miss EndNow, no release started, and a waiting command waited for ever.
 func TestKeeperRefusedReportEndsTheAgentOnce(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).frame(runnerText("a refused piece")).mark("first-read").wait("stay")
 	f := newKeeperFixture(t, script)
 	var refuseOnce sync.Once

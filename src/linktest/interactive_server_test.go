@@ -18,6 +18,7 @@ import (
 )
 
 func TestInteractiveServerAdvertisesOnlyTheProvenKeeper(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	clients := server.Clients(t)

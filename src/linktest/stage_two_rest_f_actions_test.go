@@ -18,6 +18,7 @@ import (
 // F1. The repository's four action files list with their triggers, jobs and steps, and each opens in
 // Files with the text of the repository.
 func TestStageTwoRestF1ListsAndOpensActions(t *testing.T) {
+	t.Parallel()
 	f := newRestFFixture(t, false)
 	files := f.list(t, &webv1.ListActionsRequest{RepositoryId: f.repositoryID})
 	paths := make([]string, 0, len(files))
@@ -83,6 +84,7 @@ func TestStageTwoRestF1ListsAndOpensActions(t *testing.T) {
 // The check starts a server, a client and a lead, and runs the pinned runner, so it can take longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
 	project, lead, _ := f.project(t, "Run the check of the project.", webv1.ProjectKind_PROJECT_KIND_UNSPECIFIED, nil)
@@ -169,6 +171,7 @@ func TestStageTwoRestF2RunProgressesAndEnds(t *testing.T) {
 // The check starts a server, a client and a lead, and runs the pinned runner five times, so it takes
 // longer than 20 seconds; it waits 2 seconds to see that a queued run stays queued.
 func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
 	project, lead, _ := f.project(t, "Run the failing actions.", webv1.ProjectKind_PROJECT_KIND_UNSPECIFIED, nil)
@@ -265,6 +268,7 @@ func TestStageTwoRestF3FailuresRefusalsAndCancellation(t *testing.T) {
 // The check starts a server, a client, a repository agent and a lead, so it can take longer than 20 seconds
 // on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
+	t.Parallel()
 	const repositoryGoal, leadGoal = "Merge the finished project.", "Run the check from the agent."
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
@@ -364,6 +368,7 @@ func TestStageTwoRestF3TriggersAndAgents(t *testing.T) {
 // The check starts a server, a client and a lead, and runs the pinned runner three times, so it can take
 // longer than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF4PastRunsMarkAndStatus(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
 	project, lead, _ := f.project(t, "Keep the full run green.", webv1.ProjectKind_PROJECT_KIND_UNSPECIFIED, nil)
@@ -439,6 +444,7 @@ func restFNewest(runs []*webv1.ActionRun, role webv1.ActionRole, branch string) 
 // The check starts a server, a client, a repository agent, a lead and a reviewer, so it can take longer
 // than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestF5MergeEvidence(t *testing.T) {
+	t.Parallel()
 	const repositoryGoal, leadGoal = "Merge the reviewed project.", "Build and review the feature."
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)

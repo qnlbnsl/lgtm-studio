@@ -20,6 +20,7 @@ import (
 //
 // Each case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintSevenTools(t *testing.T) {
+	t.Parallel()
 	t.Run("StartWorker", parallel(testSprintSevenStartWorker))
 	t.Run("WorktreeBranch", parallel(testSprintSevenWorktreeBranch))
 	t.Run("OtherLead", parallel(testSprintSevenOtherLead))

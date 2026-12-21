@@ -20,6 +20,7 @@ import (
 // TestWebsiteConnectionSettingsBrowser exercises the real settings watch and authenticated
 // reconnects through Chromium. It starts a browser but no harness.
 func TestWebsiteConnectionSettingsBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	read := openSettingsBrowser(t, server)
@@ -120,6 +121,7 @@ const websiteConnectionSettingsBrowser = openSettingsBrowserScript + `
 ` + closeSettingsBrowserScript
 
 func TestSettingsAccountClearBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	openSettingsBrowser(t, server)
@@ -169,6 +171,7 @@ VALUES ($1, $2, 'claude', repeat('a', 64), true, clock_timestamp(), false)`, row
 }
 
 func TestSettingsEmailBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	const username, password = "fixture-mail-user", "fixture-mail-password"
 	relay := carriers.NewSMTP(t, true, username, password)

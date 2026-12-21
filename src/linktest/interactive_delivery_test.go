@@ -138,6 +138,7 @@ func deliveryHooks(t *testing.T, scripts string) []string {
 // its receipt. The server sends it again with a newer dispatch order, the keeper admits that retry of
 // the same item, and the program answers it in the message's own turn.
 func TestInteractiveWithheldMessageGoesOutAgain(t *testing.T) {
+	t.Parallel()
 	const owner, message = "x8 the owner's prompt", "drop-once x8-dropped x8 the withheld message"
 	f, lead, keys := startDeliveryLead(t, "x8 goal")
 	defer explainDelivery(t, f, lead)()
@@ -174,6 +175,7 @@ func TestInteractiveWithheldMessageGoesOutAgain(t *testing.T) {
 // steered into it and has no turn of its own. The program's hooks name a new identifier at idle and
 // the running turn's identifier for a queued prompt; the Stop names the turn's last prompt.
 func TestInteractiveOneTurnTakesSeveralDeliveries(t *testing.T) {
+	t.Parallel()
 	const first, second, message = "slow-hook x8 the owner's first prompt", "x8 the owner's second prompt", "x8 the queued message"
 	f, lead, keys := startDeliveryLead(t, "x8 goal")
 	defer explainDelivery(t, f, lead)()
@@ -206,6 +208,7 @@ func TestInteractiveOneTurnTakesSeveralDeliveries(t *testing.T) {
 // into the owner's running turn. The owner's turn keeps its answer, its permission request and its
 // end, and the message is steered into it.
 func TestInteractiveDeliveryInsideTheOwnersTurn(t *testing.T) {
+	t.Parallel()
 	const owner, message = "ASK make check; slow-hook", "x8 the message beside the tool result"
 	f, lead, keys := startDeliveryLead(t, "x8 goal")
 	defer explainDelivery(t, f, lead)()
@@ -245,6 +248,7 @@ func TestInteractiveDeliveryInsideTheOwnersTurn(t *testing.T) {
 // server keeps the message, ends the turn with no answer, and sends it again with the line of a
 // possible repeat, and the program answers it in the message's own turn.
 func TestInteractiveIdleMessageGoesOutAgain(t *testing.T) {
+	t.Parallel()
 	const message = "drop-once x8-idle x8 the message lost at idle"
 	f, lead, _ := startDeliveryLead(t, "x8 goal")
 	defer explainDelivery(t, f, lead)()
@@ -271,6 +275,7 @@ func TestInteractiveIdleMessageGoesOutAgain(t *testing.T) {
 // program loses each typing of the message, the server sends it three times, and the third loss
 // settles it as not delivered, with the note that says so, and leaves the lead idle.
 func TestInteractiveIdleMessageLostThreeTimes(t *testing.T) {
+	t.Parallel()
 	const message = "drop-always x8 the message that is always lost"
 	f, lead, _ := startDeliveryLead(t, "x8 goal")
 	defer explainDelivery(t, f, lead)()

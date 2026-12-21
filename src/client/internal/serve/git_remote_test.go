@@ -14,6 +14,7 @@ import (
 )
 
 func TestGitRemoteServiceReplaysSettledFetch(t *testing.T) {
+	// Serial. This case changes the process environment.
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_CONFIG_HOME", root)

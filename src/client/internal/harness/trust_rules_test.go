@@ -45,6 +45,7 @@ func bookOf(gid uint32, users []bookUser, groups []bookGroup) accountBook {
 }
 
 func TestScanAcceptsFolderOfPrivateGroup(t *testing.T) {
+	// Serial. This case changes the shared loadAccounts setting.
 	cases := []struct {
 		name    string
 		book    func(gid uint32) accountBook
@@ -69,6 +70,7 @@ func TestScanAcceptsFolderOfPrivateGroup(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. This case changes the shared loadAccounts setting.
 			dir := filepath.Join(t.TempDir(), "versions", "1.0")
 			gid := groupWritable(t, dir)
 			withAccounts(t, c.book(gid))
@@ -87,6 +89,7 @@ func TestScanAcceptsFolderOfPrivateGroup(t *testing.T) {
 }
 
 func TestPrivateGroupOfAccountBook(t *testing.T) {
+	t.Parallel()
 	users, ok := parsePasswd(`# a comment
 root:x:0:0:root:/root:/bin/sh
 alice:x:1000:1000::/home/alice:/bin/sh
@@ -144,6 +147,7 @@ docker:x:998:alice,bob
 }
 
 func TestLoadSystemAccountsKnowsThisUser(t *testing.T) {
+	t.Parallel()
 	book := loadSystemAccounts()
 	if !book.complete {
 		t.Skip("this machine has no readable local account files")
@@ -158,6 +162,7 @@ func TestLoadSystemAccountsKnowsThisUser(t *testing.T) {
 }
 
 func TestGroupRuleAcceptsGroupOnlyBelowPrefix(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +193,7 @@ func TestGroupRuleAcceptsGroupOnlyBelowPrefix(t *testing.T) {
 }
 
 func TestPlatformGroupRules(t *testing.T) {
+	t.Parallel()
 	if got := platformGroupRules("darwin"); !slices.Equal(got, []groupRule{{gid: 80, prefix: "/opt/homebrew"}}) {
 		t.Errorf("the rules of macOS are %+v, want the group admin below /opt/homebrew", got)
 	}
@@ -206,6 +212,7 @@ func TestPlatformGroupRules(t *testing.T) {
 }
 
 func TestScanAcceptsNvmCheckout(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	nvm := filepath.Join(home, ".nvm")
 	if err := os.MkdirAll(filepath.Join(nvm, ".git"), 0o755); err != nil {
@@ -229,6 +236,7 @@ func TestScanAcceptsNvmCheckout(t *testing.T) {
 }
 
 func TestGitExemptPrefixOnly(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

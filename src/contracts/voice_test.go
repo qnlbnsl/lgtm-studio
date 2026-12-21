@@ -14,6 +14,7 @@ import (
 )
 
 func TestVoiceEnvelope(t *testing.T) {
+	t.Parallel()
 	for name, other := range map[string]string{"HostFrame": "ProviderFrame", "ProviderFrame": "HostFrame"} {
 		msg := newMessage(t, "lgtm.voice.v1."+name)
 		fields := msg.Descriptor().Fields()
@@ -43,6 +44,7 @@ func TestVoiceEnvelope(t *testing.T) {
 }
 
 func TestVoiceTools(t *testing.T) {
+	t.Parallel()
 	want := map[protoreflect.Name]string{
 		"list_leads": "team_number after_ref", "get_status": "lead_ref", "read_messages": "thread_ref limit",
 		"show_message": "message_ref", "consult_lead": "lead_ref question",
@@ -72,6 +74,7 @@ func TestVoiceTools(t *testing.T) {
 // Both examples run offline. The named provider supplies tool arguments. The
 // other delegates one utterance and leaves interpretation to the example host.
 func TestVoiceTranslations(t *testing.T) {
+	t.Parallel()
 	named := namedExample(t)
 	speech, signal := delegatedExample(t)
 	for name, input := range map[string][]*v.ProviderFrame{
@@ -80,6 +83,7 @@ func TestVoiceTranslations(t *testing.T) {
 		"delegation first": {signal, speech},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			h := newExampleHost()
 			expectedID := named.GetToolCall().RequestId
 			if len(input) > 1 {
@@ -111,6 +115,7 @@ func TestVoiceTranslations(t *testing.T) {
 }
 
 func TestVoiceRefusals(t *testing.T) {
+	t.Parallel()
 	valid := namedExample(t)
 	wrongVersion, transcriptionOnly, wrongRate := exampleOffer(), exampleOffer(), exampleOffer()
 	wrongVersion.Version = 2
@@ -145,6 +150,7 @@ func TestVoiceRefusals(t *testing.T) {
 
 	for _, mode := range []string{"named", "delegated"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			for _, text := range []string{"status fabricated", "status other-chat", "status revoked", "send current build", "handoff current"} {
 				h := newExampleHost()
 				if text == "status revoked" {

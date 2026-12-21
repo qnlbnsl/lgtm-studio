@@ -53,6 +53,7 @@ func openState(t *testing.T, dir string) *state.Folder {
 }
 
 func TestWindowsPrivateStateAndRestart(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "private state")
 	first := openState(t, dir)
 	paths := first.Paths()
@@ -123,6 +124,7 @@ func allowForeignReader(t *testing.T, path string) {
 }
 
 func TestWindowsRefusesExposedState(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "private")
 	folder := openState(t, dir)
 	paths := folder.Paths()
@@ -153,6 +155,7 @@ func TestWindowsRefusesExposedState(t *testing.T) {
 }
 
 func TestWindowsFactsAndLoad(t *testing.T) {
+	t.Parallel()
 	facts, err := sysinfo.ReadFacts("1.0.0-test")
 	check(t, err)
 	if facts.OS != sysinfo.OSWindows || facts.Arch != runtime.GOARCH || facts.Cores == 0 || facts.MemoryBytes == 0 || facts.Hostname == "" || facts.ClientVersion != "1.0.0-test" {
@@ -227,6 +230,7 @@ func (p *peer) Open(ctx context.Context, stream *connect.BidiStream[linkv1.OpenR
 }
 
 func TestWindowsJoinAndReconnect(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	local := filepath.Join(home, "Local App Data")
 	getenv := func(name string) string {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestAgentGitConfigDisablesAllSigning(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("Git is unavailable.")

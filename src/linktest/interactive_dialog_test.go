@@ -44,6 +44,7 @@ type dialogListed struct {
 //   - The owner answers the dialog in the terminal. The record no longer carries it, the bell has
 //     no entry, and the lead's list names the builder as not waiting.
 func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
+	t.Parallel()
 	const goal, task = "x1931 lead goal", "x1931 builder task"
 	const question = "Which fixture option should be selected?"
 	f := newInteractiveFixture(t)

@@ -16,6 +16,7 @@ import (
 )
 
 func TestCheckoutPushCommandReplaysBusyReceipt(t *testing.T) {
+	// Serial. This case changes the process environment.
 	workspace := t.TempDir()
 	t.Setenv("HOME", workspace)
 	t.Setenv("XDG_CONFIG_HOME", workspace)

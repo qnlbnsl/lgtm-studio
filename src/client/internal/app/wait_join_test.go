@@ -15,6 +15,7 @@ import (
 // A client that waits for its join leaves the state folder's lock to lgtm-client join, logs one
 // line, and starts once the identity is saved and the join has let go of the folder (issue 1661).
 func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
+	// Serial. This case changes the shared joinCheckInterval setting.
 	previous := joinCheckInterval
 	joinCheckInterval = 5 * time.Millisecond
 	t.Cleanup(func() { joinCheckInterval = previous })
@@ -61,6 +62,7 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 }
 
 func TestWaitForJoinEndsWithItsContext(t *testing.T) {
+	// Serial. This case changes the shared joinCheckInterval setting.
 	previous := joinCheckInterval
 	joinCheckInterval = 5 * time.Millisecond
 	t.Cleanup(func() { joinCheckInterval = previous })

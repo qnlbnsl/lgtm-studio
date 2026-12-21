@@ -10,6 +10,7 @@ import (
 )
 
 func TestOwnerSeesScreenedStartAndTurnDiagnostics(t *testing.T) {
+	t.Parallel()
 	f := newSprintFiveOutputFixture(t, sprintFiveOutputOptions{bufferBytes: sprintFiveOutputLargeBuffer})
 	f.requireBoundary(t)
 	f.waitChoice(t)
@@ -58,6 +59,7 @@ func TestOwnerSeesScreenedStartAndTurnDiagnostics(t *testing.T) {
 }
 
 func TestOwnerSeesTheFailedDeviceSignInDiagnostic(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	machine := f.addCodexMachine(t, "Device fixture")
 	signIn := f.addCodexSignIn(t, "Work")
@@ -72,6 +74,7 @@ func TestOwnerSeesTheFailedDeviceSignInDiagnostic(t *testing.T) {
 }
 
 func TestOwnerMachineFactsOmitTheOutsideWorkspace(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newProjectFixture(t, servertest.Options{}, relayControls{})
 	outside, err := filepath.EvalSymlinks(t.TempDir())

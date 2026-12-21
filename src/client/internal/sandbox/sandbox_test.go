@@ -94,6 +94,7 @@ func rowAt(plan *Plan, path string) (Row, bool) {
 }
 
 func TestPlanShowsOnlyTheAgentsAttachmentsReadOnly(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	root := filepath.Join(l.state, "attachments")
 	own := filepath.Join(root, "agent-1")
@@ -127,6 +128,7 @@ func TestPlanShowsOnlyTheAgentsAttachmentsReadOnly(t *testing.T) {
 // TestPlanShowsEveryRowOfThePathsTable checks each row of the design's paths table, and that the
 // rest of the owner's home and of the state folder is shown by no row.
 func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	plan, err := NewPlan(l.spec)
 	if err != nil {
@@ -231,6 +233,7 @@ func TestPlanShowsEveryRowOfThePathsTable(t *testing.T) {
 // TestPlanKeepsOptionalRowsOut checks that a row whose source is absent is left out: no Git folder
 // outside the agent's folder, no Codex session, no agent socket, no known hosts.
 func TestPlanKeepsOptionalRowsOut(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	spec := l.spec
 	spec.AgentFolder, spec.GitFolder = l.main, l.gitFolder
@@ -260,6 +263,7 @@ func TestPlanKeepsOptionalRowsOut(t *testing.T) {
 // TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder checks rules 51a to 51c on the
 // client's side: a folder that would show the owner's home or the state folder is not mounted.
 func TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	link := filepath.Join(l.root, "link-to-home")
 	if err := os.Symlink(l.home, link); err != nil {
@@ -288,6 +292,7 @@ func TestPlanRefusesReadOnlyFoldersThatExposeTheHomeOrStateFolder(t *testing.T) 
 }
 
 func TestPlanChecksPathAliasesAgainstTheRealHomeAndState(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -331,6 +336,7 @@ func TestPlanChecksPathAliasesAgainstTheRealHomeAndState(t *testing.T) {
 }
 
 func TestGitCommonFolder(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	for folder, want := range map[string]string{l.worktree: l.gitFolder, l.main: l.gitFolder} {
 		got, err := GitCommonFolder(folder)
@@ -344,6 +350,7 @@ func TestGitCommonFolder(t *testing.T) {
 }
 
 func TestTempFolderIsNewForEachStart(t *testing.T) {
+	t.Parallel()
 	a, b := TempFolder("/state", "start-1"), TempFolder("/state", "start-2")
 	if a == b || a != TempFolder("/state", "start-1") || filepath.Dir(a) != "/state/sandbox/tmp" {
 		t.Errorf("TempFolder = %q and %q", a, b)
@@ -353,6 +360,7 @@ func TestTempFolderIsNewForEachStart(t *testing.T) {
 // TestPlanShowsTheSigningKeyReadOnly checks the decision of 2026-12-07: a start that signs its
 // commits sees the machine's signing key read-only, and nothing else of its folder.
 func TestPlanShowsTheSigningKeyReadOnly(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	key := filepath.Join(l.state, "signing", "id_ed25519")
 	writeFile(t, key, "private key")
@@ -372,8 +380,10 @@ func TestPlanShowsTheSigningKeyReadOnly(t *testing.T) {
 }
 
 func TestSharedRegistryReadOnly(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"own", "shared", "read-only", "wrong-backlink", "main-before-first-team"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l := newLayout(t)
 			registry := filepath.Join(l.gitFolder, "worktrees")
 			own := filepath.Join(registry, "agent-1")

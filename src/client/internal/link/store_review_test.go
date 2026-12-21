@@ -18,6 +18,7 @@ import (
 // bucket has pages of its own; bbolt copies a small bucket that it keeps inline on every read, and
 // that copy would hide a missing one.
 func TestReadReturnsPayloadsOfTheirOwn(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	defer s.Close()
@@ -39,6 +40,7 @@ func TestReadReturnsPayloadsOfTheirOwn(t *testing.T) {
 
 // The open that creates client.db commits with a sync, as the later opens do.
 func TestCreationOpenSyncs(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	var creations, unsynced int
 	t.Cleanup(swapCommit(func(db *bolt.DB, write func(*bolt.Tx) error) error {

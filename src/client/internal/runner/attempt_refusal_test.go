@@ -11,6 +11,7 @@ import (
 )
 
 func TestStructuredStartRefusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status int
 		want   error
@@ -27,6 +28,7 @@ func TestStructuredStartRefusals(t *testing.T) {
 }
 
 func TestGenerationReconciliationRequiresExactMachineAndReadableGuard(t *testing.T) {
+	t.Parallel()
 	g := &Generator{}
 	r := &Runner{opts: Options{MachineID: "machine", StateDir: t.TempDir()}}
 	g.Keep(r)

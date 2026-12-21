@@ -119,6 +119,7 @@ func (r *reader) exit(t *testing.T) int32 {
 // COLORTERM, sizes from 10 to 500 columns and 5 to 300 rows, Control and C, and the exit code at
 // the end.
 func TestShellRunsInAPseudoTerminal(t *testing.T) {
+	t.Parallel()
 	manager := newTestManager(t, t.TempDir())
 	folder := t.TempDir()
 	closeAll(t, manager, "t-1")
@@ -193,6 +194,7 @@ func waitGone(t *testing.T, manager *Manager, id string) {
 
 // TestEightTerminalsAtMost checks the rule "A machine runs at most 8 terminals."
 func TestEightTerminalsAtMost(t *testing.T) {
+	t.Parallel()
 	manager := newTestManager(t, t.TempDir())
 	folder := t.TempDir()
 	ids := []string{"a-1", "a-2", "a-3", "a-4", "a-5", "a-6", "a-7", "a-8", "a-9"}
@@ -223,6 +225,7 @@ func TestEightTerminalsAtMost(t *testing.T) {
 // shell with its kept output. A newer attachment ends the older one, and nothing of the terminal's
 // bytes is written into the state folder.
 func TestKeeperHoldsTheShellAcrossARestart(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	first := newTestManager(t, state)
 	closeAll(t, first, "r-1")

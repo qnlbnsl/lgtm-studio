@@ -17,6 +17,7 @@ import (
 
 // Two signed peers exercise the protobuf transport and machine isolation of the Google pair.
 func TestAntigravitySessionAcrossMachineLinks(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)

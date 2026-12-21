@@ -23,6 +23,7 @@ func addresses(facts *architecture.FileFacts) []string {
 // TestMinimalAPIGroupsComposeTheirPrefixes follows ASP.NET Core minimal APIs: a group variable, a
 // group of a group, a chained group with an access rule between the calls, and a plain route.
 func TestMinimalAPIGroupsComposeTheirPrefixes(t *testing.T) {
+	t.Parallel()
 	program := analyze(t, "Shop.Api/Program.cs", `using Shop.Api.Endpoints;
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
@@ -82,6 +83,7 @@ public static class OrderEndpoints
 // attributes, a route with a prefix chained in front of it, and routes after the groups. Every
 // route carries the mount of its file, and routes/api.php gives its routes the default /api.
 func TestLaravelGroupsComposeTheirPrefixes(t *testing.T) {
+	t.Parallel()
 	source := `<?php
 use Illuminate\Support\Facades\Route;
 
@@ -127,6 +129,7 @@ Route::get('/health', fn () => 'ok');
 // routes: a group that requires it, a group that loads it with base_path, the service provider of
 // older Laravel versions, and withRouting in bootstrap/app.php with an apiPrefix on a later line.
 func TestLaravelFilesOfRoutesAreMountedWhereTheyAreLoaded(t *testing.T) {
+	t.Parallel()
 	web := analyze(t, "routes/web.php", `<?php
 use Illuminate\Support\Facades\Route;
 

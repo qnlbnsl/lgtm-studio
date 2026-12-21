@@ -16,6 +16,7 @@ const (
 // TestAnswerRequestShape checks the link's admission of AnswerRequest (s1-perm-C1): a target, the
 // runner's number of the request, and exactly one answer within its limits.
 func TestAnswerRequestShape(t *testing.T) {
+	t.Parallel()
 	decision := func(d linkv1.RequestDecision) *linkv1.AnswerRequest {
 		return &linkv1.AnswerRequest{AgentId: testAgentID, StartId: testStartID, Request: 3, Answer: &linkv1.AnswerRequest_Decision{Decision: d}}
 	}
@@ -45,6 +46,7 @@ func TestAnswerRequestShape(t *testing.T) {
 		{"a_text_too_long", answers(&linkv1.QuestionAnswer{Text: text(strings.Repeat("a", 4097))}), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kind, err := runnerCommandKind(&linkv1.Command{Id: testCommandID, Action: &linkv1.Command_AnswerRequest{AnswerRequest: tc.answer}})
 			if tc.valid && (err != nil || kind != runnerAnswer) {
 				t.Fatalf("a valid answer was refused: kind %d, %v", kind, err)

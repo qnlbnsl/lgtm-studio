@@ -26,6 +26,7 @@ func sprint5Tool(index int, kind, status, title string) json.RawMessage {
 // 2026-11-29 removes the limit of eight tool slots: a lead with twelve calls in flight reports
 // all twelve and every update of each through the client's output to the link.
 func TestSprint5EveryToolCallReachesLink(t *testing.T) {
+	t.Parallel()
 	const count = 12
 	tools := buildSprint5AppTools(t)
 	p := newSprint5AppPeer(t)

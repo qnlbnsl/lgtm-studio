@@ -12,6 +12,7 @@ import (
 )
 
 func TestOutgoingDirectReadMasksRecordAtEmission(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const value = "log-emission-sign-in-fixture"
 		reading, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})

@@ -23,6 +23,7 @@ func joined(t *testing.T, scan *linkv1.ArchitectureScan, symbol string) (*linkv1
 // website's request reaches the handler of an ASP.NET Core group, of a group inside an extension
 // mapper that another file calls on a group, and of a Laravel group in routes/api.php.
 func TestARequestMeetsARouteBehindItsGroups(t *testing.T) {
+	t.Parallel()
 	website := `export async function listOrders() { return fetch("/v1/orders"); }
 export async function removeOrder(id: string) { return fetch(` + "`/v1/admin/orders/${id}`" + `, { method: "DELETE" }); }
 export async function showOrder(id: string) { return fetch(` + "`/v1/orders/${id}`" + `); }
@@ -93,6 +94,7 @@ Route::prefix('v2')->group(function () {
 // scan: withRouting replaces the default /api of routes/api.php with its apiPrefix, and a file that
 // a group requires gets the group's prefix.
 func TestLaravelRoutesGetThePrefixOfThePlaceThatLoadsThem(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/src/api.ts": `export async function stock() { return fetch("/api/v2/stock"); }
 export async function users() { return fetch("/admin/users"); }
@@ -135,6 +137,7 @@ Route::get('/users', [UserController::class, 'index']);
 // mapper gets the prefix of its own application. Both call one MapStock of a shared library under
 // different prefixes, so its routes get no prefix rather than the prefix of either application.
 func TestAMapperOfTheSameNameInTwoApplicationsStaysWithItsOwn(t *testing.T) {
+	t.Parallel()
 	app := func(name, prefix string) map[string]string {
 		return map[string]string{
 			name + "/" + name + ".csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
@@ -170,6 +173,7 @@ func TestAMapperOfTheSameNameInTwoApplicationsStaysWithItsOwn(t *testing.T) {
 // route whose spelling differs only in case, as ASP.NET Core routes it, while a Laravel route of
 // another case stays apart.
 func TestASPNETRoutesMatchWithoutRegardToCase(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/src/api.ts": `export async function showOrder(id: string) { return fetch(` + "`/api/Orders/${id}`" + `); }
 export async function items() { return fetch("/Stock/Items"); }
@@ -201,6 +205,7 @@ Route::get('/stock/items', [ItemController::class, 'index']);
 // TestALaravelResourceMeetsARequest checks that a website's requests meet the actions of an API
 // resource in routes/api.php, under its default /api prefix.
 func TestALaravelResourceMeetsARequest(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/src/api.ts": `export async function renamePhoto(id: string) { return fetch(` + "`/api/photos/${id}`" + `, { method: "PATCH" }); }
 export async function addPhoto() { return fetch("/api/photos", { method: "POST" }); }
@@ -231,6 +236,7 @@ Route::apiResource('photos', PhotoController::class);
 // templates, and nowhere on their own. Two applications that each hold a base of the same name keep
 // the routes of their own base.
 func TestAControllerInheritsTheRoutesOfItsBase(t *testing.T) {
+	t.Parallel()
 	base := func(name, extra string) string {
 		return "namespace " + name + ".Base;\n\npublic abstract class CrudController<T> : ControllerBase\n{\n    [HttpGet]\n    public IActionResult List() => Ok();\n\n    [HttpGet(\"{id}\")]\n    public IActionResult Get(int id) => Ok();\n" + extra + "}\n"
 	}

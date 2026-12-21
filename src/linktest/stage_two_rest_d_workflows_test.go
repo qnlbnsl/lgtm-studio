@@ -29,6 +29,7 @@ const (
 // repository's files are those of the fixture's main checkout. The stand-in and the machine's join
 // can take more than 20 seconds under load.
 func TestStageTwoRestDWorkflowOverrides(t *testing.T) {
+	t.Parallel()
 	ownerFolder := t.TempDir()
 	seven := newSprintSevenFixture(t, lifecycleOptions{server: func(options *servertest.Options) {
 		options.WorkflowsFolder = ownerFolder
@@ -144,6 +145,7 @@ func TestStageTwoRestDWorkflowOverrides(t *testing.T) {
 // D4. Two editors open version 1. The older edit is refused, and restoring version 1 creates
 // version 3. More saves exercise actual rotation of the copies beside the workflow file.
 func TestStageTwoRestDWorkflowVersions(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	folder := t.TempDir()
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword, WorkflowsFolder: folder})

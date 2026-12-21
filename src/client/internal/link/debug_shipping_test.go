@@ -6,6 +6,7 @@ import (
 )
 
 func TestDebugSecretsNeverRefreshOrWait(t *testing.T) {
+	t.Parallel()
 	f := NewCheckedOutgoingFilter(func() ([]string, error) { t.Error("debug observation refreshed credentials"); return nil, nil })
 	f.AddSecrets("synthetic-secret")
 	values, ok := f.DebugSecrets()

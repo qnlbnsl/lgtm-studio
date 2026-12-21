@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseListsDispatchInputsInWorkflowOrder(t *testing.T) {
+	t.Parallel()
 	workflow := []byte(`on:
   push:
   workflow_dispatch:

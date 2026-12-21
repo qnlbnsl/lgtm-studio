@@ -10,6 +10,7 @@ import (
 )
 
 func TestCodexGuardRequiresManagedHome(t *testing.T) {
+	t.Parallel()
 	launch := adapterLaunch{Program: "/adapter", Harness: codexHarness, Members: map[string][32]byte{"/adapter": {}}}
 	for _, home := range []string{"", t.TempDir()} {
 		launch.SignIn = &harnessSignIn{Home: home}
@@ -21,6 +22,7 @@ func TestCodexGuardRequiresManagedHome(t *testing.T) {
 }
 
 func TestRecoverEndedStartRemovesOnlyItsTemporaryFolder(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	requireIsolationTestGuardState(t, layout.state)
 	r := &Runner{dir: filepath.Join(layout.state, "runner"), opts: Options{StateDir: layout.state}}
@@ -53,6 +55,7 @@ func TestRecoverEndedStartRemovesOnlyItsTemporaryFolder(t *testing.T) {
 }
 
 func TestCodexHomeDropsUnmanagedInputsOnRestart(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	home, err := agentHarnessHome(state, "agent")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestGlobalChatSystemSandbox(t *testing.T) {
+	t.Parallel()
 	var program string
 	switch runtime.GOOS {
 	case "linux":
@@ -76,6 +77,7 @@ echo transcript > "$HARNESS/session"
 }
 
 func TestGlobalChatRejectsAdditionalGrants(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	scratch := filepath.Join(state, "scratch")
 	harness := filepath.Join(state, "harness")
@@ -169,6 +171,7 @@ func architectureToolsSpec(t *testing.T) Spec {
 // 2026-12-15): the chat of the dedicated Architecture agent sees the socket of its tool server and
 // the client program. Its folder stays read-only and empty, and it gets no folder of a checkout.
 func TestArchitectureChatToolSocket(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
 	}
@@ -246,6 +249,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 // TestArchitectureChatSystemSandbox runs the Architecture chat's plan in the system sandbox. The
 // process inside sees the tool socket and the client program, and still cannot write its folder.
 func TestArchitectureChatSystemSandbox(t *testing.T) {
+	t.Parallel()
 	var program string
 	switch runtime.GOOS {
 	case "linux":

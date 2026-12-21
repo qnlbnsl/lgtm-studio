@@ -39,7 +39,9 @@ const (
 )
 
 func TestRetryBackoffAndSilence(t *testing.T) {
+	t.Parallel()
 	t.Run("targets are measured from start and reset after a settled stream", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -109,6 +111,7 @@ func TestRetryBackoffAndSilence(t *testing.T) {
 	})
 
 	t.Run("blocked dial respects the teardown budget", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -159,6 +162,7 @@ func TestRetryBackoffAndSilence(t *testing.T) {
 	})
 
 	t.Run("silent proof shares the dial budget", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			peer, client, server, cred := newWirePeer(t, protocols[0])
 			ctx, cancel := context.WithCancel(t.Context())
@@ -408,6 +412,7 @@ type retryCodeRow struct {
 }
 
 func TestRetryCodeTable(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "testdata", "link-codes.json"))
 	if err != nil {
 		t.Fatal("could not read the frozen code table")
@@ -431,6 +436,7 @@ func TestRetryCodeTable(t *testing.T) {
 		}
 		if row.Call == "Join" || row.Call == "both" {
 			t.Run(fmt.Sprintf("%02d_Join_%s", i+1, row.Code), func(t *testing.T) {
+				t.Parallel()
 				checkJoinCodeRow(t, row, code)
 			})
 		}
@@ -446,6 +452,7 @@ func TestRetryCodeTable(t *testing.T) {
 		}
 		for j, reason := range reasons {
 			t.Run(fmt.Sprintf("%02d_Open_%s_%d", i+1, row.Code, j+1), func(t *testing.T) {
+				t.Parallel()
 				checkOpenCodeRow(t, row, code, reason, row.Verified, row.Action == "stop")
 				if row.Verified && row.Action == "stop" {
 					checkOpenCodeRow(t, row, code, reason, false, false)
@@ -561,6 +568,7 @@ func checkJoinCodeRow(t *testing.T, row retryCodeRow, code connect.Code) {
 }
 
 func TestRetryFailedElapsedReadLeavesNoExpiryBound(t *testing.T) {
+	// Serial. This case changes the shared readElapsedClock setting.
 	synctest.Test(t, func(t *testing.T) {
 		peer, client, server, cred := newWirePeer(t, protocols[0])
 		old := readElapsedClock

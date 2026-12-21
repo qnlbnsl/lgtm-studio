@@ -32,6 +32,7 @@ func foundOf(t *testing.T, found []harness.Found, name harness.Name) harness.Fou
 // TestScanCountsPinnedPartsAsInstalled: a harness without a program on the search path is
 // installed when its pinned parts are in the cache, with the pinned version and without a path.
 func TestScanCountsPinnedPartsAsInstalled(t *testing.T) {
+	t.Parallel()
 	// The scan probes the harnesses side by side, so it asks the cache from several goroutines.
 	var mu sync.Mutex
 	asked := map[harness.Name]bool{}
@@ -59,6 +60,7 @@ func TestScanCountsPinnedPartsAsInstalled(t *testing.T) {
 // TestScanPrefersTheProgramOnTheSearchPath: a program on the search path wins over the cache, and
 // its path leaves the machine with its version.
 func TestScanPrefersTheProgramOnTheSearchPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	program := filepath.Join(dir, "codex")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\necho 'codex-cli 0.98.0'\n"), 0o755); err != nil {
@@ -76,6 +78,7 @@ func TestScanPrefersTheProgramOnTheSearchPath(t *testing.T) {
 // TestDefaultScanOptionsNameTheAdapterCache: the cache is the folder adapter of the client's state
 // folder, as the client's runner uses it.
 func TestDefaultScanOptionsNameTheAdapterCache(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	env := map[string]string{"HOME": home}
 	options := harness.DefaultScanOptions(func(name string) string { return env[name] })
@@ -132,8 +135,10 @@ func plantPinned(t *testing.T, cache, name string) []runner.PinnedEntry {
 // entry of its pinned parts is published with every member at its size. A missing member, as an
 // installation that stopped leaves it, does not count.
 func TestPinnedInCacheFindsPublishedParts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ harness, version string }{{"claude", "2.1.331"}, {"codex", "0.172.0"}} {
 		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
 			cache := filepath.Join(t.TempDir(), "adapter")
 			if version, ok := runner.PinnedInCache(cache, tc.harness); ok {
 				t.Fatalf("an empty cache holds %s %s", tc.harness, version)
@@ -166,6 +171,7 @@ func TestPinnedInCacheFindsPublishedParts(t *testing.T) {
 // TestInstallRecipeNamesEachPart: the recipe that an installation's output starts with names each
 // pinned part's version, publisher's page, licence, checksum and install command.
 func TestInstallRecipeNamesEachPart(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"claude", "codex"} {
 		parts := runner.PinnedParts(name)
 		if len(parts) == 0 {

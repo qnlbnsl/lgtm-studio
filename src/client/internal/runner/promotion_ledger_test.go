@@ -81,6 +81,7 @@ const ledgerEditStart = `"toolCallId":"id1","sessionUpdate":"tool_call","kind":"
 const ledgerEditFinish = `"toolCallId":"id1","sessionUpdate":"tool_call_update","status":"completed"`
 
 func TestPromotionLedgerSeparateChatsAndRestart(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	f.write("unrelated", "owner change")
 	a, b := f.start("a"), f.start("b")
@@ -107,6 +108,7 @@ func TestPromotionLedgerSeparateChatsAndRestart(t *testing.T) {
 }
 
 func TestPromotionLedgerRejectsAmbiguousOwnership(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, path, initial, actual, evidence string }{
 		{"dirty tracked", "tracked", "owner", "new", `"rawInput":{"file_path":"tracked","content":"new"}`},
 		{"dirty untracked", "mine", "owner", "new", `"rawInput":{"file_path":"mine","content":"new"}`},
@@ -117,6 +119,7 @@ func TestPromotionLedgerRejectsAmbiguousOwnership(t *testing.T) {
 		{"outside", "tracked", "", "new", `"rawInput":{"file_path":"../tracked","content":"new"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newLedgerFixture(t)
 			if tc.initial != "" {
 				f.write(tc.path, tc.initial)
@@ -138,6 +141,7 @@ func TestPromotionLedgerRejectsAmbiguousOwnership(t *testing.T) {
 }
 
 func TestPromotionLedgerInterruptedAndMissingEvidence(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	if _, err := f.read("unknown"); err == nil {
 		t.Fatal("missing ledger accepted")
@@ -164,6 +168,7 @@ func TestPromotionLedgerInterruptedAndMissingEvidence(t *testing.T) {
 }
 
 func TestPromotionLedgerNoOwnershipFromTerminalOrFailedTool(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	l := f.start("agent")
 	f.write("tracked", "new")
@@ -175,6 +180,7 @@ func TestPromotionLedgerNoOwnershipFromTerminalOrFailedTool(t *testing.T) {
 }
 
 func TestPromotionLedgerStageOmitsRestoredAndCommittedFiles(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	l := f.start("agent")
 	f.write("tracked", "restored later")
@@ -206,6 +212,7 @@ func TestPromotionLedgerStageOmitsRestoredAndCommittedFiles(t *testing.T) {
 }
 
 func TestPromotionLedgerTextReplacementAndDeletion(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	l := f.start("agent")
 	// Simulate a native Write before its result and a deletion whose
@@ -226,6 +233,7 @@ func TestPromotionLedgerTextReplacementAndDeletion(t *testing.T) {
 }
 
 func TestPromotionLedgerRefusesParallelWriters(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	l := f.start("agent")
 	start := ledgerEditStart + `"rawInput":{"file_path":"tracked","content":"parallel"}`

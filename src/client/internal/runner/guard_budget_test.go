@@ -20,7 +20,9 @@ const guardBudgetSlack = 500 * time.Millisecond
 // budget, about five seconds, because the case is the relation between the
 // supervisor's budget and the client's wait.
 func TestGuardCleanupBudget(t *testing.T) {
+	// Serial. This case changes the shared guardKill setting.
 	t.Run("a refusal that clears near the end of the budget gives the client the proof", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, false)
 		clearAt := time.Now().Add(guardCleanupLimit - 500*time.Millisecond)
 		// The kernel refuses every signal without delivering it until clearAt.
@@ -53,6 +55,7 @@ func TestGuardCleanupBudget(t *testing.T) {
 	})
 
 	t.Run("a refusal that outlasts the budget ends unproved within it", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, false)
 		started := time.Now()
 		// The kernel refuses the polite signal for a while and then accepts it,

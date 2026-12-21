@@ -16,6 +16,7 @@ import (
 //
 // Each case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintNineWorktrees(t *testing.T) {
+	t.Parallel()
 	t.Run("TwoWorkersAtOnce", parallel(testSprintNineTwoWorkers))
 	t.Run("LeadCheckout", parallel(testSprintNineLeadCheckout))
 	t.Run("RemovedWorktree", parallel(testSprintNineRemovedWorktree))

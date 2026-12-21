@@ -99,6 +99,7 @@ func (f worktreeFixture) openLead(t *testing.T) *folders.Reserved {
 }
 
 func TestSprint7WorktreeOfNewBranch(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	checkout, reason := openWorktree(t.Context(), f.workspace, "worker-1", f.request("feature/one"))
 	if checkout == nil {
@@ -138,6 +139,7 @@ func TestSprint7WorktreeOfNewBranch(t *testing.T) {
 }
 
 func TestSprint7WorktreeOfExistingBranch(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	f.run(t, f.lead, "branch", "existing", f.first)
 	checkout, reason := openWorktree(t.Context(), f.workspace, "worker-1", f.request("existing"))
@@ -154,6 +156,7 @@ func TestSprint7WorktreeOfExistingBranch(t *testing.T) {
 }
 
 func TestSprint7WorktreeRefusals(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	lead := f.openLead(t)
 	for name, branch := range map[string]string{
@@ -167,6 +170,7 @@ func TestSprint7WorktreeRefusals(t *testing.T) {
 		"too long":                      strings.Repeat("a", maxWorktreeBranchBytes+1),
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. The cases change files in the same directory.
 			_, err := makeWorktree(t.Context(), f.workspace, "worker-"+strings.ReplaceAll(name, " ", "-"), branch, lead)
 			if startupReason(err) != worktreeRefused {
 				t.Fatalf("the branch %q must be refused, got %v", branch, err)
@@ -175,22 +179,26 @@ func TestSprint7WorktreeRefusals(t *testing.T) {
 	}
 	for name, agent := range map[string]string{"parent": "..", "nested": "a/b", "empty": ""} {
 		t.Run("agent "+name, func(t *testing.T) {
+			// Serial. The cases change files in the same directory.
 			if _, err := makeWorktree(t.Context(), f.workspace, agent, "topic", lead); startupReason(err) != worktreeRefused {
 				t.Fatalf("the agent identifier %q must not name the folder", agent)
 			}
 		})
 	}
 	t.Run("relative workspace", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		if _, err := makeWorktree(t.Context(), "workspace", "worker-1", "topic", lead); startupReason(err) != worktreeRefused {
 			t.Fatal("a relative workspace must be refused")
 		}
 	})
 	t.Run("workspace inside the lead's checkout", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		if _, err := makeWorktree(t.Context(), filepath.Join(f.lead, "inner"), "worker-1", "topic", lead); startupReason(err) != worktreeRefused {
 			t.Fatal("a worktree inside the lead's checkout must be refused")
 		}
 	})
 	t.Run("foreign folder at the agent's place", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		place := filepath.Join(f.workspace, worktreesFolder, "worker-foreign")
 		if err := os.MkdirAll(place, 0o700); err != nil {
 			t.Fatal("make the foreign folder")
@@ -200,6 +208,7 @@ func TestSprint7WorktreeRefusals(t *testing.T) {
 		}
 	})
 	t.Run("unborn lead", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		unborn := &folders.Reserved{Dir: lead.Dir, Path: lead.Path, Unborn: true}
 		if _, err := makeWorktree(t.Context(), f.workspace, "worker-unborn", "topic", unborn); startupReason(err) != worktreeRefused {
 			t.Fatal("an unborn lead has no commit for a worktree and must be refused")
@@ -208,6 +217,7 @@ func TestSprint7WorktreeRefusals(t *testing.T) {
 }
 
 func TestSprint7WorktreeLeadChecks(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	request := f.request("topic")
 	other := "0000000000000000000000000000000000000000"
@@ -231,6 +241,7 @@ func TestSprint7WorktreeLeadChecks(t *testing.T) {
 // is made on a new branch. A worktree target on a folder outside the client's folder of worktrees
 // is refused.
 func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	lead, reason := openWorktree(t.Context(), f.workspace, "lead-1", f.request("lead/one"))
 	if lead == nil {
@@ -272,6 +283,7 @@ func TestWorkerStartsFromItsLeadsWorktreeOnANewBranch(t *testing.T) {
 // sides of the worktree's creation compare the whole set, and the start carries the roots observed
 // in the source.
 func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	other := strings.Repeat("0", 40)
 	request := f.request("topic")
@@ -300,6 +312,7 @@ func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
 }
 
 func TestWorktreeGitPathOfOlderGit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	git := filepath.Join(dir, "git")
 	// Git 2.23 echoes an unknown rev-parse option before the requested value.

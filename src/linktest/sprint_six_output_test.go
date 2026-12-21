@@ -25,6 +25,7 @@ import (
 // OlderPages carries 1,300 items through the link. On 2026-11-30 with the race detector it reached
 // its first page after 28 seconds, most of them spent by 1,298 tool calls crossing the link.
 func TestSprintSixOutput(t *testing.T) {
+	t.Parallel()
 	t.Run("LongToolOutput", parallel(testSprintSixLongToolOutput))
 	t.Run("OlderPages", parallel(testSprintSixOlderPages))
 	t.Run("FolderReplaced", parallel(testSprintSixFolderReplaced))

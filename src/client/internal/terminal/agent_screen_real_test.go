@@ -19,6 +19,7 @@ import (
 // at least screen.Settle apart: the pinned program draws an idle, empty editor for 10 to 40
 // milliseconds when a permission dialog closes inside a turn.
 func TestAgentEditorCountsOnlyASettledReading(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	if h.EmptyInput() {
@@ -42,6 +43,7 @@ func TestAgentEditorCountsOnlyASettledReading(t *testing.T) {
 // TestAgentCtrlUMayLeaveADraft checks contradiction 12: one Ctrl+U erases one row of a draft of
 // several rows, so it leaves the draft check to the owner's quiet time.
 func TestAgentCtrlUMayLeaveADraft(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte("row one\nrow two\nrow three"))
@@ -65,6 +67,7 @@ func TestAgentCtrlUMayLeaveADraft(t *testing.T) {
 // TestAgentRestoredLongPromptIsItsPlaceholder checks that the keeper recognises its long prompt
 // when the pinned editor draws it as a placeholder after an interrupt.
 func TestAgentRestoredLongPromptIsItsPlaceholder(t *testing.T) {
+	t.Parallel()
 	long := "line 1\nline 2\nline 3\nline 4"
 	if !matchesRestoredInput("[Pasted text #1 +3 lines]", long) ||
 		!matchesRestoredInput("[Pasted text #7]", strings.Repeat("word ", 180)) {
@@ -80,6 +83,7 @@ func TestAgentRestoredLongPromptIsItsPlaceholder(t *testing.T) {
 // on it then; a message waits for an idle editor. One Ctrl+C discards a draft, and the drawn state
 // counts again only after the program drew it anew, so no second Ctrl+C follows at once.
 func TestAgentTypesExitIntoAWorkingProgram(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +151,7 @@ func redrawnEditor(footer string, rows ...string) []byte {
 // like an empty editor. The close then discards it with one Ctrl+C, because the terminal knows of
 // the draft, and presses nothing into an editor that holds nothing.
 func TestAgentCloseDiscardsAHiddenSpaceDraft(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +194,7 @@ func TestAgentCloseDiscardsAHiddenSpaceDraft(t *testing.T) {
 // types a prompt waits until the prompt's Return, and the rows that chose the form stay the rows of
 // the program's screen until then.
 func TestAgentResizeWaitsForTheKeepersTyping(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)

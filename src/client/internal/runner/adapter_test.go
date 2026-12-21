@@ -29,12 +29,15 @@ const (
 )
 
 func TestSprint5AdapterPin(t *testing.T) {
+	t.Parallel()
 	t.Run("targets", testAdapterPinTargets)
 	t.Run("transfer", testAdapterTransferBudget)
 	t.Run("cache", func(t *testing.T) {
+		t.Parallel()
 		build := buildACPFixture(t)
 		for _, suffix := range []string{"linux-x64.tar.gz", "darwin-arm64.zip"} {
 			t.Run("describe_"+suffix, func(t *testing.T) {
+				t.Parallel()
 				f := newAdapterPinFixture(t, build, suffix)
 				f.requireMissing(t)
 				if f.fetches != 0 {
@@ -57,6 +60,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 		}
 
 		t.Run("install_into_a_new_state_folder", func(t *testing.T) {
+			t.Parallel()
 			// The pinned bubblewrap's cache sits in the adapter cache, which a new client has not
 			// made when its first probe installs the pinned copy.
 			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
@@ -71,6 +75,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 		})
 
 		t.Run("start_does_not_fetch", func(t *testing.T) {
+			t.Parallel()
 			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 			f.requireMissing(t)
 			if f.fetches != 0 {
@@ -89,6 +94,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 			"unexpected_member", "duplicate_member", "nonregular_member",
 		} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 				switch name {
 				case "archive_digest":
@@ -130,6 +136,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 		}
 
 		t.Run("interrupted_install", func(t *testing.T) {
+			t.Parallel()
 			f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 			f.interrupt = true
 			f.describe(t, false)
@@ -149,6 +156,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 
 		for _, name := range []string{"cached_adapter_bytes", "cached_companion_bytes", "incomplete_cache"} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 				launch := f.installForStart(t)
 				switch name {
@@ -173,6 +181,7 @@ func TestSprint5AdapterPin(t *testing.T) {
 		for _, name := range []string{"adapter_bytes_at_launch", "companion_bytes_at_launch",
 			"runtime_bytes_at_launch", "cache_identity_at_launch"} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 				launch := f.installForStart(t)
 				switch name {
@@ -516,6 +525,7 @@ func replaceAdapterFixtureEntry(t *testing.T, f *adapterPinFixture, launch adapt
 }
 
 func testAdapterPinTargets(t *testing.T) {
+	t.Parallel()
 	for _, want := range []struct {
 		platform adapterPlatform
 		suffix   string
@@ -552,6 +562,7 @@ func testAdapterPinTargets(t *testing.T) {
 			"731c86a34566a159eafcf612ecbf2263f70e46519919dd078a0b6fda0d0241a9", 106_272_280, 383_247_112},
 	} {
 		t.Run(want.suffix, func(t *testing.T) {
+			t.Parallel()
 			pin, ok := adapterPinForPlatform(want.platform)
 			if !ok || pin.Asset != pinFixtureAdapter+"-"+want.suffix || pin.Version != pinFixtureVersion ||
 				pin.AdapterSize != want.aSize || pin.CompanionSize != want.cSize {
@@ -593,7 +604,9 @@ func testAdapterPinTargets(t *testing.T) {
 }
 
 func testAdapterTransferBudget(t *testing.T) {
+	t.Parallel()
 	t.Run("bytes", func(t *testing.T) {
+		t.Parallel()
 		const limit = 256 << 20
 		stream := &adapterFixtureTransfer{remaining: limit + (1 << 20)}
 		cache := adapterCache{
@@ -611,6 +624,7 @@ func testAdapterTransferBudget(t *testing.T) {
 		}
 	})
 	t.Run("time", func(t *testing.T) {
+		t.Parallel()
 		root := filepath.Join(claimTestRoot(t), "cache")
 		pin := adapterTransferFixturePin(t)
 		synctest.Test(t, func(t *testing.T) {

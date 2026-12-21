@@ -8,6 +8,7 @@ import (
 )
 
 func TestWindowsShellUsesConsole(t *testing.T) {
+	t.Parallel()
 	manager := NewManager(Options{StateDir: t.TempDir(), ClientWait: time.Minute, Env: []string{
 		"SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + t.TempDir(), "Path=" + os.Getenv("SystemRoot") + `\System32`,
 		"LgTm_client_secret=must-stay-private", "PROMPT=ready$G",

@@ -19,6 +19,7 @@ import (
 // Each case runs the real client as a subprocess, so that the check can end it, and waits for no
 // limit of the product.
 func TestSurvivalClientRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("Terminated", parallel(func(t *testing.T) { testSurvivalClientRestart(t, false) }))
 	t.Run("GroupKilled", parallel(func(t *testing.T) { testSurvivalClientRestart(t, true) }))
 }

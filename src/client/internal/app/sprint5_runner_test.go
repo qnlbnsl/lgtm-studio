@@ -435,6 +435,7 @@ func (c *sprint5AppClient) checkpoint(t *testing.T, name string) {
 }
 
 func TestSprint5InventoryReplayOutput(t *testing.T) {
+	t.Parallel()
 	tools := buildSprint5AppTools(t)
 	p := newSprint5AppPeer(t)
 	c := startSprint5App(t, p, tools)
@@ -543,6 +544,7 @@ func TestSprint5InventoryReplayOutput(t *testing.T) {
 }
 
 func TestSprint5RemovedStopsRunner(t *testing.T) {
+	t.Parallel()
 	tools := buildSprint5AppTools(t)
 	p := newSprint5AppPeer(t)
 	c := startSprint5App(t, p, tools)

@@ -26,6 +26,7 @@ import (
 // TestRestGapViewsBrowser builds the real stack and runs one browser spec. Starting the stack
 // and its disposable database can take more than 20 seconds.
 func TestRestGapViewsBrowser(t *testing.T) {
+	// Serial. This case changes the process environment.
 	site := os.Getenv("LGTM_REAL_SERVER_SITE")
 	if site == "" || os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("Build the website and provide LGTM_REAL_SERVER_SITE, then run inside deploy/test/with-postgres.sh.")

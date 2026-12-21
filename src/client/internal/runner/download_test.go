@@ -10,9 +10,11 @@ import (
 )
 
 func TestHarnessDownloadIdle(t *testing.T) {
+	t.Parallel()
 	const idle = 250 * time.Millisecond
 	for _, stage := range []string{"headers", "body", "progress", "cancel"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if stage != "headers" {
 					w.Write([]byte("a"))

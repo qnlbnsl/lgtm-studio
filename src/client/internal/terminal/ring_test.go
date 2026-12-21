@@ -8,6 +8,7 @@ import (
 // TestRingKeepsTheLastBytesWithOffsets checks the rule "Output has offsets": output is counted
 // from 0, the ring keeps the last bytes, and an offset that is gone starts at the oldest kept byte.
 func TestRingKeepsTheLastBytesWithOffsets(t *testing.T) {
+	t.Parallel()
 	ring := NewRing(8)
 	ring.Write([]byte("abcde"))
 	if start, data := ring.Since(0, -1); start != 0 || string(data) != "abcde" {

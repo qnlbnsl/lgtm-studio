@@ -47,6 +47,7 @@ func retainedPairedEvent(t *testing.T, event *linkv1.Event) []byte {
 }
 
 func TestSprintFourWaitingReplay(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	atFinalAck, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
@@ -142,6 +143,7 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 }
 
 func testPairedProjectStreamFencing(t *testing.T) {
+	t.Parallel()
 	root, _, _ := gitCheckout(t)
 	f := newProjectFixture(t, servertest.Options{}, relayControls{})
 	run, leg := f.startApproved(t, 0)

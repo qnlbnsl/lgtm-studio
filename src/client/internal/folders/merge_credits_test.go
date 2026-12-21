@@ -19,6 +19,7 @@ const creditedMessage = "Merge the project\n\nThe body stays.\n" +
 	"Generated with Claude Code\n"
 
 func TestWithoutCredits(t *testing.T) {
+	t.Parallel()
 	person := func(email string) bool { return strings.EqualFold(email, "owner@example.invalid") }
 	// The line of Claude Code starts with a robot face. A line that only holds the words is not a
 	// credit.
@@ -35,6 +36,7 @@ func TestWithoutCredits(t *testing.T) {
 }
 
 func TestMergeRemovesCreditsAndCarriesTheIdentity(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, root, first := mergeCheckout(t)
 	command := mergeCommand(root, first, "main", "work")
 	// The fixture's commits are authored by fixture@example.invalid, a person of the repository.
@@ -59,6 +61,7 @@ func TestMergeRemovesCreditsAndCarriesTheIdentity(t *testing.T) {
 }
 
 func TestMergeKeepsCreditsWhenRemovalIsOff(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, root, first := mergeCheckout(t)
 	command := mergeCommand(root, first, "dev", "work")
 	command.Message = creditedMessage
@@ -75,6 +78,7 @@ func TestMergeKeepsCreditsWhenRemovalIsOff(t *testing.T) {
 }
 
 func TestMergeRefusesAnInvalidIdentity(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, root, first := mergeCheckout(t)
 	command := mergeCommand(root, first, "dev", "work")
 	command.Identity = &linkv1.GitIdentity{Name: "Bad\nName", Email: "bad@example.invalid"}

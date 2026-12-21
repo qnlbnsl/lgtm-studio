@@ -34,12 +34,14 @@ const (
 )
 
 func TestRevisionTwoStoreMetadataRead(t *testing.T) {
+	t.Parallel()
 	if mode := os.Getenv(storeReadChildMode); mode != "" {
 		runStoreReadFaultChild(t, mode)
 		return
 	}
 
 	t.Run("temporary read fault", func(t *testing.T) {
+		t.Parallel()
 		home := t.TempDir()
 		dir := filepath.Join(home, "state")
 		path := seedStoreReadFixture(t, dir)
@@ -90,6 +92,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 	})
 
 	t.Run("readable second header", func(t *testing.T) {
+		t.Parallel()
 		home := t.TempDir()
 		if err := os.Chmod(home, 0o700); err != nil {
 			t.Fatalf("could not make the fixture home private: %v", err)
@@ -132,6 +135,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 	})
 
 	t.Run("readable invalid metadata", func(t *testing.T) {
+		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "state")
 		path := seedStoreReadFixture(t, dir)
 		data := storeReadBytes(t, path)

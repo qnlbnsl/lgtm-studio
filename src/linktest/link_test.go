@@ -22,6 +22,7 @@ import (
 const fixturePassword = "combined fixture password"
 
 func TestLinkJoinReplay(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
@@ -84,6 +85,7 @@ func TestLinkJoinReplay(t *testing.T) {
 }
 
 func TestLinkPresenceAcrossRestart(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
@@ -123,6 +125,7 @@ func TestLinkPresenceAcrossRestart(t *testing.T) {
 }
 
 func TestLinkKeysAndRemoval(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
@@ -203,6 +206,7 @@ func replaceSavedServerKey(t *testing.T, opts clienttest.Options) {
 }
 
 func TestLinkRemovalNoticeAndRefusal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)

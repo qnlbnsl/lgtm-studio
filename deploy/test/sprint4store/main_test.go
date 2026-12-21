@@ -24,6 +24,7 @@ import (
 )
 
 func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
+	t.Parallel()
 	const (
 		number    = uint64(258)
 		commandID = "00000000-0000-4000-8000-000000000258"
@@ -161,6 +162,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 	}
 
 	t.Run("ClosedStore", func(t *testing.T) {
+		t.Parallel()
 		path, db := open(t, valid)
 		closeStore(t, db)
 		if os.Chmod(path, 0400) != nil {
@@ -185,6 +187,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 		}
 	})
 	t.Run("MissingFile", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "client.db")
 		refuse(t, path)
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
@@ -192,6 +195,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 		}
 	})
 	t.Run("DamagedFile", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "client.db")
 		if os.WriteFile(path, []byte("truncated"), 0600) != nil {
 			t.Fatal("Could not write the damaged fixture.")
@@ -200,6 +204,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 		refuse(t, path)
 	})
 	t.Run("WriterLocked", func(t *testing.T) {
+		t.Parallel()
 		path, db := open(t, valid)
 		unchanged(t, path)
 		refuse(t, path)
@@ -227,6 +232,7 @@ func TestSprintFourStoreReadsRevisionOne(t *testing.T) {
 		{"NumberInStoredReport", fixture{append([]byte{1}, marshal(wire)...), finished, "1"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			path, db := open(t, test.rows)
 			closeStore(t, db)
 			unchanged(t, path)

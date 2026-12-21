@@ -10,6 +10,7 @@ import (
 // TestCloseWhenIdleCrossesTheLink checks that the link runs CloseWhenIdle on the runner and sends
 // and replays the keeper's answer within its bounds (item X4 of the interactive parity design).
 func TestCloseWhenIdleCrossesTheLink(t *testing.T) {
+	t.Parallel()
 	command := func(agent, start string) *linkv1.Command {
 		return &linkv1.Command{Id: "close", Action: &linkv1.Command_CloseWhenIdle{CloseWhenIdle: &linkv1.CloseWhenIdle{AgentId: agent, StartId: start}}}
 	}

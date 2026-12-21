@@ -30,6 +30,7 @@ func claudeRenewalFixture(t *testing.T, credentials string, revision uint64) *si
 }
 
 func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
 		name                                                      string
@@ -47,6 +48,7 @@ func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
 		{name: "replaced during probe", stale: true, reason: reasonOther, detail: "sign-in changed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := claimTestRoot(t)
 			key, err := loadUsageKey(root)
 			if err != nil {
@@ -142,6 +144,7 @@ func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
 }
 
 func TestSignInServiceUnavailableIsNotSignOut(t *testing.T) {
+	t.Parallel()
 	fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("sensitive details"))
 	}}
@@ -154,6 +157,7 @@ func TestSignInServiceUnavailableIsNotSignOut(t *testing.T) {
 }
 
 func TestClaudeProbePublishesBeforeRemovingTemporaryHome(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	fetcher := claudeRenewalFixture(t, expiredFixture, 7)
 	store := &signInStoreDouble{stored: true}
@@ -189,6 +193,7 @@ func TestClaudeProbePublishesBeforeRemovingTemporaryHome(t *testing.T) {
 }
 
 func TestClaudeExpiryRequiresRefreshMaterial(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{"", renewedFixture, `{"claudeAiOauth":{"accessToken":"example","expiresAt":1}}`, `{"claudeAiOauth":{"accessToken":"example","refreshToken":"example"}}`} {
 		if (&harnessSignIn{ClaudeCredentials: []byte(data)}).needsClaudeRenewal() {
 			t.Fatal("unexpected renewal")
@@ -197,6 +202,7 @@ func TestClaudeExpiryRequiresRefreshMaterial(t *testing.T) {
 }
 
 func TestClaudeRegistryCheckRejectsClearedProfile(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, next string
 		signedOut  bool
@@ -208,6 +214,7 @@ func TestClaudeRegistryCheckRejectsClearedProfile(t *testing.T) {
 		{"rotated", renewedFixture, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			store := &signInStoreDouble{stored: true}
 			saved, err := claudeRenewalFixture(t, expiredFixture, 7).GetSignIn(t.Context(), signInTestID)
 			if err != nil {
@@ -237,6 +244,7 @@ func TestClaudeRegistryCheckRejectsClearedProfile(t *testing.T) {
 }
 
 func TestClaudeProfileReadFailureIsNotSignOut(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.Mkdir(filepath.Join(home, ".credentials.json"), 0700); err != nil {
 		t.Fatal(err)
@@ -249,6 +257,7 @@ func TestClaudeProfileReadFailureIsNotSignOut(t *testing.T) {
 }
 
 func TestClaudeCoordinatedRenewal(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root := claimTestRoot(t)
 	grant := claudeRenewalFixture(t, expiredFixture, 7)
@@ -300,6 +309,7 @@ func TestClaudeCoordinatedRenewal(t *testing.T) {
 }
 
 func TestClaudeLiveProfilesShareOneFetchWithinLogin(t *testing.T) {
+	t.Parallel()
 	const access = `{"claudeAiOauth":{"accessToken":"new-access","expiresAt":4102444800000}}`
 	fresh := claudeRenewalFixture(t, access, 8)
 	source := &signInFetcherDouble{reply: func(id string) (*linkv1.GetSignInResponse, error) {

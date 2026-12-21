@@ -21,6 +21,7 @@ import (
 )
 
 func TestSprintFourFolderSettlement(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("R3", func(t *testing.T) { t.Parallel(); t.Run("SimultaneousAliases", parallel(testPairedAliases)) })
 	t.Run("R7", func(t *testing.T) {

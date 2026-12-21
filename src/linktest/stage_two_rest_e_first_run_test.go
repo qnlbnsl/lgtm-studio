@@ -14,27 +14,32 @@ import (
 // inspects the entered repository, and the lead of the first project actually starts.
 // A server restart preserves the model, the completed mark and the first project.
 func TestStageTwoRestEFirstRun(t *testing.T) {
+	t.Parallel()
 	const (
 		remote = "https://example.invalid/fixture/first-project.git"
 		goal   = "Document the first project's entry point."
 	)
 	f := newRestEFixture(t)
 	t.Run("Opening", func(t *testing.T) {
+		// Serial. Each step depends on the previous setup step.
 		if len(f.repositories(t)) != 0 || f.serviceSettings(t).GetFirstRunDone() {
 			t.Error("A fresh signed-in server did not report an empty repository list and an unfinished first run.")
 		}
 	})
 	t.Run("Setup", func(t *testing.T) {
+		// Serial. Each step depends on the previous setup step.
 		machine := f.machine(t, nil)
 		// The checkout belongs to Setup, because the temporary folder of a subtest is removed when
 		// that subtest ends, and the project's lead starts in the next one.
 		checkout, entered, _ := gitCheckout(t)
 		if !t.Run("Repository", func(t *testing.T) {
+			// Serial. Each step depends on the previous setup step.
 			f.addRepositoryAt(t, machine, remote, checkout, entered)
 		}) || machine.repositoryID == "" {
 			return
 		}
 		t.Run("Project", func(t *testing.T) {
+			// Serial. Each step depends on the previous setup step.
 			f.finishFirstRun(t, machine, goal)
 		})
 	})

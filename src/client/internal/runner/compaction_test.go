@@ -14,6 +14,7 @@ import (
 )
 
 func TestInteractiveCompactUsesTheTranscriptBoundary(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.l.agent, f.l.id = runnerAgent, runnerStart
 	f.l.turn = newRunnerTurn(1)
@@ -77,6 +78,7 @@ func TestInteractiveCompactUsesTheTranscriptBoundary(t *testing.T) {
 }
 
 func TestInteractiveCompactKeepsTheNextOwnerStop(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	compact := &nativeTurn{t: newRunnerTurn(2), compact: true, returned: true, submitted: true, compactAt: time.Now()}
 	f.turn = compact
@@ -121,6 +123,7 @@ func TestInteractiveCompactKeepsTheNextOwnerStop(t *testing.T) {
 }
 
 func TestInteractiveCompactDoesNotClaimATerminalRetry(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	compact := &nativeTurn{t: newRunnerTurn(2), compact: true, returned: true, submitted: true, compactAt: time.Now()}
 	f.turn = compact
@@ -202,6 +205,7 @@ func (l *lockedLog) String() string {
 // in_progress and cancelled add nothing, the summary is never shown, and a compaction outside a turn
 // is dropped with a fixed local diagnostic (s2-extras-C1).
 func TestCompactionNotes(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	script := acpAutoScript().turn(acpFixtureGoal).
 		frame(compactionUpdate("compaction-1", "in_progress", "")).
@@ -265,6 +269,7 @@ func TestCompactionNotes(t *testing.T) {
 // Both pinned harnesses name /compact as their compaction command in the harness profile, and a
 // harness without one has none (s2-extras-C1).
 func TestHarnessCompactionCommand(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{"", claudeHarness, codexHarness} {
 		if got := harnessCompactionCommand(harness); got != "/compact" {
 			t.Fatalf("the compaction command of %q is %q, want /compact", harness, got)

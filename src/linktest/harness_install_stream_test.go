@@ -14,6 +14,7 @@ import (
 // Rule 52. The website sees progress while the real machine is still installing. The
 // completed snapshot keeps the progress and can be read by a new watch.
 func TestHarnessInstallStream(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, tap, install := settingsInstallMachine(t, "codex")
 	id := installMissingHarness(t, f, tap, install, "codex")
 	page := harnessSettingsPage(f)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestWindowsRefusesActionsBeforeCheckout(t *testing.T) {
+	t.Parallel()
 	r, err := New(Options{StateDir: t.TempDir(), Check: func(context.Context, string) (string, error) {
 		t.Fatal("native Windows attempted to inspect the checkout")
 		return "", nil

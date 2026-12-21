@@ -28,19 +28,24 @@ func (p machinePushCredential) GetPushToken(_ context.Context, id string) (*link
 }
 
 func TestPushCommandReplaysTheRecordedResult(t *testing.T) {
+	// Serial. This case changes the process environment.
 	testPushCommand(t, 0, false, outcomeDone, linkv1.PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED, "")
 }
 
 func TestPushCommandReplaysTypedFailures(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("AppUnauthorized", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, http.StatusUnauthorized, false, outcomeFailed,
 			linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED, "GitHub refused the App of Octo.")
 	})
 	t.Run("AppNotFound", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, http.StatusNotFound, false, outcomeFailed,
 			linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED, "GitHub refused the App of Octo.")
 	})
 	t.Run("Signing", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, 0, true, outcomeFailed, linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK,
 			"Signing needs the key unlocked on Test machine.")
 	})

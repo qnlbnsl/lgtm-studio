@@ -45,12 +45,14 @@ func pushClaudeScreenBytewise(scanner *claudeTokenScanner, wire string) (string,
 }
 
 func TestClaudeScreenReadsCapturedExplicitTokenWraps(t *testing.T) {
+	t.Parallel()
 	token := capturedClaudeToken()
 	for _, size := range []struct {
 		name          string
 		columns, rows int
 	}{{"100x30", 100, 30}, {"80x24", 80, 24}} {
 		t.Run(size.name, func(t *testing.T) {
+			t.Parallel()
 			var scanner claudeTokenScanner
 			scanner.resize(size.columns, size.rows)
 			relayed, tokens := pushClaudeScreenBytewise(&scanner, capturedClaudeTokenScreen(size.columns, token))
@@ -86,6 +88,7 @@ func explicitTokenRows(columns, startColumn int, token string) string {
 }
 
 func TestClaudeScreenExplicitTokenWrapRequiresOnlyTokenTextAtTheSameColumn(t *testing.T) {
+	t.Parallel()
 	const columns = 80
 	token := capturedClaudeToken()
 	first, rest := token[:columns-1], token[columns-1:]
@@ -95,6 +98,7 @@ func TestClaudeScreenExplicitTokenWrapRequiresOnlyTokenTextAtTheSameColumn(t *te
 		"older row":        "\x1b[2;2H" + rest + "\x1b[1;1H " + first + "\r\x1b[3;2HStore this token securely.",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var scanner claudeTokenScanner
 			scanner.resize(columns, 24)
 			out, stored := scanner.push([]byte(wire), true)
@@ -106,6 +110,7 @@ func TestClaudeScreenExplicitTokenWrapRequiresOnlyTokenTextAtTheSameColumn(t *te
 }
 
 func TestClaudeScreenExplicitTokenWrapJoinsThreeRowsWithinTheLimit(t *testing.T) {
+	t.Parallel()
 	const columns = 80
 	token := claudeTerminalTokenPrefix + strings.Repeat("Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z_-", 5)
 	var scanner claudeTokenScanner
@@ -117,8 +122,10 @@ func TestClaudeScreenExplicitTokenWrapJoinsThreeRowsWithinTheLimit(t *testing.T)
 }
 
 func TestClaudeScreenExplicitTokenWrapRefusesMoreThanTheLimit(t *testing.T) {
+	t.Parallel()
 	const columns = 80
 	t.Run("at limit", func(t *testing.T) {
+		t.Parallel()
 		token := claudeTerminalTokenPrefix + strings.Repeat("x", claudeTokenLimit-len(claudeTerminalTokenPrefix))
 		var scanner claudeTokenScanner
 		scanner.resize(columns, 80)
@@ -128,6 +135,7 @@ func TestClaudeScreenExplicitTokenWrapRefusesMoreThanTheLimit(t *testing.T) {
 		}
 	})
 	t.Run("over limit", func(t *testing.T) {
+		t.Parallel()
 		token := claudeTerminalTokenPrefix + strings.Repeat("x", claudeTokenLimit+1-len(claudeTerminalTokenPrefix))
 		var scanner claudeTokenScanner
 		scanner.resize(columns, 80)
@@ -140,6 +148,7 @@ func TestClaudeScreenExplicitTokenWrapRefusesMoreThanTheLimit(t *testing.T) {
 
 // A wrapped token keeps the setup-token prefix that a single-row token needs (round 3 review).
 func TestClaudeScreenExplicitTokenWrapRequiresTheSetupTokenPrefix(t *testing.T) {
+	t.Parallel()
 	const columns = 80
 	token := claudeTokenPrefix + "unknown-" + strings.Repeat("Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z_-", 3)
 	var scanner claudeTokenScanner

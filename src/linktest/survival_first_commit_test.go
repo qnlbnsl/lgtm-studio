@@ -22,6 +22,7 @@ import (
 // Each case runs the real client as a subprocess, so that the check can end it, and waits for no
 // limit of the product.
 func TestSurvivalFirstCommitAcrossRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("SameGitFolder", parallel(func(t *testing.T) { testSurvivalFirstCommit(t, false) }))
 	t.Run("GitFolderSwapped", parallel(func(t *testing.T) { testSurvivalFirstCommit(t, true) }))
 }

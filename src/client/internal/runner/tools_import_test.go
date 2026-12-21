@@ -12,6 +12,7 @@ import (
 )
 
 func TestImportToolScopeAndResults(t *testing.T) {
+	t.Parallel()
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
@@ -46,6 +47,7 @@ func TestImportToolScopeAndResults(t *testing.T) {
 }
 
 func TestImportOversizedSnapshotReport(t *testing.T) {
+	t.Parallel()
 	if _, refusal := toolRequest("run_tests", json.RawMessage(`{"source_preparation_failure":"too_large"}`)); refusal == "" {
 		t.Fatal("An agent could inject a snapshot failure.")
 	}
@@ -63,6 +65,7 @@ func TestImportOversizedSnapshotReport(t *testing.T) {
 }
 
 func TestPreviewStyleArguments(t *testing.T) {
+	t.Parallel()
 	req, why := toolRequest("read_design_record", json.RawMessage(`{"kind":"preview","preview_id":"demo","style_selector":":root","style_properties":["--control","color"],"color_scheme":"dark","style_attributes":{"data-density":"regular","data-theme":"dark"}}`))
 	p := req.GetReadDesignRecord()
 	if why != "" || p.GetStyleSelector() != ":root" || p.GetColorScheme() != "dark" || !slices.Equal(p.StyleProperties, []string{"--control", "color"}) || p.StyleAttributes["data-density"] != "regular" {

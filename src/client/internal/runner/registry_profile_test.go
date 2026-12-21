@@ -8,6 +8,7 @@ import (
 )
 
 func TestRegistryProfileRenewalPreservesAccountLayout(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		harness, agent, path string
 		native               bool
@@ -17,6 +18,7 @@ func TestRegistryProfileRenewalPreservesAccountLayout(t *testing.T) {
 		{antigravityHarness, antigravityProfile.nativeRegistryID, agyScopeLinux, true, antigravityPair{[]byte("old"), []byte("scope")}.document(), antigravityPair{[]byte("new"), []byte("scope")}.document()},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
 			files := map[string][]byte{"settings": []byte("preserve")}
 			if tc.native {
 				files[antigravityToken] = []byte("old")
@@ -44,6 +46,7 @@ func TestRegistryProfileRenewalPreservesAccountLayout(t *testing.T) {
 }
 
 func TestRegistryAntigravityFileAccount(t *testing.T) {
+	t.Parallel()
 	pair := antigravityPair{token: []byte("fixture-file-account")}
 	files := map[string][]byte{antigravityToken: pair.token}
 	saved, err := json.Marshal(registryhome.Document{NativeACP: true, Agent: antigravityProfile.nativeRegistryID, Files: files})

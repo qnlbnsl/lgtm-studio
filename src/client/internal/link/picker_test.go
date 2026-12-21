@@ -12,6 +12,7 @@ import (
 )
 
 func TestPickerMissingPathSurvivesReplay(t *testing.T) {
+	t.Parallel()
 	seen := &linkv1.FolderSeen{OperationId: sprint5ID(1), CommandId: sprint5ID(2), Result: &linkv1.FolderSeen_Refusal{Refusal: linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND}}
 	if !validFolderReport(seen) {
 		t.Fatal("A missing path must remain a valid refusal during replay.")
@@ -20,8 +21,10 @@ func TestPickerMissingPathSurvivesReplay(t *testing.T) {
 
 // Negotiate again on every stream, including when a retained report crosses a server upgrade or rollback.
 func TestPickerMissingPathNegotiatesOnReplay(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, firstSupport := range []bool{false, true} {
 		t.Run(map[bool]string{false: "old then new", true: "new then old"}[firstSupport], func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				missing := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_FOUND
@@ -73,8 +76,10 @@ func TestPickerMissingPathNegotiatesOnReplay(t *testing.T) {
 
 // Retained model refusals must survive both server upgrades and rollbacks without blocking replay.
 func TestModelAttemptRefusalsNegotiateOnReplay(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, firstSupport := range []bool{false, true} {
 		t.Run(map[bool]string{false: "old then new", true: "new then old"}[firstSupport], func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				reasons := []linkv1.AgentReportReason{

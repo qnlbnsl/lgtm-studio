@@ -12,8 +12,10 @@ import (
 )
 
 func TestTemplates(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"widget", "dashboard"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			folder := t.TempDir()
 			if kind == "dashboard" {
 				folder = filepath.Join(folder, "new")
@@ -53,6 +55,7 @@ func TestTemplates(t *testing.T) {
 }
 
 func TestInvalidManifests(t *testing.T) {
+	t.Parallel()
 	raw, err := plugintemplates.Files.ReadFile("templates/widget/addon.json")
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +90,10 @@ func TestInvalidManifests(t *testing.T) {
 }
 
 func TestFolderBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"traversal", "symlink", "special", "size", "case", "git"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			folder := t.TempDir()
 			if _, err := CreateTemplate(t.Context(), folder, "widget", "Queue"); err != nil {
 				t.Fatal(err)
@@ -135,6 +140,7 @@ func TestFolderBoundaries(t *testing.T) {
 }
 
 func TestDocumentedWidgets(t *testing.T) {
+	t.Parallel()
 	doc, err := os.ReadFile("../../../docs/specs/2026-12-14-addon-interface.md")
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +160,7 @@ func TestDocumentedWidgets(t *testing.T) {
 }
 
 func TestUsageGroupingAndSum(t *testing.T) {
+	t.Parallel()
 	raw := []byte(`{
  "schema":1,"id":"token-summary","name":"Usage","kind":"widget","version":"0.2.0",
  "line":"Token usage across accounts.","by":"Author","studio":">=0.1.0","may":["usage.read"],

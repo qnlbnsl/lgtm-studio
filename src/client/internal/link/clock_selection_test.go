@@ -9,6 +9,7 @@ import (
 )
 
 func TestOpenElapsedClockIncludesSuspend(t *testing.T) {
+	t.Parallel()
 	// Comparing elapsed values cannot distinguish the two clocks on a machine
 	// that has never suspended. Read the argument at the production call site.
 	for _, tc := range []struct{ platform, clock string }{
@@ -16,6 +17,7 @@ func TestOpenElapsedClockIncludesSuspend(t *testing.T) {
 		{"darwin", "CLOCK_MONOTONIC_RAW"},
 	} {
 		t.Run(tc.platform, func(t *testing.T) {
+			t.Parallel()
 			file, err := parser.ParseFile(token.NewFileSet(), "clock_"+tc.platform+".go", nil, parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatalf("could not read the platform clock helper: %v", err)

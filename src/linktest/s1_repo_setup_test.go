@@ -33,6 +33,7 @@ const repositorySetupMessage = "This repository was just cloned for you. Read th
 // Git settings points the HTTPS link at it. The client runs as a subprocess, because only then are
 // its home folder and its Git settings its own.
 func TestS1RepoTrackAndSetUp(t *testing.T) {
+	t.Parallel()
 	const first = "https://example.invalid/fixture/first.git"
 	const widget = "https://example.invalid/fixture/widget.git"
 	const taken = "https://example.invalid/fixture/taken.git"
@@ -163,6 +164,7 @@ func s1RepoBareRemote(t *testing.T) (string, string) {
 // agent adds three lines to the plan. A project created from an open line links to it, and the line
 // shows the project.
 func TestS1RepoBaseBranchAndPlan(t *testing.T) {
+	t.Parallel()
 	const agentGoal = "Keep the plan of this repository"
 	titles := []string{"Import the customer list", "Send the welcome email", "Archive old invoices"}
 	f := newS1RepoFixture(t, lifecycleOptions{})
@@ -242,6 +244,7 @@ func TestS1RepoBaseBranchAndPlan(t *testing.T) {
 // accounts answers, and a token above its limit is refused before GitHub is asked. The rest of P8,
 // against a stand-in of GitHub's API, is TestS1RepoGitHubAccounts.
 func TestS1RepoGitHubMounted(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	server.Clients(t) // signs in through the fixture's cookie jar

@@ -8,6 +8,7 @@ import (
 )
 
 func TestDesktopStopsOnlyWhenInputCloses(t *testing.T) {
+	t.Parallel()
 	input, writer := io.Pipe()
 	defer input.Close()
 	ctx, stop := context.WithCancel(t.Context())

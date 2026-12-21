@@ -14,6 +14,7 @@ import (
 )
 
 func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
+	t.Parallel()
 	const cause = "An adapter file is group-writable or world-writable."
 	f := newAccountUsageFixture(t)
 	bound := f.rows(f.accounts(t), "claude")[0].GetAccountId()
@@ -60,6 +61,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 }
 
 func TestActionRunReportsMissingNode(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixtureNode(t, false, false)
 	const path = ".github/workflows/missing-node.yml"

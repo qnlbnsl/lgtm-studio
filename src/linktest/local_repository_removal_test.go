@@ -12,6 +12,7 @@ import (
 )
 
 func TestLocalRepositoryRemovalAndReplacement(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newProjectFixture(t, servertest.Options{}, relayControls{})
 	approve(t, f.page, f.id, "Repository fixture")

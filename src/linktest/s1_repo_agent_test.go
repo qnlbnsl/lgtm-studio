@@ -13,6 +13,7 @@ import (
 // with its goal, merge target and selected model. Completed work is available on demand.
 // One explicit board question and its Answer are the only inter-agent messages.
 func TestS1RepoAgentCoordinates(t *testing.T) {
+	t.Parallel()
 	const agentGoal = "Coordinate the work on this repository"
 	const projectGoal = "Draft the onboarding checklist"
 	const target = "integration"

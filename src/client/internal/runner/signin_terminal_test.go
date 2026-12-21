@@ -3,9 +3,7 @@ package runner
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -125,20 +123,6 @@ func (r *signInReports) wait(t *testing.T) linkv1.SignInOutcome {
 	}
 }
 
-// buildSignInHelper builds the client, whose agent-guard role the guard runs.
-func buildSignInHelper(t *testing.T) string {
-	t.Helper()
-	helper := filepath.Join(claimTestRoot(t), "client-guard")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", helper, "../../cmd/lgtm-client")
-	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("could not build the guard role: %v\n%s", err, output)
-	}
-	return helper
-}
-
 // signInStandIn writes an executable `claude` with the body of a shell script into a new folder,
 // and returns the folder.
 func signInStandIn(t *testing.T, body string) string {
@@ -213,9 +197,11 @@ func waitForOutput(t *testing.T, reports *signInReports, text string) {
 // order; the token is masked in every piece of relayed output; the token is stored with the attempt;
 // and the harness folder goes with the attempt.
 func TestTerminalSignInStoresTheMaskedToken(t *testing.T) {
-	helper := buildSignInHelper(t)
+	t.Parallel()
+	helper := buildACPFixture(t).helper
 
 	t.Run("the token is stored and never relayed", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		bin := signInStandIn(t, `printf 'Paste code here if prompted > '
 IFS= read -r code
@@ -267,6 +253,7 @@ printf '%s\n\nStore this token securely.\n' "at01-`+strings.TrimPrefix(signInScr
 	})
 
 	t.Run("a wrapped colored token is stored whole and never relayed", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		token := signInScriptToken + strings.Repeat("x", 32)
 		bin := signInStandIn(t, `IFS= read -r code
@@ -296,6 +283,7 @@ printf '\033[38;5;150m%s\r\n\033[39mStore this token securely.\r\n' '`+token[77:
 IFS= read -r code
 `
 	t.Run("a cancelled attempt", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		r, reports, state := newSignInAttemptRunner(t, helper, signInStandIn(t, waiting)+":/usr/bin:/bin", store)
 		r.BeginSignIn(terminalBegin(), reports.emit)
@@ -316,6 +304,7 @@ IFS= read -r code
 	})
 
 	t.Run("an attempt that runs out of time", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		r, reports, state := newSignInAttemptRunner(t, helper, signInStandIn(t, waiting)+":/usr/bin:/bin", store)
 		r.signInAttempts.limit = 3 * time.Second
@@ -327,6 +316,7 @@ IFS= read -r code
 	})
 
 	t.Run("a program that ends without a token", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		r, reports, _ := newSignInAttemptRunner(t, helper, signInStandIn(t, "printf 'OAuth error: denied\\n'\nexit 1\n")+":/usr/bin:/bin", store)
 		r.BeginSignIn(terminalBegin(), reports.emit)
@@ -339,6 +329,7 @@ IFS= read -r code
 	})
 
 	t.Run("a machine without Claude Code", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		r, reports, _ := newSignInAttemptRunner(t, helper, "/usr/bin:/bin", store)
 		var guards int
@@ -354,6 +345,7 @@ IFS= read -r code
 // or of a login folder once, masks its tokens first, and stores the document as this machine's
 // session with the attempt.
 func TestExistingFolderSignIn(t *testing.T) {
+	t.Parallel()
 	const document = `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-folder-access","refreshToken":"sk-ant-ort01-folder-refresh","expiresAt":1}}`
 	folderBegin := func(folder *string) *linkv1.BeginSignIn {
 		return &linkv1.BeginSignIn{
@@ -384,6 +376,7 @@ func TestExistingFolderSignIn(t *testing.T) {
 		{"a sign-in that the server did not store", func(string) *string { return nil }, document, false, linkv1.SignInOutcome_SIGN_IN_OUTCOME_OTHER},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			store := &signInStoreDouble{stored: tc.stored}
 			r, reports, state := newSignInAttemptRunner(t, "", "/usr/bin:/bin", store)
 			folder := tc.folder(state)
@@ -422,6 +415,7 @@ func TestExistingFolderSignIn(t *testing.T) {
 // session document, but a Claude Code launch cannot use it. Keep it rejected until renewal can
 // preserve the owner's sign-in in the original folder.
 func TestClaudeFolderSessionCannotLaunch(t *testing.T) {
+	t.Parallel()
 	const document = `{"claudeAiOauth":{"accessToken":"planted-access","refreshToken":"planted-refresh","expiresAt":1}}`
 	store := &signInStoreDouble{stored: true}
 	r, _, state := newSignInAttemptRunner(t, "", "/usr/bin:/bin", store)
@@ -457,6 +451,7 @@ func TestClaudeFolderSessionCannotLaunch(t *testing.T) {
 // TestSignInAttemptAdmission checks the attempts that the runner refuses or takes again, and the
 // order of the owner's keys.
 func TestSignInAttemptAdmission(t *testing.T) {
+	t.Parallel()
 	store := &signInStoreDouble{stored: true}
 	r, reports, _ := newSignInAttemptRunner(t, "", "/usr/bin:/bin", store)
 	for name, request := range map[string]*linkv1.BeginSignIn{
@@ -496,6 +491,7 @@ func TestSignInAttemptAdmission(t *testing.T) {
 
 // The scanner renders cells, masks incomplete prefixes, and requires completion.
 func TestClaudeTokenScanner(t *testing.T) {
+	t.Parallel()
 	var s claudeTokenScanner
 	var relayed strings.Builder
 	for _, piece := range []string{"token:\r\n sk-an", "t-oat01-" + signInScriptToken[13:40], signInScriptToken[40:] + "\r\nStore this token securely."} {
@@ -518,6 +514,7 @@ func TestClaudeTokenScanner(t *testing.T) {
 
 // Automatic wrapping joins cells. Carriage returns and erasure never do.
 func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
+	t.Parallel()
 	token := "sk-ant-oat01-" + strings.Repeat("abcdefgh", 12)
 	for _, columns := range []int{10, 18, 77, 80, 500} {
 		wire := "\x1b[32m" + token + "\r\n\x1b[0mStore this token securely.\r\n"
@@ -549,6 +546,7 @@ func TestClaudeTokenScannerWrappedTerminalOutput(t *testing.T) {
 }
 
 func TestClaudeTokenScannerRefusesIncompleteAndOversizedDisplays(t *testing.T) {
+	t.Parallel()
 	for _, wire := range []string{
 		signInScriptToken[:50] + "\r\nStore this token securely.",
 		signInScriptToken,

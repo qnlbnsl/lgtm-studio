@@ -15,6 +15,7 @@ import (
 // signing is signed with the machine's key through the environment, and the checkout's own settings
 // do not change.
 func TestMergeSignsWithTheMachinesKey(t *testing.T) {
+	// Serial. This case changes the process environment.
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen is not installed.")
 	}

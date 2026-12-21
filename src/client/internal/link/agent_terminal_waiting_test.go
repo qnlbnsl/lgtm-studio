@@ -10,6 +10,7 @@ import (
 )
 
 func TestWaitingTerminalReportScreensTheDialog(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("fixture-secret")
 	waiting := &linkv1.AgentTerminalReport{AgentId: sprint5ID(20), StartId: sprint5ID(21), RunId: sprint5ID(22),

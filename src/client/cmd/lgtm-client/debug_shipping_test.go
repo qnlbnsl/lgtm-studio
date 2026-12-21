@@ -15,6 +15,7 @@ import (
 )
 
 func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
+	t.Parallel()
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
 	c, err := debuglog.NewCollector(dir, map[string]string{"development": "test-token"}, debuglog.DefaultLimits())
@@ -50,6 +51,7 @@ func TestClientDebugCapturedReportsReachSharedSession(t *testing.T) {
 }
 
 func TestClientDebugDoesNotAttachWithoutDestinationOrToHelpers(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_DEBUG_PIN", "invalid")
 	t.Setenv("LGTM_DEBUG_CREDENTIAL_FILE", "missing")
 	t.Setenv("LGTM_DEBUG_DESTINATION", "")

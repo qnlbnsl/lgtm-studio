@@ -11,6 +11,7 @@ import (
 // The first two plans coexist, as two live agents do. Each shell writes the same home name.
 // A fresh plan for the first agent must still see only its own file after start cleanup.
 func TestSandboxShellsHaveSeparateHomesAndCanResume(t *testing.T) {
+	t.Parallel()
 	var program string
 	switch runtime.GOOS {
 	case "linux":
@@ -93,6 +94,7 @@ func TestSandboxShellsHaveSeparateHomesAndCanResume(t *testing.T) {
 }
 
 func TestAuxiliarySandboxHomesFollowStartCleanup(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	persistent, err := NewPlan(l.spec)
 	if err != nil {
@@ -134,8 +136,10 @@ func TestAuxiliarySandboxHomesFollowStartCleanup(t *testing.T) {
 }
 
 func TestSandboxHomesRejectRedirectedOrNonprivateDirectories(t *testing.T) {
+	t.Parallel()
 	for _, component := range []string{"sandbox", "homes", "agent", "nonprivate"} {
 		t.Run(component, func(t *testing.T) {
+			t.Parallel()
 			l := newLayout(t)
 			home := HomeFolder(l.state, l.spec.AgentID)
 			path := home

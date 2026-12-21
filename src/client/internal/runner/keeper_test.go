@@ -163,6 +163,7 @@ func run(t *testing.T, ctx context.Context, r *Runner, cmd *linkv1.Command) link
 // A client that ends leaves its agent running in the keeper. The next client attaches it, numbers
 // the rest of the turn with its own run, and its stop ends the agent once.
 func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		frame(runnerText("after the restart")).reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 	f := newKeeperFixture(t, script)
@@ -271,6 +272,7 @@ func TestKeeperKeepsAgentAcrossClientRestart(t *testing.T) {
 // The removal of the client ends the agents that keepers hold, and the next client then reports
 // the end.
 func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay")
 	f := newKeeperFixture(t, script)
 	first, cancelFirst := f.open(t, "client-run-one")
@@ -310,6 +312,7 @@ func TestKeeperEndAgentsEndsKeptAgent(t *testing.T) {
 
 // A keeper refuses a frame above 64 kibibytes on either side.
 func TestKeeperFrameLimit(t *testing.T) {
+	t.Parallel()
 	var buffer bytes.Buffer
 	small := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ReportsTaken{ReportsTaken: &keeperv1.ReportsTaken{ThroughSequence: 7}}}
 	if writeKeeperFrame(&buffer, small) != nil {
@@ -334,6 +337,7 @@ func TestKeeperFrameLimit(t *testing.T) {
 
 // A keeper's report becomes an event of the link with the run of the client that numbers it.
 func TestKeeperReportTakesClientRun(t *testing.T) {
+	t.Parallel()
 	event := &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 		AgentId: "agent", StartId: "start", RunId: "keeper-run", Turn: 3,
 	}}}
@@ -353,6 +357,7 @@ func TestKeeperReportTakesClientRun(t *testing.T) {
 
 // The keeper's filter masks a secret that arrives in two pieces.
 func TestKeeperFilterMasksAcrossPieces(t *testing.T) {
+	t.Parallel()
 	var filter keeperFilter
 	filter.add([][]byte{[]byte("sk-secret-value")})
 	stream := filter.outputFilter().NewText()
@@ -364,6 +369,7 @@ func TestKeeperFilterMasksAcrossPieces(t *testing.T) {
 
 // A keeper started by a client on a checkout with a commit leads a session of its own.
 func TestKeeperLeadsOwnSession(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay")
 	f := newKeeperFixture(t, script)
 	fixture := &runnerFixture{ctx: f.ctx, root: f.root}

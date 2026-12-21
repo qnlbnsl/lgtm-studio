@@ -44,6 +44,7 @@ const (
 // (pairedParallel). Its longest case, KnownDoneAcrossRaisedMark, took 25 seconds of reconnects and replays; the
 // cases wait for no limit of the product.
 func TestSprintFiveHistoryEffects(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		run  func(*testing.T)
@@ -1462,11 +1463,13 @@ func testHistoryDescription(t *testing.T) {
 
 // These controls run before the revision 3 paired candidate is available.
 func TestSprintFiveHistoryControl(t *testing.T) {
+	t.Parallel()
 	t.Run("ScriptedTerminal", testHistoryScriptControl)
 	t.Run("IndependentLoss", testHistoryLossControl)
 }
 
 func testHistoryScriptControl(t *testing.T) {
+	t.Parallel()
 	checkout := t.TempDir()
 	markers := t.TempDir()
 	marker := lifecycleMarkerPath(markers)
@@ -1523,6 +1526,7 @@ func testHistoryScriptControl(t *testing.T) {
 }
 
 func testHistoryLossControl(t *testing.T) {
+	t.Parallel()
 	f := new(historyFixture)
 	const mark = 8
 	terminal := &linkv1.Event{

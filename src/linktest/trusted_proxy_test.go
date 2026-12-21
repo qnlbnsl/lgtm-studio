@@ -27,6 +27,7 @@ const proxyCaddy = "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d46
 // strips. The client trusts the proxy's certificate through the system roots, and its token has no
 // pin. The check runs the pinned Caddy image on the host network and skips without Docker.
 func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
 	proxy, roots := startTrustedProxy(t)
 	// The proxy and its root come before the server, because a process reads the system roots

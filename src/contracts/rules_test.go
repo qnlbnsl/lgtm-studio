@@ -110,6 +110,7 @@ const verifiedSentence = "After a Challenge whose signature verified."
 // TestLinkCodesAreWritten holds the table of codes in the comment of LinkService to the data file
 // that plans go-s3-client-link and go-s3-server-stream read.
 func TestLinkCodesAreWritten(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-codes.json")
 	if err != nil {
 		t.Fatalf("the table of codes as data is missing: %v", err)
@@ -162,6 +163,7 @@ var stopWord = regexp.MustCompile(`\bstop(s|ped|ping)?\b`)
 // text says the opposite: a row that names a reason of another row, a row that dials again and
 // says the machine stops or calls the code final, and a row that stops and says dial again.
 func TestLinkCodeRowsSayOnlyTheirAction(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-codes.json")
 	if err != nil {
 		t.Fatalf("the table of codes as data is missing: %v", err)
@@ -205,6 +207,7 @@ func TestLinkCodeRowsSayOnlyTheirAction(t *testing.T) {
 // TestCodeFallbackIsWritten holds the rule for a reason that a machine does not know to Open
 // failed_precondition alone, and says that both stops of Join hold whatever the reason.
 func TestCodeFallbackIsWritten(t *testing.T) {
+	t.Parallel()
 	text := normalize(commentBefore(t, readLines(t, "link.proto"), "service LinkService {"))
 	phrases := []string{
 		"For Open failed_precondition, a reason the machine does not know, or a missing reason, means dial again.",
@@ -224,6 +227,7 @@ var joinReasonLine = regexp.MustCompile(`^  //   - (\w+):`)
 
 // TestJoinRefusalOrderIsWritten holds the order in which Join checks a token.
 func TestJoinRefusalOrderIsWritten(t *testing.T) {
+	t.Parallel()
 	block := commentBefore(t, readLines(t, "link.proto"), "rpc Join(")
 	var got []string
 	for _, l := range block {
@@ -243,6 +247,7 @@ func TestJoinRefusalOrderIsWritten(t *testing.T) {
 // TestHandshakeOrderIsWritten holds the six decisions of the server after Challenge, as exact
 // consecutive lines.
 func TestHandshakeOrderIsWritten(t *testing.T) {
+	t.Parallel()
 	block := commentBefore(t, readLines(t, "link.proto"), "rpc Open(")
 	want := []string{
 		"  //   - `unavailable` when it cannot look the machine up.",
@@ -274,6 +279,7 @@ func TestHandshakeOrderIsWritten(t *testing.T) {
 
 // TestLinkNumbersAreWritten holds the numbers of the link to exact phrases.
 func TestLinkNumbersAreWritten(t *testing.T) {
+	t.Parallel()
 	want := map[string][]string{
 		"link.proto": {
 			"Hello or Proof came more than 10 seconds late",
@@ -324,6 +330,7 @@ type part struct {
 // TestProofCommentMatchesTheExample holds the comment of Proof to the order of the proof texts in
 // the worked example, which TestProofExamplesHoldTogether builds and signs.
 func TestProofCommentMatchesTheExample(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-proof.json")
 	if err != nil {
 		t.Fatalf("the worked example is missing: %v", err)
@@ -395,6 +402,7 @@ func requireWrittenRules(t *testing.T, source, text string, rules [][2]string) {
 }
 
 func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
+	t.Parallel()
 	link := readLines(t, "link.proto")
 	open := normalize(commentBefore(t, link, "rpc Open("))
 	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
@@ -507,6 +515,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"unlimited after decompression", "the outer wrapper is limited to 65,536 bytes on the wire and is unlimited after decompression.", decompressedSizeLimit, wireSizeLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if regexp.MustCompile(tc.missingLimit).MatchString(tc.text) || !regexp.MustCompile(tc.presentLimit).MatchString(tc.text) {
 				t.Error("the size assertions must recognize only the measurement that has a cap")
 			}
@@ -535,6 +544,7 @@ func TestRevisionTwoLinkRulesAreWritten(t *testing.T) {
 		{"reconnect repeats the immutable boundary", `repeat[^.]*immutable boundar[^.]*reconnect`},
 	})
 	t.Run("hello counters", func(t *testing.T) {
+		t.Parallel()
 		acknowledged := normalize(commentBefore(t, link, "uint64 acknowledged_event_number"))
 		last := normalize(commentBefore(t, link, "uint64 last_event_number = 7"))
 		requireWrittenRules(t, "Hello history counters", acknowledged+" "+last, [][2]string{

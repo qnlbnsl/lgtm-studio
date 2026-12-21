@@ -41,6 +41,7 @@ func startChild(t *testing.T, mode string, env ...string) (*exec.Cmd, *bufio.Sca
 
 // TestHelperStoreProcess is the body of the child process. It does nothing in a normal run.
 func TestHelperStoreProcess(t *testing.T) {
+	// Serial. This case changes the shared createHook setting.
 	mode := os.Getenv("LGTM_TEST_HELPER")
 	if mode == "" {
 		return
@@ -143,9 +144,11 @@ func TestHelperStoreProcess(t *testing.T) {
 }
 
 func TestOpenStoreCrashDuringCreation(t *testing.T) {
+	t.Parallel()
 	steps := []string{"temp-created", "temp-initialized", "placed", "dir-synced"}
 	for _, step := range steps {
 		t.Run(step, func(t *testing.T) {
+			t.Parallel()
 			f, dir := newState(t)
 			if err := f.Close(); err != nil {
 				t.Fatal(err)
@@ -224,6 +227,7 @@ func killAfter(t *testing.T, cmd *exec.Cmd, sc *bufio.Scanner, prefix string, co
 }
 
 func TestStoreKillKeepsEveryNumberedEvent(t *testing.T) {
+	t.Parallel()
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rng := rand.New(rand.NewPCG(seed, 5))
@@ -273,6 +277,7 @@ func TestStoreKillKeepsEveryNumberedEvent(t *testing.T) {
 }
 
 func TestStoreKeepsOrderAndOnceAcrossRestart(t *testing.T) {
+	t.Parallel()
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rng := rand.New(rand.NewPCG(seed, 9))
@@ -320,6 +325,7 @@ func TestStoreKeepsOrderAndOnceAcrossRestart(t *testing.T) {
 }
 
 func TestReceiptsKillNeverRunsTwice(t *testing.T) {
+	t.Parallel()
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
 	rng := rand.New(rand.NewPCG(seed, 13))

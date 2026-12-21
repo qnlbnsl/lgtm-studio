@@ -21,6 +21,7 @@ import (
 // B3. Rename and restore preserve the project and its branch. A goal edit reaches the lead,
 // and a deletion removes the archived project from an open watch and a fresh snapshot.
 func TestStageTwoRestBProjectLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	projectID, lead := f.create(t, &webv1.CreateProjectRequest{Goal: "Build the first settings page"})
 	original := f.project(t, projectID, "the project and its branch", func(p *webv1.Project) bool { return p.GetBranch() != "" })
@@ -149,6 +150,7 @@ func TestStageTwoRestBProjectLifecycle(t *testing.T) {
 // The passing full-run record stands in for sprint F's runner. Three agent starts and a merge
 // check can take over 20 seconds under load.
 func TestStageTwoRestBProjectWorkflow(t *testing.T) {
+	t.Parallel()
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	work := lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	const goal = "Repair the indexing bug"

@@ -21,6 +21,7 @@ func put(t *testing.T, path, body string) {
 }
 
 func TestCheckoutSelectionIsLocal(t *testing.T) {
+	// Serial. This case changes the process environment.
 	// Even when the temporary directory is in a checkout, installed
 	// tools must be discovered from a separate, trusted location.
 	tmp := t.TempDir()
@@ -68,6 +69,7 @@ func TestCheckoutSelectionIsLocal(t *testing.T) {
 }
 
 func TestCheckoutCannotSupplyTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	// Use otherwise trusted paths so only the checkout boundary rejects
 	// the local installation and the link to it from the user's bin.
 	home := devtest.ToolDir(t)
@@ -95,6 +97,7 @@ func TestCheckoutCannotSupplyTools(t *testing.T) {
 }
 
 func TestSuiteMinimumSelectsNewerInstalledNode(t *testing.T) {
+	t.Parallel()
 	home := devtest.ToolDir(t)
 	bin := filepath.Join(home, "bin")
 	put(t, filepath.Join(bin, "node"), "#!/bin/sh\necho v24.14.0\n")
@@ -108,6 +111,7 @@ func TestSuiteMinimumSelectsNewerInstalledNode(t *testing.T) {
 }
 
 func TestManagerPinChoosesCompatibleNodeInstallation(t *testing.T) {
+	t.Parallel()
 	home := devtest.ToolDir(t)
 	versions := filepath.Join(home, ".nvm", "versions", "node")
 	for node, npm := range map[string]string{"24.14.0": "11.0.0", "26.13.0": "12.0.0"} {

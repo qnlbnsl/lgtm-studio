@@ -17,6 +17,7 @@ import (
 // graph while the client is offline. It runs only when LGTM_ARCHITECTURE_STUDIO=1, because the
 // scan reads several thousand files.
 func TestArchitectureStudio(t *testing.T) {
+	// Serial. The tests count commands in the same Git log.
 	if os.Getenv("LGTM_ARCHITECTURE_STUDIO") != "1" {
 		t.Skip("Set LGTM_ARCHITECTURE_STUDIO=1 to scan a copy of this repository.")
 	}

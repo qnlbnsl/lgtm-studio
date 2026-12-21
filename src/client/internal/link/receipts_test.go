@@ -29,6 +29,7 @@ func cmdAt(n int, ttl time.Duration) Command {
 }
 
 func TestBeginRunsAndReplays(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	c := cmdAt(1, time.Hour)
@@ -63,6 +64,7 @@ func TestBeginRunsAndReplays(t *testing.T) {
 }
 
 func TestBeginWritesStartedBeforeReturn(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	c := cmdAt(1, time.Hour)
@@ -90,7 +92,9 @@ func TestBeginWritesStartedBeforeReturn(t *testing.T) {
 }
 
 func TestStartedFromEarlierRunIsInterrupted(t *testing.T) {
+	t.Parallel()
 	t.Run("recovered start", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		expiry := tNow.Add(time.Hour)
@@ -141,6 +145,7 @@ func TestStartedFromEarlierRunIsInterrupted(t *testing.T) {
 		{"empty value", ``},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			opts := StoreOptions{MaxResultBytes: 1024}
 			store := mustCreate(t, folder, opts)
@@ -167,6 +172,7 @@ func TestStartedFromEarlierRunIsInterrupted(t *testing.T) {
 }
 
 func TestOnlyRunAndFinishWrite(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	var commits int
@@ -211,6 +217,7 @@ func TestOnlyRunAndFinishWrite(t *testing.T) {
 }
 
 func TestBeginRefusesExpiredAndBadInput(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{MaxResultBytes: 1})
 	if d, _, err := s.Begin(Command{ID: uid(1), ExpiresAt: tNow.Add(-time.Second)}, tNow); err != nil || d != DecisionExpired {
@@ -259,6 +266,7 @@ func TestBeginRefusesExpiredAndBadInput(t *testing.T) {
 }
 
 func TestFinishPrunesByAge(t *testing.T) {
+	// Serial. This case changes the shared wallClock setting.
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	if err := store.Close(); err != nil {
@@ -335,6 +343,7 @@ func TestFinishPrunesByAge(t *testing.T) {
 }
 
 func TestFinishCommitErrorKeepsStoredState(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	c := cmdAt(1, time.Hour)
@@ -359,6 +368,7 @@ func TestFinishCommitErrorKeepsStoredState(t *testing.T) {
 }
 
 func TestConcurrentBeginRunsOnce(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	c := cmdAt(1, time.Hour)

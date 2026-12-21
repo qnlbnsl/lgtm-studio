@@ -19,6 +19,7 @@ import (
 // in it, or a wildcard that crosses folders; the magic glob keeps * inside one folder, and an
 // exclusion takes paths out (rule 55).
 func TestMatchPaths(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		patterns []string
 		path     string
@@ -54,6 +55,7 @@ func TestMatchPaths(t *testing.T) {
 // A snapshot names the paths that changed since the base recorded for its folder, and they are
 // unknown without a base or when there are too many (rule 54).
 func TestSnapshotChangedPaths(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not on the search path")
@@ -172,6 +174,7 @@ var pickModule = map[string]string{
 //
 // It compiles five small test programs once; the shared build cache keeps later builds quick.
 func TestChangedSelectsGoPackages(t *testing.T) {
+	t.Parallel()
 	if lookPath("go", testEnv(t)) == "" {
 		t.Skip("go is not on the search path")
 	}

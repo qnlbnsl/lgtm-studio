@@ -12,6 +12,7 @@ import (
 // GenerateText reaches the runner without a checkout, and the harness's text leaves the machine
 // screened (s2-rest-B-C).
 func TestGenerateTextIsAnsweredAndScreened(t *testing.T) {
+	t.Parallel()
 	var asked *linkv1.GenerateText
 	server := New(Options{
 		Screen: func(text []byte) ([]byte, error) {
@@ -55,6 +56,7 @@ func TestGenerateTextIsAnsweredAndScreened(t *testing.T) {
 }
 
 func TestLegacyGenerationUsesCompatibleRefusals(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []linkv1.CallErrorKind{
 		linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_QUOTA_EXHAUSTED,
 		linkv1.CallErrorKind_CALL_ERROR_KIND_MODEL_ACCOUNT_BLOCKED,
@@ -62,6 +64,7 @@ func TestLegacyGenerationUsesCompatibleRefusals(t *testing.T) {
 		linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED,
 	} {
 		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
 			server := New(Options{Generate: func(context.Context, *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
 				return nil, &linkv1.CallError{Kind: kind, Detail: "A screened refusal."}
 			}})
@@ -84,6 +87,7 @@ func TestLegacyGenerationUsesCompatibleRefusals(t *testing.T) {
 }
 
 func TestGovernedGenerationReplaysDurableReplyAcrossServerRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	count := 0
 	request := &linkv1.MachineCall{CallId: callID(7), Kind: &linkv1.MachineCall_GenerateText{GenerateText: &linkv1.GenerateText{Harness: "claude", ModelId: "approved", Prompt: "Write a commit message.", LaunchPolicy: &v1.ModelLaunchPolicy{ResolutionId: "resolution"}}}}
@@ -109,6 +113,7 @@ func TestGovernedGenerationReplaysDurableReplyAcrossServerRestart(t *testing.T) 
 }
 
 func TestGenerationReconciliationFencesALateOriginalCall(t *testing.T) {
+	t.Parallel()
 	count := 0
 	server := New(Options{GenerationStateDir: t.TempDir(), Generate: func(context.Context, *linkv1.GenerateText) (*linkv1.GenerateTextReply, *linkv1.CallError) {
 		count++
@@ -132,6 +137,7 @@ func TestGenerationReconciliationFencesALateOriginalCall(t *testing.T) {
 }
 
 func TestPendingGenerationRequiresCleanupAcrossRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	generated, reconciled := 0, 0
 	request := &linkv1.GenerateText{Harness: "claude", ModelId: "approved", Prompt: "Write the message.", LaunchPolicy: &v1.ModelLaunchPolicy{ResolutionId: "resolution"}}

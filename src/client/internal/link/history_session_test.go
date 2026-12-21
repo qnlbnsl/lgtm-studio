@@ -49,21 +49,25 @@ func watchHistoryHandoffs(t *testing.T) *atomic.Int32 {
 }
 
 func TestHistoryWelcomeAdoptsAndReports(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, mark := range []uint64{9, 1} {
 		name := "adoption"
 		if mark == 1 {
 			name = "in-range prefix"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) {
 				testHistoryFirstFrame(t, mark)
 			})
 		})
 	}
 	t.Run("retires pending reports on a jump", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		synctest.Test(t, func(t *testing.T) { testHistoryRetiresCaptures(t, nil) })
 	})
 	t.Run("keeps the late numbered suffix", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		withFolderInspector(t, testHistoryRetiresCaptures)
 	})
 }
@@ -208,12 +212,14 @@ func testHistoryFirstFrame(t *testing.T, mark uint64) {
 }
 
 func TestHistoryWelcomeRetries(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, empty := range []bool{false, true} {
 		name := "retained suffix"
 		if empty {
 			name = "advanced empty store"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				seedHistoryBounds(t, f)
@@ -258,6 +264,7 @@ func TestHistoryWelcomeRetries(t *testing.T) {
 		})
 	}
 	t.Run("rejected Welcome leaves the outage worker running", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 			f := newFolderPeer(t, 3, 0)
 			cmd := folderTestCommand(5)
@@ -295,6 +302,7 @@ func TestHistoryWelcomeRetries(t *testing.T) {
 }
 
 func TestHistoryWelcomeCoveredDamage(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, tc := range []struct {
 		name       string
 		damagedRow int
@@ -304,6 +312,7 @@ func TestHistoryWelcomeCoveredDamage(t *testing.T) {
 		{"second validation batch", 33, 43},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				payload := fixtureFactsPayload(t, "good row")
@@ -343,12 +352,14 @@ func TestHistoryWelcomeCoveredDamage(t *testing.T) {
 }
 
 func TestHistoryWelcomeRestartsAtCommit(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, durable := range []bool{false, true} {
 		name := "abort"
 		if durable {
 			name = "uncertain commit"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				seedHistoryBounds(t, f)
@@ -425,6 +436,7 @@ func TestHistoryWelcomeRestartsAtCommit(t *testing.T) {
 }
 
 func TestHistoryLiveAckRetries(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		payload := fixtureFactsPayload(t, "retained")
@@ -489,8 +501,10 @@ func TestHistoryLiveAckRetries(t *testing.T) {
 }
 
 func TestHistoryWelcomeSequenceCeiling(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, mark := range []uint64{math.MaxInt64 - 1, math.MaxInt64} {
 		t.Run(fmt.Sprint(mark), func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				f.seed(t)
@@ -751,7 +765,9 @@ func requireHistoryInventory(t *testing.T, event *linkv1.Event, number uint64, v
 }
 
 func TestHistoryWelcomePreservesReceipts(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	t.Run("replays inherited and terminal receipts", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			payload := fixtureFactsPayload(t, "old")
@@ -813,6 +829,7 @@ func TestHistoryWelcomePreservesReceipts(t *testing.T) {
 	})
 
 	t.Run("fresh SetState finishes at the adopted mark", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t, fixtureFactsPayload(t, "old"))
@@ -847,6 +864,7 @@ func TestHistoryWelcomePreservesReceipts(t *testing.T) {
 
 	for _, mark := range []uint64{0, 9} {
 		t.Run(fmt.Sprintf("fresh scan barrier at Welcome %d", mark), func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 				testHistoryScanBarrier(t, calls, mark)
 			})

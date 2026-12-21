@@ -12,6 +12,7 @@ import (
 // Issue 1679: the client reads a checkout's configuration without handing it to a Git process,
 // so a credential in an origin address stays inside the client.
 func TestFolderConfigReadWithoutGit(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	f.gitCommand(t, root, "remote", "add", "origin", "https://user:secret@example.com/team/repo.git")
@@ -38,6 +39,7 @@ func TestFolderConfigReadWithoutGit(t *testing.T) {
 // The client's parser reads every file of this list as the installed Git reads it, and refuses
 // every file that Git refuses.
 func TestFolderConfigParserMatchesGit(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("Git is not installed")
@@ -124,6 +126,7 @@ func TestFolderConfigParserMatchesGit(t *testing.T) {
 }
 
 func TestFolderConfigParserRefusesNul(t *testing.T) {
+	t.Parallel()
 	if _, err := parseFolderConfig([]byte("[core]\nkey = a\x00b\n")); err == nil {
 		t.Fatal("a configuration with a NUL byte must be refused")
 	}

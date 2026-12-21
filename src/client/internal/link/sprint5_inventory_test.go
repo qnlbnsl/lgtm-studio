@@ -488,28 +488,37 @@ func requireSprint5Held(t *testing.T, inventory *linkv1.AgentStarts, want ...spr
 }
 
 func TestSprint5FreshInventory(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	t.Run("an approved start with no held start sends one empty inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5EmptyInventory)
 	})
 	t.Run("a stale inventory replays unchanged before the fresh one", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5RetainedInventory(t, 0) })
 	})
 	t.Run("an older server mark replays the retained suffix first", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5RetainedInventory(t, 1) })
 	})
 	t.Run("a higher mark discards the stale inventory before adoption ends", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5HigherMarkInventory)
 	})
 	t.Run("a waiting machine sends its inventory on approval", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5WaitingInventory)
 	})
 	t.Run("a lost Welcome sends nothing and the replacement sends one inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5LostWelcomeInventory)
 	})
 	t.Run("Facts carry a usable repository root and omit any other", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5FactsRoot)
 	})
 	t.Run("a missing default root is made private and published and an unsafe default is withheld", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5DefaultRoot)
 	})
 }
@@ -749,33 +758,43 @@ func testSprint5DefaultRoot(t *testing.T) {
 }
 
 func TestSprint5InventoryReplacement(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	t.Run("an unnumbered snapshot is discarded when the stream is replaced", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5UnnumberedSnapshot)
 	})
 	t.Run("a numbered snapshot replays before the new inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5NumberedSnapshot)
 	})
 	t.Run("an acknowledgement frees room for the waiting inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5InventorySpace(t, false) })
 	})
 	t.Run("an adopted mark frees room for the waiting inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5InventorySpace(t, true) })
 	})
 	t.Run("a stop races the inventory while acknowledgements progress", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5StopRacesInventory)
 	})
 	t.Run("withdrawn and restored approval numbers one fresh snapshot", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5WithdrawnApproval)
 	})
 	t.Run("waiting releases cannot overtake the inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5InventoryAheadOfReleases)
 	})
 	t.Run("a release during a withdrawal takes its number before the restored inventory", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5WithdrawnRelease)
 	})
 }
 
 func TestSprint5RequestedScanOrder(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, tc := range []struct {
 		name string
 		held bool
@@ -785,6 +804,7 @@ func TestSprint5RequestedScanOrder(t *testing.T) {
 		{"later scan commits", false, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newSprint5InventoryFixture(t, nil)
 				f.seed(t)
@@ -1316,17 +1336,22 @@ func (f *sprint5InventoryFixture) reconnect(t *testing.T, w *sprint5Wire) (*spri
 }
 
 func TestSprint5InventoryPhases(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	t.Run("two withheld preparations are both listed in order", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5PreparationPhase)
 	})
 	tools := buildSprint5Tools(t)
 	t.Run("a guarded startup lists its living group", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		testSprint5GuardedPhase(t, tools)
 	})
 	t.Run("teardown counts the living group and release retires the claim", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		testSprint5TeardownPhase(t, tools)
 	})
 	t.Run("a group that ends without a record is listed as not alive", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		testSprint5UnrecordedGroupEnd(t, tools)
 	})
 }

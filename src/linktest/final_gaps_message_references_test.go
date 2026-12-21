@@ -15,6 +15,7 @@ import (
 // G9 uses the guarded stand-in and both Go programs. Building their fixture executables can take
 // longer than 20 seconds on a loaded host.
 func TestFinalGapsMessageFileReferences(t *testing.T) {
+	t.Parallel()
 	const goal = "Continue the repository notes."
 	const statement = "The lead keeps the shared notes."
 	const file = "subfolder/tracked"

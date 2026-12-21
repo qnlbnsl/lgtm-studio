@@ -8,6 +8,7 @@ import (
 // TestDialogTextIsWhole checks that the screen gives the whole text of a dialog and leaves the cut
 // to the keeper, which screens the text for secrets first (issue 1931, review round 1).
 func TestDialogTextIsWhole(t *testing.T) {
+	t.Parallel()
 	row := strings.Repeat("a", 100)
 	var lines []string
 	for range 30 {

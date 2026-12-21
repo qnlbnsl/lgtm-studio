@@ -6,6 +6,7 @@ import (
 )
 
 func TestReadJoinTokenAcceptsFullLengthWithFinalCarriageReturn(t *testing.T) {
+	t.Parallel()
 	const prefix = "fixture only, not a valid join token: "
 	token := prefix + strings.Repeat("x", 4096-len(prefix))
 	if readJoinToken(strings.NewReader(token+"\r")) != token {

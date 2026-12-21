@@ -9,6 +9,7 @@ import (
 )
 
 func TestMemoryEditDetails(t *testing.T) {
+	t.Parallel()
 	const worktree = "/fixture/worktree"
 	for _, sample := range []struct {
 		name, source, preview, added string
@@ -19,6 +20,7 @@ func TestMemoryEditDetails(t *testing.T) {
 		{"parent traversal", `"rawInput":{"file_path":"notes/../MEMORY.md"}`, "", ""},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
+			t.Parallel()
 			var recorded outputEventRecorder
 			opts := outputFixtureOptions(&recorded)
 			opts.checkoutPath = worktree

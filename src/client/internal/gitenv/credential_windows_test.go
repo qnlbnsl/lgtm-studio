@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestUnusedPipeRelease(t *testing.T) {
+	t.Parallel()
 	cmd := &exec.Cmd{Path: `C:\fixture\git.exe`, Env: []string{}}
 	release, err := LendToken(cmd, "https://example.invalid/repo", "synthetic-fixture-token")
 	if err != nil {
@@ -37,6 +38,7 @@ func TestUnusedPipeRelease(t *testing.T) {
 }
 
 func TestWrongPipePeerGetsNoCredential(t *testing.T) {
+	t.Parallel()
 	cmd := &exec.Cmd{Path: `C:\fixture\git.exe`, Env: []string{}}
 	release, err := LendToken(cmd, "https://example.invalid/repo", "synthetic-fixture-token")
 	if err != nil {

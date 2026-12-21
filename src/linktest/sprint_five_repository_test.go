@@ -1163,6 +1163,7 @@ func itemSevenCategory(config []itemSevenACPConfig, category string) (itemSevenA
 // This group of 14 paired cases took 23 seconds alone with the race detector on 2026-11-29, four cases at a time
 // (pairedParallel). Its longest case took 17 seconds with a folder wait of six seconds.
 func TestSprintFiveRepository(t *testing.T) {
+	t.Parallel()
 	t.Run("FixtureControls", parallel(testItemSevenFixtureControls))
 	t.Run("CreateAndFirstCommit", parallel(testItemSevenCreateAndFirstCommit))
 	t.Run("LostReport", parallel(testItemSevenLostReport))
@@ -1182,6 +1183,7 @@ func TestSprintFiveRepository(t *testing.T) {
 // paired scenarios rely on.
 func testItemSevenFixtureControls(t *testing.T) {
 	t.Run("Sentinels", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		if os.WriteFile(filepath.Join(dir, "file"), []byte("one"), 0o600) != nil || os.Symlink("/target", filepath.Join(dir, "link")) != nil {
 			t.Fatal("Could not prepare the sentinel folder.")
@@ -1206,6 +1208,7 @@ func testItemSevenFixtureControls(t *testing.T) {
 		}
 	})
 	t.Run("UnbornMain", func(t *testing.T) {
+		t.Parallel()
 		parent, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -1247,6 +1250,7 @@ func testItemSevenFixtureControls(t *testing.T) {
 }
 
 func testItemSevenCheckpointControl(t *testing.T) {
+	t.Parallel()
 	var gate itemSevenCheckpoints
 	const command = "10000000-0000-4000-8000-000000000021"
 	hold := gate.hold(t, itemSevenCreated, func(call itemSevenCall) bool { return call.id == command })
@@ -1316,6 +1320,7 @@ func (p *itemSevenWirePeer) Open(ctx context.Context, stream *connect.BidiStream
 }
 
 func testItemSevenWireControl(t *testing.T) {
+	t.Parallel()
 	const (
 		makeID     = "10000000-0000-4000-8000-000000000031"
 		describeID = "10000000-0000-4000-8000-000000000032"
@@ -1413,6 +1418,7 @@ func testItemSevenWireControl(t *testing.T) {
 }
 
 func testItemSevenStartScriptControl(t *testing.T) {
+	t.Parallel()
 	agent := buildItemSevenAgent(t, t.TempDir())
 	checkout, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

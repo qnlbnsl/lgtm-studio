@@ -13,6 +13,7 @@ import (
 
 // The check T6 of sprint 7 uses the role texts of stage 2, part 10.
 func TestSprintSevenRoles(t *testing.T) {
+	t.Parallel()
 	t.Run("StoredText", parallel(testSprintSevenRoleText))
 }
 

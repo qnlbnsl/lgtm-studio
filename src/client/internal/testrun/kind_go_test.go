@@ -14,6 +14,7 @@ import (
 //
 // It compiles three small test programs; the shared build cache keeps it within a few seconds.
 func TestGoSuiteListsAndRunsEachTest(t *testing.T) {
+	t.Parallel()
 	if lookPath("go", testEnv(t)) == "" {
 		t.Skip("go is not on the search path")
 	}

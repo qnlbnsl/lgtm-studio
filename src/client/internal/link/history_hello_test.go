@@ -55,6 +55,7 @@ func watchHistoryDeletion(t *testing.T, number uint64) <-chan struct{} {
 }
 
 func TestHistoryHelloUsesCommittedBounds(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		seedHistoryBounds(t, f)
@@ -85,6 +86,7 @@ func TestHistoryHelloUsesCommittedBounds(t *testing.T) {
 }
 
 func TestHistoryHelloRepeatsAfterLostWelcome(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		seedHistoryBounds(t, f)
@@ -113,6 +115,7 @@ func TestHistoryHelloRepeatsAfterLostWelcome(t *testing.T) {
 }
 
 func TestHistoryHelloSamplesAcrossAppend(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		seedHistoryBounds(t, f)

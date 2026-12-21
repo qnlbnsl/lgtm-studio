@@ -11,6 +11,7 @@ import (
 )
 
 func TestCursorStartKeepsNativeURLServers(t *testing.T) {
+	t.Parallel()
 	const config = `{"mcpServers":{"docs":{"url":"https://docs.example/mcp","headers":{"Authorization":"${env:LGTM_SECRET_DOCS}"}}}}`
 	files := []*linkv1.AgentFile{
 		{Path: cursorConfigName, Content: []byte("{}")},
@@ -49,6 +50,7 @@ func TestCursorStartKeepsNativeURLServers(t *testing.T) {
 // The composed Cursor files of a start keep the owner's keys and tool servers, and LGTM Studio's
 // keys and tool server win over them (stage 2, part 10, rules 15 and 18).
 func TestCursorLaunchMergesTheComposedAgentFiles(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	files := []*linkv1.AgentFile{
 		{Path: cursorConfigName, Content: []byte(`{"hooksEnabled":true,"network":{"useHttp1ForAgent":true}}`)},

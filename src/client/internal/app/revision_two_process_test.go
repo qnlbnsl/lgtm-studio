@@ -27,6 +27,7 @@ import (
 )
 
 func TestRevisionTwoExecutableStop(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	binaryPath := filepath.Join(t.TempDir(), "lgtm-client")
 	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)
 	defer cancelBuild()
@@ -37,6 +38,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 
 	for _, name := range []string{"invalid counter", "invalid required event", "verified revision refusal"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			const peerDetail = "private fixture transport detail"
 			var opens atomic.Int32
 			p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -143,6 +145,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	}
 
 	t.Run("missing history resumes", func(t *testing.T) {
+		t.Parallel()
 		var opens atomic.Int32
 		announcements := make(chan [3]uint64, 1)
 		reports := make(chan error, 1)
@@ -266,12 +269,14 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("missing history without usable enrollment", func(t *testing.T) {
+		t.Parallel()
 		for _, mismatch := range []bool{false, true} {
 			name := "missing identity"
 			if mismatch {
 				name = "mismatched key"
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				var opens atomic.Int32
 				p := newAppPeer(t, nil, func(*appPeer, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					opens.Add(1)
@@ -296,6 +301,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("unreadable store", func(t *testing.T) {
+		t.Parallel()
 		if os.Geteuid() == 0 {
 			t.Skip("root can read the fixture despite its file mode")
 		}
@@ -338,6 +344,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("requested restart", func(t *testing.T) {
+		t.Parallel()
 		const commandID = "0195977c-0000-7000-8000-000000000010"
 		const outcome = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 		var opens atomic.Int32
@@ -449,6 +456,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("cleanup error preserves recovery status", func(t *testing.T) {
+		// Serial. This case changes the shared runLink setting.
 		opts, log := appOptions(t)
 		p := newAppPeer(t, nil, nil)
 		seedApp(t, opts, p, false)

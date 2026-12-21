@@ -50,7 +50,9 @@ func holdGuardLeaseCopy(t *testing.T, path string, hold time.Duration) {
 // TestGuardLeaseOutlivedByForkedCopy covers issue 1823. A start failed at random with the reason other
 // when a process forked at the wrong moment still held the lock of the start's lease.
 func TestGuardLeaseOutlivedByForkedCopy(t *testing.T) {
+	t.Parallel()
 	t.Run("StartWaitsForTheCopy", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		checkout, err := os.Open(dir)
 		if err != nil {
@@ -77,6 +79,7 @@ func TestGuardLeaseOutlivedByForkedCopy(t *testing.T) {
 	})
 
 	t.Run("SaveWaitsForTheCopy", func(t *testing.T) {
+		t.Parallel()
 		r := &Runner{dir: filepath.Join(t.TempDir(), "runner")}
 		record := guardJournal{AgentID: "agent", StartID: "start", RunID: "run", Phase: guardPendingLaunch,
 			CheckoutPath: "/checkout", Device: 1, Inode: 1}
@@ -91,6 +94,7 @@ func TestGuardLeaseOutlivedByForkedCopy(t *testing.T) {
 	})
 
 	t.Run("HolderThatStaysKeepsTheLease", func(t *testing.T) {
+		t.Parallel()
 		journal := filepath.Join(t.TempDir(), "runner", "start.json")
 		holdGuardLeaseCopy(t, journal, 0)
 		lease, err := openGuardLease(journal, false)

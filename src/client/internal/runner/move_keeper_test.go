@@ -20,6 +20,7 @@ import (
 )
 
 func TestKeeperSocketFitsWithLongTemporaryDirectory(t *testing.T) {
+	// Serial. This case changes the process environment.
 	long := filepath.Join(claimTestRoot(t), strings.Repeat("x", 110))
 	if err := os.Mkdir(long, 0o700); err != nil {
 		t.Fatal(err)
@@ -54,6 +55,7 @@ func TestKeeperSocketFitsWithLongTemporaryDirectory(t *testing.T) {
 }
 
 func TestKeeperRefusalLogsCause(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	r := Runner{opts: Options{HelperExecutable: "relative-helper", Logger: slog.New(slog.NewTextHandler(&logs, nil))}}
 	_, err := r.spawnKeeper(t.Context(), &lead{id: "test-start"}, &linkv1.StartAgent{}, adapterLaunch{})
@@ -63,6 +65,7 @@ func TestKeeperRefusalLogsCause(t *testing.T) {
 }
 
 func TestGuardLogsGroupWritableAdapter(t *testing.T) {
+	t.Parallel()
 	if err := state.CheckParents(os.TempDir()); err != nil {
 		t.Skipf("the sandbox forbids a real guard journal: %v", err)
 	}
@@ -97,6 +100,7 @@ func TestGuardLogsGroupWritableAdapter(t *testing.T) {
 }
 
 func TestGuardWritableRefusalIsLogged(t *testing.T) {
+	t.Parallel()
 	program := filepath.Join(t.TempDir(), "adapter")
 	content := []byte("fixture")
 	if err := os.WriteFile(program, content, 0o700); err != nil {
@@ -127,6 +131,7 @@ func TestGuardWritableRefusalIsLogged(t *testing.T) {
 }
 
 func TestDescriptionWithoutAccountReportsSignedOut(t *testing.T) {
+	t.Parallel()
 	client, adapter := net.Pipe()
 	defer client.Close()
 	defer adapter.Close()

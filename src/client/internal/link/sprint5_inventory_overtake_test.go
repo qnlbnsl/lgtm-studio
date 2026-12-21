@@ -13,6 +13,7 @@ import (
 )
 
 func TestSprint5ApprovedInventoryBoundsScanOvertakes(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newSprint5InventoryFixture(t, nil)
 		f.seed(t)

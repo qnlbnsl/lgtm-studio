@@ -435,6 +435,7 @@ func stageOneText(text string) func(*webv1.ThreadItem) bool {
 // TestStageOnePermissionsStandIn proves the stand-in's permission steps, so that a paired check
 // that fails names the product and not the stand-in. It needs no database.
 func TestStageOnePermissionsStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	withdrawn := stageOneClaudeCommand("toolu_withdrawn", "make publish")
 	withdrawn["withdraw"] = "withdraw-now"

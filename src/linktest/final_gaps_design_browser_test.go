@@ -16,6 +16,7 @@ import (
 
 // G5 reads the latest persisted mockup through the real watch after the owner refreshes.
 func TestFinalGapsG5DesignRefreshBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	db := openObserver(t, server)

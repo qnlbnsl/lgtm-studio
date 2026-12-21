@@ -33,6 +33,7 @@ func noTemps(t *testing.T, dir string) {
 }
 
 func TestWriteAtomicWritesPrivateFile(t *testing.T) {
+	t.Parallel()
 	dir := newRoot(t)
 	path := filepath.Join(dir, "f")
 	if err := WriteAtomic(dir, "f", []byte("A")); err != nil {
@@ -86,6 +87,7 @@ func recordSteps(t *testing.T) *[]string {
 }
 
 func TestWriteAtomicSyncsBeforeRename(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	want := []string{"temp-created", "temp-written", "fsync-file", "temp-synced", "placed", "fsync-dir", "dir-synced"}
 
 	dir := newRoot(t)
@@ -107,6 +109,7 @@ func TestWriteAtomicSyncsBeforeRename(t *testing.T) {
 }
 
 func TestWriteReportsPlacedNotSynced(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	dir := newRoot(t)
 	if err := WriteAtomic(dir, "x", []byte("A")); err != nil {
 		t.Fatalf("setup: %v", err)
@@ -149,6 +152,7 @@ func TestWriteReportsPlacedNotSynced(t *testing.T) {
 }
 
 func TestCreateExclusiveNeverReplaces(t *testing.T) {
+	t.Parallel()
 	dir := newRoot(t)
 	if err := CreateExclusive(dir, "k", []byte("first")); err != nil {
 		t.Fatalf("first CreateExclusive: %v", err)

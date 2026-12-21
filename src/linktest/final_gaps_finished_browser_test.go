@@ -25,6 +25,7 @@ VALUES ('reports-lead', $1, $2, 'Reports lead', 'codex', 'lead', 1, 'stopped', 1
 
 // G4 runs the built website against the real server with a recorded handover.
 func TestFinalGapsG4FinishedBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	db := openObserver(t, server)

@@ -28,6 +28,7 @@ func moduleRoot(t *testing.T) string {
 }
 
 func TestBuildsForLinuxAndMacOS(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("cross builds are skipped under -short")
 	}
@@ -39,6 +40,7 @@ func TestBuildsForLinuxAndMacOS(t *testing.T) {
 	for _, goos := range []string{"linux", "darwin"} {
 		for _, goarch := range []string{"amd64", "arm64"} {
 			t.Run(goos+"-"+goarch, func(t *testing.T) {
+				t.Parallel()
 				env := append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
 				build := func(args ...string) {
 					cmd := exec.Command(goTool, args...)

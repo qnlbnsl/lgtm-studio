@@ -50,6 +50,7 @@ func fixtureRepo(t *testing.T) *fakeRepo {
 }
 
 func TestFixtureWebsite(t *testing.T) {
+	t.Parallel()
 	repo := fixtureRepo(t)
 	for _, name := range repo.Files() {
 		if facts := repo.Facts(name); facts != nil {
@@ -156,6 +157,7 @@ func TestFixtureWebsite(t *testing.T) {
 }
 
 func TestFixtureWorker(t *testing.T) {
+	t.Parallel()
 	repo := fixtureRepo(t)
 	worker := repo.Facts("worker/worker.py")
 	if worker == nil {

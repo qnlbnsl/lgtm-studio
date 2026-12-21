@@ -27,6 +27,7 @@ func codexFixtureConfig(mode string) []acpFields {
 }
 
 func TestCodexPins(t *testing.T) {
+	t.Parallel()
 	for _, platform := range []adapterPlatform{
 		{OS: "linux", Arch: "amd64", GNU: true}, {OS: "linux", Arch: "arm64", GNU: true, Musl: true},
 		{OS: "darwin", Arch: "arm64"},
@@ -56,6 +57,7 @@ func TestCodexPins(t *testing.T) {
 }
 
 func TestCodexPartsInstall(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -134,6 +136,7 @@ func TestCodexPartsInstall(t *testing.T) {
 }
 
 func TestCodexGuardEnvironment(t *testing.T) {
+	t.Parallel()
 	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
 		Members: map[string][32]byte{"/cache/node": {}}}
 	if validGuardLaunch(launch) {
@@ -163,6 +166,7 @@ func TestCodexGuardEnvironment(t *testing.T) {
 // Issue 1856: Codex's own package puts the folder of its ripgrep first on the search path. The
 // guard does the same with the verified ripgrep of the launch, and refuses a folder without one.
 func TestCodexSearchPathHoldsRipgrep(t *testing.T) {
+	t.Parallel()
 	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
 		CodexSearchPath: "/cache/ripgrep", Members: map[string][32]byte{"/cache/node": {}, "/cache/codex": {}}}
 	if validGuardLaunch(launch) {
@@ -194,6 +198,7 @@ func TestCodexSearchPathHoldsRipgrep(t *testing.T) {
 // Issue 1850: the Codex adapter writes a log into the folder APP_SERVER_LOGS, and the log's first
 // line holds CODEX_CONFIG with the secret of the tool server. The owner's pairs cannot turn it on.
 func TestCodexAdapterGetsNoLogFolder(t *testing.T) {
+	t.Parallel()
 	launch := adapterLaunch{Program: "/cache/node", Harness: codexHarness, CodexOverride: "/cache/codex",
 		Members: map[string][32]byte{"/cache/node": {}, "/cache/codex": {}},
 		Tools:   &acpToolServer{Command: "/cache/lgtm-tools", Ticket: "tools-ticket-fixture"}}
@@ -214,6 +219,7 @@ func TestCodexAdapterGetsNoLogFolder(t *testing.T) {
 }
 
 func TestCodexStart(t *testing.T) {
+	t.Parallel()
 	const instructions = "You are the project lead. Plan the work and start workers."
 	build := buildACPFixture(t)
 	caller := &fakeInstructions{replies: []fakeInstructionsReply{{text: instructions}}}
@@ -263,6 +269,7 @@ func TestCodexStart(t *testing.T) {
 }
 
 func TestCodexDescription(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	script := acpScript{}.initializeVersion(codexAdapterRelease).
 		expect("session/new", nil).

@@ -10,6 +10,7 @@ import (
 )
 
 func TestPickerDistinguishesMissingPathFromFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	file := filepath.Join(home, "file")
 	if err := os.WriteFile(file, []byte("file"), 0600); err != nil {
@@ -23,6 +24,7 @@ func TestPickerDistinguishesMissingPathFromFile(t *testing.T) {
 		{"file", file, folderNotDirectory},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, got := Inspect(context.Background(), tc.path, home)
 			if got != tc.want {
 				t.Errorf("Inspect refusal = %v, want %v", got, tc.want)

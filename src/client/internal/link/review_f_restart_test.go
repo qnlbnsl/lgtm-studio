@@ -12,6 +12,7 @@ import (
 )
 
 func TestReviewFRestartHalfClosesBeforeCancel(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)

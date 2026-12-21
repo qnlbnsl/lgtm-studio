@@ -11,6 +11,7 @@ import (
 // TestCodexSignInValuesAreKnownSecrets checks that the output filter knows the values of a Codex
 // sign-in, because the guard keeps the home folder for a Codex agent.
 func TestCodexSignInValuesAreKnownSecrets(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	getenv := func(name string) string {
 		if name == "HOME" {

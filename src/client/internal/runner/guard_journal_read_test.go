@@ -12,6 +12,7 @@ import (
 // The leader reads the journal while the supervisor writes the guarded
 // record, and on macOS the read often opened the replaced file.
 func TestGuardJournalReadDuringReplace(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "start.json")
 	record := guardJournal{Phase: guardPendingLaunch, CheckoutPath: "/checkout", Device: 1, Inode: 1}
 	if writeGuardJournal(path, record) != nil {
@@ -57,6 +58,7 @@ func TestGuardJournalReadDuringReplace(t *testing.T) {
 // replace the journal between the open and the check of many reads in a row. Each such read opens
 // the name again, and the read returns the record that the name holds when the replacements stop.
 func TestGuardJournalReadAfterManyReplacements(t *testing.T) {
+	// Serial. This case changes the shared guardFileOpened setting.
 	path := filepath.Join(t.TempDir(), "start.json")
 	record := guardJournal{Phase: guardPendingLaunch, CheckoutPath: "/checkout", Device: 1, Inode: 1}
 	if writeGuardJournal(path, record) != nil {

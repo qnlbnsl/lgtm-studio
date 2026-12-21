@@ -28,6 +28,7 @@ const (
 )
 
 func TestSprintFiveConversation(t *testing.T) {
+	t.Parallel()
 	t.Run("GrowingAnswer", parallel(testPairedGrowingAnswer))
 	t.Run("ImmediateAnswer", parallel(testPairedImmediateAnswer))
 	t.Run("SecondMessageAndReplay", parallel(testPairedSecondMessage))
@@ -37,11 +38,14 @@ func TestSprintFiveConversation(t *testing.T) {
 }
 
 func TestSprintFivePermission(t *testing.T) {
+	t.Parallel()
 	t.Run("ExplicitModeRefuses", func(t *testing.T) {
+		t.Parallel()
 		level := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		testPairedPermission(t, &level, "plan", true)
 	})
 	t.Run("DefaultModeCancels", func(t *testing.T) {
+		t.Parallel()
 		testPairedPermission(t, nil, "auto", false)
 	})
 }

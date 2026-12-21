@@ -29,6 +29,7 @@ var testHookCommand = nativeHookCommand{
 // handles, so that a question to the owner and a plan keep the program's own dialog also when the
 // keeper cannot be reached. A plan without a hook command is not launched.
 func TestNativeHooksCallTheClientProgram(t *testing.T) {
+	t.Parallel()
 	home, checkout := t.TempDir(), t.TempDir()
 	base := adapterLaunch{
 		Program: "/cache/claude-agent-acp", ClaudeOverride: "/cache/claude",
@@ -121,6 +122,7 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 // stop and ends with 1, as any other hook does. A token that no start holds is refused by a keeper
 // that listens.
 func TestHookProgramFailsLoudly(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "missing.sock")
 	token := testHookCommand.Token
 	for _, kind := range []string{"PermissionRequest", "SessionStart", "Stop"} {
@@ -182,6 +184,7 @@ func shortTempDir(t *testing.T) string {
 // in the pinned program's mcp_server object. A question to the owner and a change of mode are left
 // to the program's own dialog.
 func TestNativePermissionDescribesClaudeTools(t *testing.T) {
+	t.Parallel()
 	checkout, outside := t.TempDir(), t.TempDir()
 	dir, err := os.Open(checkout)
 	if err != nil {
@@ -295,6 +298,7 @@ func TestNativePermissionDescribesClaudeTools(t *testing.T) {
 // documentation says loads no CLAUDE.md, names no further folder, and gets the repository file in
 // its system prompt only when the owner approved it.
 func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
+	t.Parallel()
 	home, checkout := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(checkout, "CLAUDE.md"), []byte("Unapproved rules."), 0o600); err != nil {
 		t.Fatal(err)
@@ -344,6 +348,7 @@ func TestNativeReadsNoUnapprovedInstructionFile(t *testing.T) {
 // outlives the gate's limit is denied with a text that says so and closes. A turn that the owner
 // types in the terminal opens a request and takes a steered message as a typed turn does.
 func TestInteractiveGateAndInbox(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -558,6 +563,7 @@ func TestInteractiveGateAndInbox(t *testing.T) {
 }
 
 func TestNativeStartRequiresPermissionMode(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	for _, level := range []linkv1.PermissionLevel{0, 99} {
 		request := interactiveRequest()
@@ -578,6 +584,7 @@ func TestNativeStartRequiresPermissionMode(t *testing.T) {
 }
 
 func TestNativePlanDescriptionUsesTerminal(t *testing.T) {
+	t.Parallel()
 	permission, ok := nativePermission(nativePermissionInput{Tool: "ExitPlanMode", Input: json.RawMessage(`{"plan":"untrusted text"}`)}, "")
 	if !ok || permission.text != "A plan waits in the terminal." || permission.input.plan != "" {
 		t.Fatalf("unexpected plan description: %+v", permission)
@@ -585,6 +592,7 @@ func TestNativePlanDescriptionUsesTerminal(t *testing.T) {
 }
 
 func TestNativeHookTokenIsScreenedBeforeReporting(t *testing.T) {
+	t.Parallel()
 	filter := new(keeperFilter)
 	r := &Runner{dir: shortTempDir(t), ctx: t.Context(), opts: Options{
 		Filter: filter.outputFilter(), maskAntigravity: func(values ...string) { filter.add(stringBytes(values)) },

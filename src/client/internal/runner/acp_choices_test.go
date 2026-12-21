@@ -27,6 +27,7 @@ func olderShapeAnswer(mode, model string) acpFields {
 // otherwise reads modes as the choice mode and models as the choice model. A harness that reports
 // no efforts has none.
 func TestChoicesOfBothShapes(t *testing.T) {
+	t.Parallel()
 	read := func(answer acpFields) ([]acpConfig, bool) {
 		t.Helper()
 		data, err := json.Marshal(answer)
@@ -72,6 +73,7 @@ func TestChoicesOfBothShapes(t *testing.T) {
 // Rule 4: a session of the older shape changes its mode with session/set_mode and its model with the
 // method of a change of model, at the start, for a new level and for a new model.
 func TestOlderShapeChangesChoices(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	setMode := func(mode string) acpFields { return acpFields{"sessionId": acpFixtureSession, "modeId": mode} }
 	setModel := func(model string) acpFields { return acpFields{"sessionId": acpFixtureSession, "modelId": model} }

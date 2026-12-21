@@ -13,6 +13,7 @@ import (
 // folder. The output filter must screen that file, also when the client's service names another
 // folder in CLAUDE_CONFIG_DIR.
 func TestSignInSourceReadsTheAgentsFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	other := filepath.Join(home, "service-config")
 	agents := filepath.Join(home, ".claude")
@@ -57,6 +58,7 @@ func TestSignInSourceReadsTheAgentsFile(t *testing.T) {
 // values of the locale variables come from the same lookup, so a locale that the lookup knows
 // reaches the agent although the process environment lacks it.
 func TestRunnerEnvironmentLocaleFromOneSource(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LC_MESSAGES", "")
 	if err := os.Unsetenv("LC_MESSAGES"); err != nil {
 		t.Fatal(err)

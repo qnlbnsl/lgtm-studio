@@ -219,6 +219,7 @@ func readReceipts(t *testing.T, path string) map[string]string {
 }
 
 func TestOpenStoreMissingAfterJoin(t *testing.T) {
+	t.Parallel()
 	f, dir := newState(t)
 	before := names(t, dir)
 	s, err := OpenStore(f, StoreOptions{})
@@ -249,6 +250,7 @@ func TestOpenStoreMissingAfterJoin(t *testing.T) {
 }
 
 func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	f, dir := newState(t)
 	var mu sync.Mutex
 	var synced []string
@@ -332,6 +334,7 @@ func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
 }
 
 func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
+	t.Parallel()
 	f, dir := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	if _, err := s.Append([]byte("x")); err != nil {
@@ -384,6 +387,7 @@ func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
 }
 
 func TestOpenStoreRefusesFileOfAnotherOwner(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() != 0 {
 		t.Skip("this test needs the superuser, to give the file to another user")
 	}
@@ -404,6 +408,7 @@ func TestOpenStoreRefusesFileOfAnotherOwner(t *testing.T) {
 }
 
 func TestOpenStoreRefusesDamagedFile(t *testing.T) {
+	t.Parallel()
 	random := make([]byte, 64*1024)
 	rng := rand.New(rand.NewPCG(7, 11))
 	for i := range random {
@@ -439,6 +444,7 @@ func TestOpenStoreRefusesDamagedFile(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f, dir := newState(t)
 			store := f.Paths().Store
 			c.build(t, store)
@@ -471,6 +477,7 @@ func TestOpenStoreRefusesDamagedFile(t *testing.T) {
 	// so the check runs in a child process and a crash fails only this case.
 	for _, fn := range []string{"open", "create"} {
 		t.Run("cut in half, "+fn, func(t *testing.T) {
+			t.Parallel()
 			f, dir := newState(t)
 			store := f.Paths().Store
 			fx := goodFixture(301, seqRange(1, 300)...)
@@ -507,6 +514,7 @@ func seqRange(from, to uint64) []uint64 {
 }
 
 func TestOpenStoreWritesNothingToExistingFile(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for _, p := range []string{"one", "two", "three"} {
@@ -536,6 +544,7 @@ func TestOpenStoreWritesNothingToExistingFile(t *testing.T) {
 }
 
 func TestCommitErrorFailsStore(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	// A commit that reaches the disk and then reports an error.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
@@ -586,6 +595,7 @@ func TestCommitErrorFailsStore(t *testing.T) {
 }
 
 func TestFailureStopsWaitingWriter(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	entered := make(chan struct{}, 8)
@@ -627,6 +637,7 @@ func TestFailureStopsWaitingWriter(t *testing.T) {
 }
 
 func TestCloseKeepsSnapshot(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for _, p := range []string{"aa", "bbb", "c"} {

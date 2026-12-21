@@ -12,6 +12,7 @@ import (
 // borders of its box, withholds the dialog, and a secret across the report's size leaves none of
 // its bytes in the cut text.
 func TestDialogScreeningFindsABrokenSecret(t *testing.T) {
+	t.Parallel()
 	const secret = "sk-fixture-0123456789abcdefghij"
 	filter := &keeperFilter{}
 	filter.add([][]byte{[]byte(secret)})

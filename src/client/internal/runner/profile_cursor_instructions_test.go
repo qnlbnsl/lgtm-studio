@@ -13,6 +13,7 @@ import (
 // The scripted adapter checks the actual first prompt, after the runner has fetched
 // the server instructions and selected and expanded the approved repository file.
 func TestCursorLaunchReceivesTheApprovedRepositoryInstructions(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	const instructions = "The composed global and project guardrails."
 	const rules = "The shared repository rule.\n"
@@ -32,6 +33,7 @@ func TestCursorLaunchReceivesTheApprovedRepositoryInstructions(t *testing.T) {
 		{"changed import", map[string]string{"AGENTS.md": "@rules.md\n", "rules.md": "Changed rule.\n"}, "AGENTS.md", rules, "Changed rule.\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			caller := &fakeInstructions{replies: []fakeInstructionsReply{{text: instructions}}}
 			f := newRunnerFixture(t, build, 1, func(opts *Options) { opts.Instructions = caller })
 			dir := f.repo(t, "lead")

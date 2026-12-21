@@ -47,6 +47,7 @@ func waitDone(t *testing.T, m *Manager, id string) *linkv1.ArchitectureScanStatu
 }
 
 func TestJobRunsAScanAndServesItsResultInParts(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	m := NewManager(state)
@@ -119,6 +120,7 @@ func TestJobRunsAScanAndServesItsResultInParts(t *testing.T) {
 }
 
 func TestStartIsIdempotent(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	m := NewManager(t.TempDir())
 	defer m.Close()
@@ -149,6 +151,7 @@ func TestStartIsIdempotent(t *testing.T) {
 }
 
 func TestCancelStopsARunningJobPromptly(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	m := NewManager(state)
@@ -206,6 +209,7 @@ func TestCancelStopsARunningJobPromptly(t *testing.T) {
 }
 
 func TestCancelDropsTheResultOfAFinishedJob(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	m := NewManager(state)
@@ -235,6 +239,7 @@ func TestCancelDropsTheResultOfAFinishedJob(t *testing.T) {
 }
 
 func TestANewManagerForgetsRunningJobsAndKeepsFinishedOnes(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	first := NewManager(state)
@@ -276,6 +281,7 @@ func TestANewManagerForgetsRunningJobsAndKeepsFinishedOnes(t *testing.T) {
 }
 
 func TestJobCallsRefuseBadInput(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	m := NewManager(t.TempDir())
 	defer m.Close()
@@ -311,6 +317,7 @@ func TestJobCallsRefuseBadInput(t *testing.T) {
 }
 
 func TestJobShortensAResultToItsLimit(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	m := NewManager(t.TempDir())
 	defer m.Close()
@@ -324,6 +331,7 @@ func TestJobShortensAResultToItsLimit(t *testing.T) {
 }
 
 func TestManagerScreensEveryScan(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	m := NewManager(t.TempDir())
 	defer m.Close()

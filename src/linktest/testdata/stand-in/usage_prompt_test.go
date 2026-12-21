@@ -6,6 +6,7 @@ import (
 )
 
 func TestUsageExhaustionKeepsOnlyScriptedOutput(t *testing.T) {
+	t.Parallel()
 	var cfg config
 	err := json.Unmarshal([]byte(`{
 		"turns": [[{"text":"An explicit partial answer."}]],

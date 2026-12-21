@@ -11,6 +11,7 @@ import (
 )
 
 func TestLocalLogViewScreensAndDoesNotQueueForUpload(t *testing.T) {
+	t.Parallel()
 	var frames, output bytes.Buffer
 	for _, frame := range []Input{
 		{Secrets: []string{"fixture-credential"}},
@@ -33,6 +34,7 @@ func TestLocalLogViewScreensAndDoesNotQueueForUpload(t *testing.T) {
 }
 
 func TestPairingFileBoundToDestination(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "pair.json")
 	if err := WritePairing(file, "127.0.0.1:9000", "pin", "fixture-token"); err != nil {
 		t.Fatal(err)

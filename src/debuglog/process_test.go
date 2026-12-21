@@ -13,6 +13,7 @@ import (
 )
 
 func TestProcessSourcesShareSessionAndScreenBeforeQueue(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"synthetic/+credential="})
 	for _, component := range []string{"server", "client", "adapter", "agent", "database", "vault", "editor"} {
@@ -42,6 +43,7 @@ func TestProcessSourcesShareSessionAndScreenBeforeQueue(t *testing.T) {
 }
 
 func TestProcessSourcesKeepSplitSecretsSeparate(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"split-secret"})
 	for j, part := range []string{"hello split-", "secret world"} {
@@ -63,6 +65,7 @@ func TestProcessSourcesKeepSplitSecretsSeparate(t *testing.T) {
 }
 
 func TestProcessAdmissionDoesNotWaitForForwarder(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.mu.Lock()
 	done := make(chan bool, 1)
@@ -81,6 +84,7 @@ func TestProcessAdmissionDoesNotWaitForForwarder(t *testing.T) {
 }
 
 func TestProcessSettingRequiresExplicitDestinationAndSharedSession(t *testing.T) {
+	t.Parallel()
 	lookup := func(k string) (string, bool) {
 		v, ok := map[string]string{"LGTM_DEBUG_PIN": "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "LGTM_DEBUG_CREDENTIAL_FILE": "unused", "LGTM_DEBUG_SESSION": sid}[k]
 		return v, ok
@@ -101,6 +105,7 @@ func TestProcessSettingRequiresExplicitDestinationAndSharedSession(t *testing.T)
 }
 
 func TestStructuredProcessOutputMasksJSONEscapedSecrets(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"quoted\"password\nvalue"})
 	f.Capture(Input{Process: pid, Component: "server", MessageID: RandomID(), Message: `{"password":"quoted\"password\nvalue","message":"ordinary log"}`, Final: true})
@@ -112,41 +117,45 @@ func TestStructuredProcessOutputMasksJSONEscapedSecrets(t *testing.T) {
 }
 
 func TestProcessLargeRegistryDoesNotDelayCaller(t *testing.T) {
-	f := NewForwarder(sid, "test")
-	secrets := make([]string, 2000)
-	for i := range secrets {
-		secrets[i] = fmt.Sprintf("credential-%08d", i)
-	}
-	f.Register(secrets)
-	p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
+	t.Parallel()
 	message := strings.Repeat("ordinary output ", 8192)
 	for _, capture := range []struct {
 		name string
-		run  func()
+		run  func(*ProcessProducer)
 	}{
-		{"writer", func() { _, _ = p.Writer(io.Discard, "server", "stderr").Write([]byte(message)) }},
-		{"report", func() { p.Capture("agent", "", "", message) }},
-		{"formatted log", func() { p.CaptureLog("server", "stderr", []byte(message)) }},
+		{"writer", func(p *ProcessProducer) { _, _ = p.Writer(io.Discard, "server", "stderr").Write([]byte(message)) }},
+		{"report", func(p *ProcessProducer) { p.Capture("agent", "", "", message) }},
+		{"formatted log", func(p *ProcessProducer) { p.CaptureLog("server", "stderr", []byte(message)) }},
 	} {
 		t.Run(capture.name, func(t *testing.T) {
+			t.Parallel()
+			f := NewForwarder(sid, "test")
+			secrets := make([]string, 2000)
+			for i := range secrets {
+				secrets[i] = fmt.Sprintf("credential-%08d", i)
+			}
+			f.Register(secrets)
+			p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
 			begin := time.Now()
-			capture.run()
+			capture.run(p)
 			elapsed := time.Since(begin)
 			t.Logf("caller returned in %v", elapsed)
 			if elapsed >= 5*time.Millisecond {
 				t.Errorf("caller spent %v masking or encoding", elapsed)
 			}
+			if len(p.input) != 1 || p.Stats().InputChunks != 0 {
+				t.Fatal("latency test did not admit its input")
+			}
 		})
-	}
-	if len(p.input) != 3 || p.Stats().InputChunks != 0 {
-		t.Fatal("latency test did not admit all inputs")
 	}
 }
 
 func TestProcessMasksBeforeTruncatingCapturedOutput(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"report", "deferred report", "formatted log", "writer"} {
 		for _, secret := range []string{"synthetic-boundary-credential", "synthetic" + strings.Repeat("/", MaxSecretBytes-len("synthetic"))} {
 			t.Run(source+"/"+fmt.Sprint(len(secret)), func(t *testing.T) {
+				t.Parallel()
 				f := NewForwarder(sid, "test")
 				f.Register([]string{secret})
 				p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
@@ -207,6 +216,7 @@ func TestProcessMasksBeforeTruncatingCapturedOutput(t *testing.T) {
 }
 
 func TestCapturedTruncationPreservesUnicode(t *testing.T) {
+	t.Parallel()
 	for _, prefix := range []string{"", "x"} {
 		value := truncateCaptured(prefix+strings.Repeat("λ", InputBytes), false)
 		if !utf8.ValidString(value) || len(value) > InputBytes || !strings.HasSuffix(value, truncatedMarker) {
@@ -216,6 +226,7 @@ func TestCapturedTruncationPreservesUnicode(t *testing.T) {
 }
 
 func TestProcessInputQueueBoundsAndCopies(t *testing.T) {
+	t.Parallel()
 	p := &ProcessProducer{f: NewForwarder(sid, "test"), process: pid, input: make(chan processInput, 256)}
 	data := []byte("private raw bytes")
 	w := p.Writer(io.Discard, "client", "stderr")

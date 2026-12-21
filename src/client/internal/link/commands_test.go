@@ -206,6 +206,7 @@ func expectScan(t *testing.T, starts <-chan struct{}) {
 }
 
 func TestCommandLatestAttemptAndReplay(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
@@ -236,8 +237,10 @@ func TestCommandLatestAttemptAndReplay(t *testing.T) {
 }
 
 func TestCommandReconnectWhileScanRuns(t *testing.T) {
+	t.Parallel()
 	for _, completeFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("completion first %v", completeFirst), func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})
@@ -273,6 +276,7 @@ func TestCommandReconnectWhileScanRuns(t *testing.T) {
 }
 
 func TestCommandBusySlotWritesNoReceipt(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
@@ -371,6 +375,7 @@ func TestCommandBusySlotWritesNoReceipt(t *testing.T) {
 }
 
 func TestCommandExpiryUsesServerTime(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, tc := range []struct {
 		name      string
 		proofTime bool
@@ -388,6 +393,7 @@ func TestCommandExpiryUsesServerTime(t *testing.T) {
 		{"backward clock", true, true, 4 * time.Second, time.Hour, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared wallClock setting.
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})
@@ -433,6 +439,7 @@ func TestCommandExpiryUsesServerTime(t *testing.T) {
 
 	for _, failSecondRead := range []bool{false, true} {
 		t.Run(fmt.Sprintf("expiry during reservation with failed clock %v", failSecondRead), func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})
@@ -474,6 +481,7 @@ func TestCommandExpiryUsesServerTime(t *testing.T) {
 		})
 	}
 	t.Run("expired restart leaves active scan running", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -503,8 +511,10 @@ func TestCommandExpiryUsesServerTime(t *testing.T) {
 }
 
 func TestCommandWaitsForStartCommit(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("commit fails %v", fail), func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})
@@ -586,6 +596,7 @@ func TestCommandWaitsForStartCommit(t *testing.T) {
 }
 
 func TestCommandRestartAndRecoveredReceipt(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
@@ -677,7 +688,9 @@ func stateCommand(n int, expires time.Time, revision uint64, approval linkv1.App
 }
 
 func TestCommandStateAndUnknownAction(t *testing.T) {
+	t.Parallel()
 	t.Run("revision and unsupported action", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -717,6 +730,7 @@ func TestCommandStateAndUnknownAction(t *testing.T) {
 		})
 	})
 	t.Run("removal reply uses the normal send path", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -775,6 +789,7 @@ func TestCommandStateAndUnknownAction(t *testing.T) {
 		})
 	})
 	t.Run("invalid commands", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		var scans atomic.Int32
@@ -802,8 +817,10 @@ func TestCommandStateAndUnknownAction(t *testing.T) {
 }
 
 func TestCommandScanRequiresDurableReport(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"committed", "full", "cancelled before commit", "overtaken", "uncertain commit"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{MaxEvents: 1})
@@ -908,8 +925,10 @@ func TestCommandScanRequiresDurableReport(t *testing.T) {
 }
 
 func TestCommandRemovalKeepsHeartbeatsUntilVerifiedRefusal(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range protocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			notice := stateCommand(1, tNow, 4, linkv1.Approval_APPROVAL_REMOVED, "")
@@ -1048,6 +1067,7 @@ func sendCommandFrame(_ context.Context, stream *session, result *linkv1.Command
 }
 
 func TestDeclineDecisions(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	folder, _ := newState(t)
 	opts := StoreOptions{MaxResultBytes: 2}
 	store := mustCreate(t, folder, opts)
@@ -1146,6 +1166,7 @@ func TestDeclineDecisions(t *testing.T) {
 }
 
 func TestDeclineSurvivesKillBeforeFinish(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	if mode := os.Getenv("LGTM_TEST_DECLINE_KILL_MODE"); mode != "" {
 		holdReceiptCommitInChild(t, mode)
 		return
@@ -1161,6 +1182,7 @@ func TestDeclineSurvivesKillBeforeFinish(t *testing.T) {
 		{"after start commit", DecisionInterrupted, nil},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
+			// Serial. The parent changes shared process state.
 			folder, dir := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			if err := store.Close(); err != nil {
@@ -1181,6 +1203,7 @@ func TestDeclineSurvivesKillBeforeFinish(t *testing.T) {
 	}
 
 	t.Run("failed commit fences writes", func(t *testing.T) {
+		// Serial. The parent changes shared process state.
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		var attempts int
@@ -1279,6 +1302,7 @@ func holdReceiptCommitInChild(t *testing.T, mode string) {
 }
 
 func TestDeclineClockOffsets(t *testing.T) {
+	// Serial. This case changes the shared wallClock setting.
 	for _, tc := range []struct {
 		name        string
 		machineTime time.Time
@@ -1288,6 +1312,7 @@ func TestDeclineClockOffsets(t *testing.T) {
 		{"thirty hours fast with an hour left", tNow.Add(29 * time.Hour), tNow.Add(-time.Hour)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared wallClock setting.
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			oldClock := wallClock

@@ -13,6 +13,7 @@ import (
 // of the scan before it and its own, newest first, with the paths that each touched below the
 // checkout's root, and only when the start named a full object name.
 func TestScanListsTheCommitsSinceTheScanBefore(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +81,7 @@ func TestScanListsTheCommitsSinceTheScanBefore(t *testing.T) {
 // "++ b/" reads in Git's diff like the header of another file, and stays content: the changed lines
 // of both files are credited to the right file, and no line is invented.
 func TestALineOfContentIsNeverReadAsTheHeaderOfAFile(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -114,8 +116,10 @@ func TestALineOfContentIsNeverReadAsTheHeaderOfAFile(t *testing.T) {
 // TestTheLineEvidenceIgnoresTheDiffPrefixSettings checks that diff.noprefix and
 // diff.mnemonicPrefix in the checkout's settings leave the line evidence as it is.
 func TestTheLineEvidenceIgnoresTheDiffPrefixSettings(t *testing.T) {
+	t.Parallel()
 	for _, setting := range []string{"diff.noprefix", "diff.mnemonicPrefix"} {
 		t.Run(setting, func(t *testing.T) {
+			t.Parallel()
 			base, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)

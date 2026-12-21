@@ -18,11 +18,13 @@ import (
 )
 
 func TestInstallRepairsBrokenCachedVersion(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" && runtime.GOARCH != "arm64" {
 		t.Skip("Automatic installation is unavailable on this platform.")
 	}
 	for _, broken := range []string{"missing", "failed probe", "wrong version"} {
 		t.Run(broken, func(t *testing.T) {
+			t.Parallel()
 			script := []byte("#!/bin/sh\necho v26.14.2\n")
 			bundle := new(strings.Builder)
 			gz := gzip.NewWriter(bundle)
@@ -85,6 +87,7 @@ func TestInstallRepairsBrokenCachedVersion(t *testing.T) {
 }
 
 func TestInstallCancellationLeavesNoPublishedVersion(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" && runtime.GOARCH != "arm64" {
 		t.Skip("Automatic installation is unavailable on this platform.")
 	}

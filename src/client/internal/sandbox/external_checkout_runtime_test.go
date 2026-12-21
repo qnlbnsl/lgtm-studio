@@ -9,6 +9,7 @@ import (
 )
 
 func TestSandboxHidesExternalLinkedCheckout(t *testing.T) {
+	t.Parallel()
 	var program string
 	switch runtime.GOOS {
 	case "linux":

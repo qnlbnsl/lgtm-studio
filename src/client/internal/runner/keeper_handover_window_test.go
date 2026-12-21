@@ -33,6 +33,7 @@ func readRawJournal(t *testing.T, path string) map[string]any {
 // A keeper that hands its agent over names the handed session in the start's journal, under its
 // lease and before it sends HandedOver.
 func TestKeeperJournalNamesTheHandedSession(t *testing.T) {
+	t.Parallel()
 	k := inProcessKeeper()
 	k.handoff.JournalPath = filepath.Join(t.TempDir(), "start.json")
 	if writeGuardJournal(k.handoff.JournalPath, guardJournal{AgentID: "agent-kept", StartID: "start-kept"}) != nil {
@@ -56,6 +57,7 @@ func TestKeeperJournalNamesTheHandedSession(t *testing.T) {
 // current build wrote its record, leaves the old keeper's record or the pending record of the
 // handover. The next client reports both as AgentEnded with "client updated".
 func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	folders := map[string]string{}
 	for _, name := range []string{"handed", "pending"} {

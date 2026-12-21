@@ -21,6 +21,7 @@ import (
 //
 // The case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintEightCodexTools(t *testing.T) {
+	t.Parallel()
 	const goal = "sprint eight codex lead goal"
 	f := newSprintEightFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {

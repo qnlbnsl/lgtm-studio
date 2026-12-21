@@ -57,6 +57,7 @@ func requireAccepted(t *testing.T, label, root string, roots []string) []string 
 // saved set and the folder's set are compared only when both are known and not empty, and then
 // they must share a root.
 func TestTheRuleOfIdentity(t *testing.T) {
+	t.Parallel()
 	const a, b, c = "aaaa", "bbbb", "cccc"
 	for _, tc := range []struct {
 		name          string
@@ -82,6 +83,7 @@ func TestTheRuleOfIdentity(t *testing.T) {
 // gained a root, a folder that had no commit when it was attached, a shallow clone and another
 // repository at the saved path.
 func TestTheRuleOfIdentityOnFolders(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	source := f.repo(t, "source", "main")
 	first := f.commit(t, source, "first")
@@ -140,6 +142,7 @@ func TestTheRuleOfIdentityOnFolders(t *testing.T) {
 // A command is refused with one sentence that says whether the folder at the saved path is gone,
 // is not a Git repository or holds another repository.
 func TestAnAttachedFolderIsRefusedWithTheSentenceOfItsFault(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	first := f.commit(t, root, "first")
@@ -164,6 +167,7 @@ func TestAnAttachedFolderIsRefusedWithTheSentenceOfItsFault(t *testing.T) {
 
 // Inspect reports the sorted set of roots, and a shallow history as roots that are unknown.
 func TestInspectReportsTheRootsOfTheHistory(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	source := f.repo(t, "source", "main")
 	first := f.commit(t, source, "first")
@@ -192,6 +196,7 @@ func TestInspectReportsTheRootsOfTheHistory(t *testing.T) {
 // all local references and HEAD reach, whatever branch is checked out or counts as the main one
 // (review 2 of issue 2033).
 func TestEveryReaderTakesTheRootsOfAllLocalReferences(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	source := f.repo(t, "source", "main")
 	first := f.commit(t, source, "first")
@@ -213,6 +218,7 @@ func TestEveryReaderTakesTheRootsOfAllLocalReferences(t *testing.T) {
 // A history with more roots than a message carries reports its roots as unknown, never a part of
 // them as known (review 2 of issue 2033).
 func TestInspectReportsTooManyRootsAsUnknown(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	source := f.repo(t, "source", "main")
 	f.commit(t, source, "first")
@@ -232,6 +238,7 @@ func TestInspectReportsTooManyRootsAsUnknown(t *testing.T) {
 }
 
 func TestCheckTargetRefusesAMissingOrWrongTarget(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	f.commit(t, root, "first")
@@ -262,6 +269,7 @@ func TestCheckTargetRefusesAMissingOrWrongTarget(t *testing.T) {
 // An Add's inspection, a new repository and a clone write nothing into the Git folder: the file of
 // the removed attachment mark never appears.
 func TestInspectWritesNothingIntoTheGitFolder(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	f.commit(t, root, "first")

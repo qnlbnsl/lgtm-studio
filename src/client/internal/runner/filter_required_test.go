@@ -15,6 +15,7 @@ import (
 // Issue 1781: a describer without the output filter refuses to start its harness, so nothing that
 // the harness says can skip the screening.
 func TestDescriberWithoutFilterRefuses(t *testing.T) {
+	t.Parallel()
 	started := false
 	d := describer{
 		stateDir: t.TempDir(),
@@ -39,6 +40,7 @@ func TestDescriberWithoutFilterRefuses(t *testing.T) {
 // Issue 1781: a live session without the output filter refuses its configuration before it writes
 // anything to the adapter.
 func TestSessionWithoutFilterRefuses(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		inputReader, inputWriter := io.Pipe()
 		outputReader, outputWriter := io.Pipe()

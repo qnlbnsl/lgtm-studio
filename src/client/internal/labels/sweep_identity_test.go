@@ -40,6 +40,7 @@ func replaceWithAnotherRepository(t *testing.T, main, name string, now time.Time
 // refused. The sweep must not archive or delete a file of the new repository, and the labels stay
 // for the folder that comes back.
 func TestSweepSkipsAnotherRepositoryAtTheSavedPath(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	main, _ := repository(t)
@@ -84,6 +85,7 @@ func sweepTwice(ctx context.Context, t *testing.T, store *labels.Store, now time
 // repository took the path before the first sweep. The sweep must not take the roots it finds there
 // as the record's; an unbound record moves and deletes nothing.
 func TestSweepSkipsLabelsAppliedBeforeTheRootsWereKnown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -119,6 +121,7 @@ func TestSweepSkipsLabelsAppliedBeforeTheRootsWereKnown(t *testing.T) {
 // same history now lives there. The clone shares the record's roots, but its own Git association
 // names another common Git folder, so the sweep leaves its files alone.
 func TestSweepSkipsAMovedWorktreeWhosePathHoldsAnotherCheckout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	main, worktree := repository(t)
@@ -148,6 +151,7 @@ func TestSweepSkipsAMovedWorktreeWhosePathHoldsAnotherCheckout(t *testing.T) {
 // attached folder may only be restored into the checkout that still holds its repository. After
 // another repository took the path, a restore is refused and writes nothing there.
 func TestRestoreRefusesAReplacedCheckout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Now()
 	main, _ := repository(t)
@@ -191,6 +195,7 @@ func emptyTarget() *linkv1.FolderTarget {
 // again with an empty target. The replay is refused, the binding stays, and neither the archived file
 // nor the other repository's file is moved or deleted. A restore with the empty target is refused.
 func TestAReplayedLabelNeverRebindsToAnotherHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	main, _ := repository(t)
@@ -243,6 +248,7 @@ func TestAReplayedLabelNeverRebindsToAnotherHistory(t *testing.T) {
 // an unbound record, and the same revision sent again after a reconnect, with the server still
 // knowing no roots, does not bind it to whatever the path holds now.
 func TestAReplayedLabelDoesNotBindAnUnboundRecord(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

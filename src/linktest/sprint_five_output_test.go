@@ -80,6 +80,7 @@ var (
 )
 
 func TestSprintFiveOutput(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Pieces", parallel(testSprintFiveOutputPieceControl))
@@ -95,6 +96,7 @@ func TestSprintFiveOutput(t *testing.T) {
 }
 
 func TestSprintFiveOutputFilter(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Planted", parallel(testSprintFiveOutputPlantedControl))
@@ -375,6 +377,7 @@ func testSprintFiveOutputPieceControl(t *testing.T) {
 		{"Short", sprintFiveOutputTimerHead, []sprintFiveOutputPiece{{0, 0, len(sprintFiveOutputTimerHead)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := sprintFiveExpectedPieces(tc.text)
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("The expected pieces were %v, want %v.", got, tc.want)
@@ -1173,6 +1176,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 	agent := buildSprintFiveOutputAgent(t)
 	const token = "fixture-connection-token-2d9f61a7c3"
 	t.Run("Display", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks, checkout := t.TempDir(), t.TempDir()
 		refresh := sprintFiveOutputFirstSignIn[1]
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputDisplayScenario(t, marks, checkout, token, refresh).encode(t), marks, checkout)
@@ -1197,6 +1201,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 		d.finish()
 	})
 	t.Run("Rotation", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks, checkout := t.TempDir(), t.TempDir()
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputRotationScenario(t, marks, checkout, token).encode(t), marks, checkout)
 		goal := d.handshake(checkout, "paired rotation goal")
@@ -1217,6 +1222,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 		d.finish()
 	})
 	t.Run("Describe", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks := t.TempDir()
 		label := sprintFiveOutputSafeLabel + " " + sprintFiveOutputFirstSignIn[0]
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputDescribe(t, marks, label), marks, t.TempDir())

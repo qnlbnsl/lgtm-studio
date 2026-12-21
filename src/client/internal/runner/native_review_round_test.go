@@ -57,7 +57,9 @@ func turnAnswer(f *transcriptReviewFixture, turn uint64) string {
 // only after the keeper wrote its Return, and only when it names the delivery's text. An owner's
 // prompt keeps the text that the program named, wrapper-shaped text included.
 func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
+	t.Parallel()
 	t.Run("the owner's same text before the keeper's Return", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true}
@@ -84,6 +86,7 @@ func TestNativeOnlyTheKeepersReturnMakesAPromptItsOwn(t *testing.T) {
 		{"the text inside another wrapper", func(k *nativeTurn) string { return "<other>\n" + k.prompt.text + "\n</other>" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newTranscriptReviewFixture(t)
 			s := f.nativeSession
 			keeper := &nativeTurn{t: newRunnerTurn(4), text: "Say hello"}
@@ -123,6 +126,7 @@ func programForms(typed string) []string {
 // TestNativeTranscriptMatchesAPromptByItsIdentifier checks finding 1: the transcript's record of a
 // prompt belongs to the open turn by the program's identifier of the prompt, when both carry one.
 func TestNativeTranscriptMatchesAPromptByItsIdentifier(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Again.","prompt_id":"first"`)
 	turn := f.currentTranscriptTurn()
@@ -138,6 +142,7 @@ func TestNativeTranscriptMatchesAPromptByItsIdentifier(t *testing.T) {
 // keeper saw the record of the queued prompt after the first Stop, and the second Stop came after
 // the transcript's hold. The first turn keeps its own answer, once, and the queued turn has its own.
 func TestNativeQueuedPromptRecordWaitsForItsTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt."}
@@ -190,6 +195,7 @@ func reviewApply(t *testing.T, h *nativeHookState, fields string) (string, []*na
 // of a tool call of the queued turn ends the earlier turn first, so a request or a message of the
 // new turn is not filed under the earlier turn.
 func TestNativeQueuedTurnOpensAtItsFirstHook(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	h := reviewHookState(f)
@@ -219,6 +225,7 @@ func TestNativeQueuedTurnOpensAtItsFirstHook(t *testing.T) {
 // screen's return to the editor after that Escape ends the owner's turn as cancelled, so the owner's
 // next prompt opens a turn of its own.
 func TestNativeOwnersEarlyEscapeEndsTheOwnersTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"The owner's first prompt."`)
@@ -244,6 +251,7 @@ func TestNativeOwnersEarlyEscapeEndsTheOwnersTurn(t *testing.T) {
 // server message waits for the running turn's next tool hook when the owner queues a prompt. The
 // message stays with the running turn, and its next tool hook delivers it.
 func TestNativeQueuedPromptKeepsTheRunningTurnsMessage(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	h := reviewHookState(f)
@@ -270,6 +278,7 @@ func TestNativeQueuedPromptKeepsTheRunningTurnsMessage(t *testing.T) {
 // TestNativeIdleScreenNeverEndsAHookTurn checks finding 10: a screen that reads idle and empty for
 // a long time ends no turn that a hook opened.
 func TestNativeIdleScreenNeverEndsAHookTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	queued := &nativeTurn{t: newRunnerTurn(0), text: "Queued.", submitted: true, fromQueue: true,

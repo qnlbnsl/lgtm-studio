@@ -20,6 +20,7 @@ import (
 // preflight observed, and the account's settings turn some of them on. A start report that lists
 // such a built-in is clean, so the start goes on (issue 1819).
 func TestStartReportAcceptsAccountBuiltinsOfPinnedAdapter(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	report := acpCleanReport(acpHeldPlaceholder)
 	report.Plugins = acpPlugins("cc-plugin-agents-md", "cc-plugin-easel", "cc-plugin-tips", "cc-plugin-mermaid")
@@ -76,6 +77,7 @@ func readStartRefusal(t *testing.T, log string) (startRefusalLine, bool) {
 // and the client's log names the lists and the entries that refused it. A name that the filter
 // holds for a secret does not reach the log (issue 1819).
 func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	report := acpCleanReport(acpHeldPlaceholder)
 	report.Plugins = append(report.Plugins, acpPlugins("user-plugin")...)
@@ -111,6 +113,7 @@ func TestStartReportRefusalNamesRefusedEntriesInLog(t *testing.T) {
 // An agent runs in a keeper, whose standard error was the null device. The keeper writes the
 // refusal to the keepers' log file of the client's state folder (issue 1819).
 func TestKeeperLogsStartReportRefusal(t *testing.T) {
+	t.Parallel()
 	f := newKeeperFixture(t, acpAutoScript())
 	report := runnerCleanReport(f.dir)
 	report.Plugins = append(report.Plugins, acpPlugins("user-plugin")...)

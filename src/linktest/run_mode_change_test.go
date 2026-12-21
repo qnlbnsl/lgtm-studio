@@ -26,6 +26,7 @@ const runModeChangeWait = 60 * time.Second
 // start_worker, and the worker starts in the ACP mode although the saved mode is interactive. The
 // worker's question to its lead reaches the lead's program as a prompt, with no holder in the way.
 func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
+	t.Parallel()
 	const task, posted = "x4 worker task", "x4 the worker reports to its lead"
 	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
@@ -109,6 +110,7 @@ func TestInteractiveLeadStartsAnACPWorker(t *testing.T) {
 // idle, the keeper closes it and the ACP start resumes the session. An ignored file of the lead's
 // checkout stays through both changes.
 func TestRunModeChangeKeepsTheCheckoutAndWaitsForIdle(t *testing.T) {
+	t.Parallel()
 	const goal, ignored = "x4 lead goal", "x4-cache"
 	f := newAccountUsageFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {

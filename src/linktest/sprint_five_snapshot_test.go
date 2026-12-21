@@ -21,6 +21,7 @@ import (
 )
 
 func TestSprintFiveSnapshotControl(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	address, key := server.URL, bytes.Clone(server.SigningPublicKey)
@@ -71,6 +72,7 @@ FROM link_commands WHERE machine_id=$1`, machine, original, sequence) {
 }
 
 func TestSprintFiveSnapshotWithoutPostgresTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	address := server.URL

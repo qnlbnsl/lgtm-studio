@@ -101,6 +101,7 @@ func checkDigest(t *testing.T, source *Source) {
 // TestSnapshotWithChanges checks rule 16: without a commit, the source is the tree of every file
 // that Git would see, and the agent's index and HEAD do not change.
 func TestSnapshotWithChanges(t *testing.T) {
+	t.Parallel()
 	dir, commit := newRepository(t)
 	writeFile(t, dir, "tracked.txt", "changed\n")
 	writeFile(t, dir, "new/added.txt", "new\n")
@@ -155,6 +156,7 @@ func TestSnapshotWithChanges(t *testing.T) {
 // TestSnapshotWithoutChanges checks that a clean checkout's source is the tree of HEAD, without
 // changes.
 func TestSnapshotWithoutChanges(t *testing.T) {
+	t.Parallel()
 	dir, commit := newRepository(t)
 	writeFile(t, dir, "ignored.txt", "secret\n")
 	source, err := Snapshot(context.Background(), dir, "", Options{TempDir: t.TempDir()})
@@ -170,6 +172,7 @@ func TestSnapshotWithoutChanges(t *testing.T) {
 // TestSnapshotNamedCommit checks rule 17: a named commit's source is its tree without changes, and
 // a commit that the folder does not hold is an error.
 func TestSnapshotNamedCommit(t *testing.T) {
+	t.Parallel()
 	dir, first := newRepository(t)
 	writeFile(t, dir, "tracked.txt", "second\n")
 	gitIn(t, dir, "commit", "-q", "-am", "second")
@@ -208,6 +211,7 @@ func TestSnapshotNamedCommit(t *testing.T) {
 // TestSnapshotUnborn checks a checkout without a commit: its source has no commit and says that it
 // holds changes.
 func TestSnapshotUnborn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")
 	writeFile(t, dir, "only.txt", "only\n")
@@ -226,6 +230,7 @@ func TestSnapshotUnborn(t *testing.T) {
 
 // Older Git releases can list the full tree but refuse a custom ls-tree format (issue 2185).
 func TestSnapshotWithClassicTreeListing(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepository(t)
 	writeFile(t, dir, "go.mod", "module example.invalid/m\n")
 	writeFile(t, dir, "a b\tfile\nname/code_darwin_test.go", "package test\n")
@@ -255,6 +260,7 @@ exec git "$@"
 // TestSnapshotDefinitionAndMarkers checks rule 23: the source carries the test definition of its
 // tree and the marker words of its root.
 func TestSnapshotDefinitionAndMarkers(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepository(t)
 	definition := `{"suites":[{"key":"go","kind":"go"}]}` + "\n"
 	writeFile(t, dir, ".lgtm/tests.json", definition)
@@ -295,6 +301,7 @@ func TestSnapshotDefinitionAndMarkers(t *testing.T) {
 // TestSnapshotTooLarge checks rule 18: a source over its limit is an error, and no file of it
 // stays.
 func TestSnapshotTooLarge(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepository(t)
 	random := make([]byte, 64<<10)
 	for i := range random {
@@ -313,6 +320,7 @@ func TestSnapshotTooLarge(t *testing.T) {
 
 // TestSnapshotNotRepository checks that a folder without Git is an error.
 func TestSnapshotNotRepository(t *testing.T) {
+	t.Parallel()
 	if _, err := Snapshot(context.Background(), t.TempDir(), "", Options{TempDir: t.TempDir()}); !errors.Is(err, ErrNotRepository) {
 		t.Fatalf("a folder without Git gave %v, want ErrNotRepository", err)
 	}
@@ -321,6 +329,7 @@ func TestSnapshotNotRepository(t *testing.T) {
 // TestBranchCommit checks rule 22: PackTestSource packs the head of a local branch, and a branch
 // that the checkout lacks, or a name that Git would read as an option, is an error.
 func TestBranchCommit(t *testing.T) {
+	t.Parallel()
 	dir, commit := newRepository(t)
 	gitIn(t, dir, "branch", "feature")
 	writeFile(t, dir, "tracked.txt", "on main\n")
@@ -337,6 +346,7 @@ func TestBranchCommit(t *testing.T) {
 }
 
 func TestSnapshotDistinguishesDeletionFromExportIgnore(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepository(t)
 	writeFile(t, dir, "logic.go", "package before\n")
 	writeFile(t, dir, ".gitattributes", "logic.go export-ignore\nCHANGELOG.md export-ignore\n")

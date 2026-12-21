@@ -14,6 +14,7 @@ import (
 // lines as the file writes them, its jobs with their needs and steps, and the keys that the machine
 // does not run.
 func TestParseReadsAnActionFile(t *testing.T) {
+	t.Parallel()
 	text := `name: Full run
 on:
   pull_request:
@@ -92,6 +93,7 @@ jobs:
 
 // TestParseTriggersOnOneLine checks the trigger of a file that writes it on the line of on.
 func TestParseTriggersOnOneLine(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string][]string{
 		"on: push\njobs: {}\n":                        {"push"},
 		"on: [push, pull_request]\njobs: {}\n":        {"[push, pull_request]"},
@@ -110,6 +112,7 @@ func TestParseTriggersOnOneLine(t *testing.T) {
 // TestStaticMatrixFollowsGitHub checks the expansion of a matrix by GitHub's rules: the product,
 // exclude, and include that adds to a combination or makes a new one.
 func TestStaticMatrixFollowsGitHub(t *testing.T) {
+	t.Parallel()
 	text := `
 os: [linux, mac]
 n: [1, 2]
@@ -150,6 +153,7 @@ include:
 // TestPrepareRunsEveryJobOnTheHost checks the copy that the runner runs: every job runs on the
 // label self-hosted, and a job with services has one failing step in place of its own.
 func TestPrepareRunsEveryJobOnTheHost(t *testing.T) {
+	t.Parallel()
 	text := "on: push\njobs:\n  a:\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo a\n" +
 		"  b:\n    runs-on: ubuntu-latest\n    container: node:20\n    steps:\n      - run: echo b\n"
 	w := Parse(".github/workflows/a.yml", []byte(text))
@@ -178,6 +182,7 @@ func TestPrepareRunsEveryJobOnTheHost(t *testing.T) {
 // TestListReadsTheWorkflowsFolder checks that List reads the files of .github/workflows that end in
 // .yml or .yaml, and leaves out other files and links.
 func TestListReadsTheWorkflowsFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	folder := filepath.Join(root, ".github", "workflows")
 	if err := os.MkdirAll(folder, 0o755); err != nil {

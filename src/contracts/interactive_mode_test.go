@@ -14,6 +14,7 @@ import (
 // The contract of the interactive run mode, item K2 of docs/specs/2026-12-04-final-gaps-design.md.
 
 func TestInteractiveModeRoundTrips(t *testing.T) {
+	t.Parallel()
 	terminal := "0f8fad5b-d9cb-469f-a165-70867728950e"
 	for _, message := range []proto.Message{
 		&lgtmv1.Agent{Id: "agent", RunMode: lgtmv1.RunMode_RUN_MODE_INTERACTIVE,
@@ -47,6 +48,7 @@ func TestInteractiveModeRoundTrips(t *testing.T) {
 // as ACP with no change of run mode, a terminal as the owner's, a start as ACP without a fence, and
 // a stop as one that may remove the checkout.
 func TestInteractiveModeKeepsStoredMeanings(t *testing.T) {
+	t.Parallel()
 	agent := decodeAs(t, &lgtmv1.Agent{Id: "agent", Harness: "claude", State: lgtmv1.AgentState_AGENT_STATE_IDLE}, &lgtmv1.Agent{})
 	if agent.GetRunMode() != lgtmv1.RunMode_RUN_MODE_UNSPECIFIED || agent.GetRunModeChange() != lgtmv1.RunModeChangeState_RUN_MODE_CHANGE_STATE_UNSPECIFIED ||
 		agent.RunModeChangeCause != nil {
@@ -84,6 +86,7 @@ func decodeAs[T proto.Message](t *testing.T, earlier proto.Message, into T) T {
 // build on: one keyed call changes the run mode, nothing is held for a holder, a change keeps the
 // checkout, and the keeper closes the program only when it is idle.
 func TestInteractiveModeWrittenRules(t *testing.T) {
+	t.Parallel()
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	firstSent := make(chan struct{})
