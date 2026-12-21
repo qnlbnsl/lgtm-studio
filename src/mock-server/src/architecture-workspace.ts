@@ -321,7 +321,9 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       };
     });
     // The repository page reads the saved setup of a checkout for its own panel. The sample has none.
-    router.rpc(FileService.method.repositorySetup, ({ checkout }) => {
+    router.rpc(FileService.method.repositorySetup, ({ checkout, action, setupOnly }) => {
+      // As on the server, a read that only checks the setup scans no source and carries no counts or estimates.
+      if (action === '' && setupOnly) return { inventory: { branch: 'main' } };
       const files = filesOf(checkout?.place.value).paths.length;
       return { inventory: { branch: 'main', files, ...sampleImportScan(files) } };
     });

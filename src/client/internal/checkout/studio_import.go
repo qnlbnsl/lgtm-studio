@@ -370,9 +370,12 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 	if err != nil || code != 0 {
 		return nil, gitFailed()
 	}
+	cut := ""
 	if len(paths) >= limit {
 		inv.Partial = true
 		paths = paths[:max(0, bytes.LastIndexByte(paths, 0))]
+		// Tracked paths are sorted, so only the component of the last path can have lost files.
+		cut = groupName(string(paths[bytes.LastIndexByte(paths, 0)+1:]))
 	}
 	groups := map[string]*web.ArchitectureComponent{}
 	sources := map[string]string{}
@@ -420,6 +423,9 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 		if len(fields) > 1 && fields[0] == "module" {
 			module = fields[1] + "/"
 		}
+	}
+	if g := groups[cut]; g != nil {
+		g.CountsPartial = true
 	}
 	c.countTestsAndScreens(ctx, inv, groups, files, sources)
 	budget := 32 << 20

@@ -28,7 +28,7 @@ const (
 var (
 	goTest     = regexp.MustCompile(`(?m)^func\s+Test\w`)
 	pyTest     = regexp.MustCompile(`(?m)^\s*(?:async\s+)?def\s+test_`)
-	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test)(?:\.\w+)*\s*[(` + "`" + `]`)
+	jsTest     = regexp.MustCompile(`(?m)^\s*(?:it|test)(?:\.(?:only|skip|todo|fails|failing|concurrent|sequential|fixme|fail|slow|each))*\s*[(` + "`" + `]`)
 	rustTest   = regexp.MustCompile(`(?m)^\s*#\[(?:\w+::)*test\b`)
 	javaTest   = regexp.MustCompile(`(?m)^\s*@(?:Test|ParameterizedTest)\b`)
 	csTest     = regexp.MustCompile(`(?m)^\s*\[(?:Fact|Theory|Test|TestMethod)\b`)
@@ -127,13 +127,23 @@ func (c *Checkout) countTestsAndScreens(ctx context.Context, inv *web.Repository
 				continue
 			}
 			file := queue[round]
-			b := c.sampleSource(file, countFileBytes)
+			// Every attempt counts against both limits, and a read never goes past what is left of the budget.
+			read++
+			cost := int64(1 << 10)
+			if info, err := c.root.Lstat(file); err == nil {
+				cost = min(info.Size(), countFileBytes)
+			}
+			if cost > int64(budget) {
+				g.CountsPartial = true
+				budget = 0
+				continue
+			}
+			budget -= int(cost)
+			b := c.sampleSource(file, min(countFileBytes, cost))
 			if b == nil {
 				g.CountsPartial = true
 				continue
 			}
-			read++
-			budget -= len(b)
 			isTest := isTestFile(file)
 			if re := testPattern(file, isTest); re != nil {
 				n := len(re.FindAllIndex(b, countPerFile+1))
@@ -144,7 +154,11 @@ func (c *Checkout) countTestsAndScreens(ctx context.Context, inv *web.Repository
 				g.Tests += uint32(n)
 			}
 			if screenCandidate(file, isTest) {
-				g.Screens += uint32(screensOf(file, b))
+				n, ok := screensOf(file, b)
+				g.Screens += uint32(n)
+				if !ok {
+					g.CountsPartial = true
+				}
 			}
 		}
 		if !any {
@@ -158,18 +172,25 @@ func (c *Checkout) countTestsAndScreens(ctx context.Context, inv *web.Repository
 	}
 }
 
-// screensOf is the number of screens that the architecture analyzer finds in a file. A failing analyzer finds none.
-func screensOf(file string, content []byte) (n int) {
+// screenCap is the number of screens at which the analyzer stops collecting them in one file.
+const screenCap = 200
+
+// screensOf is the number of screens that the architecture analyzer finds in a file. It says false
+// when the count may be too low: the analyzer failed, or it stopped at its limit.
+func screensOf(file string, content []byte) (n int, ok bool) {
 	defer func() {
 		if recover() != nil {
-			n = 0
+			n, ok = 0, false
 		}
 	}()
 	language := architecture.LanguageOf(file)
-	if a := architecture.AnalyzerFor(language); a != nil {
-		if f := a.Analyze(file, language, content); f != nil {
-			return len(f.Screens)
-		}
+	a := architecture.AnalyzerFor(language)
+	if a == nil {
+		return 0, false
 	}
-	return 0
+	f := a.Analyze(file, language, content)
+	if f == nil {
+		return 0, false
+	}
+	return len(f.Screens), len(f.Screens) < screenCap
 }

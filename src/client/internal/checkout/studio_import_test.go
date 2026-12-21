@@ -356,7 +356,7 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	run(t, f.main, "config", "user.name", "Studio")
 	run(t, f.main, "config", "user.email", "studio@example.test")
 	write(t, filepath.Join(f.main, "src", "api", "a_test.go"), "package a\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n")
-	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "describe('x', () => {\n  it('a', () => {})\n  test('b', () => {})\n})\n")
+	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "test.describe('x', () => {\n  test.use({})\n  test.beforeAll(() => {})\n  test.setTimeout(5)\n  it('a', () => {})\n  test.skip('b', () => {})\n})\n")
 	write(t, filepath.Join(f.main, "src", "web", "app", "settings", "page.tsx"), "export default function Settings() { return <div /> }\n")
 	write(t, filepath.Join(f.main, "src", "web", "pages", "components", "Card.tsx"), "export function Card() { return <div /> }\n")
 	write(t, filepath.Join(f.main, "src", "core", "lib.rs"), "#[test]\nfn test_a() {}\n#[tokio::test]\nasync fn b() {}\n")
