@@ -1,106 +1,123 @@
-// What the Import step shows, as plain data. See ./progress.tsx and docs/specs/2026-12-20-import-wizard/mockups/progress.html.
-//
-// The work of an import project comes from four places that the server already provides:
-// - the discovery parts of the project (`importDiscovery`),
-// - the sprints of the project, which are its deliverables, with the counts of their tasks that are not dropped,
-// - the open requests of the project, which are the owner's questions and decisions,
-// - the counts that the server derives from its own records, and what the owner's answers left out.
-// A percentage appears only beside a count whose total is known. A discovery part has no count.
-import type { Id } from '../../types';
+// The Import dashboard is derived from the board, discovery and the selected
+// capabilities. Unknown denominators never become zero percent.
+import { scopeWork, type Capability, type Estimate, type Scope, type Work } from './progress-scope.ts';
 
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
 export type MeasureId = 'screens_recorded' | 'screens_verified' | 'tests_mapped' | 'tests_run';
-
-/** A deliverable of the import. Its counts are the tasks that are not dropped, and are absent until the board has loaded. */
-export interface SprintInput { id: Id; name: string; stage: string; phaseId: string; counts?: { done: number; total: number } }
-/** An open request of the import project, with the page that answers it. */
-export interface RequestInput { id: Id; title: string; route: string; who: string; sprintName?: string }
-/** A discovery part. Its estimate is the elapsed-time range of the scan, when the scan gave one. */
-export interface DiscoveryInput { part: string; state: string; detail: string; route: string; estimate?: { low: number; high: number } }
-/** A piece of the repository that the owner's answers left out, as the server reports it. */
-export interface LeftOutInput { kind: string; label: string; answer: string }
-/** A count of the server, and the count that it is measured against when that count is known. */
+export interface SprintInput {
+  id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
+  counts?: { done: number; total: number };
+}
+export interface RequestInput { id: string; title: string; route: string; who: string; sprintName?: string; sprintId?: string }
+export interface DiscoveryInput { part: string; state: string; detail: string; route: string }
+export interface LeftOutInput { kind: string; label: string; answer: string; component?: boolean; asYouGo?: boolean }
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
-export interface ProgressInput {
-  discovery: DiscoveryInput[]; sprints: SprintInput[]; requests: RequestInput[]; leftOut: LeftOutInput[];
-  /** Absent while the server has not answered, or when it does not offer the counts. */
-  measures?: Record<MeasureId, MeasureInput>;
-  agentsWorking: number;
-  /** Whether the project board has sent its first snapshots. Until then no total is computed. */
-  loaded: boolean;
+export interface ProgressInput extends Scope {
+  discovery: DiscoveryInput[]; sprints: SprintInput[]; requests: RequestInput[];
+  agentsWorking: number; loaded: boolean;
 }
 
 export interface ProgressItem {
   id: string; state: ItemState; title: string;
-  /** What the item measures, and how much of it is finished. Only a sprint with tasks has both. */
-  done?: number; total?: number; pct?: number;
-  stage?: string; detail?: string; why?: string; who?: string;
-  /** The page that opens the request, or the conversation of the part. */
-  route?: string; request?: boolean;
-  /** The discovery part, when the item is one. */
-  part?: string; discoveryState?: string; estimate?: { low: number; high: number };
-  /** The kind of a left-out item, and the answer that left it out. */
-  leftKind?: string; answer?: string;
+  done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
+  stage?: string; detail?: string; who?: string; route?: string; request?: boolean; requests?: RequestInput[];
+  part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
+  leftKind?: string; answer?: string; component?: boolean; asYouGo?: boolean;
 }
 export interface ProgressGroup { id: GroupId; items: ProgressItem[] }
-/** The tasks of the sprints that are not dropped. The percentage is absent when there are none. */
-export interface Overall { pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number }
+export interface Overall {
+  pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
+  basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
+}
 export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number }
-export interface ProgressModel { groups: ProgressGroup[]; overall: Overall | null; measures: MeasureRow[]; loading: boolean }
+export interface ProgressModel { groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
 const BAD = new Set(['failed', 'interrupted', 'blocked']);
 const MEASURES: MeasureId[] = ['screens_recorded', 'screens_verified', 'tests_mapped', 'tests_run'];
+const percent = (done: number, total: number) => done === total ? 100 : Math.min(99, Math.round(done / total * 100));
+
+function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
+  const finished = row.phaseId === 'done';
+  const blocked = ['paused', 'blocked'].includes(row.phaseId) || requests.length > 0;
+  const item: ProgressItem = {
+    id: 'sprint:' + row.id, title: row.name, stage: row.stage, estimate: row.estimate,
+    state: finished ? 'done' : blocked ? 'blocked' : row.phaseId === 'queued' ? 'queued' : 'run',
+    requests, capability: row.kind, component: row.component !== undefined,
+  };
+  if (row.kind) {
+    item.measures = [];
+    for (const id of MEASURES) {
+      const m = row.measures?.[id];
+      if (!m) continue;
+      item.measures.push({ id, count: m.count, ...(m.totalKnown && { total: m.total }),
+        ...(m.totalKnown && m.total > 0 && { pct: percent(m.count, m.total) }) });
+    }
+    // Recording alone cannot complete verification. Mapping alone cannot
+    // complete an authorized run. Both stages remain visible in the row.
+    const primary = item.measures.at(-1);
+    if (primary) {
+      item.primary = primary.id;
+      item.done = primary.count;
+      item.total = primary.total;
+      item.pct = primary.pct;
+      if (!row.sprintIds && primary.count > 0) item.state = primary.pct === 100 ? 'done' : 'run';
+    }
+  } else if (row.counts && row.counts.total > 0) {
+    item.done = row.counts.done;
+    item.total = row.counts.total;
+    item.pct = percent(item.done, item.total);
+  }
+  return item;
+}
+
+function summary(items: ProgressItem[], agents: number): Overall | null {
+  if (!items.length) return null;
+  const counted = items.filter(x => x.total);
+  const done = counted.reduce((n,x) => n + x.done!, 0);
+  const total = counted.reduce((n,x) => n + x.total!, 0);
+  const estimated = counted.length > 0 && counted.every(x => x.estimate);
+  const hasCapability = items.some(x => x.capability);
+  const basis = estimated ? 'estimated' : !hasCapability ? 'tasks' : items.every(x => x.capability) ? 'selected' : 'mixed';
+  const result: Overall = { basis, done, total, agents, deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length };
+  if (items.every(x => x.total === 0)) result.basis = 'empty';
+  if (!total || items.some(x => x.capability && x.total === undefined)) return result;
+  if (estimated) {
+    // The midpoint weights work by estimated elapsed minutes. It does not
+    // predict a finish time for concurrent assignments.
+    const weight = (x: ProgressItem) => (x.estimate!.low + x.estimate!.high) / 2;
+    result.pct = percent(counted.reduce((n,x) => n + weight(x) * x.done! / x.total!, 0),
+      counted.reduce((n,x) => n + weight(x), 0));
+  } else result.pct = percent(done, total);
+  return result;
+}
 
 export function buildProgress(input: ProgressInput): ProgressModel {
   const needs: ProgressItem[] = [], running: ProgressItem[] = [], unresolved: ProgressItem[] = [], done: ProgressItem[] = [];
-
   for (const d of input.discovery) {
-    const base = { id: 'part:' + d.part, title: d.part, part: d.part, discoveryState: d.state, detail: d.detail, route: d.route || undefined, ...(d.estimate && { estimate: d.estimate }) };
+    const base = { id: 'part:' + d.part, title: d.part, part: d.part, discoveryState: d.state, detail: d.detail, route: d.route || undefined };
     if (OK.has(d.state)) done.push({ ...base, state: 'done' });
     else if (d.state === 'partial') unresolved.push({ ...base, state: 'unresolved' });
     else if (BAD.has(d.state)) needs.push({ ...base, state: 'blocked' });
     else running.push({ ...base, state: d.state === 'working' ? 'found' : 'queued' });
   }
 
-  // Every open request is one item of Needs you, whatever its sprint is doing.
+  const { rows, leftOut } = scopeWork(input.sprints, input);
+  const attached = new Set<string>();
+  const items = input.loaded ? rows.map(row => {
+    const asks = input.requests.filter(r => row.phaseId !== 'done' && r.sprintId && row.sprintIds?.includes(r.sprintId) && !attached.has(r.id));
+    asks.forEach(r => attached.add(r.id));
+    const item = deliverable(row, asks);
+    (item.state === 'done' ? done : item.state === 'blocked' ? needs : running).push(item);
+    return item;
+  }) : [];
+  // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {
-    needs.push({ id: 'request:' + r.id, state: 'blocked', title: r.title, who: r.who, route: r.route, request: true, ...(r.sprintName && { stage: r.sprintName }) });
+    if (!attached.has(r.id)) needs.push({ id: 'request:' + r.id, state: 'blocked', title: r.title, who: r.who, route: r.route, request: true, stage: r.sprintName });
   }
-
-  if (input.loaded) {
-    for (const sp of input.sprints) {
-      const counted = !!sp.counts && sp.counts.total > 0;
-      const item: ProgressItem = {
-        id: 'sprint:' + sp.id, state: 'run', title: sp.name, stage: sp.stage,
-        ...(counted && { done: sp.counts!.done, total: sp.counts!.total, pct: Math.round(sp.counts!.done / sp.counts!.total * 100) }),
-      };
-      if (sp.phaseId === 'done') done.push({ ...item, state: 'done' });
-      else running.push({ ...item, state: sp.phaseId === 'queued' ? 'queued' : 'run' });
-    }
-  }
-
-  const left: ProgressItem[] = input.leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer }));
+  const left: ProgressItem[] = leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer, component: x.component, asYouGo: x.asYouGo }));
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
-    .filter(([, items]) => items.length).map(([id, items]) => ({ id, items }));
-
-  let overall: Overall | null = null;
-  if (input.loaded && input.sprints.length) {
-    const counted = input.sprints.flatMap((x) => x.counts ? [x.counts] : []);
-    const total = counted.reduce((n, x) => n + x.total, 0);
-    const tasksDone = counted.reduce((n, x) => n + x.done, 0);
-    overall = {
-      ...(total > 0 && { pct: Math.round(tasksDone / total * 100) }), done: tasksDone, total, agents: input.agentsWorking,
-      deliverablesDone: input.sprints.filter((x) => x.phaseId === 'done').length, deliverables: input.sprints.length,
-    };
-  }
-
-  const measures: MeasureRow[] = [];
-  for (const id of MEASURES) {
-    const m = input.measures?.[id];
-    if (!m || (m.count === 0 && !m.totalKnown)) continue;
-    measures.push({ id, count: m.count, ...(m.totalKnown && m.total > 0 && { total: m.total, pct: Math.round(m.count / m.total * 100) }) });
-  }
-  return { groups, overall, measures, loading: !input.loaded };
+    .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
+  return { groups, overall: summary(items, input.agentsWorking), loading: !input.loaded };
 }

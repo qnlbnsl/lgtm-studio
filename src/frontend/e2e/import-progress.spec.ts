@@ -6,15 +6,17 @@ import { serveWebsite, test } from './support/repository-server';
 // which waits until the shell's step logic (unit 5) makes the sample import project reach it.
 const PROJECT = 'importlgtm';
 
+// Unit 5 owns reachedStep(). Remove this annotation when its shell lands.
 test('the Import step lists what needs the owner and what is done, and hides what the data does not offer', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is designed for a laptop.');
+  test.fixme(true, 'The unit 5 shell must land before the desktop stepper can reach Import.');
   const web = await serveWebsite(website);
   try {
-    await page.goto(web.origin + `/?sample=1#/p/${PROJECT}/center`);
+    await page.goto(web.origin + `/?sample=1#/p/${PROJECT}/center/discover`);
     await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
     const stepper = page.getByRole('list', { name: 'Import steps', exact: true });
     const open = stepper.getByRole('button', { name: /Import$/ });
-    test.skip(await open.isDisabled(), 'The shell does not open the Import step of the sample project yet.');
+    await expect(open).toBeEnabled();
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step).toBeVisible();
@@ -23,7 +25,10 @@ test('the Import step lists what needs the owner and what is done, and hides wha
     const needs = step.getByRole('list', { name: 'Needs you', exact: true });
     await expect(needs.getByRole('listitem')).toHaveCount(2);
     await expect(needs.getByRole('listitem').first()).toContainText('Blocked');
-    await expect(needs.getByRole('link', { name: 'Open the request' }).first()).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/questions/q-import-`));
+    for (const id of ['database', 'font']) {
+      const row = needs.locator(`[data-item="request:q-import-${id}"]`);
+      await expect(row.getByRole('link', { name: 'Request' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/questions/q-import-${id}$`));
+    }
 
     // The discovery parts that reported are done, and a group without items is not drawn.
     const done = step.getByRole('list', { name: 'Done', exact: true });

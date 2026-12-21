@@ -2053,6 +2053,75 @@ export declare type ImportLeftOut = Message<"lgtm.v1.ImportLeftOut"> & {
 export declare const ImportLeftOutSchema: GenMessage<ImportLeftOut>;
 
 /**
+ * ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+ *
+ * @generated from message lgtm.v1.ImportProgressPart
+ */
+export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> & {
+  /**
+   * The assignment, when the sprint names the screens or explicitly names this suite.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The test suite key, when known.
+   *
+   * @generated from field: string suite = 2;
+   */
+  suite: string;
+
+  /**
+   * The repository directory of the test files or screen source, when known.
+   *
+   * @generated from field: string directory = 3;
+   */
+  directory: string;
+
+  /**
+   * Both screen counts use the full assigned inventory.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_recorded = 4;
+   */
+  screensRecorded?: ImportMeasure | undefined;
+
+  /**
+   * The screens that passed browser verification.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_verified = 5;
+   */
+  screensVerified?: ImportMeasure | undefined;
+
+  /**
+   * The tests mapped to files.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_mapped = 6;
+   */
+  testsMapped?: ImportMeasure | undefined;
+
+  /**
+   * Only an authorized baseline has a run count.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_run = 7;
+   */
+  testsRun?: ImportMeasure | undefined;
+
+  /**
+   * The inventory identifier, so a retained screen counts only once across assignments.
+   *
+   * @generated from field: string screen_id = 8;
+   */
+  screenId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportProgressPart.
+ * Use `create(ImportProgressPartSchema)` to create a new message.
+ */
+export declare const ImportProgressPartSchema: GenMessage<ImportProgressPart>;
+
+/**
  * GetImportProgressResponse holds server-derived counts of an import project.
  *
  * @generated from message lgtm.v1.GetImportProgressResponse
@@ -2066,7 +2135,7 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   screensRecorded?: ImportMeasure | undefined;
 
   /**
-   * Recorded screens that pass the server's own browser check, of the recorded screens.
+   * Recorded screens that pass the server's own browser check, of the selected inventory.
    *
    * @generated from field: lgtm.v1.ImportMeasure screens_verified = 2;
    */
@@ -2080,7 +2149,7 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
   testsMapped?: ImportMeasure | undefined;
 
   /**
-   * Mapped tests that a run of the repository has reported a result for, of the mapped tests.
+   * Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
    *
    * @generated from field: lgtm.v1.ImportMeasure tests_run = 4;
    */
@@ -2092,6 +2161,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: repeated lgtm.v1.ImportLeftOut left_out = 5;
    */
   leftOut: ImportLeftOut[];
+
+  /**
+   * Counts for the selected work rows.
+   *
+   * @generated from field: repeated lgtm.v1.ImportProgressPart parts = 6;
+   */
+  parts: ImportProgressPart[];
 };
 
 /**

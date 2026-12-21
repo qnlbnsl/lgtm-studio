@@ -164,10 +164,10 @@ func testImportInventory(t *testing.T, scenario string) {
 			if err := screenMeasures(ctx, tx, "p1", measured); err != nil {
 				return err
 			}
-			if got := measured.ScreensRecorded; got.Count != 2 || got.Total != 2 || !got.TotalKnown {
+			if got := measured.ScreensRecorded; got.Count != 2 || got.TotalKnown {
 				t.Fatal("wrong recorded screens", got)
 			}
-			if got := measured.ScreensVerified; got.Count != 1 || got.Total != 2 || !got.TotalKnown {
+			if got := measured.ScreensVerified; got.Count != 1 || got.TotalKnown {
 				t.Fatal("wrong verified screens", got)
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission+1, r.Scope[:], checks); err != nil || gap == "" {
@@ -219,6 +219,17 @@ func testImportInventory(t *testing.T, scenario string) {
 			return nil
 		}
 		if scenario == "progress" {
+			assertProgress := func(want uint32) {
+				t.Helper()
+				var progress webv1.GetImportProgressResponse
+				if err := screenMeasures(ctx, tx, "p1", &progress); err != nil {
+					t.Fatal(err)
+				}
+				if len(progress.Parts) != 2 || progress.Parts[0].SprintId != id || progress.Parts[0].ScreensVerified.Count+progress.Parts[1].ScreensVerified.Count != want ||
+					progress.ScreensVerified.Count != want || progress.ScreensVerified.Total != 2 || !progress.ScreensVerified.TotalKnown {
+					t.Fatal("screen evidence did not follow the submission", &progress)
+				}
+			}
 			original := r.Submission
 			for i, target := range []string{"screen:home", "screen:settings"} {
 				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"incomplete":true}`); err != nil {
@@ -234,6 +245,7 @@ func testImportInventory(t *testing.T, scenario string) {
 				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
 					return err
 				}
+				assertProgress(uint32(i + 1))
 			}
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
 				return err
@@ -242,6 +254,11 @@ func testImportInventory(t *testing.T, scenario string) {
 			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
 				t.Fatal(phase, err)
 			}
+			assertProgress(2)
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+				return err
+			}
+			assertProgress(0)
 			return nil
 		}
 		if scenario == "outage" {

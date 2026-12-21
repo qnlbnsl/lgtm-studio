@@ -1,60 +1,52 @@
-// The counts and the left-out choices that the server derives for the Import step, and the scan's estimates.
-// See ./progress-input.ts. A sample workspace, or a server without the service, gives none of them.
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { ImportPart } from '@lgtm/api/checkouts';
 import type { GetImportProgressResponse } from '@lgtm/api/work';
 import type { Project, State } from '../../types';
+import { projectSettings } from '../../server/settings';
 import { captureSession } from '../../server/sync';
 import { useBoard, workClient, workOffered } from '../../server/work-records';
 import { useInventory } from '../repository-import';
-import type { LeftOutInput, MeasureId, MeasureInput } from './progress-model';
-import type { PartEstimates, ServerProgress } from './progress-input';
+import { pollProgress } from './progress-poll';
+import type { Capability, Cell, Scope } from './progress-scope';
 
-const measureOf = (m?: { count: number; total: number; totalKnown: boolean }): MeasureInput => ({ count: m?.count ?? 0, total: m?.total ?? 0, totalKnown: !!m?.totalKnown });
+const kindOf = (part: number): Capability | undefined =>
+  part === ImportPart.TESTS ? 'tests' : part === ImportPart.INTERFACE ? 'interface' : undefined;
 
-/** The discovery part that each part of the scan's estimate belongs to. The other parts of the scan are not discovery parts. */
-const PART_OF: Partial<Record<number, string>> = { [ImportPart.TESTS]: 'tests', [ImportPart.INTERFACE]: 'interface' };
-
-/** The elapsed-time range of each discovery part, summed over the components that the scan estimated, once per part. */
-export function estimatesOf(estimates: readonly { part: number; minutesLow: number; minutesHigh: number }[]): PartEstimates {
-  const out: PartEstimates = {};
-  for (const e of estimates) {
-    const part = PART_OF[e.part];
-    if (!part || e.minutesHigh <= 0) continue;
-    const have = out[part];
-    out[part] = { low: (have?.low ?? 0) + e.minutesLow, high: (have?.high ?? 0) + e.minutesHigh };
-  }
-  return out;
+// Unit 7 adds these fields to both ProjectSettings and the sample project.
+interface Extras {
+  importExtras?: { component: string; part: number; selected: boolean }[];
+  importTestsAsYouGo?: boolean; importScreensAsYouGo?: boolean;
 }
 
-/**
- * Keeps the project board open while the Import step is shown, asks the server for its counts, and asks again when
- * the board changes. The estimates come from a full scan of the project's folder on its machine.
- */
-export function useServerProgress(s: State, project: Project, boardKey: string): ServerProgress {
-  useBoard(s, s.server.agentMode && workOffered() ? { projectId: project.id } : null);
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
-  const [got, setGot] = useState<{ project: string; response: GetImportProgressResponse }>();
+function cellsOf(settings: Extras): Cell[] {
+  return (settings.importExtras ?? []).flatMap(c => {
+    const kind = kindOf(c.part);
+    return kind ? [{ component: c.component, kind, selected: c.selected,
+      asYouGo: kind === 'tests' ? settings.importTestsAsYouGo : settings.importScreensAsYouGo }] : [];
+  });
+}
+
+export function useServerProgress(s: State, project: Project): Scope & { ready: boolean } {
+  const live = s.server.agentMode && workOffered();
+  useBoard(s, live ? { projectId: project.id } : null);
+  const scope = live ? captureSession() : null;
+  const [got, setGot] = useState<{ project: string; session: typeof scope; response: GetImportProgressResponse }>();
   useEffect(() => {
     if (!scope) return;
-    const controller = new AbortController();
-    workClient(scope).getImportProgress({ projectId: project.id }, { signal: controller.signal })
-      .then((response) => { if (!controller.signal.aborted && scope.isCurrent()) setGot({ project: project.id, response }); })
-      // A server that does not offer the counts, or does not answer, leaves the part out.
-      .catch(() => { if (!controller.signal.aborted) setGot(undefined); });
-    return () => controller.abort();
-  }, [scope, project.id, boardKey]);
+    return pollProgress(
+      signal => workClient(scope).getImportProgress({ projectId: project.id }, { signal, timeoutMs: 15000 }),
+      response => { if (scope.isCurrent()) setGot({ project: project.id, session: scope, response }); },
+    );
+  }, [scope, project.id]);
 
-  const repo = s.repos.find((r) => r.id === project.repo);
-  const folder = repo?.folderRecords?.find((f) => f.clientId === project.machine)?.id ?? '';
-  const scan = useInventory(folder);
-  const estimates = useMemo(() => estimatesOf(scan.data?.inventory?.estimates ?? []), [scan.data]);
-
-  const response = got?.project === project.id ? got.response : undefined;
-  const measures = response && {
-    screens_recorded: measureOf(response.screensRecorded), screens_verified: measureOf(response.screensVerified),
-    tests_mapped: measureOf(response.testsMapped), tests_run: measureOf(response.testsRun),
-  } satisfies Record<MeasureId, MeasureInput>;
-  const leftOut = useMemo((): LeftOutInput[] => (response?.leftOut ?? []).map((x) => ({ kind: x.kind, label: x.label, answer: x.answer })), [response]);
-  return { ...(measures && { measures }), leftOut, estimates };
+  const repo = s.repos.find(r => r.id === project.repo);
+  const folder = repo?.folderRecords?.find(f => f.clientId === project.machine)?.id ?? '';
+  const scan = useInventory(live ? folder : '');
+  const estimates = (scan.data?.inventory?.estimates ?? []).flatMap(e => {
+    const kind = kindOf(e.part);
+    return kind && e.minutesHigh > 0 ? [{ kind, component: e.component, low: e.minutesLow, high: e.minutesHigh }] : [];
+  });
+  const response = got?.project === project.id && got.session === scope ? got.response : undefined;
+  const settings = live ? projectSettings(project.id) : project;
+  return { ready: !live || !!response, parts: response?.parts ?? [], leftOut: response?.leftOut ?? [], estimates, cells: cellsOf(settings as Extras) };
 }

@@ -279,12 +279,22 @@ message lgtm.v1.ImportLeftOut
   1 kind string
   2 label string
   3 answer string
+message lgtm.v1.ImportProgressPart
+  1 sprint_id string
+  2 suite string
+  3 directory string
+  4 screens_recorded lgtm.v1.ImportMeasure
+  5 screens_verified lgtm.v1.ImportMeasure
+  6 tests_mapped lgtm.v1.ImportMeasure
+  7 tests_run lgtm.v1.ImportMeasure
+  8 screen_id string
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
   3 tests_mapped lgtm.v1.ImportMeasure
   4 tests_run lgtm.v1.ImportMeasure
   5 left_out lgtm.v1.ImportLeftOut repeated
+  6 parts lgtm.v1.ImportProgressPart repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse

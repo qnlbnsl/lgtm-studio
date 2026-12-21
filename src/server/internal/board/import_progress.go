@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
+	"path"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -15,7 +18,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
 // The option of the coverage question that leaves the interface out of the import. See requests/import_choice.go.
@@ -43,41 +45,66 @@ func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[we
 }
 
 func importProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	if err := screenMeasures(ctx, q, project, out); err != nil {
-		return err
-	}
-	mapped, run, err := importTests(ctx, q, project)
+	left, err := importLeftOut(ctx, q, project)
 	if err != nil {
 		return err
 	}
-	out.TestsMapped = &webv1.ImportMeasure{Count: uint32(mapped)}
-	out.TestsRun = &webv1.ImportMeasure{Count: uint32(run), Total: uint32(mapped), TotalKnown: mapped > 0}
-	out.LeftOut, err = importLeftOut(ctx, q, project)
-	return err
+	out.LeftOut = left
+	if !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" }) {
+		if err := screenMeasures(ctx, q, project, out); err != nil {
+			return err
+		}
+	}
+	return importTests(ctx, q, project, out)
+}
+
+func measure(count, total int, known bool) *webv1.ImportMeasure {
+	m := &webv1.ImportMeasure{Count: uint32(count), TotalKnown: known}
+	if known {
+		m.Total = uint32(total)
+	}
+	return m
+}
+
+// A named target is useful even before inventory, but only an inventory answer
+// closes the denominator. An explicit "none" is different from an absent line.
+func screenInventory(checks []*acceptance.Check, text string) (selected, complete bool) {
+	for _, c := range checks {
+		if acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "components") != "" {
+			selected = true
+		}
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		if list, ok := strings.CutPrefix(strings.TrimSpace(line), "Screens:"); ok && strings.TrimSpace(list) != "" {
+			return true, true
+		}
+	}
+	return selected, false
 }
 
 func screenMeasures(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	rows, err := q.Query(ctx, "SELECT id,goal FROM sprints WHERE project_id=$1", project)
+	// ApplyImportReview accepts only the latest collect output. Once it deletes
+	// the reviewer binding, that output and accepted_sha256 identify the pass.
+	rows, err := q.Query(ctx, `SELECT s.id,s.goal,
+ coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),''),
+ coalesce((SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect'),0),
+ CASE WHEN s.phase_id='done' THEN s.accepted_sha256
+ WHEN s.phase_id='verify' AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect') THEN r.scope_sha256 END
+ FROM sprints s LEFT JOIN import_reviews r ON r.sprint_id=s.id WHERE s.project_id=$1 ORDER BY s.number`, project)
 	if err != nil {
 		return err
 	}
-	type sprintGoal struct{ id, goal string }
-	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sprintGoal, error) {
-		var g sprintGoal
-		return g, row.Scan(&g.id, &g.goal)
+	type assignment struct {
+		id, goal, inventory string
+		submission          int
+		scope               []byte
+	}
+	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (assignment, error) {
+		var a assignment
+		return a, row.Scan(&a.id, &a.goal, &a.inventory, &a.submission, &a.scope)
 	})
 	if err != nil {
 		return err
-	}
-	inventoried := map[string]bool{}
-	for _, sp := range sprints {
-		text, err := importStageOutput(ctx, q, sp.id, "inventory")
-		if err != nil {
-			return err
-		}
-		for _, id := range inventoryScreens(text) {
-			inventoried[id] = true
-		}
 	}
 	var raw []byte
 	err = q.QueryRow(ctx, "SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&raw)
@@ -88,70 +115,90 @@ func screenMeasures(ctx context.Context, q querier, project string, out *webv1.G
 	if err == nil && proto.Unmarshal(raw, &record) != nil {
 		record.Reset()
 	}
-	recorded := map[string]bool{}
+	// A combined mockup may cover several components. Use a linked source
+	// directory only when it is unambiguous. The mockup page is the fallback.
+	sources := map[string]string{}
+	for _, component := range record.Components {
+		if component.SourcePath == "" {
+			continue
+		}
+		for _, id := range component.ScreenIds {
+			dir := path.Dir(component.SourcePath)
+			if old, ok := sources[id]; ok && old != dir {
+				dir = ""
+			}
+			sources[id] = dir
+		}
+	}
+	recorded := map[string]string{}
 	for _, page := range record.Screens {
-		recorded[page.Id] = true
-	}
-	counted := 0
-	for id := range inventoried {
-		if recorded[id] {
-			counted++
+		dir := sources[page.Id]
+		if dir == "" && page.Path != "" {
+			dir = path.Dir(page.Path)
 		}
+		recorded[page.Id] = dir
 	}
-	if len(inventoried) == 0 {
-		counted = len(recorded)
-	}
-	out.ScreensRecorded = &webv1.ImportMeasure{Count: uint32(counted), Total: uint32(len(inventoried)), TotalKnown: len(inventoried) > 0}
-
-	verified := map[string]bool{}
-	exclusions, err := importExclusions(ctx, q, project)
-	if err != nil {
-		return err
-	}
-	reviews, err := q.Query(ctx, `SELECT r.sprint_id,r.submission,r.scope_sha256 FROM import_reviews r JOIN sprints s ON s.id=r.sprint_id WHERE s.project_id=$1`, project)
-	if err != nil {
-		return err
-	}
-	type bound struct {
-		sprint     string
-		submission int
-		scope      []byte
-	}
-	bounds, err := pgx.CollectRows(reviews, func(row pgx.CollectableRow) (bound, error) {
-		var b bound
-		return b, row.Scan(&b.sprint, &b.submission, &b.scope)
-	})
-	if err != nil {
-		return err
-	}
-	for _, b := range bounds {
-		i := slices.IndexFunc(sprints, func(g sprintGoal) bool { return g.id == b.sprint })
-		if i < 0 {
+	inventory, saved, verified := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	complete := true
+	var exclusions string
+	var readExclusions bool
+	for _, sp := range sprints {
+		checks := acceptance.Checks("sprint/"+sp.id, sp.goal, "")
+		selected, known := screenInventory(checks, sp.inventory)
+		if !selected {
 			continue
 		}
-		checks := acceptance.Checks("sprint/"+b.sprint, sprints[i].goal, "")
-		// A review of an older scope proves nothing about the scope of today.
-		current, err := importSnapshot(ctx, q, project, b.sprint, checks, exclusions)
+		complete = complete && known
+		ids, err := assignedScreens(ctx, q, project, sp.id, sp.inventory, checks)
 		if err != nil {
 			return err
 		}
-		if !bytes.Equal(current[:], b.scope) {
-			continue
-		}
-		result, err := browserCheck(ctx, q, project, b.sprint, b.submission, b.scope, checks)
-		if err != nil {
-			return err
-		}
-		if result.repair {
-			continue
-		}
-		for id, ok := range result.screens {
-			if ok && recorded[id] {
-				verified[id] = true
+		var passed map[string]bool
+		if len(sp.scope) > 0 && sp.submission > 0 {
+			if !readExclusions {
+				exclusions, err = importExclusions(ctx, q, project)
+				if err != nil {
+					return err
+				}
+				readExclusions = true
+			}
+			current, err := importSnapshot(ctx, q, project, sp.id, checks, exclusions)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(current[:], sp.scope) {
+				result, err := browserCheck(ctx, q, project, sp.id, sp.submission, sp.scope, checks)
+				if err != nil {
+					return err
+				}
+				if !result.repair {
+					passed = result.screens
+				}
 			}
 		}
+		if len(ids) == 0 {
+			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id,
+				ScreensRecorded: measure(0, 0, known), ScreensVerified: measure(0, 0, known)})
+		}
+		for _, id := range slices.Sorted(maps.Keys(ids)) {
+			inventory[id] = true
+			dir, ok := recorded[id]
+			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir,
+				ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
+			if ok {
+				saved[id] = true
+				part.ScreensRecorded.Count = 1
+				if passed[id] {
+					verified[id] = true
+					part.ScreensVerified.Count = 1
+				}
+			}
+			out.Parts = append(out.Parts, part)
+		}
 	}
-	out.ScreensVerified = &webv1.ImportMeasure{Count: uint32(len(verified)), Total: uint32(len(recorded)), TotalKnown: len(recorded) > 0}
+	known := complete && len(out.Parts) > 0
+	out.ScreensRecorded = measure(len(saved), len(inventory), known)
+	out.ScreensVerified = measure(len(verified), len(inventory), known)
 	return nil
 }
 
@@ -210,53 +257,4 @@ func importLeftOut(ctx context.Context, q querier, project string) ([]*webv1.Imp
 		left = append(left, &webv1.ImportLeftOut{Kind: "tests", Label: "tests", Answer: "Discover only"})
 	}
 	return left, nil
-}
-
-// importTests counts the tests of an import project. Mapped is the number of distinct tests that the test
-// definition of the import lists in its index, taken from the staged definition when the import has one and
-// from the repository's approved definition otherwise. Run is how many of those tests a run of the project has
-// reported a result for. The repository's own test total is not recorded.
-func importTests(ctx context.Context, q querier, project string) (mapped, run int, err error) {
-	var text, repository string
-	err = q.QueryRow(ctx, `SELECT coalesce((SELECT o.test_definition FROM import_options o WHERE o.project_id=p.id),''),p.repository_id
- FROM projects p WHERE p.id=$1`, project).Scan(&text, &repository)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, 0, nil
-	}
-	if err != nil {
-		return 0, 0, err
-	}
-	if text == "" {
-		err = q.QueryRow(ctx, "SELECT coalesce((SELECT definition FROM test_definitions WHERE repository_id=$1),'')", repository).Scan(&text)
-		if err != nil {
-			return 0, 0, err
-		}
-	}
-	definition, err := testdefinition.Parse(text)
-	if err != nil {
-		// A definition that does not parse maps nothing.
-		return 0, 0, nil
-	}
-	items := map[string]bool{}
-	for _, suite := range definition.Suites {
-		for _, entry := range suite.Index {
-			for _, item := range entry.Items {
-				items[item] = true
-			}
-		}
-	}
-	rows, err := q.Query(ctx, `SELECT DISTINCT r.item FROM test_results r JOIN test_runs t ON t.id=r.run_id WHERE t.project_id=$1`, project)
-	if err != nil {
-		return 0, 0, err
-	}
-	reported, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, 0, err
-	}
-	for _, item := range reported {
-		if items[item] {
-			run++
-		}
-	}
-	return len(items), run, nil
 }

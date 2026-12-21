@@ -8,7 +8,9 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
 )
 
 // The owner's answers leave out the unchecked products, a skipped interface and discovery-only testing,
@@ -82,4 +84,100 @@ func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
 			t.Fatal("wrong left out", k, got)
 		}
 	}
+}
+
+func TestProgressInventoryCompletion(t *testing.T) {
+	checks := acceptance.Checks("s", "- [screens:2] Both.", "")
+	for _, tc := range []struct {
+		text     string
+		complete bool
+	}{
+		{"", false}, {"Other assets", false}, {"Screens: ", false}, {"Screens: home, settings", true},
+	} {
+		selected, complete := screenInventory(checks, tc.text)
+		if !selected || complete != tc.complete {
+			t.Fatal(tc.text, selected, complete)
+		}
+	}
+	if selected, complete := screenInventory(nil, "Screens: none"); !selected || !complete || len(inventoryScreens("Screens: none")) != 0 {
+		t.Fatal("explicit zero was lost")
+	}
+	if selected, _ := screenInventory(nil, "Other assets"); selected {
+		t.Fatal("unrelated sprint counted")
+	}
+}
+
+func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
+	suite := func(key string) testdefinition.Suite {
+		return testdefinition.Suite{Key: key, OS: []string{"linux", "macos"}, Index: []testdefinition.Entry{{Items: []string{"Smoke"}}}}
+	}
+	d := testdefinition.Definition{Suites: []testdefinition.Suite{suite("a"), suite("b")}}
+	files := map[string]map[string][]string{"a": {"apps/web/test.ts": {"Smoke"}}}
+	results := []importResult{
+		{"a", "linux", "Smoke", 5}, {"a", "macos", "Smoke", 3}, {"a", "other", "Smoke", 1}, {"c", "linux", "Smoke", 1},
+	}
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, files, results, map[string]string{"a": "s"})
+	if out.TestsRun.Count != 0 || out.TestsRun.Total != 2 || !out.TestsRun.TotalKnown || out.TestsMapped.Count != 2 || out.Parts[0].Directory != "apps/web" || out.Parts[0].SprintId != "s" {
+		t.Fatal(&out)
+	}
+	results = append(results, importResult{"b", "linux", "Smoke", 2}, importResult{"b", "macos", "Smoke", 1})
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.Parts[0].TestsRun.Count != 0 || out.Parts[1].TestsRun.Count != 1 {
+		t.Fatal(&out)
+	}
+	out.Reset()
+	testMeasures(&out, d, false, files, results, nil)
+	if out.TestsMapped.Count != 2 || out.TestsRun != nil {
+		t.Fatal(&out)
+	}
+	d.Suites[1].Index = nil
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.TestsRun.TotalKnown || out.Parts[1].TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+}
+
+func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
+	f := newFixture(t)
+	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb);
+ INSERT INTO test_runs SELECT id,'p1','r1',test_definition,'start',false,2,'check','','{}' FROM import_options CROSS JOIN (VALUES ('selected'),('other')) AS runs(id);
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('selected','unit','linux'),('other','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('selected','unit','linux','Smoke',1),('other','unit','linux','Outside',1)`); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			sql  string
+			want uint32
+		}{
+			{"", 0}, {"UPDATE import_options SET testing='baseline'", 1},
+			{"UPDATE test_runs SET commit='elsewhere'", 0},
+			{"UPDATE test_runs SET commit='start',definition='other'", 0},
+			{"UPDATE test_runs SET definition=(SELECT test_definition FROM import_options); UPDATE import_options SET baseline_deferred=true", 0},
+		} {
+			if tc.sql != "" {
+				if _, err := tx.Exec(ctx, tc.sql); err != nil {
+					return err
+				}
+			}
+			var out webv1.GetImportProgressResponse
+			if err := importTests(ctx, tx, "p1", &out); err != nil {
+				return err
+			}
+			if out.TestsRun.GetCount() != tc.want || out.TestsRun.GetTotalKnown() || (tc.sql == "" && len(out.Parts) != 0) {
+				t.Fatal(tc.sql, &out)
+			}
+		}
+		return nil
+	})
 }

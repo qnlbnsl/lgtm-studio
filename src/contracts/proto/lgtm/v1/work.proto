@@ -761,18 +761,40 @@ message ImportLeftOut {
   string answer = 3;
 }
 
+// ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+message ImportProgressPart {
+  // The assignment, when the sprint names the screens or explicitly names this suite.
+  string sprint_id = 1;
+  // The test suite key, when known.
+  string suite = 2;
+  // The repository directory of the test files or screen source, when known.
+  string directory = 3;
+  // Both screen counts use the full assigned inventory.
+  ImportMeasure screens_recorded = 4;
+  // The screens that passed browser verification.
+  ImportMeasure screens_verified = 5;
+  // The tests mapped to files.
+  ImportMeasure tests_mapped = 6;
+  // Only an authorized baseline has a run count.
+  ImportMeasure tests_run = 7;
+  // The inventory identifier, so a retained screen counts only once across assignments.
+  string screen_id = 8;
+}
+
 // GetImportProgressResponse holds server-derived counts of an import project.
 message GetImportProgressResponse {
   // Screens recorded in the mockups, of the screens that the sprint inventories name.
   ImportMeasure screens_recorded = 1;
-  // Recorded screens that pass the server's own browser check, of the recorded screens.
+  // Recorded screens that pass the server's own browser check, of the selected inventory.
   ImportMeasure screens_verified = 2;
   // Tests mapped to files by the test definition. The repository's total is not recorded.
   ImportMeasure tests_mapped = 3;
-  // Mapped tests that a run of the repository has reported a result for, of the mapped tests.
+  // Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
   ImportMeasure tests_run = 4;
   // What the answered import choices left out. Read from the durable request records.
   repeated ImportLeftOut left_out = 5;
+  // Counts for the selected work rows.
+  repeated ImportProgressPart parts = 6;
 }
 
 // GetWorkflowRequest names a project.
