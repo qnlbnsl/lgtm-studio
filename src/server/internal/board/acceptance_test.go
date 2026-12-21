@@ -59,7 +59,7 @@ func TestImportIndependentInventory(t *testing.T) {
 	f := newFixture(t)
 	f.write("check the actual records", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE mockup_revisions(scope text,revision int,record bytea);
-    CREATE TABLE design_file_revisions(repository_id text, revision int,record bytea);
+    CREATE TABLE design_file_revisions(repository_id text, revision int,record bytea,design_path text);
     CREATE TABLE test_definitions(repository_id text,sha256 bytea);
     CREATE TABLE test_repository_presets(repository_id text,sha256 bytea);
     CREATE TABLE test_runs(id text,project_id text, repository_id text,tree_id text,definition_sha256 bytea,class text,state text,finished_at timestamptz,definition_differs boolean DEFAULT false);
@@ -98,7 +98,7 @@ func TestImportIndependentInventory(t *testing.T) {
 		assert("[design:*] Import", false)
 		assert("[design:file.fig] Import", false)
 		design, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "file.fig"})
-		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1)", design); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,'file.fig')", design); err != nil {
 			return err
 		}
 		assert("[design:*] Import", true)
@@ -124,6 +124,14 @@ func TestImportIndependentInventory(t *testing.T) {
 		plain, err := importSnapshot(ctx, tx, "p1", "", tagged, "")
 		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") || !strings.Contains(reviewRecordInstructions(records.String()), "verify_design") {
 			t.Fatal(records.String(), err)
+		}
+		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen"})
+		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',2,$1,'original.pen')", original); err != nil {
+			return err
+		}
+		assert("- [design:file.fig] Capture\n- [design:original.pen] Import", true)
+		if later, err := importSnapshot(ctx, tx, "p1", "", tagged, ""); err != nil || later != digest {
+			t.Fatal("unrelated design changed the review", err)
 		}
 		assert("[screen:home] Capture", true)
 		assert("[screen:settings] Capture", false)

@@ -164,7 +164,7 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 		}
 		if file := acceptance.Tag(c, "design"); file != "" {
 			var raw []byte
-			err := q.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1", project).Scan(&raw)
+			err := q.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) AND ($2='*' OR design_path=$2) ORDER BY revision DESC LIMIT 1", project, file).Scan(&raw)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return "", err
 			}

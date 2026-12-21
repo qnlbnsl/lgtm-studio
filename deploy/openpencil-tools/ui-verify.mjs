@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
 
 // Exercise the production adapter in the image, including its private directory,
@@ -59,7 +60,16 @@ export async function verifyImport(request) {
   home.Links[instance]=target.node;
   const linked=await run({...home,Action:'flow',Flow:{instance_id:instance}});
   home.Snapshot=linked.snapshot;
-  const removed=await run({...home,Action:'flow',Links:{},Flow:{instance_id:instance,remove:true}});
+  const deferred = await run({...home,Links:{},Deferred:home.Links});
+  home.Snapshot=deferred.snapshot;
+  assert.ok((await run({...home,Action:'check',Links:{},Deferred:home.Links})).interaction);
+  assert.ok((await run({...home,Action:'check'})).interaction);
+  const linkedFile=file;
+  const pruned=await run({...home,Links:{},Deferred:{[instance]:'missing'}});
+  assert.deepEqual(pruned.missingDestinations,[instance]);
+  assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
+  file=linkedFile;
+  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{instance_id:instance,remove:true}});
   home.Snapshot=removed.snapshot;
   assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
   home.Snapshot=(await run({...home,Action:'flow',Flow:{instance_id:instance}})).snapshot;
@@ -75,6 +85,22 @@ export async function verifyImport(request) {
   assert.ok(listPrototypeLinks(graph,source.node).some(l=>l.nodeId===instance &&
     l.trigger==='ON_CLICK' && l.destinationId===target.node));
   assert.equal(graph.getChildren(button.node)[0].fontFamily,'Capture Test');
+  // Save an owner's text override separately from a change to the placement.
+  const original = file;
+  const edited = await readFigFile(file,{populate:'all'});
+  // Use the unbound text layer, so an explicit component property cannot
+  // mask a descendant edit when the document is reopened.
+  const label = edited.getChildren(instance).find(n=>n.name==='Hint');
+  assert.ok(label);
+  edited.updateNode(label.id,{text:'Owner label'});
+  setInstanceOverride(edited.getNode(instance).instanceOverrides,instance,label.id,'text','Owner label');
+  const override = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',edited,{renderThumbnail:false});
+  file = new Blob([override.data]);
+  const reopened = await readFigFile(file,{populate:'all'});
+  assert.equal(reopened.getChildren(instance).find(n=>n.name==='Hint').text,'Owner label');
+  assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
+  assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
+  file = original;
   graph.updateNode(instance,{x:17});
   const {data}=await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
   file=new Blob([data]);

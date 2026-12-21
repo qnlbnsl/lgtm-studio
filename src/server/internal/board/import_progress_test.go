@@ -353,7 +353,7 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 || out.ScreensRecorded != nil {
 			t.Fatal("lost deferred preview", &out)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'; CREATE TABLE design_file_revisions(repository_id text, revision integer, record bytea, content_digest bytea);"+progressItems); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'; CREATE TABLE design_file_revisions(repository_id text, revision integer, record bytea, content_digest bytea,design_path text);"+progressItems); err != nil {
 			return err
 		}
 		out.Reset()
@@ -452,13 +452,13 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("verify the exact committed drawing", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, progressItems+`
- CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea);
+ CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea,design_path text);
  UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true},{"component":"lib","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1';`); err != nil {
 			return err
 		}
 		digest := make([]byte, 32)
 		registered, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "design.fig", Commit: "commit"})
-		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2)", registered, digest); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", registered, digest); err != nil {
 			return err
 		}
 		gap := func(label string, want bool) {
@@ -485,8 +485,25 @@ func TestSQLiteUICommittedDelivery(t *testing.T) {
 			return err
 		}
 		gap("verified", false)
+		drawingCheck := acceptance.Checks("s", "[design:design.fig] Check the drawing", "")
+		before, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, "")
+		if err != nil {
+			return err
+		}
+		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen", Commit: "source"})
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',2,$1,NULL,'original.pen')", original); err != nil {
+			return err
+		}
+		gap("the original was registered after the combined drawing", false)
+		both := acceptance.Checks("s", "- [design:design.fig] Check the drawing\n- [design:original.pen] Check the original", "")
+		if problem, err := validateImportRecords(ctx, tx, "p1", both); err != nil || problem != "" || len(both) != 2 {
+			t.Fatal(problem, err)
+		}
+		if after, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, ""); err != nil || after != before {
+			t.Fatal("original invalidated an unrelated drawing review", err)
+		}
 		digest[0] = 1
-		if _, err := tx.Exec(ctx, "UPDATE design_file_revisions SET content_digest=$1", digest); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',3,$1,$2,'design.fig')", registered, digest); err != nil {
 			return err
 		}
 		gap("same path replaced", true)

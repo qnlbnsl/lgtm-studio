@@ -19,6 +19,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -315,12 +316,22 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 				return toolRefusal(errDesignRole)
 			}
 			if role == "team_lead" {
-				var shared bool
-				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND inventory_project=$2)", caller.repositoryID, caller.projectID).Scan(&shared); err != nil {
+				extras, err := projects.ImportExtras(ctx, tx, caller.projectID)
+				if err != nil {
 					return nil, err
 				}
-				if shared {
-					return previewUnavailable("Only the Import lead can register the shared interface drawing."), nil
+				for _, cell := range extras.GetCells() {
+					if !cell.Selected || cell.Part != webv1.ImportPart_IMPORT_PART_INTERFACE {
+						continue
+					}
+					path, _, err := sharedUIPath(ctx, tx, caller)
+					if err != nil {
+						return nil, err
+					}
+					if path == tool.RecordDesign.GetFile() {
+						return previewUnavailable("Only the Import lead can register the shared interface drawing."), nil
+					}
+					break
 				}
 			}
 			// The watch outlives the import worktree. A direct import can

@@ -91,8 +91,21 @@ export function snapshot(graph, root) {
     const { source, ...props } = node;
     // A reopened instance expands the current master. Only its own
     // properties, overrides and prototype actions belong to this screen.
-    if (node.type === 'INSTANCE') delete props.childIds;
+    if (node.type === 'INSTANCE') {
+      delete props.childIds;
+      const state = node.instanceOverrides;
+      if (state) {
+        // Reopening regenerates child IDs. Identify each override by the
+        // corresponding layer in the master, including nested instances.
+        const descendants = [...state.descendants].map(([id,fields]) => [
+          fields.get('sourceComponentId') ?? graph.getNode(id)?.componentId ?? id, fields,
+        ]);
+        descendants.sort(([a],[b])=>String(a).localeCompare(String(b)));
+        props.instanceOverrides = { self:state.self, descendants };
+      }
+    }
     hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+      if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
       if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
       return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
     }));
@@ -111,6 +124,13 @@ export function instances(graph, root, masters) {
   }
   visit(root);
   return result;
+}
+
+// Removing a recorded link only needs its source on this screen. A
+// recreated master can leave that instance pointing at the previous ID.
+export function flowSource(graph,root,job) {
+  return instances(graph,root,job.Masters).some(p =>
+    p.node_id===job.Flow.instance_id && (job.Flow.remove || !!p.key));
 }
 
 // Reuse the existing root and matching instance identities so other frames
@@ -154,6 +174,11 @@ export function replaceTree(graph, old, fresh, links) {
     const { source, id: ignored, ...properties } = n;
     for (const field of ['componentId','mainComponentId','sourceNodeId','instanceOf']) {
       if (properties[field]) properties[field] = remap(properties[field]);
+    }
+    if (properties.instanceOverrides) {
+      const state = properties.instanceOverrides;
+      properties.instanceOverrides = { ...state,
+        descendants:new Map([...state.descendants].map(([key,fields])=>[remap(key),fields])) };
     }
     graph.updateNode(id,{ ...properties, childIds, parentId });
     return id;

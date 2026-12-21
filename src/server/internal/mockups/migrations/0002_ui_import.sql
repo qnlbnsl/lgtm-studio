@@ -13,6 +13,7 @@ CREATE TABLE ui_items (
     snapshot TEXT NOT NULL DEFAULT '',
     capture BYTEA,
     inventory_project TEXT NOT NULL DEFAULT '',
+    retired_project TEXT NOT NULL DEFAULT '',
     inventory_team TEXT NOT NULL DEFAULT '',
     checked_digest BYTEA,
     pending_save BYTEA,
@@ -65,3 +66,5 @@ CREATE TABLE ui_regions (
 CREATE INDEX ui_regions_by_evidence ON ui_regions (repository_id, evidence_hash);
 
 ALTER TABLE design_file_revisions ADD COLUMN content_digest BYTEA;
+ALTER TABLE design_file_revisions ADD COLUMN design_path TEXT NOT NULL DEFAULT '';
+CREATE INDEX design_revisions_by_path ON design_file_revisions(repository_id,design_path,revision);

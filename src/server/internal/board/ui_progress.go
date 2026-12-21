@@ -82,16 +82,23 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 }
 
 func registeredUIDrawing(ctx context.Context, q querier, project string) (string, []byte, error) {
+	// Separate design assignments (including a .pen original) may be
+	// registered later. Only the newest revision of this drawing counts.
 	var body, digest []byte
-	err := q.QueryRow(ctx, `SELECT record,content_digest FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1`, project).Scan(&body, &digest)
+	var file string
+	err := q.QueryRow(ctx, `SELECT d.record,d.content_digest,d.design_path
+ FROM design_file_revisions d JOIN projects p ON p.repository_id=d.repository_id
+ WHERE p.id=$1 AND d.design_path<>'' AND EXISTS (
+ SELECT 1 FROM ui_items i WHERE i.repository_id=d.repository_id AND i.inventory_project=p.id AND i.design_path=d.design_path)
+ ORDER BY d.revision DESC LIMIT 1`, project).Scan(&body, &digest, &file)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, err
 	}
 	var design link.RecordDesignRequest
-	if proto.Unmarshal(body, &design) != nil || design.File == "" || design.Commit == "" || len(digest) != sha256.Size {
+	if proto.Unmarshal(body, &design) != nil || design.File != file || design.Commit == "" || len(digest) != sha256.Size {
 		return "", nil, nil
 	}
-	return design.File, digest, nil
+	return file, digest, nil
 }
 
 // Delivery is the first point at which all teams' drawing work must

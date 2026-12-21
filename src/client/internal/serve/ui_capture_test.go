@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -40,18 +41,79 @@ func TestUIExchangeScope(t *testing.T) {
 }
 
 func TestUIRuntimeMissing(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node is unavailable")
+	}
 	t.Setenv("LGTM_UI_NODE_MODULES", t.TempDir())
-	if CheckUIRuntime(t.Context()) != errUIRuntime {
+	if CheckUIRuntime(t.Context()) != errUIPackage {
 		t.Fatal("missing dependencies accepted")
 	}
 	deps, err := filepath.Abs("../../../../node_modules")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(filepath.Join(deps, "@playwright", "test")); err != nil {
+		t.Skip("Playwright is unavailable")
+	}
 	t.Setenv("LGTM_UI_NODE_MODULES", deps)
 	t.Setenv("PLAYWRIGHT_BROWSERS_PATH", t.TempDir())
-	if CheckUIRuntime(t.Context()) != errUIRuntime {
+	if CheckUIRuntime(t.Context()) != errUIBrowser {
 		t.Fatal("missing browser accepted")
+	}
+}
+
+func TestUIRuntimeDiagnostics(t *testing.T) {
+	t.Run("no node", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		t.Setenv("LGTM_UI_NODE_MODULES", t.TempDir())
+		if err := CheckUIRuntime(t.Context()); err != errUINode {
+			t.Fatal(err)
+		}
+	})
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("Node is unavailable")
+	}
+	root := t.TempDir()
+	t.Setenv("LGTM_UI_NODE_MODULES", root)
+	dir := filepath.Join(root, "@playwright", "test")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, data string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"version":"1.64.1"}`)
+	for _, tc := range []struct{ failure, want string }{
+		{"error while loading shared libraries: libgbm.so.1: cannot open shared object file", "libgbm.so.1"},
+		{"No usable sandbox!", "sandbox"},
+		{"launch failed", "could not launch"},
+		{"", ""},
+	} {
+		write("index.js", `exports.chromium = {executablePath:()=>process.execPath,launch:async options=>{
+			if(!options.chromiumSandbox) throw Error("unsafe");
+			const failure="`+tc.failure+`";
+			if(failure) throw Error(failure);
+			return {close:async()=>{}};
+		}};`)
+		err := CheckUIRuntime(t.Context())
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Fatal(tc, err)
+		}
+	}
+	// Exercise the document size check without opening a real browser.
+	write("index.js", `
+		global.innerWidth=1280;global.innerHeight=800;
+		global.window={scrollTo(){},uiCapture:{freeze(){}}};
+		global.document={images:[],fonts:{ready:true},documentElement:{scrollWidth:1280,scrollHeight:7000}};
+		const page={setDefaultTimeout(){},clock:{setFixedTime(){}},goto:()=>({ok:()=>true}),
+			addStyleTag(){},locator:()=>({waitFor(){},evaluate:()=>[]}),evaluate:fn=>fn()};
+		const context={routeWebSocket(){},route(){},addInitScript(){},newPage:()=>page};
+		exports.chromium={executablePath:()=>process.execPath,launch:()=>({close(){},newContext:()=>context})};`)
+	_, _, failure := (uiExchange{}).Exchange(t.Context(), &link.HttpExchange{PreviewId: "test", Capture: &link.UiPageScript{Route: "/"}}, nil)
+	if failure.GetDetail() != errUISize.Error() {
+		t.Fatal(failure)
 	}
 }
 
@@ -165,5 +227,10 @@ func TestUICaptureBrowser(t *testing.T) {
 		if !bytes.Contains(out.Spec, want) {
 			t.Fatalf("missing %s in %.600s", want, out.Spec)
 		}
+	}
+	fake.response = []byte(`<!doctype html><div style="height:7000px">Long page</div>`)
+	_, _, failure := p.Exchange(t.Context(), &link.HttpExchange{PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Capture: &link.UiPageScript{Route: "/demo"}}, nil)
+	if failure.GetDetail() != errUISize.Error() {
+		t.Fatal("missing page size refusal", failure)
 	}
 }

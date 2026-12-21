@@ -5,7 +5,6 @@ import { accessSync, constants, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { boxesOf } from './lib/regions.mjs';
 import { decode, encode } from './lib/png.mjs';
-import { clusterRegions, compareAll } from './lib/compare-all.mjs';
 
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const read = async () => JSON.parse((await lines.next()).value);
@@ -13,15 +12,51 @@ const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 const origin = 'https://studio.invalid';
 const base64 = buf => buf.toString('base64');
 
-async function capture(script) {
-  const { chromium } = createRequire(import.meta.url)('@playwright/test');
-  let browser;
+function executable(path) {
+  try { accessSync(path, constants.X_OK); return true; } catch { return false; }
+}
+
+// Never run preview code without Chromium's sandbox. On Linux a system
+// browser may have an AppArmor profile that the downloaded binary lacks.
+async function launch() {
+  let chromium;
   try {
-    browser = await chromium.launch({ executablePath: chromium.executablePath(), chromiumSandbox: true, args: ['--host-resolver-rules=MAP * ~NOTFOUND'] });
+    chromium = createRequire(import.meta.url)('@playwright/test').chromium;
   } catch {
-    send({ runtime: true });
+    send({ runtime:'package' });
     return;
   }
+  const bundled = chromium.executablePath();
+  if (!executable(bundled)) {
+    send({ runtime:'browser' });
+    return;
+  }
+  const paths = [bundled];
+  if (process.platform === 'linux') {
+    const system = ['/opt/google/chrome/chrome','/usr/bin/chromium','/usr/bin/chromium-browser','/snap/bin/chromium'].find(executable);
+    if (system) paths.push(system);
+  }
+  let problem;
+  for (const executablePath of paths) {
+    try {
+      return await chromium.launch({ executablePath, chromiumSandbox:true, args:['--host-resolver-rules=MAP * ~NOTFOUND'] });
+    } catch (err) {
+      // Browser logs may contain local paths. Send only a known category.
+      const message = String(err);
+      const library = message.match(/error while loading shared libraries: ([a-zA-Z0-9_.+-]+):/);
+      if (library) problem = { runtime:'libraries', library:library[1] };
+      else if (/sandbox|namespace|zygote/i.test(message)) problem = { runtime:'sandbox' };
+      else if (/missing dependencies|shared libraries/i.test(message)) problem = { runtime:'libraries' };
+      else problem = { runtime:'launch' };
+      if (problem.runtime !== 'sandbox') break;
+    }
+  }
+  send(problem);
+}
+
+async function capture(script) {
+  const browser = await launch();
+  if (!browser) return;
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1,
@@ -88,12 +123,12 @@ async function capture(script) {
     const screen = !script.selector;
     // A click may have scrolled the window. Coordinates in the node tree
     // and in the full document screenshot must have the same origin.
-    if (screen) await page.evaluate(() => {
+    if (screen && await page.evaluate(() => {
       window.scrollTo(0, 0);
       const w = Math.max(innerWidth, document.documentElement.scrollWidth);
       const h = Math.max(innerHeight, document.documentElement.scrollHeight);
-      if (w > 4096 || h > 16384 || w * h > 4096 * 2048) throw Error('document too large');
-    });
+      return w > 4096 || h > 16384 || w * h > 4096 * 2048;
+    })) return { tooLarge:true };
     const shot = screen ? await page.screenshot({ fullPage: true }) : await root.screenshot();
     const spec = await root.evaluate((el, script) => {
       const lib = window.uiCapture;
@@ -153,7 +188,8 @@ function crop(image, r, step) {
   return { w, h, data };
 }
 
-function compare({ browser, design, spec, kind }) {
+async function compare({ browser, design, spec, kind }) {
+  const { clusterRegions, compareAll } = await import('./lib/compare-all.mjs');
   const a = decode(Buffer.from(browser, 'base64')), b = decode(Buffer.from(design, 'base64'));
   // Fractional bounds round to adjacent integers. A larger size change
   // remains visible in the padded image and the separate placement check.
@@ -170,11 +206,15 @@ function compare({ browser, design, spec, kind }) {
 try {
   const job = await read();
   if (job.probe) {
-    accessSync(createRequire(import.meta.url)('@playwright/test').chromium.executablePath(), constants.X_OK);
-    send({ result: true });
+    const browser = await launch();
+    if (browser) {
+      await browser.close();
+      send({ result:true });
+    }
   } else {
-    const result = job.compare ? compare(job.compare) : await capture(job.capture);
-    if (result) send({ result });
+    const result = job.compare ? await compare(job.compare) : await capture(job.capture);
+    if (result?.tooLarge) send({ tooLarge:true });
+    else if (result) send({ result });
   }
 } catch {
   send({ failure: true });

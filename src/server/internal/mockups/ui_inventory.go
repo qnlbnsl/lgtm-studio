@@ -121,6 +121,12 @@ func uiScope(ctx context.Context, tx *store.Tx, c caller, role string) (*web.Imp
 // normal imports. The live check still has to reach the exact URL.
 var routeLiteral = regexp.MustCompile("['\"`](/[^'\"`\\s]*)['\"`]")
 
+// A relative child can be nested below a parent in a different module.
+// Only accept such suffixes from router path declarations.
+var relativeRoute = regexp.MustCompile("(?i)\\bpath['\"]?\\s*[:=]\\s*['\"`]([^/'\"`\\s][^'\"`\\s]*)['\"`]")
+
+var routeParameter = regexp.MustCompile(`^(?::.+|\$[a-zA-Z_][a-zA-Z0-9_]*|\$?\{[^{}]+\}|\[.+\])$`)
+
 func uiSourceMatches(item *link.UiItem, data []byte) bool {
 	if len(data) == 0 {
 		return false
@@ -133,9 +139,12 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 		return false
 	}
 	want := strings.Trim(u.Path, "/")
-	matches := func(pattern string) bool {
+	matches := func(pattern string, relative bool) bool {
 		parts := strings.Split(strings.Trim(pattern, "/"), "/")
 		actual := strings.Split(want, "/")
+		if relative && len(parts) < len(actual) {
+			actual = actual[len(actual)-len(parts):]
+		}
 		if len(parts) != len(actual) {
 			return false
 		}
@@ -143,25 +152,40 @@ func uiSourceMatches(item *link.UiItem, data []byte) bool {
 			if s == actual[i] {
 				continue
 			}
-			if actual[i] == "" || !(strings.HasPrefix(s, ":") || strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") || strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}")) {
+			if actual[i] == "" || !routeParameter.MatchString(s) {
 				return false
 			}
 		}
 		return true
 	}
 	for _, m := range routeLiteral.FindAllSubmatch(data, -1) {
-		if matches(string(m[1])) {
+		if matches(string(m[1]), false) {
+			return true
+		}
+	}
+	for _, m := range relativeRoute.FindAllSubmatch(data, -1) {
+		if matches(string(m[1]), true) {
 			return true
 		}
 	}
 	file := strings.TrimSuffix(item.SourcePath, path.Ext(item.SourcePath))
 	for _, prefix := range []string{"/pages/", "/app/", "/routes/"} {
 		if _, suffix, ok := strings.Cut("/"+file, prefix); ok {
+			if prefix == "/routes/" {
+				suffix = strings.ReplaceAll(suffix, ".", "/")
+			}
 			switch path.Base(suffix) {
-			case "index", "page", "+page":
+			case "index", "_index", "page", "+page":
 				suffix = strings.TrimSuffix(path.Dir(suffix), ".")
 			}
-			if matches(suffix) {
+			var segments []string
+			for _, part := range strings.Split(suffix, "/") {
+				if strings.HasPrefix(part, "(") && strings.HasSuffix(part, ")") {
+					continue
+				}
+				segments = append(segments, part)
+			}
+			if matches(strings.Join(segments, "/"), false) {
 				return true
 			}
 		}
@@ -205,12 +229,22 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 		team = c.agent
 	}
 	if err := saveUIItems(ctx, tx, c.repositoryID, c.projectID, req.Cell, team, items); err != nil {
-		if err == errUIScope {
-			return uiRefusal(err)
+		if conflict, ok := err.(uiOwnershipConflict); ok {
+			return previewUnavailable(conflict.Error()), nil
 		}
 		return nil, err
 	}
 	return &link.CallToolResponse{Result: &link.CallToolResponse_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryResult{Items: items}}}, nil
+}
+
+type uiOwnershipConflict struct{ item, owner string }
+
+func (e uiOwnershipConflict) Error() string {
+	owner := "the Import lead"
+	if e.owner != "" {
+		owner = "team " + e.owner
+	}
+	return e.item + " is already assigned to " + owner + ". Omit it from this batch. For a shared component, ask the assigned lead for its checked master key."
 }
 
 func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team string, items []*link.UiItem) error {
@@ -246,9 +280,13 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 			return err
 		}
 		id = identityOf(id.source, id.name, id.route)
-		if declared[id] != nil && team != "" && owner != "" && owner != team {
+		if declared[id] != nil && team != "" && owner != team {
 			rows.Close()
-			return errUIScope
+			item := id.name
+			if id.route != "" {
+				item = id.route
+			}
+			return uiOwnershipConflict{item, owner}
 		}
 		if states := declared[id]; states != nil && !states[key] {
 			retired = append(retired, key)
@@ -259,7 +297,7 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 		return err
 	}
 	for _, key := range retired {
-		if _, err = tx.Exec(ctx, `UPDATE ui_items SET inventory_project='',checked=false WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE ui_items SET retired_project=inventory_project,inventory_project='',checked=false WHERE repository_id=$1 AND item_key=$2 AND inventory_project=$3`, repo, key, project); err != nil {
 			return err
 		}
 	}
@@ -272,7 +310,7 @@ func saveUIItems(ctx context.Context, tx *store.Tx, repo, project, cell, team st
 	for _, item := range items {
 		err := tx.QueryRow(ctx, `INSERT INTO ui_items(repository_id,item_key,cell,source_path,component_name,route,state,inventory_project,inventory_team)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
- ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,inventory_team=excluded.inventory_team,
+ ON CONFLICT (repository_id,item_key) DO UPDATE SET source_path=excluded.source_path,cell=excluded.cell,inventory_project=excluded.inventory_project,retired_project='',inventory_team=excluded.inventory_team,
  checked=ui_items.checked AND ui_items.source_path=excluded.source_path AND ui_items.inventory_project=excluded.inventory_project AND ui_items.cell=excluded.cell
  RETURNING node_id`, repo, item.Key, cell, item.SourcePath, item.Name, item.Route, item.State, project, team).Scan(&item.NodeId)
 		if err != nil {

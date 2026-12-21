@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -39,6 +40,15 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
 			return err
 		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team", items); err == nil || !strings.Contains(err.Error(), "Import lead") {
+			t.Fatal("a team took a lead declaration", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET inventory_team='team-a'"); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team-b", items); err == nil || !strings.Contains(err.Error(), "team-a") {
+			t.Fatal("missing owner", err)
+		}
 		if items[0].NodeId != "" {
 			t.Error("inventory marked drawn")
 		}
@@ -60,9 +70,25 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if err := saveUIItems(ctx, tx, "r", "p", "web", "", []*link.UiItem{{Key: "new", SourcePath: "web/router.ts", Route: "/", State: "New"}}); err != nil {
 			return err
 		}
-		var retired string
-		if err := tx.QueryRow(ctx, "SELECT inventory_project FROM ui_items WHERE item_key='s' AND node_id='1:3'").Scan(&retired); err != nil || retired != "" {
+		var retired, retiredBy string
+		if err := tx.QueryRow(ctx, "SELECT inventory_project,retired_project FROM ui_items WHERE item_key='s' AND node_id='1:3'").Scan(&retired, &retiredBy); err != nil || retired != "" || retiredBy != "p" {
 			t.Fatal("a vanished state must retain its node without progress credit", retired, err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','old','s')"); err != nil {
+			return err
+		}
+		job := &uiJob{Key: "s", Path: "design.fig", Kind: "screen", Deferred: map[string]string{"old": "1:3"}}
+		drawing := uiDrawing{Node: "1:3", Snapshot: "saved", MissingDestinations: []string{"active"}}
+		if _, err := saveUIDrawing(ctx, tx, "r", job, drawing); err != errMachineReply {
+			t.Fatal("an active link could be pruned", err)
+		}
+		drawing.MissingDestinations = []string{"old"}
+		if _, err := saveUIDrawing(ctx, tx, "r", job, drawing); err != nil {
+			return err
+		}
+		var remaining int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_flows WHERE instance_id='old'").Scan(&remaining); err != nil || remaining != 0 {
+			t.Fatal("missing destination retained", err)
 		}
 		for _, stmt := range []string{
 			"INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','1:2','s')",
@@ -157,10 +183,64 @@ func TestUISourceMatches(t *testing.T) {
 		{"web/routes.ts", "/no", "", "routes=['/none']", false},
 		{"web/routes.ts", "/users/7?tab=a", "", "path: '/users/:id'", true},
 		{"web/app/settings/page.tsx", "/settings", "", "export default Settings", true},
+		{"web/routes.ts", "/account/settings", "", "children: [{path: 'settings'}]", true},
+		{"web/routes.ts", "/account/profile", "", "children: [{path: 'settings'}]", false},
+		{"web/routes.ts", "/account/settings", "", "title: 'settings'", false},
+		{"web/routes.ts", "/account/settings", "", "path: '/settings'", false},
+		{"web/routes.ts", "/p/123/x", "", "href = `/p/${id}/x`", true},
+		{"web/routes.ts", "/p/123/y", "", "href = `/p/${id}/x`", false},
+		{"web/app/(group)/x/page.tsx", "/x", "", "export default X", true},
+		{"web/routes/settings._index.tsx", "/settings", "", "export default Settings", true},
+		{"web/routes/teams.$id.settings.tsx", "/teams/7/settings", "", "export default Settings", true},
 		{"web/pages/index.tsx", "/", "", "export default App", true},
 	} {
 		if uiSourceMatches(&link.UiItem{SourcePath: tc.file, Route: tc.route, Name: tc.name}, []byte(tc.data)) != tc.want {
 			t.Error(tc)
 		}
 	}
+}
+
+func TestUIFileQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Service{}
+		job := &uiJob{Path: "design.fig", owner: place{machine: "m", checkout: "lead"}}
+		unlock, err := s.lockUI(t.Context(), job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := *job
+		other.Path = "other.fig"
+		release, err := s.lockUI(t.Context(), &other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		entered := make(chan struct{})
+		go func() {
+			release, err := s.lockUI(t.Context(), job)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer release()
+			close(entered)
+		}()
+		synctest.Wait()
+		select {
+		case <-entered:
+			t.Fatal("two writers entered the same drawing")
+		default:
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := s.lockUI(ctx, job); err != context.Canceled {
+			t.Fatal(err)
+		}
+		unlock()
+		<-entered
+		synctest.Wait()
+		if len(s.uiQueues) != 0 {
+			t.Fatal("idle queue leaked")
+		}
+	})
 }

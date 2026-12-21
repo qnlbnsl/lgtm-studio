@@ -98,9 +98,9 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req 
 	}
 	result := new(linkv1.RecordDesignResult)
 	err = tx.QueryRow(ctx, `
-INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record,content_digest)
-SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5,$6 FROM design_file_revisions WHERE repository_id = $1
-RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, digest).Scan(&result.Revision)
+INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record,content_digest,design_path)
+SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5,$6,$7 FROM design_file_revisions WHERE repository_id = $1
+RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, digest, req.File).Scan(&result.Revision)
 	if err != nil {
 		return nil, err
 	}

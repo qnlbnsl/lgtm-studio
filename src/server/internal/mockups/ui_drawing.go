@@ -45,7 +45,7 @@ type uiJob struct {
 	fallback                                      bool
 	Masters                                       map[string]string
 	Links                                         map[string]string
-	Retired                                       map[string]string
+	Retired, Deferred                             map[string]string
 	Flow                                          *pb.AddUiFlowRequest
 	Capture                                       uiCapture
 	destinations                                  map[string]uiDestination
@@ -57,6 +57,7 @@ type uiJob struct {
 }
 type uiDrawing struct {
 	Node, Snapshot       string
+	MissingDestinations  []string
 	Instances            []*pb.UiInstanceNode
 	Preserved, Recreated bool
 }
@@ -128,6 +129,35 @@ type uiPreviewFailure struct{ failure *web.ImportPreviewFailure }
 
 func (e *uiPreviewFailure) Error() string { return e.failure.Sentence }
 
+// Resolve the same drawing for registration and capture, even before the
+// first state is drawn. Separate team registrations cannot redirect captures.
+func sharedUIPath(ctx context.Context, q querier, c caller) (string, bool, error) {
+	var file string
+	err := q.QueryRow(ctx, "SELECT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>'' LIMIT 1", c.repositoryID).Scan(&file)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return file, false, err
+	}
+	var data []byte
+	err = q.QueryRow(ctx, `SELECT d.record FROM design_file_revisions d
+ WHERE d.repository_id=$1 AND NOT EXISTS(SELECT 1 FROM agents a
+ WHERE a.project_id=$2 AND a.id=d.agent_id AND a.role='team_lead')
+ ORDER BY d.revision DESC LIMIT 1`, c.repositoryID, c.projectID).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "design.fig", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	var record pb.RecordDesignRequest
+	if err = proto.Unmarshal(data, &record); err != nil {
+		return "", false, err
+	}
+	if !strings.HasSuffix(record.File, ".fig") {
+		return "design.fig", true, nil
+	}
+	return record.File, false, nil
+}
+
 func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*uiJob, error) {
 	extras, err := uiScope(ctx, tx, c, role)
 	if err != nil {
@@ -194,21 +224,8 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 		if capReq == nil {
 			return nil, errUIScope
 		}
-		err := tx.QueryRow(ctx, "SELECT design_path FROM ui_items WHERE repository_id=$1 AND design_path<>'' LIMIT 1", c.repositoryID).Scan(&job.Path)
-		if errors.Is(err, pgx.ErrNoRows) {
-			record, e := selectDesign(ctx, tx, c.repositoryID)
-			if errors.Is(e, pgx.ErrNoRows) {
-				job.Path = "design.fig"
-			} else if e != nil {
-				return nil, e
-			} else {
-				job.Path = record.record.File
-				if !strings.HasSuffix(job.Path, ".fig") {
-					job.Path = "design.fig"
-					job.fallback = true
-				}
-			}
-		} else if err != nil {
+		job.Path, job.fallback, err = sharedUIPath(ctx, tx, c)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -290,22 +307,28 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 			return nil, errUIScope
 		}
 	} else if item.Route != "" {
-		rows, err := tx.Query(ctx, `SELECT f.instance_id,d.node_id,d.route,d.capture,d.inventory_project,d.cell FROM ui_flows f JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key WHERE f.repository_id=$1 AND f.screen_key=$2`, c.repositoryID, job.Key)
+		rows, err := tx.Query(ctx, `SELECT f.instance_id,d.node_id,d.route,d.capture,d.inventory_project,d.cell,d.retired_project FROM ui_flows f JOIN ui_items d ON d.repository_id=f.repository_id AND d.item_key=f.destination_key WHERE f.repository_id=$1 AND f.screen_key=$2`, c.repositoryID, job.Key)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var id, node, route, project, cell string
+			var id, node, route, project, cell, retired string
 			var data []byte
-			if err := rows.Scan(&id, &node, &route, &data, &project, &cell); err != nil {
+			if err := rows.Scan(&id, &node, &route, &data, &project, &cell, &retired); err != nil {
 				return nil, err
 			}
 			if project != c.projectID || !selectedUI(extras, cell, "") {
-				if job.Retired == nil {
-					job.Retired = map[string]string{}
+				// A destination from an earlier import may still be declared.
+				// Only an explicit retirement here permits deleting its link.
+				ignored := &job.Deferred
+				if retired == c.projectID {
+					ignored = &job.Retired
 				}
-				job.Retired[id] = node
+				if *ignored == nil {
+					*ignored = map[string]string{}
+				}
+				(*ignored)[id] = node
 				continue
 			}
 			job.Links[id] = node
@@ -359,6 +382,44 @@ func (s *Service) uiDocument(ctx context.Context, j *uiJob) ([]byte, []byte, err
 	return doc, sum[:], nil
 }
 
+type uiFile struct{ machine, checkout, path string }
+type uiQueue struct {
+	busy  chan struct{}
+	users int
+}
+
+// Wait outside the link transaction. Capture, flow edits and checks on one
+// drawing share a queue. Owner saves still use the final digest comparison.
+func (s *Service) lockUI(ctx context.Context, job *uiJob) (func(), error) {
+	key := uiFile{job.owner.machine, job.owner.checkout, job.Path}
+	s.uiMu.Lock()
+	if s.uiQueues == nil {
+		s.uiQueues = make(map[uiFile]*uiQueue)
+	}
+	q := s.uiQueues[key]
+	if q == nil {
+		q = &uiQueue{busy: make(chan struct{}, 1)}
+		s.uiQueues[key] = q
+	}
+	q.users++
+	s.uiMu.Unlock()
+	leave := func() {
+		s.uiMu.Lock()
+		defer s.uiMu.Unlock()
+		q.users--
+		if q.users == 0 {
+			delete(s.uiQueues, key)
+		}
+	}
+	select {
+	case q.busy <- struct{}{}:
+		return func() { <-q.busy; leave() }, nil
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
+	}
+}
+
 func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.CallToolRequest) (*pb.CallToolResponse, error) {
 	job, err := uiPlan(ctx, tx, c, role, req)
 	if check := req.GetCheckUiItem(); check != nil && check.Offset == 0 && (err == nil || err == errUIMaster) {
@@ -380,6 +441,11 @@ func (s *Service) prepareUI(ctx context.Context, tx *store.Tx, c caller, role st
 	}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*pb.CallToolResponse, error) {
 		// No capture, render or comparison holds the link's machine lock.
+		unlock, err := s.lockUI(ctx, job)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
 		doc, base, err := s.uiDocument(ctx, job)
 		if job.Action == "check" {
 			if e := s.invalidateUI(ctx, c, role, req, job, base); e != nil {
@@ -561,7 +627,17 @@ func saveUIDrawing(ctx context.Context, tx *store.Tx, repo string, j *uiJob, d u
 		}
 	}
 	if !d.Preserved {
+		remove := make([]string, 0, len(j.Retired)+len(d.MissingDestinations))
 		for id := range j.Retired {
+			remove = append(remove, id)
+		}
+		for _, id := range d.MissingDestinations {
+			if _, ok := j.Deferred[id]; !ok {
+				return nil, errMachineReply
+			}
+			remove = append(remove, id)
+		}
+		for _, id := range remove {
 			if _, err := tx.Exec(ctx, "DELETE FROM ui_flows WHERE repository_id=$1 AND screen_key=$2 AND instance_id=$3", repo, j.Key, id); err != nil {
 				return nil, err
 			}
@@ -674,6 +750,9 @@ func (s *Service) stageUIDrawing(ctx context.Context, c caller, role string, req
 // application values when reauthorizing a call after the browser returns.
 func sameUIPlan(a, b *uiJob) bool {
 	left, right := *a, *b
+	// The first queued writer can establish the fallback path. Its origin
+	// is informational, while the path itself must still match.
+	left.fallback, right.fallback = false, false
 	left.Capture.Script, right.Capture.Script = nil, nil
 	left.Capture.Instances, right.Capture.Instances = nil, nil
 	left.Flow, right.Flow = nil, nil

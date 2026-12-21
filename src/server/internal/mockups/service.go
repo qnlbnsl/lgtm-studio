@@ -76,6 +76,8 @@ type Service struct {
 	options         Options
 	importGit       settings.GitReader
 	designSaveLocks [32]sync.Mutex
+	uiMu            sync.Mutex
+	uiQueues        map[uiFile]*uiQueue
 	browserSlots    chan struct{}
 }
 

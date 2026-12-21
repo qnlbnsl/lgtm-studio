@@ -57,28 +57,34 @@ func importSnapshot(ctx context.Context, q querier, project, sprint string, chec
 }
 
 func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check, exclusions string, brief *strings.Builder) ([32]byte, error) {
-	var design, mockups bool
+	var mockups bool
+	var designs []string
 	var scope bytes.Buffer
 	scope.WriteString(exclusions)
 	for _, c := range checks {
 		fmt.Fprintf(&scope, "\x00%s", c.Id)
-		design = design || acceptance.Tag(c, "design") != ""
+		if file := acceptance.Tag(c, "design"); file != "" && !slices.Contains(designs, file) {
+			designs = append(designs, file)
+		}
 		mockups = mockups || acceptance.Tag(c, "components") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
 	}
-	for _, record := range []struct {
-		kind     string
-		required bool
-		query    string
-	}{
-		{"design", design, "SELECT revision,record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1"},
-		{"mockups", mockups, "SELECT revision,record FROM mockup_revisions WHERE scope='project:' || $1 ORDER BY revision DESC LIMIT 1"},
-	} {
-		if !record.required {
-			continue
-		}
+	type source struct {
+		kind, query string
+		args        []any
+	}
+	var records []source
+	for _, file := range designs {
+		records = append(records, source{"design", `SELECT revision,record FROM design_file_revisions
+ WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) AND ($2='*' OR design_path=$2)
+ ORDER BY revision DESC LIMIT 1`, []any{project, file}})
+	}
+	if mockups {
+		records = append(records, source{"mockups", "SELECT revision,record FROM mockup_revisions WHERE scope='project:' || $1 ORDER BY revision DESC LIMIT 1", []any{project}})
+	}
+	for _, record := range records {
 		var revision uint64
 		var raw []byte
-		if err := q.QueryRow(ctx, record.query, project).Scan(&revision, &raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := q.QueryRow(ctx, record.query, record.args...).Scan(&revision, &raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return [32]byte{}, err
 		}
 		digest := sha256.Sum256(raw)
@@ -134,7 +140,7 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			}
 		}
 	}
-	if design || mockups {
+	if len(records) > 0 {
 		inventory, err := reviewUIInventory(ctx, q, project, sprint)
 		if err != nil {
 			return [32]byte{}, err

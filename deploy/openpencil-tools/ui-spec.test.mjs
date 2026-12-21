@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
+import { flowSource, importedRoot, renderSpec, snapshot, replaceTree } from './ui-spec.mjs';
 
 const frame = { t:'frame',name:'button',x:0,y:0,w:100,h:20 };
 const job = { Key:'1234',Name:'button',Kind:'component',Capture:{
@@ -76,6 +76,16 @@ test('A nested displacement fails placement even at the correct root size',async
   assert.ok(!placementMatches(graph,root,screen));
 });
 
+test('Removing a flow after recreating its master still requires the original screen',()=>{
+  const graph={getChildren:()=>[{type:'INSTANCE',id:'old',componentId:'deleted'}]};
+  const job={Masters:{button:'new'},Flow:{instance_id:'old'}};
+  assert.equal(flowSource(graph,{},job),false);
+  job.Flow.remove=true;
+  assert.equal(flowSource(graph,{},job),true);
+  job.Flow.instance_id='outside';
+  assert.equal(flowSource(graph,{},job),false);
+});
+
 test('An inherited master edit is independent of instance overrides and placement',()=>{
   const label={id:'l',type:'TEXT',text:'Save'};
   const instance={id:'i',type:'INSTANCE',componentId:'m',childIds:['l'],overrides:{Label:''},x:0};
@@ -93,6 +103,22 @@ test('An inherited master edit is independent of instance overrides and placemen
   instance.x=0;
   instance.componentId='other';
   assert.notEqual(hash(),initial);
+});
+
+test('Reopened override maps protect edits independently of generated child IDs',()=>{
+  const fields = new Map([['text',''],['fills',[]]]);
+  const instance = {id:'i',type:'INSTANCE',componentId:'button',
+    instanceOverrides:{self:new Map(),descendants:new Map([['generated',fields]])}};
+  const graph = {getNode:()=>({componentId:'master-label'})};
+  const hash = ()=>snapshot(graph,instance);
+  const original = hash();
+  fields.set('text','Owner label');
+  assert.notEqual(hash(),original);
+  fields.set('text','');
+  instance.instanceOverrides.descendants = new Map([['reopened',fields]]);
+  assert.equal(hash(),original);
+  fields.set('fills',[{color:'red'}]);
+  assert.notEqual(hash(),original);
 });
 
 test('A lost reply adopts only a unique top-level layer with the right key and kind',()=>{

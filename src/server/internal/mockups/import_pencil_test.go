@@ -122,7 +122,21 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if err := checkBlockedInterfaceTools(t, ctx, tx, s); err != nil {
 			return err
 		}
-		register("team")
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='import'`); err != nil {
+			return err
+		}
+		for _, declared := range []bool{false, true} {
+			if declared {
+				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}); err != nil {
+					return err
+				}
+			}
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "team", Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40)}}})
+			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "Import lead") {
+				t.Fatal(reply, err)
+			}
+			register("team")
+		}
 		if got := call("lead", ""); got.GetRefusal() == nil {
 			t.Fatal("Other checkout inherited the drawing", got)
 		}

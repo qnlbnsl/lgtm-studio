@@ -3,7 +3,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { fontManager } from '@open-pencil/core/text';
 import { SceneGraph, setPrototypeLink, removePrototypeLinks, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { importedRoot, instances, placementMatches, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { flowSource, importedRoot, instances, placementMatches, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 
 fontManager.setOnlineFontProviders({});
 fontManager.setWebFontFetch(async () => new Response(null,{status:404}));
@@ -42,8 +42,9 @@ async function main() {
   }));
   if (job.Action === 'check') {
     const placement = placementMatches(graph,root,job);
+    const ignored = {...job.Deferred,...job.Retired};
     const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE' &&
-      !(Object.hasOwn(job.Retired ?? {},l.nodeId) && (!l.destinationId || job.Retired[l.nodeId]===l.destinationId)));
+      !(Object.hasOwn(ignored,l.nodeId) && (!l.destinationId || ignored[l.nodeId]===l.destinationId)));
     const interaction = root.name === job.Name + ' [' + job.Key.slice(0,12) + ']' &&
       links.length === Object.keys(job.Links).length && links.every(l => !!l.destinationId && job.Links[l.nodeId]===l.destinationId);
     const exportNode = async id => (await tool('export_image',{ids:[id],scale:1})).base64;
@@ -61,12 +62,21 @@ async function main() {
     return { ...info(root),preserved:true,recreated };
   }
   let id = root?.id;
+  const missingDestinations = [];
   if (job.Action === 'flow') {
     const source = job.Flow.instance_id;
-    if (!instances(graph,root,job.Masters).some(p => p.key && p.node_id === source)) return {error:'The instance is outside this screen.'};
+    if (!flowSource(graph,root,job)) return {error:'The instance is outside this screen.'};
     if (job.Flow.remove) removePrototypeLinks(graph,source,{trigger:'ON_CLICK'});
     else setPrototypeLink(graph,source,{ destinationId:job.Links[source],trigger:'ON_CLICK',navigation:'NAVIGATE' });
   } else {
+    // Check the original document before rendering can reuse a deleted ID.
+    const retained = {...job.Deferred,...job.Links};
+    for (const [source,destination] of Object.entries(job.Deferred ?? {})) {
+      if (!graph.getNode(destination)) {
+        missingDestinations.push(source);
+        delete retained[source];
+      }
+    }
     const { jsx,images } = renderSpec(job,masters);
     const before = new Set(graph.nodes.keys());
     await tool('render',{jsx},true);
@@ -91,10 +101,10 @@ async function main() {
     graph.updateNode(fresh.id,{x:old?.x ?? right,y:old?.y ?? 0});
     if (old) {
       const placements = instances(graph,old,job.Masters);
-      for (const id of Object.keys(job.Retired ?? {})) {
+      for (const id of [...Object.keys(job.Retired ?? {}),...missingDestinations]) {
         if (placements.some(p => p.node_id===id)) removePrototypeLinks(graph,id,{trigger:'ON_CLICK'});
       }
-      replaceTree(graph,old,fresh,job.Links);
+      replaceTree(graph,old,fresh,retained);
     }
     else id = fresh.id;
   }
@@ -108,7 +118,7 @@ async function main() {
     }
   }
   await Bun.write('edited.fig',Bun.file(file));
-  return { ...info(saved), recreated };
+  return { ...info(saved), recreated, missingDestinations };
 }
 
 console.log(JSON.stringify(await main()));

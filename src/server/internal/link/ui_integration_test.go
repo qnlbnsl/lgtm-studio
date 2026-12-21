@@ -255,7 +255,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 		t.Fatal("missing component accepted")
 	}
 	inventory.GetRecordUiInventory().Components[0].Name = "Button"
-	first := call(uiLead, 1, inventory)
+	first := call(uiTeam, 1, inventory)
 	if len(first.GetRecordUiInventory().GetItems()) != 1 || !proto.Equal(first, call(uiTeam, 2, inventory)) {
 		t.Fatal(first)
 	}
@@ -361,9 +361,17 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	if reply := call(uiLead, 16, checkScreen); !reply.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
 		t.Fatal("click", reply, peer.clicks)
 	}
-	exec("UPDATE ui_items SET inventory_project='' WHERE item_key=$1", pages[1].Key)
+	exec("UPDATE ui_items SET inventory_project='previous' WHERE item_key=$1", pages[1].Key)
 	if reply := call(uiLead, 108, checkScreen); !reply.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
-		t.Fatal("retired destination", reply)
+		t.Fatal("deferred destination", reply)
+	}
+	// A source recapture must keep the recorded click until the other
+	// screen is declared again or explicitly retired in this import.
+	recapture := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{
+		Key: pages[0].Key, PreviewId: "integrated", Script: &pb.UiPageScript{Route: "/", Instances: []*pb.UiInstance{{Selector: "button", Key: key}}},
+	}}}
+	if reply := call(uiLead, 118, recapture); reply.GetCaptureUiPage() == nil {
+		t.Fatal(reply)
 	}
 	flow.GetAddUiFlow().Remove = true
 	if reply := call(uiLead, 109, flow); reply.GetRefusal() == nil {
