@@ -56,9 +56,10 @@ export function skipsProducts(s: State, project: Project): boolean {
 
 export function reachedStep(s: State, project: Project): StepId {
   if (scopeSettled(s, project)) return 'import';
-  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
   const decision = productsDecision(s, project);
+  // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
+  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
   if (decision === 'answered' || skipsProducts(s, project)) return 'extras';
   return 'discover';
 }
