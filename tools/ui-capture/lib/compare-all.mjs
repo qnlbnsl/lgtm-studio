@@ -99,3 +99,31 @@ export function reviewImage(A, B, diff, r, pad = 6, maxW = 460) {
 }
 /** Unique discrepancy key: the same element, text and comparator set is one decision. */
 export const discrepancyKey = (r) => `${r.element}|${r.flags.join('+')}`;
+
+/** The review picture of a region: browser crop, design crop and difference map side by side, enlarged, with the region outlined 2 px outside its box. */
+export function entryImage(A, B, diff, r, pad = 8, maxW = 520) {
+  const x = Math.max(0, r.x - pad), y = Math.max(0, r.y - pad), w = Math.min(A.w - x, r.w + 2 * pad), h = Math.min(A.h - y, r.h + 2 * pad);
+  const s = Math.max(1, Math.min(6, Math.floor(maxW / w))), parts = [crop(A, x, y, w, h), crop(B, x, y, w, h), crop(diff, x, y, w, h)];
+  const W = (w * 3 + 2) * s, H = h * s, d = Buffer.alloc(W * H * 4);
+  for (let i = 0; i < d.length; i += 4) { d[i] = 120; d[i + 1] = 120; d[i + 2] = 255; d[i + 3] = 255; }
+  parts.forEach((P, k) => { for (let j = 0; j < H; j++) for (let i = 0; i < w * s; i++) { const o = (((j / s) | 0) * w + ((i / s) | 0)) * 4; P.data.copy(d, (j * W + k * (w + 1) * s + i) * 4, o, o + 4); } });
+  // Outline: a one-pixel magenta rectangle (in the enlarged image) 2 source pixels outside the region, in each of the three panels.
+  const rx0 = (r.x - x - 2) * s, ry0 = (r.y - y - 2) * s, rx1 = (r.x - x + r.w + 2) * s, ry1 = (r.y - y + r.h + 2) * s;
+  const dot = (px, py) => { if (px < 0 || py < 0 || py >= H) return; const o = (py * W + px) * 4; d[o] = 255; d[o + 1] = 0; d[o + 2] = 255; d[o + 3] = 255; };
+  for (let k = 0; k < 3; k++) {
+    const ox = k * (w + 1) * s;
+    for (let i = rx0; i <= rx1; i++) { if (i < 0 || i >= w * s) continue; dot(ox + i, ry0); dot(ox + i, ry1); }
+    for (let j = ry0; j <= ry1; j++) { if (rx0 >= 0 && rx0 < w * s) dot(ox + rx0, j); if (rx1 >= 0 && rx1 < w * s) dot(ox + rx1, j); }
+  }
+  return { png: encode({ w: W, h: H, data: d }), scale: s, crops: { browser: encode(parts[0]), design: encode(parts[1]), diff: encode(parts[2]) } };
+}
+
+/** Best small shift of the design crop against the browser crop (search of +-3 px), and how much of the difference it removes. */
+export function regionOffset(A, B, r, pad = 4, range = 3) {
+  const x0 = Math.max(range, r.x - pad), y0 = Math.max(range, r.y - pad), x1 = Math.min(A.w - range, r.x + r.w + pad), y1 = Math.min(A.h - range, r.y + r.h + pad);
+  const lum = (I, x, y) => { const o = (y * I.w + x) * 4; return (I.data[o] + I.data[o + 1] + I.data[o + 2]) / 3; };
+  const score = (dx, dy) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { s += Math.abs(lum(A, x, y) - lum(B, x + dx, y + dy)); n++; } return n ? s / n : 0; };
+  const base = score(0, 0); let best = { dx: 0, dy: 0, s: base };
+  for (let dy = -range; dy <= range; dy++) for (let dx = -range; dx <= range; dx++) { const s = score(dx, dy); if (s < best.s - 1e-6) best = { dx, dy, s }; }
+  return { dx: best.dx, dy: best.dy, meanDiffAtZero: +base.toFixed(2), meanDiffAtBest: +best.s.toFixed(2) };
+}

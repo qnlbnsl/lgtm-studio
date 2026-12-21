@@ -132,11 +132,11 @@
       }
     }
     // The browser rounds glyph advances to whole pixels on Linux; the design tool uses fractional ones. The difference is spread over the
-    // letters as letter spacing, so one-line text has the width the browser drew. Only small differences are corrected.
+    // letters as letter spacing (the probe copies the longhand font properties, because the font shorthand reads as an empty string when a font feature is set), so one-line text has the width the browser drew. Only small differences are corrected.
     let lsAdd = 0;
     if (lines.length === 1 && !trunc && text.length > 1) {
       const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font:' + cs.font + ';letter-spacing:' + cs.letterSpacing + ';font-feature-settings:' + cs.fontFeatureSettings + ';font-kerning:' + cs.fontKerning;
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle + ';font-stretch:' + cs.fontStretch + ';font-variation-settings:' + cs.fontVariationSettings + ';letter-spacing:' + cs.letterSpacing + ';font-feature-settings:' + cs.fontFeatureSettings + ';font-kerning:' + cs.fontKerning;
       probe.textContent = text; document.body.append(probe);
       const geo = probe.getBoundingClientRect().width; probe.remove();
       const diff = (right - left) - geo;
@@ -306,8 +306,8 @@
     const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
     const visual = p.bg || p.rasterBg || p.shadow || p.border || opacity < 1;
     const childClip = clips ? { left: Math.max(r.left, ctx.clip ? ctx.clip.left : -1e9), right: Math.min(r.right, ctx.clip ? ctx.clip.right : 1e9), top: Math.max(r.top, ctx.clip ? ctx.clip.top : -1e9), bottom: Math.min(r.bottom, ctx.clip ? ctx.clip.bottom : 1e9) } : ctx.clip;
-    // An icon font glyph (private-use characters only) cannot be drawn by the design tool: keep it as a picture of the element.
-    if (!el.children.length && /^[\uE000-\uF8FF\s]+$/.test(el.textContent) && el.textContent.trim()) {
+    // An icon font glyph or an emoji (private-use or pictographic characters only) cannot be drawn by the design tool: keep it as a picture of the element.
+    if (!el.children.length && /^[\uE000-\uF8FF\p{Extended_Pictographic}\uFE0F\u200D\s]+$/u.test(el.textContent) && el.textContent.trim()) {
       const f = { t: 'frame', name: 'icon', ...abs(r), children: [], absolute: false, bg: null, raster: 'uic' + (++counter), shadow: null, radius: null, border: null, opacity: 1, clip: false, layout: null };
       el.setAttribute('data-uic', f.raster); el.setAttribute('data-uic-icon', '1');
       return [f];
@@ -320,7 +320,12 @@
       const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx)); run = []; };
       for (const n of el.childNodes) {
         if (n.nodeType === 3) run.push(n);
-        else if (n.nodeType === 1) { flush(); kids.push(...walk(n, { ...ctx, clip: childClip })); }
+        else if (n.nodeType === 1) {
+          flush();
+          // Paint order: a positioned box paints above the boxes of its non-positioned siblings, and z-index orders the rest.
+          const ns = getComputedStyle(n), z = parseInt(ns.zIndex, 10), key = ns.position === 'static' ? 0 : (Number.isFinite(z) ? (z === 0 ? 0.5 : z) : 0.5);
+          for (const item of walk(n, { ...ctx, clip: childClip })) { item.paint = key; kids.push(item); }
+        }
       }
       flush();
       if (el.shadowRoot) { /* not used by the site */ }
@@ -342,6 +347,8 @@
         bg: pp.bg, shadow: pp.shadow, radius: pp.radius, border: pp.border, opacity: +ps.opacity, clip: false, layout: null, raster: null });
     }
     const keep = visual || clips || isFlex && kids.length > 1 || tag === 'BUTTON' || tag === 'INPUT' || el === ctx.root || el.hasAttribute('data-name');
+    const paintOrder = () => { if (kids.some((k) => k.paint)) { const order = new Map(kids.map((k, i) => [k, i])); kids.sort((a, b) => ((a.paint || 0) - (b.paint || 0)) || order.get(a) - order.get(b)); } };
+    if (!isFlex) paintOrder();
     if (!keep) {
       for (const k of kids) if (abspos && !k.absolute && k.t !== 'text') k.absolute = k.absolute; // keep flags as they are
       return kids;
@@ -355,7 +362,7 @@
     if (isFlex) {
       // A flex child that is not itself positioned absolutely is a layout child.
       const layout = fitLayout(f, kids, cs);
-      if (layout) f.layout = layout;
+      if (layout) f.layout = layout; else paintOrder();
     }
     // Absolutely positioned children of the browser stay absolute in the design too.
     for (const k of kids) if (!k.absolute) k.absolute = !f.layout;

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
 import { signIn } from './lib/live.mjs';
 import { toJsx, componentSetJsx } from './lib/jsx.mjs';
+import { expectedTexts } from './lib/textcheck.mjs';
+import { calibrateTexts } from './lib/calibrate.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('../../node_modules/@playwright/test');
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +59,7 @@ for (const c of comps) {
   const comp = await page.evaluate(([el, name, variant, texts]) => window.uiCapture.component(el, name, variant, texts), [handle, c.name, c.variant, c.texts || {}]);
   if (!sets.has(c.name)) sets.set(c.name, []);
   sets.get(c.name).push({ ...comp, id, shot });
-  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: String(c.route).slice(0, 60), selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot, boxes: boxesOf(comp.spec) });
+  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: String(c.route).slice(0, 60), selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot, boxes: boxesOf(comp.spec), texts: expectedTexts(comp.spec) });
 }
 let jsx = '', y = 0;
 const fixups = [];
@@ -91,6 +93,7 @@ for (const [name, vs] of sets) for (const v of vs) {
   tracking.find((t) => t.id === v.id).checkName = 'check ' + v.id;
 }
 op.render(doc, cj);
+for (const t of tracking) if (t.checkName) console.log('calibrate', t.id, JSON.stringify(calibrateTexts(doc, t.checkName, t.texts, false)));
 writeFileSync(join(out, 'render-components.jsx'), jsx);
 
 // 2. Screens, from instances.
@@ -150,12 +153,13 @@ for (const s of screenSpecs) for (const n of s.rasters) {
   const code = `const B=${JSON.stringify(b64)};const f=figma.currentPage.findOne(n=>n.name===${JSON.stringify(n.name)});if(!f)return 'missing';const img=figma.createImage(Uint8Array.from(atob(B),c=>c.charCodeAt(0)));f.fills=[{type:'IMAGE',scaleMode:'FILL',imageHash:img.hash}];return 'ok';`;
   console.log('raster', n.name, op.tool('eval', { code }, doc, { write: true }));
 }
+for (const s of screenSpecs) console.log('calibrate', s.name, JSON.stringify(calibrateTexts(doc, s.name, expectedTexts(s.spec))));
 await browser.close();
 
 // 3. Map names to node ids and write the tracking file.
 const tree = op.tool('get_page_tree', {}, doc);
 writeFileSync(join(out, 'page-tree.json'), JSON.stringify(tree));
-for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), instances: lib_inst(s.spec), browser: s.shot, boxes: s.boxes });
+for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), instances: lib_inst(s.spec), browser: s.shot, boxes: s.boxes, texts: expectedTexts(s.spec) });
 function lib_inst(n) { return (n.t === 'instance' ? 1 : 0) + (n.children || []).reduce((a, c) => a + lib_inst(c), 0); }
 function lib_count(n) { return 1 + (n.children || []).reduce((a, c) => a + lib_count(c), 0); }
 const t1 = Date.now();
