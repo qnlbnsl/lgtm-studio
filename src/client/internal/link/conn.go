@@ -22,7 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
 
-const linkRevision = 4
+const linkRevision = 5
 
 // handshakeTimeout caps each exchange of the handshake. The tests shorten it.
 var handshakeTimeout = 10 * time.Second

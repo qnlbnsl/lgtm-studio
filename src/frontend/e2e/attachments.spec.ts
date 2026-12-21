@@ -2,6 +2,7 @@
 // staged files in parts when the owner sends, and then names them in SendMessage. The thread's rows show the pictures
 // and the files of a message; a picture is read in parts when its row comes into view, and it opens in a tab of its
 // own. The paired checks E6 and E7 run these screens against the real server.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -62,7 +63,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, AttachmentService.typeName],
       }));
       for (const endpoint of [clients, repositories, projects, agents, thread, send]) endpoint.register(router);

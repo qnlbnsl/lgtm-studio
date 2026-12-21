@@ -10,6 +10,7 @@
 // - One approval waits at a time, and a refused or revised plan reopens the dialog with the current plan.
 // - Recommended follows the index, falls back to All, and a list that cannot be read says so.
 // - An add-on that waits for several add-ons turns them on with one plan, and says so when a record is absent.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AddonService, type AddonSchema } from '@lgtm/api/addons';
@@ -51,7 +52,7 @@ interface Served {
 /** Serves a server with one machine, and walks the sample first run to the add-on step. */
 async function stepOn(page: Page, web: string, served: Served) {
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ...(served.offered === false ? [] : [AddonService.typeName])] }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine] } } };

@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
@@ -265,7 +266,7 @@ componentTest('thread unit 3 follows new items in a real lead column and offers 
     pageOrigin: web.origin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
       for (const endpoint of [clients, repositories, projects, agents, watch]) endpoint.register(router);
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {

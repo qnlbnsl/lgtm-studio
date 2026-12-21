@@ -27,8 +27,8 @@ func admissionCall() *linkv1.CallToolRequest {
 func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
 	// Keep the count independent of the contract so a new tool requires
-	// an admission review. The 53rd tool lets a lead repair a checkout.
-	const wantTools = 53
+	// an admission review. Revision 5 removes the proposal tool.
+	const wantTools = 52
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

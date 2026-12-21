@@ -53,6 +53,9 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/li
 
 // CallToolRequest is one call of one tool by one agent.
 message CallToolRequest {
+  reserved 45;
+  reserved "propose_models";
+
   // The identifier of the calling agent.
   string agent_id = 1;
   // The calling agent's current start.
@@ -131,8 +134,6 @@ message CallToolRequest {
     RecordDesignRequest record_design = 43;
     // Ask the owner for a copy of a personal file. Every agent. Stage 2, part 9.
     RequestPersonalFileRequest request_personal_file = 44;
-    // Propose a row of models for the project. A project lead. Stage 2, part 10.
-    ProposeModelsRequest propose_models = 45;
     // Start a test run of the caller's checkout. A lead, a worker and the agent of a repository.
     // Stage 2, part 11.
     RunTestsRequest run_tests = 46;
@@ -180,6 +181,9 @@ message CallToolRequest {
 
 // CallToolResponse is the one typed result of a tool call, or its refusal.
 message CallToolResponse {
+  reserved 45;
+  reserved "propose_models";
+
   // Saved assignment bindings for this caller and any recipient of this tool result.
   // These are references, and never grant authority for another launch.
   repeated lgtm.v1.ModelContinuationBinding model_bindings = 1;
@@ -253,8 +257,6 @@ message CallToolResponse {
     RecordDesignResult record_design = 43;
     // The path of the copy of the personal file.
     RequestPersonalFileResult request_personal_file = 44;
-    // That the row is proposed.
-    ProposeModelsResult propose_models = 45;
     // The test run that started.
     RunTestsResult run_tests = 46;
     // The server's account of the test run.
@@ -2186,25 +2188,6 @@ message RequestPersonalFileResult {
   // The path of the copy in the agent's attachment folder.
   string copy_path = 1;
 }
-
-// ProposeModelsRequest proposes a row of models for the lead's project, by rule 53b of the design.
-// The row shows as proposed, and the project's agents keep the current row until the owner
-// approves it. Stage 2, part 10.
-message ProposeModelsRequest {
-  // The kind of work: builder, test_writer, reviewer or lead.
-  string role = 1;
-  // The complexity: low, medium or high.
-  string complexity = 2;
-  // The harness slug.
-  string harness = 3;
-  // The model identifier, at most 128 bytes.
-  string model_id = 4;
-  // The effort identifier, at most 128 bytes. Absent for the model's default.
-  optional string effort_id = 5;
-}
-
-// ProposeModelsResult says that the row is proposed. Stage 2, part 10.
-message ProposeModelsResult {}
 
 // RunTestsRequest starts a test run of the caller's checkout. The client fills source, never the
 // agent: the tool server refuses an argument source or tree_id from the agent as an undeclared

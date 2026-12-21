@@ -9,7 +9,7 @@ import type { Worktree, GitFile, GitCommit, ConflictFile, ConflictChoice, GitRev
 import { t } from '../texts';
 
 // ---- the shapes this module reads -------------------------------------------------
-// The automatic read policy's records, as packages/studio/src/gitRefresh.ts defines them.
+// The automatic read policy's records.
 interface GitRecord {
   identity: string; phase: string; summaryDirty: number; reviewDirty: number; epoch: number; failures: number;
   nextAttempt: number; lastSuccess: number | null; lastError: string | null; lastToast: number | null;
@@ -21,7 +21,7 @@ interface GitController {
   // This module adds these to the policy's controller.
   project: Id; ownIds: Set<string>; timer?: ReturnType<typeof setTimeout> | undefined;
 }
-// Engine records. Their full types live in packages/contracts; this module reads only these fields.
+// The fields this module reads from each engine record.
 interface HarnessRow { id: string; defaultPermission?: string; defaultModel?: string; defaultEffort?: string; [field: string]: unknown }
 interface LeadRow { harness: string; permission?: string; model?: string; effort?: string; permissionChosen?: boolean; account?: unknown; [field: string]: unknown }
 interface ProjectRow { lead?: LeadRow; [field: string]: unknown }
@@ -30,7 +30,7 @@ interface ServiceRecords {
   web: { requestId?: unknown; serverState?: unknown; [field: string]: unknown }; roleFile: unknown;
 }
 interface AccountRow { id: Id; harness: string; [field: string]: unknown }
-// The typed mappings from packages/studio that this module uses.
+// The mappings this module needs from the host.
 interface GitMaps {
   fallbackMs: number; maximumAutomaticRequests: number;
   createGitController(): GitController;

@@ -1,9 +1,9 @@
-import type { MessageInitShape } from '@bufbuild/protobuf';
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentFilesService, LevelMode, type SaveDocumentRequest } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { HarnessSettingsService, InteractiveSupport, RunMode, type ModelTableSchema, type SaveModelRowRequest } from '@lgtm/api/harness_settings';
+import { HarnessSettingsService, InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SignInService } from '@lgtm/api/signins';
@@ -11,7 +11,6 @@ import { expect } from '@playwright/test';
 import { serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
 
-type Table = MessageInitShape<typeof ModelTableSchema>;
 const claude = { harness: 'claude', version: '2.4.1', path: '/fixture/bin/claude' };
 const desk = { id: 'desk', name: 'Studio', state: ClientState.ONLINE, harnessesScanned: true, harnesses: [claude] };
 const offline = { id: 'offline', name: 'Offline machine', state: ClientState.OFFLINE, harnessesScanned: true };
@@ -19,9 +18,6 @@ const folder = { id: 'folder', clientId: desk.id, resolvedPath: '/fixture/work' 
 const repo = { id: 'repo', name: 'Repository', mainBranch: 'main', folders: [folder] };
 const project = { id: 'project', name: 'Project', goal: 'Build the workspace.', clientId: desk.id, repositoryId: repo.id, folderId: folder.id, leadAgentId: 'lead' };
 const leadAgent = { id: project.leadAgentId, name: 'Lead', projectId: project.id, clientId: desk.id, role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude' };
-const base = { harness: 'codex', role: 'builder', complexity: 'medium' };
-const active = { ...base, choices: [{ modelId: 'codex-model', effortId: 'high' }] };
-const proposal = { ...base, proposed: true, proposedBy: 'lead', choices: [{ modelId: 'proposed-model', effortId: '' }] };
 const merged = 'check_for_update_on_startup = false\n';
 const interactiveRefusal = 'Interactive is not available for this harness.';
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -31,12 +27,9 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string) {
   const machines = controlledWatch<{ change: { case: 'all'; value: { clients: (typeof desk | typeof offline)[] } } }>();
-  const tables = controlledWatch<{ change: { case: 'all'; value: { tables: Table[] } } | { case: 'saved'; value: Table } }>();
   const documents: SaveDocumentRequest[] = [];
-  const resets: SaveModelRowRequest[] = [];
   const installs: string[] = [];
   const scans: string[] = [];
-  const approvals: string[] = [];
   const reads: string[] = [];
   const keys: (string | null)[] = [];
   let codexSupport = InteractiveSupport.AVAILABLE;
@@ -44,7 +37,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, AgentFilesService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, AgentFilesService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) => machines.read(signal));
       router.rpc(ClientService.method.scanClientHarnesses, ({ id }) => { scans.push(id); return {}; });
@@ -89,20 +82,6 @@ async function peer(pageOrigin: string) {
         }
         return { settings: body.settings };
       });
-      router.rpc(HarnessSettingsService.method.watchModels, (_, { signal }) => tables.read(signal));
-      router.rpc(HarnessSettingsService.method.saveModelRow, (body, { requestHeader }) => {
-        keys.push(requestHeader.get('Lgtm-Request-Key'));
-        resets.push(body);
-        tables.attempts.at(-1)?.send({ change: { case: 'saved', value: { revision: 11n, effective: [active], overrides: [] } } });
-        return {};
-      });
-      router.rpc(HarnessSettingsService.method.approveModelRow, (body, { requestHeader }) => {
-        keys.push(requestHeader.get('Lgtm-Request-Key'));
-        approvals.push([body.projectId, body.harness, body.role, body.complexity].join('/'));
-        const approved = { ...proposal, proposed: false };
-        tables.attempts.at(-1)?.send({ change: { case: 'saved', value: { revision: 10n, effective: [approved], overrides: [approved] } } });
-        return {};
-      });
       router.rpc(HarnessSettingsService.method.installHarness, (body, { requestHeader }) => {
         keys.push(requestHeader.get('Lgtm-Request-Key'));
         installs.push([body.clientId, body.harness].join('/'));
@@ -124,7 +103,7 @@ async function peer(pageOrigin: string) {
   });
   // Let the server learn of the change before its watches deliver it to the page.
   const withdrawCodexSupport = () => { codexSupport = InteractiveSupport.HARNESS_UNPROVEN; };
-  return { server, machines, tables, documents, resets, installs, scans, approvals, reads, keys, withdrawCodexSupport };
+  return { server, machines, documents, installs, scans, reads, keys, withdrawCodexSupport };
 }
 
 const harnessTest = test.extend<{ rig: Awaited<ReturnType<typeof peer>> & { origin: string } }>({
@@ -193,24 +172,13 @@ harnessTest('Installation from Add account previews the filtered import and save
   expect(rig.keys.every(Boolean)).toBe(true);
 });
 
-harnessTest('A proposed project assignment is shown alongside the active model, then can be approved and reset', async ({ page, rig }) => {
+harnessTest('Project settings have no alternate editor when Models is unavailable', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/p/' + project.id + '/settings/agents');
   await expect.poll(() => rig.machines.attempts.length).toBeGreaterThan(0);
-  rig.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [desk] } } });
-  await expect(page.getByRole('heading', { name: 'Models of each kind of work' })).toBeVisible();
-  await expect.poll(() => rig.tables.attempts.length).toBeGreaterThan(0);
-  rig.tables.attempts.at(-1)!.send({ change: { case: 'all', value: { tables: [{ revision: 9n, effective: [active], overrides: [proposal] }] } } });
-  const cell = page.getByRole('cell').filter({ hasText: 'Proposed by the project lead' });
-  await expect(cell).toContainText('Codex model');
-  await expect(cell).toContainText('proposed-model');
-  await cell.getByRole('button', { name: 'Approve assignment' }).click();
-  const approved = page.getByRole('cell').filter({ hasText: 'Approved by you' });
-  await expect(approved).toContainText('proposed-model');
-  await approved.getByRole('button', { name: 'Reset' }).click();
-  await expect(approved).toHaveCount(0);
-  expect(rig.approvals).toEqual(['project/codex/builder/medium']);
-  expect(rig.resets).toMatchObject([{ projectId: 'project', baseRevision: 10n, row: { ...base, choices: [] } }]);
-  expect(rig.keys.every(Boolean)).toBe(true);
+  rig.machines.attempts[0]!.send({ change: { case: 'all', value: { clients: [desk, offline] } } });
+  await expect(page.getByRole('heading', { name: 'Permissions' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Models of each kind of work' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve assignment' })).toHaveCount(0);
 });
 
 harnessTest('Both rescan controls report the changes from the machine feed', async ({ page, rig }) => {

@@ -4,6 +4,7 @@
 // The website is the real build. It connects to a fixture server through its own discovery and
 // watches. The fixture answers WorkService and AgentService by hand, so each check sees the records
 // that the website shows.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind, type ThreadItemSchema } from '@lgtm/api/agents';
@@ -100,7 +101,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };

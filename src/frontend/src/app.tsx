@@ -22,7 +22,7 @@ import {
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
-  KIND_LABEL, requestLabel, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
+  KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
 import * as act from './actions';
@@ -836,19 +836,17 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const finishedPage = tab === 'status' && p3 === 'result' && isFinishedPhase(realStage?.phaseId);
   const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
-  const canonicalChat = legacyChatPath(route);
   // An address without a view moves to the project's first view once the project's stage names it.
   const moved = real ? (!route.parts[2] && home ? home + (q ? '?' + q : '') : null) : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
     : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
     : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
     : tab === 'terminal' ? 'board' : (tab === 'board' || tab === 'center') && homeTab(s, project) === 'end-result' ? 'end-result' : null;
   useEffect(() => {
-    if (canonicalChat) { swap(canonicalChat); return; }
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
     if (leadColumnArrival === `/p/${project.id}` && !route.parts[2]) leadColumnArrival = `/p/${project.id}/${home}`;
     swap(`/p/${project.id}/${moved}`);
-  }, [canonicalChat, moved, project.id]);
+  }, [moved, project.id]);
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
     if (real && !realPage) return tx('app.project_view.not_found');
@@ -866,7 +864,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   useEffect(() => { document.title = tx('app.document_title.project', { page: pageName(), project: project.name }); return () => { document.title = tx('app.document_title.default'); }; }, [route.path, project.name, chatName, finishedPage]);
   const narrow = useMedia('(max-width: 1180px)');
   // An address that is moving shows nothing for the one frame before it moves.
-  if (moved || canonicalChat) return null;
+  if (moved) return null;
   // An address without a view waits for the project's stage.
   if (real && !tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
@@ -901,7 +899,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     live.on && { id: 'terminal', label: tx('app.project_navigation.terminal') },
     { id: 'files', label: tx('app.project_navigation.files') },
     { id: 'git', label: tx('app.project_navigation.git') },
-    { id: 'settings', label: !live.on && !real && project.assignment?.state !== 'approved' ? <>{tx('app.project_navigation.settings')}<i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} /></> : tx('app.project_navigation.settings') },
+    { id: 'settings', label: tx('app.project_navigation.settings') },
   ].filter(Boolean);
   const actions = tab === 'actions' || tab === 'status' && route.parts[3] === 'runs';
   // An address that names an agent the project does not have says so.
@@ -1018,12 +1016,10 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   else if (tab === 'settings') { const page = live.on ? '' : ['agents', 'models', 'workflow', 'previews'].includes(p3 || '') ? p3! : 'general';
     // Settings has four short pages, so no page needs a long scroll: the project and its code, who
     // works on it, the rules of its workflow, and what the Browser page can run.
-    const proposed = !live.on && project.assignment?.state !== 'approved';
     body = live.on ? <ProjectSettings s={s} project={project} /> : <div class="wf" data-main>
       <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
         {[['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'], ['models', 'Models', '/models'], ['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'], ['previews', tx('app.project_settings_tabs.previews'), '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
           {label}
-          {id === 'agents' && proposed && <i class="dot waiting" role="img" aria-label={tx('app.project_view.the_model_assignment_waits_for_your')} data-tip={tx('app.project_view.the_model_assignment_waits_for_your')} />}
         </a>)}
         <span class="grow" />
         <Saved s={s} />

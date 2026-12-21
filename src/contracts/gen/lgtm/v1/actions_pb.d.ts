@@ -452,7 +452,7 @@ export declare type RunActionRequest = Message<"lgtm.v1.RunActionRequest"> & {
   inputs: { [key: string]: Value };
 
   /**
-   * The listed workflow digest. Older callers may omit it for an already approved file.
+   * The required digest of the workflow the owner selected. Approval alone cannot identify that version.
    *
    * @generated from field: string workflow_sha256 = 5;
    */

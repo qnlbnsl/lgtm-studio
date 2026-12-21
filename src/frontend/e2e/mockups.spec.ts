@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
@@ -77,7 +78,7 @@ function fixture(services: string[]) {
 
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services,
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

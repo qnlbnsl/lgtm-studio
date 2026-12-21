@@ -63,9 +63,9 @@ The contract is written in Protocol Buffers, in [`src/contracts/`](src/contracts
 The design of the Go rewrite is [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md).
 Ideas that are not built yet are in [docs/features.md](docs/features.md).
 
-The folders `packages/`, `design/mock/` and `plugins/` hold the old engine in TypeScript and its page.
-They are kept as a reference, and new code does not go there.
-The README of commit `1d16e5e7` describes how to start the old engine; `git show 1d16e5e7:README.md` prints it.
+On 21 December 2026 the project retired the TypeScript service and its standalone prototype.
+Use the Go server for real work and the [sample server](src/mock-server/) for demonstrations.
+The previous implementation remains in Git history at `6581dded7`.
 
 ## Where LGTM Studio came from
 
@@ -79,11 +79,8 @@ direction, so it is a separate project with its own codebase.
 Thank you, Vitaly, for building Synapse and for releasing it under the
 Apache License 2.0.
 
-LGTM Studio borrows ideas, and some code, from
-[T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., released
-under the MIT License. The code LGTM Studio uses from it is in
-`third_party/t3code/`, and the [NOTICE](NOTICE) file lists every piece of
-code taken from another project.
+[T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. inspired the earlier engine.
+[NOTICE](NOTICE) lists the code and assets from other projects that Studio uses.
 
 ## What LGTM Studio is meant to provide
 

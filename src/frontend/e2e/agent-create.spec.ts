@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, equals, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, HarnessDescriptionFailure, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
@@ -67,7 +68,7 @@ async function serveCreation(pageOrigin: string, savedLeadLevel?: PermissionLeve
     routes(router) {
       router.service(SessionService, {
         getServer(_request, context) {
-          return { product: 'lgtm-studio', contract: 1, signedIn: authorized(context),
+          return { product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: authorized(context),
             services: [ProjectService.typeName, AgentService.typeName, ...(savedLeadLevel ? [RequestService.typeName] : [])] };
         },
         signIn(_request, context) {

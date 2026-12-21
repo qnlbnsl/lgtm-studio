@@ -1,10 +1,7 @@
-# CodeMirror 6, the web mock's file editor
+# CodeMirror 6, the website's file editor
 
-The file `codemirror.bundle.js` is a single bundle of
-[CodeMirror 6](https://codemirror.net) and the packages it needs. The web mock in
-`design/mock/` uses it as the editor in a project's Files tab. The mock has no build
-step, so the packages are bundled once, here, into one file that the browser loads
-directly.
+The Files tab imports `codemirror.bundle.js` from `src/frontend/src/editor.tsx`.
+The bundle contains [CodeMirror 6](https://codemirror.net) and its dependencies.
 
 CodeMirror is copyright Marijn Haverbeke and others. Every bundled package is released
 under the MIT License. [LICENSE](LICENSE) holds the licence text of each package, with

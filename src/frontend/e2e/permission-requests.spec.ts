@@ -3,6 +3,7 @@
 //
 // The page is the probe in support/permission-requests.probe.tsx. It connects to a fixture server through the
 // website's own discovery and watches, and draws the Questions view of a project by its address.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -94,7 +95,7 @@ async function peer(pageOrigin: string, offersRequests: boolean) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, ...(offersRequests ? [RequestService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

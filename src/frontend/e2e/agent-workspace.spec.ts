@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { DescMessage, DescMethodServerStreaming, MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -78,7 +79,7 @@ async function serveWorkspace(pageOrigin: string) {
       router.service(SessionService, {
         getServer(_request, context) {
           return {
-            product: 'lgtm-studio', contract: 1, signedIn: authorized(context),
+            product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: authorized(context),
             services: [ProjectService.typeName, AgentService.typeName],
           };
         },

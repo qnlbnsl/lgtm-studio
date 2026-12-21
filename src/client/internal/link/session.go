@@ -332,7 +332,7 @@ func (r *clientRun) startRunner() error {
 	switch configured {
 	case defaultRoot:
 		root = prepareRepositoryRoot(configured, 0o755)
-	case config.LegacyRepositoriesFolder(home), r.opts.Folder.Paths().Repositories:
+	case r.opts.Folder.Paths().Repositories:
 		root = prepareRepositoryRoot(configured, 0o700)
 	}
 	runtime := runner.Runtime{

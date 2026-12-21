@@ -1,5 +1,6 @@
 // Stage 2, part 6, item s2-signin-web: the sign-ins that the server holds, on the Harnesses page, in New project, in
 // a refused start's thread and on a machine's details, against a scripted server that offers the SignInService.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { readFileSync } from 'node:fs';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -118,7 +119,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName,
           ...(replies.setup ? [SettingsService.typeName] : [])],
       }));
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {

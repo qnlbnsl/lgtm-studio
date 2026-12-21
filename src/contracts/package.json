@@ -6,6 +6,7 @@
   "description": "The contract between the website, the server and the client of LGTM Studio, in Protocol Buffers.",
   "type": "module",
   "exports": {
+    "./revision": "./revision.ts",
     "./*": "./gen/lgtm/v1/*_pb.js"
   },
   "scripts": {

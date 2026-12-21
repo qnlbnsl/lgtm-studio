@@ -4,6 +4,7 @@
 // service, and TerminalService with shells held in memory: a shell echoes what it is sent. So each check sees what the
 // website sent and what it drew. The paired checks C1 to C6 run the real server and client; these checks cover the
 // website's half of them.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
@@ -118,7 +119,7 @@ function fixture() {
 
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ChatService.typeName, ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, SettingsService.typeName, TerminalService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

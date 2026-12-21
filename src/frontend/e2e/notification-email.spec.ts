@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
@@ -30,7 +31,7 @@ function emailFixture() {
   const routes = (router: ConnectRouter) => {
     router.rpc(SessionService.method.getServer, () => ({
       // A server's notifications page needs the repository mode that the project service opens.
-      product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, NotificationService.typeName],
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, NotificationService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [] } } };

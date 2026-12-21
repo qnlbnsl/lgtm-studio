@@ -28,8 +28,8 @@ import (
 )
 
 // SprintFiveAppRevision pins active application fixtures to the joint cutover.
-// From sprint 6 the joint cutover is link revision 4.
-const SprintFiveAppRevision = 4
+// From sprint 6 the joint cutover is link revision 5.
+const SprintFiveAppRevision = 5
 
 // ConnectSprintFiveAppPeer uses the existing enrollment fixture with a revision 4 signed Open.
 func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1connect.LinkServiceClient, machine *machinetest.Machine) (
@@ -75,7 +75,7 @@ func ConnectSprintFiveAppPeer(t *testing.T, ctx context.Context, client linkv1co
 	}
 	welcome := frame.GetWelcome()
 	if welcome.GetLinkRevision() != SprintFiveAppRevision || welcome.GetState() == nil {
-		t.Fatal("The application peer did not receive a revision 4 Welcome.")
+		t.Fatal("The application peer did not receive a revision 5 Welcome.")
 	}
 	return stream, welcome, nil
 }

@@ -20,7 +20,7 @@ import {
 } from '../lib';
 import {
   usableSubscription, HARNESSES, PERMISSION_MODES, permissionModesOf, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
-  machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort, harnessOfModel, WORK_KINDS, proposeAssignment,
+  machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort,
   sampleIdentifiers, USAGE_WARN_PERCENT,
 } from '../data';
 import { homeTab } from '../define';
@@ -61,12 +61,11 @@ import { deleteTeam as deleteServerTeam, teamsOfProject, useTeams } from '../ser
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { LeadGrantSchema, LeadGrantSetting, type LeadGrant } from '@lgtm/api/projects';
 import type { ComponentChildren, ComponentType, TargetedEvent } from 'preact';
-import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, ProjectAssignment, Repo, Route, Settings, State, Subscription, Team } from '../types';
+import type { Agent, DialogState, Harness, HarnessRecipe, Id, JoiningClient, Loose, Machine, Ms, Notification, Project, Repo, Route, Settings, State, Subscription, Team } from '../types';
 import type { SignInCheck } from '../live/signin';
 import type * as liveSettings from '../live/project-settings';
 import { t as tx } from '../texts';
 import { harnessName, machineHarnessLine, machineHarnesses, rescanHarnesses } from '../harnesses';
-import { ModelsOfWork } from '../models';
 import * as settings from '../server/settings';
 import * as notify from '../server/notifications';
 import { EmailCarrierSchema, NtfyCarrierSchema, QuietHoursSchema, SmtpTls, type EmailCarrier } from '@lgtm/api/notifications';
@@ -3585,17 +3584,6 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
         for (const k of ['agents', 'teams', 'sprints', 'tasks', 'requests', 'channels']) lists[k] = lists[k]!.filter((x) => x.project !== id);
         st.posts = st.posts.filter((x) => !ch.has(x.channel)); st.notifications = st.notifications.filter((n) => n.project !== id); });
       go('/r/' + r.id); act.toast(tx('service.project_settings.deleted_name', { name: p.name })); return true; } });
-  const signed = new Set(s.subscriptions.filter((x) => usableSubscription(x) && x.enabled).map((x) => x.harness));
-  const asg: ProjectAssignment = p.assignment || { state: 'proposed', rows: proposeAssignment(s), changed: [] };
-  const saveAsg = (next: ProjectAssignment) => { if (live.on) { refuse(); return; } update(() => { p.assignment = next; }); markSaved(); };
-  const setRow = (k: string, patch: Partial<ProjectAssignment['rows'][string]>) => { const row = { ...asg.rows[k]!, ...patch };
-    if (patch.harness) { row.model = HARNESSES[patch.harness]!.models[0]!; }
-    row.effort = hasEffort(row.harness, row.model) ? row.effort || 'Medium' : null;
-    saveAsg({ ...asg, rows: { ...asg.rows, [k]: row }, changed: [...new Set([...(asg.changed || []), k])] }); };
-  const [allModel, setAllModel] = useState(() => live.on ? '' : asg.rows.Plan!.model);
-  const applyAll = () => { if (live.on) { refuse(); return; } const h = harnessOfModel(allModel)!; const rows: ProjectAssignment['rows'] = {}; for (const k of WORK_KINDS) rows[k] = { harness: h, model: allModel, effort: hasEffort(h, allModel) ? asg.rows[k]!.effort || 'Medium' : null };
-    saveAsg({ ...asg, rows, changed: [...WORK_KINDS] }); act.toast(tx('service.project_settings.every_row_uses_all_model', { all_model: allModel })); };
-  const approve = () => { saveAsg({ ...asg, state: 'approved' }); act.toast(tx('service.project_settings.assignment_approved_the_project_lead_was')); };
   const applyPerm = (v: string) => { update((st) => { for (const a of st.agents) if (a.project === p.id) a.permission = v; }); markSaved(); };
   // Full access lets every agent run commands unasked, so it is confirmed. Every other mode is set at once.
   const setPerm = (v: string) => { if (live.on) { refuse(); return; } if (v !== 'Full access') { applyPerm(v); return; }
@@ -3681,44 +3669,6 @@ export function ProjectSettings({ s, project: p, page }: { s: State; project: Pr
           {m.status !== 'online' && <span class="svc-err">{tx('service.project_settings.name_is_offline', { name: m.name })}</span>}
         </Row>
       </div>
-    </Section>}
-    {agentsPage && <Section title={tx('service.project_settings.models')} sub={live.on ? null : asg.state === 'approved' ? tx('service.project_settings.approved_by_you') : <span class="warn-text">{tx('service.project_settings.proposed_by_the_project_lead')}</span>} action={asg.state !== 'approved' && <button type="button" class="btn sm primary" onClick={approve}><Icon name="check" size={13} />{tx('service.project_settings.approve_assignment')}</button>}>
-      <div class="table-wrap svc-assign">
-        <table class="table">
-          <thead><tr><th>{tx('service.project_settings.work')}</th><th>{tx('service.project_settings.harness')}</th><th>{tx('service.project_settings.model')}</th><th>{tx('service.project_settings.effort')}</th></tr></thead>
-          <tbody>
-            {leadRow}
-            {(live.on ? [] : WORK_KINDS).map((k) => { const row = asg.rows[k]!; const h = HARNESSES[row.harness]!;
-          return <tr key={k} class={cx(asg.changed?.includes(k) && 'changed')}>
-            <td><b style="font-weight:var(--weight-medium)">{k}</b></td>
-            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />
-              <select class="select" aria-label={tx('service.project_settings.k_harness', { k })} value={row.harness} onChange={(e) => setRow(k, { harness: e.currentTarget.value })}>
-                {Object.entries(HARNESSES).map(([id, x]) => <option value={id} disabled={!signed.has(id)}>{x.name}{signed.has(id) ? '' : (" " + tx('service.project_settings.signed_out'))}</option>)}
-              </select>
-            </td>
-            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />
-              <select class="select" aria-label={tx('service.project_settings.k_model', { k })} value={row.model} onChange={(e) => setRow(k, { model: e.currentTarget.value })}>
-                {h.models.map((mo) => <option value={mo}>{mo}</option>)}
-              </select>
-            </td>
-            <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
-              {hasEffort(row.harness, row.model)
-              ? <select class="select" aria-label={tx('service.project_settings.k_effort', { k })} value={row.effort || 'Medium'} onChange={(e) => setRow(k, { effort: e.currentTarget.value })}>
-                {h.efforts.map((x) => <option value={x}>{x}</option>)}
-              </select>
-              : <span class="muted">{tx('service.project_settings.none')}</span>}
-            </td>
-          </tr>; })}
-          </tbody>
-        </table>
-      </div>
-      {!live.on && <div class="svc-assign-all row" style={{ flexWrap: 'wrap' }}>
-        <label class="label" for="ps-all">{tx('service.project_settings.a_model_for_every_kind_of')}</label>
-        <select id="ps-all" class="select" value={allModel} onChange={(e) => setAllModel(e.currentTarget.value)}>
-          {Object.entries(HARNESSES).filter(([id]) => signed.has(id)).map(([id, x]) => <optgroup label={x.name}>{x.models.map((mo) => <option value={mo}>{mo}</option>)}</optgroup>)}
-        </select>
-        <button type="button" class="btn sm" onClick={applyAll}>{tx('service.project_settings.use_for_plan_build_review_and')}</button>
-      </div>}
     </Section>}
     {agentsPage && <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
@@ -3908,7 +3858,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
       </div>
       {!interactive && menus?.pending && <span class="muted" role="status">{tx('ui.composer.model_and_effort_apply_from_the')}</span>}
     </Section>
-    {settings.settingsOffered() ? <a class="link" href={href(`/p/${p.id}/settings/models`)}>Models for this project</a> : <ModelsOfWork key={p.id} projectId={p.id} />}
+    {settings.settingsOffered() && <a class="link" href={href(`/p/${p.id}/settings/models`)}>Models for this project</a>}
     <Section title={tx('service.project_settings.permissions')}>
       <div class="svc-rows">
         <ProjectSettingRow label={tx('permissions.settings.project_lead')} id={interactive ? undefined : "ps-lead-level"} hint={tx('permissions.settings.project_lead_hint')}>

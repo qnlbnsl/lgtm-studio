@@ -478,7 +478,7 @@ func publicLinkError(err error) *connect.Error {
 			"The server does not know this machine. Join it again.",
 			"The server speaks revision 1 of the link.",
 			"The server speaks revision 2 of the link.",
-			"The server speaks revision 4 of the link.",
+			"The server speaks revision 5 of the link.",
 			"The event leaves a gap after the server's mark.",
 			"The machine's signature did not verify.",
 			"A newer connection of this machine replaced this one.",

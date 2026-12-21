@@ -22,7 +22,7 @@ var (
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
-	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
+	wantLeadTools   = slices.Concat([]string{"read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "read_design_record", "run_action", "read_action_run", "browser_tab"}
 	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "read_design_record", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run", "browser_tab"})
@@ -39,26 +39,9 @@ func requireToolDefinition(t *testing.T, name string) map[string]any {
 	return nil
 }
 
-func TestProposeModelsTool(t *testing.T) {
-	request, refusal := toolRequest("propose_models", json.RawMessage(
-		`{"role":"lead","complexity":"high","harness":"codex","model_id":"named","effort_id":"high"}`))
-	want := &linkv1.ProposeModelsRequest{
-		Role: "lead", Complexity: "high", Harness: "codex", ModelId: "named", EffortId: proto.String("high"),
-	}
-	if refusal != "" || !proto.Equal(request.GetProposeModels(), want) {
-		t.Fatalf("The proposal became %v with refusal %q.", request, refusal)
-	}
-	request, refusal = toolRequest("propose_models", json.RawMessage(
-		`{"role":"lead","complexity":"high","harness":"codex","model_id":"named","effort_id":""}`))
-	want.EffortId = nil
-	if refusal != "" || !proto.Equal(request.GetProposeModels(), want) {
-		t.Fatalf("The proposal with default effort became %v with refusal %q.", request, refusal)
-	}
-	response := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ProposeModels{
-		ProposeModels: &linkv1.ProposeModelsResult{},
-	}}
-	if got := toolResultText(t, response); got != `{"proposed":true}` {
-		t.Fatalf("The proposal confirmation became %s.", got)
+func TestLeadCannotOfferRetiredModelAssignment(t *testing.T) {
+	if slices.Contains(leadToolNames, "propose_models") {
+		t.Fatal("Lead tools must not advertise a model assignment that cannot be approved.")
 	}
 }
 

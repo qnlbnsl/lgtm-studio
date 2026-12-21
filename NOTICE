@@ -9,23 +9,10 @@ This file lists the code in LGTM Studio that comes from other open-source
 projects. Each entry names the project, its copyright holder, its licence,
 where the code lives in LGTM Studio, and where the licence text is.
 
-- T3 Code (https://github.com/pingdotgg/t3code)
-  Copyright (c) 2026 T3 Tools Inc. MIT License.
-  In LGTM Studio, one folder for each copied package, all under third_party/t3code/:
-    third_party/t3code/effect-acp (the Agent Client Protocol client and server)
-    third_party/t3code/node-sqlite (the SQLite client for Node.js)
-    third_party/t3code/provider-instance (provider instance settings and home layouts)
-    third_party/t3code/provider-testing (replay and fake-program test helpers)
-    third_party/t3code/source-control (the commit-message credit remover)
-  Each file, its source file in T3 Code and its changes are listed in
-  third_party/t3code/README.md.
-  Licence text: third_party/t3code/LICENSE.
-
 - Inter (https://github.com/rsms/inter)
   Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/inter/InterVariable-latin.woff2, the Latin subset of
-  Inter 4.001, used by the web mock in design/ and the production shell
-  through packages/web/src/tokens.css. The website in src/frontend serves it
+  Inter 4.001. The website in src/frontend serves it
   through src/frontend/assets/public/fonts/inter, a symbolic link to that
   folder, so the built website holds the font and OFL.txt side by side.
   The standalone desktop app includes the same font and licence in
@@ -35,8 +22,7 @@ where the code lives in LGTM Studio, and where the licence text is.
 - JetBrains Mono (https://github.com/JetBrains/JetBrainsMono)
   Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1.
   In LGTM Studio: third_party/jetbrains-mono/JetBrainsMono-latin.woff2, the Latin
-  subset of JetBrains Mono 2.211, used by the web mock in design/ and the
-  production shell through packages/web/src/tokens.css. The website in
+  subset of JetBrains Mono 2.211. The website in
   src/frontend serves it through src/frontend/assets/public/fonts/jetbrains-mono,
   a symbolic link to that folder, so the built website holds the font and
   OFL.txt side by side.
@@ -45,8 +31,7 @@ where the code lives in LGTM Studio, and where the licence text is.
 - Lucide (https://lucide.dev)
   Copyright Lucide Contributors 2022, with portions copyright Cole Bemis
   2013-2022 as part of Feather (MIT). ISC License.
-  In LGTM Studio: icon paths in design/mock/js/icons.js for the web mock, and
-  earlier in design/workbench.html and design/workbench.js, removed on 2026-11-12.
+  In LGTM Studio: the website uses the icon paths in src/frontend/src/icons.ts.
   Each icon and where it is used are listed in third_party/lucide/README.md.
   Licence text: third_party/lucide/LICENSE.
 
@@ -59,32 +44,11 @@ where the code lives in LGTM Studio, and where the licence text is.
   The earlier plain pinned build is recorded in third_party/open-pencil/BUILD.md.
   Licence text: third_party/open-pencil/LICENSE.
 
-- parse5 (https://github.com/inikulin/parse5), version 8.1.0
-  Copyright (c) 2013-2019 Ivan Nikulin. MIT License.
-  Engine dependency used through its public HTML parser and source locations.
-  Its entities 9.0.0 dependency (https://github.com/fb55/entities) is
-  Copyright (c) Felix Böhm, BSD 2-Clause licence.
-  No implementation source is copied into LGTM Studio's own source tree.
-  Attribution: third_party/parse5/README.md.
-  Licence texts: third_party/parse5/LICENSE and third_party/parse5/entities.LICENSE.
-
-- htm (https://github.com/developit/htm), version 3.1.1, with Preact
-  (https://github.com/preactjs/preact) bundled inside its standalone build
-  htm is Copyright 2018 Google Inc., Apache License 2.0.
-  Preact is Copyright (c) 2015-present Jason Miller, MIT License.
-  In LGTM Studio: third_party/htm-preact/standalone.module.js, unchanged, loaded
-  only by the web mock in design/mock/. No production code uses it.
-  The source and checksum are listed in third_party/htm-preact/README.md.
-  Licence texts: third_party/htm-preact/LICENSE and
-  third_party/htm-preact/preact.LICENSE.
-
 - CodeMirror 6 (https://codemirror.net), @codemirror/view 6.43.15 and the
   packages listed in third_party/codemirror/README.md
   Copyright (C) 2018-2024 Marijn Haverbeke and others. MIT License.
   In LGTM Studio: third_party/codemirror/codemirror.bundle.js, one unchanged
-  bundle of those packages. The web mock in design/mock/ and the web page's
-  Files tab (packages/web/src/files/editor.tsx) load it as the file editor.
-  The website's Files tab (src/frontend/src/editor.tsx) imports it too.
+  bundle of those packages. The website imports it in src/frontend/src/editor.tsx.
   The versions, build command and checksum are listed in
   third_party/codemirror/README.md.
   Licence texts, one for each package: third_party/codemirror/LICENSE.
@@ -98,33 +62,11 @@ Thanks to Floorplan (https://github.com/haydenschmitty/floorplan) for
 inspiring the built-in Architecture module. LGTM Studio implements its own
 source scanner and diagram. No Floorplan code is copied into LGTM Studio.
 
-The production shell in packages/web/src/shell/Icon.tsx reuses Lucide
-Contributors' lucide-static 0.460.0 icons/*.svg paths, taken from the older
-web mock's design/workbench.html and design/workbench.js at LGTM Studio commit
-bef4b1090a8dc783075f835e7c5e90dbc3b8aad9. See
-third_party/lucide/README.md and third_party/lucide/LICENSE (ISC; Feather
-portions copyright Cole Bemis 2013–2022, MIT).
-
-- xterm.js (https://github.com/xtermjs/xterm.js), @xterm/xterm 6.0.0.
+- xterm.js (https://github.com/xtermjs/xterm.js), @xterm/xterm 5.5.0.
   Copyright (c) 2017-2019, The xterm.js authors.
   Copyright (c) 2014-2016, SourceLair Private Company.
   Copyright (c) 2012-2013, Christopher Jeffrey. MIT License.
-  In LGTM Studio: an ordinary npm dependency of packages/studio, bundled for
-  the connected project Terminal tab. The build adds the page's style nonce
-  before its three renderer style elements are attached.
-  The dependency's LICENSE ships with the built website as licenses/xterm.txt.
-
-- Effect (https://github.com/Effect-TS/effect), effect 4.0.5.
-  Copyright (c) 2023 Effectful Technologies Inc. MIT License.
-  In LGTM Studio: an ordinary npm dependency. One unexported function,
-  isNoTransactionError from effect/sql/SqlClient, is adapted in
-  packages/engine/src/log/EventLog.ts, with its source named above it.
-  The licence text ships with the dependency as node_modules/effect/LICENSE.
-  The generated bundle of packages/contracts/src/workflows.ts holds the parts
-  of Effect that the workflow checks use. It is tracked twice, as
-  design/mock/vendor/workflow-contracts.js and as
-  src/frontend/assets/workflow-contracts.js.
-  Licence text for those two files: third_party/effect/LICENSE.
+  The website uses @xterm/xterm in the Terminal tab.
 
 - Simple Icons (https://github.com/simple-icons/simple-icons)
   Simple Icons contributors. Creative Commons Zero 1.0 Universal.

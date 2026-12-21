@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -108,7 +109,7 @@ async function peer(pageOrigin: string) {
     tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, UsageService.typeName, ...(offersSignIns ? [SignInService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));

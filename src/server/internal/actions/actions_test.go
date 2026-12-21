@@ -173,7 +173,7 @@ VALUES ('p1', 'r1', '` + lead + `', 'main', '` + checkYml + `', '` + fullPath + 
 
 func (f *fixture) run(projectID, path string) *lgtmv1.ActionRun {
 	f.t.Helper()
-	req := connect.NewRequest(&lgtmv1.RunActionRequest{ProjectId: projectID, Path: path})
+	req := connect.NewRequest(&lgtmv1.RunActionRequest{WorkflowSha256: fixtureDigest, ProjectId: projectID, Path: path})
 	req.Header().Set(store.RequestKeyHeader, "key-"+path)
 	res, err := f.part.RunAction(f.t.Context(), req)
 	if err != nil {
@@ -276,10 +276,10 @@ func TestOwnerRunsQueueOnTheirMachineWithTheirRoles(t *testing.T) {
 	if sent = runActions(f.link.sent()); len(sent) != 2 || sent[1].GetRunId() != check.GetId() {
 		t.Fatalf("After the first run ended, the machine received %v, want the check next.", sent)
 	}
-	if _, err := f.part.RunAction(t.Context(), connect.NewRequest(&lgtmv1.RunActionRequest{ProjectId: "p1", Path: fullPath})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+	if _, err := f.part.RunAction(t.Context(), connect.NewRequest(&lgtmv1.RunActionRequest{WorkflowSha256: fixtureDigest, ProjectId: "p1", Path: fullPath})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("A run without a request key gave %v.", err)
 	}
-	req := connect.NewRequest(&lgtmv1.RunActionRequest{ProjectId: "p1", Path: ".github/workflows/missing.yml"})
+	req := connect.NewRequest(&lgtmv1.RunActionRequest{WorkflowSha256: fixtureDigest, ProjectId: "p1", Path: ".github/workflows/missing.yml"})
 	req.Header().Set(store.RequestKeyHeader, "missing")
 	if _, err := f.part.RunAction(t.Context(), req); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("A missing file gave %v.", err)
@@ -447,7 +447,7 @@ VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2', $1)`, desk)
 		t.Fatal(err)
 	}
 
-	req := connect.NewRequest(&lgtmv1.RunActionRequest{RepositoryId: "r1", Path: buildYml})
+	req := connect.NewRequest(&lgtmv1.RunActionRequest{WorkflowSha256: fixtureDigest, RepositoryId: "r1", Path: buildYml})
 	req.Header().Set(store.RequestKeyHeader, "run-repository-action")
 	res, err := f.part.RunAction(t.Context(), req)
 	if err != nil {
@@ -557,7 +557,7 @@ func TestMergeEvidence(t *testing.T) {
 	f := newFixture(t)
 	older := f.run("p1", fullPath)
 	f.link.head = headTwo
-	req := connect.NewRequest(&lgtmv1.RunActionRequest{ProjectId: "p1", Path: fullPath})
+	req := connect.NewRequest(&lgtmv1.RunActionRequest{WorkflowSha256: fixtureDigest, ProjectId: "p1", Path: fullPath})
 	req.Header().Set(store.RequestKeyHeader, "second")
 	onHead, err := f.part.RunAction(t.Context(), req)
 	if err != nil {

@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -45,7 +46,7 @@ async function peer(pageOrigin: string) {
   const calls = { add: [] as AddSignInRequest[], replace: [] as ReplaceSignInSecretRequest[], start: [] as StartMachineSignInRequest[], input: [] as string[], check: [] as string[], install: [] as string[][] };
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, HarnessSettingsService.typeName, UsageService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

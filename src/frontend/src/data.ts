@@ -572,25 +572,6 @@ export { agentsOfProject, agentsOfTeam, workerArchive } from './worker-history';
 export const leadOf = (s: State, p: Project): Agent => agentOf(s, p.lead);
 // Whether a model takes an effort setting.
 export const hasEffort = (harness: string, model: string): boolean => !(HARNESSES[harness]?.noEffort || []).includes(model);
-export const harnessOfModel = (m: string): string | undefined => Object.keys(HARNESSES).find((h) => HARNESSES[h]!.models.includes(m));
-// The kinds of work a project assigns to a harness, a model and an effort.
-export const WORK_KINDS = ['Plan', 'Build', 'Review', 'Test'];
-// The table the project lead proposes, from the harnesses the owner has signed in to.
-export interface Assignment { harness: string; model: string; effort: string | null }
-export function proposeAssignment(s: State): Record<string, Assignment> {
-  const on = new Set(s.subscriptions.filter((x) => usableSubscription(x) && x.enabled).map((x) => x.harness));
-  const c = on.has('claude'), x = on.has('codex');
-  const pick = (h: string, m: string, e: string): Assignment => ({ harness: h, model: m, effort: hasEffort(h, m) ? e : null });
-  const fallback = c ? 'claude' : x ? 'codex' : 'claude';
-  const best = (prefer: string): 'claude' | 'codex' => (prefer === 'codex' && x) ? 'codex' : (prefer === 'claude' && c) ? 'claude' : fallback;
-  const M = { claude: { top: 'Fable 5.2', mid: 'Opus 5.5', low: 'Sonnet 5.5' }, codex: { top: 'GPT-6.1 Sol', mid: 'GPT-6.1 Sol', low: 'GPT-6 Luna' } };
-  return {
-    Plan: pick(best('claude'), M[best('claude')].top, 'High'),
-    Build: pick(best('codex'), M[best('codex')].mid, 'Medium'),
-    Review: pick(best('claude'), M[best('claude')].mid, 'High'),
-    Test: pick(best('codex'), M[best('codex')].low, 'Medium'),
-  };
-}
 export const sprintsOf = (s: State, pid: Id): Sprint[] => s.sprints.filter((x) => x.project === pid);
 export const epicsOf = (s: State, pid: Id): Epic[] => s.epics.filter((x) => x.project === pid);
 export const tasksOfSprint = (s: State, sid: Id): Task[] => s.tasks.filter((t) => t.sprint === sid);
@@ -736,13 +717,6 @@ export const repositoryOfProject = (s: State, projectId: Id): Id | undefined =>
   (s.agents.find((a) => a.role === 'repository-agent' && a.project === projectId) as (Agent & { repo?: Id }) | undefined)?.repo;
 const projectConversationPath = (projectId: Id, agentId?: Id): string =>
   `/p/${encodeURIComponent(projectId)}/conversation${agentId ? '/' + encodeURIComponent(agentId) : ''}`;
-
-export function legacyChatPath({ parts, query }: Route): string | undefined {
-  const [scope, projectId, view, agentId] = parts;
-  if (scope !== 'p' || !projectId || view !== 'chat' || parts.length > 4) return;
-  const search = query.toString();
-  return projectConversationPath(projectId, agentId) + (search ? '?' + search : '');
-}
 
 export const routeForAgent = (s: State, a: Agent): string => {
   const chat = s.chatAgents?.get(a.id);

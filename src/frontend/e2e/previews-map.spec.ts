@@ -8,6 +8,7 @@
 // The owner decided on 2026-12-15 that Architecture opens on demand. This file checks only how the tab sits in the
 // Design view: the view does not call ArchitectureService until the tab is opened, and the opened tab only follows the
 // saved state. The page itself is checked in architecture-start.spec.ts and architecture-graph.spec.ts.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { equals } from '@bufbuild/protobuf';
@@ -114,7 +115,7 @@ function fixture(display: Display) {
 
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName, ArchitectureService.typeName] : [])],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

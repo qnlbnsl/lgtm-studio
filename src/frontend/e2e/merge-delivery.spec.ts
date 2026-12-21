@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { ActionService } from '@lgtm/api/actions';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { CheckoutKind, FileService, GitService } from '@lgtm/api/checkouts';
@@ -44,7 +45,7 @@ test('Git displays a pull request, keeps the merge refusal open, and shows the l
   try {
     const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, FileService.typeName, GitService.typeName, ActionService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

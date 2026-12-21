@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { BrowserService } from '@lgtm/api/browser';
@@ -33,7 +34,7 @@ async function chat(page: Page, website: string, exercise: (controls: ReturnType
     pageOrigin: web.origin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, BrowserService.typeName],
       }));
       for (const watch of [clients, repos, projects, agents, thread, open, poll, answer]) watch.register(router);

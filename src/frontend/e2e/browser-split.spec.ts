@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { BrowserService } from '@lgtm/api/browser';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -21,7 +22,7 @@ for (const repo of [false, true]) for (const automatic of [false, true]) {
       pageOrigin: web.origin,
       routes(router) {
         router.rpc(SessionService.method.getServer, () => ({
-          product: 'lgtm-studio', contract: 1, signedIn: true,
+          product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
           services: [ProjectService.typeName, AgentService.typeName, BrowserService.typeName],
         }));
         function untilClosed(signal: AbortSignal) {

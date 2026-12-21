@@ -409,7 +409,7 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 	}
 	reply, err := p.writeOnce(ctx, req.Header(), lgtmv1connect.ActionServiceRunActionProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			if digest := req.Msg.GetWorkflowSha256(); digest != "" && digest != file.GetWorkflowSha256() {
+			if digest := req.Msg.GetWorkflowSha256(); !validDigest(digest) || digest != file.GetWorkflowSha256() {
 				return nil, errChanged
 			}
 			if err := keepListing(ctx, tx, pl, files, p.limits.Now()); err != nil {

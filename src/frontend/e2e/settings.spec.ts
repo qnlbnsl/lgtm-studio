@@ -4,6 +4,7 @@
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService, the calls
 // of a project and of a machine, and Git's generated message, so each check sees what the website sent and what it
 // drew. The paired checks B1 to B6 run the real server and client; these checks cover the website's half of them.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
@@ -89,7 +90,7 @@ function fixture() {
   };
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName, SettingsService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
@@ -135,7 +136,7 @@ function fixture() {
       },
       getServerStatus: () => ({
         localStorage: state.localStorage,
-        version: '0.9.0', contract: 1, startedAt: timestampFromMs(Date.parse('2026-12-02T08:00:00Z')), databaseOk: true, vault: VaultState.READY,
+        version: '0.9.0', contract: WEB_CONTRACT, startedAt: timestampFromMs(Date.parse('2026-12-02T08:00:00Z')), databaseOk: true, vault: VaultState.READY,
         machinesOnline: 1, machines: 2, dataFolder: '~/.local/share/lgtm', licence: 'Apache License 2.0',
       }),
       checkForUpdate: () => {

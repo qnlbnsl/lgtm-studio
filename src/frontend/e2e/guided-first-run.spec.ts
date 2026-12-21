@@ -11,6 +11,7 @@
 // - A clone goes ahead without a signed-in agent, on the sample and on a server, and Done says that its agent starts later.
 // - On a server, Agents shows what the server reports: each harness with its version or adapter and whether it is ready,
 //   the agents that the server cannot run yet as "Coming soon", and no approval card for the computer that hosts it.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
 import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
@@ -506,7 +507,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       ({ ...tracked, id: name, name, cloneLink: 'https://github.com/acme/' + name + '.git' }));
     const setUps: SetUpRepositoryRequest[] = [];
     const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
-      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, ConnectionService.typeName] }));
       repositories.register(router);
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
@@ -647,7 +648,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
   const approvals: ApproveClientRequest[] = [];
   const clients = controlledAgentWatch(ClientService.method.watchClients);
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName, HarnessSettingsService.typeName] }));
     clients.register(router);
     router.rpc(ClientService.method.approveClient, (body) => {
@@ -836,7 +837,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
 
 guidedTest('onboarding retries the refused registry account on its original client', async ({ page, web }) => {
   const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, SettingsService.typeName, SignInService.typeName] }));
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { repositories: [] } } };

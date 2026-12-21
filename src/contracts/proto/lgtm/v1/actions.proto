@@ -159,7 +159,7 @@ message RunActionRequest {
   string path = 3;
   // Dispatch input values may be strings, numbers or booleans.
   map<string, google.protobuf.Value> inputs = 4;
-  // The listed workflow digest. Older callers may omit it for an already approved file.
+  // The required digest of the workflow the owner selected. Approval alone cannot identify that version.
   string workflow_sha256 = 5;
 }
 

@@ -15,21 +15,15 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 )
 
-type ModelPolicy interface {
-	SaveModelRow(context.Context, *connect.Request[webv1.SaveModelRowRequest]) (*connect.Response[webv1.SaveModelRowResponse], error)
-	WatchModels(context.Context, *connect.Request[webv1.WatchModelsRequest], *connect.ServerStream[webv1.WatchModelsResponse]) error
-}
 type Options struct {
-	ModelPolicy ModelPolicy
-	Store       *store.Store
-	Sessions    *auth.Sessions
-	Follower    *store.Follower
-	Shutdown    context.Context
-	Install     func(context.Context, *store.Tx, string, string) (string, error)
-	Machines    interface {
+	Store    *store.Store
+	Sessions *auth.Sessions
+	Follower *store.Follower
+	Shutdown context.Context
+	Install  func(context.Context, *store.Tx, string, string) (string, error)
+	Machines interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
 	ImportDocuments ImportDocuments
@@ -50,11 +44,7 @@ func changeError(err error) error {
 		return nil
 	case errors.As(err, &ce):
 		return ce
-	case errors.Is(err, selection.ErrModelProject), errors.Is(err, selection.ErrNoModelProposal):
-		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, selection.ErrModelTableChanged):
-		return connect.NewError(connect.CodeAborted, err)
-	case errors.Is(err, selection.ErrModelRow), errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest), errors.Is(err, errMigratedModels):
+	case errors.Is(err, store.ErrInvalidRequestKey), errors.Is(err, store.ErrInvalidRequest), errors.Is(err, errMigratedModels):
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
@@ -106,87 +96,6 @@ func (s *Service) SetHarnessSettings(ctx context.Context, req *connect.Request[w
 			return showSupport(ctx, tx, settings)
 		})
 	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(response), nil
-}
-
-func projectID(project *string) (string, error) {
-	if project == nil {
-		return "", nil
-	}
-	if *project == "" || len(*project) > 128 {
-		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("The project identifier is invalid."))
-	}
-	return *project, nil
-}
-
-func (s *Service) SaveModelRow(ctx context.Context, req *connect.Request[webv1.SaveModelRowRequest]) (*connect.Response[webv1.SaveModelRowResponse], error) {
-	if s.options.ModelPolicy != nil {
-		return s.options.ModelPolicy.SaveModelRow(ctx, req)
-	}
-	project, err := projectID(req.Msg.ProjectId)
-	if err != nil {
-		return nil, err
-	}
-	response := &webv1.SaveModelRowResponse{}
-	err = s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceSaveModelRowProcedure, req.Msg, response,
-		func(ctx context.Context, tx *store.Tx) error {
-			return selection.SaveModelRow(ctx, tx, project, req.Msg.GetBaseRevision(), req.Msg.GetRow())
-		})
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(response), nil
-}
-
-type modelDecision interface {
-	proto.Message
-	GetProjectId() string
-	GetHarness() string
-	GetRole() string
-	GetComplexity() string
-}
-
-func (s *Service) decide(ctx context.Context, header http.Header, procedure string, req modelDecision, response proto.Message, approve bool) error {
-	if s.options.ModelPolicy != nil {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("Use Models settings to save an explicit choice. Agent proposals cannot become defaults."))
-	}
-	project := req.GetProjectId()
-	if _, err := projectID(&project); err != nil {
-		return err
-	}
-	return s.write(ctx, header, procedure, req, response, func(ctx context.Context, tx *store.Tx) error {
-		key := selection.RowKey{Harness: req.GetHarness(), Role: req.GetRole(), Complexity: req.GetComplexity()}
-		lead, err := selection.DecideModelRow(ctx, tx, project, key, approve)
-		if err != nil {
-			return err
-		}
-		outcome := "refused"
-		if approve {
-			outcome = "approved"
-		}
-		message := "The owner " + outcome + " your " + key.Harness + " model proposal for " + key.Role + " (" + key.Complexity + ")."
-		// The agent's notice queue delivers this as soon as the lead can receive it, including after
-		// a reconnect or resume. The decision and the notice commit in the same write.
-		_, err = tx.Exec(ctx, `
-INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text)
-SELECT machine_id, id, 'lgtm_studio', $2 FROM agents WHERE id = $1`, lead, message)
-		return err
-	})
-}
-
-func (s *Service) ApproveModelRow(ctx context.Context, req *connect.Request[webv1.ApproveModelRowRequest]) (*connect.Response[webv1.ApproveModelRowResponse], error) {
-	response := &webv1.ApproveModelRowResponse{}
-	if err := s.decide(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceApproveModelRowProcedure, req.Msg, response, true); err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(response), nil
-}
-
-func (s *Service) RefuseModelRow(ctx context.Context, req *connect.Request[webv1.RefuseModelRowRequest]) (*connect.Response[webv1.RefuseModelRowResponse], error) {
-	response := &webv1.RefuseModelRowResponse{}
-	if err := s.decide(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceRefuseModelRowProcedure, req.Msg, response, false); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(response), nil

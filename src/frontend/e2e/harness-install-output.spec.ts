@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientService, ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
@@ -38,7 +39,7 @@ async function peer(pageOrigin: string) {
   const watched: string[] = [];
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, HarnessSettingsService.typeName, SignInService.typeName],
     }));
     router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {

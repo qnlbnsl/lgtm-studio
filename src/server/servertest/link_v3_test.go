@@ -36,9 +36,9 @@ import (
 // Cases that need the joint candidate carry one marked skip each. The other cases run today.
 
 const (
-	// revisionThree is pinned independently of the server and scripted peer constants.
-	// Revision 4 keeps every budget of revision 3, so these checks run at revision 4 from sprint 6.
-	revisionThree = 4
+	// testedLinkRevision is pinned independently of the server and scripted peer constants.
+	// Revision 4 keeps every budget of revision 3, so these checks run at the current revision.
+	testedLinkRevision = 5
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152
@@ -146,8 +146,8 @@ func connectRevisionThree(t *testing.T, client linkv1connect.LinkServiceClient, 
 			}
 		}
 	}()
-	if welcome.GetLinkRevision() != revisionThree {
-		t.Fatalf("The server sent a revision %d Welcome. Want revision %d.", welcome.GetLinkRevision(), revisionThree)
+	if welcome.GetLinkRevision() != testedLinkRevision {
+		t.Fatalf("The server sent a revision %d Welcome. Want revision %d.", welcome.GetLinkRevision(), testedLinkRevision)
 	}
 	if welcome.GetLastEventNumber() != mark {
 		t.Fatalf("Welcome reported mark %d. Want %d.", welcome.GetLastEventNumber(), mark)
