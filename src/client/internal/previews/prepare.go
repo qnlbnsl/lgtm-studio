@@ -12,6 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 )
 
+var errTools = errors.New("Install the selected tool versions in Development tools before launching this preview.")
+
 // Only fixed package-manager invocations are added. The application command
 // remains a separate argument and runs only after setup succeeds in the sandbox.
 func preparePreview(ctx context.Context, cmd *exec.Cmd, state string) ([]string, error) {
@@ -27,7 +29,7 @@ func preparePreview(ctx context.Context, cmd *exec.Cmd, state string) ([]string,
 	}
 	selection, err := devenv.Resolve(ctx, cmd.Dir, cmd.Env, devenv.Options{StateDir: state, DisableInstall: true})
 	if err != nil {
-		return nil, errors.New("Install the selected tool versions in Development tools before launching this preview.")
+		return nil, errTools
 	}
 	cmd.Env = selection.Apply(cmd.Env)
 	prelude := "set -eu\nexport npm_config_ignore_scripts=true YARN_ENABLE_SCRIPTS=false YARN_IGNORE_PATH=1 PIP_DISABLE_PIP_VERSION_CHECK=1\n" + strings.Join(plan, "\n") + "\nexec \"$@\""

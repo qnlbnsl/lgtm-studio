@@ -536,6 +536,11 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
+		if phase.GetId() != "paused" && !out.byOwner {
+			if err := checkInterfacePreview(ctx, tx, sprint); err != nil {
+				return err
+			}
+		}
 		staged := importStartPhase(w) == "inventory"
 		if staged {
 			if out.byOwner && sprint.PhaseID != "paused" {

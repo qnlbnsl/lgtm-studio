@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -74,10 +75,28 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if !preview.GetPreparePackages() || preview.CheckoutPath != "/work/trees/lead" || sent[0].machineID != desk || preview.Command != msg.Command || preview.GetFolderTarget().GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("Wrong execution scope: %v", preview)
 	}
-	f.apply(func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE previews SET state='failed',error='The port is in use.' WHERE id=$1", first.PreviewId)
-		return err
-	})
+	check := func(want web.PreviewFailureReason) {
+		t.Helper()
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			failure, err := ImportFailure(ctx, tx, "p1")
+			if err != nil {
+				return err
+			}
+			if failure.GetReason() != want || want != 0 && (failure.Sentence == "" || failure.Sentence == "The port is in use.") {
+				t.Fatalf("unexpected import failure %v", failure)
+			}
+			other, err := ImportFailure(ctx, tx, "p2")
+			if other != nil {
+				t.Fatal("cross-project failure", other)
+			}
+			return err
+		})
+	}
+	f.observe(desk, first.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "The port is in use.")
+	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE)
+	if got := f.list(place{projectID: "p1"})[0].GetImportFailure(); got.GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || got.Sentence != "Another process is using preview port 3100." {
+		t.Fatalf("wrong Import center reason: %v", got)
+	}
 	failure := call("prepare", desk, lead).GetStartImportPreview()
 	if failure.GetState() != "failed" || failure.GetDiagnostic() != "The port is in use." || len(f.link.sent()) != 1 {
 		t.Fatalf("status lost the diagnostic or restarted the preview: %v", failure)
@@ -86,6 +105,9 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || len(f.link.sent()) != 2 {
 		t.Fatal("explicit retry did not start", retry)
 	}
+	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE)
+	f.observe(desk, first.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	check(0)
 	msg.Command = "npm run other"
 	if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != 2 {
 		t.Fatal("Overwrote an existing preview")
@@ -105,6 +127,18 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if len(f.link.sent()) != 4 || f.link.sent()[3].command.GetRunPreview().GetPreparePackages() {
 		t.Fatal("manual restart requested installation")
 	}
+	msg.Name, msg.Port = "Offline", 3210
+	f.link.online[desk] = false
+	if got := call("manual", desk, lead).GetStartImportPreview(); got.GetState() != "failed" || len(f.link.sent()) != 4 {
+		t.Fatal(got)
+	}
+	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED)
+	f.link.online[desk] = true
+	msg.Name, msg.Port = "Replacement", 3211
+	replacement := call("manual", desk, lead).GetStartImportPreview()
+	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED)
+	f.observe(desk, replacement.PreviewId, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	check(0)
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
@@ -226,6 +260,34 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		var err error
 		active, err = ImportLaunch(ctx, tx, id, "builder")
 		return err
+	})
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		const broken = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT
+		stale := active
+		stale.ID = "stale"
+		if _, err := RecordImportPage(ctx, tx, id, "builder", stale, "/", broken); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("stale observation accepted", err)
+		}
+		for _, tc := range []struct {
+			route        string
+			reason, want web.PreviewFailureReason
+		}{{"/", broken, broken}, {"/other", 0, broken}, {"/", 0, 0}} {
+			issue, err := RecordImportPage(ctx, tx, id, "builder", active, tc.route, tc.reason)
+			if err != nil {
+				return err
+			}
+			if issue.GetReason() != tc.want {
+				t.Fatal("page gate", tc, issue)
+			}
+			issue, err = ImportFailure(ctx, tx, "p1")
+			if err != nil {
+				return err
+			}
+			if issue.GetReason() != tc.want || tc.want != 0 && issue.GetSprintId() != "sprint" {
+				t.Fatal("lead gate", tc, issue)
+			}
+		}
+		return nil
 	})
 	calls := 0
 	f.link.answer = func(req machinecalls.Request) (machinecalls.Result, error) {

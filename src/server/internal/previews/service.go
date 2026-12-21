@@ -273,6 +273,7 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 		return record{}, err
 	}
 	next, err = current.withDefinition(next)
+	next.reason = 0
 	if err != nil {
 		return record{}, err
 	}
@@ -340,6 +341,9 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			}
 			var prepare bool
 			if policy != "" {
+				if target.GetKind() != linkv1.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
+					return nil, errNoCheckout
+				}
 				prepare = policy == "prepare"
 				id, err := store.NewID()
 				if err != nil {
@@ -374,7 +378,7 @@ func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, pa
 	}, commandLife); err != nil {
 		return err
 	}
-	return setState(ctx, tx, r, stateStarting, "", true)
+	return setState(ctx, tx, r, stateStarting, "", 0, true)
 }
 
 // StopPreview asks the preview's machine to stop its command. An active preview stays active
@@ -393,7 +397,7 @@ func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.S
 			if r.state == stateStopped {
 				return []byte{}, nil
 			}
-			return []byte{}, setState(ctx, tx, r, stateStopped, "", false)
+			return []byte{}, setState(ctx, tx, r, stateStopped, "", 0, false)
 		})
 	if err != nil {
 		return nil, publicError(err)
@@ -558,7 +562,14 @@ func (s *Service) settleRun(ctx context.Context, tx *store.Tx, settlement link.S
 	if r.machineID != settlement.MachineID || r.state != stateStarting {
 		return nil
 	}
-	return setState(ctx, tx, r, stateFailed, sentenceNotStarted, false)
+	reason := lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_START
+	switch settlement.Outcome {
+	case link.OutcomeRemoved, link.OutcomeInterrupted:
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED
+	case link.OutcomeUnsupported:
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE
+	}
+	return setState(ctx, tx, r, stateFailed, sentenceNotStarted, reason, false)
 }
 
 // applyObserved stores the state that the machine reports for one of its previews. A stopped or
@@ -583,14 +594,14 @@ func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID str
 	if state == stateFailed {
 		failure = clip(report.GetError(), link.PreviewErrorLimit)
 	}
-	if state == r.state && failure == r.error {
+	if state == r.state && failure == r.error && (state != stateFailed || report.FailureReason == r.reason) {
 		return nil
 	}
 	if !active(state) && s.options.Display != nil {
 		// Closing a frame's port is local and quick, and it waits for no write.
 		go s.endFrames(r.id)
 	}
-	return setState(ctx, tx, r, state, failure, false)
+	return setState(ctx, tx, r, state, failure, report.FailureReason, false)
 }
 
 // machineRemoved shows every preview of a removed machine stopped.
@@ -615,6 +626,9 @@ RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
 		return err
 	}
 	for _, r := range changed {
+		if _, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1,failed_route='' WHERE preview_id=$2`, int32(lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED), r.id); err != nil {
+			return err
+		}
 		if err := saved(tx, r); err != nil {
 			return err
 		}

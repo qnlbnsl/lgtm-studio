@@ -15,13 +15,14 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
 
 func TestImportOpenPencil(t *testing.T) {
-	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), Migrations()))
+	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), previews.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportOpenPencil(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSQLiteImportOpenPencil(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), previews.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkImportOpenPencil(t, db)

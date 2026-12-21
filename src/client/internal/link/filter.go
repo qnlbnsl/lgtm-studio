@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -1256,9 +1257,9 @@ func validPreviewObserved(observed *linkv1.PreviewObserved) bool {
 	switch observed.GetState() {
 	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING,
 		linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED:
-		return observed.GetError() == ""
+		return observed.GetError() == "" && observed.FailureReason == 0
 	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED:
-		return true
+		return observed.FailureReason >= web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT && observed.FailureReason <= web.PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT
 	}
 	return false
 }

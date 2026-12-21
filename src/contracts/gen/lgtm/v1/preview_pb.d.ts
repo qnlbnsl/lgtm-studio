@@ -13,6 +13,39 @@ import type { FeedPosition } from "./common_pb.js";
 export declare const file_lgtm_v1_preview: GenFile;
 
 /**
+ * An unresolved prerequisite for the interface import. The sentence is safe to show to the owner.
+ *
+ * @generated from message lgtm.v1.ImportPreviewFailure
+ */
+export declare type ImportPreviewFailure = Message<"lgtm.v1.ImportPreviewFailure"> & {
+  /**
+   * @generated from field: string preview_id = 1;
+   */
+  previewId: string;
+
+  /**
+   * @generated from field: lgtm.v1.PreviewFailureReason reason = 2;
+   */
+  reason: PreviewFailureReason;
+
+  /**
+   * @generated from field: string sentence = 3;
+   */
+  sentence: string;
+
+  /**
+   * @generated from field: string sprint_id = 4;
+   */
+  sprintId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportPreviewFailure.
+ * Use `create(ImportPreviewFailureSchema)` to create a new message.
+ */
+export declare const ImportPreviewFailureSchema: GenMessage<ImportPreviewFailure>;
+
+/**
  * @generated from message lgtm.v1.Preview
  */
 export declare type Preview = Message<"lgtm.v1.Preview"> & {
@@ -89,6 +122,13 @@ export declare type Preview = Message<"lgtm.v1.Preview"> & {
    * @generated from field: string repository_id = 12;
    */
   repositoryId: string;
+
+  /**
+   * Present only for a managed preview blocking the interface import.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure import_failure = 13;
+   */
+  importFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
@@ -464,6 +504,103 @@ export enum PreviewState {
  * Describes the enum lgtm.v1.PreviewState.
  */
 export declare const PreviewStateSchema: GenEnum<PreviewState>;
+
+/**
+ * Reasons come from the launcher or isolated browser, never process output or page text.
+ *
+ * @generated from enum lgtm.v1.PreviewFailureReason
+ */
+export enum PreviewFailureReason {
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_CHECKOUT = 1;
+   */
+  CHECKOUT = 1,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_PACKAGES = 2;
+   */
+  PACKAGES = 2,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_TOOLS = 3;
+   */
+  TOOLS = 3,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_SANDBOX = 4;
+   */
+  SANDBOX = 4,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_PORT_IN_USE = 5;
+   */
+  PORT_IN_USE = 5,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_START = 6;
+   */
+  START = 6,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_EXITED = 7;
+   */
+  EXITED = 7,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_TIMEOUT = 8;
+   */
+  TIMEOUT = 8,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_DISCONNECTED = 9;
+   */
+  DISCONNECTED = 9,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_UNAVAILABLE = 10;
+   */
+  UNAVAILABLE = 10,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_STOPPED = 11;
+   */
+  STOPPED = 11,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_DOCUMENT = 12;
+   */
+  DOCUMENT = 12,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_SCRIPT = 13;
+   */
+  SCRIPT = 13,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_STYLESHEET = 14;
+   */
+  STYLESHEET = 14,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_RUNTIME = 15;
+   */
+  RUNTIME = 15,
+
+  /**
+   * @generated from enum value: PREVIEW_FAILURE_REASON_BROWSER = 16;
+   */
+  BROWSER = 16,
+}
+
+/**
+ * Describes the enum lgtm.v1.PreviewFailureReason.
+ */
+export declare const PreviewFailureReasonSchema: GenEnum<PreviewFailureReason>;
 
 /**
  * The running product of a project, which the Browser page of the Design view shows.

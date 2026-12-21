@@ -10,126 +10,133 @@ import { file_lgtm_v1_common } from "./common_pb.js";
  * Describes the file lgtm/v1/preview.proto.
  */
 export const file_lgtm_v1_preview = /*@__PURE__*/
-  fileDesc("ChVsZ3RtL3YxL3ByZXZpZXcucHJvdG8SB2xndG0udjEiigIKB1ByZXZpZXcSCgoCaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEg8KB2NvbW1hbmQYBCABKAkSDAoEcG9ydBgFIAEoDRIRCgljbGllbnRfaWQYBiABKAkSEwoLY2xpZW50X25hbWUYByABKAkSDgoGYnJhbmNoGAggASgJEiQKBXN0YXRlGAkgASgOMhUubGd0bS52MS5QcmV2aWV3U3RhdGUSDQoFZXJyb3IYCiABKAkSLgoKc3RhcnRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNcmVwb3NpdG9yeV9pZBgMIAEoCSJXCgxQcmV2aWV3RnJhbWUSCgoCaWQYASABKAkSCwoDdXJsGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkEKFFdhdGNoUHJldmlld3NSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCSKoAQoVV2F0Y2hQcmV2aWV3c1Jlc3BvbnNlEiMKA2FsbBgBIAEoCzIULmxndG0udjEuUHJldmlld0xpc3RIABIhCgVzYXZlZBgCIAEoCzIQLmxndG0udjEuUHJldmlld0gAEhQKCnJlbW92ZWRfaWQYAyABKAlIABInCghwb3NpdGlvbhgEIAEoCzIVLmxndG0udjEuRmVlZFBvc2l0aW9uQggKBmNoYW5nZSIxCgtQcmV2aWV3TGlzdBIiCghwcmV2aWV3cxgBIAMoCzIQLmxndG0udjEuUHJldmlldyIhChNTdGFydFByZXZpZXdSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFFN0YXJ0UHJldmlld1Jlc3BvbnNlIiAKElN0b3BQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSIVChNTdG9wUHJldmlld1Jlc3BvbnNlIiAKEk9wZW5QcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSI7ChNPcGVuUHJldmlld1Jlc3BvbnNlEiQKBWZyYW1lGAEgASgLMhUubGd0bS52MS5QcmV2aWV3RnJhbWUiIwoVUmVsZWFzZVByZXZpZXdSZXF1ZXN0EgoKAmlkGAEgASgJIhgKFlJlbGVhc2VQcmV2aWV3UmVzcG9uc2UiiwEKElNhdmVQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHY29tbWFuZBgEIAEoCRIMCgRwb3J0GAUgASgNEhEKCWNsaWVudF9pZBgGIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAcgASgJIjgKE1NhdmVQcmV2aWV3UmVzcG9uc2USIQoHcHJldmlldxgBIAEoCzIQLmxndG0udjEuUHJldmlldyIiChRSZW1vdmVQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSIXChVSZW1vdmVQcmV2aWV3UmVzcG9uc2UqmQEKDFByZXZpZXdTdGF0ZRIdChlQUkVWSUVXX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVUFJFVklFV19TVEFURV9TVE9QUEVEEAESGgoWUFJFVklFV19TVEFURV9TVEFSVElORxACEhkKFVBSRVZJRVdfU1RBVEVfUlVOTklORxADEhgKFFBSRVZJRVdfU1RBVEVfRkFJTEVEEAQysAQKDlByZXZpZXdTZXJ2aWNlElAKDVdhdGNoUHJldmlld3MSHS5sZ3RtLnYxLldhdGNoUHJldmlld3NSZXF1ZXN0Gh4ubGd0bS52MS5XYXRjaFByZXZpZXdzUmVzcG9uc2UwARJLCgxTdGFydFByZXZpZXcSHC5sZ3RtLnYxLlN0YXJ0UHJldmlld1JlcXVlc3QaHS5sZ3RtLnYxLlN0YXJ0UHJldmlld1Jlc3BvbnNlEkgKC1N0b3BQcmV2aWV3EhsubGd0bS52MS5TdG9wUHJldmlld1JlcXVlc3QaHC5sZ3RtLnYxLlN0b3BQcmV2aWV3UmVzcG9uc2USSAoLT3BlblByZXZpZXcSGy5sZ3RtLnYxLk9wZW5QcmV2aWV3UmVxdWVzdBocLmxndG0udjEuT3BlblByZXZpZXdSZXNwb25zZRJRCg5SZWxlYXNlUHJldmlldxIeLmxndG0udjEuUmVsZWFzZVByZXZpZXdSZXF1ZXN0Gh8ubGd0bS52MS5SZWxlYXNlUHJldmlld1Jlc3BvbnNlEkgKC1NhdmVQcmV2aWV3EhsubGd0bS52MS5TYXZlUHJldmlld1JlcXVlc3QaHC5sZ3RtLnYxLlNhdmVQcmV2aWV3UmVzcG9uc2USTgoNUmVtb3ZlUHJldmlldxIdLmxndG0udjEuUmVtb3ZlUHJldmlld1JlcXVlc3QaHi5sZ3RtLnYxLlJlbW92ZVByZXZpZXdSZXNwb25zZUJEWkJnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS92MTtsZ3RtdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_v1_common]);
+  fileDesc("ChVsZ3RtL3YxL3ByZXZpZXcucHJvdG8SB2xndG0udjEifgoUSW1wb3J0UHJldmlld0ZhaWx1cmUSEgoKcHJldmlld19pZBgBIAEoCRItCgZyZWFzb24YAiABKA4yHS5sZ3RtLnYxLlByZXZpZXdGYWlsdXJlUmVhc29uEhAKCHNlbnRlbmNlGAMgASgJEhEKCXNwcmludF9pZBgEIAEoCSLBAgoHUHJldmlldxIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHY29tbWFuZBgEIAEoCRIMCgRwb3J0GAUgASgNEhEKCWNsaWVudF9pZBgGIAEoCRITCgtjbGllbnRfbmFtZRgHIAEoCRIOCgZicmFuY2gYCCABKAkSJAoFc3RhdGUYCSABKA4yFS5sZ3RtLnYxLlByZXZpZXdTdGF0ZRINCgVlcnJvchgKIAEoCRIuCgpzdGFydGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1yZXBvc2l0b3J5X2lkGAwgASgJEjUKDmltcG9ydF9mYWlsdXJlGA0gASgLMh0ubGd0bS52MS5JbXBvcnRQcmV2aWV3RmFpbHVyZSJXCgxQcmV2aWV3RnJhbWUSCgoCaWQYASABKAkSCwoDdXJsGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkEKFFdhdGNoUHJldmlld3NSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSFQoNcmVwb3NpdG9yeV9pZBgCIAEoCSKoAQoVV2F0Y2hQcmV2aWV3c1Jlc3BvbnNlEiMKA2FsbBgBIAEoCzIULmxndG0udjEuUHJldmlld0xpc3RIABIhCgVzYXZlZBgCIAEoCzIQLmxndG0udjEuUHJldmlld0gAEhQKCnJlbW92ZWRfaWQYAyABKAlIABInCghwb3NpdGlvbhgEIAEoCzIVLmxndG0udjEuRmVlZFBvc2l0aW9uQggKBmNoYW5nZSIxCgtQcmV2aWV3TGlzdBIiCghwcmV2aWV3cxgBIAMoCzIQLmxndG0udjEuUHJldmlldyIhChNTdGFydFByZXZpZXdSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFFN0YXJ0UHJldmlld1Jlc3BvbnNlIiAKElN0b3BQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSIVChNTdG9wUHJldmlld1Jlc3BvbnNlIiAKEk9wZW5QcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSI7ChNPcGVuUHJldmlld1Jlc3BvbnNlEiQKBWZyYW1lGAEgASgLMhUubGd0bS52MS5QcmV2aWV3RnJhbWUiIwoVUmVsZWFzZVByZXZpZXdSZXF1ZXN0EgoKAmlkGAEgASgJIhgKFlJlbGVhc2VQcmV2aWV3UmVzcG9uc2UiiwEKElNhdmVQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHY29tbWFuZBgEIAEoCRIMCgRwb3J0GAUgASgNEhEKCWNsaWVudF9pZBgGIAEoCRIVCg1yZXBvc2l0b3J5X2lkGAcgASgJIjgKE1NhdmVQcmV2aWV3UmVzcG9uc2USIQoHcHJldmlldxgBIAEoCzIQLmxndG0udjEuUHJldmlldyIiChRSZW1vdmVQcmV2aWV3UmVxdWVzdBIKCgJpZBgBIAEoCSIXChVSZW1vdmVQcmV2aWV3UmVzcG9uc2UqmQEKDFByZXZpZXdTdGF0ZRIdChlQUkVWSUVXX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVUFJFVklFV19TVEFURV9TVE9QUEVEEAESGgoWUFJFVklFV19TVEFURV9TVEFSVElORxACEhkKFVBSRVZJRVdfU1RBVEVfUlVOTklORxADEhgKFFBSRVZJRVdfU1RBVEVfRkFJTEVEEAQqiwUKFFByZXZpZXdGYWlsdXJlUmVhc29uEiYKIlBSRVZJRVdfRkFJTFVSRV9SRUFTT05fVU5TUEVDSUZJRUQQABIjCh9QUkVWSUVXX0ZBSUxVUkVfUkVBU09OX0NIRUNLT1VUEAESIwofUFJFVklFV19GQUlMVVJFX1JFQVNPTl9QQUNLQUdFUxACEiAKHFBSRVZJRVdfRkFJTFVSRV9SRUFTT05fVE9PTFMQAxIiCh5QUkVWSUVXX0ZBSUxVUkVfUkVBU09OX1NBTkRCT1gQBBImCiJQUkVWSUVXX0ZBSUxVUkVfUkVBU09OX1BPUlRfSU5fVVNFEAUSIAocUFJFVklFV19GQUlMVVJFX1JFQVNPTl9TVEFSVBAGEiEKHVBSRVZJRVdfRkFJTFVSRV9SRUFTT05fRVhJVEVEEAcSIgoeUFJFVklFV19GQUlMVVJFX1JFQVNPTl9USU1FT1VUEAgSJwojUFJFVklFV19GQUlMVVJFX1JFQVNPTl9ESVNDT05ORUNURUQQCRImCiJQUkVWSUVXX0ZBSUxVUkVfUkVBU09OX1VOQVZBSUxBQkxFEAoSIgoeUFJFVklFV19GQUlMVVJFX1JFQVNPTl9TVE9QUEVEEAsSIwofUFJFVklFV19GQUlMVVJFX1JFQVNPTl9ET0NVTUVOVBAMEiEKHVBSRVZJRVdfRkFJTFVSRV9SRUFTT05fU0NSSVBUEA0SJQohUFJFVklFV19GQUlMVVJFX1JFQVNPTl9TVFlMRVNIRUVUEA4SIgoeUFJFVklFV19GQUlMVVJFX1JFQVNPTl9SVU5USU1FEA8SIgoeUFJFVklFV19GQUlMVVJFX1JFQVNPTl9CUk9XU0VSEBAysAQKDlByZXZpZXdTZXJ2aWNlElAKDVdhdGNoUHJldmlld3MSHS5sZ3RtLnYxLldhdGNoUHJldmlld3NSZXF1ZXN0Gh4ubGd0bS52MS5XYXRjaFByZXZpZXdzUmVzcG9uc2UwARJLCgxTdGFydFByZXZpZXcSHC5sZ3RtLnYxLlN0YXJ0UHJldmlld1JlcXVlc3QaHS5sZ3RtLnYxLlN0YXJ0UHJldmlld1Jlc3BvbnNlEkgKC1N0b3BQcmV2aWV3EhsubGd0bS52MS5TdG9wUHJldmlld1JlcXVlc3QaHC5sZ3RtLnYxLlN0b3BQcmV2aWV3UmVzcG9uc2USSAoLT3BlblByZXZpZXcSGy5sZ3RtLnYxLk9wZW5QcmV2aWV3UmVxdWVzdBocLmxndG0udjEuT3BlblByZXZpZXdSZXNwb25zZRJRCg5SZWxlYXNlUHJldmlldxIeLmxndG0udjEuUmVsZWFzZVByZXZpZXdSZXF1ZXN0Gh8ubGd0bS52MS5SZWxlYXNlUHJldmlld1Jlc3BvbnNlEkgKC1NhdmVQcmV2aWV3EhsubGd0bS52MS5TYXZlUHJldmlld1JlcXVlc3QaHC5sZ3RtLnYxLlNhdmVQcmV2aWV3UmVzcG9uc2USTgoNUmVtb3ZlUHJldmlldxIdLmxndG0udjEuUmVtb3ZlUHJldmlld1JlcXVlc3QaHi5sZ3RtLnYxLlJlbW92ZVByZXZpZXdSZXNwb25zZUJEWkJnaXRodWIuY29tL3FubGJuc2wvbGd0bS1zdHVkaW8vc3JjL2NvbnRyYWN0cy9nZW4vZ28vbGd0bS92MTtsZ3RtdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_lgtm_v1_common]);
+
+/**
+ * Describes the message lgtm.v1.ImportPreviewFailure.
+ * Use `create(ImportPreviewFailureSchema)` to create a new message.
+ */
+export const ImportPreviewFailureSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_preview, 0);
 
 /**
  * Describes the message lgtm.v1.Preview.
  * Use `create(PreviewSchema)` to create a new message.
  */
 export const PreviewSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 0);
+  messageDesc(file_lgtm_v1_preview, 1);
 
 /**
  * Describes the message lgtm.v1.PreviewFrame.
  * Use `create(PreviewFrameSchema)` to create a new message.
  */
 export const PreviewFrameSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 1);
+  messageDesc(file_lgtm_v1_preview, 2);
 
 /**
  * Describes the message lgtm.v1.WatchPreviewsRequest.
  * Use `create(WatchPreviewsRequestSchema)` to create a new message.
  */
 export const WatchPreviewsRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 2);
+  messageDesc(file_lgtm_v1_preview, 3);
 
 /**
  * Describes the message lgtm.v1.WatchPreviewsResponse.
  * Use `create(WatchPreviewsResponseSchema)` to create a new message.
  */
 export const WatchPreviewsResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 3);
+  messageDesc(file_lgtm_v1_preview, 4);
 
 /**
  * Describes the message lgtm.v1.PreviewList.
  * Use `create(PreviewListSchema)` to create a new message.
  */
 export const PreviewListSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 4);
+  messageDesc(file_lgtm_v1_preview, 5);
 
 /**
  * Describes the message lgtm.v1.StartPreviewRequest.
  * Use `create(StartPreviewRequestSchema)` to create a new message.
  */
 export const StartPreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 5);
+  messageDesc(file_lgtm_v1_preview, 6);
 
 /**
  * Describes the message lgtm.v1.StartPreviewResponse.
  * Use `create(StartPreviewResponseSchema)` to create a new message.
  */
 export const StartPreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 6);
+  messageDesc(file_lgtm_v1_preview, 7);
 
 /**
  * Describes the message lgtm.v1.StopPreviewRequest.
  * Use `create(StopPreviewRequestSchema)` to create a new message.
  */
 export const StopPreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 7);
+  messageDesc(file_lgtm_v1_preview, 8);
 
 /**
  * Describes the message lgtm.v1.StopPreviewResponse.
  * Use `create(StopPreviewResponseSchema)` to create a new message.
  */
 export const StopPreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 8);
+  messageDesc(file_lgtm_v1_preview, 9);
 
 /**
  * Describes the message lgtm.v1.OpenPreviewRequest.
  * Use `create(OpenPreviewRequestSchema)` to create a new message.
  */
 export const OpenPreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 9);
+  messageDesc(file_lgtm_v1_preview, 10);
 
 /**
  * Describes the message lgtm.v1.OpenPreviewResponse.
  * Use `create(OpenPreviewResponseSchema)` to create a new message.
  */
 export const OpenPreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 10);
+  messageDesc(file_lgtm_v1_preview, 11);
 
 /**
  * Describes the message lgtm.v1.ReleasePreviewRequest.
  * Use `create(ReleasePreviewRequestSchema)` to create a new message.
  */
 export const ReleasePreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 11);
+  messageDesc(file_lgtm_v1_preview, 12);
 
 /**
  * Describes the message lgtm.v1.ReleasePreviewResponse.
  * Use `create(ReleasePreviewResponseSchema)` to create a new message.
  */
 export const ReleasePreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 12);
+  messageDesc(file_lgtm_v1_preview, 13);
 
 /**
  * Describes the message lgtm.v1.SavePreviewRequest.
  * Use `create(SavePreviewRequestSchema)` to create a new message.
  */
 export const SavePreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 13);
+  messageDesc(file_lgtm_v1_preview, 14);
 
 /**
  * Describes the message lgtm.v1.SavePreviewResponse.
  * Use `create(SavePreviewResponseSchema)` to create a new message.
  */
 export const SavePreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 14);
+  messageDesc(file_lgtm_v1_preview, 15);
 
 /**
  * Describes the message lgtm.v1.RemovePreviewRequest.
  * Use `create(RemovePreviewRequestSchema)` to create a new message.
  */
 export const RemovePreviewRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 15);
+  messageDesc(file_lgtm_v1_preview, 16);
 
 /**
  * Describes the message lgtm.v1.RemovePreviewResponse.
  * Use `create(RemovePreviewResponseSchema)` to create a new message.
  */
 export const RemovePreviewResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_preview, 16);
+  messageDesc(file_lgtm_v1_preview, 17);
 
 /**
  * Describes the enum lgtm.v1.PreviewState.
@@ -142,6 +149,20 @@ export const PreviewStateSchema = /*@__PURE__*/
  */
 export const PreviewState = /*@__PURE__*/
   tsEnum(PreviewStateSchema);
+
+/**
+ * Describes the enum lgtm.v1.PreviewFailureReason.
+ */
+export const PreviewFailureReasonSchema = /*@__PURE__*/
+  enumDesc(file_lgtm_v1_preview, 1);
+
+/**
+ * Reasons come from the launcher or isolated browser, never process output or page text.
+ *
+ * @generated from enum lgtm.v1.PreviewFailureReason
+ */
+export const PreviewFailureReason = /*@__PURE__*/
+  tsEnum(PreviewFailureReasonSchema);
 
 /**
  * The running product of a project, which the Browser page of the Design view shows.

@@ -413,10 +413,10 @@ func ValidPreviewObserved(report *linkv1.PreviewObserved) bool {
 	}
 	switch report.GetState() {
 	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED:
-		return true
+		return report.FailureReason >= v1.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT && report.FailureReason <= v1.PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT
 	case linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING,
 		linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED:
-		return report.GetError() == ""
+		return report.GetError() == "" && report.FailureReason == 0
 	}
 	return false
 }
