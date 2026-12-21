@@ -6181,7 +6181,7 @@ The terminal-dialog browser spec "A worker that ended with an error shows as err
 It looks for a table named "Agents of the team" on the team page and finds no row for the worker.
 It was found while checking the filtered Command center and has nothing to do with it.
 
-## 2522
+## 2518
 
 Two older role instructions disagree with the server, outside the import flow.
 The Repository agent's `start_project` instructions say the agent picks the harness and the model, and that Studio chooses the model unless the agent names it.
