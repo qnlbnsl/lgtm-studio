@@ -113,48 +113,27 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
-// A page can compose sources from several folders. Resolve their owners
-// before comparing them. A sample page is never evidence against a source.
-func screenOwner(extras *webv1.ImportExtras, dirs []string, id, goal string, checks []*acceptance.Check) (directory, component string) {
+// Before inventory, and for projects without an Extras grid, use source
+// directories only. The sample page is a fallback when no source is linked.
+func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, []string) {
+	if len(assigned) > 0 {
+		return "", assigned
+	}
 	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-	if len(dirs) == 0 {
-		return "", ""
-	}
 	if len(dirs) == 1 {
-		return dirs[0], progressComponent(extras, kind, dirs[0])
+		return dirs[0], []string{progressComponent(extras, kind, dirs[0])}
 	}
-	owners := map[string]bool{}
+	var owners []string
 	for _, dir := range dirs {
-		owners[progressComponent(extras, kind, dir)] = true
-	}
-	if len(owners) == 1 {
-		for owner := range owners {
-			return owner, owner
+		owner := progressComponent(extras, kind, dir)
+		if owner != "" && !slices.Contains(owners, owner) {
+			owners = append(owners, owner)
 		}
 	}
-	// For shared pages prefer the exact path on the named check, then
-	// the assignment as a whole. Never guess from a display name.
-	explicit := func(text string) string {
-		var match string
-		for _, word := range strings.Fields(text) {
-			key := strings.Trim(word, "`.,:;()[]'\"")
-			if key != "" && owners[key] {
-				if match != "" && match != key {
-					return ""
-				}
-				match = key
-			}
-		}
-		return match
+	if len(owners) == 0 {
+		return "", []string{""}
 	}
-	for _, check := range checks {
-		if acceptance.Tag(check, "screen") == id {
-			if owner := explicit(check.ExpectedResult); owner != "" {
-				return "", owner
-			}
-		}
-	}
-	return "", explicit(goal)
+	return "", owners
 }
 
 func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
@@ -288,24 +267,33 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id, Capability: kind, AcceptanceStale: stale,
 				ScreensRecorded: measure(0, 0, known), ScreensVerified: measure(0, 0, known)})
 		}
+		paths, err := inventoryScreenPaths(sp.inventory)
+		if err != nil {
+			return err
+		}
 		for _, id := range slices.Sorted(maps.Keys(ids)) {
 			inventory[id] = true
 			dirs, ok := recorded[id]
-			dir, owner := screenOwner(extras, dirs, id, sp.goal, checks)
-			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: owner, AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
-				ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
 			if ok {
 				saved[id] = true
-				part.ScreensRecorded.Count = 1
-				if passed[id] {
-					part.ScreensVerified.Count = 1
-				}
 			}
-			// All assignments that own this screen must have checked it.
+			// All assignments must pass. Count once before expanding the
+			// screen into the selected paths that share this assignment.
 			if !ok || !passed[id] {
 				missing[id] = true
 			}
-			out.Parts = append(out.Parts, part)
+			dir, owners := screenOwners(extras, dirs, paths[id])
+			for _, owner := range owners {
+				part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: owner, AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
+					ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
+				if ok {
+					part.ScreensRecorded.Count = 1
+					if passed[id] {
+						part.ScreensVerified.Count = 1
+					}
+				}
+				out.Parts = append(out.Parts, part)
+			}
 		}
 	}
 	components.totals(out)

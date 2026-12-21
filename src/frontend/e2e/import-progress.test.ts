@@ -238,6 +238,30 @@ test('each assigned component shows its review of a shared page while overall co
   expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 0 });
 });
 
+test('one assignment shares Home between two selected paths and keeps the button demo separate', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'combined', directory: '', suite: '' };
+  const paths = ['apps/web', 'packages/buttons'];
+  const home = paths.map(component => ({ ...part, component, screenId: 'home', screensRecorded: measure, screensVerified: measure }));
+  const demo = { ...part, component: 'packages/buttons', componentId: 'button', componentsRecorded: measure, componentsVerified: measure };
+  const input: ProgressInput = {
+    ...empty,
+    cells: paths.map(component => ({ kind: 'interface', component, selected: true })),
+    sprints: [{ id: 'combined', name: 'Import apps/web and packages/buttons', phaseId: 'done', stage: 'Verified' }],
+    parts: [demo, ...home],
+  };
+  const result = buildProgress(input);
+  expect(result.groups.map(g => g.id)).toEqual(['done']);
+  expect(result.groups[0].items).toMatchObject([
+    { title: 'Web', done: 1, total: 1, pct: 100 },
+    { title: 'Buttons', done: 2, total: 2, pct: 100 },
+  ]);
+  expect(result.overall).toMatchObject({ done: 2, total: 2, pct: 100, deliverables: 2, deliverablesDone: 2 });
+  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'verify' }],
+    parts: [demo, ...home.map(p => ({ ...p, screensVerified: { ...measure, count: 0 } }))] });
+  expect(partial.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverablesDone: 0 });
+});
+
 test('shared pages and library demos with the same identifier each contribute once across owners', () => {
   const measure = { count: 1, total: 1, totalKnown: true };
   const owners = ['apps/web', 'packages/kit'];

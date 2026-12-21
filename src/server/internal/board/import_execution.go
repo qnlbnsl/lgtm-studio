@@ -161,7 +161,10 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 			}
 			return nil
 		}
-		return checkInventory(goal, out.text)
+		if err := checkInventory(goal, out.text); err != nil {
+			return err
+		}
+		return checkScreenPaths(ctx, tx, s.ProjectID, out.text)
 	case "execute", "collect", "verify":
 		if next == "execute" && s.PhaseID != "decompose" {
 			return nil

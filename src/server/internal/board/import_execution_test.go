@@ -15,7 +15,7 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
-	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable", "library"} {
+	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable", "library", "shared"} {
 		t.Run(scenario, func(t *testing.T) { testImportInventory(t, newFixture(t), scenario) })
 	}
 }
@@ -24,11 +24,19 @@ func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
 	testImportInventory(t, personalWorkflow(t), "automatic")
 }
 
+func TestSQLiteSharedScreenProgress(t *testing.T) {
+	testImportInventory(t, personalWorkflow(t), "shared")
+}
+
 func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	b := f.board
 	goal, inventory := "- [screens:2] Save both pages.", "Screens: home, settings"
 	if scenario == "library" {
 		goal, inventory = libraryGoal, "Screens: none\nComponents: home, settings"
+	}
+	if scenario == "shared" {
+		goal = "Import apps/web and packages/buttons.\n- [screen:home] Home opens.\n- [components:linked] The controls work.\n" + libraryGoal
+		inventory = "Screens: home\nScreen path: home = apps/web\nScreen path: home = packages/buttons\nComponents: button"
 	}
 	var id string
 	var tasks []string
@@ -52,6 +60,17 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		if scenario == "library" {
 			if _, err := tx.Exec(ctx, `UPDATE projects SET import_deliverables='["Record sample-data mockups"]' WHERE id='p1'`); err != nil {
+				return err
+			}
+		}
+		if scenario == "shared" {
+			if _, err := tx.Exec(ctx, `
+ ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN resume_mark text;
+ UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
+ {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1'`); err != nil {
 				return err
 			}
 		}
@@ -80,14 +99,30 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		if err = move("decompose", "Screens: home, home"); err == nil {
 			t.Fatal("duplicate inventory accepted")
 		}
+		if scenario == "shared" {
+			brief, err := TeamBrief(ctx, tx, id, "")
+			if err != nil || !strings.Contains(brief, "Screen path: home, settings = apps/web") {
+				t.Fatal("missing selected path instructions", err)
+			}
+			if move("decompose", "Screens: home\nComponents: button") == nil {
+				t.Fatal("accepted a screen without any selected path")
+			}
+		}
 		advanceImport(t, b, ctx, tx, id, "decompose", inventory)
+		if scenario == "shared" {
+			checkSharedProgress(t, ctx, tx, id, 0, 0, false)
+		}
 		if err = move("execute", "I will handle this myself."); err == nil {
 			t.Fatal("unexplained solo work")
 		}
 		if err = move("verify", "Already done."); err == nil {
 			t.Fatal("skipped task split")
 		}
-		for _, name := range []string{"home", "settings"} {
+		names := []string{"home", "settings"}
+		if scenario == "shared" {
+			names[1] = "button"
+		}
+		for _, name := range names {
 			spec := build(name, []string{name + ".html"})
 			spec.DoneWhen = "The " + name + " page responds."
 			result, err := b.AddTasks(ctx, tx, builder1, &linkv1.AddTasksRequest{SprintId: id, Tasks: []*linkv1.TaskSpec{spec}})
@@ -127,6 +162,12 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			record.Screens = nil
 			for _, key := range []string{"home", "settings"} {
 				record.Components = append(record.Components, &linkv1.MockComponentRecord{Id: key, Name: key, SourcePath: "kit/src/" + key + ".tsx", DemoPath: "samples/" + key + ".html"})
+			}
+		} else if scenario == "shared" {
+			record.Screens = []*linkv1.MockScreenRecord{{Id: "home", Path: "design/mockups/home.html"}}
+			record.Components = []*linkv1.MockComponentRecord{
+				{Id: "header", SourcePath: "apps/web/header/view.ts", DemoPath: "samples/header.html", ScreenIds: []string{"home"}},
+				{Id: "button", SourcePath: "packages/buttons/src/button.ts", DemoPath: "samples/button.html", ScreenIds: []string{"home"}},
 			}
 		} else if scenario == "automatic" || scenario == "progress" {
 			record.Screens[0].Path = "design/mockups/home.html"
@@ -253,6 +294,30 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		}
 		if scenario == "library" {
 			return checkLibraryReview(t, ctx, tx, b, id, r, check)
+		}
+		if scenario == "shared" {
+			for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					return err
+				}
+			}
+			var evidence []string
+			for _, c := range acceptance.Checks("sprint/"+id, goal, "") {
+				evidence = append(evidence, fmt.Sprintf(`{"id":"%s","evidence":"Checked Home and both working demos."}`, c.Id))
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":true,"checks":[`+strings.Join(evidence, ",")+`],"findings":[]}`); err != nil {
+				return err
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err, f.told)
+			}
+			checkSharedProgress(t, ctx, tx, id, 1, 1, false)
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+				return err
+			}
+			checkSharedProgress(t, ctx, tx, id, 1, 0, true)
+			return nil
 		}
 		checkOwners := func() {
 			t.Helper()
@@ -576,4 +641,40 @@ func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Boar
 		t.Fatal("a different demo replaced an agreed component", gap, err)
 	}
 	return nil
+}
+
+func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id string, recorded, verified uint32, stale bool) {
+	t.Helper()
+	var raw string
+	if err := tx.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id='p1'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out webv1.GetImportProgressResponse
+	if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Parts) != 3 || out.ScreensRecorded.GetCount() != recorded || out.ScreensVerified.GetTotal() != 1 ||
+		!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Count != verified || out.ComponentsVerified.GetTotal() != 1 || out.ComponentsVerified.Count != verified {
+		t.Fatal("expected one shared screen and one demo", &out)
+	}
+	owners := map[string]bool{}
+	for _, part := range out.Parts {
+		if part.SprintId != id || part.AcceptanceStale != stale {
+			t.Fatal("wrong assignment or review", part)
+		}
+		if part.ComponentId == "button" && (recorded == 0 || part.Component == "packages/buttons") {
+			continue
+		}
+		if part.ScreenId != "home" || part.ScreensVerified.GetCount() != verified || part.ScreensRecorded.GetCount() != recorded {
+			t.Fatal("wrong shared measure", part)
+		}
+		owners[part.Component] = true
+	}
+	if len(owners) != 2 || !owners["apps/web"] || !owners["packages/buttons"] {
+		t.Fatal("missing Home owner", owners)
+	}
 }

@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -371,14 +372,47 @@ func TestProgressSharedPageAssignment(t *testing.T) {
 		{Component: "apps/web/other", Part: kind},
 	}}
 	dirs := []string{"apps/web/header", "packages/buttons/src"}
-	goal := "- [screen:home] The page in apps/web works.\n- [screen:library] The demos in packages/buttons work."
-	checks := acceptance.Checks("s", goal, "")
-	for id, want := range map[string]string{"home": "apps/web", "library": "packages/buttons", "unspecified": ""} {
-		if dir, owner := screenOwner(extras, dirs, id, goal, checks); dir != "" || owner != want {
-			t.Errorf("screen %s got directory %q and owner %q, want %q", id, dir, owner, want)
+	paths, err := inventoryScreenPaths("Screens: home, library, both\nScreen path: home, both = apps/web\nScreen path: library, both = packages/buttons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string][]string{"home": {"apps/web"}, "library": {"packages/buttons"}, "both": {"apps/web", "packages/buttons"}} {
+		for _, sources := range [][]string{nil, dirs, {"design/mockups"}} {
+			if dir, owners := screenOwners(extras, sources, paths[id]); dir != "" || !slices.Equal(owners, want) {
+				t.Errorf("screen %s got directory %q and owners %q, want %q", id, dir, owners, want)
+			}
 		}
 	}
-	if _, owner := screenOwner(extras, []string{"apps/web/other/src"}, "home", goal, checks); owner != "apps/web/other" {
-		t.Fatal("unchecked subfolder credited to parent", owner)
+	if _, owners := screenOwners(extras, []string{"apps/web/other/src"}, nil); !slices.Equal(owners, []string{"apps/web/other"}) {
+		t.Fatal("unchecked subfolder credited to parent", owners)
 	}
+}
+
+func TestScreenPathInventory(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("check selected screen paths", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
+ {"component":"apps/web/private","part":"IMPORT_PART_INTERFACE","selected":false},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","selected":true},
+ {"component":"tests","part":"IMPORT_PART_TESTS","selected":true}]}' WHERE id='p1'`); err != nil {
+			return err
+		}
+		const one = "Screens: home\nScreen path: home = apps/web"
+		for _, text := range []string{"Screens: none", one, one + "\nScreen path: home = packages/button kit"} {
+			if err := checkScreenPaths(ctx, tx, "p1", text); err != nil {
+				t.Fatal(text, err)
+			}
+		}
+		for _, text := range []string{
+			"Screens: home", one + "\nScreens: settings", one + "\nScreen path: home = apps/web",
+			one + "\nScreen path: other = apps/web", one + "\nScreen path: home = apps/web/private",
+			one + "\nScreen path: home = tests", one + "\nScreen path: home = web", one + "\nScreen path: home",
+		} {
+			if checkScreenPaths(ctx, tx, "p1", text) == nil {
+				t.Errorf("accepted invalid screen paths %q", text)
+			}
+		}
+		return nil
+	})
 }
