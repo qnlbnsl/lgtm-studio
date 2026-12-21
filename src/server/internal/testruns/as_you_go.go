@@ -181,11 +181,16 @@ func proposeAddition(ctx context.Context, tx *store.Tx, repo, project, current, 
 		validation = errors.New("The combined test settings exceed the 16 KiB limit.")
 	}
 	sum := sha256.Sum256([]byte(merged))
-	if err := insertProposal(ctx, tx, repo, "", merged, sum, validation); err != nil {
+	if err := insertProposal(ctx, tx, repo, "", merged, sum, validation, true); err != nil {
 		return "", err
 	}
 	var proposal string
-	if err := tx.QueryRow(ctx, "SELECT id FROM test_proposals WHERE repository_id=$1 AND sha256=$2", repo, sum[:]).Scan(&proposal); err != nil {
+	err := tx.QueryRow(ctx, "SELECT id FROM test_proposals WHERE repository_id=$1 AND sha256=$2 AND decision IS NULL", repo, sum[:]).Scan(&proposal)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A rejected file has no pending review to register or wait for.
+		return "", nil
+	}
+	if err != nil {
 		return "", err
 	}
 	for _, key := range added {

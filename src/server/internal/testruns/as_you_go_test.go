@@ -119,6 +119,9 @@ func TestDeferredProposals(t *testing.T) {
 		"unit_first":      func(t *testing.T, f *fixture) { checkCompetingSuites(t, f, "unit") },
 		"lint_first":      func(t *testing.T, f *fixture) { checkCompetingSuites(t, f, "lint") },
 		"owner_edit":      func(t *testing.T, f *fixture) { checkCompetingSuites(t, f, "owner") },
+		"repeat":          func(t *testing.T, f *fixture) { checkRepeatedAddition(t, f, false) },
+		"repeat_refresh":  func(t *testing.T, f *fixture) { checkRepeatedAddition(t, f, true) },
+		"rejected_file":   checkRejectedFile,
 		"preset":          checkDeferredPreset,
 		"suite_limit":     func(t *testing.T, f *fixture) { checkDeferredCapacity(t, f, false) },
 		"dismissed_limit": func(t *testing.T, f *fixture) { checkDeferredCapacity(t, f, true) },
@@ -229,6 +232,111 @@ func checkCompetingSuites(t *testing.T, f *fixture, first string) {
 	}
 	if first == "owner" && (d.FullRun != "before_merge" || !strings.Contains(settings.GetDefinition(), "make owned")) {
 		t.Fatal("owner settings replaced", settings)
+	}
+}
+
+func checkRejectedFile(t *testing.T, f *fixture) {
+	candidate := selectedUnitDefinition
+	stageDeferredTests(t, f, &candidate)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return RegisterDefinition(ctx, tx, f.repository, candidate)
+	})
+	proposals := getPresetSettings(t, f).Proposals
+	if len(proposals) != 1 {
+		t.Fatal(proposals)
+	}
+	if _, err := f.part.DecideTestProposal(t.Context(), request(f, &web.DecideTestProposalRequest{ProposalId: proposals[0].Id})); err != nil {
+		t.Fatal(err)
+	}
+	touchTask(t, f, "apps/web/main.go")
+	source := uploadPresetSource(t, f, "b")
+	source.Definition = &candidate
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{"apps/web/main.go"}
+	awaitingFile(t, f, source)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var proposals, registrations, waits int
+		err := tx.QueryRow(ctx, `SELECT count(*), (SELECT count(*) FROM import_suite_registrations),
+ (SELECT count(*) FROM test_agent_waits) FROM test_proposals`).Scan(&proposals, &registrations, &waits)
+		if err != nil || proposals != 1 || registrations != 0 || waits != 0 {
+			t.Fatal("a rejected file became a pending addition", proposals, registrations, waits, err)
+		}
+		return nil
+	})
+}
+
+func checkRepeatedAddition(t *testing.T, f *fixture, refresh bool) {
+	const unit = `{"suites":[{"key":"unit","kind":"go"}]}`
+	const file = "apps/web/scripts/check.sh"
+	candidate := `{"suites":[{"key":"unit","kind":"go"},{"key":"lint","kind":"command","paths":["apps/web/scripts/**"],"command":{"whole":"make lint"}}]}`
+	stageDeferredTests(t, f, &candidate)
+	onlyProposal := func() *web.TestProposal {
+		t.Helper()
+		settings := getPresetSettings(t, f)
+		if len(settings.Proposals) != 1 || settings.Proposals[0].Definition != candidate || settings.Proposals[0].GetError() != "" {
+			t.Fatal("expected one review of the exact two-suite definition", settings)
+		}
+		return settings.Proposals[0]
+	}
+	touchTask(t, f, file)
+	first := onlyProposal()
+	approveSettings(t, f, first.Id)
+	if refresh {
+		// Changing the base while lint is pending must also handle a historical union.
+		approveFile(t, f, `{"full_run":"before_merge","suites":[{"key":"unit","kind":"go"}]}`)
+		touchTask(t, f, file)
+	}
+	approveFile(t, f, unit)
+	if !refresh {
+		// Seeing the same checkout again alone must not revive a decided file.
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return RegisterDefinition(ctx, tx, f.repository, candidate)
+		})
+		if settings := getPresetSettings(t, f); len(settings.Proposals) != 0 {
+			t.Fatal("ordinary file registration repeated a decision", settings)
+		}
+		touchTask(t, f, file)
+	}
+	next := onlyProposal()
+	if next.Id == first.Id || next.Sha256 != first.Sha256 {
+		t.Fatal("expected a fresh decision for the same bytes", first, next)
+	}
+	if _, err := f.part.DecideTestProposal(t.Context(), request(f, &web.DecideTestProposalRequest{ProposalId: first.Id, Approve: true})); err == nil {
+		t.Fatal("the previous approval was still actionable")
+	}
+	touchTask(t, f, file)
+	source := uploadPresetSource(t, f, "d")
+	source.Definition = &candidate
+	source.ChangedPathsKnown = true
+	source.ChangedPaths = []string{file}
+	if run, err := f.runTests(t, source); err != nil || len(run.GetLegs()) != 1 || run.Legs[0].SuiteKey != "unit" {
+		t.Fatal("only unit was approved", run, err)
+	}
+	if onlyProposal().Id != next.Id {
+		t.Fatal("a repeated touch replaced the pending decision")
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var old, registered string
+		err := tx.QueryRow(ctx, `SELECT decision, (SELECT proposal_id FROM import_suite_registrations
+ WHERE import_id='import' AND suite_key='lint') FROM test_proposals WHERE id=$1`, first.Id).Scan(&old, &registered)
+		if err != nil || old != "approved" || registered != next.Id {
+			t.Fatal("lost history or stale registration", old, registered, err)
+		}
+		return nil
+	})
+	if refresh {
+		if _, err := f.part.DecideTestProposal(t.Context(), request(f, &web.DecideTestProposalRequest{ProposalId: next.Id})); err != nil {
+			t.Fatal(err)
+		}
+		touchTask(t, f, file)
+		if settings := getPresetSettings(t, f); settings.GetDefinition() != unit || len(settings.Proposals) != 0 {
+			t.Fatal("a rejected addition came back", settings)
+		}
+		return
+	}
+	approveSettings(t, f, next.Id)
+	if run, err := f.runTests(t, source); err != nil || len(run.GetLegs()) != 2 {
+		t.Fatal("the new approval did not restore lint", run, err)
 	}
 }
 

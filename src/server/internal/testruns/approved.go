@@ -53,13 +53,15 @@ func proposeDefinition(ctx context.Context, tx *store.Tx, repositoryID, runID, t
 		return false, nil
 	}
 	_, problem := ParseDefinition(text)
-	if err := insertProposal(ctx, tx, repositoryID, runID, text, sum, problem); err != nil {
+	if err := insertProposal(ctx, tx, repositoryID, runID, text, sum, problem, false); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func insertProposal(ctx context.Context, tx *store.Tx, repositoryID, runID, text string, sum [32]byte, validation error) error {
+// Only an addition rebuilt from current settings may repeat a prior approval.
+// An explicit rejection still suppresses the same bytes in both paths.
+func insertProposal(ctx context.Context, tx *store.Tx, repositoryID, runID, text string, sum [32]byte, validation error, addition bool) error {
 	id, err := store.NewID()
 	if err != nil {
 		return err
@@ -71,8 +73,10 @@ func insertProposal(ctx context.Context, tx *store.Tx, repositoryID, runID, text
 	}
 	tag, err := tx.Exec(ctx, `
 INSERT INTO test_proposals (id, repository_id, definition, sha256, error, run_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (repository_id, sha256) DO NOTHING`, id, repositoryID, text, sum[:], problem, runID)
+SELECT $1, $2, $3, $4, $5, $6
+WHERE NOT EXISTS (SELECT 1 FROM test_proposals
+ WHERE repository_id=$2 AND sha256=$4 AND decision IS NOT NULL AND (decision='rejected' OR NOT $7))
+ON CONFLICT (repository_id, sha256) WHERE decision IS NULL DO NOTHING`, id, repositoryID, text, sum[:], problem, runID, addition)
 	if err != nil {
 		return err
 	}
