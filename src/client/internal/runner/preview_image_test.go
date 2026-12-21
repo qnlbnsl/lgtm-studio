@@ -22,3 +22,11 @@ func TestPreviewToolArguments(t *testing.T) {
 		t.Fatal(req, refusal)
 	}
 }
+
+func TestReadOriginalScreen(t *testing.T) {
+	req, refusal := toolRequest("read_design_record", []byte(`{"kind":"original","screen_id":"inbox","state":"empty"}`))
+	got := req.GetReadDesignRecord()
+	if refusal != "" || got.GetKind() != "original" || got.GetScreenId() != "inbox" || got.GetState() != "empty" {
+		t.Fatal(req, refusal)
+	}
+}

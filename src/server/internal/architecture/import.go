@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -144,6 +145,11 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		return err
 	}
 	save := func(next, detail string) error {
+		if next == "mapped" || next == "reused" || next == "partial" {
+			if err := s.keepScreenPaths(ctx, tx, project, repoID, id, head); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state=$2,detail=$3,job_id=$4 WHERE project_id=$1 AND part='architecture'`, project, next, detail, id); err != nil {
 			return err
 		}
@@ -238,4 +244,35 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		return err
 	}
 	return save("working", "")
+}
+
+// Keep only paths from the import's own clean scan. This also handles a
+// reused map, and keeps later assignments independent of graph retention.
+func (s *Service) keepScreenPaths(ctx context.Context, tx *store.Tx, project, repository, job, head string) error {
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT scan FROM architecture_graphs WHERE repository_id=$1 AND job_id=$2
+ AND revision=$3 AND scan IS NOT NULL ORDER BY seq DESC LIMIT 1`, repository, job, head).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	scan, err := decodeScan(data, s.limits.MaxScanBytes)
+	if err != nil {
+		return err
+	}
+	if !matchesImport(head, scan) {
+		return nil
+	}
+	paths := make([]string, 0, len(scan.Screens))
+	for _, screen := range scan.Screens {
+		paths = append(paths, screen.Path)
+	}
+	encoded, err := json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE import_discovery SET screen_paths=$2 WHERE project_id=$1 AND part='architecture'", project, string(encoded))
+	return err
 }
