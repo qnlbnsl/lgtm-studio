@@ -93,6 +93,7 @@ SELECT $1, repository_id, $2, '/workspace/second' FROM projects WHERE id = $3`, 
 // own machine and harness, its SetLevel is queued on its own machine, and the settlement there
 // applies it.
 func TestLoweringReachesWorkersOnAnotherMachine(t *testing.T) {
+	t.Parallel()
 	team := newSplitTeam(t)
 	f, lead := team.f, team.f.leadReport
 	requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {

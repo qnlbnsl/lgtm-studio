@@ -12,6 +12,7 @@ import (
 // turn already stored does not mark the row again. It sends in its first transaction, so it never
 // reaches the pause that follows a handoff commit.
 func TestStoredHandoffMarkerIsNotWrittenAgain(t *testing.T) {
+	t.Parallel()
 	action := sprintFiveActionCases()[1]
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "stored handoff marker")

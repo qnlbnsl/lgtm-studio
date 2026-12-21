@@ -13,6 +13,7 @@ import (
 // opened turns hears the opening turn of an accepted start, a message that opens a turn of an idle
 // agent, and a waiting message that becomes the next turn, each with the agent's start.
 func TestTurnOpenedHearsEachTurn(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	var heard []int64
 	lead := f.lead(t, f.connected, "starting", true)

@@ -112,7 +112,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, project.Id, project.RepositoryId, proj
 }
 
 func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
+	t.Parallel()
 	t.Run("Empty", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)
@@ -127,6 +129,7 @@ func TestWatchProjectsSnapshotAndChanges(t *testing.T) {
 	})
 
 	t.Run("OrderedSnapshotAndSaves", func(t *testing.T) {
+		t.Parallel()
 		base := newOperationFixture(t)
 		base.approve(t)
 		f := newCreateProjectFixture(t, base)
@@ -198,6 +201,7 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 	})
 
 	t.Run("AtomicSnapshot", func(t *testing.T) {
+		t.Parallel()
 		reachedHead, enter := storetest.Signal(t)
 		releaseHead, release := storetest.Signal(t)
 		defer release()
@@ -254,6 +258,7 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 
 	// A save names one project, and the watch loads that project, not the newest one (issue 1741).
 	t.Run("OlderProjectSave", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)
@@ -294,6 +299,7 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 	})
 
 	t.Run("Refresh", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)
@@ -320,6 +326,7 @@ SELECT position FROM feed WHERE topic = 'projects' AND scope = '' AND key = $1 A
 }
 
 func TestWatchProjectsRetainsRemovedMachineName(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	project, _ := seedHeldRemovalProject(t, f.reportFixture)
 	sessions := auth.NewSessions(f.db, auth.Password{})
@@ -339,7 +346,9 @@ func TestWatchProjectsRetainsRemovedMachineName(t *testing.T) {
 }
 
 func TestWatchProjectsSession(t *testing.T) {
+	t.Parallel()
 	t.Run("Unauthenticated", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		client, _ := serveProjectWatch(t, db, sessions, t.Context())
@@ -351,6 +360,7 @@ func TestWatchProjectsSession(t *testing.T) {
 		refresh bool
 	}{{"ExpiredBeforeSave", false}, {"ExpiredBeforeRefresh", true}} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			start := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
 			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations())
 			sessions := auth.NewSessions(db, auth.Password{})
@@ -376,6 +386,7 @@ func TestWatchProjectsSession(t *testing.T) {
 	}
 
 	t.Run("Lag", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)

@@ -250,6 +250,7 @@ func runActions(sent []sentCommand) []*linkv1.RunAction {
 // An owner's run works on the head of the lead's worktree, carries the project's role of its file,
 // and waits as queued while the machine runs another action.
 func TestOwnerRunsQueueOnTheirMachineWithTheirRoles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	full := f.run("p1", fullPath)
 	if full.GetState() != lgtmv1.RunState_RUN_STATE_QUEUED || full.GetRole() != lgtmv1.ActionRole_ACTION_ROLE_FULL_RUN ||
@@ -290,6 +291,7 @@ func TestOwnerRunsQueueOnTheirMachineWithTheirRoles(t *testing.T) {
 // the machine never took is errored; a log is read in parts and reads as gone when the machine no
 // longer keeps it.
 func TestReportsShowProgressAndTheEnd(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	run := f.run("p1", checkYml)
 	f.report(desk, &linkv1.Event{Report: &linkv1.Event_ActionRunStarted{ActionRunStarted: &linkv1.ActionRunStarted{
@@ -344,6 +346,7 @@ func TestReportsShowProgressAndTheEnd(t *testing.T) {
 
 // Cancel ends a queued run at once, and sends CancelActionRun for a run that its machine holds.
 func TestCancelStopsQueuedAndSentRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.run("p1", checkYml)
 	second := f.run("p1", fullPath)
@@ -373,6 +376,7 @@ func TestCancelStopsQueuedAndSentRuns(t *testing.T) {
 
 // A run that an agent started names the agent, and the agent hears the run's end as a notice.
 func TestAnAgentHearsTheEndOfItsRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.list(place{projectID: "p1"})
 	var run *lgtmv1.ActionRun
@@ -404,6 +408,7 @@ func TestAnAgentHearsTheEndOfItsRun(t *testing.T) {
 // the target, and a merge that was made starts the repository's actions whose push trigger names it.
 // Each merge starts its runs once.
 func TestMergesStartTheActionsOfTheirTriggers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO project_merges VALUES ('p1', 'waiting', 'main', NULL, $1, NULL)`, f.now.Add(-time.Minute))
@@ -434,6 +439,7 @@ func TestMergesStartTheActionsOfTheirTriggers(t *testing.T) {
 }
 
 func TestRepositoryRunUsesTheActiveProjectCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
@@ -493,6 +499,7 @@ VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2', $1)`, desk)
 }
 
 func TestPushTriggersRespectInlineAndIndentlessBranchFilters(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.link.files = []*linkv1.ActionFile{
 		{Path: buildYml, WorkflowSha256: fixtureDigest, TriggerLines: []string{"push: {branches: [main]}"}},
@@ -512,6 +519,7 @@ func TestPushTriggersRespectInlineAndIndentlessBranchFilters(t *testing.T) {
 // The nightly full run starts once a night after its hour, and not when the branch's head is the
 // commit of the newest full run. A schedule starts its file at its minute.
 func TestTheNightlyFullRunAndSchedules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.now = time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC)
 	f.step(f.part.fireNightly(t.Context()))
@@ -554,6 +562,7 @@ func TestTheNightlyFullRunAndSchedules(t *testing.T) {
 // The evidence of a merge holds the full run on the head, the newest product review, and the size
 // of the change against the merge target.
 func TestMergeEvidence(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	older := f.run("p1", fullPath)
 	f.link.head = headTwo

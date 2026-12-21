@@ -11,6 +11,7 @@ import (
 )
 
 func TestMachineLoginReadinessRequiresStudioClaudeSignIn(t *testing.T) {
+	t.Parallel()
 	for _, h := range []string{"claude", "codex", "antigravity"} {
 		for _, studio := range []bool{false, true} {
 			c := &webv1.HarnessChoice{Harness: h, Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{SignedIn: true}}}
@@ -30,6 +31,7 @@ func TestMachineLoginReadinessRequiresStudioClaudeSignIn(t *testing.T) {
 }
 
 func TestMachineOnlyClaudeLoginCannotLaunch(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	f.service.SetSignIns(SignInHooks{})
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
@@ -47,6 +49,7 @@ func TestMachineOnlyClaudeLoginCannotLaunch(t *testing.T) {
 }
 
 func TestMachineOnlyClaudeLoginCannotResume(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.lead(t, f.connected, "stopped", false)
 	f.signedInChoice(t, lead)

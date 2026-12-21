@@ -26,6 +26,7 @@ func (sharedLoopbackOriginProbe) WatchClients(ctx context.Context, _ *connect.Re
 }
 
 func TestSharedStreamKeepsTheSecureLoopbackOrigin(t *testing.T) {
+	t.Parallel()
 	const host = "127.0.0.1:19443"
 	const origin = "https://" + host
 	client, cookie := newOriginStreamClient(t, host, auth.SecureCookieName, api.Options{
@@ -39,6 +40,7 @@ func TestSharedStreamKeepsTheSecureLoopbackOrigin(t *testing.T) {
 		{"Start supplies no origin", origin, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The parent cancels the shared stream context when it returns.
 			stream := openOriginStream(t, ctx, client, tc.open, cookie)
 			if _, err := client.StartStream(ctx, originWatchStart(stream.id, tc.start, cookie)); err != nil {
 				t.Fatalf("StartStream failed: %v", err)

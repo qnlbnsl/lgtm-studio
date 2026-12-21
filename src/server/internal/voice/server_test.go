@@ -11,6 +11,7 @@ import (
 )
 
 func TestCallRequiresAuthenticatedUpgrade(t *testing.T) {
+	t.Parallel()
 	h := New(nil, nil, nil, t.Context())
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/lgtm.v1.Voice/Call", nil))
@@ -25,6 +26,7 @@ func TestCallRequiresAuthenticatedUpgrade(t *testing.T) {
 }
 
 func TestProviderRefusal(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[int]string{401: "key", 403: "access", 429: "limit", 503: "unavailable", 307: "refused"} {
 		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/" {
@@ -45,6 +47,7 @@ func TestProviderRefusal(t *testing.T) {
 }
 
 func TestProviderRequiresTrustedCertificate(t *testing.T) {
+	t.Parallel()
 	target := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("sent credentials to an untrusted server")
 	}))
@@ -56,6 +59,7 @@ func TestProviderRequiresTrustedCertificate(t *testing.T) {
 }
 
 func TestProviderTimeout(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	_, err := dialProvider(ctx, "ws://127.0.0.1", "test-key")
@@ -65,6 +69,7 @@ func TestProviderTimeout(t *testing.T) {
 }
 
 func TestCancelProviderHandshake(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)

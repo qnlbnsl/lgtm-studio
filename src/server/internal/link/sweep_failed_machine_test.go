@@ -13,6 +13,7 @@ import (
 // TestSweepRetentionContinuesAfterFailedDelete holds point 2 of issue 1702. The retention pass goes on
 // to the other machines when one machine's delete fails, as the timeout pass does.
 func TestSweepRetentionContinuesAfterFailedDelete(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	failing := f.machine(t, bytes.Repeat([]byte{1}, 32), "failing retention delete")
 	healthy := f.machine(t, bytes.Repeat([]byte{2}, 32), "healthy retention delete")
@@ -55,6 +56,7 @@ func TestSweepRetentionContinuesAfterFailedDelete(t *testing.T) {
 // TestSweepSkipsFailedMachineOnLaterPages holds point 3 of issue 1702. A machine whose timeout batch
 // failed is not tried again on a later page of the same sweep.
 func TestSweepSkipsFailedMachineOnLaterPages(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	failing := f.machine(t, bytes.Repeat([]byte{1}, 32), "failing on every page")
 	healthy := f.machine(t, bytes.Repeat([]byte{2}, 32), "healthy after the pages")

@@ -14,6 +14,7 @@ import (
 // WorkService: a watch of a project's reviews sends its snapshot, and the owner's decision about a
 // series that does not exist is not_found, not unimplemented.
 func TestReviewsAppRegistration(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	client := lgtmv1connect.NewWorkServiceClient(f.http, f.cfg.PublicURL)
 	watch, err := client.WatchReviews(t.Context(), connect.NewRequest(&webv1.WatchReviewsRequest{ProjectId: "project-1"}))

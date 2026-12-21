@@ -22,6 +22,7 @@ import (
 )
 
 func TestMutationEdits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ lang, source string }{
 		{"go", "package p\n//line other.go:800\nfunc f(a, b int) bool { _ = \"==\"; return a > b }"},
 		{"typescript", "// !==\nconst str = '=='; const re = /[+-]/;\nconst f = (a: number, b: number) => a > b;"},
@@ -39,6 +40,7 @@ func TestMutationEdits(t *testing.T) {
 }
 
 func TestMutationRejectsBuildAndProcessFailures(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ lang, item, output string }{
 		{"go", "fixture [build failed]", "--- FAIL: [build failed] (0.02s)"},
 		{"go", "fixture TestA", "--- FAIL: TestOther (0.01s)"},
@@ -159,8 +161,10 @@ func (m mutationFixture) execute(t *testing.T, archive []byte, pass bool) string
 }
 
 func TestMutationRealFixtures(t *testing.T) {
+	t.Parallel()
 	for _, m := range mutationFixtures() {
 		t.Run(m.language, func(t *testing.T) {
+			t.Parallel()
 			archive := m.archive(t)
 			files, err := archiveFiles(archive)
 			if err != nil {
@@ -190,8 +194,10 @@ func TestMutationRealFixtures(t *testing.T) {
 }
 
 func TestMutationProofFromScheduledJobs(t *testing.T) {
+	t.Parallel()
 	for _, m := range mutationFixtures() {
 		t.Run(m.language, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, "test_mutation_"+m.language)
 			runner := f.addMachine(t, "runner", "linux", "amd64", true)
 			archive, tree := m.archive(t), strings.Repeat("c", 40)
@@ -283,6 +289,7 @@ WHERE l.parent_id = $1 AND mutation_run_id = $2 AND l.tree_id = $3`, runID, chil
 // The original assertion is held until every child finishes. All survivors
 // remain in the findings, even when the same operator occurs on one line.
 func TestMutationSiblingsResolveTogether(t *testing.T) {
+	t.Parallel()
 	m := mutationFixtures()[0]
 	m.files[m.path] = "package fixture\nfunc higher(a,b int) bool {return a > b && a > 0}\n"
 	f := newFixture(t, "test_mutation_siblings")

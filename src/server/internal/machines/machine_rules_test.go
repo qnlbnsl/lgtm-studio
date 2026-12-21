@@ -14,6 +14,7 @@ import (
 // TestNameLookAlikesAreOneName checks that a name written with a combining accent and the same
 // name written with a precomposed letter are one name, so that two machines cannot hold both.
 func TestNameLookAlikesAreOneName(t *testing.T) {
+	t.Parallel()
 	const precomposed, combining = "Café", "Café"
 	for _, in := range []string{precomposed, combining} {
 		if got, err := machines.NormalizeName(in); err != nil || got != precomposed {
@@ -45,6 +46,7 @@ func TestNameLookAlikesAreOneName(t *testing.T) {
 // three rules that the code keeps: one machine per join token, a name on every approved machine,
 // and the three columns of a used token set together.
 func TestSchemaHoldsTheMachineRules(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 1, "box", false)
 	exec := func(statement string, args ...any) error {

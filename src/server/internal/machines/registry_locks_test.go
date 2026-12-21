@@ -69,6 +69,7 @@ func (e *regEnv) startRename(t *testing.T, id, name string) *storetest.Task[rena
 // TestApproveHoldsTheRowLock: two approvals of one waiting machine form one line, decided by the
 // machine's row. The second reads the machine only after the first committed, so it finds it approved.
 func TestApproveHoldsTheRowLock(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 0x41, "box", false)
 
@@ -96,7 +97,9 @@ func TestApproveHoldsTheRowLock(t *testing.T) {
 // TestRenameHoldsTheRowLock: SetName reads the current name under the row lock, so a rename that
 // races an approval or another rename to the same name sees it and changes nothing.
 func TestRenameHoldsTheRowLock(t *testing.T) {
+	t.Parallel()
 	t.Run("against an approval", func(t *testing.T) {
+		t.Parallel()
 		e := newRegEnv(t)
 		m := e.create(t, 0x41, "box", false)
 		release, first := holdWrite(t, e.s, func(ctx context.Context, tx *store.Tx) error {
@@ -117,6 +120,7 @@ func TestRenameHoldsTheRowLock(t *testing.T) {
 	})
 
 	t.Run("against a rename", func(t *testing.T) {
+		t.Parallel()
 		e := newRegEnv(t)
 		m := e.create(t, 0x41, "box", false)
 		if err := e.write(t, func(ctx context.Context, tx *store.Tx) error { return e.reg.SetApproved(ctx, tx, m.ID, "One") }); err != nil {
@@ -148,6 +152,7 @@ func TestRenameHoldsTheRowLock(t *testing.T) {
 // then reads who used the token. Without the lock it returns no machine, and the caller would
 // leave a waiting machine of a revoked token alive.
 func TestRevokeHoldsTheTokenRowLock(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, _ := e.create(t, machines.TokenOptions{})
 	const user = "machine-of-the-use"
@@ -189,6 +194,7 @@ func TestRevokeHoldsTheTokenRowLock(t *testing.T) {
 // TestRegistryNormalizesNames: SetApproved and SetName normalize the name themselves, so a caller
 // that skips the page's normalization still stores a trimmed name and never a bad one.
 func TestRegistryNormalizesNames(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 0x41, "box", false)
 

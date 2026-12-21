@@ -30,7 +30,9 @@ import (
 )
 
 func TestSprintFourRelayRejectsControlForAnotherStream(t *testing.T) {
+	t.Parallel()
 	t.Run("AfterRestart", func(t *testing.T) {
+		t.Parallel()
 		upstream := newRelayPeer(t, false)
 		dir := t.TempDir()
 		first := startReviewRelay(t, upstream.address, dir)
@@ -104,6 +106,7 @@ func TestSprintFourRelayRejectsControlForAnotherStream(t *testing.T) {
 			name = "BeforeAllocation"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			r := &frameRelay{
 				controlPath: filepath.Join(dir, "control.json"),
@@ -152,6 +155,7 @@ func emptyReviewMap[K comparable, V any](_ map[K]V) map[K]V {
 }
 
 func TestSprintFourRelayUsesOnlyOneContractualRefusalTrailer(t *testing.T) {
+	t.Parallel()
 	const header = "Lgtm-Link-Refusal"
 	const reason = "link_revision_mismatch"
 	cases := []struct {
@@ -168,6 +172,7 @@ func TestSprintFourRelayUsesOnlyOneContractualRefusalTrailer(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			public, private, err := ed25519.GenerateKey(rand.Reader)
 			if err != nil {
 				t.Fatal("Could not generate the fixture signing key.")
@@ -252,6 +257,7 @@ func (p reviewRefusalPeer) Open(_ context.Context, stream *connect.BidiStream[li
 }
 
 func TestSprintFourRelaySanitizesMalformedJoin(t *testing.T) {
+	t.Parallel()
 	upstream := newRelayPeer(t, false)
 	relay := startReviewRelay(t, upstream.address, t.TempDir())
 	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
@@ -291,6 +297,7 @@ func TestSprintFourRelaySanitizesMalformedJoin(t *testing.T) {
 }
 
 func TestSprintFourRelayFailsWhenTerminalObservationCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	for _, holdFrames := range []bool{true, false} {
 		name := "Close"
 		if holdFrames {
@@ -408,6 +415,7 @@ func TestSprintFourRelayFailsWhenTerminalObservationCannotBeWritten(t *testing.T
 }
 
 func TestSprintFourRelayObservationsExcludePrivateLinkData(t *testing.T) {
+	t.Parallel()
 	upstream := newRelayPeer(t, false)
 	dir := t.TempDir()
 	client := startReviewRelay(t, upstream.address, dir).client

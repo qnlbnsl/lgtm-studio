@@ -44,6 +44,7 @@ func finishHubWelcome(t *testing.T, h *Hub, handle *Handle) {
 }
 
 func TestHubHoldsOnlyExactLiveStream(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	if h.Holds("machine", "a") {
 		t.Fatal("A missing handle was held.")
@@ -77,6 +78,7 @@ func TestHubHoldsOnlyExactLiveStream(t *testing.T) {
 }
 
 func TestOlderGenerationCannotReplaceNewer(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	b, _, _ := trackHubStream(t, h, "b")
@@ -104,6 +106,7 @@ func TestOlderGenerationCannotReplaceNewer(t *testing.T) {
 }
 
 func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, _, _ := trackHubStream(t, h, "a")
 	b, _, _ := trackHubStream(t, h, "b")
@@ -193,6 +196,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 }
 
 func TestHubUnknownCommitStopsOlderHandle(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	publishHubStream(t, h, a, 1)
@@ -215,6 +219,7 @@ func TestHubUnknownCommitStopsOlderHandle(t *testing.T) {
 }
 
 func TestHubWakeCoalesces(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	publishHubStream(t, h, a, 1)

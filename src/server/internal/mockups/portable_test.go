@@ -8,6 +8,7 @@ import (
 )
 
 func TestPortableInteractiveImport(t *testing.T) {
+	t.Parallel()
 	head := strings.Repeat("d", 40)
 	original := &link.RecordMocksRequest{Commit: head, Note: "private", Screens: []*link.MockScreenRecord{{Id: "one", Name: "Phone", Kind: link.ScreenKind_SCREEN_KIND_PHONE, Path: "design/main.html", States: []*link.MockStateRecord{{Name: "Open", Path: "design/open.html"}}}}, Components: []*link.MockComponentRecord{{Id: "button", Name: "Button", Real: true, DemoPath: "design/button.html", SourcePath: "src/button.tsx", ScreenIds: []string{"one"}}}}
 	data, err := portableIndex(nil, original)

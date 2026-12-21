@@ -139,6 +139,7 @@ func toolCall(start, callID string, tool any) *linkv1.CallToolRequest {
 // A closed start gate is unavailable and keeps no receipt. A later start's call removes the
 // receipts of the earlier start.
 func TestToolReceipts(t *testing.T) {
+	t.Parallel()
 	workers := &fakeWorkers{}
 	f := newToolsFixture(t, "teams_receipts", workers)
 	builder := &linkv1.StartWorkerRequest{
@@ -205,6 +206,7 @@ func TestToolReceipts(t *testing.T) {
 // Each tool maps the Agents part's records to its result, and a caller that is no working lead is
 // refused before any tool runs.
 func TestToolResults(t *testing.T) {
+	t.Parallel()
 	failure := "process_ended"
 	branch := "feature/parser"
 	turn := int64(7)
@@ -255,6 +257,7 @@ func TestToolResults(t *testing.T) {
 }
 
 func TestReadWorkerActiveProgress(t *testing.T) {
+	t.Parallel()
 	at := time.Now().UTC().Truncate(time.Second)
 	w := &fakeWorkers{worker: agents.Worker{ID: testWorker, MachineID: testMachine, State: webv1.AgentState_AGENT_STATE_WORKING, ActiveTurn: proto.Int64(1), Branch: proto.String("team"), ParentBranch: proto.String("project"), Folder: "/team", Progress: "Capturing mockups.", ProgressAt: &at, LastOutputAt: &at, TurnStartedAt: &at}}
 	f := newToolsFixture(t, "worker_progress", w)

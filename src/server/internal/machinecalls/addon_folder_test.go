@@ -13,6 +13,7 @@ import (
 )
 
 func TestAddonFolderUsesOnlySelectedMachine(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	other, _, cancelOther := serveStream(t, hub, "other")
 	defer cancelOther()

@@ -50,6 +50,7 @@ VALUES ($1, 'p1', $2, $3, $4, $5, $6, NULL, NULL, 'working', $7)`, id, machineID
 // builder's commit to the Agents part, and answers the harness and the mark that it chose. A
 // reviewer started without a review task gets no review choice.
 func TestStartReviewerThroughTools(t *testing.T) {
+	t.Parallel()
 	workers := &reviewWorkers{fakeWorkers: &fakeWorkers{}}
 	f := newBoardToolsFixture(t, workers.fakeWorkers)
 	// The Teams part over this stand-in, with a Board over the fixture's store.

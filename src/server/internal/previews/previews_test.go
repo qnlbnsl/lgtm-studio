@@ -192,6 +192,7 @@ func wantCode(t *testing.T, err error, code connect.Code, sentence string) {
 // A preview has a name, a command, a port and a machine. A name is unique in its project, the
 // definition is checked, the machine must be connected, and a preview is changed and removed.
 func TestPreviewsAreKept(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	site, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "pnpm dev", Port: 5173})
 	if err != nil {
@@ -255,6 +256,7 @@ func TestPreviewsAreKept(t *testing.T) {
 }
 
 func TestActivePreviewEdits(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{stateStarting, stateRunning} {
 		current := record{name: "Website", command: "pnpm dev", port: 5173, machineID: desk, state: state}
 		for _, change := range []record{
@@ -276,6 +278,7 @@ func TestActivePreviewEdits(t *testing.T) {
 // Start stores RunPreview with the lead's worktree, and the machine's reports move the state.
 // Stop waits for the machine's report before a change of command is allowed.
 func TestStartStopAndReports(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	site, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "pnpm dev", Port: 5173})
 	if err != nil {
@@ -429,6 +432,7 @@ func TestStartStopAndReports(t *testing.T) {
 }
 
 func TestExpiredPreviewStopKeepsRepositoryBusy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	const repositoryID = "0190a000-0000-7000-8000-0000000000cc"
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
@@ -505,6 +509,7 @@ VALUES ('f2', $1, $2, '/work/store')`, repositoryID, laptop)
 // headers or the frame's key, and the product's answer comes back. An answer that sets the
 // session cookie, a preview that the machine does not hold and a body over 8 MiB are refused.
 func TestFramePassesHTTP(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	site, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "pnpm dev", Port: 5173})
 	if err != nil {

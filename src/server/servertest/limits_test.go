@@ -162,6 +162,7 @@ func requireWithin(t *testing.T, since time.Time, limit time.Duration, what stri
 }
 
 func TestLimitsProjectStart(t *testing.T) {
+	t.Parallel()
 	t.Run("Short", func(t *testing.T) {
 		t.Parallel()
 		f := newLimitsFixture(t, app.Limits{ProjectStart: limitsShort})
@@ -184,6 +185,7 @@ func TestLimitsProjectStart(t *testing.T) {
 }
 
 func TestLimitsAgentTurn(t *testing.T) {
+	t.Parallel()
 	t.Run("Short", func(t *testing.T) {
 		t.Parallel()
 		f := newLimitsFixture(t, app.Limits{AgentTurn: limitsShort})
@@ -271,6 +273,7 @@ func (f *limitsFixture) stopRunningLead(t *testing.T, name string) (string, *lin
 }
 
 func TestLimitsAgentStopAndSweep(t *testing.T) {
+	t.Parallel()
 	t.Run("Short", func(t *testing.T) {
 		t.Parallel()
 		f := newLimitsFixture(t, app.Limits{AgentStop: limitsShort, AgentSweep: limitsShortSweep})
@@ -339,6 +342,7 @@ func (f *limitsFixture) beginUnansweredCreation(t *testing.T, name string) (*sto
 }
 
 func TestLimitsFolderWait(t *testing.T) {
+	t.Parallel()
 	t.Run("Short", func(t *testing.T) {
 		t.Parallel()
 		f := newLimitsFixture(t, app.Limits{FolderWait: limitsShort})

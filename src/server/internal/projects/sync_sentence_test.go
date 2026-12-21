@@ -11,6 +11,7 @@ import (
 // TestTheSyncSentenceNamesTheFaultOfTheFolder: the local sync after a hosted merge says which fault
 // of the rule of identity refused the main checkout (issue 2033).
 func TestTheSyncSentenceNamesTheFaultOfTheFolder(t *testing.T) {
+	t.Parallel()
 	const opening = "GitHub merged the pull request. The local base checkout was not updated. "
 	for reason, want := range map[webv1.MergeRefusalReason]string{
 		webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING:       opening + foldertarget.FolderGoneSentence,

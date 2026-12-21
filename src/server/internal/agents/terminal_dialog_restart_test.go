@@ -13,6 +13,7 @@ import (
 // dialog. The server's start and each sweep then forget it, and it counts again only once the
 // machine is connected again and its inventory has checked it again.
 func TestShownDialogDoesNotOutliveARestart(t *testing.T) {
+	t.Parallel()
 	f, _, native, start := newChangedInteractiveAgent(t)
 	f.caughtUp(t, native, true)
 	reportDialog(t, f, native, start, linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING, dialogFirst)

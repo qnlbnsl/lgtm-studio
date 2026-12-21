@@ -14,6 +14,7 @@ const actionRun = "0190a000-0000-7000-8000-0000000000c3"
 // The two commands of action runs keep their declared fields, and a command outside their bounds
 // is refused. Stage 2, part 9, sprint F.
 func TestActionCommandsKeepTheirFields(t *testing.T) {
+	t.Parallel()
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
 		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "lgtm/shop"}
 	kind, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
@@ -41,6 +42,7 @@ func TestActionCommandsKeepTheirFields(t *testing.T) {
 
 // The three reports of a run are routed when their shape is valid, and dropped otherwise.
 func TestActionReportsAreBounded(t *testing.T) {
+	t.Parallel()
 	exit := int32(1)
 	cases := []struct {
 		name  string
@@ -75,6 +77,7 @@ func TestActionReportsAreBounded(t *testing.T) {
 // a name that GitHub would not allow. The second rehearsal of the move found every run named
 // local/<folder>, because the rebuilt command dropped the field.
 func TestRunActionKeepsTheRepositoryName(t *testing.T) {
+	t.Parallel()
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
 		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "main", Repository: "example-owner/storefront"}
 	_, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})

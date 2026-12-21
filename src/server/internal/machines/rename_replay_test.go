@@ -10,6 +10,7 @@ import (
 )
 
 func TestRenameClientReplaysSavedReply(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	m := f.create(t, 0x41, "rename-replay.example.test", false)
 	approve := &webv1.ApproveClientRequest{Id: m.ID, Name: "Original"}

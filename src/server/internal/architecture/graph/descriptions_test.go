@@ -32,6 +32,7 @@ func describeAll(g *Graph) []Description {
 // TestDescriptionsProgressAndReuse covers the required items, the progress, the reuse across a
 // rebuild, an edit inside a body, a changed interface, a moved file and a deleted file.
 func TestDescriptionsProgressAndReuse(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	g := buildShop(t, scan, nil)
 	done, required, review := g.DescriptionProgress()
@@ -134,6 +135,7 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 // TestDescriptionsNotRequiredWithoutAgent keeps a folder map honest: it needs no descriptions and
 // reports no description gap, because the analysis that would write them did not run.
 func TestDescriptionsNotRequiredWithoutAgent(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{ID: "g", Scan: shopScan()})
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +147,7 @@ func TestDescriptionsNotRequiredWithoutAgent(t *testing.T) {
 
 // TestCheckDescription refuses names and sentences that only repeat what the scan knows.
 func TestCheckDescription(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	target, ok := g.DescriptionTarget("server/orders/store.go")
 	if !ok || !target.Required || target.Kind != "file" {

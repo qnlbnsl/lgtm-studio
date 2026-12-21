@@ -46,6 +46,7 @@ func writeFile(t *testing.T, path string, data []byte) {
 // The first valid file in the order repository, server, shipped is the effective workflow. A file
 // that is not valid falls back to the next one, with its file and reason and one fixed log line.
 func TestOrderOfOverrides(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	var logged bytes.Buffer
 	library := workflow.New(folder, slog.New(slog.NewTextHandler(&logged, nil)))

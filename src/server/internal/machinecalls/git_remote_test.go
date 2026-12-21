@@ -10,6 +10,7 @@ import (
 )
 
 func TestGitRemoteCapabilityFencesMachineCalls(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	open := func(streamID string, supports bool) *fakeStream {
 		t.Helper()

@@ -10,6 +10,7 @@ import (
 // product. A page over plain HTTP at any host name or address of the network signs in, because its
 // Origin names the address that the request itself was sent to.
 func TestPlainOriginAtTheRequestHostIsAdmitted(t *testing.T) {
+	t.Parallel()
 	p := mustPolicy(t, "http://127.0.0.1:8787", nil)
 	for _, c := range []struct {
 		name, origin, host string
@@ -31,6 +32,7 @@ func TestPlainOriginAtTheRequestHostIsAdmitted(t *testing.T) {
 		{name: "only a dot", origin: "http://.:8787", host: ".:8787", refuse: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r := originRequest(c.origin)
 			r.Host = c.host
 			mode, err := p.Check(r)
@@ -53,6 +55,7 @@ func TestPlainOriginAtTheRequestHostIsAdmitted(t *testing.T) {
 
 // The public origin may be a plain HTTP address of the local network.
 func TestPlainNetworkPublicOrigin(t *testing.T) {
+	t.Parallel()
 	p := mustPolicy(t, "http://studio.example.test:8787", []string{"http://studio.example.test:9000"})
 	runOriginCases(t, p, []originCase{
 		{name: "public", origin: "http://studio.example.test:8787", mode: plainMode},
@@ -63,6 +66,7 @@ func TestPlainNetworkPublicOrigin(t *testing.T) {
 }
 
 func TestPlainSameOriginReturnsTheCanonicalOrigin(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ origin, host, want string }{
 		{"http://Studio.Example.Test:8787", "studio.example.test:8787", "http://studio.example.test:8787"},
 		{"http://studio.example.test:80", "studio.example.test", "http://studio.example.test"},
@@ -79,6 +83,7 @@ func TestPlainSameOriginReturnsTheCanonicalOrigin(t *testing.T) {
 // Only a page of this computer's HTTPS listener, at the request's own host, names its loopback
 // origin for its frames.
 func TestLoopbackSecureSameOrigin(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		origin, host, want string
 	}{

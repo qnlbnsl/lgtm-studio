@@ -47,6 +47,7 @@ func remoteAnswer(state linkv1.GitRemoteState, head string) machinecalls.Result 
 }
 
 func TestOperateGitRemoteFetchReplay(t *testing.T) {
+	t.Parallel()
 	f := remoteFixture(t)
 	req := keyed(f, remoteRequest(remoteFetch))
 	f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
@@ -73,6 +74,7 @@ func TestOperateGitRemoteFetchReplay(t *testing.T) {
 }
 
 func TestOperateGitRemoteRefusals(t *testing.T) {
+	t.Parallel()
 	f := remoteFixture(t)
 	msg := remoteRequest(remotePush)
 	main := proto.CloneOf(msg)
@@ -116,6 +118,7 @@ func TestOperateGitRemoteRefusals(t *testing.T) {
 }
 
 func TestOperateGitRemoteReconcilesLostReply(t *testing.T) {
+	t.Parallel()
 	f := remoteFixture(t)
 	req := keyed(f, remoteRequest(webv1.GitRemoteOperation_GIT_REMOTE_OPERATION_PULL))
 	f.machines.answer = func(call machineCall) (machinecalls.Result, error) {
@@ -155,6 +158,7 @@ func (q *remoteQueue) EnqueueCommand(_ context.Context, _ *store.Tx, _ string, c
 }
 
 func TestOperateGitRemoteQueuesOnePush(t *testing.T) {
+	t.Parallel()
 	f := remoteFixture(t)
 	queue := new(remoteQueue)
 	f.git.SetRemoteCommands(queue)

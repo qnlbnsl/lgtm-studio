@@ -16,9 +16,11 @@ import (
 )
 
 func TestProjectClient(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	waiting := e.create(t, 0x21, "waiting-box", true)
 	t.Run("waiting", func(t *testing.T) {
+		// Serial. The cases share the machine records and their state.
 		want := &lgtmv1.Client{
 			Id: waiting.ID, Name: "waiting-box", TokenId: "token-waiting-box", HostsServer: true,
 			State: lgtmv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL,
@@ -33,6 +35,7 @@ func TestProjectClient(t *testing.T) {
 		t.Fatalf("Approving the fixture machine failed: %v", err)
 	}
 	t.Run("approved without presence", func(t *testing.T) {
+		// Serial. The cases share the machine records and their state.
 		want := &lgtmv1.Client{
 			Id: waiting.ID, Name: "Approved Box", HostsServer: true,
 			State: lgtmv1.ClientState_CLIENT_STATE_OFFLINE,
@@ -61,6 +64,7 @@ func TestProjectClient(t *testing.T) {
 		{"cap the largest value", math.MaxUint64, math.MaxUint32},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			facts, err := proto.Marshal(&linkv1.Facts{
 				Os: "Linux", Cores: 8, MemoryBytes: tc.bytes, ClientVersion: "0.3.1", Workspace: "workspace", AgentLimit: 3,
 			})

@@ -27,6 +27,7 @@ import (
 const watchRefreshReference = "refresh"
 
 func TestProjectWatchAttachment(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	origin := repositoryOrigin{remote: new("https://example.test/watch.git"), first: new("first-commit")}
 	add := func(machineID string, stream *reportStream, target *string, path string) *webv1.AddRepositoryResponse {
@@ -113,6 +114,7 @@ func requireProjectWatchAborted(t *testing.T, stream *connect.ServerStreamForCli
 }
 
 func TestProjectWatchExplicitRefresh(t *testing.T) {
+	t.Parallel()
 	db := newProjectWatchStore(t, nil)
 	seed := seedProjectWatchRemoval(t, db)
 	sessions := auth.NewSessions(db, auth.Password{})
@@ -130,6 +132,7 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 	requireProjectWatchSnapshot(t, nextProjectWatch(t, reopened, "the replacement snapshot after refresh"), position, seed.survivor)
 
 	t.Run("RepositoryLoadOutsideWatch", func(t *testing.T) {
+		t.Parallel()
 		f := newReportFixture(t, reportControls{})
 		const path = "/workspace/refresh-loader-probe"
 		folder := watchSeedFolder(t, path)
@@ -155,11 +158,13 @@ func TestProjectWatchExplicitRefresh(t *testing.T) {
 }
 
 func TestRepositoryWatchRemovalRefresh(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name        string
 		memberships int
 	}{{"SingleFolder", 1}, {"LargeMembership", 254}} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			f := newRemovalFixture(t, false)
 			project, repository := seedHeldRemovalProject(t, f.reportFixture)
 			peer := f.registerPeer(t, "Machine with the remaining checkout")
@@ -200,11 +205,13 @@ func TestRepositoryWatchRemovalRefresh(t *testing.T) {
 }
 
 func TestProjectWatchSeededRemoval(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name     string
 		rollback bool
 	}{{"commit", false}, {"rollback", true}} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			db := newProjectWatchStore(t, nil)
 			seed := seedProjectWatchRemoval(t, db)
 			sessions := auth.NewSessions(db, auth.Password{})
@@ -353,11 +360,13 @@ func appendUnrelatedProjectWatchReferences(t *testing.T, db *store.Store, count 
 }
 
 func TestProjectWatchLagAndReopen(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name   string
 		cutoff bool
 	}{{"reference_2047_stays_open", false}, {"reference_2048_aborts_and_reopens", true}} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			db := newProjectWatchStore(t, nil)
 			sessions := auth.NewSessions(db, auth.Password{})
 			base, _ := watchSessionContext(t, sessions)

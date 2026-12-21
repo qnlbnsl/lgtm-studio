@@ -22,6 +22,7 @@ func (f *fixture) setApproval(key, digest string, allow bool) error {
 }
 
 func TestRunRequiresTheSelectedWorkflowEvenWhenApproved(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pl := place{projectID: "p1"}
 	f.list(pl)
@@ -38,6 +39,7 @@ func TestRunRequiresTheSelectedWorkflowEvenWhenApproved(t *testing.T) {
 }
 
 func TestWithdrawalStopsQueuedAndAutomaticRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pl := place{projectID: "p1"}
 	f.list(pl)
@@ -67,6 +69,7 @@ func TestWithdrawalStopsQueuedAndAutomaticRuns(t *testing.T) {
 }
 
 func TestDeliveryRequiresCurrentApprovalOfTheQueuedRevision(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.list(place{projectID: "p1"})
 	f.list(place{repositoryID: "r1"})

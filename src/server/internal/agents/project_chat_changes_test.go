@@ -13,6 +13,7 @@ import (
 )
 
 func TestProjectChatChangesStayInLeadThread(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	parent := f.idleLead(t, f.connected)
 	for _, role := range []string{"project_chat", "repository_chat", "global_chat"} {
@@ -41,6 +42,7 @@ SELECT note_subject FROM thread_items WHERE agent_id = $1 AND kind = 'note' AND 
 }
 
 func TestProjectChatSubjectBounds(t *testing.T) {
+	t.Parallel()
 	subject := projectChatSubject(&linkv1.TurnEnded{
 		ProjectChatChangedPaths: []string{"../outside", "a\nb", ".git/HEAD", strings.Repeat("é", 520)},
 	})

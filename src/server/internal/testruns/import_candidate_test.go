@@ -11,6 +11,7 @@ import (
 )
 
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "candidate")
 	head := strings.Repeat("a", 40)
 	data := []byte("candidate")
@@ -96,6 +97,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 }
 
 func TestImportBaselineOutcomes(t *testing.T) {
+	t.Parallel()
 	if baselineState("passed", 1, 0, 0, 1, 0) != "not run" ||
 		baselineState("failed", 4, 2, 1, 0, 1) != "partial" ||
 		baselineState("failed", 4, 2, 1, 1, 0) != "executed" ||
@@ -106,8 +108,10 @@ func TestImportBaselineOutcomes(t *testing.T) {
 }
 
 func TestImportBaselinePreparationRecovery(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
 			var f *fixture
 			if engine == "SQLite" {
 				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))

@@ -28,6 +28,7 @@ import (
 // out. A window of another model holds nothing. Once the reset has passed, the next sweep sends
 // the owner's message as a turn of its own, and the notice waits for the next turn.
 func TestOutOfUsageAccountHoldsIdleAgents(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), usage.Migrations()), "The Usage schema could not be added.")

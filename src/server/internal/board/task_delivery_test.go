@@ -22,8 +22,15 @@ func personalWorkflow(t *testing.T) *fixture {
 }
 
 func TestTaskDelivery(t *testing.T) {
-	t.Run("Personal", func(t *testing.T) { testTaskDelivery(t, personalWorkflow(t)) })
-	t.Run("Connect", func(t *testing.T) { testTaskDelivery(t, newFixture(t)) })
+	t.Parallel()
+	t.Run("Personal", func(t *testing.T) {
+		t.Parallel()
+		testTaskDelivery(t, personalWorkflow(t))
+	})
+	t.Run("Connect", func(t *testing.T) {
+		t.Parallel()
+		testTaskDelivery(t, newFixture(t))
+	})
 }
 
 func testTaskDelivery(t *testing.T, f *fixture) {
@@ -96,11 +103,13 @@ func testTaskDelivery(t *testing.T, f *fixture) {
 }
 
 func TestAssignmentExpiresOnRelease(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		fixture func(*testing.T) *fixture
 	}{{"Personal", personalWorkflow}, {"Connect", newFixture}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := tc.fixture(t)
 			sprint := f.plan(lead, "Assigned")
 			id := f.add(sprint.SprintId, build("One", nil))[0].TaskId

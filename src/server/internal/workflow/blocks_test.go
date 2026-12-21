@@ -36,6 +36,7 @@ func withBlocks(t *testing.T) *webv1.Workflow {
 // A phase without blocks is one block: its own steps, done by its lead. A phase with blocks has
 // them in their order.
 func TestBlocksOfAPhase(t *testing.T) {
+	t.Parallel()
 	shipped := workflow.Shipped().Workflow
 	for _, c := range []struct {
 		phase string
@@ -70,6 +71,7 @@ func TestBlocksOfAPhase(t *testing.T) {
 
 // A workflow file with blocks is read, and its blocks keep their roles and steps.
 func TestParseBlocks(t *testing.T) {
+	t.Parallel()
 	body, err := workflow.Marshal(withBlocks(t))
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +90,7 @@ func TestParseBlocks(t *testing.T) {
 
 // Each rule of a block and of a move between blocks has its problem, naming its place.
 func TestBlockProblems(t *testing.T) {
+	t.Parallel()
 	if problems := workflow.Problems(withBlocks(t)); len(problems) != 0 {
 		t.Fatalf("A valid workflow with blocks has problems: %q", problems)
 	}
@@ -137,6 +140,7 @@ func TestBlockProblems(t *testing.T) {
 		}, "names a block that its phase does not have."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			w := withBlocks(t)
 			c.change(w)
 			problems := workflow.Problems(w)
@@ -153,6 +157,7 @@ func TestBlockProblems(t *testing.T) {
 // The lead of a phase with blocks receives each block with its role and steps, in order, after the
 // phase's own steps. A move from a block names its blocks.
 func TestStepsMessageRunsBlocks(t *testing.T) {
+	t.Parallel()
 	text := workflow.StepsMessage(withBlocks(t), "build", "Sprint 1 entered 4 Build.")
 	order := []string{
 		"Sprint 1 entered 4 Build.",

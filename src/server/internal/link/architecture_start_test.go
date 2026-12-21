@@ -11,6 +11,7 @@ import (
 // The dedicated Architecture agent starts as a global chat with its own tool set. It gets no
 // checkout, no write access and no other tool set, and no other kind of start may carry its tools.
 func TestTheArchitectureAgentStartsOnlyAsAReadOnlyGlobalChat(t *testing.T) {
+	t.Parallel()
 	dedicated := &linkv1.StartAgent{
 		AgentId: revisionFourAgent, ChatId: revisionFourItem, GlobalChat: true,
 		Harness: "claude", SignInId: proto.String(revisionFourStart), Goal: "Name the parts of the repository.",

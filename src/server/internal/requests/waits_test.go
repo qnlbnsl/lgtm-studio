@@ -16,6 +16,7 @@ import (
 // Requests part, issue 1904: the open requests of each agent, oldest first, with their identifiers
 // and the title that the website shows, and no entry once every request closed.
 func TestWaitsReadOldestOpenRequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	builder := f.agent(t, lead.id, levelAsk)
@@ -65,6 +66,7 @@ func TestWaitsReadOldestOpenRequest(t *testing.T) {
 
 // TestWaitTextFollowsTheWebsite checks the short text of each shape of request.
 func TestWaitTextFollowsTheWebsite(t *testing.T) {
+	t.Parallel()
 	permission := mustMarshal(t, &linkv1.PermissionAsked{Title: "Edit main.go"})
 	one := mustMarshal(t, &linkv1.QuestionAsked{Message: "m", Questions: []*linkv1.Question{{Text: "Which one?"}}})
 	several := mustMarshal(t, &linkv1.QuestionAsked{Message: "Two questions", Questions: []*linkv1.Question{{Text: "a"}, {Text: "b"}}})

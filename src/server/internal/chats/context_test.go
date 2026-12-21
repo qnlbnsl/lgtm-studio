@@ -15,6 +15,7 @@ import (
 )
 
 func TestOverallOpeningNeedsNoParent(t *testing.T) {
+	t.Parallel()
 	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, Text: "Owner message"}
 	got, err := openingContext(t.Context(), nil, req)
 	if err != nil || !strings.Contains(got, "scratch folder") || strings.Contains(got, req.Text) {
@@ -23,6 +24,7 @@ func TestOverallOpeningNeedsNoParent(t *testing.T) {
 }
 
 func TestRepositoryOpeningSeedsOnceFromCanonicalThread(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "repository_opening")
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -97,6 +99,7 @@ INSERT INTO thread_items VALUES
 }
 
 func TestProjectOpeningUsesOnlyScopedRecords(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "project_opening")
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		// No thread table exists in this fixture. A project brief never reads one.
@@ -165,6 +168,7 @@ INSERT INTO agents VALUES ('lead','work','Excluded lead','lead'), ('worker','wor
 }
 
 func TestPullReviewScope(t *testing.T) {
+	t.Parallel()
 	const id = "0190a000-0000-7000-8000-000000000001"
 	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: id, SignInId: id, Harness: "codex", PullReview: id + "/12/" + strings.Repeat("1", 40) + "/" + strings.Repeat("2", 40)}
 	opening, err := openingContext(t.Context(), nil, req)

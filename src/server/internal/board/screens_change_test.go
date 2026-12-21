@@ -17,6 +17,7 @@ import (
 )
 
 func TestSprintPlanningScreenDecision(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("Create the stand-in mockup revisions table", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `

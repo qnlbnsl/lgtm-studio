@@ -13,6 +13,7 @@ import (
 )
 
 func TestCommandSendPoolServesOldestLiveWaiter(t *testing.T) {
+	t.Parallel()
 	first, second := newCommandWireProbe(), newCommandWireProbe()
 	dispatching := make(chan context.Context, 1)
 	held, releaseDispatch := storetest.Signal(t)

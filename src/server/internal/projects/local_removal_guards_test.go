@@ -12,6 +12,7 @@ import (
 )
 
 func TestRemoveLocalRepositoryWaitsForOpenMerges(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)
@@ -38,6 +39,7 @@ SELECT NOT archived AND folder_id = $2 FROM projects WHERE id = $1`, project, fo
 }
 
 func TestRemoveLocalRepositoryAfterItsLastMachine(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)

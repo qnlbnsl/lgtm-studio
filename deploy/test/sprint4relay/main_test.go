@@ -75,7 +75,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
+	t.Parallel()
 	t.Run("SelectsFrames", func(t *testing.T) {
+		t.Parallel()
 		upstream := newRelayPeer(t, false)
 		client, controlDir := startRelay(t, upstream.address, nil)
 		serverKey := checkJoin(t, client, upstream, false)
@@ -170,6 +172,7 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 	})
 
 	t.Run("DiscardsOnConnectionClose", func(t *testing.T) {
+		t.Parallel()
 		upstream := newRelayPeer(t, false)
 		client, controlDir := startRelay(t, upstream.address, nil)
 		serverKey := checkJoin(t, client, upstream, false)
@@ -231,6 +234,7 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 	})
 
 	t.Run("PreservesRefusals", func(t *testing.T) {
+		t.Parallel()
 		upstream := newRelayPeer(t, true)
 		client, _ := startRelay(t, upstream.address, nil)
 		serverKey := checkJoin(t, client, upstream, true)
@@ -246,14 +250,17 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 	})
 
 	t.Run("TLSFlags", func(t *testing.T) {
+		t.Parallel()
 		upstream := newRelayPeer(t, true)
 		config, pair := fixtureTLS(t, upstream.serverKey)
 		t.Run("Paired", func(t *testing.T) {
+			t.Parallel()
 			client, _ := startRelay(t, upstream.address, config, pair...)
 			checkJoin(t, client, upstream, false)
 		})
 		for _, flags := range [][]string{pair[:2], pair[2:]} {
 			t.Run(strings.TrimPrefix(flags[0], "--"), func(t *testing.T) {
+				t.Parallel()
 				ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
 				defer cancel()
 				child := relayCommand(t, ctx, "127.0.0.1:0", upstream.address, t.TempDir(), flags...)

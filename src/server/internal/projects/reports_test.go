@@ -351,12 +351,14 @@ func expectedReportFacts() *webv1.FolderFacts {
 }
 
 func TestProjectReportIdentityAndFacts(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	op := f.admit(t, "identity and facts", false)
 	crossed := f.admit(t, "second operation", false)
 	before, crossedBefore := f.row(t, op), f.row(t, crossed)
 
 	t.Run("WrongMachineReport", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		other := f.registerPeer(t, "Other report fixture")
 		foreign := f.open(t, other, 0)
 		sendFolderReport(t, foreign, 1, op.facts())
@@ -418,6 +420,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	var mark uint64
 	for _, sample := range ineffective {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			mark++
 			seen := op.facts()
 			sample.edit(seen)
@@ -442,6 +445,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	}
 
 	t.Run("DirtyNonMainAndByteLimits", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		mark++
 		seen := op.facts()
 		seen.GetFacts().ResolvedPath, seen.GetFacts().Remote = resolvedEdge, new(remoteEdge)
@@ -466,6 +470,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	})
 
 	t.Run("DetachedAndUnconfigured", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		mark++
 		seen := crossed.facts()
 		facts := seen.GetFacts()
@@ -478,6 +483,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	})
 
 	t.Run("WithheldOrigin", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		withheld := f.admit(t, "withheld origin", false)
 		mark++
 		seen := withheld.facts()
@@ -490,6 +496,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	})
 
 	t.Run("AbsoluteShorthand", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		shorthand := f.admit(t, "absolute shorthand", false)
 		mark++
 		const origin = "example.test:/git/Checkout.git"
@@ -508,6 +515,7 @@ func TestProjectReportIdentityAndFacts(t *testing.T) {
 	f.requireNoMembership(t)
 
 	t.Run("AddAttachmentError", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		add := f.admit(t, "valid add", true)
 		before := f.row(t, add)
 		// Item 4 uses the temporary attachment error. Once item 5 replaces the
@@ -534,6 +542,7 @@ func (f *reportFixture) exec(t *testing.T, sql string, args ...any) {
 }
 
 func TestProjectFolderSettlement(t *testing.T) {
+	t.Parallel()
 	t.Run("AllOutcomes", testProjectReportOutcomes)
 	t.Run("ReportRefusals", testProjectReportRefusals)
 	t.Run("WrongMachine", testProjectReportWrongMachine)
@@ -543,6 +552,7 @@ func TestProjectFolderSettlement(t *testing.T) {
 }
 
 func testProjectReportOutcomes(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{dispatch: true})
 	const (
 		notTaken = "The machine did not take the folder command."
@@ -560,6 +570,7 @@ func testProjectReportOutcomes(t *testing.T) {
 	}
 	for _, sample := range wire {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			op := f.admit(t, sample.name, false)
 			command := f.deliver(t, op)
 			sendReportResult(t, f.stream, op.command, command.GetAttempt(), sample.outcome, 0)
@@ -569,6 +580,7 @@ func testProjectReportOutcomes(t *testing.T) {
 		})
 	}
 	t.Run("timed_out", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		op := f.admit(t, "timed out", false)
 		f.exec(t, `UPDATE link_commands SET created_at = clock_timestamp() - interval '2 days',
 expires_at = clock_timestamp() - interval '1 day' WHERE id = $1`, op.command)
@@ -579,6 +591,7 @@ expires_at = clock_timestamp() - interval '1 day' WHERE id = $1`, op.command)
 		f.requireFailure(t, op, "unknown", connect.CodeDeadlineExceeded, unknown)
 	})
 	t.Run("removed", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		op := f.admit(t, "removed", false)
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 			if err := f.registry.Delete(ctx, tx, f.machine); err != nil {
@@ -595,6 +608,7 @@ expires_at = clock_timestamp() - interval '1 day' WHERE id = $1`, op.command)
 }
 
 func testProjectReportRefusals(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	refusals := []struct {
 		key, sentence string
@@ -608,6 +622,7 @@ func testProjectReportRefusals(t *testing.T) {
 	}
 	for i, sample := range refusals {
 		t.Run(sample.key, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			// The non-repository Add refusal must settle without reaching attachment.
 			op := f.admit(t, sample.key, sample.refusal == linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_A_GIT_REPOSITORY)
 			mark := uint64(i + 1)
@@ -622,6 +637,7 @@ func testProjectReportRefusals(t *testing.T) {
 }
 
 func testProjectReportWrongMachine(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{dispatch: true})
 	op := f.admit(t, "wrong machine outcome", false)
 	command := f.deliver(t, op)
@@ -655,6 +671,7 @@ func testProjectReportWrongMachine(t *testing.T) {
 }
 
 func testProjectStagedReport(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{dispatch: true})
 	op := f.admit(t, "staged report", false)
 	command := f.deliver(t, op)
@@ -689,6 +706,7 @@ func testProjectStagedReport(t *testing.T) {
 }
 
 func testProjectLateReport(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{dispatch: true})
 	op := f.admit(t, "late report", false)
 	command := f.deliver(t, op)
@@ -706,6 +724,7 @@ func testProjectLateReport(t *testing.T) {
 }
 
 func testProjectSettlementStorageError(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{dispatch: true})
 	op := f.admit(t, "settlement write error", false)
 	command := f.deliver(t, op)
@@ -738,6 +757,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_refuse_operation_update();`)
 }
 
 func TestProjectReportRollback(t *testing.T) {
+	t.Parallel()
 	var fail atomic.Bool
 	var callbacks, writesSeen, acks atomic.Int32
 	f := newReportFixture(t, reportControls{

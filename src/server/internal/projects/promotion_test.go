@@ -7,6 +7,7 @@ import (
 )
 
 func TestPromotionPromptPreservesApprovedGoalAndSteps(t *testing.T) {
+	t.Parallel()
 	const ending = "  Approved goal.\n\nFirst phase steps.  "
 	for _, size := range []int{len(ending), maxProjectGoalBytes - 300, maxProjectGoalBytes} {
 		prompt := strings.Repeat("x", size-len(ending)) + ending

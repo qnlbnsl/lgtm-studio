@@ -18,6 +18,7 @@ import (
 // identifier sorts before its lead's. Every lost agent carries the time of its loss until it is
 // resumed. A start that the restart interrupted is lost too.
 func TestRunChangedLostAgents(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	changes := 0

@@ -109,6 +109,7 @@ func purge(t *testing.T, db *store.Store, b *board.Board) {
 }
 
 func TestPurgePostReplacesEveryStoredCopy(t *testing.T) {
+	t.Parallel()
 	db, b := purgeFixture(t)
 	wake := "Post post from Lead in Direct, a question:\n\n" + originalPost
 	// An automatic restart sends a wake again without its post's identifier, here with the line
@@ -280,6 +281,7 @@ ORDER BY c.table_name, c.column_name`)
 }
 
 func TestPurgePostUpdatesAnOpenWatch(t *testing.T) {
+	t.Parallel()
 	db, b := purgeFixture(t)
 	follower, err := store.StartFollower(t.Context(), db, nil)
 	if err != nil {

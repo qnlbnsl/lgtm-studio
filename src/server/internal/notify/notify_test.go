@@ -281,6 +281,7 @@ VALUES ($1, 'project', 'machine', 'Builder 1', 'claude', 3, 'failed', $1 || '-st
 }
 
 func TestRepositoryAgentSignInNotificationPointsToStudio(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_claude_sign_in", true)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_AGENT_FAILED}, nil)
 	f.exec(nil, `UPDATE projects SET kind = 'repository' WHERE id = 'project'`)
@@ -353,6 +354,7 @@ func inState(event lgtmv1.NotifyEvent, state lgtmv1.DeliveryState) func([]*lgtmv
 // The settings start with ntfy off and the default events. The token goes to OpenBao, the page
 // learns only that it is set, a stale revision is refused, and bad values are refused.
 func TestNotificationSettings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_settings", false)
 	ctx := t.Context()
 	first := f.settings()
@@ -434,6 +436,7 @@ func contains(data []byte, text string) bool {
 // A test reaches the stand-in with the token, and a refusal comes back as the reason (checks E1
 // and E2 of the server's side).
 func TestSendTestNotification(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_test_send", false)
 	ctx := t.Context()
 	_, err := f.service.SendTestNotification(ctx, connect.NewRequest(&lgtmv1.SendTestNotificationRequest{Carrier: lgtmv1.NotifyCarrier_NOTIFY_CARRIER_NTFY}))
@@ -458,6 +461,7 @@ func TestSendTestNotification(t *testing.T) {
 
 // A question reaches ntfy with its title and its full link. Closing it later sends nothing more.
 func TestQuestionReachesNtfy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_question", true)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.askQuestion("q1", "Which colour should the bell be?")
@@ -486,6 +490,7 @@ func TestQuestionReachesNtfy(t *testing.T) {
 // A refusal is tried again after the retry delay. Two refusals leave the notification failed with
 // the server's reason, and the owner's retry sends it (check E4 of the server's side).
 func TestRetries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_retries", true)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.ntfy.setRefusals(1)
@@ -529,6 +534,7 @@ func TestRetries(t *testing.T) {
 // An event that is off makes nothing. A question in quiet hours is held and sent at their end,
 // unless its work closed. An agent failure with the bypass is sent at once (check E3).
 func TestEventsAndQuietHours(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "notify_quiet", true)
 	now := time.Now().UTC()
 	quiet := &lgtmv1.QuietHours{On: true, Start: now.Add(-time.Hour).Format("15:04"), End: now.Add(time.Hour).Format("15:04"),
@@ -590,6 +596,7 @@ func TestEventsAndQuietHours(t *testing.T) {
 
 // Quiet hours cover a window that may pass midnight, in the time zone of the settings.
 func TestInQuiet(t *testing.T) {
+	t.Parallel()
 	at := func(value string) time.Time {
 		parsed, err := time.Parse(time.RFC3339, value)
 		if err != nil {
@@ -620,6 +627,7 @@ func TestInQuiet(t *testing.T) {
 
 // The first run's mark and the dismissed invitation are kept in the service's settings.
 func TestFirstRunMark(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "notify_first_run", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
 	req := connect.NewRequest(&lgtmv1.SetServiceSettingsRequest{BaseRevision: 1, Settings: &lgtmv1.ServiceSettings{
@@ -642,6 +650,7 @@ func TestFirstRunMark(t *testing.T) {
 // The test OpenBao grants the token of ntfy as the server's policy does: the token is written,
 // read and deleted, and a sibling name under notifications/ is refused.
 func TestNtfyTokenGrant(t *testing.T) {
+	t.Parallel()
 	address, file := vaulttest.Start(t, [32]byte{7})
 	client, err := vault.Open(address, file, false)
 	if err != nil {

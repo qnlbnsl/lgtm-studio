@@ -260,6 +260,7 @@ func labelled(path string, label linkv1.FileLabel) *linkv1.LabeledPath {
 // with "The file is in Git." Removing a label sends the rest. A call needs a request key, a valid
 // path and a known repository.
 func TestSetFileLabel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	both := map[string]string{f.one: folderOne, f.two: folderTwo}
 
@@ -321,6 +322,7 @@ func TestSetFileLabel(t *testing.T) {
 // After a Welcome, each folder of the machine whose repository has a revision receives FileLabels
 // with the current revision. A machine whose repositories never had labels receives nothing.
 func TestLabelsAfterWelcome(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admit := func(machineID string) []sentCommand {
 		t.Helper()
@@ -342,6 +344,7 @@ func TestLabelsAfterWelcome(t *testing.T) {
 // A listing gives each entry the label that covers it: its own, or a folder's above it, in every
 // checkout of the repository.
 func TestListFolderCarriesLabels(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.inner.folders[""] = []*lgtmv1.FileEntry{
 		{Name: "notes", Kind: lgtmv1.FileEntryKind_FILE_ENTRY_KIND_FOLDER},
@@ -381,6 +384,7 @@ func TestListFolderCarriesLabels(t *testing.T) {
 // asked, also when it calls again. After "Allow once" the next call returns the path for the
 // client's copy, once; the call after it asks again. After "Deny" the next call is refused.
 func TestRequestPersonalFile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.label(t, "notes", lgtmv1.FileLabel_FILE_LABEL_PERSONAL); err != nil {
 		t.Fatal(err)
@@ -469,6 +473,7 @@ func TestRequestPersonalFile(t *testing.T) {
 // target, so the client resolves the archive by the attachment (review of issue 2033). A restore
 // carries the identifier of its receipt, and a path that is taken is refused.
 func TestArchiveCalls(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	changed := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	f.machines.answer = func(call *linkv1.MachineCall) *linkv1.CallReply {

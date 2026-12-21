@@ -34,6 +34,7 @@ func (flowMachine) Call(_ context.Context, machine string, req machinecalls.Requ
 }
 
 func TestDesignFlowFrameServesOnlyTheRecordedPageAtItsCommit(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "flow_frame", projects.Migrations(), Migrations())
 	commit := strings.Repeat("a", 40)
 	data, err := proto.Marshal(&linkv1.RecordDesignRequest{
@@ -92,6 +93,7 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 }
 
 func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "mock_frame_team", projects.Migrations(), Migrations())
 	ctx := t.Context()
 	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

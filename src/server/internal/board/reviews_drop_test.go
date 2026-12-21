@@ -16,6 +16,7 @@ import (
 // leave the subject in review for good and hold the gates tasks_done and review_closed. A review
 // task that the lead added without a subject is still dropped.
 func TestReviewOfASubjectIsNotDropped(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Dropped review")
 	refs := f.add(sprint.GetSprintId(), build("the store", []string{"store.go"}),

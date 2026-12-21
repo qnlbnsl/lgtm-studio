@@ -17,6 +17,7 @@ import (
 // a complexity as medium, and from then on refuses a task without one (the owner's decision of
 // 2026-12-06, issue 1635). The other checks of a task's fields stay.
 func TestMigrationDropsTaskPoints(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "board_sizes"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

@@ -67,6 +67,7 @@ func registerSprintFiveTestParts(t *testing.T, state *State, parts ...PartHooks)
 }
 
 func TestSprintFivePartRegistration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		kind CommandKind
@@ -77,6 +78,7 @@ func TestSprintFivePartRegistration(t *testing.T) {
 		{"MakeRepository", CommandMakeRepository}, {"LookAtFolder", CommandLookAtFolder},
 	} {
 		t.Run("MissingSettlement/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			agents, projects := sprintFiveRegistrationParts()
 			delete(agents.CommandSettled, tc.kind)
 			delete(projects.CommandSettled, tc.kind)
@@ -94,6 +96,7 @@ func TestSprintFivePartRegistration(t *testing.T) {
 		{"FolderSeen", ReportFolderSeen}, {"HarnessesFound", ReportHarnessesFound},
 	} {
 		t.Run("MissingReport/"+tc.name, func(t *testing.T) {
+			t.Parallel()
 			agents, projects := sprintFiveRegistrationParts()
 			delete(agents.ReportApplied, tc.kind)
 			delete(projects.ReportApplied, tc.kind)
@@ -122,16 +125,19 @@ func TestSprintFivePartRegistration(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			agents, projects := sprintFiveRegistrationParts()
 			tc.change(&agents, &projects)
 			requireSprintFiveSealRefused(t, agents, projects)
 		})
 	}
 	t.Run("ReversedParticipants", func(t *testing.T) {
+		t.Parallel()
 		agents, projects := sprintFiveRegistrationParts()
 		requireSprintFiveSealRefused(t, projects, agents)
 	})
 	t.Run("ExtraInventoryParticipant", func(t *testing.T) {
+		t.Parallel()
 		agents, projects := sprintFiveRegistrationParts()
 		requireSprintFiveSealRefused(t, agents, projects, PartHooks{AgentStartsApplied: sprintFiveProjectsInventory})
 	})
@@ -145,6 +151,7 @@ func TestSprintFivePartRegistration(t *testing.T) {
 // A callback that only a block outside the two inventory owners carries does not count. The plan
 // requires no run change or ready admission of Projects, so the complete fixture omits both.
 func TestSprintFiveLifecycleRegistration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// change edits the two owners and may give a third block, registered after them, a callback.
@@ -172,6 +179,7 @@ func TestSprintFiveLifecycleRegistration(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			agents, projects := sprintFiveRegistrationParts()
 			var extra PartHooks
 			tc.change(&agents, &projects, &extra)
@@ -194,6 +202,7 @@ func requireSprintFiveSealRefused(t *testing.T, parts ...PartHooks) {
 }
 
 func testSprintFiveSealedRegistration(t *testing.T) {
+	t.Parallel()
 	state := NewState(nil, nil, nil)
 	agents, projects := sprintFiveRegistrationParts()
 	registerSprintFiveTestParts(t, state, agents, projects)
@@ -217,8 +226,10 @@ func testSprintFiveSealedRegistration(t *testing.T) {
 }
 
 func testSprintFiveFailedRegistrationAtomic(t *testing.T) {
+	t.Parallel()
 	for _, conflict := range []string{"Settlement", "Report", "Provider"} {
 		t.Run(conflict, func(t *testing.T) {
+			t.Parallel()
 			state := NewState(nil, nil, nil)
 			agents, projects := sprintFiveRegistrationParts()
 			registerSprintFiveTestParts(t, state, agents)
@@ -253,17 +264,31 @@ func testSprintFiveFailedRegistrationAtomic(t *testing.T) {
 }
 
 func TestSprintFiveMissingOwnerRollsBack(t *testing.T) {
+	t.Parallel()
 	t.Run("OrdinaryReport", testMissingOrdinaryReportOwner)
 	t.Run("ImmediateSettlement", testMissingImmediateSettlementOwner)
 	t.Run("CoveredSettlement", testMissingCoveredSettlementOwner)
-	t.Run("AgentsInventory", func(t *testing.T) { testInventoryOwnerWrite(t, "agents", false) })
-	t.Run("ProjectsInventory", func(t *testing.T) { testInventoryOwnerWrite(t, "projects", false) })
-	t.Run("CallbackError", func(t *testing.T) { testInventoryOwnerWrite(t, "", true) })
-	t.Run("CompleteOwners", func(t *testing.T) { testInventoryOwnerWrite(t, "", false) })
+	t.Run("AgentsInventory", func(t *testing.T) {
+		t.Parallel()
+		testInventoryOwnerWrite(t, "agents", false)
+	})
+	t.Run("ProjectsInventory", func(t *testing.T) {
+		t.Parallel()
+		testInventoryOwnerWrite(t, "projects", false)
+	})
+	t.Run("CallbackError", func(t *testing.T) {
+		t.Parallel()
+		testInventoryOwnerWrite(t, "", true)
+	})
+	t.Run("CompleteOwners", func(t *testing.T) {
+		t.Parallel()
+		testInventoryOwnerWrite(t, "", false)
+	})
 	t.Run("StandaloneScanObserverIsOptional", testStandaloneScanObserverOptional)
 }
 
 func testStandaloneScanObserverOptional(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "standalone scan")
 	f.approve(t, m.ID)
@@ -291,6 +316,7 @@ func requireUnacknowledgedOwnerWrite(t *testing.T, peer *openClientStream, event
 }
 
 func testMissingOrdinaryReportOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing report owner")
 	f.approve(t, m.ID)
@@ -307,6 +333,7 @@ func testMissingOrdinaryReportOwner(t *testing.T) {
 }
 
 func testMissingImmediateSettlementOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing immediate settlement owner")
 	f.approve(t, m.ID)
@@ -328,6 +355,7 @@ func testMissingImmediateSettlementOwner(t *testing.T) {
 }
 
 func testMissingCoveredSettlementOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing covered settlement owner")
 	f.approve(t, m.ID)
@@ -448,6 +476,7 @@ func testInventoryOwnerWrite(t *testing.T, missing string, callbackError bool) {
 // Repository creation (check A17) uses the same write-path owner guards as the agent routes, so
 // omitting the Projects owner of RepositoryMade or MakeRepository fails the applying write.
 func TestSprintFiveRepositoryOwnerRollsBack(t *testing.T) {
+	t.Parallel()
 	t.Run("RepositoryReport", testMissingRepositoryReportOwner)
 	t.Run("ImmediateCreationSettlement", testMissingImmediateCreationOwner)
 	t.Run("CoveredCreationSettlement", testMissingCoveredCreationOwner)
@@ -465,6 +494,7 @@ func sprintFiveCreationCase(t *testing.T) sprintFiveActionCase {
 }
 
 func testMissingRepositoryReportOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing repository report owner")
 	f.approve(t, m.ID)
@@ -481,6 +511,7 @@ func testMissingRepositoryReportOwner(t *testing.T) {
 }
 
 func testMissingImmediateCreationOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing immediate creation owner")
 	f.approve(t, m.ID)
@@ -508,6 +539,7 @@ func testMissingImmediateCreationOwner(t *testing.T) {
 }
 
 func testMissingCoveredCreationOwner(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "missing covered creation owner")
 	f.approve(t, m.ID)

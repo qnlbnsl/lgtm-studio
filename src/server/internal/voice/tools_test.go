@@ -9,6 +9,7 @@ import (
 )
 
 func TestToolScope(t *testing.T) {
+	t.Parallel()
 	h := newTools(lead{agent: "agent", level: "studio", title: "Studio"}, "")
 	other := lead{agent: "secret-id", level: "repository", title: "Cart"}
 	h.refresh([]lead{other})
@@ -38,6 +39,7 @@ func TestToolScope(t *testing.T) {
 }
 
 func TestToolEvidence(t *testing.T) {
+	t.Parallel()
 	h := newTools(lead{agent: "a", title: "Example"}, "")
 	text := h.describe(h.current, []excerpt{{number: "9", role: "agent", text: "Task complete"}})
 	var ref string
@@ -59,6 +61,7 @@ func TestToolEvidence(t *testing.T) {
 }
 
 func TestReadingAnotherLeadRequiresSharing(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	source, err := lookupLead(ctx, db, "global")
@@ -90,6 +93,7 @@ func TestReadingAnotherLeadRequiresSharing(t *testing.T) {
 }
 
 func TestTeamHandoffDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := leadStore(t)
 	changeLeads(t, db,
@@ -142,6 +146,7 @@ func TestTeamHandoffDirectory(t *testing.T) {
 }
 
 func TestTeamLookupBeyondFirstPage(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	changeLeads(t, db,

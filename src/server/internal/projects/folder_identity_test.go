@@ -29,6 +29,7 @@ func applyFolderSeenForTest(t *testing.T, f *reportFixture, seen *linkv1.FolderS
 // folder's row and the repository's row together, and its remote when it differs. The remote is
 // never compared. A refused report changes nothing.
 func TestRepositoryAddRecognizesTheSavedFolderByItsGitInformation(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	const checkout = "/workspace/identified"
 	remote := "https://example.test/team/identified.git"
@@ -99,6 +100,7 @@ JOIN repository_folders f ON f.repository_id = r.id WHERE f.resolved_path = $1`,
 // typed with another spelling of a saved folder's path is compared with the saved folder at the
 // resolved path under the rule of identity, and an accepted inspection records the reported roots.
 func TestInspectThroughAnotherSpellingComparesTheSavedFolder(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	const checkout = "/workspace/checkout"
 	first := "first-commit"

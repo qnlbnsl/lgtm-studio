@@ -22,6 +22,7 @@ const workerTestTask = "Build the parser and report what changed."
 // TestStartWorker stores workers of a working lead, with their names, starts, holds and first
 // items, and refuses every request that breaks a rule without writing anything.
 func TestStartWorker(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 
@@ -98,6 +99,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = 1 AND t
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.name, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			request := refusal.request
 			request.LeadID = cmp.Or(request.LeadID, lead.agent)
 			request.Harness = cmp.Or(request.Harness, "claude")
@@ -128,6 +130,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = 1 AND t
 // TestWorkerChangesAndLastAnswer passes a worker's turn end and its end to the registered
 // function, in the write that applies them, and never a change of a lead.
 func TestWorkerChangesAndLastAnswer(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	var changes []WorkerChange
@@ -225,6 +228,7 @@ func TestWorkerChangesAndLastAnswer(t *testing.T) {
 // TestResumeBesideWorkers resumes a lead while its own worker holds the folder, and a worker
 // while its lead holds it. Each shares the folder only with its group, and can_resume agrees.
 func TestResumeBesideWorkers(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude", InLeadCheckout: true})
@@ -276,6 +280,7 @@ func TestResumeBesideWorkers(t *testing.T) {
 }
 
 func TestValidWorkerBranch(t *testing.T) {
+	t.Parallel()
 	for _, branch := range []string{"main", "feature/parser", "fix-1.2", "a/b/c", "ünïcode"} {
 		if !validWorkerBranch(branch) {
 			t.Errorf("The branch %q was refused.", branch)
@@ -395,8 +400,15 @@ func requireWorkerRefusal(t *testing.T, err error, kind linkv1.ToolRefusalKind) 
 }
 
 func TestWorkerHistory(t *testing.T) {
-	t.Run("shared", func(t *testing.T) { testWorkerHistory(t, true) })
-	t.Run("private", func(t *testing.T) { testWorkerHistory(t, false) })
+	t.Parallel()
+	t.Run("shared", func(t *testing.T) {
+		t.Parallel()
+		testWorkerHistory(t, true)
+	})
+	t.Run("private", func(t *testing.T) {
+		t.Parallel()
+		testWorkerHistory(t, false)
+	})
 }
 func testWorkerHistory(t *testing.T, shared bool) {
 	f := newWorkersFixture(t, 6)

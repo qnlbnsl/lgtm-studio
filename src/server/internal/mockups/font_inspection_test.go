@@ -15,6 +15,7 @@ import (
 )
 
 func TestInspectFontsReadsTheWorkingDesignAndValidatesTheReport(t *testing.T) {
+	t.Parallel()
 	source := []byte("Working design")
 	sum := sha256.Sum256(source)
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

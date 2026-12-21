@@ -50,6 +50,7 @@ func providerPair(t *testing.T) (*websocket.Conn, *ws.Conn) {
 }
 
 func TestBridgeLocalCall(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	speaker, err := lookupLead(t.Context(), db, "global")
 	if err != nil {
@@ -180,6 +181,7 @@ func TestBridgeLocalCall(t *testing.T) {
 }
 
 func TestBuiltInNegotiation(t *testing.T) {
+	t.Parallel()
 	for _, adapter := range []codec{newLive(), newGrok()} {
 		c := &call{id: "a", codec: adapter, voices: []string{"example"}, voice: "missing"}
 		if c.negotiate() == nil {

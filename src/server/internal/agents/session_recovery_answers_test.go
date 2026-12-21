@@ -12,8 +12,10 @@ import (
 )
 
 func TestConfirmedTransferSettlesOfflineAnswer(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"disconnected", "released after restart"} {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
 			f := newInventoryFixture(t)
 			src := f.lead(t, f.machine(t), "working", true)
 			dst := f.lead(t, f.machine(t), "starting", true)

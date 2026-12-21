@@ -24,6 +24,7 @@ func (f designMachineFunc) Call(_ context.Context, machine string, req machineca
 }
 
 func TestEditorReadsTheCheckoutAndUsesItsEntityTag(t *testing.T) {
+	t.Parallel()
 	working := place{machine: "writer", checkout: "working-checkout"}
 	content := []byte("Latest design")
 	digest := sha256.Sum256(content)
@@ -53,6 +54,7 @@ func TestEditorReadsTheCheckoutAndUsesItsEntityTag(t *testing.T) {
 }
 
 func TestParseDesignETagRequiresAQuotedDigest(t *testing.T) {
+	t.Parallel()
 	digest := sha256.Sum256([]byte("Design"))
 	tag := designETag(digest[:])
 	if got := parseDesignETag(tag); !bytes.Equal(got, digest[:]) {
@@ -66,6 +68,7 @@ func TestParseDesignETagRequiresAQuotedDigest(t *testing.T) {
 }
 
 func TestDesignFileComparesWorkingAndRecordedDigests(t *testing.T) {
+	t.Parallel()
 	original := sha256.Sum256([]byte("Original"))
 	edited := sha256.Sum256([]byte("Edited"))
 	modified := timestamppb.New(time.Unix(1_700_000_000, 0))
@@ -81,6 +84,7 @@ func TestDesignFileComparesWorkingAndRecordedDigests(t *testing.T) {
 		{name: "unavailable file", failure: linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := New(Options{Machines: designMachineFunc(func(machine string, req machinecalls.Request) machinecalls.Result {
 				stat := req.Call.GetStatFile()
 				if stat.GetPath() != "report.pen" {

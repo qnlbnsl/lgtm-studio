@@ -8,6 +8,7 @@ import (
 )
 
 func TestResumeModelRefusalNeedsExactSignIn(t *testing.T) {
+	t.Parallel()
 	rejections := []*v1.ModelRungRejection{{
 		MachineId: "source", SignInId: "saved", Code: v1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN,
 	}}

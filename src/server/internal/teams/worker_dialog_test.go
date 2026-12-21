@@ -25,6 +25,7 @@ func (r *recordedAnswers) AnswerWorker(context.Context, *store.Tx, string, strin
 // answered in the worker's terminal, for the owner, under the worker's identifier, and
 // answer_worker refuses that identifier with one sentence.
 func TestWorkerDialogIsListedAndRefused(t *testing.T) {
+	t.Parallel()
 	since := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 	wait := agents.RequestWait{ID: testWorker, Dialog: true, Question: true, AskedAt: since, Open: 1,
 		Text: `It is answered in the worker's terminal. The worker's program shows: "Do you trust the files in this folder?".`, Answerer: linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_OWNER}

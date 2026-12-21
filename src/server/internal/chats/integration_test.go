@@ -207,6 +207,7 @@ func (f *fixture) firstMessage(agentID string) string {
 }
 
 func TestChatScopesAndOpenings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.service
 	f.exec(`INSERT INTO project_stages (project_id, repository_id, phase_id, workflow_sha256)
@@ -291,6 +292,7 @@ VALUES ('task', $1, 'sprint', 1, 'Sort by year', 'Order the results', 1, $2, $2,
 }
 
 func TestSkillsChatHistorySurvivesRename(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	level := "r:" + repoID
 	chat := call(t, f.service.CreateChat, "skills", &webv1.CreateChatRequest{
@@ -311,6 +313,7 @@ func TestSkillsChatHistorySurvivesRename(t *testing.T) {
 }
 
 func TestChatCreationRollbackAndReplay(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.service
 	req := &webv1.CreateChatRequest{Scope: repository, RepositoryId: repoID, Text: "Explore book search"}
@@ -366,6 +369,7 @@ func TestChatCreationRollbackAndReplay(t *testing.T) {
 }
 
 func TestRenamedChatSurvivesIdleCloseAndResume(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.service
 	req := &webv1.CreateChatRequest{Scope: repository, RepositoryId: repoID, Text: "Where is the catalog index?"}
@@ -416,6 +420,7 @@ func TestRenamedChatSurvivesIdleCloseAndResume(t *testing.T) {
 }
 
 func TestPromotionDenialRollbackAndAcceptance(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s := f.service
 	req := &webv1.CreateChatRequest{Scope: repository, RepositoryId: repoID, Text: "Explore an offline index"}
@@ -473,6 +478,7 @@ func TestPromotionDenialRollbackAndAcceptance(t *testing.T) {
 }
 
 func TestChatToolsReachOwnerAndDoNotReplayOverEdits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	tools := teams.NewWithWorkers(nil)
 	tools.SetRepositoryChats(f.service)
@@ -522,6 +528,7 @@ func TestChatToolsReachOwnerAndDoNotReplayOverEdits(t *testing.T) {
 }
 
 func TestChatConcurrentApprovalOnlyPromotesOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	row := call(t, f.service.CreateChat, "start", &webv1.CreateChatRequest{
 		Scope: repository, RepositoryId: repoID, Text: "Index catalog",
@@ -551,6 +558,7 @@ func TestChatConcurrentApprovalOnlyPromotesOnce(t *testing.T) {
 }
 
 func TestPullReviewHistoryOnDesktop(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.db"))
 	if err != nil {

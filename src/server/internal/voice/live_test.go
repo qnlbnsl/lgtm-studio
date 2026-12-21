@@ -10,6 +10,7 @@ import (
 )
 
 func TestLiveLongLeadReport(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("The lead reports that all tests passed. 🎉 日本語\n", 155)
 	packets, err := newLive().encode(answer("", text))
 	if err != nil || len(packets) < 2 {
@@ -37,6 +38,7 @@ func TestLiveLongLeadReport(t *testing.T) {
 }
 
 func TestLiveSpeechAndDelegation(t *testing.T) {
+	t.Parallel()
 	c := newLive()
 	out, err := c.encode(&v.HostFrame{Payload: &v.HostFrame_Configure{Configure: &v.Configure{VoiceId: "marin", SampleRateHz: 24000, Tools: toolDescriptions()}}})
 	if err != nil || len(out) != 1 || out[0]["type"] != "session.start" {

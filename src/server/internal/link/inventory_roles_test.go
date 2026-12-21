@@ -12,6 +12,7 @@ import (
 // with an inventory callback does not take the place of a missing Projects participant: the write
 // refuses before the first callback, with no acknowledgement, mark, readiness or outbox wake.
 func TestUnsealedInventoryRequiresOwnerRoles(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "unrelated inventory participant")
 	f.approve(t, m.ID)

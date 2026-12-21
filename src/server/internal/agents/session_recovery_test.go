@@ -14,9 +14,11 @@ import (
 )
 
 func TestNativeSessionSingleWriter(t *testing.T) {
+	t.Parallel()
 	storetest.SkipWithoutDatabase(t)
 	for _, harness := range []string{"claude", "codex"} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			source := f.lead(t, f.machine(t), "idle", true)
 			one := f.lead(t, f.machine(t), "starting", true)
@@ -120,6 +122,7 @@ func TestNativeSessionSingleWriter(t *testing.T) {
 }
 
 func TestAutomaticResumeKeepsActiveAccount(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	saved := recordsID(t)
@@ -142,8 +145,10 @@ func TestAutomaticResumeKeepsActiveAccount(t *testing.T) {
 }
 
 func TestDisconnectedSessionRecovery(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"working", "idle"} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadReportsFixture(t)
 			src := f.lead(t, f.machine(t), state, true)
 			dst := f.lead(t, f.machine(t), "starting", true)

@@ -32,6 +32,7 @@ func (f *createProjectFixture) setMachineIsolation(t *testing.T, isolation *link
 // isolation is absent or not "Works" gets failed_precondition, names the machine, and nothing is
 // written. A machine whose probe works gets its project.
 func TestCreateProjectNeedsIsolation(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -50,6 +51,7 @@ func TestCreateProjectNeedsIsolation(t *testing.T) {
 		{"Refused", &linkv1.Isolation{Kind: linkv1.IsolationKind_ISOLATION_KIND_SEATBELT, State: linkv1.IsolationState_ISOLATION_STATE_REFUSED}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			f.setMachineIsolation(t, tc.isolation)
 			before := f.snapshot(t)
 			requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "isolation-"+tc.name),
@@ -63,6 +65,7 @@ func TestCreateProjectNeedsIsolation(t *testing.T) {
 }
 
 func TestCreateProjectChecksCodexIsolationBeforeSaving(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -95,6 +98,7 @@ func TestCreateProjectChecksCodexIsolationBeforeSaving(t *testing.T) {
 // read-only folders through UpdateProject, the project shows them cleaned and without repeats, a
 // forbidden path is refused with invalid_argument and its path, and an absent list keeps them.
 func TestProjectReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)

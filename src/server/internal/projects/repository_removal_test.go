@@ -73,6 +73,7 @@ func (f *setupFixture) listedProjects(t *testing.T) []*webv1.Project {
 // Point 1. A project that is neither archived nor deleted keeps its repository. An archived and a
 // deleted project do not. The archived project stays readable, and it cannot be restored.
 func TestUntrackRepositoryIgnoresArchivedAndDeletedProjects(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	const link = "https://example.test/owner/notes.git"
 	repository := f.track(t, link, "track-notes").GetId()
@@ -113,6 +114,7 @@ func TestUntrackRepositoryIgnoresArchivedAndDeletedProjects(t *testing.T) {
 // Point 2. The removal stops the agents of the repository's own project and archives that project
 // in the same write. A refused removal stops nothing.
 func TestUntrackRepositoryStopsAndRetiresItsAgent(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-tool").GetId()
 	f.setUp(t, repository, "setup-tool")
@@ -150,6 +152,7 @@ func TestUntrackRepositoryStopsAndRetiresItsAgent(t *testing.T) {
 // Point 3. A preview, a terminal, an action run or a test run of the repository, or of one of its
 // projects, that has not ended refuses the removal with a statement that names it.
 func TestUntrackRepositoryRefusedWhileSomethingRuns(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, "https://example.test/owner/busy.git", "track-busy").GetId()
 	f.addFolder(t, f.machine, repository, "/work/busy", nil)
@@ -173,6 +176,7 @@ INSERT INTO terminals (id, name, place_kind, place_id, checkout_kind, checkout_i
 VALUES ($1, 'shell', $2, $3, $4, $5, $6, 'busy', $7, transaction_timestamp(), $5)`
 
 	t.Run("Preview", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		id := projectMigrationID(t)
 		exec(preview, id, nil, repository, f.machine, "running")
 		refused("untrack-preview", removalPreviewRuns)
@@ -181,6 +185,7 @@ VALUES ($1, 'shell', $2, $3, $4, $5, $6, 'busy', $7, transaction_timestamp(), $5
 		exec("UPDATE previews SET state = 'failed' WHERE id = $1", id)
 	})
 	t.Run("Terminal", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		id := projectMigrationID(t)
 		exec(terminal, id, "repository", repository, nil, nil, f.machine, "open")
 		refused("untrack-terminal", removalTerminalOpen)
@@ -191,6 +196,7 @@ VALUES ($1, 'shell', $2, $3, $4, $5, $6, 'busy', $7, transaction_timestamp(), $5
 		exec(terminal, projectMigrationID(t), "repository", repository, "agent", projectMigrationID(t), f.machine, "open")
 	})
 	t.Run("ActionRun", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		id := projectMigrationID(t)
 		exec(`
 INSERT INTO action_runs (id, repository_id, path, name, commit, branch, machine_id, checkout_path, starter, state)
@@ -202,6 +208,7 @@ VALUES ($1, $2, '.github/workflows/check.yml', 'Check', repeat('a', 40), 'main',
 		exec("UPDATE action_runs SET state = 3, ended_at = clock_timestamp() WHERE id = $1", id)
 	})
 	t.Run("TestRun", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		id := projectMigrationID(t)
 		exec(`
 INSERT INTO test_runs (id, repository_id, class, scope, tree_id, with_changes, source_bytes, source_sha256,
@@ -223,6 +230,7 @@ VALUES ($1, $2, 'check', 1, 'tree', false, 0, decode(repeat('00', 32), 'hex'), '
 // Point 4. The removal of a repository with checkouts deletes the records of its folders and
 // stores no command for a machine, so no file on a machine is deleted.
 func TestUntrackRepositorySendsNothingToItsMachines(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, "https://example.test/owner/kept.git", "track-kept").GetId()
 	f.addFolder(t, f.machine, repository, "/work/kept", nil)

@@ -175,6 +175,7 @@ func finishesPromptly[V any](t *testing.T, what string, task *storetest.Task[V])
 // detector, so it took 43 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
 // production key derivation, so it stays one flow.
 func TestSessionLifecycle(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "lifecycle password")
 	f := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f.s, pw)
@@ -247,6 +248,7 @@ func TestSessionLifecycle(t *testing.T) {
 }
 
 func TestTokenVerifierRefusesNoncanonicalText(t *testing.T) {
+	t.Parallel()
 	raw := bytes.Repeat([]byte{0xA5}, 32)
 	good := base64.RawURLEncoding.EncodeToString(raw)
 	if v, ok := TokenVerifier(good); !ok || v != Verifier(sha256.Sum256(raw)) {
@@ -280,6 +282,7 @@ func TestTokenVerifierRefusesNoncanonicalText(t *testing.T) {
 // detector, so it took 32 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
 // production key derivation, so it stays one flow.
 func TestSessionIssueSerializes(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "serialize password")
 	f := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f.s, pw)
@@ -370,6 +373,7 @@ SELECT EXISTS (SELECT 1 FROM pg_locks b WHERE b.locktype = 'relation' AND b.rela
 }
 
 func TestSessionWriteRollsBack(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "rollback password")
 	f := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f.s, pw)
@@ -400,6 +404,7 @@ $$`)
 // detector, so it took 35 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
 // production key derivation, so it stays one flow.
 func TestCheckRejectsForeignBinding(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "own password")
 	other := mustPassword(t, "another password")
 	f := newSessionFixture(t, fixtureNow)
@@ -442,10 +447,12 @@ func TestCheckRejectsForeignBinding(t *testing.T) {
 }
 
 func TestSessionIssueTieAndBackwardClock(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "tie password")
 	T := fixtureNow
 
 	t.Run("ties, a future row and an outlier", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		var (
 			a, b, c, d = verifierOf(1), verifierOf(2), verifierOf(3), verifierOf(4)
@@ -500,6 +507,7 @@ func TestSessionIssueTieAndBackwardClock(t *testing.T) {
 	})
 
 	t.Run("a row at the sample", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		insertRow(t, f.obs, junkRow(t, verifierOf(1), T))
 		token, err := NewSessions(f.s, pw).Issue(t.Context())
@@ -514,6 +522,7 @@ func TestSessionIssueTieAndBackwardClock(t *testing.T) {
 	})
 
 	t.Run("only older rows and an empty table", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, T)
 		s := NewSessions(f.s, pw)
 		token, err := s.Issue(t.Context())
@@ -539,10 +548,12 @@ func TestSessionIssueTieAndBackwardClock(t *testing.T) {
 }
 
 func TestSessionsUseDatabaseClock(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "clock password")
 	far := time.Date(2041, 5, 6, 7, 8, 9, 123456000, time.UTC)
 
 	t.Run("expiry follows the database clock", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, far)
 		s := NewSessions(f.s, pw)
 		_, verifiers := issueN(t, s, 2)
@@ -564,6 +575,7 @@ func TestSessionsUseDatabaseClock(t *testing.T) {
 	})
 
 	t.Run("a row exactly one minute ahead refuses the sign-in", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, far)
 		ahead := junkRow(t, verifierOf(7), far.Add(time.Minute))
 		insertRow(t, f.obs, ahead)
@@ -586,6 +598,7 @@ func TestSessionsUseDatabaseClock(t *testing.T) {
 // detector, so it took 36 seconds alone on 2026-11-29. Its steps depend on each other, and the cost is the
 // production key derivation, so it stays one flow.
 func TestSessionBindingCache(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "cache password")
 	f2 := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f2.s, pw)
@@ -688,6 +701,7 @@ func TestSessionBindingCache(t *testing.T) {
 }
 
 func TestSessionIssueSlot(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "slot password")
 	f := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f.s, pw)
@@ -733,6 +747,7 @@ func TestSessionIssueSlot(t *testing.T) {
 }
 
 func TestRevokeVerifiesBeforeLock(t *testing.T) {
+	t.Parallel()
 	requireEqualDigestCall(t, "sessions.go")
 	pw := mustPassword(t, "revoke password")
 	f := newSessionFixture(t, fixtureNow)
@@ -771,6 +786,7 @@ func TestRevokeVerifiesBeforeLock(t *testing.T) {
 }
 
 func TestSessionFeedRefs(t *testing.T) {
+	t.Parallel()
 	pw := mustPassword(t, "feed password")
 	f := newSessionFixture(t, fixtureNow)
 	s := NewSessions(f.s, pw)

@@ -14,6 +14,7 @@ import (
 )
 
 func TestReviewGAdmissionCommitPanicUnregistersFailedHandle(t *testing.T) {
+	t.Parallel()
 	var armed, panicked atomic.Bool
 	var admissionConn atomic.Pointer[pgx.Conn]
 	f := newServerStreamFixture(t, handshakeFixtureOptions{configure: func(cfg *pgxpool.Config) {
@@ -69,6 +70,7 @@ func TestReviewGAdmissionCommitPanicUnregistersFailedHandle(t *testing.T) {
 type reviewGAdmissionCommitKey struct{}
 
 func TestReviewGCommittedAdmissionPanicCleansExactStream(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		replacement bool
@@ -77,6 +79,7 @@ func TestReviewGCommittedAdmissionPanicCleansExactStream(t *testing.T) {
 		{name: "preserve the replacement during delayed cleanup", replacement: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			const (
 				mark          = 42
 				cleanupBudget = 3 * time.Second

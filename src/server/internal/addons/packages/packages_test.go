@@ -40,6 +40,7 @@ func index(t *testing.T) []byte {
 }
 
 func TestIndexChecks(t *testing.T) {
+	t.Parallel()
 	raw := index(t)
 	got, err := ParseIndex(raw)
 	if err != nil {
@@ -72,6 +73,7 @@ func TestIndexChecks(t *testing.T) {
 }
 
 func TestFetchIndex(t *testing.T) {
+	t.Parallel()
 	raw := index(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -148,6 +150,7 @@ func archive(t *testing.T, extra *tar.Header) []byte {
 }
 
 func TestArchive(t *testing.T) {
+	t.Parallel()
 	data := archive(t, nil)
 	raw, digest, err := readArchive(t.Context(), bytes.NewReader(data))
 	if err != nil || !bytes.Equal(raw, widget(t)) || digest != widgetDigest {
@@ -175,6 +178,7 @@ type transport func(*http.Request) (*http.Response, error)
 func (f transport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestPublicGit(t *testing.T) {
+	// Serial. The test replaces the default HTTP transport.
 	for _, link := range []string{"file:///tmp", "ssh://git@github.com/a/b", source + "/../x", source + "?token=foo", "https://github.com.example.org/a/b", "https://user@github.com/a/b", "https://gitlab.com/a/%2e%2e/b"} {
 		if _, err := repository(link); err == nil {
 			t.Errorf("accepted %s", link)

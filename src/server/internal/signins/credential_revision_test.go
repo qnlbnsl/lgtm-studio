@@ -8,6 +8,7 @@ import (
 )
 
 func TestSessionCredentialMigrationRepairsOnlyStoredCredentials(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_credential_migration")
 	studio := f.addMachine(t, "studio", HarnessCodex, HarnessCursor, HarnessAntigravity)
 	stored := f.add(t, HarnessCodex, "Stored", "")

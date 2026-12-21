@@ -9,6 +9,7 @@ import (
 // the screen to its first request, to the code that answers, to the data where the request ends,
 // with evidence on each connection, and the items behind the screen.
 func TestAScreenWalksFromItsRequestToWhereItEnds(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{Scan: shopScan(), Plan: shopPlan()})
 	if err != nil {
 		t.Fatal(err)

@@ -58,6 +58,7 @@ func leadStore(t *testing.T) *store.Store {
 }
 
 func TestVoiceLeadScope(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -115,6 +116,7 @@ func TestVoiceLeadScope(t *testing.T) {
 }
 
 func TestVoiceLeadRefusals(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	for _, id := range []string{"worker", "fake"} {
@@ -154,6 +156,7 @@ func TestVoiceLeadRefusals(t *testing.T) {
 }
 
 func TestVoiceMessageExcerpts(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	source, err := lookupLead(ctx, db, "repo")
@@ -169,6 +172,7 @@ func TestVoiceMessageExcerpts(t *testing.T) {
 }
 
 func TestVoiceMigratedLead(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "studio.db"))
 	if err != nil {
@@ -197,6 +201,7 @@ func TestVoiceMigratedLead(t *testing.T) {
 }
 
 func TestTeamVoiceScope(t *testing.T) {
+	t.Parallel()
 	db := leadStore(t)
 	ctx := t.Context()
 	changeLeads(t, db,

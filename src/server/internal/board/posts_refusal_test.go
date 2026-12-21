@@ -14,6 +14,7 @@ import (
 // channel is chosen leaves no new channel: not for the limit of open posts, not for an addressee
 // outside the channel, and not for a post to a team without another living agent.
 func TestRefusedPostMakesNoChannel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("The stand-in team lead could not be added", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `

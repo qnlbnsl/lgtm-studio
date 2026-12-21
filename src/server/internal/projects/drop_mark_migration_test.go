@@ -41,6 +41,7 @@ func projectMigrationsBefore(t *testing.T, prefix string) store.Migrations {
 // 2033). The migration follows the project codes of migration 17, so the merged manifest loads.
 // Migration 19 seeds the root commits of each folder and repository from its first commit.
 func TestMigrationDropsTheAttachmentMark(t *testing.T) {
+	t.Parallel()
 	previous := projectMigrationsBefore(t, "0018_")
 	db, observer, _ := authtest.ClockStore(t, time.Now(), previous)
 	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 17 {

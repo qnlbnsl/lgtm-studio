@@ -165,6 +165,7 @@ func requireHealthy(t *testing.T, client *http.Client, cfg config.Config) {
 }
 
 func TestSettingsWatchReportsWebsitePublishingAddress(t *testing.T) {
+	t.Parallel()
 	cfg, _ := appConfig(t)
 	cfg.WebsiteAddress = "0.0.0.0"
 	started(t, launchApp(t, cfg, testBudgets(), io.Discard))
@@ -310,6 +311,7 @@ func sessionCount(t *testing.T, obs *pgx.Conn, want int) {
 }
 
 func TestStartWithListedHTTPSLoopbackOrigins(t *testing.T) {
+	t.Parallel()
 	cfg, _ := appConfig(t)
 	cfg.AllowedOrigins = []string{"https://127.0.0.1:8788", "https://localhost:8788"}
 	task := launchApp(t, cfg, testBudgets(), io.Discard)
@@ -341,6 +343,7 @@ func TestStartWithListedHTTPSLoopbackOrigins(t *testing.T) {
 }
 
 func TestStartRevokesBeforeListen(t *testing.T) {
+	t.Parallel()
 	t.Run("changed password blocks readiness", func(t *testing.T) {
 		t.Parallel()
 		cfg, obs := appConfig(t)
@@ -432,6 +435,7 @@ FOR EACH ROW EXECUTE FUNCTION refuse_startup_purge()`)
 }
 
 func TestStartWithUnavailableVault(t *testing.T) {
+	t.Parallel()
 	cfg, obs := appConfig(t)
 	s, err := store.Open(t.Context(), cfg.Postgres, store.ConnectionPolicy{})
 	if err != nil {
@@ -514,7 +518,9 @@ func TestStartWithUnavailableVault(t *testing.T) {
 }
 
 func TestStartRefusesSecondInstance(t *testing.T) {
+	t.Parallel()
 	t.Run("changed password cannot reconcile while another instance serves", func(t *testing.T) {
+		t.Parallel()
 		cfg, obs := appConfig(t)
 		first := started(t, launchApp(t, cfg, testBudgets(), io.Discard))
 		client := appClient(t)
@@ -538,6 +544,7 @@ func TestStartRefusesSecondInstance(t *testing.T) {
 	})
 
 	t.Run("dedicated backend termination stops readiness", func(t *testing.T) {
+		t.Parallel()
 		cfg, obs := appConfig(t)
 		budgets := testBudgets()
 		budgets.probe = time.Second
@@ -551,12 +558,14 @@ func TestStartRefusesSecondInstance(t *testing.T) {
 }
 
 func TestStartupMigrationBudget(t *testing.T) {
+	t.Parallel()
 	for _, loseLock := range []bool{false, true} {
 		name := "migration has its own deadline"
 		if loseLock {
 			name = "lock lost while migration waits"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			cfg, obs := appConfig(t)
 			release := storetest.HoldAdvisoryGate(t, obs, migrationKey)
 			defer release()
@@ -702,12 +711,14 @@ func (r *probeRelay) forward(peer, upstream net.Conn, done <-chan struct{}, held
 }
 
 func TestStartMonitorsLockProbeBudget(t *testing.T) {
+	t.Parallel()
 	for _, short := range []bool{false, true} {
 		name := "normal budget survives a delayed reply"
 		if short {
 			name = "short budget closes the socket and releases the lock"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			cfg, obs := appConfig(t)
 			relay := installProbeRelay(t, cfg)
 			budgets := testBudgets()

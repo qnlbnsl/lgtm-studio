@@ -14,6 +14,7 @@ import (
 
 // A submitted task needs a reviewer. A later failed process needs recovery once.
 func TestTaskHandoffAndRecovery(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_tasks"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

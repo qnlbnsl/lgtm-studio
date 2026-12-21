@@ -20,6 +20,7 @@ import (
 )
 
 func TestWatchPreviewsSnapshotSaveAndRemoval(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, auth.Migrations())
 	password, err := auth.NewPassword("preview-watch-fixture")
 	if err != nil {

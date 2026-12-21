@@ -22,6 +22,7 @@ import (
 // reason, because that failure says neither that the folder was gone nor that it held another
 // repository (review of issue 2033).
 func TestMigrationKeepsNoReasonOfAMarkFailure(t *testing.T) {
+	t.Parallel()
 	current := Migrations()
 	entries, err := fs.ReadDir(current.Files, ".")
 	if err != nil {

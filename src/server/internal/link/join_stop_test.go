@@ -15,6 +15,7 @@ import (
 // deadline, is reported as such and not with the sentence of an unreachable database. The handler
 // is called directly, because a Connect client ends a stopped call on its own side.
 func TestJoinStoppedRequestIsNoOutage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	service := link.NewService(e.s, e.tokens, e.serverKey)
 	canceled, cancel := context.WithCancel(t.Context())
@@ -32,6 +33,7 @@ func TestJoinStoppedRequestIsNoOutage(t *testing.T) {
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. The cases share the join service and its records.
 			_, msg := e.newToken(t)
 			_, err := service.Join(c.ctx, request(msg, keyOf(byte(0x41+i)), "box"))
 			ce := requireCode(t, c.name, err, c.code)

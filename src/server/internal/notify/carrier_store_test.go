@@ -22,6 +22,7 @@ import (
 )
 
 func TestLegacyNtfyDeliveriesMigrate(t *testing.T) {
+	t.Parallel()
 	first, err := embeddedMigrations.ReadFile("migrations/0001_notifications.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +73,7 @@ VALUES ('old', 1, 1, 3, '', now()), ('old', 2, 1, 4, 'Unreachable', now());`)
 }
 
 func TestEmailQueueUncertaintyAndDisable(t *testing.T) {
+	t.Parallel()
 	const username, password = "fixture-user", "fixture-password"
 	ctx := t.Context()
 	db := migrated.NewStore(t, "notify_email", Migrations())

@@ -276,7 +276,9 @@ func newProjectWatchStore(t *testing.T, trace pgx.QueryTracer) *store.Store {
 }
 
 func TestProjectWatchSnapshotAndChanges(t *testing.T) {
+	t.Parallel()
 	t.Run("empty snapshot", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)
@@ -290,6 +292,7 @@ func TestProjectWatchSnapshotAndChanges(t *testing.T) {
 	})
 
 	t.Run("snapshot at its feed head and seeded changes", func(t *testing.T) {
+		t.Parallel()
 		reachedHead, enter := storetest.Signal(t)
 		releaseHead, release := storetest.Signal(t)
 		barrier := &watchSnapshotBarrier{enter: enter, release: releaseHead}
@@ -379,7 +382,9 @@ func TestProjectWatchSnapshotAndChanges(t *testing.T) {
 }
 
 func TestProjectWatchSessionExpiry(t *testing.T) {
+	t.Parallel()
 	t.Run("missing verifier", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		client, _ := serveProjectWatch(t, db, sessions, t.Context())
@@ -388,6 +393,7 @@ func TestProjectWatchSessionExpiry(t *testing.T) {
 
 	for _, reason := range []string{"expiry", "revocation"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			start := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
 			db, _, setClock := authtest.ClockStore(t, start, auth.Migrations(), machines.Migrations(), projects.Migrations())
 			sessions := auth.NewSessions(db, auth.Password{})

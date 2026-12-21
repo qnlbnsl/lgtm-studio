@@ -20,6 +20,7 @@ import (
 // the website does (issue 2407). The owner turns the consent of a repository on and off, and each
 // change is stored and comes back in the routed watch of the repository's Architecture state.
 func TestTheConsentForTheMapToolsIsRoutedOnAndOff(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	storetest.Exec(t, f.obs, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('routed', 'routed', 'main', false)`)
 	client := lgtmv1connect.NewArchitectureServiceClient(f.http, f.cfg.PublicURL)
@@ -72,6 +73,7 @@ func TestTheConsentForTheMapToolsIsRoutedOnAndOff(t *testing.T) {
 // its repository is on. The repository agent never lists them, also with the consent on, because
 // every call of them from the repository's own project would be refused.
 func TestNewLeadsListTheMapToolsByTheProjectAndTheConsent(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	_, peer, message := prepareAppLead(t, f, lgtmv1.ProjectKind_PROJECT_KIND_WORK)
 	client := lgtmv1connect.NewArchitectureServiceClient(f.http, f.cfg.PublicURL)
@@ -116,12 +118,14 @@ func TestNewLeadsListTheMapToolsByTheProjectAndTheConsent(t *testing.T) {
 // reaches the service, which may refuse the empty request, and none is answered as a procedure that
 // the router does not know. A method that the router does not register fails here.
 func TestEverySignedInArchitectureCallReachesTheService(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	methods := lgtmv1.File_lgtm_v1_architecture_proto.Services().ByName("ArchitectureService").Methods()
 	for i := range methods.Len() {
 		method := methods.Get(i)
 		procedure := "/" + lgtmv1connect.ArchitectureServiceName + "/" + string(method.Name())
 		t.Run(string(method.Name()), func(t *testing.T) {
+			// Serial. The cases share the running server and its state.
 			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, strings.TrimSuffix(f.cfg.PublicURL, "/")+procedure, strings.NewReader("{}"))
 			if err != nil {
 				t.Fatal(err)

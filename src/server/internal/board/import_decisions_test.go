@@ -12,8 +12,10 @@ import (
 )
 
 func TestImportReviewBoundAndAmendment(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"different", "repeat", "malformed", "retry"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			f.write("review limits", func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, `
@@ -194,6 +196,7 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 }
 
 func TestVerificationProgress(t *testing.T) {
+	t.Parallel()
 	gap := func(n int) string {
 		return fmt.Sprintf("%sMissing browser observations for revision 8 (%d remaining). Open the next screen.", IncompleteReview, n)
 	}

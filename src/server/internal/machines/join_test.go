@@ -158,6 +158,7 @@ func (e *tokEnv) startRedeem(t *testing.T, msg *linkv1.JoinToken, key []byte, ho
 }
 
 func TestRedeemCreatesWaitingMachine(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{HostsServer: true})
 	key := keyOf(0x31)
@@ -208,6 +209,7 @@ func TestRedeemCreatesWaitingMachine(t *testing.T) {
 }
 
 func TestRedeemReplay(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{})
 	key := keyOf(0x31)
@@ -243,6 +245,7 @@ func TestRedeemReplay(t *testing.T) {
 }
 
 func TestRedeemRefusals(t *testing.T) {
+	t.Parallel()
 	key := keyOf(0x31)
 	type scenario struct {
 		name string
@@ -359,6 +362,7 @@ func TestRedeemRefusals(t *testing.T) {
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
 			e := newTokEnv(t, loopbackURL)
 			tok, msg := e.create(t, machines.TokenOptions{})
 			in := sc.prepare(t, e, tok, msg)
@@ -371,6 +375,7 @@ func TestRedeemRefusals(t *testing.T) {
 }
 
 func TestRedeemHostNameRules(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, host string
 		ok         bool
@@ -383,6 +388,7 @@ func TestRedeemHostNameRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			e := newTokEnv(t, loopbackURL)
 			tok, msg := e.create(t, machines.TokenOptions{})
 			before := e.snapshot(t, tok.ID)
@@ -409,7 +415,9 @@ func TestRedeemHostNameRules(t *testing.T) {
 }
 
 func TestRedeemConcurrentUses(t *testing.T) {
+	t.Parallel()
 	t.Run("two keys", func(t *testing.T) {
+		t.Parallel()
 		e := newTokEnv(t, loopbackURL)
 		tok, msg := e.create(t, machines.TokenOptions{})
 		tx, release := e.holdToken(t, tok.ID)
@@ -441,6 +449,7 @@ func TestRedeemConcurrentUses(t *testing.T) {
 	})
 
 	t.Run("identical uses", func(t *testing.T) {
+		t.Parallel()
 		e := newTokEnv(t, loopbackURL)
 		tok, msg := e.create(t, machines.TokenOptions{})
 		tx, release := e.holdToken(t, tok.ID)
@@ -463,6 +472,7 @@ func TestRedeemConcurrentUses(t *testing.T) {
 	})
 
 	t.Run("a use that waits past the expiry", func(t *testing.T) {
+		t.Parallel()
 		e := newTokEnv(t, loopbackURL)
 		tok, msg := e.create(t, machines.TokenOptions{})
 		storetest.Exec(t, e.obs, `UPDATE client_join_tokens SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1`, tok.ID)
@@ -486,6 +496,7 @@ func TestRedeemConcurrentUses(t *testing.T) {
 }
 
 func TestRedeemRollsBack(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{})
 	storetest.Exec(t, e.obs, `
@@ -513,6 +524,7 @@ BEGIN RAISE EXCEPTION 'the test refuses this insert'; END $$`)
 }
 
 func TestRedeemStoreClosed(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	_, msg := e.create(t, machines.TokenOptions{})
 	e.s.Close()
@@ -526,6 +538,7 @@ func TestRedeemStoreClosed(t *testing.T) {
 }
 
 func TestRefusalOf(t *testing.T) {
+	t.Parallel()
 	want := map[error]machines.Refusal{
 		machines.ErrTokenUnknown:   machines.RefusalUnknown,
 		machines.ErrTokenExpired:   machines.RefusalExpired,
@@ -566,6 +579,7 @@ func TestRefusalOf(t *testing.T) {
 // TestSecretCompareIsConstantTime reads the source of join.go. A runtime test cannot see the
 // difference between bytes.Equal and subtle.ConstantTimeCompare, so this test reads the code.
 func TestSecretCompareIsConstantTime(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "join.go", nil, 0)
 	if err != nil {

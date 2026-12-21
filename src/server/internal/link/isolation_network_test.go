@@ -15,6 +15,7 @@ import (
 // network of a probe is stored with the probe, the Machines page shows it, and the next probe
 // replaces it, so that a machine whose pasta is gone shows "Missing".
 func TestPrivateNetworkStoredFromFacts(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{9}, 32), "private network facts")
 	s := f.admit(t, m.ID, 1)

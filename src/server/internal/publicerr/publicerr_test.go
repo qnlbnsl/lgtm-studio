@@ -30,6 +30,7 @@ func (f fakeOutcome) Outcome() store.Outcome { return f.outcome }
 func (f fakeOutcome) Retryable() bool        { return f.retryable }
 
 func TestOfGivesEachOutcomeItsCodeAndSentence(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		err      error
@@ -45,6 +46,7 @@ func TestOfGivesEachOutcomeItsCodeAndSentence(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			for _, mapped := range []error{publicerr.Of(c.err), publicerr.OrUnreachable(c.err)} {
 				var ce *connect.Error
 				if !errors.As(mapped, &ce) {
@@ -59,6 +61,7 @@ func TestOfGivesEachOutcomeItsCodeAndSentence(t *testing.T) {
 }
 
 func TestOfLeavesOtherErrorsToTheCaller(t *testing.T) {
+	t.Parallel()
 	if got := publicerr.Of(errors.New("a fault of the part")); got != nil {
 		t.Errorf("Of of a plain error = %v, want nil", got)
 	}
@@ -75,6 +78,7 @@ func TestOfLeavesOtherErrorsToTheCaller(t *testing.T) {
 }
 
 func TestSentencesAreStatements(t *testing.T) {
+	t.Parallel()
 	for _, sentence := range []string{publicerr.Canceled, publicerr.TimedOut, publicerr.Unconfirmed, publicerr.Busy, publicerr.Unreachable} {
 		lower := strings.ToLower(sentence)
 		for _, instruction := range []string{"retry", "try again", "please", "sign in"} {
@@ -89,6 +93,7 @@ func TestSentencesAreStatements(t *testing.T) {
 // sentences, or one of the two instructions they replaced, keeps a copy that a change here misses.
 // The store's own diagnostic text is not a public sentence and stays out of the scan.
 func TestNoOtherPartWritesTheSentences(t *testing.T) {
+	t.Parallel()
 	forbidden := map[string]bool{
 		publicerr.Canceled: true, publicerr.TimedOut: true, publicerr.Unconfirmed: true,
 		publicerr.Busy: true, publicerr.Unreachable: true,

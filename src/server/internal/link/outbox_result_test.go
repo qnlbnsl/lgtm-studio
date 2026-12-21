@@ -21,6 +21,7 @@ import (
 )
 
 func TestAcceptResultRules(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	f := newPresenceFixture(t, nil)
 	a := f.machine(t, bytes.Repeat([]byte{1}, 32), "result station")
 	b := f.machine(t, bytes.Repeat([]byte{2}, 32), "other result station")
@@ -52,6 +53,7 @@ func TestAcceptResultRules(t *testing.T) {
 		{"different machine and stream", b.ID, other.ID, id, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share commands and their delivery state.
 			head := f.head(t)
 			requireResultError(t, f, tc.machineID, tc.streamID, commandResult(tc.commandID, tc.attempt, done), nil)
 			requirePendingResult(t, f, id)
@@ -60,6 +62,7 @@ func TestAcceptResultRules(t *testing.T) {
 	}
 
 	t.Run("different machine with exact attempt and stream", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		// This association makes the machine identifier the only mismatched predicate.
 		id := seedResultCommand(t, f, a.ID, other.ID, "scan_harnesses", 2, true, future)
 		head := f.head(t)
@@ -70,26 +73,31 @@ func TestAcceptResultRules(t *testing.T) {
 
 	current := f.admit(t, a.ID, 2)
 	t.Run("new current stream before claim", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		head := f.head(t)
 		requireResultError(t, f, a.ID, current.ID, commandResult(id, 2, done), nil)
 		requirePendingResult(t, f, id)
 		f.requireSaved(t, head)
 	})
 	t.Run("displaced stream", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		head := f.head(t)
 		requireResultError(t, f, a.ID, old.ID, commandResult(id, 2, done), ErrNotCurrent)
 		requirePendingResult(t, f, id)
 		f.requireSaved(t, head)
 	})
 	t.Run("stream belonging to another machine", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		requireResultError(t, f, a.ID, other.ID, commandResult(id, 2, done), ErrNotCurrent)
 		requirePendingResult(t, f, id)
 	})
 	t.Run("machine missing", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		requireResultError(t, f, fixtureStreamID(t), old.ID, commandResult(id, 2, done), ErrUnknownMachine)
 		requirePendingResult(t, f, id)
 	})
 	t.Run("waiting current stream", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		id := seedResultCommand(t, f, waiting.ID, waitingStream.ID, "set_state", 1, true, future)
 		head := f.head(t)
 		requireResultError(t, f, waiting.ID, waitingStream.ID, nil, nil)
@@ -99,6 +107,7 @@ func TestAcceptResultRules(t *testing.T) {
 	})
 
 	t.Run("connection missing", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		if changed, err := f.state.Disconnect(t.Context(), waiting.ID, waitingStream.ID); err != nil || !changed {
 			t.Fatal("The waiting stream could not be disconnected.")
 		}
@@ -117,6 +126,7 @@ func TestAcceptResultRules(t *testing.T) {
 		{"zero attempt", commandResult(id, 0, done)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share commands and their delivery state.
 			head := f.head(t)
 			requireResultError(t, f, a.ID, current.ID, tc.result, ErrInvalidMessage)
 			requirePendingResult(t, f, id)
@@ -125,6 +135,7 @@ func TestAcceptResultRules(t *testing.T) {
 	}
 
 	t.Run("claimed but not dispatched", func(t *testing.T) {
+		// Serial. The cases share commands and their delivery state.
 		id := seedResultCommand(t, f, a.ID, current.ID, "scan_harnesses", 2, false, future)
 		head := f.head(t)
 		result := commandResult(id, 2, done)
@@ -153,6 +164,7 @@ func TestAcceptResultRules(t *testing.T) {
 		{"state expiry becomes failed", "set_state", linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED, "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share commands and their delivery state.
 			id := seedResultCommand(t, f, a.ID, current.ID, tc.action, 2, true, future)
 			head := f.head(t)
 			start := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp()")
@@ -163,6 +175,7 @@ func TestAcceptResultRules(t *testing.T) {
 	}
 
 	t.Run("late result with reserved field and duplicate", func(t *testing.T) {
+		// Serial. The test replaces the process logger.
 		past := storetest.Scalar[time.Time](t, f.obs, "SELECT clock_timestamp() - interval '25 hours'")
 		id := seedResultCommand(t, f, a.ID, current.ID, "scan_harnesses", 2, true, past)
 		sibling := seedResultCommand(t, f, a.ID, current.ID, "scan_harnesses", 2, true, past)
@@ -305,6 +318,7 @@ func resultMachineProjection(t *testing.T, f *presenceFixture, id string) []byte
 }
 
 func TestResultAndReplacementFormOneLine(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name             string
 		replacementFirst bool
@@ -313,6 +327,7 @@ func TestResultAndReplacementFormOneLine(t *testing.T) {
 		{"replacement then result", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{1}, 32), "result ordering")
 			f.approve(t, m.ID)

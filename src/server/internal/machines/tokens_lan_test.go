@@ -15,6 +15,7 @@ import (
 // product. "Add a machine" on a page at a plain HTTP address of the network gives a token that names
 // that address, because the server's own setting names loopback.
 func TestTokenNamesThePagePlainAddress(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	for page, want := range map[string]string{
 		"http://studio.example.test:8787": "http://studio.example.test:8787",
@@ -43,6 +44,7 @@ func TestTokenNamesThePagePlainAddress(t *testing.T) {
 // The website's call from a page over plain HTTP at a name of the network carries the page's address
 // through the router into the token. The proxy keeps the Host header, so the request names that host.
 func TestCreateClientTokenNamesThePageAddress(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	const page = "http://studio.example.test:8787"
 	client := &http.Client{Transport: pageTransport{next: f.http.Transport, host: "studio.example.test:8787", origin: page}}

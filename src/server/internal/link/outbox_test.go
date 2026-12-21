@@ -22,6 +22,7 @@ import (
 )
 
 func TestCommandMigrationUpgradesPartB(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	cfg := storetest.NewDatabase(t, "public")
 	s, err := store.Open(ctx, cfg, store.ConnectionPolicy{})
@@ -119,6 +120,7 @@ func TestCommandMigrationUpgradesPartB(t *testing.T) {
 		{name: "finish without outcome", attempt: 1, payload: []byte{}, finished: &now},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			_, err := obs.Exec(t.Context(), `INSERT INTO link_commands
 				(id, machine_id, action, payload, created_at, expires_at, attempt, sent_stream_id, dispatched, finished_at, outcome)
 				VALUES ($1, $2, 'scan_harnesses', $3, $4, $4::timestamptz + interval '2 minutes', $5, $6, true, $7, $8)`,
@@ -160,7 +162,9 @@ func outboxFixtureExec(t *testing.T, conn storetest.Executor, sql string, args .
 type enqueueCommitKey struct{}
 
 func TestEnqueueStoresBeforeSend(t *testing.T) {
+	t.Parallel()
 	t.Run("committed scan", func(t *testing.T) {
+		t.Parallel()
 		f := newPresenceFixture(t, nil)
 		m := f.machine(t, bytes.Repeat([]byte{1}, 32), "scan")
 		f.approve(t, m.ID)
@@ -225,6 +229,7 @@ func TestEnqueueStoresBeforeSend(t *testing.T) {
 		{"negative lifetime", &linkv1.Command{Action: &linkv1.Command_Restart{Restart: &linkv1.Restart{}}}, -time.Minute},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{1}, 32), "invalid enqueue")
 			f.approve(t, m.ID)
@@ -242,6 +247,7 @@ func TestEnqueueStoresBeforeSend(t *testing.T) {
 	}
 
 	t.Run("failed commit", func(t *testing.T) {
+		t.Parallel()
 		atCommit := make(chan uint32, 1)
 		release, resume := storetest.Signal(t)
 		f := newPresenceFixture(t, func(cfg *pgxpool.Config) {

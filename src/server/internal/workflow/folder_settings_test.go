@@ -14,6 +14,7 @@ import (
 )
 
 func TestSavedWorkflowFolderTakesEffect(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_folder_setting")
 	serviceScope := webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE
 	repoScope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY

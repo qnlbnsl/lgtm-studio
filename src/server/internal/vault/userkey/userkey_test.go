@@ -13,6 +13,7 @@ import (
 const testID = "0123456789abcdef0123456789abcdef"
 
 func TestRejectInvalidRequestsBeforeAccess(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	dir := t.TempDir()
@@ -35,6 +36,7 @@ func TestRejectInvalidRequestsBeforeAccess(t *testing.T) {
 }
 
 func TestProtectedBlobIsCreateOnly(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, err := readBlob(dir, testID); err != os.ErrNotExist {
 		t.Fatal("missing protected key was not reported as absent")
@@ -64,6 +66,7 @@ func TestProtectedBlobIsCreateOnly(t *testing.T) {
 }
 
 func TestProtectedBlobRejectsLinks(t *testing.T) {
+	t.Parallel()
 	dir, other := t.TempDir(), t.TempDir()
 	if err := writeBlob(other, testID, []byte("synthetic protected data")); err != nil {
 		t.Fatal(err)
@@ -80,6 +83,7 @@ func TestProtectedBlobRejectsLinks(t *testing.T) {
 }
 
 func TestProtectedBlobInterruptedWrite(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	staged := filepath.Join(dir, BlobStageName(testID))
 	if err := os.WriteFile(staged, []byte("partial"), 0600); err != nil {
@@ -97,6 +101,7 @@ func TestProtectedBlobInterruptedWrite(t *testing.T) {
 }
 
 func TestProtectedBlobCrashAfterLink(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	stage := filepath.Join(dir, BlobStageName(testID))
 	sealed := []byte("complete synthetic ciphertext")

@@ -103,6 +103,7 @@ SELECT branch IS NOT DISTINCT FROM $2::text FROM projects WHERE id = $1`, c.proj
 }
 
 func TestProjectLeadBranch(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportDouble(t)
 	repository := seedSprintFiveRepository(t, f.observer)
 	reported := f.seedCheckout(t, repository, "/work/lead-topic", nil)
@@ -120,6 +121,7 @@ func TestProjectLeadBranch(t *testing.T) {
 		{name: "Detached", checkout: detached},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			head := f.feedHead(t)
 			if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 				if err := f.service.RecordLeadBranch(ctx, tx, tc.checkout.agent, tc.branch); err != nil {
@@ -187,6 +189,7 @@ func (f *leadReportDouble) release(t *testing.T, c leadCheckout, agent string, e
 // too when the repository knows none or shares it (issue 2033, rule 3). A folder that knows its roots
 // keeps them.
 func TestReleaseLeadFolderFirstCommit(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportDouble(t)
 	first, other := proto.String(rootOf("first-observed-commit")), proto.String(rootOf("other-checkout-commit"))
 	limit := proto.String(strings.Repeat("e", 64))
@@ -221,6 +224,7 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 		{name: "OverByteLimit", evidence: proto.String(*limit + "e")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			repository := seedSprintFiveRepository(t, f.observer)
 			c := f.seedCheckout(t, repository, "/work/first-commit", tc.before.folderCommit)
 			if tc.before.repositoryCommit != nil {
@@ -232,6 +236,7 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 	}
 
 	t.Run("RepositoryLockWithoutProjectionChange", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		repository := seedSprintFiveRepository(t, f.observer)
 		c := f.seedCheckout(t, repository, "/work/release-lock", nil)
 		head := f.feedHead(t)
@@ -255,6 +260,7 @@ func TestReleaseLeadFolderFirstCommit(t *testing.T) {
 	})
 
 	t.Run("RepositoryUpdateRollback", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		repository := seedSprintFiveRepository(t, f.observer)
 		c := f.seedCheckout(t, repository, "/work/release-rollback", nil)
 		execProjectMigrationSQL(t, f.observer, `
@@ -284,6 +290,7 @@ EXECUTE FUNCTION fail_lead_release_projection();`)
 }
 
 func TestReleaseLeadFolderFence(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportDouble(t)
 	repository := seedSprintFiveRepository(t, f.observer)
 	const path = "/work/shared-spelling"
@@ -295,6 +302,7 @@ func TestReleaseLeadFolderFence(t *testing.T) {
 	requireLeadCheckout(t, t.Context(), f.observer, otherMachine, leadCheckoutState{holder: &otherMachine.agent})
 
 	t.Run("MissingHolder", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.release(t, original, original.agent, staleCommit, leadCheckoutState{}, false)
 	})
 
@@ -313,12 +321,14 @@ func TestReleaseLeadFolderFence(t *testing.T) {
 		{name: "UnknownLead", agent: projectMigrationID(t), evidence: staleCommit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			f.release(t, successor, tc.agent, tc.evidence, want, false)
 			requireLeadCheckout(t, t.Context(), f.observer, otherMachine, leadCheckoutState{holder: &otherMachine.agent})
 		})
 	}
 
 	t.Run("RemovedFolder", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		execProjectMigrationSQL(t, f.observer, "DELETE FROM repository_folders WHERE id = $1", successor.folder)
 		head := f.feedHead(t)
 		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

@@ -15,6 +15,7 @@ import (
 // operation, and in the same write the command, which still waits for its outcome, loses the typed
 // path. The operation's row and the request's receipt never hold it.
 func TestSettledFolderOperationForgetsTypedPath(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	op := f.admit(t, "typed path", true)
 	typed := []byte(op.call.path)

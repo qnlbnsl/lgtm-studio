@@ -67,6 +67,7 @@ func (f interactiveActionsFixture) caughtUp(t *testing.T, lead reportLead, done 
 // carries the dialog only once it has waited for the limit, and the dialog is forgotten when the
 // state leaves WAITING and when the agent stops.
 func TestTerminalDialogIsKeptAndShown(t *testing.T) {
+	t.Parallel()
 	f, _, native, start := newChangedInteractiveAgent(t)
 	f.caughtUp(t, native, true)
 	waiting := linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING
@@ -129,6 +130,7 @@ func TestTerminalDialogIsKeptAndShown(t *testing.T) {
 // TestTerminalDialogThatFlickersIsNoWait checks decision 5: the dialog counts only after the
 // terminal has waited for the limit without a break, and the server's own timer shows it then.
 func TestTerminalDialogThatFlickersIsNoWait(t *testing.T) {
+	t.Parallel()
 	f, _, native, start := newChangedInteractiveAgent(t)
 	f.caughtUp(t, native, true)
 	f.service.limits.Dialog = 300 * time.Millisecond
@@ -166,6 +168,7 @@ UPDATE agents SET terminal_state = 5, terminal_dialog_text = $2, terminal_waitin
 // for the owner, under the worker's own identifier. A worker with an open request is shown by the
 // request alone, and a dialog that has not waited for the limit is no wait.
 func TestWorkerDialogShowsInList(t *testing.T) {
+	t.Parallel()
 	f, waits, workers := waitingFixture(t)
 	since := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	storetest.Exec(t, f.observer, `
@@ -200,6 +203,7 @@ UPDATE agents SET terminal_state = 5, terminal_dialog_text = $2, terminal_waitin
 }
 
 func TestWorkerDialogDoesNotWakeLead(t *testing.T) {
+	t.Parallel()
 	f, _, workers := waitingFixture(t)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	f.showDialog(t, workers[1], dialogFirst, now)
@@ -225,6 +229,7 @@ func reportObserved(t *testing.T, f interactiveActionsFixture, lead reportLead, 
 // server's clock; a dialog does not count while the machine's stream replays or is gone; the end
 // of the stream forgets that the dialog is shown, and the next inventory counts it again.
 func TestTerminalDialogCountsOnlyOnACurrentConnection(t *testing.T) {
+	t.Parallel()
 	f, _, native, start := newChangedInteractiveAgent(t)
 	waiting := linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
@@ -281,6 +286,7 @@ func TestTerminalDialogCountsOnlyOnACurrentConnection(t *testing.T) {
 // text with plain line breaks and without the marks that reorder its direction, and the lead reads
 // it after the server's statement and a fixed lead-in, in quotes, cut to a short preview.
 func TestDialogTextIsQuotedForTheLead(t *testing.T) {
+	t.Parallel()
 	if got := normalizeDialogText("one\u2028two\u2029three\r\nfour\u202eevil\u2066x\u2069"); got != "one\ntwo\nthree\nfourevilx" {
 		t.Fatalf("The normalised text is %q.", got)
 	}
@@ -299,6 +305,7 @@ func TestDialogTextIsQuotedForTheLead(t *testing.T) {
 // TestIdleWorkerDialogReachesTheLead checks review round 1, finding 5: a living worker without a
 // turn that waits at a shown dialog is listed, read and told to its lead as a working one is.
 func TestIdleWorkerDialogReachesTheLead(t *testing.T) {
+	t.Parallel()
 	f, _, workers := waitingFixture(t)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'idle', active_turn = NULL WHERE id = $1", workers[0].agent)

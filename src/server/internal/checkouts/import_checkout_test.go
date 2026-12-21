@@ -13,9 +13,11 @@ import (
 )
 
 func TestImportOnSecondCheckout(t *testing.T) {
+	t.Parallel()
 	const other = "0190a000-0000-7000-8000-0000000000bb"
 	for _, action := range []string{"restore", "start_import"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text;

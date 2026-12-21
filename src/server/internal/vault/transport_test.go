@@ -18,6 +18,7 @@ import (
 )
 
 func TestVaultLoginRejectsUntrustedCertificate(t *testing.T) {
+	t.Parallel()
 	server, logins := startTLSLoginFixture(t)
 	client, _ := openTransportFixture(t, server.URL)
 
@@ -36,6 +37,7 @@ func TestVaultLoginRejectsUntrustedCertificate(t *testing.T) {
 }
 
 func TestVaultLoginIgnoresEnvironmentProxy(t *testing.T) {
+	// Serial. The test changes the process environment.
 	// Go caches proxy environment variables on first use in each process.
 	const child = "LGTM_TEST_VAULT_PROXY_CHILD"
 	if os.Getenv(child) != "1" {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestInteractiveDefaultsKeepModelAndEffort(t *testing.T) {
+	t.Parallel()
 	settings, err := checkSettings(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{{
 		Harness: "claude", RunMode: webv1.RunMode_RUN_MODE_INTERACTIVE, ModelId: new("fixture-model"), EffortId: new("high"),
 	}}})
@@ -21,6 +22,7 @@ func TestInteractiveDefaultsKeepModelAndEffort(t *testing.T) {
 }
 
 func TestInteractiveRequiresProvenHarnessAndMachine(t *testing.T) {
+	t.Parallel()
 	found := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{
 		{Name: "claude", Interactive: true, Version: new("2.1.331")},
 		{Name: "codex", Interactive: true, Version: new("1")},

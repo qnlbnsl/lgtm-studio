@@ -9,6 +9,7 @@ import (
 )
 
 func TestScreenRelativeStyles(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ asset, want string }{
 		{"../theme.css", "design/screens/project/theme.css"},
 		{"../assets/app.css", "design/screens/project/assets/app.css"},

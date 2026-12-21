@@ -14,6 +14,7 @@ import (
 )
 
 func TestReviewMigratedEmptyEffortAvailability(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "migrated_git_availability", projects.Migrations(), settings.Migrations(), modelpolicy.Migrations())
 	description := &v1.HarnessDescription{Models: []*v1.HarnessModel{{Id: "gpt-6-luna", Efforts: []*v1.HarnessOption{{Id: "medium"}, {Id: "high"}}}}}
 	for _, effort := range []*string{nil, proto.String("high")} {

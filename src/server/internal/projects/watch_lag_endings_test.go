@@ -161,7 +161,9 @@ func requireReopenedWith(t *testing.T, client lgtmv1connect.ProjectServiceClient
 // A watch that falls behind while a large frame is half written ends with a closed connection.
 // After either ending, a reopened watch receives the complete list.
 func TestRepositoryWatchLagEndingsWithTheRealWriter(t *testing.T) {
+	t.Parallel()
 	t.Run("between frames", func(t *testing.T) {
+		t.Parallel()
 		entered, enter := storetest.Signal(t)
 		tracer := &heldLoadTracer{enter: enter}
 		db := newProjectWatchStore(t, tracer)
@@ -185,6 +187,7 @@ func TestRepositoryWatchLagEndingsWithTheRealWriter(t *testing.T) {
 	})
 
 	t.Run("while a large frame is half written", func(t *testing.T) {
+		t.Parallel()
 		db := newProjectWatchStore(t, nil)
 		sessions := auth.NewSessions(db, auth.Password{})
 		base, _ := watchSessionContext(t, sessions)

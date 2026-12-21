@@ -10,6 +10,7 @@ import (
 )
 
 func TestSourceUploadAcceptsAnotherPackingOfTheSameTree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_duplicate_upload")
 	tree := strings.Repeat("d", 40)
 	first, second := []byte("first packing"), []byte("second packing of the same tree")

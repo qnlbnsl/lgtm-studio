@@ -12,6 +12,7 @@ import (
 )
 
 func TestContextReceiptsMatchLaunchFiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "managed_context_files")
 	scopes := []*v1.ScopedModelOverrides{
 		{Scope: &v1.ModelDefaultsScope{Target: &v1.ModelDefaultsScope_ProjectId{ProjectId: "project"}}, ContextPolicy: &v1.ContextPolicy{Models: []*v1.ModelContextOverride{{Harness: HarnessClaude, ModelId: "opus", Tokens: 175000}}}},
@@ -50,6 +51,7 @@ func TestContextReceiptsMatchLaunchFiles(t *testing.T) {
 	}
 }
 func TestContextPreservesDocumentsAndNativeMode(t *testing.T) {
+	t.Parallel()
 	target := resolveContext(nil, HarnessClaude, "opus", "")
 	if target.Tokens != 400000 {
 		t.Fatal(target)

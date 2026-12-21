@@ -8,6 +8,7 @@ import (
 )
 
 func TestPublicFileCopiesDispatchDescriptions(t *testing.T) {
+	t.Parallel()
 	file := publicFile(&linkv1.ActionFile{DispatchInputs: []*linkv1.DispatchInput{
 		{Name: "label", Description: "The label of the completed run."},
 		{Name: "flag"},
@@ -25,6 +26,7 @@ func TestPublicFileCopiesDispatchDescriptions(t *testing.T) {
 }
 
 func TestCancelledJobKeepsTheInterruptedStepState(t *testing.T) {
+	t.Parallel()
 	const (
 		failed    = lgtmv1.RunState_RUN_STATE_FAILED
 		cancelled = lgtmv1.RunState_RUN_STATE_CANCELLED
@@ -42,6 +44,7 @@ func TestCancelledJobKeepsTheInterruptedStepState(t *testing.T) {
 		{"never started", []lgtmv1.RunState{skipped, skipped}, skipped},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			steps := make([]*lgtmv1.RunStep, 0, len(test.states))
 			for _, state := range test.states {
 				steps = append(steps, &lgtmv1.RunStep{State: state})

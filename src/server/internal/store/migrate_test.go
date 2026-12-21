@@ -129,6 +129,7 @@ func migrateAwait(t *testing.T, name string, done <-chan error, within time.Dura
 }
 
 func TestMigrateColdConcurrentStarts(t *testing.T) {
+	t.Parallel()
 	stores, obs := migrateOpen(t, "cold", 2)
 	ctx := context.Background()
 	observerPID := poolBackendPID(t, obs)
@@ -179,6 +180,7 @@ SELECT (SELECT query FROM pg_stat_activity WHERE pid = $1),
 }
 
 func TestMigrateConcurrentStarts(t *testing.T) {
+	t.Parallel()
 	stores, obs := migrateOpen(t, "concurrent", 2)
 	ctx := context.Background()
 	observerPID := poolBackendPID(t, obs)
@@ -252,6 +254,7 @@ INSERT INTO beta_log (step) VALUES (1);`,
 }
 
 func TestMigrateUsesStartupBudget(t *testing.T) {
+	t.Parallel()
 	// Every subtest needs the database, so a run without it reports this test as skipped.
 	storetest.SkipWithoutDatabase(t)
 	if testing.Short() {
@@ -352,6 +355,7 @@ WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'acti
 }
 
 func TestMigrateFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	stores, obs := migrateOpen(t, "rollback", 1)
 	s := stores[0]
 	ctx := context.Background()
@@ -389,6 +393,7 @@ func TestMigrateFailureRollsBack(t *testing.T) {
 }
 
 func TestMigrateValidatesManifest(t *testing.T) {
+	t.Parallel()
 	stores, obs := migrateOpen(t, "manifest", 1)
 	s := stores[0]
 	ctx := context.Background()
@@ -423,6 +428,7 @@ func TestMigrateValidatesManifest(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share a migration ledger and observer connection.
 			if err := s.Migrate(ctx, tc.parts...); err == nil {
 				t.Fatal("the invalid manifest was accepted")
 			}

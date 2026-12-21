@@ -9,6 +9,7 @@ import (
 )
 
 func TestPortableSetupValidation(t *testing.T) {
+	t.Parallel()
 	good := &v1.PortableSetup{Version: 1, SiteCheckIntervalSeconds: 5, Checklist: &v1.SetupChecklist{
 		Harnesses:    []string{"claude", "codex", "cursor", "antigravity"},
 		Repositories: []*v1.PortableRepository{{Letters: "L2", Tracked: true}, {Letters: "L2A"}},
@@ -33,6 +34,7 @@ func TestPortableSetupValidation(t *testing.T) {
 		"extra repository field": func(s *v1.PortableSetup) { s.Checklist.Repositories[0].ProtoReflect().SetUnknown([]byte{0x78, 1}) },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			bad := proto.CloneOf(good)
 			change(bad)
 			if validPortableSetup(bad) {

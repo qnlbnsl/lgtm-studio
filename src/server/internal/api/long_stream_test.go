@@ -51,6 +51,7 @@ func (*linkDeadlineProbe) Open(ctx context.Context, stream *connect.BidiStream[l
 }
 
 func TestRouterWrapsLongStreams(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token, err := fixture.sessions.Issue(t.Context())
 	if err != nil {
@@ -72,6 +73,7 @@ func TestRouterWrapsLongStreams(t *testing.T) {
 	t.Cleanup(client.CloseIdleConnections)
 
 	t.Run("WatchClients", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		web := webrpc.NewClientServiceClient(client, server.URL)
@@ -91,6 +93,7 @@ func TestRouterWrapsLongStreams(t *testing.T) {
 	})
 
 	t.Run("Open", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		stream := linkrpc.NewLinkServiceClient(client, server.URL, connect.WithGRPC()).Open(ctx)
@@ -108,6 +111,7 @@ func TestRouterWrapsLongStreams(t *testing.T) {
 	})
 
 	t.Run("Join limit", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		rpc := linkrpc.NewLinkServiceClient(client, server.URL)

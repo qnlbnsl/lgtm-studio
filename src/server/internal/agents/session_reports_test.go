@@ -18,6 +18,7 @@ import (
 )
 
 func TestSessionReportsCaptureAcceptedOutcomes(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	ctx := t.Context()
 	if err := f.db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations()); err != nil {

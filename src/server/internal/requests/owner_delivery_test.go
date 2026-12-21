@@ -23,6 +23,7 @@ import (
 )
 
 func TestAskOwnerWakesIdleLeadAfterCredentialRefresh(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		agents.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
@@ -118,6 +119,7 @@ func TestAskOwnerWakesIdleLeadAfterCredentialRefresh(t *testing.T) {
 }
 
 func TestAskOwnerOfflineAnswerSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	worker := f.agent(t, lead.id, levelAsk)
@@ -178,8 +180,10 @@ func TestAskOwnerOfflineAnswerSurvivesRestart(t *testing.T) {
 }
 
 func TestAskOwnerReceiptSurvivesLateReports(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"repository", "work"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			lead := f.agent(t, "", levelAsk)
 			storetest.Exec(t, f.observer, `
@@ -232,8 +236,10 @@ FROM agents a JOIN thread_items t ON t.agent_id = a.id AND t.number = $2 WHERE a
 }
 
 func TestAskOwnerFollowsResumedConversation(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"machine_restarted", "client_updated"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			lead := f.agent(t, "", levelAsk)
 			service := agents.NewService(f.db, nil, f.registry, f.commands, nil, nil, t.Context())
@@ -277,6 +283,7 @@ func TestAskOwnerFollowsResumedConversation(t *testing.T) {
 }
 
 func TestAskOwnerSurvivesModeChangeAfterRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	service := agents.NewService(f.db, nil, f.registry, f.commands, nil, nil, t.Context())

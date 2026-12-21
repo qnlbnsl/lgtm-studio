@@ -10,6 +10,7 @@ import (
 // Issue 1666, point 5: a lock query that fails for another reason than the admission wait reports
 // the acquisition sentence and not a busy database, and closes its session.
 func TestAcquireSeparatesFailureFromBusy(t *testing.T) {
+	t.Parallel()
 	s, _, obs := poolOpen(t, "instance_failure")
 	release := storetest.HoldAdvisoryGate(t, obs, serverInstanceLockID)
 	defer release()

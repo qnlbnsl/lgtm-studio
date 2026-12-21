@@ -74,6 +74,7 @@ func usePrivateTempFolder() {
 // TestRealServerBrowser runs each spec of LGTM_REAL_SERVER_SPECS against a stack of its own. Each
 // spec waits for the stand-in, the client and the server, so one run takes a minute or more.
 func TestRealServerBrowser(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("Run deploy/test/browser-real-server.sh, which starts this test inside deploy/test/with-postgres.sh.")
 	}
@@ -88,6 +89,7 @@ func TestRealServerBrowser(t *testing.T) {
 	built := buildTools(t, root)
 	for _, spec := range specs {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
+			t.Parallel()
 			s := startStack(t, built, site, filepath.Base(spec))
 			s.runSpec(t, root, spec)
 		})
@@ -770,6 +772,12 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 	output := os.Getenv("LGTM_REAL_SERVER_OUTPUT")
 	if output == "" {
 		output = t.TempDir()
+	} else if strings.Contains(t.Name(), "/") {
+		// Playwright clears its output folder on startup. Give each parallel spec its own.
+		output = filepath.Join(output, filepath.Base(t.Name()))
+		if err := os.MkdirAll(output, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), specLimit)
 	defer cancel()
@@ -790,10 +798,10 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 		s.showLogs(t)
 		s.showAgents(t)
 		// A folder of the caller also keeps the whole logs of the stack.
-		if kept := os.Getenv("LGTM_REAL_SERVER_OUTPUT"); kept != "" {
+		if os.Getenv("LGTM_REAL_SERVER_OUTPUT") != "" {
 			for _, path := range s.logs {
 				if body, err := os.ReadFile(path); err == nil {
-					_ = os.WriteFile(filepath.Join(kept, filepath.Base(path)), body, 0o600)
+					_ = os.WriteFile(filepath.Join(output, filepath.Base(path)), body, 0o600)
 				}
 			}
 		}

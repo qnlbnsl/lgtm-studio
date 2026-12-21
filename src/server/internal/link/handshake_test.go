@@ -310,6 +310,7 @@ func checkOpenEnd(t *testing.T, msg *linkv1.OpenResponse, err error, code connec
 }
 
 func TestProofTextsMatchContractExamples(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../../contracts/testdata/link-proof.json")
 	var example map[string]string
 	if err != nil || json.Unmarshal(data, &example) != nil {
@@ -327,6 +328,7 @@ func TestProofTextsMatchContractExamples(t *testing.T) {
 		text func(string, []byte, []byte) []byte
 	}{{"server", ServerProofText}, {"machine", MachineProofText}} {
 		t.Run(tc.role, func(t *testing.T) {
+			t.Parallel()
 			text := tc.text(example["machine_id"], decode("machine_nonce"), decode("server_nonce"))
 			if !bytes.Equal(text, decode(tc.role+"_text")) {
 				t.Error("The proof text does not match the frozen byte example.")
@@ -357,6 +359,7 @@ func (l *handshakeLog) contains(marker string) bool {
 }
 
 func TestHandshakeOpensStream(t *testing.T) {
+	t.Parallel()
 	logs := &handshakeLog{}
 	f := newHandshakeFixture(t, handshakeFixtureOptions{logger: slog.New(slog.NewTextHandler(logs, nil))})
 	client := f.wire(t, handshakeWireOptions{})
@@ -477,8 +480,10 @@ func checkOwnerRefusesConnectionToken(t *testing.T, f *handshakeFixture, token s
 }
 
 func TestReplayedProofRefused(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			f := newHandshakeFixture(t, handshakeFixtureOptions{})
 			client := f.wire(t, handshakeWireOptions{}, p.options...)
 			m, key := f.register(t, "station")
@@ -512,8 +517,10 @@ func TestReplayedProofRefused(t *testing.T) {
 }
 
 func TestOpenRefusesUnusableRegisteredKey(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			f := newHandshakeFixture(t, handshakeFixtureOptions{})
 			var verified atomic.Int32
 			client := f.wire(t, handshakeWireOptions{controls: &handshakeControls{verify: func(ed25519.PublicKey, []byte, []byte) bool {
@@ -522,6 +529,7 @@ func TestOpenRefusesUnusableRegisteredKey(t *testing.T) {
 			}}}, p.options...)
 			for _, tc := range unusableKeys(t) {
 				t.Run(tc.name, func(t *testing.T) {
+					// Serial. The cases share a handshake fixture and its verification state.
 					m := f.machine(t, tc.bytes, "seeded")
 					s := startHandshake(t, client, nil)
 					hello := helloFrame(m.ID, LinkRevision, 15)
@@ -540,6 +548,7 @@ func TestOpenRefusesUnusableRegisteredKey(t *testing.T) {
 				})
 			}
 			t.Run("the verifier sees a usable key", func(t *testing.T) {
+				// Serial. The cases share a handshake fixture and its verification state.
 				m, key := f.register(t, "usable")
 				s := startHandshake(t, client, nil)
 				submitProof(t, f, s, m.ID, key, 16)
@@ -652,11 +661,13 @@ func (handshakeCodec) Unmarshal(data []byte, message any) error {
 }
 
 func TestHandshakeDecisionOrder(t *testing.T) {
+	t.Parallel()
 	// The server refuses the preceding revision.
 	unsupportedRevision := uint32(LinkRevision - 1)
 	revisionSentence := fmt.Sprintf("The server speaks revision %d of the link.", LinkRevision)
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			for _, tc := range []struct {
 				name                 string
 				revision             uint32
@@ -679,6 +690,7 @@ func TestHandshakeDecisionOrder(t *testing.T) {
 				{"wrong signature", LinkRevision, false, false, "wrong signature", connect.CodeUnauthenticated, openSignature, ""},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					lookupStarted := make(chan struct{}, 1)
 					released, releaseLookup := storetest.Signal(t)
 					var armed atomic.Bool
@@ -768,8 +780,10 @@ func TestHandshakeDecisionOrder(t *testing.T) {
 }
 
 func TestHandshakeValueRules(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			f := newHandshakeFixture(t, handshakeFixtureOptions{})
 			m, _ := f.register(t, "station")
 			before := f.head(t)
@@ -799,6 +813,7 @@ func TestHandshakeValueRules(t *testing.T) {
 				}, false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					// Serial. The cases share a handshake fixture and its verification state.
 					opts := append([]connect.ClientOption(nil), p.options...)
 					if tc.wireMalformed {
 						opts = append(opts, connect.WithCodec(handshakeCodec{malformedHello: true}))
@@ -819,6 +834,7 @@ func TestHandshakeValueRules(t *testing.T) {
 				{"late Hello", 10*time.Second + time.Nanosecond, false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					// Serial. The cases share a handshake fixture and its verification state.
 					clock := newOpenClock()
 					client := f.wire(t, handshakeWireOptions{controls: clock.controls()}, p.options...)
 					s := startHandshake(t, client, nil)
@@ -865,6 +881,7 @@ func submitProof(t *testing.T, f *handshakeFixture, s *openClientStream, id stri
 }
 
 func TestRemovalOrdersAdmission(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		for _, tc := range []struct {
 			name             string
@@ -876,6 +893,7 @@ func TestRemovalOrdersAdmission(t *testing.T) {
 			{"revoke after admission", true, true},
 		} {
 			t.Run(p.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				entered := make(chan struct{}, 1)
 				wait, release := storetest.Signal(t)
 				var pause atomic.Bool
@@ -980,6 +998,7 @@ func TestRemovalOrdersAdmission(t *testing.T) {
 }
 
 func TestStaleAdmissionCannotStartWelcome(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		for _, closeNewer := range []bool{false, true} {
 			name := "replacement still live"
@@ -987,6 +1006,7 @@ func TestStaleAdmissionCannotStartWelcome(t *testing.T) {
 				name = "replacement already closed"
 			}
 			t.Run(p.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
 				f := newHandshakeFixture(t, handshakeFixtureOptions{})
 				m, key := f.register(t, "station")
 				hold, release := storetest.Signal(t)
@@ -1055,8 +1075,10 @@ func (w *openWriteBarrier) Write(data []byte) (int, error) {
 }
 
 func TestWelcomeStartedBeforeReplacement(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			f := newHandshakeFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "station")
 			hold, release := storetest.Signal(t)
@@ -1132,12 +1154,14 @@ func (c *admissionReplyConn) Read(p []byte) (int, error) {
 }
 
 func TestAdmissionCommitReplyLost(t *testing.T) {
+	t.Parallel()
 	for _, replacement := range []bool{false, true} {
 		name := "delete the uncertain candidate"
 		if replacement {
 			name = "preserve a replacement"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			arrived := make(chan struct{}, 1)
 			replyHold, dropReply := storetest.Signal(t)
 			cleanupEntered := make(chan struct{}, 1)
@@ -1247,6 +1271,7 @@ func TestAdmissionCommitReplyLost(t *testing.T) {
 		})
 	}
 	t.Run("known rollback leaves no cleanup obligation", func(t *testing.T) {
+		t.Parallel()
 		f := newHandshakeFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "station")
 		queued := make(chan struct{}, 1)
@@ -1275,8 +1300,10 @@ func TestAdmissionCommitReplyLost(t *testing.T) {
 }
 
 func TestScriptedMachineJoinsAndConnects(t *testing.T) {
+	t.Parallel()
 	for _, p := range handshakeProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			f := newHandshakeFixture(t, handshakeFixtureOptions{privateStack: true})
 			server := machinetest.NewServer(t, f.route(), 5*time.Second)
 			if server == nil {
@@ -1341,6 +1368,7 @@ func TestScriptedMachineJoinsAndConnects(t *testing.T) {
 }
 
 func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	const artifact = "lgtm-client-linux-amd64"
 	wanted := bytes.Repeat([]byte{9}, 32)

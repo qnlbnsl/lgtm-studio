@@ -113,6 +113,7 @@ func describe(harness, id string) *linkv1.Command {
 // Rules 14 to 16: a machine gets a secret only for an enabled sign-in that one of its unsettled
 // commands names. A token serves every machine, and a session only its own machine.
 func TestHandOutOnlyForASignInThatACommandNames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_hand_out")
 	studio := f.addMachine(t, "studio", HarnessClaude, HarnessCodex)
 	laptop := f.addMachine(t, "laptop", HarnessClaude, HarnessCodex)
@@ -174,6 +175,7 @@ func TestHandOutOnlyForASignInThatACommandNames(t *testing.T) {
 // Rules 19 and 20 and the bounds of PutSignIn: a renewal is stored only from the current revision
 // and raises it by one, a machine without a session is refused, and an attempt waits for sprint B.
 func TestReceiveStoresARenewalFromTheCurrentRevision(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_receive")
 	studio := f.addMachine(t, "studio", HarnessCodex)
 	laptop := f.addMachine(t, "laptop", HarnessCodex)
@@ -216,6 +218,7 @@ func TestReceiveStoresARenewalFromTheCurrentRevision(t *testing.T) {
 // Rule 13: the removal of a machine deletes that machine's sessions from OpenBao and its rows, and
 // keeps the sessions of the other machines.
 func TestMachineRemovedDeletesItsSessions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_machine_removed")
 	studio := f.addMachine(t, "studio", HarnessCodex)
 	laptop := f.addMachine(t, "laptop", HarnessCodex)

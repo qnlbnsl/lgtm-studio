@@ -26,12 +26,14 @@ import (
 )
 
 func TestWatchSignInMethodsRequiresSession(t *testing.T) {
+	t.Parallel()
 	s := &Service{}
 	err := s.WatchSignInMethods(t.Context(), connect.NewRequest(&lgtmv1.WatchSignInMethodsRequest{}), nil)
 	requireCode(t, err, connect.CodeUnauthenticated)
 }
 
 func TestServerHeldKeySignIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_key")
 	machineID := f.addMachine(t, "Key machine", HarnessCodex)
 	f.service.SetCurrentStart(func(_ context.Context, _ *store.Tx, machine, _ string) (bool, error) {
@@ -94,6 +96,7 @@ func TestServerHeldKeySignIn(t *testing.T) {
 }
 
 func TestWatchSignInMethodsSendsCatalogue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_catalogue")
 	password, err := auth.NewPassword("fixture-watch-password")
 	if err != nil {
@@ -159,6 +162,7 @@ func TestWatchSignInMethodsSendsCatalogue(t *testing.T) {
 }
 
 func TestPlatformSignInValidatesAndHandsOutDocument(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_platform")
 	f.service.platformFields = []*lgtmv1.PlatformFields{{
 		Platform: "vertex", Variables: []string{"FIXTURE_PROJECT", "FIXTURE_TOKEN"},
@@ -210,6 +214,7 @@ func TestPlatformSignInValidatesAndHandsOutDocument(t *testing.T) {
 }
 
 func TestMachineSignInRejectsSharedKey(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_key_attempt")
 	machine := f.addMachine(t, "Codex machine", HarnessCodex)
 	commands := &recordedCommands{online: map[string]bool{machine: true}}
@@ -230,6 +235,7 @@ func TestMachineSignInRejectsSharedKey(t *testing.T) {
 }
 
 func TestPlatformCredentialsFitPublicRequestLimits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_platform_body")
 	fields := &lgtmv1.PlatformFields{Platform: "vertex", CredentialsFile: true}
 	document := &lgtmv1.PlatformSecret{Platform: "vertex", CredentialsFile: make([]byte, 32768)}
@@ -278,6 +284,7 @@ func TestPlatformCredentialsFitPublicRequestLimits(t *testing.T) {
 }
 
 func TestUsageForKeyIgnoresWindows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_key_usage")
 	if err := f.store.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		agents.Migrations(), Migrations(), usage.Migrations()); err != nil {

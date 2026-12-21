@@ -17,6 +17,7 @@ import (
 )
 
 func TestFixSprintMergesOnlyItsPassingHead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.exec(`
 DROP TABLE tasks, teams;

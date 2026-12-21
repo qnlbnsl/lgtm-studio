@@ -59,6 +59,7 @@ func sqliteSchemaCheck(t *testing.T, db *Store, want, query string, args ...any)
 }
 
 func TestSQLiteMigrateServer(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	parts := sqliteParts(t)
 	manifest, err := loadMigrations(parts)
@@ -104,6 +105,7 @@ func TestSQLiteMigrateServer(t *testing.T) {
 }
 
 func TestSQLiteMigrateUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "upgrade.db"))
 	old := Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
@@ -149,6 +151,7 @@ func TestSQLiteMigrateUpgrade(t *testing.T) {
 }
 
 func TestSQLiteSchemaRules(t *testing.T) {
+	t.Parallel()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "rules.db"))
 	if err := db.Migrate(t.Context(), sqliteParts(t)...); err != nil {
 		t.Fatal(err)
@@ -187,6 +190,7 @@ INSERT INTO usage_accounts (id, machine_id, harness, signed_in) VALUES ('a', 'm'
 }
 
 func TestSQLiteSchemaSignInMove(t *testing.T) {
+	t.Parallel()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "signins.db"))
 	if err := db.Migrate(t.Context(), Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
@@ -246,6 +250,7 @@ func sqliteSchemaVersion(t *testing.T, part string, version int) Migrations {
 }
 
 func TestSQLiteMigrateChatAndPlanning(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "studio.db"))
 	if err := db.Migrate(ctx, sqliteSchemaVersion(t, "agents", 40), sqliteSchemaVersion(t, "board", 14)); err != nil {
@@ -283,6 +288,7 @@ VALUES ('chat', '', 'm', 'fixture', 'test', 1, 'idle', 1, false, 1, 1, 1, 'globa
 }
 
 func TestSQLiteTestRunUpgrade(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "runs.db"))
 	projects := Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}
@@ -320,6 +326,7 @@ func TestSQLiteTestRunUpgrade(t *testing.T) {
 // The application could never insert into the incomplete development
 // schema. Simulate external damage, including a row with a matching edit.
 func TestSQLiteRejectsDamagedPropertySnapshots(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "properties.db"))
 	parts := []Migrations{sqliteSchemaVersion(t, "projects", 24), sqliteSchemaVersion(t, "testruns", 9)}
@@ -375,6 +382,7 @@ VALUES ('run','edit','logic.go',zeroblob(32),23,2,'>','<=','caught','["TestHighe
 }
 
 func TestSQLiteRejectsNullablePropertyField(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "nullable.db"))
 	parts := []Migrations{sqliteSchemaVersion(t, "projects", 24), sqliteSchemaVersion(t, "testruns", 9)}

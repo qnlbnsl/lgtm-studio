@@ -10,6 +10,7 @@ import (
 )
 
 func TestQuestionContextInPublicRecord(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ text, question, background, impact string }{
 		{
 			"Which release should carry the report?\r\n \r\nBackground: Weekly reports already exist.\r\nThe dashboard lists them.\r\n\r\nImpact: The release sets when readers see the report.",

@@ -18,6 +18,7 @@ import (
 // A living start that is not kept and names the agent's own older run waits for the client's
 // report of its end.
 func TestKeptStartAdoption(t *testing.T) {
+	t.Parallel()
 	f := newInventoryFixture(t)
 	machine := f.machine(t)
 	oldRun, newRun, staleRun := recordsID(t), recordsID(t), recordsID(t)
@@ -66,6 +67,7 @@ func TestKeptStartAdoption(t *testing.T) {
 	), "The inventory of the restarted client did not commit.")
 
 	t.Run("Adopted", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		if !storetest.Scalar[bool](t, f.observer, `
 SELECT state = 'working' AND run_id = $2 AND active_turn = 1 AND failure_reason IS NULL AND holds_folder
 FROM agents WHERE id = $1`, keptWorking.agent, newRun) {
@@ -88,6 +90,7 @@ SELECT run_id = $2 AND failure_reason IS NULL AND holds_folder FROM agents WHERE
 	})
 
 	t.Run("NotKept", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		for name, lead := range map[string]reportLead{"keptElsewhere": keptElsewhere, "keptDead": keptDead, "missing": missing} {
 			if !storetest.Scalar[bool](t, f.observer, `
 SELECT state = 'failed' AND failure_reason = 'process_not_reported' AND run_id = $2 FROM agents WHERE id = $1`,

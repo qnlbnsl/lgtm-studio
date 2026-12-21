@@ -35,6 +35,7 @@ const (
 // settles its level. A final agent stores the level at once, also while its machine is away, and
 // a living agent on a machine that is away is refused.
 func TestAgentLevels(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	// The test runs the call's write and maps its error as the call does. TestSetAgentLevelRoute
@@ -156,6 +157,7 @@ func TestAgentLevels(t *testing.T) {
 // done or never settled. When the replaced command lowered the session and reported done, a failed
 // raise keeps that lowered level without a stop.
 func TestReplacedLevelCommands(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	setLevel := func(agentID string, level webv1.PermissionLevel) *linkv1.Command {
@@ -181,6 +183,7 @@ func TestReplacedLevelCommands(t *testing.T) {
 	}
 
 	t.Run("ReplacedRaiseDone", func(t *testing.T) {
+		// Serial. The cases replace commands for the same worker.
 		agent := worker(levelEdit)
 		raise := setLevel(agent.agent, levelAutomatic)
 		back := setLevel(agent.agent, levelEdit)
@@ -192,6 +195,7 @@ func TestReplacedLevelCommands(t *testing.T) {
 		requireOutcome(t, agent, levelEdit, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, 1)
 	})
 	t.Run("ReplacedRaiseUnsettled", func(t *testing.T) {
+		// Serial. The cases replace commands for the same worker.
 		agent := worker(levelEdit)
 		setLevel(agent.agent, levelAutomatic)
 		back := setLevel(agent.agent, levelEdit)
@@ -199,6 +203,7 @@ func TestReplacedLevelCommands(t *testing.T) {
 		requireOutcome(t, agent, levelEdit, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_LOWERED, 1)
 	})
 	t.Run("ReplacedLoweringDone", func(t *testing.T) {
+		// Serial. The cases replace commands for the same worker.
 		agent := worker(levelAutomatic)
 		lower := setLevel(agent.agent, levelReadOnly)
 		raise := setLevel(agent.agent, levelEdit)
@@ -207,6 +212,7 @@ func TestReplacedLevelCommands(t *testing.T) {
 		requireOutcome(t, agent, levelReadOnly, webv1.ThreadNoteKind_THREAD_NOTE_KIND_LEVEL_NOT_RAISED, 0)
 	})
 	t.Run("ReplacedLoweringUnsettled", func(t *testing.T) {
+		// Serial. The cases replace commands for the same worker.
 		agent := worker(levelAutomatic)
 		setLevel(agent.agent, levelReadOnly)
 		raise := setLevel(agent.agent, levelEdit)
@@ -219,6 +225,7 @@ func TestReplacedLevelCommands(t *testing.T) {
 // automatic review, capped by its lead. With the settings it gets their worker level, still capped
 // by its lead.
 func TestWorkerDefaultLevel(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	start := func() webv1.PermissionLevel {
@@ -249,6 +256,7 @@ func TestWorkerDefaultLevel(t *testing.T) {
 // asked the owner to approve even simple commands. Check both persisted
 // permission and the actual command sent to the client.
 func TestTeamImplementationPermissions(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 20)
 	team, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, Harness: "claude"})
 	if err != nil {
@@ -297,6 +305,7 @@ func TestTeamImplementationPermissions(t *testing.T) {
 // of the five is invalid, a worker's level above its lead's is refused, a key is required, and a
 // lowering is stored once for a repeated key.
 func TestSetAgentLevelRoute(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	worker := f.startedWorker(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
@@ -414,6 +423,7 @@ SELECT note_kind = $2 FROM thread_items WHERE agent_id = $1 ORDER BY number DESC
 // then the team lead itself. Each lowering reaches, in the same write, every agent below the
 // lowered one: the team lead's builder gets SetLevel and its effective level follows at once.
 func TestTeamLeadWorkersFollowLevel(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	setLevel := func(agentID string, level webv1.PermissionLevel) {

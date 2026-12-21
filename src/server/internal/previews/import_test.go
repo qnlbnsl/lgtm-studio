@@ -15,6 +15,7 @@ import (
 )
 
 func TestManagedImportPreview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.service.options.ImportSetup = true
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
@@ -87,8 +88,13 @@ func TestManagedImportPreview(t *testing.T) {
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
-	t.Run("Connect", func(t *testing.T) { testImportTeamBrowserAccess(t, newFixture(t)) })
+	t.Parallel()
+	t.Run("Connect", func(t *testing.T) {
+		t.Parallel()
+		testImportTeamBrowserAccess(t, newFixture(t))
+	})
 	t.Run("Personal", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
 		if err != nil {
 			t.Fatal(err)

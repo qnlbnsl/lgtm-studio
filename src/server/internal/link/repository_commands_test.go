@@ -52,8 +52,10 @@ func repositoryActionCases() []sprintFiveActionCase {
 }
 
 func TestRepositoryCommandBounds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range repositoryActionCases() {
 		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
 			requireSprintFiveActionShape(t, tc.label, tc.action)
 		})
 	}
@@ -125,6 +127,7 @@ func TestRepositoryCommandBounds(t *testing.T) {
 }
 
 func TestTestedMergeKeepsTheGuardInTheOutbox(t *testing.T) {
+	t.Parallel()
 	cmd := repositoryActionCases()[1].action
 	m := cmd.GetMergeBranch()
 	m.ExpectedHead = strings.Repeat("c", 40)
@@ -171,6 +174,7 @@ func branchLogSeenReport() *linkv1.Event {
 }
 
 func TestRepositoryReportShapes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		kind  ReportKind
@@ -311,6 +315,7 @@ func TestRepositoryReportShapes(t *testing.T) {
 }
 
 func TestRepositoryRoutesNeedOwners(t *testing.T) {
+	t.Parallel()
 	state := NewState(nil, nil, nil)
 	for _, kind := range []ReportKind{ReportRepositoryCloned, ReportBranchMerged, ReportBranchLogSeen} {
 		if err := state.dispatchReport(t.Context(), nil, kind, "machine", &linkv1.Event{}); !errors.Is(err, errMissingPartOwner) {
@@ -337,6 +342,7 @@ func TestRepositoryRoutesNeedOwners(t *testing.T) {
 // minutes after its expiry, as a clone that the client took may run that long, and the sweep of
 // the same moment leaves it open.
 func TestRepositoryCommandsTravel(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	f.svc.streaming.options.Commands = f.state
 	outboxFixtureExec(t, f.obs, `CREATE TABLE sprint_five_settlement_audit (

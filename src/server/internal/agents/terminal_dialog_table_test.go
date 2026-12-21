@@ -17,6 +17,7 @@ import (
 // of the made-up credential's dialogs are stored, put on the record and quoted to the lead without
 // the credential.
 func TestDialogTextFollowsTheSharedTable(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "testdata", "dialog-text.json"))
 	if err != nil {
 		t.Fatal(err)

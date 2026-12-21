@@ -13,6 +13,7 @@ import (
 )
 
 func TestSessionReportsSuccessAfterTransfer(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reports.db"))
 	if err != nil {

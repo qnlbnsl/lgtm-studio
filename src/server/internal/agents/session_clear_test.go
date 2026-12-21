@@ -9,6 +9,7 @@ import (
 )
 
 func TestInteractiveSessionReportUpdatesResumeSession(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	machine := f.machine(t)
 	lead := f.lead(t, machine, "starting", true)

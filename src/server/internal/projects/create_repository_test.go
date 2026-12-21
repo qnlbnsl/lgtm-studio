@@ -183,6 +183,7 @@ WHERE id = $1 AND command_id = $3 AND state IN ('open', 'unknown')`, admission.o
 }
 
 func TestCreateRepositoryAdmission(t *testing.T) {
+	t.Parallel()
 	t.Run("RequestRefusals", testCreateRepositoryRequestRefusals)
 	t.Run("CurrentRoot", testCreateRepositoryCurrentRoot)
 	t.Run("PathBoundaries", testCreateRepositoryPathBoundaries)
@@ -190,12 +191,14 @@ func TestCreateRepositoryAdmission(t *testing.T) {
 }
 
 func testCreateRepositoryRequestRefusals(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	root := &repositoryRootDouble{State: f.state, machine: f.machine, root: "/workspace/new", fresh: true}
 	s := f.service(t, f.db, root)
 	key := projectMigrationID(t)
 	valid := createRepositoryCall{key: key, machine: f.machine, name: "Work-1_v2.git"}
 	t.Run("UnapprovedMachine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		requireOperationRefusal(t, valid.run(t.Context(), s, key), connect.CodeUnavailable, operationUnavailable)
 	})
 	f.approve(t)
@@ -206,6 +209,7 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 		{"Unicode", "caf\u00e9"}, {"ZeroByteName", "bad\x00name"}, {"TooLongName", strings.Repeat("a", 129)},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			call := createRepositoryCall{key: key, machine: f.machine, name: tc.name}
 			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, repositoryCreationInvalidName)
 		})
@@ -215,6 +219,7 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 	// full). A macOS file system ignores case, so every case is refused.
 	for _, name := range []string{"merges", "worktrees", "Merges", "WORKTREES"} {
 		t.Run("Reserved"+name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			call := createRepositoryCall{key: key, machine: f.machine, name: name}
 			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, repositoryNameReserved)
 		})
@@ -227,6 +232,7 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 		{"ZeroByteKey", []string{"fixture\x00key"}}, {"TooLongKey", []string{strings.Repeat("a", 257)}},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			requireOperationRefusal(t, valid.run(t.Context(), s, tc.keys...), connect.CodeInvalidArgument, operationInvalidKey)
 		})
 	}
@@ -237,24 +243,28 @@ func testCreateRepositoryRequestRefusals(t *testing.T) {
 		{"WrongMachineVariant", "019ae900-0000-7aba-7000-000000000000"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			call := valid
 			call.machine = tc.machine
 			requireOperationRefusal(t, call.run(t.Context(), s, key), connect.CodeInvalidArgument, operationInvalidInput)
 		})
 	}
 	t.Run("MissingMachine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		missing := valid
 		missing.machine = projectMigrationID(t)
 		requireOperationRefusal(t, missing.run(t.Context(), s, key), connect.CodeNotFound, operationUnknown)
 	})
 	f.disconnect(t)
 	t.Run("DisconnectedMachine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		requireOperationRefusal(t, valid.run(t.Context(), s, key), connect.CodeUnavailable, operationUnavailable)
 	})
 	f.requireCounts(t, operationCounts{})
 }
 
 func testCreateRepositoryCurrentRoot(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	root := &repositoryRootDouble{State: f.state, machine: f.machine, root: "/workspace/retained"}
@@ -262,10 +272,12 @@ func testCreateRepositoryCurrentRoot(t *testing.T) {
 	call := createRepositoryCall{key: projectMigrationID(t), machine: f.machine, name: "New-1_Work.repo"}
 
 	t.Run("RetainedFacts", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeFailedPrecondition, repositoryCreationInvalidPath)
 		f.requireCounts(t, operationCounts{})
 	})
 	t.Run("UnsafeRoot", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		root.fresh = true
 		for _, tc := range []struct{ label, root string }{
 			{"Relative", "workspace/repositories"}, {"Traversal", "/workspace/../repositories"},
@@ -273,6 +285,7 @@ func testCreateRepositoryCurrentRoot(t *testing.T) {
 			{"ZeroByte", "/workspace/\x00repositories"}, {"InvalidUTF8", "/workspace/\xff"},
 		} {
 			t.Run(tc.label, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				root.root = tc.root
 				requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeFailedPrecondition, repositoryCreationInvalidPath)
 				f.requireCounts(t, operationCounts{})
@@ -280,6 +293,7 @@ func testCreateRepositoryCurrentRoot(t *testing.T) {
 		}
 	})
 	t.Run("FreshReplacementRoot", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		root.root, root.fresh = "/workspace/replacement", true
 		probe, err := pgx.ConnectConfig(t.Context(), f.config.ConnConfig.Copy())
 		if err != nil {
@@ -316,6 +330,7 @@ func testCreateRepositoryCurrentRoot(t *testing.T) {
 		f.requireCounts(t, operationCounts{1, 1, 1, 1})
 	})
 	t.Run("FreshAbsentRoot", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		root.root, root.fresh = "", true
 		fresh := call
 		fresh.key = projectMigrationID(t)
@@ -325,6 +340,7 @@ func testCreateRepositoryCurrentRoot(t *testing.T) {
 }
 
 func testCreateRepositoryPathBoundaries(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	root := &repositoryRootDouble{State: f.state, machine: f.machine, fresh: true}
@@ -334,12 +350,14 @@ func testCreateRepositoryPathBoundaries(t *testing.T) {
 
 	root.root = "/" + strings.Repeat("a", 8192-len(name)-1)
 	t.Run("OneByteOver", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeFailedPrecondition, repositoryCreationInvalidPath)
 		f.requireCounts(t, operationCounts{})
 	})
 
 	root.root = root.root[:len(root.root)-1]
 	t.Run("AtLimit", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		task := call.start(t, t.Context(), s)
 		admission := awaitCreateRepository(t, f, call, root.root, task)
 		want := saveCreateRepositoryReply(t, f, admission, f.machine, name, root.root)
@@ -349,6 +367,7 @@ func testCreateRepositoryPathBoundaries(t *testing.T) {
 }
 
 func testCreateRepositoryInsertRollback(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	root := &repositoryRootDouble{State: f.state, machine: f.machine, root: "/workspace/new", fresh: true}
@@ -381,6 +400,7 @@ FOR EACH ROW WHEN (NEW.kind = 'create') EXECUTE FUNCTION refuse_creation_insert(
 }
 
 func TestCreateRepositoryReplay(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	const originalRoot = "/workspace/original"
@@ -475,6 +495,7 @@ WHERE id = $1 AND command_id = $2 AND state = 'open'`, admission.operationID, ad
 // TestCreateRepositoryOpenReplayOffline retries an open creation after its machine has disconnected.
 // The retry with the original key waits on the original operation instead of asking for the machine.
 func TestCreateRepositoryOpenReplayOffline(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	const originalRoot = "/workspace/offline"

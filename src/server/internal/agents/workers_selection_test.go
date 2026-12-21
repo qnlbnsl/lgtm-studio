@@ -48,6 +48,7 @@ func (f *workersFixture) selectionDescriptionOn(t *testing.T, machine, harness s
 // overrides that part, and the adapter's default is used when no entry is offered. The start,
 // the stored record and the result carry the chosen model and effort.
 func TestStartWorkerSelection(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 32)
 	lead := f.leadReport
 	all := []string{"low", "medium", "high", "xhigh", "max"}
@@ -91,38 +92,47 @@ func TestStartWorkerSelection(t *testing.T) {
 		}
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) { run(t, "claude", tc.request, tc.model, tc.effort) })
+		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
+			run(t, "claude", tc.request, tc.model, tc.effort)
+		})
 	}
 
 	t.Run("NextEntry", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		// Without xhigh, the next entry of a high task is taken.
 		f.selectionDescription(t, "claude", map[string][]string{"opus": {"low", "medium", "high", "max"}}, "opus")
 		run(t, "claude", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}, "opus", "high")
 	})
 	t.Run("AdapterDefault", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		// No entry is offered, so the adapter's defaults are used, with a named effort kept.
 		f.selectionDescription(t, "claude", map[string][]string{"first": {"first-effort"}}, "first")
 		run(t, "claude", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}, "", "")
 		run(t, "claude", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, EffortID: proto.String("medium")}, "", "medium")
 	})
 	t.Run("Codex", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		// A Claude Code lead starts a Codex reviewer.
 		f.selectionDescription(t, "codex", map[string][]string{"gpt-6.2-sol": {"low", "medium", "high", "xhigh"}}, "gpt-6.2-sol")
 		run(t, "codex", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}, "gpt-6.2-sol", "xhigh")
 		run(t, "codex", WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}, "gpt-6.2-sol", "medium")
 	})
 	t.Run("UnknownComplexity", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		_, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask,
 			Harness: "claude", Complexity: linkv1.WorkerComplexity(9)})
 		requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
 	})
 	t.Run("UnknownHarness", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		_, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "antigravity"})
 		requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE)
 	})
 }
 
 func TestWorkerScoutingBoundary(t *testing.T) {
+	t.Parallel()
 	const (
 		reviewer = webv1.AgentRole_AGENT_ROLE_REVIEWER
 		builder  = webv1.AgentRole_AGENT_ROLE_BUILDER
@@ -147,6 +157,7 @@ func TestWorkerScoutingBoundary(t *testing.T) {
 		{"builder writes", builder, readOnly, []webv1.ModelCapability{scouting, writes}, false, errWorkerBoundary},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			request := WorkerStart{Role: tc.role, PermissionLevel: tc.level, RequiredCapabilities: tc.caps, ReadOnlyBoundary: true}
 			got, err := request.scoutingBoundary()
 			if got != tc.want || err != tc.refusal {

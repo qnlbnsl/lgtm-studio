@@ -16,6 +16,7 @@ import (
 )
 
 func TestMalformedSignInRedactsPassword(t *testing.T) {
+	t.Parallel()
 	const password = "6307194285"
 	fixture := sessionDatabaseWithPassword(t, password)
 	handler := sessionHandler(t, fixture, loopbackOrigin)
@@ -41,6 +42,7 @@ func TestMalformedSignInRedactsPassword(t *testing.T) {
 }
 
 func TestGeneratedWebProcedurePreflights(t *testing.T) {
+	t.Parallel()
 	const origin = "http://localhost:18787"
 	const requestHeader = "content-type"
 	handler := api.NewHandler(api.Options{Origins: testOriginPolicy(t, loopbackOrigin, origin)})
@@ -57,6 +59,7 @@ func TestGeneratedWebProcedurePreflights(t *testing.T) {
 			for j := range methods.Len() {
 				procedure := string(service.FullName()) + "/" + string(methods.Get(j).Name())
 				t.Run(procedure, func(t *testing.T) {
+					t.Parallel()
 					req := httptest.NewRequest(http.MethodOptions, "/"+procedure, nil)
 					req.Header.Set("Origin", origin)
 					req.Header.Set("Access-Control-Request-Method", http.MethodPost)

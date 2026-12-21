@@ -13,6 +13,7 @@ import (
 )
 
 func TestMachinesWatchReceivesFixedShutdownSentence(t *testing.T) {
+	t.Parallel()
 	cfg, _ := appConfig(t)
 	server, err := Start(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {

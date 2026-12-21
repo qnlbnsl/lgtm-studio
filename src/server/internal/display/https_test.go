@@ -9,6 +9,7 @@ import (
 )
 
 func TestHTTPSDisplayAdvertisesHTTPSForAnHTTPWebsite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		tls  bool
@@ -18,6 +19,7 @@ func TestHTTPSDisplayAdvertisesHTTPSForAnHTTPWebsite(t *testing.T) {
 		{name: "behind the stack proxy", tls: true, want: "https"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			l := New(Options{HTTPS: tc.tls, Address: func(context.Context) (string, error) {
 				return "http://127.0.0.1:8787", nil
 			}})
@@ -30,6 +32,7 @@ func TestHTTPSDisplayAdvertisesHTTPSForAnHTTPWebsite(t *testing.T) {
 }
 
 func TestHTTPSFrameCookieCanLoadAssetsFromAnHTTPWebsite(t *testing.T) {
+	t.Parallel()
 	l := New(Options{})
 	f := &frame{
 		key: "frame-key", port: 8790, secure: true, deadline: time.Now().Add(time.Minute),

@@ -10,6 +10,7 @@ import (
 )
 
 func TestOwnerCanPostToLeadsBeforeATeamStarts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var observed *webv1.Channel
 	err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {

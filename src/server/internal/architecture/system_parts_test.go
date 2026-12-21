@@ -135,6 +135,7 @@ func checkDeployableParts(t *testing.T, links []*lgtmv1.ArchitectureSystemLink, 
 // of the same repository, also when the handler lives in a shared folder. An end that names no one
 // deployable part, because its process is unknown or two parts share it, names none.
 func TestARequestOfOneRepositoryReachesTheDeployablePartOfAnotherThatAnswersIt(t *testing.T) {
+	t.Parallel()
 	website, _ := buildPart(t, "website", partsWebsiteScan("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
 	backend, _ := buildPart(t, "backend", backendScan("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
 	checkDeployableParts(t, systemLinks([]*systemPart{website, backend}), website.part.GetBoard(), backend.part.GetBoard())
@@ -179,9 +180,11 @@ func checkCombinedDeployables(t *testing.T, db *store.Store) {
 }
 
 func TestCombinedViewNamesTheDeployablePartsOfALink(t *testing.T) {
+	t.Parallel()
 	checkCombinedDeployables(t, openSQLite(t))
 }
 
 func TestPostgresCombinedViewNamesTheDeployablePartsOfALink(t *testing.T) {
+	t.Parallel()
 	checkCombinedDeployables(t, migrated.NewStore(t, "architecture", fixtureMigrations()...))
 }

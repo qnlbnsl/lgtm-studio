@@ -16,6 +16,7 @@ import (
 // sandbox refused, and a harness that the memory limit ended, are stored with reasons that the
 // watch publishes as AGENT_FAILURE_REASON_ISOLATION_UNAVAILABLE and AGENT_FAILURE_REASON_MEMORY_LIMIT.
 func TestIsolationFailureReasons(t *testing.T) {
+	t.Parallel()
 	public := func(reason string) webv1.AgentFailureReason {
 		return webv1.AgentFailureReason(webv1.AgentFailureReason_value["AGENT_FAILURE_REASON_"+upperASCII(reason)])
 	}
@@ -47,6 +48,7 @@ func upperASCII(text string) string {
 // project's read-only folders, and the selection skips Codex below "Full access" on a machine
 // whose probe found neither nested nor external isolation for Codex.
 func TestWorkerStartIsolation(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 32)
 	lead := f.leadReport
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")

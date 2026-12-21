@@ -17,6 +17,7 @@ import (
 // its facts, its record on the Machines page and its standing, until the owner clears it. A limit
 // outside 1 to 8,192 is refused, and an approved machine's revision rises with each change.
 func TestOwnerAgentLimit(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 7, "limit-host", false)
 	if err := e.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -74,6 +75,7 @@ func TestOwnerAgentLimit(t *testing.T) {
 // A new join token names the owner's public address when one is set, and LGTM_PUBLIC_URL when
 // it is empty.
 func TestJoinTokenAddress(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	public, _, err := ed25519.GenerateKey(nil)
 	if err != nil {

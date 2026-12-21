@@ -22,6 +22,7 @@ import (
 )
 
 func TestServerLinkRevisionTwoWiring(t *testing.T) {
+	t.Parallel()
 	t.Run("PoolRestart", parallelCase(testFixtureLinkPoolRestart))
 	t.Run("EventRollbackAndAcknowledgements", parallelCase(testFixtureLinkEvents))
 	t.Run("ClaimedSend", parallelCase(testFixtureLinkClaimedSend))

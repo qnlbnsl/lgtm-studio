@@ -26,6 +26,7 @@ import (
 )
 
 func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
+	t.Parallel()
 	var endpoint atomic.Value
 	a := machines.FixtureClientAccess(t, t.TempDir(), &endpoint)
 	f := newRecordsWithAccess(t, a)
@@ -149,6 +150,7 @@ func TestLocalRemoteEnrollmentAndApproval(t *testing.T) {
 }
 
 func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	ctx := t.Context()
 	choices := func() []string {
@@ -189,6 +191,7 @@ func TestDedicatedEnrollmentRejectsStaleConfirmation(t *testing.T) {
 }
 
 func TestDedicatedHostOnlyEnrollmentIsExplicitAndUnprivileged(t *testing.T) {
+	t.Parallel()
 	f := newRecordsFixture(t)
 	ctx := t.Context()
 	reply, err := f.clients.GetClientEnrollment(ctx, recordRequest(f, &webv1.GetClientEnrollmentRequest{}, ""))

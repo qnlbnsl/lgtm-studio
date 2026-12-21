@@ -16,6 +16,7 @@ import (
 // A record names its design file and the screens of each component. Both are checked: the file
 // is one of the paths of the commit, and a component's screen is one of the record's screens.
 func TestRecordNamesItsDesignFileAndComponentUses(t *testing.T) {
+	t.Parallel()
 	request := &linkv1.RecordMocksRequest{
 		Commit:     "0123456789abcdef0123456789abcdef01234567",
 		Screens:    []*linkv1.MockScreenRecord{{Id: "home", Name: "Home", Kind: linkv1.ScreenKind_SCREEN_KIND_PHONE, Path: "mock/home.html"}},
@@ -49,6 +50,7 @@ func TestRecordNamesItsDesignFileAndComponentUses(t *testing.T) {
 // under a reply joins the first comment's thread, and only a screen's reply names a revision.
 // An approval names the revision that the owner saw, and a newer one refuses it.
 func TestRepliesAndApprovalsFollowTheRevision(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "mockup_reply", projects.Migrations(), Migrations())
 	write := func(apply func(context.Context, *store.Tx) error) error {
 		t.Helper()

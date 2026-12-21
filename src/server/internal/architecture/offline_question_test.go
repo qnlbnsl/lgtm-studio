@@ -16,6 +16,7 @@ import (
 // called, so no source is read, no conversation starts or ends, and a repository whose client is
 // online still gets its answer. It runs on SQLite and on PostgreSQL.
 func TestAQuestionToAnOfflineClientNamesTheClient(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		job := f.succeed(false)
 		ask := func(repositoryID, graphID string) error {
@@ -78,6 +79,12 @@ func TestAQuestionToAnOfflineClientNamesTheClient(t *testing.T) {
 			t.Fatalf("A client without a name gave %q.", got)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newPostgresFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newPostgresFixture(t))
+	})
 }

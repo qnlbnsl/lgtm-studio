@@ -8,6 +8,7 @@ import (
 )
 
 func TestListValidationRejectsAmbiguityAndUnsafeCandidates(t *testing.T) {
+	t.Parallel()
 	mutations := map[string]func(*List){
 		"duplicate Guide":      func(l *List) { l.Guide = append(l.Guide, l.Guide[0]) },
 		"duplicate group slot": func(l *List) { l.GroupDefaults = append(l.GroupDefaults, l.GroupDefaults[0]) },
@@ -44,6 +45,7 @@ func TestListValidationRejectsAmbiguityAndUnsafeCandidates(t *testing.T) {
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l := shipped(t)
 			mutate(l)
 			if err := l.Validate(); err == nil {
@@ -59,6 +61,7 @@ func TestListValidationRejectsAmbiguityAndUnsafeCandidates(t *testing.T) {
 }
 
 func TestCapabilitiesAreDataAndAllMixedRequirementsApply(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	messages := l.Seed(Key{GitMessages, None, ComplexityNone})
 	haiku, luna := messages.Rungs[0], messages.Rungs[1]
@@ -90,6 +93,7 @@ func TestCapabilitiesAreDataAndAllMixedRequirementsApply(t *testing.T) {
 }
 
 func TestApprovedUnfamiliarProfileAndRuntimeCannotGrantTags(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	p := Profile{ID: "approved-profile", Revision: 4, Approved: true, GovernsHarness: "new-harness", Models: []Model{{Canonical: "tiny-new-model", Vendor: "new-provider"}}, HarnessModels: []HarnessModel{{Harness: "new-harness", ModelID: "tiny", Canonical: "tiny-new-model", Efforts: []string{"fixed"}, FixedSemantics: "medium", Tiers: []string{"standard"}, Tags: []Capability{WritesMessages}, PolicyRevision: "profile-4"}}}
 	updated, err := l.WithProfile(p)
@@ -126,6 +130,7 @@ func TestApprovedUnfamiliarProfileAndRuntimeCannotGrantTags(t *testing.T) {
 }
 
 func TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	p := Profile{
 		ID: "approved-profile", Revision: 4, Approved: true, GovernsHarness: "new-harness",
@@ -164,6 +169,7 @@ func TestReviewUnapprovedProfileDraftCannotWidenApprovedCapabilities(t *testing.
 }
 
 func TestApprovedProfileDetachesRetainedAndNewMetadata(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	l.Models[0].Aliases = []string{"retained-alias"}
 	p := Profile{
@@ -205,6 +211,7 @@ func TestApprovedProfileDetachesRetainedAndNewMetadata(t *testing.T) {
 }
 
 func TestAliasSeparationAndEncodedEffort(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	// Explicit approved aliases preserve one canonical model across harnesses.
 	sol := l.Models[3]
@@ -244,6 +251,7 @@ func TestAliasSeparationAndEncodedEffort(t *testing.T) {
 }
 
 func TestCapabilityWithdrawalAndListUpdatesDoNotRewriteScopes(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{Builder, "backend", Medium}
 	saved := groupScope("project", key, l.Seed(key))
@@ -268,6 +276,7 @@ func TestCapabilityWithdrawalAndListUpdatesDoNotRewriteScopes(t *testing.T) {
 }
 
 func TestFastVariantsNeverGainRoutinePermission(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"normal-fast", "FAST_model", "model-ultrafast", "model-turbo"} {
 		l := shipped(t)
 		h := l.HarnessModels[0]
@@ -281,6 +290,7 @@ func TestFastVariantsNeverGainRoutinePermission(t *testing.T) {
 }
 
 func TestInitialBuilderMapping(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	table := []struct {
 		area                                                 Area
@@ -329,6 +339,7 @@ func TestInitialBuilderMapping(t *testing.T) {
 }
 
 func TestReleaseRequiresCompleteConsistentEvidenceAndMembership(t *testing.T) {
+	t.Parallel()
 	mutations := map[string]func(*List){
 		"empty release":                func(l *List) { l.Guide = nil; l.Rankings = nil; l.GroupDefaults = nil },
 		"missing ranking":              func(l *List) { l.Rankings = l.Rankings[1:] },
@@ -339,6 +350,7 @@ func TestReleaseRequiresCompleteConsistentEvidenceAndMembership(t *testing.T) {
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			l := shipped(t)
 			mutate(l)
 			if err := l.Validate(); err == nil {
@@ -349,6 +361,7 @@ func TestReleaseRequiresCompleteConsistentEvidenceAndMembership(t *testing.T) {
 }
 
 func TestNewLadderNeedsPositiveInventoryWhileSavedChoiceSurvives(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, key)
@@ -368,6 +381,7 @@ func TestNewLadderNeedsPositiveInventoryWhileSavedChoiceSurvives(t *testing.T) {
 }
 
 func TestEncodedEffortRequiresPositiveNormalizedReport(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := request(l, Key{Reviewer, "backend", High})
 	req.AuthorVendors = []string{"anthropic"}
@@ -386,6 +400,7 @@ func TestEncodedEffortRequiresPositiveNormalizedReport(t *testing.T) {
 }
 
 func TestNonBuilderGuideMappingDoesNotInventEvidence(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	for _, kind := range []Kind{RepositoryAgent, ProjectLead, TeamLead} {
 		key := Key{kind, None, ComplexityNone}

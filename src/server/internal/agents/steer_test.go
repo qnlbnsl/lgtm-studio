@@ -21,6 +21,7 @@ const steerWaitingRefusal = "Earlier messages have not reached the agent yet."
 // TestSteerJoinsRunningTurn checks that a message to a working lead can steer into its active turn,
 // and that the report "steered" settles it without changing the turn.
 func TestSteerJoinsRunningTurn(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -60,6 +61,7 @@ func TestSteerJoinsRunningTurn(t *testing.T) {
 // revision of the thread. A late report that names a steered message changes nothing, and no report
 // changes the running turn.
 func TestSteerIdlePromptBeganOnItsReceipt(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -90,8 +92,10 @@ SELECT a.thread_revision || ' ' || i.revision FROM agents a JOIN thread_items i 
 // begun: only a message of the reporting start that the server supplied as the opening of its own
 // turn, whose delivery is unresolved (finding 2 of the second review of x6).
 func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
+	t.Parallel()
 	began := linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN
 	t.Run("an item of an earlier start", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -107,6 +111,7 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 		}
 	})
 	t.Run("an item typed in the terminal", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -120,6 +125,7 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 		f.requireMessage(t, lead, 2, 2, "owner", "sent")
 	})
 	t.Run("a failed Prompt and a late receipt", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -136,6 +142,7 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
 	})
 	t.Run("a Prompt cancelled before its first write", func(t *testing.T) {
+		t.Parallel()
 		// The runner ends a cancelled turn whose prompt it has not written at once, and the Prompt
 		// fails afterwards (finding M1 of the review of w9-paired). The message is not delivered,
 		// although the cancellation already closed its turn. The note and the next turn stay with the
@@ -163,6 +170,7 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 		f.requireMessage(t, lead, 2, 2, "owner", "not_delivered")
 	})
 	t.Run("a failed Prompt of a closed turn leaves a settled message", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -180,6 +188,7 @@ func TestSteerOwnTurnReceiptIsNarrow(t *testing.T) {
 // TestSteerWaitingMessagesBeginTurns checks that messages left when a turn ends, also a cancelled
 // one, begin the next turns in the order of their items, and that the lead is never idle meanwhile.
 func TestSteerWaitingMessagesBeginTurns(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -213,6 +222,7 @@ func TestSteerWaitingMessagesBeginTurns(t *testing.T) {
 
 // TestSteerWaitingLimit checks that a ninth message without MessageDelivered is refused.
 func TestSteerWaitingLimit(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)
@@ -230,12 +240,14 @@ func TestSteerWaitingLimit(t *testing.T) {
 
 // TestSteerOutcomes checks delivery through Steer and the transfer of ownership to Prompt.
 func TestSteerOutcomes(t *testing.T) {
+	t.Parallel()
 	notDelivered := webv1.ThreadNoteKind_THREAD_NOTE_KIND_MESSAGE_NOT_DELIVERED
 
 	// Rule 13 of the interactive parity design: a steering message that the machine did not
 	// deliver stays queued, and the end of the running turn sends it as a prompt.
 	for _, outcome := range []link.SettlementOutcome{link.OutcomeFailed, link.OutcomeExpired, link.OutcomeUnsupported} {
 		t.Run("UndeliveredStaysQueued/"+string(outcome), func(t *testing.T) {
+			t.Parallel()
 			f := newSteerFixture(t)
 			lead := f.idleLead(t, f.connected)
 			f.send(t, lead, "Start the work.", 2, 2)
@@ -254,6 +266,7 @@ func TestSteerOutcomes(t *testing.T) {
 	}
 
 	t.Run("UndeliveredToAnIdleAgentIsPrompted", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -279,6 +292,7 @@ func TestSteerOutcomes(t *testing.T) {
 		{"TimedOutOwnTurnFails", link.OutcomeTimedOut},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			f := newSteerFixture(t)
 			lead := f.idleLead(t, f.connected)
 			f.send(t, lead, "Start the work.", 2, 2)
@@ -329,6 +343,7 @@ FROM agents WHERE id = $1`, lead.agent) {
 	}
 
 	t.Run("DoneAndInterruptedChangeNothing", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -341,6 +356,7 @@ FROM agents WHERE id = $1`, lead.agent) {
 	})
 
 	t.Run("WithheldReport", func(t *testing.T) {
+		t.Parallel()
 		f := newSteerFixture(t)
 		lead := f.idleLead(t, f.connected)
 		f.send(t, lead, "Start the work.", 2, 2)
@@ -357,6 +373,7 @@ FROM agents WHERE id = $1`, lead.agent) {
 
 // TestDeliverMessageOrigins checks the Go function that sprint 7 calls for messages of agents and notices.
 func TestDeliverMessageOrigins(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	worker := recordsID(t)
@@ -498,6 +515,7 @@ func (d *steerCommandsDouble) steersOf(lead reportLead) []recordedSteer {
 }
 
 func TestUndeliveredMessageDoesNotWakeSender(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	recipient := f.idleLead(t, f.connected)
 	sender := f.idleLead(t, f.connected)

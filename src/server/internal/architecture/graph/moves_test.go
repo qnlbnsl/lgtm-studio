@@ -48,6 +48,7 @@ func fileOf(scan *linkv1.ArchitectureScan, path string) *linkv1.ArchitectureScan
 // TestEditedRenamesAndMovedRoutesKeepTheirDescriptions covers the rules that carry a description
 // to a file or a route with a new identifier, and the ties and strangers that take nothing.
 func TestEditedRenamesAndMovedRoutesKeepTheirDescriptions(t *testing.T) {
+	t.Parallel()
 	before := signedShop()
 	g := buildShop(t, before, nil)
 	pending, _ := g.PendingDescriptions(1 << 20)
@@ -154,6 +155,7 @@ func TestEditedRenamesAndMovedRoutesKeepTheirDescriptions(t *testing.T) {
 // TestASameContentMoveStaysCurrent keeps the older rule: a file that moved without an edit takes
 // its description as current, and needs no previous scan.
 func TestASameContentMoveStaysCurrent(t *testing.T) {
+	t.Parallel()
 	before := signedShop()
 	g := buildShop(t, before, nil)
 	target, _ := g.DescriptionTarget("server/orders/store.go")

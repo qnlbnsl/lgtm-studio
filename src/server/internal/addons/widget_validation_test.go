@@ -7,6 +7,7 @@ import (
 )
 
 func TestValidateWidgetPlacementsAgainstCatalog(t *testing.T) {
+	t.Parallel()
 	dep := &web.Addon{Id: "reports", Manifest: &web.Manifest{Provides: &web.AddonContributions{
 		Widgets: []*web.ManifestWidget{{Id: "recent", Sizes: []string{"S"}}},
 	}}}

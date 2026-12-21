@@ -10,9 +10,11 @@ import (
 )
 
 func TestSMTPDelivery(t *testing.T) {
+	t.Parallel()
 	const password = "smtp-fixture-secret"
 	for _, mode := range []lgtmv1.SmtpTls{lgtmv1.SmtpTls_SMTP_TLS_IMPLICIT, lgtmv1.SmtpTls_SMTP_TLS_STARTTLS} {
 		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
 			sink := carriers.NewSMTP(t, mode == lgtmv1.SmtpTls_SMTP_TLS_IMPLICIT, "fixture", password)
 			set := &lgtmv1.EmailCarrier{
 				Host: sink.Host, Port: sink.Port, Tls: mode, Sender: "studio@example.invalid", Recipient: "owner@example.invalid",

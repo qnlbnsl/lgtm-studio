@@ -38,6 +38,7 @@ func board(t *testing.T, g *Graph, item string) *lgtmv1.ArchitectureBoard {
 }
 
 func TestFilesBelongToTheDeepestAreaAndTheRestIsNotMapped(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	parentOf := func(id string) string {
 		at := g.resolve(id)
@@ -100,6 +101,7 @@ func TestFilesBelongToTheDeepestAreaAndTheRestIsNotMapped(t *testing.T) {
 }
 
 func TestAreasNestAndLargeAreasGroupByFolder(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	server := board(t, g, "a:server")
 	if got := ids(server.GetCards()); !has(got, "a:server.orders") || !has(got, "a:server.catalog") || !has(got, "f:server/cmd/main.go") {
@@ -154,6 +156,7 @@ func TestAreasNestAndLargeAreasGroupByFolder(t *testing.T) {
 }
 
 func TestLinksGatherConnectionsWithTheirBasisAndProcessCrossing(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	sys := board(t, g, "")
 	if sys.GetFocus().GetId() != "sys" || sys.GetFocus().GetLabel() != "Shop" {
@@ -237,6 +240,7 @@ func TestLinksGatherConnectionsWithTheirBasisAndProcessCrossing(t *testing.T) {
 }
 
 func TestBoardShowsTheSurroundingsAtTheLevelOfSiblings(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	orders := board(t, g, "a:server.orders")
 	// The website is far away, so it is drawn as the whole area and not as single files.
@@ -300,6 +304,7 @@ func crowdScan(inside, users int) *linkv1.ArchitectureScan {
 }
 
 func TestBoardPagesAndLimits(t *testing.T) {
+	t.Parallel()
 	plan := &lgtmv1.ArchitecturePlan{Name: "Crowd", Summary: "Many files.", Areas: []*lgtmv1.ArchitecturePlanArea{{Id: "big", Label: "Big folder", Summary: "Big.", Paths: []string{"big"}}}}
 	for i := 0; i < 20; i++ {
 		plan.Areas = append(plan.Areas, &lgtmv1.ArchitecturePlanArea{Id: fmt.Sprintf("u%02d", i), Label: fmt.Sprintf("User %d", i), Summary: "A user.", Paths: []string{fmt.Sprintf("users/u%02d/**", i)}})
@@ -364,6 +369,7 @@ func TestBoardPagesAndLimits(t *testing.T) {
 }
 
 func TestHiddenKindsAndStatuses(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	all := board(t, g, "")
 	if !has(ids(all.GetCards()), "a:legacy") || !has(ids(all.GetCards()), "a:docs") {
@@ -397,6 +403,7 @@ func TestHiddenKindsAndStatuses(t *testing.T) {
 }
 
 func TestEntryPointsComeFirst(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	got := ids(board(t, g, "").GetCards())
 	want := []string{"a:web", "a:server", "a:worker", "a:data"}
@@ -431,6 +438,7 @@ func TestEntryPointsComeFirst(t *testing.T) {
 }
 
 func TestItemDetailsAndEvidence(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	item, err := g.Item("server/orders/handler.go")
 	if err != nil {
@@ -536,6 +544,7 @@ func TestItemDetailsAndEvidence(t *testing.T) {
 }
 
 func TestConnectionListsEveryConnectionWithEvidenceAtBothEnds(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	got, err := g.Connection("a:web", "a:server", 0)
 	if err != nil {
@@ -600,6 +609,7 @@ func TestConnectionListsEveryConnectionWithEvidenceAtBothEnds(t *testing.T) {
 }
 
 func TestSearchRanksExactThenPrefixThenWordThenSubstring(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	first := func(query string, kinds ...lgtmv1.ArchitectureItemKind) string {
 		t.Helper()
@@ -654,6 +664,7 @@ func TestSearchRanksExactThenPrefixThenWordThenSubstring(t *testing.T) {
 }
 
 func TestPathCrossesTheProcessBoundaryFromScreenToTable(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	flow := g.Path("web/src/screens/orders.tsx", "table orders")
 	if flow == nil {
@@ -720,6 +731,7 @@ func TestPathCrossesTheProcessBoundaryFromScreenToTable(t *testing.T) {
 }
 
 func TestSummaryChecksFlowsTourAndReportsWhatIsBroken(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	sum := g.Summary()
 	if len(sum.GetFlows()) != 1 {
@@ -797,6 +809,7 @@ func TestSummaryChecksFlowsTourAndReportsWhatIsBroken(t *testing.T) {
 }
 
 func TestFindingsArePlainAndCarryEvidence(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	// Make the worker import the server and the server import the worker: a circle of two areas.
 	for _, f := range scan.GetFiles() {
@@ -917,6 +930,7 @@ func TestFindingsArePlainAndCarryEvidence(t *testing.T) {
 }
 
 func TestRecentChangesAgainstThePreviousScan(t *testing.T) {
+	t.Parallel()
 	previous := shopScan()
 	scan := shopScan()
 	var kept []*linkv1.ArchitectureScanFile
@@ -969,6 +983,7 @@ func TestRecentChangesAgainstThePreviousScan(t *testing.T) {
 }
 
 func TestCorrectionsAreAppliedOnEveryBuild(t *testing.T) {
+	t.Parallel()
 	at := func(minute int) *timestamppb.Timestamp {
 		return timestamppb.New(time.Date(2026, 12, 15, 12, minute, 0, 0, time.UTC))
 	}
@@ -1054,6 +1069,7 @@ func TestCorrectionsAreAppliedOnEveryBuild(t *testing.T) {
 }
 
 func TestResolveAcceptsEveryFormThatAnAgentWrites(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	for reference, want := range map[string]string{
 		"sys":                                 "sys",
@@ -1098,6 +1114,7 @@ func TestResolveAcceptsEveryFormThatAnAgentWrites(t *testing.T) {
 }
 
 func TestSourceAllowedOnlyForFilesThatMayBeRead(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	for path, want := range map[string]bool{
 		"server/orders/handler.go": true, "docs/README.md": true, "go.mod": true, "package-lock.json": true, "server/gen/api.pb.go": true,
@@ -1117,6 +1134,7 @@ func TestSourceAllowedOnlyForFilesThatMayBeRead(t *testing.T) {
 }
 
 func TestAnswerKeepsTheItemsThatExist(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t)
 	draft := &linkv1.ArchitectureAnswerDraft{Text: "The order goes from the screen to the table.", Items: []*lgtmv1.ArchitectureAnswerItem{
 		{ItemId: "web/src/screens/orders.tsx", Note: "It starts here."},
@@ -1152,6 +1170,7 @@ func TestAnswerKeepsTheItemsThatExist(t *testing.T) {
 }
 
 func TestTwoBuildsGiveEqualGraphs(t *testing.T) {
+	t.Parallel()
 	a, b := shopGraph(t), shopGraph(t)
 	if !proto.Equal(a.Summary(), b.Summary()) {
 		t.Errorf("two summaries differ")
@@ -1200,6 +1219,7 @@ func TestTwoBuildsGiveEqualGraphs(t *testing.T) {
 }
 
 func TestBuildNeedsAScanAndSurvivesABrokenPlan(t *testing.T) {
+	t.Parallel()
 	if _, err := Build(Input{}); err == nil {
 		t.Errorf("a build without a scan succeeded")
 	}

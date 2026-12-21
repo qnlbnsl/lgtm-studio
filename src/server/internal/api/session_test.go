@@ -147,6 +147,7 @@ func requireNoReceipts(t *testing.T, observer *pgx.Conn) {
 }
 
 func TestSessionContract(t *testing.T) {
+	t.Parallel()
 	t.Run("credentials and independent jars", parallelCase(testSessionJars))
 	t.Run("expired session", func(t *testing.T) {
 		t.Parallel()
@@ -163,6 +164,7 @@ func TestSessionContract(t *testing.T) {
 			{"expired", at.Add(30 * 24 * time.Hour), false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share a session fixture and its state.
 				setClock(tc.at)
 				req := jsonProcedure(t, webrpc.SessionServiceGetServerProcedure, "{}")
 				req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
@@ -228,8 +230,12 @@ func testSessionJars(t *testing.T) {
 	httpA, clientA := makeClient()
 	httpB, clientB := makeClient()
 
-	t.Run("anonymous metadata", func(t *testing.T) { requireServer(t, clientA, false) })
+	t.Run("anonymous metadata", func(t *testing.T) {
+		// Serial. The cases share a session fixture and its state.
+		requireServer(t, clientA, false)
+	})
 	t.Run("rejected credentials", func(t *testing.T) {
+		// Serial. The cases share a session fixture and its state.
 		for _, req := range []*http.Request{
 			signInRequest(t, "wrong"),
 			signInRequest(t, strings.Repeat("é", 2049)),
@@ -252,6 +258,7 @@ func testSessionJars(t *testing.T) {
 	})
 
 	t.Run("independent sign-in and revocation", func(t *testing.T) {
+		// Serial. The cases share a session fixture and its state.
 		signIn := func(client *http.Client) string {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 				server.URL+webrpc.SessionServiceSignInProcedure, strings.NewReader(passwordJSON(testPassword)))
@@ -374,6 +381,7 @@ func testSessionCookieModes(t *testing.T) {
 }
 
 func testHTTPSLoopbackSessionCookies(t *testing.T) {
+	t.Parallel()
 	const plainOrigin = "http://127.0.0.1:8787"
 	const httpsOrigin = "https://127.0.0.1:8788"
 	fixture := newSessionDatabase(t)
@@ -456,6 +464,7 @@ func testSessionReadLimit(t *testing.T) {
 		{"interrupted discard", "", io.MultiReader(strings.NewReader(body), failedDiscard{}), "unable to determine message size"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share a session fixture and its state.
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, loopbackOrigin+webrpc.SessionServiceSignInProcedure, tc.reader)
 			req.Header.Set("Connect-Protocol-Version", "1")
 			req.Header.Set("Content-Type", "application/json")
@@ -481,6 +490,7 @@ func testSessionReadLimit(t *testing.T) {
 	}
 
 	t.Run("maximum password and message accepted", func(t *testing.T) {
+		t.Parallel()
 		password := strings.Repeat("é", 2048)
 		fixture := sessionDatabaseWithPassword(t, password)
 		handler := sessionHandler(t, fixture, loopbackOrigin)
@@ -504,6 +514,7 @@ func testSessionRollback(t *testing.T) {
 		{"SignOut rollback", "DELETE", "23514", http.StatusServiceUnavailable, connect.CodeUnavailable, sessionUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newSessionDatabase(t)
 			handler := sessionHandler(t, fixture, loopbackOrigin)
 			req := signInRequest(t, testPassword)
@@ -622,6 +633,7 @@ func testSessionUnknownCommit(t *testing.T) {
 }
 
 func TestSessionClockRefusal(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 	fixture, setClock := clockSessionDatabase(t, at)
 	handler := sessionHandler(t, fixture, loopbackOrigin)
@@ -645,6 +657,7 @@ func TestSessionClockRefusal(t *testing.T) {
 }
 
 func TestSessionRequestKeys(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	handler := sessionHandler(t, fixture, loopbackOrigin)
 	for _, tc := range []struct {
@@ -656,6 +669,7 @@ func TestSessionRequestKeys(t *testing.T) {
 		{"repeated", []string{"", "second-fixture-key"}},
 	} {
 		t.Run("SignIn/"+tc.name, func(t *testing.T) {
+			// Serial. The cases share a session fixture and its state.
 			req := signInRequest(t, testPassword)
 			req.Header[http.CanonicalHeaderKey(store.RequestKeyHeader)] = tc.keys
 			res := serveRequest(handler, req)
@@ -670,6 +684,7 @@ func TestSessionRequestKeys(t *testing.T) {
 	}
 
 	t.Run("missing session precedes key refusal", func(t *testing.T) {
+		// Serial. The cases share a session fixture and its state.
 		req := jsonProcedure(t, webrpc.SessionServiceSignOutProcedure, "{}")
 		req.Header.Set(store.RequestKeyHeader, "fixture-key")
 		res := serveRequest(handler, req)
@@ -678,6 +693,7 @@ func TestSessionRequestKeys(t *testing.T) {
 	})
 
 	t.Run("lost sign-in reply and sign-out retry", func(t *testing.T) {
+		// Serial. The cases share a session fixture and its state.
 		for range 7 {
 			issueTestSession(t, fixture.sessions)
 		}

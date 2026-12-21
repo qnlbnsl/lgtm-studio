@@ -325,6 +325,7 @@ func requireProjectAdd(t *testing.T, got projectRPC[webv1.AddRepositoryResponse]
 }
 
 func TestProjectStartupAndFixedRefusals(t *testing.T) {
+	t.Parallel()
 	t.Run("Migration", func(t *testing.T) {
 		t.Parallel()
 		f := startProjectApp(t)
@@ -454,6 +455,7 @@ func testProjectAppGuards(t *testing.T) {
 		{"UnlistedOrigin", "https://denied.example.test", f.web, connect.CodePermissionDenied, "This website origin is not allowed."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			inspect := projectRequest(&webv1.InspectFolderRequest{ClientId: machineID, Path: "/inspect"}, "guard-inspect")
 			add := projectRequest(&webv1.AddRepositoryRequest{ClientId: machineID, Path: "/add"}, "guard-add")
 			if tc.origin != "" {
@@ -643,6 +645,7 @@ func testProjectAppFolderRefusals(t *testing.T) {
 		{linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE, "The folder path cannot be used."},
 	} {
 		t.Run(tc.refusal.String(), func(t *testing.T) {
+			// Serial. The cases share the running server and its project state.
 			command, pending := f.inspect(t, p, m.ID, "/refused", tc.refusal.String())
 			p.folder(t, command, nil, tc.refusal)
 			requireProjectStatus(t, pending.Wait(t).err, connect.CodeFailedPrecondition, tc.sentence)
@@ -659,6 +662,7 @@ func testProjectAppFolderRefusals(t *testing.T) {
 		{linkv1.CommandOutcome_COMMAND_OUTCOME_INTERRUPTED, "The outcome of the folder request is unknown."},
 	} {
 		t.Run(tc.outcome.String(), func(t *testing.T) {
+			// Serial. The cases share the running server and its project state.
 			command, pending := f.inspect(t, p, m.ID, "/without-report", tc.outcome.String())
 			p.result(t, command, tc.outcome, p.mark)
 			requireProjectStatus(t, pending.Wait(t).err, connect.CodeDeadlineExceeded, tc.sentence)
@@ -913,6 +917,7 @@ func (f *projectApp) remove(t *testing.T, machineID, key string) {
 }
 
 func TestProjectStartupRepositoryWatch(t *testing.T) {
+	t.Parallel()
 	t.Run("AttachmentAndRemoval", runParallel(testProjectAppAttachmentAndRemoval))
 	t.Run("QueuedSaveAfterRemoval", runParallel(testProjectAppQueuedSave))
 	t.Run("LargeRemoval", func(t *testing.T) { t.Parallel(); testProjectAppLargeRemoval(t, false) })
@@ -1506,6 +1511,7 @@ func requireAppLeadStart(t *testing.T, f *projectApp, peer *projectPeer, reply *
 }
 
 func TestRepositoryAgentIsolation(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 	request.Goal = "Check the repository with restricted permissions."
@@ -1540,6 +1546,7 @@ SELECT EXISTS (SELECT FROM projects) OR EXISTS (SELECT FROM agents)
 }
 
 func TestCreateProjectIntegratedAtomicity(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	// A work project's lead holds no folder. Its start names the worktree on the project's branch.
 	_, peer, message := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
@@ -1615,6 +1622,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_project_start_bind();
 }
 
 func TestCreateProjectProtectedReadLimit(t *testing.T) {
+	t.Parallel()
 	for _, encoding := range []struct {
 		name string
 		opts []connect.ClientOption
@@ -1623,6 +1631,7 @@ func TestCreateProjectProtectedReadLimit(t *testing.T) {
 		{"BrowserJSON", []connect.ClientOption{connect.WithProtoJSON()}},
 	} {
 		t.Run(encoding.name, func(t *testing.T) {
+			t.Parallel()
 			f := startProjectApp(t)
 			// A repository project's agent hears its goal alone, so a goal at the limit reaches the
 			// handler whole. A work project's lead hears the steps of 1 Define after its goal, and
@@ -1658,6 +1667,7 @@ func TestCreateProjectProtectedReadLimit(t *testing.T) {
 }
 
 func TestWatchProjectsProtectedDecode(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	guest := &http.Client{Transport: f.http.Transport, Timeout: f.http.Timeout}
 	for _, body := range []struct {
@@ -1675,6 +1685,7 @@ func TestWatchProjectsProtectedDecode(t *testing.T) {
 			{"SignedOut", "unauthenticated", projectSignInSentence, guest},
 		} {
 			t.Run(body.encoding+"/"+caller.name, func(t *testing.T) {
+				// Serial. The cases share the running server and its project state.
 				frame := make([]byte, 5, 5+len(body.message))
 				binary.BigEndian.PutUint32(frame[1:], uint32(len(body.message)))
 				frame = append(frame, body.message...)
@@ -1738,8 +1749,10 @@ func beginAppRepositoryCreate(t *testing.T, f *projectApp, peer *projectPeer, ma
 }
 
 func TestCreateRepositoryIntegratedReport(t *testing.T) {
+	t.Parallel()
 	const root = "/resolved/repositories"
 	t.Run("TypedEvidenceAndReplay", func(t *testing.T) {
+		t.Parallel()
 		f := startProjectApp(t)
 		machine := f.join(t)
 		peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Projects fixture", Cores: 2, RepositoryRoot: proto.String(root)})
@@ -1788,6 +1801,7 @@ func TestCreateRepositoryIntegratedReport(t *testing.T) {
 	})
 
 	t.Run("HistoryDefersUntilFreshInventory", func(t *testing.T) {
+		t.Parallel()
 		f := startProjectApp(t)
 		machine := f.join(t)
 		facts := &linkv1.Facts{Os: "Projects fixture", Cores: 2, RepositoryRoot: proto.String(root)}

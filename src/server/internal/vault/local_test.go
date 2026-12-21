@@ -57,6 +57,7 @@ func readLocalFile(t *testing.T, path string) []byte {
 }
 
 func TestLocalRestartAndPrivateRecords(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "vault")
 	keys := new(localTestKeys)
@@ -131,6 +132,7 @@ func TestLocalRestartAndPrivateRecords(t *testing.T) {
 }
 
 func TestLocalFailedUnlockNeverReplacesData(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "vault")
 	keys := new(localTestKeys)
@@ -183,6 +185,7 @@ func TestLocalFailedUnlockNeverReplacesData(t *testing.T) {
 }
 
 func TestLocalTamperAndAccountIsolation(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "vault")
 	keys := new(localTestKeys)
@@ -225,6 +228,7 @@ func TestLocalTamperAndAccountIsolation(t *testing.T) {
 }
 
 func TestLocalNamesAndCancellation(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "vault")
 	l := openTestLocal(t, dir, new(localTestKeys), true)
 	ctx := t.Context()
@@ -245,6 +249,7 @@ func TestLocalNamesAndCancellation(t *testing.T) {
 }
 
 func TestLocalPrivateDirectoryAndLinks(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The fixture requires Unix permissions and symbolic links.")
 	}
@@ -296,6 +301,7 @@ func TestLocalPrivateDirectoryAndLinks(t *testing.T) {
 }
 
 func TestLocalConcurrentAccessAndClose(t *testing.T) {
+	t.Parallel()
 	l := openTestLocal(t, filepath.Join(t.TempDir(), "vault"), new(localTestKeys), true)
 	var group sync.WaitGroup
 	for i := range 16 {

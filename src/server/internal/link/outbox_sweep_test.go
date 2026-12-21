@@ -50,11 +50,13 @@ func queueDigest(t *testing.T, f *presenceFixture) string {
 }
 
 func TestSweepCommands(t *testing.T) {
+	t.Parallel()
 	t.Run("expiry and retention", testCommandExpiryAndRetention)
 	t.Run("result wins after candidate lookup", testCommandResultBeforeSweepLock)
 }
 
 func testCommandExpiryAndRetention(t *testing.T) {
+	t.Parallel()
 	t.Helper()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "maintenance")
@@ -91,6 +93,7 @@ func testCommandExpiryAndRetention(t *testing.T) {
 type sweepCandidateKey struct{}
 
 func testCommandResultBeforeSweepLock(t *testing.T) {
+	t.Parallel()
 	t.Helper()
 	atLock := make(chan struct{}, 1)
 	var entered atomic.Bool
@@ -135,6 +138,7 @@ type sweepBatchKey struct{}
 type sweepLockTraceKey struct{}
 
 func TestSweepReleasesMachineBetweenBatches(t *testing.T) {
+	t.Parallel()
 	const pending = 145
 	var denied atomic.Bool
 	var lastWrite atomic.Uint32
@@ -235,6 +239,7 @@ func TestSweepReleasesMachineBetweenBatches(t *testing.T) {
 type sweepWorkerKey struct{}
 
 func TestCommandSweepStops(t *testing.T) {
+	t.Parallel()
 	var gateNextPass atomic.Bool
 	atQuery := make(chan struct{}, 1)
 	f := newPresenceFixture(t, func(cfg *pgxpool.Config) {
@@ -344,8 +349,10 @@ func removalRequest[T any](f removalFixture, body *T) *connect.Request[T] {
 }
 
 func TestCommandRemovalIsAtomic(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"approved removal", "waiting removal", "waiting revocation", "approved revocation"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			var arm atomic.Bool
 			var writer atomic.Uint32
 			atCommit := make(chan uint32, 1)

@@ -5,6 +5,7 @@ import "testing"
 // Issue 1645: a test database that does not fit under the server's connection limit is refused
 // with a plain sentence.
 func TestRoomForRefusesATestDatabaseThatDoesNotFit(t *testing.T) {
+	t.Parallel()
 	if err := roomFor(100, 91, 9); err != nil {
 		t.Errorf("Nine free connections for a need of nine were refused: %v", err)
 	}

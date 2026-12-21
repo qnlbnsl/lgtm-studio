@@ -33,6 +33,7 @@ func (k testKeys) WriteSecret(_ context.Context, name string, value []byte) erro
 func (k testKeys) DeleteSecret(_ context.Context, name string) error { delete(k, name); return nil }
 
 func TestVoiceSignedInCall(t *testing.T) {
+	t.Parallel()
 	const id = "studio-grok-voice"
 	ctx := t.Context()
 	db := leadStore(t)

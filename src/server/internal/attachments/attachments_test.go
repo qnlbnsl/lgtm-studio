@@ -27,6 +27,7 @@ import (
 // TestSniffAndMask covers the two rules that never trust the page: the type comes from the bytes,
 // and the name is display text.
 func TestSniffAndMask(t *testing.T) {
+	t.Parallel()
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
 	heic := append([]byte{0, 0, 0, 24}, []byte("ftypheic\x00\x00\x00\x00mif1heic")...)
 	for _, tc := range []struct {
@@ -73,6 +74,7 @@ func TestSniffAndMask(t *testing.T) {
 // repeated part, a part that does not match, a part over the read limit, the sniffed type, the
 // digest and the read back in parts.
 func TestUploadInParts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	agent := f.agent(t)
 
@@ -176,6 +178,7 @@ func TestUploadInParts(t *testing.T) {
 // TestUploadLimits covers the limits that hold before and while the bytes arrive, and a file whose
 // name and bytes try to pass as a picture.
 func TestUploadLimits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	agent := f.agent(t)
 	keys := 0
@@ -224,6 +227,7 @@ func TestUploadLimits(t *testing.T) {
 // TestMessageAttachments covers the attachments of a message in the caller's write, the machine's
 // read of a sent attachment, and the sweep of unsent ones.
 func TestMessageAttachments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	agent, other := f.agent(t), f.agent(t)
 	picture := f.upload(t, agent, "p.png", []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR picture"))

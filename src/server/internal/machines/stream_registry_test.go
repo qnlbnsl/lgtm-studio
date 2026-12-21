@@ -17,6 +17,7 @@ import (
 )
 
 func TestApplyFactsAndHarnesses(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 1, "station", true)
 	other := e.create(t, 2, "other", false)
@@ -104,6 +105,7 @@ func TestApplyFactsAndHarnesses(t *testing.T) {
 }
 
 func TestLockHoldsOffRemoval(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	m := e.create(t, 1, "station", false)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

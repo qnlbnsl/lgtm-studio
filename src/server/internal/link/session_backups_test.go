@@ -30,6 +30,7 @@ func (k backupTestKeys) WriteSecret(_ context.Context, name string, data []byte)
 	return nil
 }
 func TestNativeBackupKeyAndSnapshotBinding(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := &Service{backupKeys: backupTestKeys{}}
 	first, err := s.sessionCipher(ctx, "first", true)
@@ -60,6 +61,7 @@ func TestNativeBackupKeyAndSnapshotBinding(t *testing.T) {
 }
 
 func TestNativeBackupDispatch(t *testing.T) {
+	t.Parallel()
 	id := "0190a000-0000-7000-8000-0000000000b2"
 	session := "f2ce4811-e5f0-495a-9cad-a9abaf64124b"
 	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/checkout", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Goal: "Continue", OpeningTurn: 1, SignInId: &id, ResumeSessionId: &session, RestoreSessionBackup: true}
@@ -76,6 +78,7 @@ func TestNativeBackupDispatch(t *testing.T) {
 
 // Exercise the real streams and encrypted store with three live fixture links.
 func TestNativeBackupAcrossClients(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	f.svc.backupKeys = backupTestKeys{}
 	routes := f.route()
@@ -121,6 +124,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 	}
 	for _, harness := range []string{"claude", "codex"} {
 		t.Run(harness, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			agent, next, start, session := fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t), fixtureStreamID(t)
 			name := session + ".jsonl"
 			if harness == "codex" {

@@ -16,6 +16,7 @@ import (
 )
 
 func TestSetAgentChoicesKeepsLeadSignIn(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead, signIn := f.leadReport, recordsID(t)
 	f.service.SetSignIns(SignInHooks{

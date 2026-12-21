@@ -74,6 +74,7 @@ func missingNotes(done, wanted int) string {
 // card carries is refused, and that the job ends when the last note arrives without asking the
 // agent again.
 func TestNotesAloneAdvanceTheJob(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, notesAloneAdvanceTheJob)
 }
 
@@ -127,6 +128,7 @@ func notesAloneAdvanceTheJob(t *testing.T, f *fixture) {
 // maxNoteRounds messages, that the job then ends complete with the missing notes reported apart,
 // and that an agent that sends a note each round is still asked at most maxNoteRounds times.
 func TestAnAgentWithoutNotesEndsAfterBoundedRounds(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, agentWithoutNotesEndsAfterBoundedRounds)
 }
 
@@ -181,6 +183,7 @@ func agentWithoutNotesEndsAfterBoundedRounds(t *testing.T, f *fixture) {
 // cover the code is complete, reviewed and maps an import although notes are missing, and that a
 // map with missing descriptions stays partial although every note is present.
 func TestNotesNeverChangeTheCoverage(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, notesNeverChangeTheCoverage)
 }
 
@@ -264,6 +267,7 @@ func (stubImportModels) ImportArchitecture(context.Context, *store.Tx, string, s
 // ends as soon as its descriptions are complete, although changed cards have no note, and that the
 // import counts the map as mapped.
 func TestAnImportNeverWaitsForNotes(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, importNeverWaitsForNotes)
 }
 

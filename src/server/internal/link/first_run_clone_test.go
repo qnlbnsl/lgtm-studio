@@ -17,6 +17,7 @@ import (
 // unfinished clone of the machine on its current stream, as the guided first run of 2026-12-07
 // needs.
 func TestPendingClone(t *testing.T) {
+	t.Parallel()
 	s := migrated.NewStore(t, "pending_clone", machines.Migrations(), Migrations())
 	ctx := t.Context()
 	payload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_CloneRepository{CloneRepository: &linkv1.CloneRepository{

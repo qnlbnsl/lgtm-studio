@@ -9,6 +9,7 @@ import (
 )
 
 func TestWindowlessQuotaClearsAfterSuccessAndExpiry(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_windowless_quota")
 	signInID := newID(t)
 	id, binding := SignInSlotID(signInID), windowlessAccountID(signInID)

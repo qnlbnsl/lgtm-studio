@@ -9,6 +9,7 @@ import (
 // setting LGTM_WORKFLOWS_FOLDER names it as an absolute path. A relative path is refused, and an
 // absent setting leaves the shipped workflow.
 func TestWorkflowsFolderSetting(t *testing.T) {
+	t.Parallel()
 	secret := writeSecret(t, "password\n", 0o600)
 	folder := filepath.Join(t.TempDir(), "workflows")
 	cfg := mustLoad(t, map[string]string{"LGTM_POSTGRES_PASSWORD_FILE": secret, "LGTM_WORKFLOWS_FOLDER": folder})

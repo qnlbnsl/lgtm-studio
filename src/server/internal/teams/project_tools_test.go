@@ -110,6 +110,7 @@ func repositoryCall(agentID string, n int, tool any) *linkv1.CallToolRequest {
 // plan. A project's lead starts with a narrowed level and the registry's first choice for a lead
 // that the machine offers, and the Projects part's refusals reach the agent as fixed refusals.
 func TestRepositoryAgentTools(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_repository_tools"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -150,6 +151,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH}
 
 	t.Run("OnlyTheRepositoryAgent", func(t *testing.T) {
+		// Serial. The cases share the team fixture and its records.
 		reply, err := f.call(t, repositoryCall(testWorkLead, 1, &linkv1.ListProjectsRequest{}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 		reply, err = f.call(t, repositoryCall(testOtherCaller, 2, &linkv1.ListProjectsRequest{}))
@@ -161,6 +163,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 	})
 
 	t.Run("StartProject", func(t *testing.T) {
+		// Serial. The cases share the team fixture and its records.
 		reply, err := f.call(t, repositoryCall(testLead, 4, start))
 		got := reply.GetStartProject()
 		if err != nil || got.GetProjectId() != testProject || got.GetLeadId() != testWorkLead ||
@@ -196,6 +199,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 	})
 
 	t.Run("StartProjectRefusals", func(t *testing.T) {
+		// Serial. The cases share the team fixture and its records.
 		exec("UPDATE agents SET permission_level = 3 WHERE id = $1", testLead)
 		defer exec("UPDATE agents SET permission_level = 5 WHERE id = $1", testLead)
 		wider := &linkv1.StartProjectRequest{Goal: start.Goal, Harness: "claude",
@@ -218,6 +222,7 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 	})
 
 	t.Run("ProjectsAndPlan", func(t *testing.T) {
+		// Serial. The cases share the team fixture and its records.
 		repositories.list = []projects.AgentProject{
 			{ID: testProject, Name: "Import the data", LeadState: "working", Branch: "lgtm/import", StartedBy: new(testLead),
 				Merge: &webv1.ProjectMerge{State: webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER}},

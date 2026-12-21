@@ -3,6 +3,7 @@ package signins
 import "testing"
 
 func TestAntigravityFileStorageDocument(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]bool{
 		`{"file_oauth_token":"YQ=="}`:                                true,
 		`{"oauth_token":"YQ=="}`:                                     false,

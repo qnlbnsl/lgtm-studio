@@ -13,6 +13,7 @@ import (
 // as under every rule. Only without one does "any" take the lead's harness, and when usage excludes
 // the lead's harness, the first available harness.
 func TestStartReviewerUnderAny(t *testing.T) {
+	t.Parallel()
 	f := newUsageWorkersFixture(t)
 	if harness := f.record(t, f.leadReport.agent).GetHarness(); harness != "claude" {
 		t.Fatalf("The fixture's lead runs on %q, want claude.", harness)

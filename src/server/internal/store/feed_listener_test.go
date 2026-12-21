@@ -20,6 +20,7 @@ func flTerminateBackend(t *testing.T, obs *pgx.Conn, pid int32) {
 // TestFeedListenerLossIsReported covers point 1 of issue 1654.
 // A lost listener is reported once for each outage, and the next outage after a new registration is reported again.
 func TestFeedListenerLossIsReported(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 	lost := make(chan error, 16)
 	h := rfStart(t, s, 0, func(o *feedReaderOptions) { o.onListenLost = func(err error) { lost <- err } })
@@ -48,6 +49,7 @@ func TestFeedListenerLossIsReported(t *testing.T) {
 // TestFollowerReportsALostListener covers point 1 of issue 1654 through the follower's report function.
 // A follower that closes reports nothing.
 func TestFollowerReportsALostListener(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 	reports := make(chan error, 16)
 	f, err := StartFollower(t.Context(), s, func(err error) { reports <- err })

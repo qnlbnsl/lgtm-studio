@@ -18,6 +18,7 @@ import (
 // runs before the owner's route, an account reading has its own route, and the start binding is
 // one paired provider.
 func TestUsagePartHooks(t *testing.T) {
+	t.Parallel()
 	state := NewState(nil, machines.NewRegistry(), NewHub())
 	var calls []string
 	hook := func(name string) func(context.Context, *store.Tx, string, *linkv1.Event) error {
@@ -79,6 +80,7 @@ func TestUsagePartHooks(t *testing.T) {
 // TestUsageReportBounds checks the link's own bounds of account readings, descriptions with an
 // account, turn token counts and the account of a start command.
 func TestUsageReportBounds(t *testing.T) {
+	t.Parallel()
 	account := strings.Repeat("ab", 32)
 	reading := func() *linkv1.AccountUsageObserved {
 		used, minutes := uint32(9000), uint32(300)

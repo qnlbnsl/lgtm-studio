@@ -76,6 +76,7 @@ func requireHTTP2(t *testing.T, server *servertest.Server) {
 }
 
 func TestStartAndRestartServer(t *testing.T) {
+	t.Parallel()
 	const password = "fake-servertest-owner-password"
 	first := servertest.Start(t, servertest.Options{Password: password})
 	address := requireFixture(t, first)
