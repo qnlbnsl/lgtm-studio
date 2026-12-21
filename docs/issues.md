@@ -6057,7 +6057,36 @@ A blank frame blocks verification even when the surrounding controls work.
 Sample plans receive the theme from their parent and use section links for navigation.
 Server plans continue to render as headings and text.
 
-## 2504. A desktop connected to a plain HTTP server could not ask for the microphone
+## 2504. Stopping one worker could stall every agent on the machine
+
+Found on 2026-12-20 during an import. State: Fixed in the server's agent updates.
+
+In Personal and Connect, releasing a checkout updated the website for every stopped or failed agent that shared it.
+With a long history, those updates and the task changes together exceeded the limit of 256 changes in one transaction.
+The server rolled back the stop each time the client reconnected.
+Later reports stayed in the queue, so the website showed completed turns as working.
+
+The server now requests one refresh for a large group of agents.
+It also logs the event number and the limit if a report exceeds the limit.
+A regression test checks that the stop releases the checkout, the next report succeeds and replaying either report leaves the feed unchanged.
+
+## 2505. The machine link test omitted checkout repair from its tool count
+
+Found on 2026-12-20 during the replay checks. State: Fixed in the server test.
+
+In Personal and Connect, the contract added checkout repair as the 53rd tool.
+The test still expected 52 tools, so it stopped before checking each request.
+The test now expects 53 tools and still requires a review when the count changes.
+
+## 2506. Archiving a stopped worker could hide an unfinished task from its lead
+
+Found and fixed on 2026-12-20 during the isolated review of worker history.
+In Personal and Connect, the first filter hid every stopped worker even when it held a task.
+The worker list and the website now keep that worker visible until the task is released.
+The sample website uses the same rule for its local tasks.
+The worker history tests check visibility before and after the release of a claim.
+
+## 2507. A desktop connected to a plain HTTP server could not ask for the microphone
 
 Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website; the macOS prompt itself is not yet checked on a Mac.
 
@@ -6075,4 +6104,5 @@ The change affects multi node local mode with a desktop on another computer than
 Single node local mode already uses loopback, and the remote modes use HTTPS.
 
 Checked with the unit tests of `src/desktop/loopback.mjs` and `src/desktop/connect.mjs`, with `src/desktop/acceptance/loopback.mjs` in the pinned Electron on Linux, and with a case in `src/desktop/launch.test.mjs` that starts the whole desktop with a configured website.
+A review found that a dropped server connection left the page's stream open and that a new loopback port at each launch reset the website's saved settings; both are fixed and tested.
 On both paths, a call to a project lead on a real stack over plain HTTP reached Listening through the loopback address, with Chromium's fake microphone.

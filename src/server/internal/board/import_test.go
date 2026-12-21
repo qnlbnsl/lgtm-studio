@@ -142,7 +142,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				advanceImport(t, b, ctx, tx, sprint, "decompose", "One app view")
 				advanceImport(t, b, ctx, tx, sprint, "execute", "Solo: A single existing page needs registration.")
-				submit := func() {
+				submit := func(previous string) {
 					advanceImport(t, b, ctx, tx, sprint, "collect", "Checked the single page.")
 					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
 						t.Fatal(err)
@@ -160,7 +160,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						}
 					}
 					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
-					if err != nil || r.Sprint != sprint || !strings.Contains(r.Brief, "Capture the app") {
+					if err != nil || r.Sprint != sprint || r.Previous != previous || !strings.Contains(r.Brief, "Capture the app") {
 						t.Fatalf("review missing %v %v", err, r)
 					}
 					if err = r.Bind(ctx, tx, "builder-2"); err != nil {
@@ -177,7 +177,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if _, err = tx.Exec(ctx, "UPDATE tasks SET state='dropped' WHERE id=$1", child); err != nil {
 					t.Fatal(err)
 				}
-				submit()
+				submit("")
 				if _, _, err := insertTask(ctx, tx, "p1", sprint, build("Late work", []string{"late.go"}), nil, false); err == nil {
 					t.Fatal("added work during verification")
 				}
@@ -194,7 +194,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || handled {
 					t.Fatal("stale result accepted", err)
 				}
-				submit()
+				submit("builder-2")
 				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || !handled {
 					t.Fatal("review not applied", err)
 				}

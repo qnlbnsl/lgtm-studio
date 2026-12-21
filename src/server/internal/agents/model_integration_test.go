@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -416,4 +417,68 @@ func TestReviewHealthyOwnerMessageDispatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGovernedReviewerRepair(t *testing.T) {
+	f := newWorkersFixture(t, 16)
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
+		t.Fatal(err)
+	}
+	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}, "gpt-6-luna": {"medium", "high"}}, "gpt-6.1-sol")
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
+	signInID := recordsID(t)
+	f.selectionDescription(t, "claude", map[string][]string{"claude-sonnet-5-5": {"medium", "high"}}, "claude-sonnet-5-5")
+	p := modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: f.connected, SignInID: "local:" + f.connected + ":codex", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{
+			{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+			{ModelID: "gpt-6-luna", Canonical: "gpt-6-luna", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}},
+		}}, {MachineID: f.connected, SignInID: signInID, CredentialRevision: 1, Harness: "claude", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "claude-sonnet-5-5", Canonical: "claude-sonnet-5-5", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
+	}})
+	f.service.SetModelPolicy(p)
+	request := WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ComplexityReason: "A bounded parser change."}
+	builder, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := func(worker StartedWorker) (reportLead, *linkv1.AgentStarted) {
+		report := f.workerReport(t, worker)
+		started := report.started(report.run)
+		started.ModelId, started.EffortId = proto.String(worker.ModelID), proto.String(worker.EffortID)
+		started.ObservedSelection = &v1.ModelObservedSelection{ResolutionId: worker.Resolution.Id, Selection: proto.CloneOf(worker.Resolution.Selection), Placement: proto.CloneOf(worker.Resolution.Placement)}
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStarted(ctx, tx, f.connected, started)
+		})
+		return report, started
+	}
+	observe(builder)
+	request.Role = v1.AgentRole_AGENT_ROLE_REVIEWER
+	request.Task = "Review the parser."
+	request.PermissionLevel = v1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+	request.ReviewedSubjectID = builder.Resolution.AssignmentId
+	first, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, observed := observe(first)
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyTurnEnded(ctx, tx, worker.machine, &linkv1.TurnEnded{
+			AgentId: worker.agent, StartId: worker.start, RunId: worker.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: observed.ObservedSelection,
+		})
+	})
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.StopWorker(ctx, tx, worker.machine, request.LeadID, worker.agent)
+	})
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, worker.machine, worker.ended(worker.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	request.PreviousReviewer = first.ID
+	request.Task = "Check the parser repair."
+	again, err := f.start(t, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || again.Resolution.AssignmentId == first.Resolution.AssignmentId || again.StartID == first.StartID || f.lastStart(t).GetResumeSessionId() == "" || f.lastStart(t).GetLaunchPolicy().GetResolutionId() != again.Resolution.Id {
+		t.Fatalf("reviewer %s did not resume on its new governed assignment, got %s", first.ID, again.ID)
+	}
+	observe(again)
 }

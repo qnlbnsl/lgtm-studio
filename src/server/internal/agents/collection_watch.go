@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -331,7 +332,14 @@ WHERE a.id = $1`, agentID).Scan(&folderID)
 }
 
 func recordFinalLeads(ctx context.Context, tx *store.Tx, query string, args ...any) error {
-	rows, err := tx.Query(ctx, query, args...)
+	// A release also writes notices, task history and the machine checkpoint.
+	// Bound this fan-out before recording any references. Exceeding the feed
+	// limit rolls back the entire event and would block every later report.
+	limit := store.MaxWriteChanges / 4
+	if link.UseFeedRefresh(ctx) {
+		limit = 0
+	}
+	rows, err := tx.Query(ctx, query+" LIMIT "+strconv.Itoa(limit+1), args...)
 	if err != nil {
 		return err
 	}
@@ -339,13 +347,12 @@ func recordFinalLeads(ctx context.Context, tx *store.Tx, query string, args ...a
 	if err != nil {
 		return err
 	}
-	refresh := link.UseFeedRefresh(ctx)
+	if len(ids) > limit {
+		return tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentCollectionRefreshKey, Change: store.Saved})
+	}
 	for _, id := range ids {
-		if err := recordLeadReference(tx, refresh, "agents", "", id); err != nil {
+		if err := recordLeadReference(tx, false, "agents", "", id); err != nil {
 			return err
-		}
-		if refresh {
-			return nil
 		}
 	}
 	return nil

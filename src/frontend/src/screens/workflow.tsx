@@ -2,7 +2,7 @@
 // its test runs, its end-result page, and the settings of the loop.
 import { useEffect, useState } from 'preact/hooks';
 import { Icon, cx, href, go, swap, useQuery, ago, clock, dayLabel, useNow, update, uid, live, MIN, HOUR, DAY } from '../lib';
-import { PHASES, byId, agentOf, agentsOfTeam, sprintsOf, answerableRequests, teamsOf, teamName, leadOf, repoOf, routeForAgent, routeForRequest, KIND_LABEL, agentLabel } from '../data';
+import { PHASES, byId, agentOf, agentsOfProject, agentsOfTeam, sprintsOf, answerableRequests, teamsOf, teamName, leadOf, repoOf, routeForAgent, routeForRequest, KIND_LABEL, agentLabel } from '../data';
 import { ACTIONS, actionPath, type ActionFile } from '../actions-data';
 import * as act from '../actions';
 import { recordedPhaseTimes, type PhaseTime } from '../live/workflow';
@@ -363,7 +363,7 @@ function StuckCard({ s, p, w }: TabProps) {
 // whenever the project has agents, and one hides only when it is empty and another shows.
 export interface AgentGroup { id: string; label: string; agents: Agent[] }
 export function agentGroups(s: State, p: Project): AgentGroup[] {
-  const all = s.agents.filter((a) => a.project === p.id);
+  const all = agentsOfProject(s, p.id);
   if (!all.length) return [{ id: 'all', label: tx('workflow.agent_labels.agents'), agents: [] }];
   const g: AgentGroup[] = [
     { id: 'waiting', label: tx('workflow.agent_labels.waiting'), agents: all.filter((a) => a.crashed || a.state === 'waiting' || a.state === 'failed') },

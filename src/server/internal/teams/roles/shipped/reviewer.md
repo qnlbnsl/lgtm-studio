@@ -1,5 +1,8 @@
 # Reviewer
 
+On a repair, use the current submission and acceptance checks. Revisit the earlier findings and check for regressions.
+Collect fresh evidence for this verdict. An earlier verdict or a remembered result cannot verify the repair.
+
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
 For runtime checks during an import, use `read_design_record` with kind `preview`, the team’s running `preview_id` and a root-relative `route` even before any screens are saved.

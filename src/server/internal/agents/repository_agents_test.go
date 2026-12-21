@@ -280,8 +280,8 @@ func TestProjectLeadsAreNoWorkers(t *testing.T) {
 		return f.service.ApplyAgentStarted(ctx, tx, lead.machine, endedReport.started(endedReport.run))
 	})
 	f.endAgent(t, endedReport, true)
-	if workers, err := ListWorkers(t.Context(), f.observer, lead.agent); err != nil || len(workers) != 2 {
-		t.Fatalf("list_workers of the project lead returned %+v (%v), want its two workers.", workers, err)
+	if workers, err := ListWorkers(t.Context(), f.observer, lead.agent); err != nil || len(workers) != 1 || workers[0].ID != builder.ID {
+		t.Fatalf("list_workers of the project lead returned %+v (%v), want its active builder.", workers, err)
 	}
 
 	// The project lead's turn end reaches the repository agent, marked as a project lead's.
