@@ -14,12 +14,21 @@ import (
 // Share the public choice labels, never private owner notes. The agreed
 // requirement carries any custom strategy from the conversation.
 func importPreviewInstructions(ctx context.Context, q querier, project string) (string, error) {
-	var detail string
-	err := q.QueryRow(ctx, "SELECT detail FROM import_discovery WHERE project_id=$1 AND part='interface'", project).Scan(&detail)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	var detail, setup string
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT detail FROM import_discovery WHERE project_id=$1 AND part='interface'),''),
+        coalesce((SELECT setup_policy FROM import_options WHERE project_id=$1),'')`, project).Scan(&detail, &setup)
+	if err != nil {
 		return "", err
 	}
-	const policy = "For [components:linked] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	policy := "For [components:linked] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	switch setup {
+	case "prepare":
+		policy = "Preview permission: Prepare when needed.\n" + policy
+	case "manual":
+		policy = "Preview permission: Run with existing packages. The owner handles preparation.\n" + policy
+	case "skip":
+		policy = "Preview permission: Skip previews. Defer runtime checks.\n" + policy
+	}
 	if detail == "" {
 		return policy, nil
 	}
@@ -50,7 +59,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		}
 		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only selected interface paths in capture assignments.\n", head)
 		if setup != "" {
-			fmt.Fprintf(&b, "Saved preparation policy %s.\n", setup)
+			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
 		}
 		switch {
 		case deferred:

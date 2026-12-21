@@ -9,13 +9,19 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 func TestManagedImportPreview(t *testing.T) {
-	f := newFixture(t)
+	t.Run("Connect", func(t *testing.T) { testManagedImportPreview(t, newFixture(t)) })
+	t.Run("Personal", func(t *testing.T) { testManagedImportPreview(t, personalPreviewFixture(t)) })
+}
+
+func testManagedImportPreview(t *testing.T, f *fixture) {
 	f.service.options.ImportSetup = true
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
@@ -50,7 +56,7 @@ func TestManagedImportPreview(t *testing.T) {
 		})
 		return reply
 	}
-	for _, policy := range []string{"", "skip", "manual"} {
+	for _, policy := range []string{"", "skip", "unknown"} {
 		if call(policy, desk, lead).GetRefusal() == nil {
 			t.Fatal("Started without permission", policy)
 		}
@@ -84,23 +90,43 @@ func TestManagedImportPreview(t *testing.T) {
 	if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != 2 {
 		t.Fatal("Overwrote an existing preview")
 	}
+	msg.Name, msg.Port = "Existing app", 3200
+	manual := call("manual", desk, lead).GetStartImportPreview()
+	if manual.GetState() != "starting" || len(f.link.sent()) != 3 || f.link.sent()[2].command.GetRunPreview().GetPreparePackages() {
+		t.Fatal("manual launch must run without installation", manual)
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE previews SET state='failed' WHERE id=$1", manual.PreviewId)
+		return err
+	})
+	if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&web.StartPreviewRequest{Id: manual.PreviewId})); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.link.sent()) != 4 || f.link.sent()[3].command.GetRunPreview().GetPreparePackages() {
+		t.Fatal("manual restart requested installation")
+	}
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
-	t.Run("Connect", func(t *testing.T) { testImportTeamBrowserAccess(t, newFixture(t)) })
-	t.Run("Personal", func(t *testing.T) {
-		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(db.Close)
-		if err := db.Migrate(t.Context(), Migrations()); err != nil {
-			t.Fatal(err)
-		}
-		testImportTeamBrowserAccess(t, fixtureOnStore(t, db))
-	})
+	for _, policy := range []string{"prepare", "manual"} {
+		t.Run("Connect/"+policy, func(t *testing.T) { testImportTeamBrowserAccess(t, newFixture(t), policy) })
+		t.Run("Personal/"+policy, func(t *testing.T) { testImportTeamBrowserAccess(t, personalPreviewFixture(t), policy) })
+	}
 }
-func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
+
+func personalPreviewFixture(t *testing.T) *fixture {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	return fixtureOnStore(t, db)
+}
+
+func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 	f.service.options.ImportSetup = true
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
@@ -117,7 +143,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
         CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
         INSERT INTO project_stages VALUES ('p1','import');
         CREATE TABLE import_options(project_id text PRIMARY KEY,setup_policy text,promoted boolean);
-        INSERT INTO import_options VALUES ('p1','prepare',false);
+        INSERT INTO import_options VALUES ('p1','',false);
         CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
         INSERT INTO teams VALUES('team','p1',false,ARRAY['sprint']);
         CREATE TABLE sprints(id text,project_id text,phase_id text);
@@ -131,6 +157,10 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
         ('builder','`+desk+`','builder','team',NULL,NULL),
         ('review','`+desk+`','reviewer','`+lead+`',NULL,NULL),
         ('unrelated','`+desk+`','reviewer','`+lead+`',NULL,NULL)`)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy=$1", policy)
 		return err
 	})
 	start := func(agent string) *link.StartImportPreviewResult {
@@ -149,6 +179,9 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 	id := start("team").GetPreviewId()
 	if id == "" || start(lead) != nil || f.link.sent()[0].command.GetRunPreview().CheckoutPath != "/work/trees/team" {
 		t.Fatal("wrong preview scope")
+	}
+	if f.link.sent()[0].command.GetRunPreview().GetPreparePackages() != (policy == "prepare") {
+		t.Fatal("team launch did not honor the preparation choice", policy)
 	}
 	var pending Launch
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
@@ -233,8 +266,8 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 		if err != nil {
 			return err
 		}
-		if path, managed, err := f.service.restartCheckout(ctx, tx, rec); err != nil || !managed || path != "/work/trees/team" {
-			t.Fatalf("managed checkout: %q %v %v", path, managed, err)
+		if path, got, err := f.service.restartCheckout(ctx, tx, rec); err != nil || got != policy || path != "/work/trees/team" {
+			t.Fatalf("managed checkout: %q %v %v", path, got, err)
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path)
  SELECT 'replacement',machine_id,role,started_by_agent_id,branch,worktree_path FROM agents WHERE id='team';

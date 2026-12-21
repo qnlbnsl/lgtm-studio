@@ -3,11 +3,13 @@ package agents
 import (
 	"context"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -256,6 +258,24 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	lead := f.seedCountLead(t, f.machine, "stopped", false)
+	// Use the real outbox. The usual resume fixture marshals the start unchanged.
+	hub := link.NewHub()
+	outbox := link.NewState(f.db, f.registry, hub)
+	if err := outbox.RegisterPart(link.PartHooks{AllowAgentStart: func(context.Context, *store.Tx, string) (bool, error) { return true, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	stream := recordsID(t)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	handle := hub.Track(f.machine, stream, ctx, cancel)
+	defer hub.Unregister(handle)
+	if err := hub.Admit(handle, func() (int64, bool, error) { return 1, false, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.BeginWelcome(handle); err != nil {
+		t.Fatal(err)
+	}
+	hub.FinishWelcome(handle)
 	repo, folder := recordsID(t), recordsID(t)
 	service := projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -299,6 +319,17 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		start := &linkv1.StartAgent{}
 		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, start); err != nil || !start.RecoverImportBranch || start.GetWorktreeStartPoint() != "selected" || start.GetWorktreeBranch() != "lgtm-studio-import" {
 			t.Fatalf("Stopped import did not recover the recorded branch: %v %v", start, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received)
+        VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true)`, f.machine, stream); err != nil {
+			return err
+		}
+		start.AgentId, start.Harness, start.Goal = lead, "codex", "Resume the import."
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		start.PermissionLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+		cmd := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
+		if err := outbox.Enqueue(ctx, tx, f.machine, cmd, time.Minute); err != nil {
+			t.Fatal("enqueue resume", err)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed',failure_reason='other',failure_before_start=true,started_at=NULL,session_id=NULL WHERE id=$1", lead); err != nil {
 			return err
@@ -351,5 +382,9 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 		return tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND state='ready' AND commit_id='saved'", repo).Scan(&state)
 	}); err != nil {
 		t.Fatal(err)
+	}
+	starts := f.starts(t)
+	if len(starts) != 1 || !starts[0].RecoverImportBranch || starts[0].GetWorktreeStartPoint() != "selected" || starts[0].GetWorktreeBranch() != "lgtm-studio-import" {
+		t.Fatal("outbox lost import recovery", starts)
 	}
 }

@@ -44,8 +44,8 @@ func DiscoveryPrompt(head string, parts []string) string {
 	if len(parts) == 0 || slices.Contains(parts, "tests") {
 		scope += " Use import_choice testing only while Extras is undecided and suites exist."
 	}
-	if len(parts) == 0 || slices.Contains(parts, "interface") || slices.Contains(parts, "dependencies") {
-		scope += " Use import_choice environment before package preparation for requested previews."
+	if len(parts) == 0 || slices.Contains(parts, "interface") {
+		scope += " After Finish in Define, resolve import_choice environment once for all selected interface paths, even when packages are installed. Reuse the answer. Only Prepare when needed permits installation. Run with existing packages allows launch alone. Skip previews forbids both."
 	}
 	return strings.Join(append(sections,
 		"Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",

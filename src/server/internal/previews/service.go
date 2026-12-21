@@ -325,7 +325,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				// A preview that starts or runs is left as it is.
 				return []byte{}, nil
 			}
-			path, managed, err := s.restartCheckout(ctx, tx, r)
+			path, policy, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
@@ -339,8 +339,8 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			var prepare bool
-			if managed {
-				prepare = true
+			if policy != "" {
+				prepare = policy == "prepare"
 				id, err := store.NewID()
 				if err != nil {
 					return nil, err

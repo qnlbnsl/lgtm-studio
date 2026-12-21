@@ -108,3 +108,25 @@ func TestImportBrowserInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestImportTeamAssignments(t *testing.T) {
+	l := Library{}
+	team, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team", "project", "", &linkv1.StartAgent{TeamLead: true, ImportLead: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`"} {
+		if !strings.Contains(team.Text, rule) {
+			t.Errorf("missing team rule %q", rule)
+		}
+	}
+	builder, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_BUILDER, "Builder", "project", "", &linkv1.StartAgent{ImportWorker: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests"} {
+		if !strings.Contains(builder.Text, rule) {
+			t.Errorf("missing builder rule %q", rule)
+		}
+	}
+}

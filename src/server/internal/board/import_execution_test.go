@@ -15,11 +15,15 @@ import (
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
 	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable"} {
-		t.Run(scenario, func(t *testing.T) { testImportInventory(t, scenario) })
+		t.Run(scenario, func(t *testing.T) { testImportInventory(t, newFixture(t), scenario) })
 	}
 }
-func testImportInventory(t *testing.T, scenario string) {
-	f := newFixture(t)
+
+func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
+	testImportInventory(t, personalWorkflow(t), "automatic")
+}
+
+func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	b := f.board
 	var id string
 	var tasks []string
@@ -215,6 +219,21 @@ func testImportInventory(t *testing.T, scenario string) {
 			before := len(f.told)
 			if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
 				t.Fatal("stalled verification was retried", err)
+			}
+			return nil
+		}
+		if scenario == "automatic" {
+			for _, target := range []string{"screen:home", "screen:settings"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					t.Fatal("observations", err)
+				}
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				t.Fatal("apply", err)
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err)
 			}
 			return nil
 		}

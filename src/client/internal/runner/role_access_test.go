@@ -26,8 +26,8 @@ func TestRoleToolAgreement(t *testing.T) {
 		denied []string
 	}{
 		{"lead", &link.StartAgent{ToolSet: lead, MapTools: true}, nil},
-		{"import-lead", &link.StartAgent{ToolSet: lead, ImportLead: true}, []string{"browser_tab"}},
-		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"run_tests", "read_test_run", "ask_owner", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "propose_models", "defer_import_baseline", "read_import_extras", "set_read_up"}},
+		{"import-lead", &link.StartAgent{ToolSet: lead, ImportLead: true}, []string{"start_review_round", "close_review_round", "browser_tab"}},
+		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true, ImportLead: true}, []string{"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "plan_sprint", "move_project", "write_end_result", "browser_tab", "read_promoted_chat", "propose_models", "defer_import_baseline", "read_import_extras", "set_read_up"}},
 		{"team-lead", &link.StartAgent{ToolSet: lead, TeamLead: true}, []string{"plan_sprint", "write_end_result", "move_project", "propose_models", "read_promoted_chat"}},
 		{"builder", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "read_test_run", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
 		{"reviewer", &link.StartAgent{ToolSet: worker, ImportWorker: true}, []string{"run_tests", "read_test_run", "record_mocks", "reply_on_mockup", "ask_owner", "browser_tab"}},
@@ -60,9 +60,9 @@ func TestRoleToolAgreement(t *testing.T) {
 			}
 			line = strings.ReplaceAll(line, "Never use `browser_tab`", "")
 			for _, tool := range toolName.FindAllStringSubmatch(line, -1) {
-				// The shared roles describe ordinary tests on a separate line.
+				// Shared roles qualify ordinary testing and manual rounds on separate lines.
 				// The ordinary profile above still has to offer the named tool.
-				if testTools[tool[1]] && (rule.start.ImportLead || rule.start.ImportWorker) && strings.HasPrefix(line, "- For ordinary projects only.") {
+				if (testTools[tool[1]] || tool[1] == "start_review_round" || tool[1] == "close_review_round") && (rule.start.ImportLead || rule.start.ImportWorker) && strings.HasPrefix(line, "- For ordinary projects only.") {
 					continue
 				}
 				if catalog[tool[1]] && !slices.Contains(names, tool[1]) {

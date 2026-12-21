@@ -193,11 +193,11 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			}
 			form.SuggestedOptions = []uint32{1}
 		} else {
-			q.Header = "Prepare dependencies for this import?"
+			q.Header = "Preview permissions for this import"
 			q.Options = []*linkv1.QuestionOption{
-				{Label: "Prepare when needed", Description: "Install project packages in the isolated workspace for this import. Leave system tools unchanged."},
-				{Label: "I’ll prepare them", Description: "Check what is available and defer any work that needs more packages."},
-				{Label: "Skip setup", Description: "Do not install packages. Continue independent work."},
+				{Label: "Prepare when needed", Description: "Studio runs the selected previews and installs missing project packages in the isolated workspace. System tools stay unchanged."},
+				{Label: "Run with existing packages", Description: "Studio runs the selected previews without installing packages. I handle any preparation."},
+				{Label: "Skip previews", Description: "The app stays off. Studio installs no packages and continues independent work."},
 			}
 		}
 	case "coverage", "design_source":
@@ -246,7 +246,7 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 		value := []string{"discover", "configure", "baseline"}[idx]
 		part, title = "tests", "Testing"
 		if question.ImportChoice == "environment" {
-			part, title = "dependencies", "Preparation"
+			part, title = "dependencies", "Preview permissions"
 			query = "UPDATE import_options SET setup_policy=$2 WHERE project_id=$1 AND setup_policy=''"
 			value = []string{"prepare", "manual", "skip"}[idx]
 		}

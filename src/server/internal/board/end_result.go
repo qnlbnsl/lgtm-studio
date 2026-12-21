@@ -93,6 +93,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 		if scope.Direct && scope.ExtrasPending {
 			return nil, invalid("The owner must finish Extras before the lead can confirm the final scope.")
 		}
+		if scope.EnvironmentPending && !scope.Waiting {
+			return nil, invalid("The selected previews need an environment decision during Define, even when packages are already installed.")
+		}
 		if !scope.Direct || scope.Waiting {
 			return nil, invalid("Finish discovery and resolve every scope question before confirming the direct import. Replace cancelled questions.")
 		}
