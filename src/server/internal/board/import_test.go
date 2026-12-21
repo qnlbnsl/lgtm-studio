@@ -452,25 +452,25 @@ func TestComponentCoverage(t *testing.T) {
 		t.Fatal("the component check disappeared from the draft")
 	}
 	record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: "team", Path: "team.html"}}}
-	if componentCoverage(record) == "" {
+	if acceptance.ComponentCoverage(record, true) == "" {
 		t.Fatal("an inventory of captures passed")
 	}
 	button := &linkv1.MockComponentRecord{Id: "button", Real: true, SourcePath: "src/button.tsx", DemoPath: "demo.html", ScreenIds: []string{"home"}}
 	record.Components = []*linkv1.MockComponentRecord{button}
-	if componentCoverage(record) == "" {
+	if acceptance.ComponentCoverage(record, true) == "" {
 		t.Fatal("unlinked screen passed")
 	}
 	button.ScreenIds = append(button.ScreenIds, "team")
-	if why := componentCoverage(record); why != "" {
+	if why := acceptance.ComponentCoverage(record, true); why != "" {
 		t.Fatal(why)
 	}
 	button.DemoPath = "home.html"
-	if componentCoverage(record) == "" {
+	if acceptance.ComponentCoverage(record, true) == "" {
 		t.Fatal("screen masqueraded as demo")
 	}
 	button.DemoPath = "demo.html"
 	button.SourcePath = ""
-	if componentCoverage(record) == "" {
+	if acceptance.ComponentCoverage(record, true) == "" {
 		t.Fatal("missing source passed")
 	}
 }

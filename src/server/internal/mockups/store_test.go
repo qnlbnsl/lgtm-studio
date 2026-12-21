@@ -2,6 +2,7 @@ package mockups
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -129,4 +130,50 @@ VALUES ('project', 'repo', 'design', $1, true, true, $2)`, make([]byte, 32), rev
 	req.Note = "Review the spacing."
 	save(project, "second")
 	checkApproval(false)
+}
+
+func TestImportComponentLinks(t *testing.T) {
+	db := migrated.NewStore(t, "import_links", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal) VALUES ('p','r','folder','machine','lead','Project','Goal')`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('s','p','r',1,'Demos','- [components:linked] Demos.',1,'collect',1,1,$1,'',$2),
+ ('t','p','r',2,'Pages','- [screens:2] Both pages.
+- [screen:settings] Settings.',1,'collect',1,2,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
+			return err
+		}
+		c := &linkv1.MockComponentRecord{Id: "back", SourcePath: "back.tsx", DemoPath: "demo.html"}
+		record := &linkv1.RecordMocksRequest{Components: []*linkv1.MockComponentRecord{c}, Screens: []*linkv1.MockScreenRecord{{Id: "home"}, {Id: "settings"}}}
+		check := func(want string) {
+			t.Helper()
+			reason, err := importLinks(ctx, tx, "p", record)
+			if err != nil || (want == "" && reason != "") || !strings.Contains(reason, want) {
+				t.Fatalf("wanted %q, got %q, %v", want, reason, err)
+			}
+		}
+		check("") // A normal project does not opt in with a sprint tag.
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='import' WHERE id='p'"); err != nil {
+			return err
+		}
+		check("back")
+		record.Screens[1].Id = "other"
+		check("") // The combined record is still being built.
+		c.DemoPath = ""
+		check("separate interactive demo")
+		c.DemoPath = "demo.html"
+		record.Screens[1].Id = "settings"
+		c.ScreenIds = []string{"home"}
+		check("settings")
+		c.ScreenIds = append(c.ScreenIds, "settings")
+		check("")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

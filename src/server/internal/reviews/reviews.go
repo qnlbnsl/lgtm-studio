@@ -852,7 +852,14 @@ SELECT coalesce(max(number), 0) FROM review_rounds WHERE series_id = $1 AND numb
 			if err != nil {
 				return nil, err
 			}
-			if len(rounds) >= stuckRounds {
+			stalled := len(rounds) >= stuckRounds
+			if importing && stalled {
+				stalled, err = repeatedImportCheck(ctx, tx, s.ID, statement, round, stuckRounds)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if stalled {
 				reasons = append(reasons, "A major or a blocker in rounds "+numberWords(rounds)+".")
 			}
 		}

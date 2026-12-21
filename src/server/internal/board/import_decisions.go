@@ -80,6 +80,49 @@ const IncompleteReview = "Incomplete verification. "
 
 const importPaused = "Independent review paused. "
 
+// This is a verification hold, not an owner decision or a product verdict.
+// Keep the incomplete prefix so it never consumes an authorized repair.
+const verificationHold = IncompleteReview + "Verification stalled. "
+
+// Only parse the server's own browser checklist heading. A reviewer cannot
+// extend the retry budget by changing the wording of a malformed answer.
+func remainingChecks(text string) (int, int, bool) {
+	var revision, count int
+	n, err := fmt.Sscanf(text, IncompleteReview+"Missing browser observations for revision %d (%d remaining).", &revision, &count)
+	return revision, count, n == 2 && err == nil
+}
+
+// Stop a loop without discarding a submission. Progress resets the bound.
+// The caller only supplies outputs from this submission, newest first.
+func verificationStalled(current string, previous []string) bool {
+	attempts := 1
+	rev, remaining, checklist := remainingChecks(current)
+	for _, old := range previous {
+		if !strings.HasPrefix(old, IncompleteReview) || strings.HasPrefix(old, verificationHold) {
+			break
+		}
+		if prev, n, ok := remainingChecks(old); ok && checklist && prev == rev && n > remaining {
+			return false
+		}
+		if old == current {
+			return true
+		}
+		attempts++
+		if attempts >= 3 {
+			return true
+		}
+	}
+	return false
+}
+
+func verificationHistory(ctx context.Context, q querier, id string, submission int) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify' AND number>$2 ORDER BY number DESC LIMIT 2`, id, submission)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // Only the server records verify outputs. An approved change to this specific
 // requirement restarts the escalation count. A replacement worker inherits the history.
 func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workflow, finding string) (bool, error) {
@@ -91,21 +134,6 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 	previous, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return false, err
-	}
-	if strings.HasPrefix(finding, IncompleteReview) {
-		// Bound malformed replies even when the wording changes. Keep the
-		// submitted work until a real verdict or an explicit pause.
-		attempts := 1
-		for _, old := range previous {
-			if old == finding {
-				return true, nil
-			}
-			if !strings.HasPrefix(old, IncompleteReview) {
-				break
-			}
-			attempts++
-		}
-		return attempts >= 3, nil
 	}
 	if finding == "" && len(previous) > 0 {
 		if strings.HasPrefix(previous[0], importPaused) {

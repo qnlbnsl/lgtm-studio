@@ -20,23 +20,18 @@ import (
 
 // A named screen includes its states, shared dependencies and the source
 // commit. Count checks and unscoped records still depend on the whole revision.
-func namedScreens(checks []*acceptance.Check, inventory string) map[string]bool {
-	ids := map[string]bool{}
+func namedScreens(checks []*acceptance.Check, assigned map[string]bool) map[string]bool {
+	named := false
 	for _, c := range checks {
 		if acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "components") != "" {
 			return nil
 		}
-		if id := acceptance.Tag(c, "screen"); id != "" {
-			ids[id] = true
-		}
+		named = named || acceptance.Tag(c, "screen") != ""
 	}
-	if len(ids) == 0 {
+	if !named {
 		return nil
 	}
-	for _, id := range inventoryScreens(inventory) {
-		ids[id] = true
-	}
-	return ids
+	return assigned
 }
 
 func screenDigest(raw []byte, ids map[string]bool) ([32]byte, error) {
@@ -91,7 +86,19 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			if err != nil {
 				return [32]byte{}, err
 			}
-			if ids := namedScreens(checks, inventory); len(ids) > 0 && revision > 0 {
+			assigned, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
+			if err != nil {
+				return [32]byte{}, err
+			}
+			// Peer assignments may change without a new mockup revision.
+			// Bind the omitted screens to the scope so a newly unassigned
+			// screen can never inherit a pass from registration alone.
+			for _, id := range inventoryScreens(inventory) {
+				if !assigned[id] {
+					fmt.Fprintf(&scope, "\x00retained:%s", id)
+				}
+			}
+			if ids := namedScreens(checks, assigned); len(ids) > 0 && revision > 0 {
 				digest, err = screenDigest(raw, ids)
 				if err != nil {
 					return [32]byte{}, err
@@ -170,6 +177,11 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {
 				return r.ID, problem, nil
 			}
+		}
+		// An unrelated screen may change without changing this team's
+		// digest, but dropping a retained inventory item still blocks delivery.
+		if reason, err := inventoryGap(ctx, q, project, r.ID); reason != "" || err != nil {
+			return r.ID, reason, err
 		}
 		if reason, err := validateImportRecords(ctx, q, project, checks); reason != "" || err != nil {
 			return r.ID, reason, err
