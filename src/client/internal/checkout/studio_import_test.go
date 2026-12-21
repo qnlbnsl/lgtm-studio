@@ -350,3 +350,26 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
+	f := newFixture(t)
+	run(t, f.main, "config", "user.name", "Studio")
+	run(t, f.main, "config", "user.email", "studio@example.test")
+	write(t, filepath.Join(f.main, "src", "api", "a_test.go"), "package a\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n")
+	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "describe('x', () => {\n  it('a', () => {})\n  test('b', () => {})\n})\n")
+	write(t, filepath.Join(f.main, "src", "web", "pages", "home.tsx"), "export const Home = 1\n")
+	write(t, filepath.Join(f.main, "src", "web", "pages", "home.test.tsx"), "it('renders', () => {})\n")
+	run(t, f.main, "add", "src")
+	run(t, f.main, "commit", "-m", "Add source")
+	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]uint32{}
+	for _, c := range inv.Components {
+		got[c.Name] = [2]uint32{c.Tests, c.Screens}
+	}
+	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{3, 1} || inv.Tests != 5 || inv.ScreenFiles != 1 {
+		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
+	}
+}

@@ -25,7 +25,7 @@ import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
 import { ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind } from '@lgtm/api/architecture';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
-import { CheckoutKind, FileEntryKind, FileKind, FileService } from '@lgtm/api/checkouts';
+import { CheckoutKind, FileEntryKind, FileKind, FileService, ImportComplexity, ImportPart } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
@@ -320,7 +320,10 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       };
     });
     // The repository page reads the saved setup of a checkout for its own panel. The sample has none.
-    router.rpc(FileService.method.repositorySetup, ({ checkout }) => ({ inventory: { branch: 'main', files: filesOf(checkout?.place.value).paths.length } }));
+    router.rpc(FileService.method.repositorySetup, ({ checkout }) => {
+      const files = filesOf(checkout?.place.value).paths.length;
+      return { inventory: { branch: 'main', files, ...sampleImportScan(files) } };
+    });
     router.rpc(FileService.method.watchFileLabels, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { paths: [] } } };
       await untilAborted(signal);
@@ -332,3 +335,26 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
   return { routes, architecture, control: architecture.control, sample, services, sourceOf: (repositoryId: string, path: string) => { const model = modelOf(repositoryId); return model && sourceText(model, path); } };
 }
 export type ArchitectureWorkspace = ReturnType<typeof architectureWorkspace>;
+
+/** The scale of the real estimator: the high end of a range in minutes gives a score from 1 to 5. */
+const scoreOf = (high: number): ImportComplexity =>
+  high <= 10 ? ImportComplexity.TRIVIAL : high <= 30 ? ImportComplexity.SMALL : high <= 90 ? ImportComplexity.MODERATE : high <= 240 ? ImportComplexity.LARGE : ImportComplexity.VERY_LARGE;
+
+/** Sample counts and time estimates for the import wizard, with the rates of the real estimator (2026-12-20). */
+function sampleImportScan(files: number) {
+  const part = (kind: ImportPart, count: number, low: number, high: number, component = '') =>
+    ({ part: kind, component, count, minutesLow: low, minutesHigh: high, complexity: scoreOf(high) });
+  const tests = Math.round(files * 0.9), screens = Math.max(4, Math.round(files / 60));
+  return {
+    tests, screenFiles: screens,
+    components: [{ name: 'src/server', files: Math.round(files * 0.6), tests: Math.round(tests * 0.8) }, { name: 'src/frontend', files: Math.round(files * 0.4), tests: tests - Math.round(tests * 0.8), screens }],
+    estimates: [
+      part(ImportPart.DISCOVERY, files, Math.max(1, Math.ceil(files / 1000)), Math.max(2, Math.ceil(3 * files / 1000))),
+      part(ImportPart.GUIDE, 0, 60, 100),
+      part(ImportPart.WORKSPACE, 0, 5, 20),
+      part(ImportPart.TESTS, Math.round(tests * 0.8), Math.max(1, Math.ceil(0.02 * tests * 0.8)), Math.max(1, Math.ceil(0.05 * tests * 0.8)), 'src/server'),
+      part(ImportPart.TESTS, tests - Math.round(tests * 0.8), 1, Math.max(1, Math.ceil(0.05 * (tests - Math.round(tests * 0.8)))), 'src/frontend'),
+      part(ImportPart.INTERFACE, screens, 3 * screens, 8 * screens, 'src/frontend'),
+    ],
+  };
+}

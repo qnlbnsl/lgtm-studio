@@ -1521,16 +1521,16 @@ export declare type ArchitectureEstimate = Message<"lgtm.v1.ArchitectureEstimate
   scanSecondsHigh: number;
 
   /**
-   * How many tokens the agent step is expected to use on the chosen account.
+   * How long the agent step is expected to take, in minutes. Only time is estimated.
    *
-   * @generated from field: uint64 agent_tokens_low = 7;
+   * @generated from field: uint32 agent_minutes_low = 7;
    */
-  agentTokensLow: bigint;
+  agentMinutesLow: number;
 
   /**
-   * @generated from field: uint64 agent_tokens_high = 8;
+   * @generated from field: uint32 agent_minutes_high = 8;
    */
-  agentTokensHigh: bigint;
+  agentMinutesHigh: number;
 
   /**
    * The files that the client already holds from an earlier scan and will not read again.

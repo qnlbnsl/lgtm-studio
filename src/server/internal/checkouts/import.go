@@ -88,6 +88,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	inv.AssetIndex = nil
 	definition := inv.TestDefinition
 	inv.TestDefinition = nil
+	inv.Estimates = importscope.Estimate(inv)
 	out := &web.RepositorySetupResponse{Inventory: inv, MachineId: c.machineID, Design: inv.Design, Screens: inv.Screens}
 	if folder == "" {
 		return connect.NewResponse(out), nil

@@ -43,7 +43,7 @@ func TestEstimateMakesOneProbeAndStartsNothing(t *testing.T) {
 	}
 	if got.GetFiles() != 6000 || got.GetBytes() != 80<<20 || got.GetRevision() != "abc" || !got.GetDirty() || got.GetFilesCached() != 3000 ||
 		got.GetScanSecondsLow() == 0 || got.GetScanSecondsHigh() < got.GetScanSecondsLow() || got.GetScanSecondsHigh() > 900 ||
-		got.GetAgentTokensLow() == 0 || got.GetAgentTokensHigh() <= got.GetAgentTokensLow() {
+		got.GetAgentMinutesLow() == 0 || got.GetAgentMinutesHigh() <= got.GetAgentMinutesLow() {
 		t.Fatalf("The estimate does not hold the measure and its ranges: %v", got)
 	}
 	if f.hub.count("") != 1 || f.hub.count("probe") != 1 || f.hub.probes[0].GetFingerprint() != "" {

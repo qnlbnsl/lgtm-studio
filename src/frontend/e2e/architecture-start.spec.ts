@@ -75,13 +75,13 @@ test('opening the tab makes only the watch call, and the start panel says what t
   const estimate = startPanel(page).getByLabel('Estimate', exact);
   await expect(estimate).toContainText('593 files');
   await expect(estimate).toContainText(/\d+ to \d+ seconds/);
-  await expect(estimate).toContainText(/\d+K to \d+K tokens/);
+  await expect(estimate).toContainText(/\d+ to \d+ minutes/);
   await expect(startPanel(page).getByRole('combobox', { name: 'Account' })).toHaveValue(sample.account.signInId);
   await expect(startPanel(page).getByRole('button', { name: 'Start the analysis', ...exact })).toBeEnabled();
   await shot(page, info, 'start-panel');
   // Without the agent, the panel promises no tokens.
   await startPanel(page).getByRole('radio', { name: /^Draw from the scan alone/ }).check();
-  await expect(estimate).toContainText('No agent, no tokens');
+  await expect(estimate).toContainText('No agent');
   await expect(startPanel(page).getByRole('button', { name: 'Start the scan', ...exact })).toBeEnabled();
   expect(site.calls()).toEqual(['WatchArchitecture', 'EstimateArchitectureAnalysis']);
   expect(site.control.jobs()).toEqual([]);
