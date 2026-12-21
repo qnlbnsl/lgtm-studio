@@ -846,6 +846,9 @@ message ArchitectureComponent {
   uint32 tests = 6;
   // Files that look like screens, such as a page or a view of a user interface framework.
   uint32 screens = 7;
+  // True when the scan could not read every test file or screen candidate of the component. Its counts are then
+  // a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+  bool counts_partial = 8;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.

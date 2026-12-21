@@ -73,7 +73,7 @@ func estimate(reply *linkv1.ArchitectureProbeReply) *lgtmv1.ArchitectureEstimate
 		ScanSecondsLow: uint32(min(low, longestScan)), ScanSecondsHigh: uint32(min(max(high, low), longestScan)),
 		AgentMinutesLow:  uint32(min(5+files/1000, 30)),
 		AgentMinutesHigh: uint32(min(15+files/200, 120)),
-		FilesCached:     reply.GetFilesCached(),
+		FilesCached:      reply.GetFilesCached(),
 	}
 }
 

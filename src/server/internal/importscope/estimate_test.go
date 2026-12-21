@@ -1,42 +1,53 @@
 package importscope
 
 import (
+	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-func TestEstimateRatesAndScale(t *testing.T) {
-	inv := &web.RepositoryInventory{Files: 5000, Components: []*web.ArchitectureComponent{
-		{Name: "api", Tests: 400}, {Name: "docs"}, {Name: "web", Tests: 10, Screens: 10},
-	}}
-	got := Estimate(inv)
-	want := []struct {
-		part     web.ImportPart
-		comp     string
-		low, hig uint32
-		score    web.ImportComplexity
-	}{
-		{web.ImportPart_IMPORT_PART_DISCOVERY, "", 5, 15, web.ImportComplexity_IMPORT_COMPLEXITY_SMALL},
-		{web.ImportPart_IMPORT_PART_GUIDE, "", 60, 100, web.ImportComplexity_IMPORT_COMPLEXITY_LARGE},
-		{web.ImportPart_IMPORT_PART_WORKSPACE, "", 5, 20, web.ImportComplexity_IMPORT_COMPLEXITY_SMALL},
-		{web.ImportPart_IMPORT_PART_TESTS, "api", 8, 20, web.ImportComplexity_IMPORT_COMPLEXITY_SMALL},
-		{web.ImportPart_IMPORT_PART_TESTS, "web", 1, 1, web.ImportComplexity_IMPORT_COMPLEXITY_TRIVIAL},
-		{web.ImportPart_IMPORT_PART_INTERFACE, "web", 30, 80, web.ImportComplexity_IMPORT_COMPLEXITY_MODERATE},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("got %d entries: %v", len(got), got)
-	}
-	for i, w := range want {
-		g := got[i]
-		if g.Part != w.part || g.Component != w.comp || g.MinutesLow != w.low || g.MinutesHigh != w.hig || g.Complexity != w.score {
-			t.Errorf("entry %d: got %v, want %+v", i, g, w)
+type golden struct {
+	Scans []struct {
+		Name       string
+		Files      uint32
+		Components []struct {
+			Name           string
+			Tests, Screens uint32
+			CountsPartial  bool
 		}
+		Expect [][]any
 	}
-	if got := Estimate(&web.RepositoryInventory{}); len(got) != 3 || got[0].MinutesLow != 1 || got[0].MinutesHigh != 2 {
-		t.Errorf("an empty scan: %v", got)
+}
+
+// The mock server reads the same file, so the two estimators agree.
+func TestEstimateMatchesTheSharedCases(t *testing.T) {
+	raw, err := os.ReadFile("../../../contracts/testdata/import-estimates.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if Complexity(300) != web.ImportComplexity_IMPORT_COMPLEXITY_VERY_LARGE {
-		t.Error("300 minutes is very large")
+	var g golden
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range g.Scans {
+		inv := &web.RepositoryInventory{Files: c.Files}
+		for _, k := range c.Components {
+			inv.Components = append(inv.Components, &web.ArchitectureComponent{Name: k.Name, Tests: k.Tests, Screens: k.Screens, CountsPartial: k.CountsPartial})
+		}
+		got := Estimate(inv)
+		if len(got) != len(c.Expect) {
+			t.Errorf("%s: %d entries: %v", c.Name, len(got), got)
+			continue
+		}
+		for i, w := range c.Expect {
+			e := got[i]
+			part := strings.ToLower(strings.TrimPrefix(e.Part.String(), "IMPORT_PART_"))
+			if part != w[0] || e.Component != w[1] || float64(e.Count) != w[2] || float64(e.MinutesLow) != w[3] || float64(e.MinutesHigh) != w[4] || float64(e.Complexity) != w[5] {
+				t.Errorf("%s entry %d: got %v, want %v", c.Name, i, e, w)
+			}
+		}
 	}
 }

@@ -43,6 +43,7 @@ import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
 import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts, type Work } from './architecture-graph.ts';
 import { pageData } from './architecture-page-data.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
+import { agentMinutes } from './import-estimate.ts';
 import { requestSegments, route, score } from './web-address.ts';
 
 type Time = ReturnType<typeof timestampFromMs>;
@@ -585,10 +586,9 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (!req.checkout) throw new ConnectError('Choose the checkout to measure.', Code.InvalidArgument);
         if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.Unavailable);
         const { files, lines } = shape(repo);
-        const minutes = Math.min(30, 5 + Math.round(files / 1000));
         return out({ estimate: {
           files, bytes: BigInt(lines * 34 + files * 210), revision: repo.head, dirty: false, scanSecondsLow: Math.max(2, Math.round(files / 150)), scanSecondsHigh: Math.max(6, Math.round(files / 40)),
-          agentMinutesLow: minutes, agentMinutesHigh: Math.min(120, 3 * minutes), filesCached: repo.graphs.length ? Math.max(0, files - repo.changed.length) : 0,
+          agentMinutesLow: agentMinutes(files).low, agentMinutesHigh: agentMinutes(files).high, filesCached: repo.graphs.length ? Math.max(0, files - repo.changed.length) : 0,
         } });
       },
       startArchitectureAnalysis(req, ctx) {

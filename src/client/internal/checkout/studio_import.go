@@ -311,38 +311,6 @@ func (c *Checkout) SetupCommit(ctx context.Context, head, parent string) bool {
 var sourceExtensions = map[string]bool{".go": true, ".ts": true, ".tsx": true, ".jsx": true, ".js": true, ".mjs": true, ".rs": true, ".java": true, ".py": true, ".c": true, ".h": true, ".cpp": true, ".cs": true, ".rb": true, ".swift": true, ".php": true, ".vue": true, ".svelte": true, ".kt": true, ".dart": true, ".css": true, ".html": true, ".proto": true, ".ex": true}
 var importLine = regexp.MustCompile(`(?m)^\s*(?:import\s+(?:[^'"\n]*?\s+from\s+)?|export\s+[^\n]*?\s+from\s+|from\s+|(?:const|let|var)\s+\w+\s*=\s*require\(|#include\s*|(?:\w+\s+)?)["']([A-Za-z0-9_./@-]+)["']|^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_.]*)`)
 
-// A test case is counted by a bounded line pattern in a file that is named like a test file.
-// This is an estimate input, not a test discovery, and it runs no code.
-var testCase = regexp.MustCompile(`(?m)^\s*(?:func\s+Test\w|def\s+test_|async\s+def\s+test_|fn\s+test_|#\[(?:tokio::)?test\]|@Test\b|(?:it|test)(?:\.(?:only|skip|concurrent))?\s*\(|(?:it|test)\.each\b)`)
-
-func testFileName(file string) bool {
-	base := path.Base(file)
-	l := strings.ToLower(base)
-	return strings.HasSuffix(l, "_test.go") || strings.Contains(l, ".test.") || strings.Contains(l, ".spec.") ||
-		strings.HasPrefix(l, "test_") || strings.HasSuffix(l, "_test.py") || strings.HasSuffix(base, "Test.java") ||
-		strings.HasSuffix(base, "Tests.cs") || strings.HasSuffix(base, "Test.kt") || strings.HasSuffix(l, "_test.rb") || strings.HasSuffix(l, "_spec.rb") ||
-		strings.Contains("/"+file, "/tests/") || strings.Contains("/"+file, "/__tests__/")
-}
-
-// A screen is a page or a view file of a user interface framework, found by its folder and extension.
-func screenFile(file string) bool {
-	switch strings.ToLower(path.Ext(file)) {
-	case ".tsx", ".jsx", ".vue", ".svelte", ".html", ".dart", ".swift", ".kt":
-	default:
-		return false
-	}
-	if testFileName(file) || strings.HasSuffix(strings.ToLower(file), ".stories.tsx") {
-		return false
-	}
-	for _, dir := range strings.Split(path.Dir(file), "/") {
-		switch strings.ToLower(dir) {
-		case "screens", "pages", "views", "routes":
-			return true
-		}
-	}
-	return false
-}
-
 func groupName(file string) string {
 	parts := strings.Split(file, "/")
 	if len(parts) == 1 {
@@ -441,10 +409,6 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 		}
 		inv.Files++
 		g.Files++
-		if screenFile(file) {
-			g.Screens++
-			inv.ScreenFiles++
-		}
 		files = append(files, file)
 		sources[file] = group
 		sources[strings.TrimSuffix(file, path.Ext(file))] = group
@@ -457,6 +421,7 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 			module = fields[1] + "/"
 		}
 	}
+	c.countTestsAndScreens(ctx, inv, groups, files, sources)
 	budget := 32 << 20
 	for i, file := range files {
 		if ctx.Err() != nil {
@@ -478,11 +443,6 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 			if b[len(b)-1] != '\n' {
 				g.Lines++
 			}
-		}
-		if testFileName(file) {
-			n := uint32(len(testCase.FindAllIndex(b, 5000)))
-			g.Tests += n
-			inv.Tests += n
 		}
 		for _, match := range importLine.FindAllSubmatch(b, 256) {
 			target := string(match[1])
@@ -506,6 +466,12 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	// The totals follow the components that the reply keeps.
+	inv.Tests, inv.ScreenFiles = 0, 0
+	for _, g := range inv.Components {
+		inv.Tests += g.Tests
+		inv.ScreenFiles += g.Screens
 	}
 	return inv, nil
 }

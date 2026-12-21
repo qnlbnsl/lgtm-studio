@@ -357,8 +357,9 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	run(t, f.main, "config", "user.email", "studio@example.test")
 	write(t, filepath.Join(f.main, "src", "api", "a_test.go"), "package a\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n")
 	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "describe('x', () => {\n  it('a', () => {})\n  test('b', () => {})\n})\n")
-	write(t, filepath.Join(f.main, "src", "web", "pages", "home.tsx"), "export const Home = 1\n")
-	write(t, filepath.Join(f.main, "src", "web", "pages", "home.test.tsx"), "it('renders', () => {})\n")
+	write(t, filepath.Join(f.main, "src", "web", "app", "settings", "page.tsx"), "export default function Settings() { return <div /> }\n")
+	write(t, filepath.Join(f.main, "src", "web", "pages", "components", "Card.tsx"), "export function Card() { return <div /> }\n")
+	write(t, filepath.Join(f.main, "src", "core", "lib.rs"), "#[test]\nfn test_a() {}\n#[tokio::test]\nasync fn b() {}\n")
 	run(t, f.main, "add", "src")
 	run(t, f.main, "commit", "-m", "Add source")
 	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
@@ -368,8 +369,11 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 	got := map[string][2]uint32{}
 	for _, c := range inv.Components {
 		got[c.Name] = [2]uint32{c.Tests, c.Screens}
+		if c.CountsPartial {
+			t.Errorf("%s is partial", c.Name)
+		}
 	}
-	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{3, 1} || inv.Tests != 5 || inv.ScreenFiles != 1 {
+	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{2, 1} || got["src/core"] != [2]uint32{2, 0} || inv.Tests != 6 || inv.ScreenFiles != 1 {
 		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
 	}
 }

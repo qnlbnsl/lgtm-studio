@@ -5073,7 +5073,10 @@ type ArchitectureComponent struct {
 	// Test cases found by a bounded pattern count over the sampled test files.
 	Tests uint32 `protobuf:"varint,6,opt,name=tests,proto3" json:"tests,omitempty"`
 	// Files that look like screens, such as a page or a view of a user interface framework.
-	Screens       uint32 `protobuf:"varint,7,opt,name=screens,proto3" json:"screens,omitempty"`
+	Screens uint32 `protobuf:"varint,7,opt,name=screens,proto3" json:"screens,omitempty"`
+	// True when the scan could not read every test file or screen candidate of the component. Its counts are then
+	// a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+	CountsPartial bool `protobuf:"varint,8,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5155,6 +5158,13 @@ func (x *ArchitectureComponent) GetScreens() uint32 {
 		return x.Screens
 	}
 	return 0
+}
+
+func (x *ArchitectureComponent) GetCountsPartial() bool {
+	if x != nil {
+		return x.CountsPartial
+	}
+	return false
 }
 
 // The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
@@ -6224,7 +6234,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xc7\x01\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xee\x01\n" +
 	"\x15ArchitectureComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6232,7 +6242,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
 	"\fdependencies\x18\x05 \x03(\tR\fdependencies\x12\x14\n" +
 	"\x05tests\x18\x06 \x01(\rR\x05tests\x12\x18\n" +
-	"\ascreens\x18\a \x01(\rR\ascreens\"\xf0\x01\n" +
+	"\ascreens\x18\a \x01(\rR\ascreens\x12%\n" +
+	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\"\xf0\x01\n" +
 	"\x12ImportPartEstimate\x12'\n" +
 	"\x04part\x18\x01 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +

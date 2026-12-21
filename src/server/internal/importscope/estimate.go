@@ -58,7 +58,8 @@ func ceil(v float64) uint32 {
 }
 
 func entry(part web.ImportPart, component string, count, low, high uint32) *web.ImportPartEstimate {
-	high = max(high, low)
+	// The upper bound is always above the lower bound.
+	high = max(high, low+1)
 	return &web.ImportPartEstimate{Part: part, Component: component, Count: count, MinutesLow: low, MinutesHigh: high, Complexity: Complexity(high)}
 }
 
@@ -73,14 +74,15 @@ func Estimate(inv *web.RepositoryInventory) []*web.ImportPartEstimate {
 		entry(web.ImportPart_IMPORT_PART_GUIDE, "", 0, guideMinutesLow, guideMinutesHigh),
 		entry(web.ImportPart_IMPORT_PART_WORKSPACE, "", 0, workspaceMinutesLow, workspaceMinutesHigh),
 	}
+	// A component whose files were not all read has no estimate for tests or screens, which differs from a measured zero.
 	for _, c := range inv.GetComponents() {
-		if n := c.GetTests(); n > 0 {
+		if n := c.GetTests(); n > 0 && !c.GetCountsPartial() {
 			out = append(out, entry(web.ImportPart_IMPORT_PART_TESTS, c.GetName(), n,
 				max(1, ceil(testMinutesPer100Low*float64(n)/100)), max(1, ceil(testMinutesPer100High*float64(n)/100))))
 		}
 	}
 	for _, c := range inv.GetComponents() {
-		if n := c.GetScreens(); n > 0 {
+		if n := c.GetScreens(); n > 0 && !c.GetCountsPartial() {
 			out = append(out, entry(web.ImportPart_IMPORT_PART_INTERFACE, c.GetName(), n, n*screenMinutesLow, n*screenMinutesHigh))
 		}
 	}

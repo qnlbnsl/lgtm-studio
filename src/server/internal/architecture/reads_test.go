@@ -2,7 +2,9 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -458,5 +460,25 @@ func TestStoredRowsHoldOnlyWhatTheClientSent(t *testing.T) {
 	}
 	if string(scan) != string(packScan(t, f.hub.next)) {
 		t.Fatalf("The stored scan differs from the bytes that the client sent.")
+	}
+}
+
+// The mock server reads the same cases, so the two estimates of the agent step agree.
+func TestAgentMinutesMatchTheSharedCases(t *testing.T) {
+	raw, err := os.ReadFile("../../../contracts/testdata/import-estimates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Agent []struct{ Files, Low, High uint32 }
+	}
+	if err := json.Unmarshal(raw, &g); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range g.Agent {
+		got := estimate(&linkv1.ArchitectureProbeReply{Files: c.Files})
+		if got.AgentMinutesLow != c.Low || got.AgentMinutesHigh != c.High {
+			t.Errorf("%d files: got %d to %d, want %d to %d", c.Files, got.AgentMinutesLow, got.AgentMinutesHigh, c.Low, c.High)
+		}
 	}
 }

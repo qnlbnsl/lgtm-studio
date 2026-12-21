@@ -2209,6 +2209,14 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: uint32 screens = 7;
    */
   screens: number;
+
+  /**
+   * True when the scan could not read every test file or screen candidate of the component. Its counts are then
+   * a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+   *
+   * @generated from field: bool counts_partial = 8;
+   */
+  countsPartial: boolean;
 };
 
 /**
