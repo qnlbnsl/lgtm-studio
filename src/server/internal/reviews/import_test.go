@@ -17,7 +17,7 @@ import (
 func TestImportRoundHistory(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
-			for _, scenario := range []string{"minor", "major", "guard", "clean", "amendment"} {
+			for _, scenario := range []string{"minor", "major", "progress", "repeated", "guard", "clean", "amendment"} {
 				t.Run(scenario, func(t *testing.T) {
 					checkImportRoundHistory(t, backend, scenario)
 				})
@@ -51,7 +51,7 @@ func checkImportRoundHistory(t *testing.T, backend, scenario string) {
 		})
 	}
 	rounds := 1
-	if scenario == "major" || scenario == "amendment" {
+	if scenario == "major" || scenario == "amendment" || scenario == "progress" || scenario == "repeated" {
 		rounds = 3
 	}
 	for n := 1; n <= rounds; n++ {
@@ -72,11 +72,18 @@ func checkImportRoundHistory(t *testing.T, backend, scenario string) {
 				}
 				input.Findings = []*linkv1.Finding{{Text: "Observed on the integrated preview.", RiskScore: proto.Uint32(risk)}}
 			}
+			if scenario == "progress" || scenario == "repeated" {
+				check := 1
+				if scenario == "progress" {
+					check = n
+				}
+				input.Findings[0].Text = fmt.Sprintf("0123456789abcdef-%d Failed during round %d.", check, n)
+			}
 			reason, err := f.reviews.RecordImportRound(ctx, tx, input)
 			if err != nil {
 				return err
 			}
-			if (reason != "") != (scenario == "guard" || n == 3 && scenario == "major") {
+			if (reason != "") != (scenario == "guard" || n == 3 && (scenario == "major" || scenario == "repeated")) {
 				t.Fatalf("round %d pause: %q", n, reason)
 			}
 			if scenario == "guard" && !strings.Contains(reason, "repository") {
@@ -118,7 +125,7 @@ func checkImportRoundHistory(t *testing.T, backend, scenario string) {
 		if scenario == "minor" {
 			want = 1
 		}
-		if round.Scores[0].Points != want || round.Scores[0].Stuck != (round.Number == 3 && scenario == "major") {
+		if round.Scores[0].Points != want || round.Scores[0].Stuck != (round.Number == 3 && (scenario == "major" || scenario == "repeated")) {
 			t.Fatal(round)
 		}
 		f.write("check recorded reviewer", func(ctx context.Context, tx *store.Tx) error {

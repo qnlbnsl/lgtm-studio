@@ -350,7 +350,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 		}
-		if previous != "" {
+		if previous != "" && verification.Sprint == "" {
 			const intro = "Recheck the prior findings on the current submission. Collect fresh evidence and check for regressions. Use the new task and its acceptance criteria.\n\n"
 			if len(task)+len(intro) <= maxFirstMessageBytes {
 				task = intro + task

@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,47 @@ import (
 
 type previewKey struct{ target, state, viewport string }
 
+// Keep the shared inventory for registration and count checks. Only skip
+// browser work when another approved sprint explicitly owns the screen.
+// An unassigned inventory entry still requires proof here.
+func assignedScreens(ctx context.Context, q querier, project, sprint, inventory string, checks []*acceptance.Check) (map[string]bool, error) {
+	ids := map[string]bool{}
+	for _, c := range checks {
+		if id := acceptance.Tag(c, "screen"); id != "" {
+			ids[id] = true
+		}
+	}
+	extra := inventoryScreens(inventory)
+	if len(extra) == 0 && len(ids) == 0 {
+		return nil, nil
+	}
+	if !slices.ContainsFunc(extra, func(id string) bool { return !ids[id] }) {
+		return ids, nil
+	}
+	rows, err := q.Query(ctx, "SELECT goal FROM sprints WHERE project_id=$1 AND id<>$2", project, sprint)
+	if err != nil {
+		return nil, err
+	}
+	goals, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	peers := map[string]bool{}
+	for _, goal := range goals {
+		for _, c := range acceptance.Checks("peer", goal, "") {
+			if id := acceptance.Tag(c, "screen"); id != "" {
+				peers[id] = true
+			}
+		}
+	}
+	for _, id := range extra {
+		if !peers[id] {
+			ids[id] = true
+		}
+	}
+	return ids, nil
+}
+
 // Read the actual observation ledger, never the evidence text in the verdict.
 // An interrupted reviewer can resume the same submission. A fresh submission,
 // new scope or changed content needs its own evidence.
@@ -22,16 +64,13 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	if err != nil {
 		return "", false, err
 	}
-	screens := map[string]bool{}
-	for _, key := range inventoryScreens(inventory) {
-		screens[key] = true
+	screens, err := assignedScreens(ctx, q, project, sprint, inventory, checks)
+	if err != nil {
+		return "", false, err
 	}
 	var linked, required, clicks bool
 	clickTargets := map[string]bool{}
 	for _, c := range checks {
-		if key := acceptance.Tag(c, "screen"); key != "" {
-			screens[key] = true
-		}
 		linked = linked || acceptance.Tag(c, "components") != ""
 		required = required || acceptance.Tag(c, "screens") != ""
 		text := strings.ToLower(c.ExpectedResult)
@@ -58,10 +97,18 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	if err := proto.Unmarshal(raw, &m); err != nil {
 		return "", false, err
 	}
+	// A component assignment owns demos independently from the screens
+	// retained in the same record. Other assignments never inherit them.
+	demos := map[string]bool{}
+	if linked {
+		for _, demo := range m.Components {
+			demos["demo:"+demo.Id] = true
+		}
+	}
 	// Reuse observations only after comparing the record actually viewed.
 	// A page could have changed and changed back during this review.
 	revisions := []int{rev}
-	if ids := namedScreens(checks, inventory); len(ids) > 0 {
+	if ids := namedScreens(checks, screens); len(ids) > 0 {
 		current, err := screenDigest(raw, ids)
 		if err != nil {
 			return "", false, err
@@ -109,6 +156,13 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome); err != nil {
 			return "", false, err
 		}
+		if id, ok := strings.CutPrefix(k.target, "screen:"); ok {
+			if screens != nil && !screens[id] {
+				continue
+			}
+		} else if !demos[k.target] {
+			continue
+		}
 		outcome = strings.TrimPrefix(outcome, "diagnostic:")
 		switch outcome {
 		case "runtime-failure":
@@ -133,15 +187,13 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		return "", false, err
 	}
 	var gaps []string
-	var repair bool
 	check := func(k previewKey, action bool) {
 		label := k.target + " (" + k.viewport + ")"
 		if k.state != "" {
 			label += fmt.Sprintf(" state %q", k.state)
 		}
 		if !seen[k] && failed[k] {
-			repair = true
-			gaps = append(gaps, "inspect the browser errors for "+label+" and repair the page before rechecking")
+			gaps = append(gaps, "reopen "+label+" without clicks, then exercise only enabled controls")
 		} else if !seen[k] && needsImage[k] {
 			gaps = append(gaps, "request a screenshot and verify the scene for "+label)
 		} else if !seen[k] {
@@ -151,7 +203,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	for _, page := range m.Screens {
-		if len(screens) > 0 && !screens[page.Id] {
+		if screens != nil && !screens[page.Id] {
 			continue
 		}
 		k := previewKey{"screen:" + page.Id, "", "desktop"}
@@ -164,19 +216,13 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 			check(k, false)
 		}
 	}
-	if linked {
-		for _, demo := range m.Components {
-			applies := len(screens) == 0
-			for _, id := range demo.ScreenIds {
-				applies = applies || screens[id]
-			}
-			if applies {
-				check(previewKey{"demo:" + demo.Id, "", "desktop"}, false)
-			}
+	for _, demo := range m.Components {
+		if demos["demo:"+demo.Id] {
+			check(previewKey{"demo:" + demo.Id, "", "desktop"}, false)
 		}
 	}
 	if len(gaps) == 0 {
 		return "", false, nil
 	}
-	return fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", ")), repair, nil
+	return fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", ")), false, nil
 }

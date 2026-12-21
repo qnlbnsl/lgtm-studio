@@ -3,6 +3,7 @@ package reviews
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -132,4 +133,43 @@ func (r *Reviews) RecordImportRound(ctx context.Context, tx *store.Tx, in board.
 		}
 	}
 	return pause, saved(ctx, tx, s)
+}
+
+// Scored import findings start with the assigned check ID. Treat older
+// findings without a check ID as a single statement-level issue, so changing
+// free-form wording cannot defeat the workflow's escalation limit.
+var importCheckID = regexp.MustCompile(`^[0-9a-f]{16}-[1-9][0-9]* `)
+
+// The same check must remain material through the entire window. Fixing
+// one check and discovering another is progress. Explicit round limits,
+// point thresholds, and owner-authorized single retries still apply.
+func repeatedImportCheck(ctx context.Context, tx *store.Tx, series, statement string, round, limit int) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT round,text FROM review_findings
+ WHERE series_id=$1 AND statement=$2 AND round BETWEEN $3 AND $4
+ AND settled>=2 AND repeats_finding_id IS NULL ORDER BY round`, series, statement, round-limit+1, round)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	last := map[string]int{}
+	for rows.Next() {
+		var at int
+		var text string
+		if err := rows.Scan(&at, &text); err != nil {
+			return false, err
+		}
+		key := importCheckID.FindString(text)
+		if at == round-limit+1 || last[key] == at-1 {
+			last[key] = at
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, n := range last {
+		if n == round {
+			return true, nil
+		}
+	}
+	return false, nil
 }
