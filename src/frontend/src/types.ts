@@ -79,6 +79,8 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
+  /** Whether the project is ordinary work, the repository's own project or its import project. */
+  kind?: 'import' | string;
   importRequestId?: string;
   importSourceAgentId?: string;
   importDeliverables?: string[];
@@ -155,6 +157,8 @@ export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
   importRetry?: boolean;
+  /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
+  importChoice?: string;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

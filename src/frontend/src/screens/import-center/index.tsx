@@ -22,7 +22,7 @@ export interface StepProps { s: State; project: Project; next: () => void }
 
 /** Whether a project is the repository's import project. */
 export function isImportProject(project: Project): boolean {
-  return !!project.importRequestId;
+  return project.kind === 'import';
 }
 
 /** The step the import has reached. */
