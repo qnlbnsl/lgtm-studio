@@ -107,6 +107,8 @@ type Reader interface {
 	// FocusedBoard returns one board of exactly some items and the connections among them, or nil
 	// when the graph holds none of them.
 	FocusedBoard(itemIDs []string, hiddenKinds []lgtmv1.ArchitectureLinkKind, hiddenStatuses []lgtmv1.ArchitectureStatus) *lgtmv1.ArchitectureBoard
+	// Components resolves tracked paths to areas and the cards of this board.
+	Components(board *lgtmv1.ArchitectureBoard, paths []string) []*lgtmv1.ArchitectureComponentPlacement
 	// Item returns the details of one item.
 	Item(itemID string) (*lgtmv1.ArchitectureItem, error)
 	// Connection returns the single connections behind one link of a board.

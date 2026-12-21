@@ -13,6 +13,7 @@ import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
 import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
+import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
 import { ProgressStep } from './progress';
 import '../../css/import-center.css';
@@ -46,11 +47,11 @@ function scopeSettled(s: State, project: Project): boolean {
 }
 
 /** A single product has no question. A missing or interrupted report alone proves nothing. */
+// Products is skipped when no products question exists and either the lead recorded a single
+// product (the Products step's own rule) or the import's scope is already settled.
 export function skipsProducts(s: State, project: Project): boolean {
   if (productsDecision(s, project) !== 'absent') return false;
-  if (scopeSettled(s, project)) return true;
-  return !discoveryRunning(project) && !discoveryStopped(s, project) && !!project.importDiscovery?.some(p =>
-    p.part === 'products' && (p.state === 'reported' || p.state === 'reused'));
+  return singleProduct(s, project) || scopeSettled(s, project);
 }
 
 export function reachedStep(s: State, project: Project): StepId {

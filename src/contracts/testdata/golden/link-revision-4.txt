@@ -379,6 +379,7 @@ message lgtm.link.v1.ProposePromotionResult
   1 promotion_id string
 message lgtm.link.v1.SetReadUpRequest
   1 text string
+  2 single_product bool
 message lgtm.link.v1.SetReadUpResult
 message lgtm.link.v1.ReadPromotedChatRequest
   1 before string optional

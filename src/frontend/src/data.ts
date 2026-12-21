@@ -277,9 +277,16 @@ export function seed(): Omit<State, SeededSlices> {
   ];
 
   const requests: Request[] = [
-    { id: 'q-import-products', kind: 'question', agent: 'importatlas-lead', project: 'importatlas', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found three products. Choose the ones that Studio should track.', createdAt: at(8 * MIN), status: 'open',
-      options: [{ id: 'docs-site', label: 'Documentation site', note: 'Built from docs/ and deployed on every merge.', primary: true }, { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.' }, { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.' }] },
-    { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'Four products found.', createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, server, client', answeredAt: at(80 * MIN) },
+    { id: 'q-import-products', kind: 'question', agent: 'importatlas-lead', project: 'importatlas', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found three products.', multi: true, createdAt: at(8 * MIN), status: 'open',
+      options: [{ id: 'docs-site', label: 'Documentation site', note: 'Built from docs/ and deployed on every merge.', primary: true, paths: ['docs/site', 'docs/guides'] }, { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.', paths: ['samples'] }, { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.', paths: ['openapi.yaml', 'docs/guides'] }] },
+    { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found four products.', multi: true, createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, Server, Client', answeredAt: at(80 * MIN),
+      answerOptionIds: ['web', 'server', 'client'],
+      options: [
+        { id: 'web', label: 'Web app', note: 'The website shows the work of each team.', paths: ['src/frontend', 'src/contracts'] },
+        { id: 'server', label: 'Server', note: 'The server stores project state.', paths: ['src/server', 'src/contracts'] },
+        { id: 'client', label: 'Client', note: 'The client runs agents on each machine.', paths: ['src/client', 'src/contracts'] },
+        { id: 'mock', label: 'Sample server', note: 'The sample workspace supplies example projects.', paths: ['src/mock-server', 'src/contracts'] },
+      ] },
     { id: 'q-import-testing', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'testing', title: 'Should Studio run the tests it found?', body: 'Two runners were found. The tests run on the client that holds the repository.', createdAt: at(15 * MIN), status: 'answered', answer: 'Run the tests', answeredAt: at(12 * MIN),
       options: [{ id: 'on', label: 'Run the tests', primary: true }, { id: 'off', label: 'Leave the tests alone' }] },
     { id: 'q-import-previews', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'previews', title: 'Which previews should Studio set up?', body: 'The web app can be previewed on a local port.', createdAt: at(11 * MIN), status: 'open',

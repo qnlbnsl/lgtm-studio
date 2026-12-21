@@ -24,7 +24,11 @@ func TestImportToolScopeAndResults(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	req, refusal := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
+	req, refusal := toolRequest("set_read_up", json.RawMessage(`{"text":"One site with shared libraries.","single_product":true}`))
+	if refusal != "" || !req.GetSetReadUp().GetSingleProduct() {
+		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
 	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 {
 		t.Fatal(req, refusal)
 	}

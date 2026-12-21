@@ -275,6 +275,20 @@ const stateOf = async (api: ReturnType<typeof open>['api'], repositoryId: string
   return (first!.change.value as { states: ArchitectureState[] }).states[0]!;
 };
 
+test('component placement follows tracked files across areas without ranked search', async () => {
+  const { api } = open();
+  const graphId = (await stateOf(api, sample.saved.id)).graph!.id;
+  const componentPaths = ['web/src', 'web/src/api/client.ts', 'web/s', 'x'.repeat(1024)];
+  const { board } = await api.getArchitectureBoard({ graphId, itemId: 'a:web.api', componentPaths });
+  const [web, file, prefix, absent] = board!.components;
+  for (const id of ['a:web', 'a:web.api', 'a:web.ui', 'a:web.imports']) assert.ok(web!.itemIds.includes(id), id);
+  assert.deepEqual(file!.itemIds, ['f:web/src/api/client.ts', 'a:web.api', 'a:web']);
+  assert.equal(file!.areaLabel, 'Calls to the server');
+  assert.deepEqual(prefix!.itemIds, []);
+  assert.deepEqual(absent!.itemIds, []);
+  await assert.rejects(api.getArchitectureBoard({ graphId, componentPaths: ['x'.repeat(1025)] }), refuses(Code.InvalidArgument));
+});
+
 test('opening and reading start no job: only one repository has a graph, and the others show nothing', async () => {
   const { api, control, session } = open();
   assert.ok((await session.getServer({})).services.includes(ArchitectureService.typeName));
@@ -783,6 +797,8 @@ test('a fixture file in the JSON form of the messages is served as the graph of 
   assert.deepEqual([state.graph!.id, state.graph!.repositoryId, state.graph!.title], ['graph-from-a-file', sample.fixture.id, 'Fieldnotes']);
   const system = (await api.getArchitectureBoard({ graphId: state.graph!.id })).board!;
   assert.deepEqual(ids(system.cards), ['a:cli', 'a:notes', 'a:files']);
+  const placed = await api.getArchitectureBoard({ graphId: state.graph!.id, componentPaths: ['cmd/fieldnotes'] });
+  assert.deepEqual(placed.board!.components[0]!.itemIds, ['a:cli']);
   assert.deepEqual(system.links.map((link) => [link.from, link.to, link.basis]), [['a:cli', 'a:files', Basis.OBSERVED], ['a:cli', 'a:notes', Basis.OBSERVED], ['a:notes', 'a:files', Basis.OBSERVED], ['a:files', 'a:notes', Basis.OBSERVED], ['a:files', 't:notes_dir', Basis.OBSERVED]]);
   assert.deepEqual(ids(system.uses), ['t:notes_dir']);
   const quiet = (await api.getArchitectureBoard({ graphId: state.graph!.id, hiddenKinds: [LinkKind.CALL] })).board!.links;

@@ -136,6 +136,7 @@ message lgtm.v1.Question
 message lgtm.v1.QuestionOption
   1 label string
   2 description string
+  3 component_paths string repeated
 message lgtm.v1.QuestionAnswers
   1 answers lgtm.v1.QuestionAnswer repeated
 message lgtm.v1.QuestionAnswer

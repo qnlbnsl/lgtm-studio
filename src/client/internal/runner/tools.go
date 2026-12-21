@@ -1184,6 +1184,8 @@ func askToolDefinitions(str func(string) map[string]any,
 		"properties": map[string]any{
 			"label":       text(256, "The option's label."),
 			"description": text(1024, "What the option means. Absent for none."),
+			"component_paths": map[string]any{"type": "array", "items": text(1024, "A tracked folder or file."), "maxItems": 32,
+				"description": "Only for a product of the products question, and required there. The tracked folders or files of the product, relative to the repository root, so that the website can show its parts on the map."},
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
@@ -1203,7 +1205,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
-				"description": "Only during Define for a direct import. Give the question and evidence. For products add options with names and supporting paths, plus active_products. For previews offer only feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
+				"description": "Only during Define for a direct import. Give the question and evidence. For two or more products add one option for each product with a label, a reason and its component_paths, plus active_products. For one product use set_read_up with single_product true instead of asking. For previews offer at least two feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
 				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Omit automatic Studio setup, publishing and merging. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
@@ -1774,7 +1776,8 @@ func projectToolDefinitions(str func(string) map[string]any,
 		}, "goal")},
 		{"set_read_up", object("As the direct import lead, repository agent or a repository chat, replace the summary for future projects and chats in this repository. "+
 			"Keep the existing facts that still apply.", map[string]any{
-			"text": text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
+			"single_product": map[string]any{"type": "boolean", "description": "Only the direct import lead in Define sets this true when the repository has exactly one product. This settles Products without asking the owner. Omit otherwise."},
+			"text":           text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
 		}, "text")},
 	}
 }

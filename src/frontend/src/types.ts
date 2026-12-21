@@ -87,7 +87,7 @@ export interface Project {
   localImportBase?: string;
   importGithubRepository?: string;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
@@ -148,7 +148,7 @@ export interface Task {
 
 // ---- requests: questions, approvals, merges and failed starts ------------------------
 export type RequestKind = 'question' | 'approval' | 'merge' | 'failed';
-export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string }
+export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string; /** The tracked paths of a product of the products question. */ paths?: string[] }
 export interface MergeCheck { ok: boolean; text: string; value?: string; sub?: string; agent?: Id }
 /** The line counts and the conflict count are left out until they are known. */
 export interface MergeEvidence { tests: MergeCheck; review: MergeCheck; commits: number; files: number; add?: number; del?: number; conflicts?: number | null }
@@ -160,6 +160,8 @@ export interface Request {
   importRetry?: boolean;
   /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
   importChoice?: string;
+  /** Selected sample options, independent of the displayed answer. */
+  answerOptionIds?: string[];
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

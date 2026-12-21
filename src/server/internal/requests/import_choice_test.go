@@ -10,11 +10,13 @@ import (
 
 func TestImportScopeChoices(t *testing.T) {
 	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
+	products := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site.", ComponentPaths: []string{"legacy", "./shared/"}},
+		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"web/src"}}}
 	makeForm := func(r *linkv1.AskOwnerRequest) *linkv1.QuestionAsked {
 		return &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Choose", Options: r.Options, OwnText: true}}}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site"}},
 		{ImportChoice: "coverage"},
 		{ImportChoice: "environment"}, {ImportChoice: "testing"},
 		{ImportChoice: "design_source"},
@@ -37,6 +39,9 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 		switch r.ImportChoice {
 		case "products":
+			if view.Questions[0].Options[0].ComponentPaths[0] != "legacy" && len(view.Questions[0].Options) == 2 {
+				t.Fatal("component paths lost")
+			}
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
 				t.Fatal("retired product included or active product omitted")
 			}
@@ -55,10 +60,17 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Unknown"}},
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site", "Site"}},
-		{ImportChoice: "products", Options: options[:1]},
-		{ImportChoice: "products", Options: []*linkv1.QuestionOption{options[0], options[0]}},
+		{ImportChoice: "products"},
+		{ImportChoice: "products", Options: products[1:]},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Unknown"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site", "Site"}},
+		{ImportChoice: "products", Options: options},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{products[0], products[0]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"../x"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"/abs"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"web/.git/index"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"a", "a/"}}, products[1]}},
+		{ImportChoice: "previews", Options: []*linkv1.QuestionOption{{Label: "A", ComponentPaths: []string{"a"}}, {Label: "B"}}},
 		{ImportChoice: "previews", Options: options, Multiple: true},
 		{ImportChoice: "coverage", Options: options},
 		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},
@@ -70,5 +82,16 @@ func TestImportScopeChoices(t *testing.T) {
 		if shapeImportForm(r, makeForm(r)) == nil {
 			t.Fatalf("accepted invalid scope request: %s", r)
 		}
+	}
+}
+
+func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
+	req := &linkv1.AskOwnerRequest{Question: "Which site?", Options: []*linkv1.QuestionOption{{Label: "Site", ComponentPaths: []string{"site"}}}}
+	if checkAsk(req) == nil {
+		t.Fatal("ordinary option accepted product paths")
+	}
+	req.Options[0].ComponentPaths = nil
+	if err := checkAsk(req); err != nil {
+		t.Fatal(err)
 	}
 }

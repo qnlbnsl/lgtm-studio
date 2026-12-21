@@ -13059,7 +13059,9 @@ func (x *ProposePromotionResult) GetPromotionId() string {
 type SetReadUpRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The complete replacement text, up to 16,384 bytes.
-	Text          string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// Only the direct import lead in Define may record that the repository has exactly one product.
+	SingleProduct bool `protobuf:"varint,2,opt,name=single_product,json=singleProduct,proto3" json:"single_product,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13099,6 +13101,13 @@ func (x *SetReadUpRequest) GetText() string {
 		return x.Text
 	}
 	return ""
+}
+
+func (x *SetReadUpRequest) GetSingleProduct() bool {
+	if x != nil {
+		return x.SingleProduct
+	}
+	return false
 }
 
 // The summary was saved.
@@ -14599,9 +14608,10 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x17ProposePromotionRequest\x12\x12\n" +
 	"\x04goal\x18\x01 \x01(\tR\x04goal\";\n" +
 	"\x16ProposePromotionResult\x12!\n" +
-	"\fpromotion_id\x18\x01 \x01(\tR\vpromotionId\"&\n" +
+	"\fpromotion_id\x18\x01 \x01(\tR\vpromotionId\"M\n" +
 	"\x10SetReadUpRequest\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\x11\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12%\n" +
+	"\x0esingle_product\x18\x02 \x01(\bR\rsingleProduct\"\x11\n" +
 	"\x0fSetReadUpResult\"A\n" +
 	"\x17ReadPromotedChatRequest\x12\x1b\n" +
 	"\x06before\x18\x01 \x01(\tH\x00R\x06before\x88\x01\x01B\t\n" +

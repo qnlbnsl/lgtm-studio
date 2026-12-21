@@ -2035,7 +2035,9 @@ type ImportDiscoveryPart struct {
 	// A safe progress description.
 	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The Architecture analysis job, when applicable.
-	JobId         string `protobuf:"bytes,5,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	JobId string `protobuf:"bytes,5,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	// Only on products. The lead confirmed one product without an owner question.
+	SingleProduct bool `protobuf:"varint,6,opt,name=single_product,json=singleProduct,proto3" json:"single_product,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2103,6 +2105,13 @@ func (x *ImportDiscoveryPart) GetJobId() string {
 		return x.JobId
 	}
 	return ""
+}
+
+func (x *ImportDiscoveryPart) GetSingleProduct() bool {
+	if x != nil {
+		return x.SingleProduct
+	}
+	return false
 }
 
 // ProjectMerge is the merge of a project's branch into its merge target.
@@ -5285,13 +5294,14 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14_started_by_agent_idB\x0f\n" +
 	"\r_plan_goal_idB\x17\n" +
 	"\x15_removed_machine_nameB\x1a\n" +
-	"\x18_removed_repository_name\"\x8b\x01\n" +
+	"\x18_removed_repository_name\"\xb2\x01\n" +
 	"\x13ImportDiscoveryPart\x12\x12\n" +
 	"\x04part\x18\x01 \x01(\tR\x04part\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1b\n" +
 	"\tworker_id\x18\x03 \x01(\tR\bworkerId\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x15\n" +
-	"\x06job_id\x18\x05 \x01(\tR\x05jobId\"\x8f\b\n" +
+	"\x06job_id\x18\x05 \x01(\tR\x05jobId\x12%\n" +
+	"\x0esingle_product\x18\x06 \x01(\bR\rsingleProduct\"\x8f\b\n" +
 	"\fProjectMerge\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ProjectMergeStateR\x05state\x12\x16\n" +
 	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1a\n" +

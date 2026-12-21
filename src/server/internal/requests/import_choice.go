@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 
@@ -29,7 +30,15 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err != nil {
 		return err
 	}
-	if parts != "" && req.ImportChoice != "products" {
+	if req.ImportChoice == "products" {
+		var single bool
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery WHERE project_id=$1 AND part='products'", project).Scan(&single); err != nil {
+			return err
+		}
+		if single {
+			return askInvalid("The lead already recorded a single product. Continue without a Products question.")
+		}
+	} else if parts != "" {
 		selected := strings.Split(parts, ",")
 		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
 		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
@@ -63,6 +72,41 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
 }
 
+const maxComponentPaths = 32
+
+// shapeComponentPaths checks the folders that a product stands for and writes them in their plain form. Only a product
+// carries them, and each product needs at least one, so the website can mark the product's parts on the map.
+func shapeComponentPaths(choice string, option *linkv1.QuestionOption) error {
+	if choice != "products" {
+		if len(option.ComponentPaths) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
+		return nil
+	}
+	if len(option.ComponentPaths) == 0 || len(option.ComponentPaths) > maxComponentPaths {
+		return askInvalid("Give each product between 1 and 32 component_paths: the tracked folders or files that it consists of.")
+	}
+	seen := map[string]bool{}
+	for i, raw := range option.ComponentPaths {
+		clean := path.Clean(strings.TrimPrefix(strings.TrimSpace(raw), "./"))
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") ||
+			strings.ContainsAny(clean, "\\:") || !cleanText(clean, maxAskOptionDescription) {
+			return askInvalid("A component path is a tracked path relative to the repository root, with / between folders.")
+		}
+		for part := range strings.SplitSeq(clean, "/") {
+			if strings.EqualFold(part, ".git") {
+				return askInvalid("A component path must be outside the repository metadata directory.")
+			}
+		}
+		if seen[clean] {
+			return askInvalid("List each component path of a product once.")
+		}
+		seen[clean] = true
+		option.ComponentPaths[i] = clean
+	}
+	return nil
+}
+
 func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) error {
 	if req.Grant != 0 || req.Recommendation != nil || req.Rationale != nil || len(req.ImportDeliverables) > 0 || req.TaskId != nil || req.Statement != nil {
 		return askInvalid("Keep import choices separate from grants, recommendations, proposals and task requests.")
@@ -75,7 +119,10 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	switch req.ImportChoice {
 	case "products", "previews":
 		if len(req.Options) < 2 {
-			return askInvalid("Give at least two distinct options with a short reason for each. Omit the question for a single product.")
+			if req.ImportChoice == "products" {
+				return askInvalid("Give at least two products with reasons and component_paths. For a single product use set_read_up with single_product true.")
+			}
+			return askInvalid("Give at least two distinct options with a short reason for each.")
 		}
 		q.Multiple = req.ImportChoice == "products"
 		q.Header = "Which products should Studio import?"
@@ -92,6 +139,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 				return askInvalid("Use distinct labels and explain each option with evidence.")
 			}
 			labels[key] = true
+			if err := shapeComponentPaths(req.ImportChoice, option); err != nil {
+				return err
+			}
 		}
 		for _, label := range req.ActiveProducts {
 			found := false

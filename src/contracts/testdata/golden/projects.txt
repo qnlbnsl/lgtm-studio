@@ -102,6 +102,7 @@ message lgtm.v1.ImportDiscoveryPart
   3 worker_id string
   4 detail string
   5 job_id string
+  6 single_product bool
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string

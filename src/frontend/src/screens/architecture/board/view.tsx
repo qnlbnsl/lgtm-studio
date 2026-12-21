@@ -409,12 +409,12 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   // What is emphasised: the card under the pointer, else the card with the focus, else the selected card.
   const active = [hovered, focused, selected].find((id) => id && layout.byId.has(id)) ?? null;
   const around = active ? near.get(active)?.ids : undefined;
-  const marked = marks && marks.size > 0 ? marks : null;
+  const marked = marks && (marks.size > 0 || dimUnmarked === 'always') ? marks : null;
   const dim = dimUnmarked && !!marked;
   const linkMarked = (l: LaidLink) => (markedLinks ? markedLinks.has(linkKey(l.from, l.to)) : !!marked && marked.has(l.from) && marked.has(l.to));
   const chosenLink = selectedLink ? layout.links.find((l) => l.from === selectedLink.from && l.to === selectedLink.to)?.index ?? null : null;
   const shownLink = linkHover ?? linkFocus ?? chosenLink;
-  const quietCard = (id: string) => (active ? id !== active && !around?.has(id) && !(dim && marked!.has(id)) : dim && !marked!.has(id));
+  const quietCard = (id: string) => dimUnmarked === 'always' ? !marks?.has(id) : (active ? id !== active && !around?.has(id) && !(dim && marked!.has(id)) : dim && !marked!.has(id));
   const processes = useMemo(() => new Set([...cards.values()].map((c) => c.process).filter(Boolean)).size, [cards]);
 
   const total = layout.cards.length;
@@ -449,7 +449,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
       );
     } else if (target.kind === 'link') {
       out.push(
-        { id: 'connections', label: t('architecture.board.menu.connections'), icon: 'link', run: () => onLink(target.from, target.to) },
+        !!onLink && { id: 'connections', label: t('architecture.board.menu.connections'), icon: 'link', run: () => onLink(target.from, target.to) },
         !!onAsk && { id: 'ask', label: t('architecture.board.menu.ask_link'), icon: 'message-square', run: () => onAsk([target.from, target.to]) },
       );
     } else {
@@ -603,7 +603,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
                 return <g key={l.index} class={cx('archb-link', basis, strong && 'strong', !strong && (active || dim || shownLink !== null) && 'quiet', l.index === chosenLink && 'selected', l.index === linkFocus && 'focused')} data-from={l.from} data-to={l.to} data-basis={basis} data-crosses={data.crossesProcess}>
                   <path class="archb-link-line" d={l.path} stroke-width={Math.round(thickness(data.connections) * ink * 100) / 100} marker-end={`url(#${marker})`} />
                   {data.crossesProcess && <g class="archb-link-cross" transform={`translate(${l.label.x} ${l.label.y}) rotate(${l.angle}) scale(${ink})`}><rect x="-6" y="-7" width="12" height="14" /><path d="M -2.5 -6 V 6 M 2.5 -6 V 6" /></g>}
-                  <path class="archb-link-hit" d={l.path} onContextMenu={(e) => fromMenu(e, { kind: 'link', from: l.from, to: l.to })} onMouseEnter={() => hoverLink(l.index)} onMouseLeave={() => hoverLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} />
+                  {onLink && <path class="archb-link-hit" d={l.path} onContextMenu={(e) => fromMenu(e, { kind: 'link', from: l.from, to: l.to })} onMouseEnter={() => hoverLink(l.index)} onMouseLeave={() => hoverLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} />}
                 </g>;
               })}
             </svg>
@@ -612,7 +612,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
             {group('uses', t('architecture.board.group.uses', { label: focusLabel }))}
             {layout.usedByNote && <span class="archb-more" style={{ left: layout.usedByNote.x + 'px', top: layout.usedByNote.y + 'px', width: layout.usedByNote.width + 'px' }}>{t('architecture.board.more_used_by', { count: board!.moreUsedBy })}</span>}
             {layout.usesNote && <span class="archb-more" style={{ left: layout.usesNote.x + 'px', top: layout.usesNote.y + 'px', width: layout.usesNote.width + 'px' }}>{t('architecture.board.more_uses', { count: board!.moreUses })}</span>}
-            {layout.links.length > 0 && <ul class="archb-sr archb-linklist" aria-label={t('architecture.board.links')}>
+            {onLink && layout.links.length > 0 && <ul class="archb-sr archb-linklist" aria-label={t('architecture.board.links')}>
               {layout.links.map((l) => {
                 const words = linkWords(linkData(l), label(l.from), label(l.to));
                 return <li key={l.index}><button type="button" data-link={l.index} tabindex={tabStop !== null && (l.from === tabStop || l.to === tabStop) ? 0 : -1} aria-label={words.name}

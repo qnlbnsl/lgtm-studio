@@ -2327,6 +2327,8 @@ message ProposePromotionResult {
 message SetReadUpRequest {
   // The complete replacement text, up to 16,384 bytes.
   string text = 1;
+  // Only the direct import lead in Define may record that the repository has exactly one product.
+  bool single_product = 2;
 }
 
 // The summary was saved.

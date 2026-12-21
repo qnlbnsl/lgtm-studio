@@ -623,6 +623,8 @@ message ImportDiscoveryPart {
   string detail = 4;
   // The Architecture analysis job, when applicable.
   string job_id = 5;
+  // Only on products. The lead confirmed one product without an owner question.
+  bool single_product = 6;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.

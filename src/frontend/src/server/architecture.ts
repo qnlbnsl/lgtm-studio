@@ -296,10 +296,12 @@ export interface BoardQuery {
   page: number;
   /** The items of a focused board. Empty for the board of `itemId`. */
   itemIds?: readonly string[] | undefined;
+  /** The ordered inventory of files and folders to locate on this board. */
+  componentPaths?: string[];
   hiddenKinds: ArchitectureLinkKind[];
   hiddenStatuses: ArchitectureStatus[];
 }
-const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort(), query.itemIds ?? []]);
+const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort(), query.itemIds ?? [], query.componentPaths ?? []]);
 
 /** The results of one search. */
 export interface SearchResult { hits: ArchitectureHit[]; total: number }
