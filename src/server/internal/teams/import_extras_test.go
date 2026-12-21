@@ -12,6 +12,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 func TestReadImportExtras(t *testing.T) {
@@ -53,6 +54,33 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`
 	if err != nil || got.GetExtras() != nil || got.GetInventory().GetHead() != "head" || len(got.Inventory.Components) != 1 ||
 		len(got.Inventory.Components[0].Subpaths) != 2 || got.Inventory.Components[0].Subpaths[1].Name != "clients/mobile" {
 		t.Fatal("missing inventory before Products", reply, err)
+	}
+	invalid := "invalid"
+	valid := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./..."]},"needs":{"tools":["go>=1.22"]}}]}`
+	for _, tc := range []struct {
+		name    string
+		file    *string
+		markers []string
+		want    bool
+	}{
+		{"unsupported", nil, []string{"Cargo.toml"}, false},
+		{"invalid-file-overrides-preset", &invalid, []string{"go.mod"}, false},
+		{"committed", &valid, nil, true},
+		{"supported", nil, []string{"go.mod"}, true},
+	} {
+		if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "DELETE FROM import_options WHERE project_id='project'"); err != nil {
+				return err
+			}
+			return testruns.StageImport(ctx, tx, "project", tc.file, tc.markers, nil, "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req.CallId = tc.name
+		reply, err = f.call(t, req)
+		if err != nil || reply.GetReadImportExtras() == nil || reply.GetReadImportExtras().TestingCandidate != tc.want || reply.GetReadImportExtras().Extras != nil {
+			t.Fatalf("%s: unexpected testing candidate: %v, %v", tc.name, reply, err)
+		}
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_AS_YOU_GO","cells":[{"component":"clients/web","part":"IMPORT_PART_TESTS"}]}',import_tests_as_you_go=true WHERE id='project'`)

@@ -16,9 +16,11 @@ import (
 func readImportExtras(ctx context.Context, tx *store.Tx, machine string, req *link.CallToolRequest) (*link.CallToolResponse, error) {
 	var raw, inventory, head string
 	result := &link.ReadImportExtrasResult{}
-	err := tx.QueryRow(ctx, `SELECT p.import_extras_inventory,coalesce(p.import_start_commit,''),p.import_extras,p.import_tests_as_you_go,p.import_screens_as_you_go FROM agents a JOIN projects p ON p.id=a.project_id
+	err := tx.QueryRow(ctx, `SELECT p.import_extras_inventory,coalesce(p.import_start_commit,''),p.import_extras,p.import_tests_as_you_go,p.import_screens_as_you_go,
+ EXISTS (SELECT 1 FROM import_options o WHERE o.project_id=p.id AND o.test_definition<>'')
+ FROM agents a JOIN projects p ON p.id=a.project_id
  WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.run_id=$4 AND a.role='lead' AND a.state='working'
- AND p.lead_agent_id=a.id AND p.kind='import' AND NOT p.deleted AND NOT p.archived`, req.AgentId, machine, req.StartId, req.RunId).Scan(&inventory, &head, &raw, &result.TestsAsYouGo, &result.ScreensAsYouGo)
+ AND p.lead_agent_id=a.id AND p.kind='import' AND NOT p.deleted AND NOT p.archived`, req.AgentId, machine, req.StartId, req.RunId).Scan(&inventory, &head, &raw, &result.TestsAsYouGo, &result.ScreensAsYouGo, &result.TestingCandidate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, &agents.WorkerRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, Sentence: "Only the active project lead can read its import scope."}
 	}

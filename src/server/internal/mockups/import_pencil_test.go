@@ -128,6 +128,20 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if base == "" {
 			t.Fatal("No drawing before sample pages", read)
 		}
+		for _, agent := range []string{"team", "lead"} {
+			if _, err := tx.Exec(ctx, "UPDATE agents SET requested_level=2,level_command_id='lower' WHERE id=$1", agent); err != nil {
+				return err
+			}
+			if got := call("team", base); !strings.Contains(got.GetRefusal().GetSentence(), "owner") || string(machine.data) != "original" {
+				t.Fatalf("Pending lowering on %s allowed the edit: %v", agent, got)
+			}
+			if got := call("team", ""); got.GetOpenpencil().GetSha256() != base {
+				t.Fatal("Read failed while waiting for permission", got)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE agents SET requested_level=NULL,level_command_id=NULL WHERE id=$1", agent); err != nil {
+				return err
+			}
+		}
 		edit := call("team", base)
 		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {
 			t.Fatal("Edit failed", edit)

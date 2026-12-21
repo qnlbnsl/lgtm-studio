@@ -73,7 +73,17 @@ func TestImportLeadInstructions(t *testing.T) {
 			if err != nil || got.SHA256 != sha256.Sum256([]byte(got.Text)) || !bytes.Equal(got.Hash(), start.InstructionsSha256) {
 				t.Fatal("incorrect start hash", err)
 			}
+			for _, rule := range []string{"fallback_harnesses", "user_model_grant_id", "assignment policy"} {
+				if !strings.Contains(got.Text, rule) {
+					t.Errorf("%v lacks launch guidance for %s", role, rule)
+				}
+			}
 			if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+				for _, text := range []string{got.Text, DiscoveryPrompt("head", nil), DiscoveryPrompt("head", []string{"tests"})} {
+					if !strings.Contains(text, "testing_candidate") {
+						t.Error("The testing question needs the staged candidate signal.")
+					}
+				}
 				if !strings.Contains(got.Text, "# Repository import lead") || strings.Contains(got.Text, "plan_sprint") || !strings.Contains(got.Text, ".lgtm/studio.json") {
 					t.Fatal("import received the wrong workflow")
 				}

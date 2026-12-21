@@ -389,13 +389,12 @@ message StartWorkerRequest {
   // The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
   // server composes the first message from the board's task, and this text may be empty.
   string task = 2;
-  // The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
-  // empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
-  // and the lead's harness otherwise.
+  // Omit these legacy choices. The saved assignment policy selects the harness, model and effort.
+  // Explicit values must match a server-issued grant for this start.
   string harness = 3 [deprecated = true];
-  // The model identifier, at most 128 bytes. Absent for the adapter default.
+  // The granted model identifier, at most 128 bytes.
   optional string model_id = 4 [deprecated = true];
-  // The effort identifier, at most 128 bytes. Absent for the adapter default.
+  // The granted effort identifier, at most 128 bytes.
   optional string effort_id = 5 [deprecated = true];
   // Omit for the owner's worker setting, capped by the lead's effective level.
   // For builders and test writers started by a team lead, the owner chooses between
@@ -407,18 +406,13 @@ message StartWorkerRequest {
   // True for a worker that works in its lead's checkout with the lead's claim. It may not be
   // combined with branch. When it is false and no branch is named, the server chooses a branch.
   bool in_lead_checkout = 8;
-  // How demanding the task is. When model_id is absent, the server chooses the model and the
-  // effort from its selection registry for the harness, the role and this complexity, among the
-  // choices of the machine's latest description. Unspecified means medium. A model_id or an
-  // effort_id that the lead names overrides the registry's choice of that part.
+  // A board task supplies its saved classification. Classify ad hoc workers explicitly.
   WorkerComplexity complexity = 9;
   // A task of the board that the worker holds from its start. Its brief becomes the first message.
   optional string task_id = 10;
   // The sprint of a team lead, which only the project lead starts. Absent for another role.
   optional string sprint_id = 11;
-  // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-  // a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
-  // model_id or effort_id is invalid, because those name a choice of one harness.
+  // Governed starts never accept a fallback list, even with a grant.
   repeated string fallback_harnesses = 12 [deprecated = true];
   // The required classification area, derived from the saved task when present.
   lgtm.v1.ModelWorkArea work_area = 13;
@@ -2456,4 +2450,6 @@ message ReadImportExtrasResult {
   // The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
   // Options use exact component names or their distinct subpath names.
   lgtm.v1.RepositoryInventory inventory = 4;
+  // A valid definition or supported preset was staged. This does not authorize a run.
+  bool testing_candidate = 5;
 }

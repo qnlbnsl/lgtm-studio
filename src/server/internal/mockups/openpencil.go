@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -107,11 +108,14 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id
 			if base != hex.EncodeToString(digest[:]) {
 				return pencilRefusal(errPencilChanged)
 			}
-			var level linkv1.PermissionLevel
-			if err := tx.QueryRow(ctx, "SELECT permission_level FROM agents WHERE id = $1", c.agent).Scan(&level); err != nil {
+			level, err := agents.EffectiveLevel(ctx, tx, c.agent)
+			if err != nil {
 				return nil, err
 			}
-			in.CanSave = pencilCanSave(level)
+			if !agents.CanSaveDrawing(level) {
+				return pencilRefusal(errors.New("OpenPencil cannot save at the current permission level. Pause drawing edits until the owner allows edits without a prompt."))
+			}
+			in.CanSave = true
 		}
 	}
 	result, updated, err := s.runOpenPencil(ctx, in, extension, document)
@@ -141,12 +145,6 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id
 		}
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: answer}}, nil
-}
-
-func pencilCanSave(level linkv1.PermissionLevel) bool {
-	return level == linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
-		level == linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
-		level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 }
 
 func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) {

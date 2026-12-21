@@ -7,19 +7,24 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
 
 func setupImportInstructions(t *testing.T, f *actionsFixture) {
@@ -221,7 +226,8 @@ func TestDirectImportTurnEndReachesContinuation(t *testing.T) {
 	}
 }
 
-func TestSQLiteImportWorkerPermissions(t *testing.T) {
+func sqliteImportLead(t *testing.T) (*architectureChatFixture, string) {
+	t.Helper()
 	f := newArchitectureChatFixture(t)
 	lead := f.seedCountLead(t, f.machine, "working", true)
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -238,11 +244,16 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return f, lead
+}
+
+func TestSQLiteImportWorkerPermissions(t *testing.T) {
+	f, lead := sqliteImportLead(t)
 	setting := levelReadOnly
 	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
 	start := func(request WorkerStart, want webv1.PermissionLevel) string {
 		t.Helper()
-		request.Harness, request.Task = "claude", workerTestTask
+		request.Task = workerTestTask
 		before := len(f.starts(t))
 		var worker StartedWorker
 		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -270,8 +281,62 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 		ReadOnlyBoundary: true, DiscoveryPart: "products", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}}, levelReadOnly)
 	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, PermissionLevel: levelReadOnly}, levelReadOnly)
 
-	setting = levelEdit
+	// The approved goal determines whether the team needs OpenPencil.
+	// A caller cannot bypass that decision by changing the task text.
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE sprints (id text PRIMARY KEY, goal text);
+INSERT INTO sprints VALUES ('guide','Document the commands.'),
+ ('original','- [design:design/original.pen] The source is registered.'),
+ ('placeholder','- [design:*] The drawing is recorded.'),
+ ('drawing','Capture the interface.
+- [design:design/app.fig] The drawing includes all states.');`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setting = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	team.AssignmentSprintID = "drawing"
+	blockedDrawing := func() {
+		t.Helper()
+		before := len(f.starts(t))
+		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			request := team
+			request.Task = workerTestTask
+			_, err := f.service.StartWorker(ctx, tx, f.machine, request)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "OpenPencil") || !strings.Contains(err.Error(), "owner") || len(f.starts(t)) != before {
+			t.Fatalf("Expected a drawing permission decision before assigning the team, got %v", err)
+		}
+	}
+	blockedDrawing()
 	team.PermissionLevel = 0
+	blockedDrawing()
+	team.AssignmentSprintID = "placeholder"
+	blockedDrawing()
+	team.AssignmentSprintID = "guide"
+	start(team, setting)
+	team.AssignmentSprintID = "original"
+	start(team, setting)
+	team.AssignmentSprintID = "drawing"
+	setting = levelEdit
+	team.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
+	blockedDrawing()
+	team.PermissionLevel = 0
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET requested_level=2,level_command_id='lower' WHERE id=$1", lead)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	blockedDrawing()
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET requested_level=NULL,level_command_id=NULL WHERE id=$1", lead)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	id := start(team, levelEdit)
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=1,worktree_path='/work/team' WHERE id=$1", id)
@@ -301,4 +366,92 @@ func TestSQLiteImportWorkerPermissions(t *testing.T) {
 	}
 	builder.PermissionLevel = 0
 	start(builder, 0)
+}
+
+func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
+	f, lead := sqliteImportLead(t)
+	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.registry.ApplyIsolation(ctx, tx, f.machine, &linkv1.Isolation{
+			Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"},
+		}, time.Now()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received,start_agent_policy_version)
+		        VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true,1)`, f.machine, recordsID(t))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var placements []md.Placement
+	for _, option := range []struct{ harness, model string }{{"codex", "gpt-6.1-sol"}, {"claude", "claude-sonnet-5-5"}} {
+		harness, model := option.harness, option.model
+		choice := &webv1.HarnessChoice{Id: recordsID(t), ClientId: f.machine, Harness: harness,
+			Result: &webv1.HarnessChoice_Description{Description: &webv1.HarnessDescription{AdapterVersion: "1.0.0", SignedIn: true, Levels: []webv1.PermissionLevel{levelReadOnly, levelEdit, levelAutomatic}}}}
+		savedChoiceDouble(t, f.leadRecordsFixture, choice, true, choice)
+		placements = append(placements, md.Placement{
+			MachineID: f.machine, SignInID: "local:" + f.machine + ":" + harness, CredentialRevision: 1,
+			Harness: harness, RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true,
+			Models: []md.AdvertisedModel{{ModelID: model, Canonical: model, Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}},
+		})
+	}
+	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+		return modelpolicy.Inventory{Revision: "snapshot", Placements: placements}, nil
+	}}))
+	request := WorkerStart{
+		LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, InLeadCheckout: true,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
+		ComplexityReason: "Check one bounded import.",
+	}
+	start := func(r WorkerStart) (w StartedWorker, err error) {
+		err = f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var e error
+			w, e = f.service.StartWorker(ctx, tx, f.machine, r)
+			return e
+		})
+		return
+	}
+	model, effort := "gpt-6.1-sol", "medium"
+	for _, field := range []string{"harness", "model_id", "effort_id", "fallback_harnesses"} {
+		exact := request
+		switch field {
+		case "harness":
+			exact.Harness = "codex"
+		case "model_id":
+			exact.ModelID = &model
+		case "effort_id":
+			exact.EffortID = &effort
+		case "fallback_harnesses":
+			exact.FallbackHarnesses = []string{"claude"}
+		}
+		if _, err := start(exact); err != errWorkerChoice {
+			t.Fatalf("Ungranted %s: %v", field, err)
+		}
+	}
+	builder, err := start(request)
+	if err != nil {
+		t.Fatal("builder", err)
+	}
+	res := builder.Resolution
+	report := reportLead{agent: builder.ID, start: builder.StartID}
+	started := report.started(recordsID(t))
+	started.ModelId, started.EffortId = &builder.ModelID, &builder.EffortID
+	started.ObservedSelection = &webv1.ModelObservedSelection{ResolutionId: res.Id, Selection: res.Selection, Placement: res.Placement}
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, f.machine, started)
+	}); err != nil {
+		t.Fatal("observation", err)
+	}
+	request.Role = webv1.AgentRole_AGENT_ROLE_REVIEWER
+	request.ReviewedSubjectID = res.AssignmentId
+	request.PermissionLevel = levelReadOnly
+	reviewer, err := start(request)
+	if err != nil {
+		t.Fatal("reviewer", err)
+	}
+	if res.UserModelGrantId != "" || reviewer.Resolution.UserModelGrantId != "" || res.Selection.Vendor == reviewer.Resolution.Selection.Vendor || len(f.starts(t)) != 2 {
+		t.Fatal("Expected two independent launches without an owner grant")
+	}
 }

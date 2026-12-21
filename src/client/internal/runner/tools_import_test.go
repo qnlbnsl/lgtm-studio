@@ -60,6 +60,12 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
 		t.Fatal("cross-project lookup allowed")
 	}
+	for _, staged := range []bool{false, true} {
+		reply := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{TestingCandidate: staged}}}
+		if got := toolResultText(t, reply); !strings.Contains(got, fmt.Sprintf(`"testing_candidate":%t`, staged)) {
+			t.Fatal("Missing testing candidate", got)
+		}
+	}
 	req, refusal = toolRequest("ask_owner", json.RawMessage(`{"question":"Which product is active?","import_choice":"products","options":[{"label":"Site","description":"The active product.","component_paths":["apps/web","packages/ui"]},{"label":"Legacy","description":"Retired.","component_paths":["legacy","packages/ui"]}],"active_products":["Site"]}`))
 	if refusal != "" || len(req.GetAskOwner().GetOptions()) != 2 || !slices.Equal(req.GetAskOwner().Options[0].ComponentPaths, []string{"apps/web", "packages/ui"}) {
 		t.Fatal(req, refusal)
@@ -152,4 +158,28 @@ func TestImportLeadProductsChecklistLimit(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestImportTeamWorkerPolicy(t *testing.T) {
+	scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}
+	for _, tool := range scope.definitions() {
+		if tool["name"] != "start_worker" {
+			continue
+		}
+		description := tool["description"].(string)
+		for _, rule := range []string{"assignment policy", "user_model_grant_id", "fallback_harnesses", "vendor"} {
+			if !strings.Contains(description, rule) {
+				t.Errorf("Missing %s in start_worker", rule)
+			}
+		}
+		for _, args := range []string{`{"role":"builder","task_id":"build"}`, `{"role":"reviewer","task_id":"review","permission_level":"read_only"}`} {
+			req, why := toolRequest("start_worker", json.RawMessage(args))
+			w := req.GetStartWorker()
+			if why != "" || w.GetTaskId() == "" || w.GetHarness() != "" || w.ModelId != nil || w.EffortId != nil || len(w.FallbackHarnesses) != 0 || w.UserModelGrantId != nil {
+				t.Fatalf("Unexpected launch for %s: %v %s", args, w, why)
+			}
+		}
+		return
+	}
+	t.Fatal("Missing start_worker")
 }
