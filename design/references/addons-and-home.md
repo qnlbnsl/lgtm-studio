@@ -33,4 +33,4 @@ Each screen is here for its structure only.
 The screens keep the website’s Field and Dusk palettes, its tokens and its icons.
 No artwork, wording or source code was copied.
 
-The approved mock is `design/builds/addons-and-home/mock.html`.
+The [screen captures](../builds/addons-and-home/) record the approved layout.
