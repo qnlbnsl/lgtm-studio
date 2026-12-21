@@ -47,6 +47,8 @@ where the code lives in LGTM Studio, and where the licence text is.
   2013-2022 as part of Feather (MIT). ISC License.
   In LGTM Studio: icon paths in design/mock/js/icons.js for the web mock, and
   earlier in design/workbench.html and design/workbench.js, removed on 2026-11-12.
+  The import wizard mockups in docs/specs/2026-12-20-import-wizard/mockups/icons.js
+  hold Lucide icon paths in the same form.
   Each icon and where it is used are listed in third_party/lucide/README.md.
   Licence text: third_party/lucide/LICENSE.
 

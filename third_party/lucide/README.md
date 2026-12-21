@@ -99,3 +99,9 @@ The rebuilt mock in `design/mock/` keeps its icons in one generated file,
 wrapper was not copied. The mock's own `Icon` component in
 `design/mock/js/lib.js` draws the wrapper and sets the stroke width. The names
 in that file are the list of icons the rebuilt mock may use.
+
+## The import wizard mockups
+
+The mockups in `docs/specs/2026-12-20-import-wizard/mockups/` were added on 2026-12-20.
+Their `icons.js` holds Lucide icon paths in the same form as the web mock.
+Each icon there is named by its Lucide name.

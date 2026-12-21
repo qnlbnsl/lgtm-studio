@@ -1,0 +1,171 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Extras</title>
+<link rel="stylesheet" href="tokens.css?v=3"><link rel="stylesheet" href="wiz.css?v=3"><script src="icons.js?v=3"></script><script src="kit.js?v=3"></script><script src="extras.js?v=3"></script><script src="detail.js?v=3"></script>
+<style>
+.body.ex { grid-template-columns: minmax(0, 1fr) 400px; }
+.wrap { padding: 20px 24px 28px; display: grid; gap: 18px; align-content: start; }
+.done { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.done .big { width: 36px; height: 36px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success); display: grid; place-items: center; flex: none; }
+.done .have { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--text-sm); color: var(--color-muted); }
+.done .have span { display: inline-flex; gap: 5px; align-items: center; }
+.done .have .icon { color: var(--color-success); }
+table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+th { text-align: left; font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-muted); letter-spacing: .04em; text-transform: uppercase; padding: 0 12px 8px; }
+th .icon { margin-right: 4px; }
+th:first-child { width: 30%; }
+td { padding: 0; border-top: 1px solid var(--color-line); vertical-align: top; }
+td.comp { padding: 14px 12px; }
+td.comp b { display: flex; gap: 8px; align-items: center; font-weight: var(--weight-strong); }
+td.comp .p { margin: 2px 0 0 24px; font-size: var(--text-xs); }
+.cell { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; margin: 4px; border-radius: var(--radius-md); border: 1px solid transparent; cursor: pointer; min-height: 84px; align-content: start; }
+.cell:hover { background: var(--color-raised); }
+.cell.focus { border-color: var(--color-line-strong); background: var(--color-raised); }
+.cell.on { border-color: var(--color-primary); background: color-mix(in srgb, var(--color-primary-soft) 60%, transparent); }
+.cell .what { grid-column: 2; font-size: var(--text-sm); color: var(--color-muted); }
+.cell .est { grid-column: 2; display: flex; gap: 12px; font-size: var(--text-sm); color: var(--color-muted); }
+.cell .est span { display: inline-flex; align-items: center; gap: 4px; } .cell .est b { color: var(--color-text); font-weight: var(--weight-medium); }
+.cell.kept { cursor: pointer; }
+.cell.kept .what { color: var(--color-faint); }
+.cell .na { grid-column: 1 / -1; }
+.panel .scroll { flex: 1; padding: 16px 18px; }
+.side-foot2 { padding: 12px 16px 14px; display: grid; gap: 8px; border-top: 1px solid var(--color-line); background: var(--color-surface); }
+.tot { display: flex; gap: 12px; align-items: center; font-size: var(--text-sm); color: var(--color-muted); flex-wrap: wrap; }
+.tot b { color: var(--color-text); font-weight: var(--weight-medium); }
+.sumcard { padding: 14px 16px; max-width: 520px; }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius-md); background: var(--color-raised); }
+.seg button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--color-muted); font-weight: var(--weight-medium); }
+.seg button.on { background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 1px var(--color-line-strong); }
+.go-rows { display: grid; }
+.go-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--color-line); align-items: start; cursor: pointer; }
+.go-row:first-child { border-top: 0; } .go-row:hover, .go-row.focus { background: var(--color-raised); }
+.go-row b { font-weight: var(--weight-strong); display: flex; gap: 8px; align-items: center; }
+.go-row .when, .go-row .comps { grid-column: 2; font-size: var(--text-sm); color: var(--color-muted); }
+.go-row .comps { display: flex; gap: 4px; flex-wrap: wrap; }
+.go-row .cost { grid-row: 1 / span 3; grid-column: 3; font-size: var(--text-sm); color: var(--color-muted); text-align: right; display: grid; gap: 2px; }
+.go-row .cost b { color: var(--color-text); font-weight: var(--weight-medium); display: inline; }
+.foot-row { display: flex; align-items: center; } .foot-row .btn { margin-left: auto; }
+.outside { border-color: var(--color-warn-line); padding: 4px 0; }
+.o-head { display: flex; align-items: center; gap: 8px; padding: 8px 14px; } .o-head .icon { color: var(--color-warn); } .o-head b { font-weight: var(--weight-strong); }
+.o-row { display: grid; grid-template-columns: 16px 190px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--color-line); font-size: var(--text-sm); }
+.o-row .icon { color: var(--color-muted); }
+.cell .tag.warn { white-space: nowrap; }
+</style></head>
+<body><div id="root"></div>
+<script>
+const { ic, shell, cx, dur, pct, illus } = W;
+const { sel, summary, allowance, COMPONENTS } = X;
+const { detail, staleDetail, KEPT, OUTSIDE, NEW, commitList } = D;
+const outside = location.hash.includes('outside');
+const back = outside || location.hash.includes('return');
+// Opened again with /import: the screens not imported yet are what the Frontend's interface cell offers.
+if (back) { const r = KEPT['web:ui'].rest; Object.assign(COMPONENTS[0].ui, { s: r.s, t: r.t, u: r.u, what: r.what, conf: 'medium', why: 'needs a test account' }); }
+// Commits pushed outside Studio: the records they touched become cells to update, and the new service a new row.
+if (outside) { COMPONENTS.push(NEW); Object.entries(OUTSIDE).forEach(([key, st]) => { const [id, k] = key.split(':'); Object.assign(COMPONENTS.find(c => c.id === id)[k], { s: st.s, t: st.t, u: st.u, conf: 'high' }); }); }
+const stale = (key) => outside ? OUTSIDE[key] : null;
+const kept = (key) => back ? KEPT[key] : null;
+const selectable = (key) => !kept(key) || kept(key).part;
+let focus = back ? ['web', 'ui'] : ['web', 'ui'];
+root.innerHTML = shell({
+  steps: back ? undefined : 2, state: outside ? 'Out of date' : back ? 'Imported' : 'Choosing extras', repoState: outside ? 'Notice' : '',
+  end: back ? `<span class="tag">${ic('square-terminal', 11)}Opened with <span class="mono">/import</span></span>${illus}` : illus,
+  body: `<div class="body ex">
+    <section class="scroll"><div class="wrap">
+      ${back ? `<div class="col" style="gap:4px"><div class="h1">Import more</div>
+          <div class="muted">Last import finished 12 Dec. Kept current since by 14 pull requests${outside ? ', and changed by 3 commits pushed outside Studio' : ''}.</div></div>
+        ${outside ? `<div class="card outside"><div class="o-head">${ic('triangle-alert', 15)}<b>3 commits reached dev without a Studio pull request</b><button class="btn sm" id="selall" style="margin-left:auto">Select the 2 updates</button></div>
+          <div class="o-row">${ic('test-tube-diagonal', 14)}<span>Tests · Frontend</span><span class="muted">3 tests renamed or added</span></div>
+          <div class="o-row">${ic('palette', 14)}<span>User interface · UI kit</span><span class="muted">TextField changed</span></div>
+          <div class="o-row">${ic('network', 14)}<span>Architecture map</span><span class="muted"><span class="mono">services/notify</span> is new. The API server calls it, seen in the code.</span><button class="btn sm">${ic('plus', 13)}Add to the map</button></div></div>` : ''}`
+        : `<div class="card done"><span class="big">${ic('check', 20)}</span>
+        <div class="col" style="gap:4px"><b class="h2">Basic import complete. You can start work now.</b>
+          <div class="have"><span>${ic('circle-check', 13)}Architecture map</span><span>${ic('circle-check', 13)}Repository guide</span><span>${ic('circle-check', 13)}Workspace on Workstation</span><span>${ic('circle-check', 13)}Website and SDK library</span></div></div></div>
+        <div class="row" style="gap:14px"><div class="h2">Import more</div>
+          <div class="seg" id="seg"><button data-m="now">${ic('list-checks', 14)}Choose now</button><button data-m="go">${ic('refresh-cw', 14)}As you go</button></div></div>`}
+      <div id="gocard"></div>
+      <table id="grid"><thead><tr><th>Component</th><th>${ic('test-tube-diagonal', 12)}Tests</th><th>${ic('palette', 12)}User interface</th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="card sumcard" id="sum"></div>
+    </div></section>
+    <aside class="panel"><div class="scroll" id="expl"></div><div class="side-foot2" id="act"></div></aside>
+  </div>`,
+});
+const cell = (c, k) => {
+  const o = c[k], key = c.id + ':' + k, f = focus[0] === c.id && focus[1] === k ? 'focus' : '';
+  if (!o) return `<td><div class="cell ${f}" data-k="${key}" data-na="1"><span class="na">${ic('minus', 13)}${c.noui}</span></div></td>`;
+  const kp = kept(key), st = stale(key);
+  if (st) { const on = sel[key]; return `<td><div class="cell ${on ? 'on' : ''} ${f}" data-k="${key}">
+    <span class="check ${on ? 'on' : ''}">${on ? ic('check', 12) : ''}</span><span class="row"><span class="tag warn">${ic('triangle-alert', 11)}Changed outside Studio</span></span>
+    <span class="what">${st.what}</span>
+    <span class="est"><span>${ic('timer', 12)}<b>${dur(st.t)}</b></span></span></div></td>`; }
+  if (kp && !kp.part) return `<td><div class="cell kept ${f}" data-k="${key}" data-kept="1"><span class="ok-ico">${ic('circle-check', 15)}</span><span class="row"><span class="tag ok">Imported ${kp.when}</span><span class="tag">Current</span></span><span class="what">${o.what}</span></div></td>`;
+  const on = sel[key];
+  return `<td><div class="cell ${on ? 'on' : ''} ${f}" data-k="${key}">
+    <span class="check ${on ? 'on' : ''}">${on ? ic('check', 12) : ''}</span>${kp ? `<span class="row"><span class="tag ok">${kp.part[0]} of ${kp.part[1]} imported</span></span>` : cx(o.s)}
+    <span class="what">${kp ? `Not yet: ${o.what}` : o.what}</span>
+    <span class="est"><span>${ic('timer', 12)}<b>${dur(o.t)}</b></span></span></div></td>`;
+};
+function showDetail() {
+  const c = COMPONENTS.find(c => c.id === focus[0]), key = focus.join(':');
+  expl.innerHTML = stale(key) ? staleDetail(c, focus[1], !!sel[key], stale(key), kept(key)) : detail(c, focus[1], !!sel[key], kept(key));
+  if (c.isNew) expl.querySelector('.d-path').insertAdjacentHTML('afterend', `<div class="col" style="gap:6px;font-size:var(--text-sm)"><span class="row"><span class="tag warn">New · pushed outside Studio</span></span>${commitList(c.commits)}</div>`);
+  const b = expl.querySelector('.d-btn'); if (b) b.onclick = () => { sel[key] = !sel[key]; render(); };
+}
+let mode = location.hash.includes('go') ? 'go' : 'now';
+// Import as you go: nothing is imported up front. What agents touch while they work is added, in the same pull request as that work.
+const GO = {
+  tests: { t: 'Tests', i: 'test-tube-diagonal', when: 'When an agent runs or asks for a test, Studio maps it to the files it covers and adds it to the workflows.',
+    comps: ['Frontend', 'API server', 'UI kit', 'SDK'], per: 'per suite, the first time', cost: ['2–6 min', '0.2–0.6%'] },
+  ui: { t: 'User interface', i: 'palette', when: 'When an agent changes a screen or a component, Studio records it before the change, so the review compares against the screen as it was.',
+    comps: ['Frontend', 'UI kit'], per: 'per screen, the first time', cost: ['3–6 min', '0.3–0.5%'] },
+};
+const goOn = { tests: true, ui: true };
+let goFocus = 'ui';
+const goDetail = (k) => { const g = GO[k]; return `<div class="d"><div class="d-head">${ic(g.i, 16)}<b>${g.t}</b><span class="faint">·</span><span>As you go</span></div>
+  <div class="row">${goOn[k] ? `<span class="tag accent">${ic('check', 12)}On</span>` : `<span class="tag outline">Off</span>`}</div>
+  <div class="d-est"><span>${ic('timer', 12)}<b>${g.cost[0]}</b></span><span>${g.per}</span></div>
+  <section class="d-sec"><h4>${ic('route', 13)}How it works</h4><ol class="d-steps">${k === 'ui'
+    ? '<li>A task touches a screen or component that has no record.</li><li>Before changing it, the builder records its current states.</li><li>The Reviewer compares the result with that record.</li>'
+    : '<li>A task runs a test, or you ask for one, that is not in the index.</li><li>Studio runs it once with coverage on and maps it to the files it covers.</li><li>From then on, changes to those files run it.</li>'}</ol></section>
+  <section class="d-sec"><h4>${ic('git-pull-request', 13)}What changes in orbit-notes</h4><p>Each record lands in the pull request of the work that touched it. There is no separate import pull request.</p></section>
+  <section class="d-sec"><h4>${ic('shield-check', 13)}What you get</h4><p>${k === 'ui' ? 'The screens you actually work on get a baseline, starting with the first change.' : 'The tests near your work run on every change to their files, starting with the first time they run.'}</p></section>
+  <section class="d-sec"><h4>${ic('clock', 13)}Compared with importing now</h4><p>${k === 'ui' ? 'Screens nobody touches stay unrecorded, so a change that reaches them through a shared component is not compared.' : 'Tests nobody runs stay out of the index, so a change elsewhere does not run them.'} The cost is spread over the tasks instead of paid up front.</p></section>
+  <section class="d-sec"><h4>${ic('layers', 13)}Where it applies</h4><p>${g.comps.join(', ')}.</p></section>
+  <button class="btn ${goOn[k] ? '' : 'primary'} d-btn" id="gobtn">${goOn[k] ? `${ic('minus', 14)}Turn off` : `${ic('plus', 14)}Turn on`}</button></div>`; };
+const skip = `<div class="foot-row"><button class="btn ghost sm">Skip extras</button></div>`;
+function render() {
+  if (!back) {
+    seg.querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.m === mode); b.onclick = () => { mode = b.dataset.m; render(); }; });
+    grid.style.display = sum.style.display = mode === 'go' ? 'none' : '';
+    gocard.innerHTML = mode === 'go' ? `<div class="card go-rows">${['tests', 'ui'].map(k => { const g = GO[k];
+      return `<div class="go-row ${goFocus === k ? 'focus' : ''}" data-g="${k}"><span class="switch ${goOn[k] ? 'on' : ''}"></span><b>${ic(g.i, 16)}${g.t}</b>
+        <span class="when">${g.when}</span><span class="comps">${g.comps.map(c => `<span class="tag">${c}</span>`).join('')}</span>
+        <span class="cost"><b>${g.cost[0]}</b><span>${g.per}</span></span></div>`; }).join('')}</div>` : '';
+    if (mode === 'go') {
+      expl.innerHTML = goDetail(goFocus);
+      document.getElementById('gobtn').onclick = () => { goOn[goFocus] = !goOn[goFocus]; render(); };
+      gocard.querySelectorAll('.go-row').forEach(el => { el.onmouseenter = () => { goFocus = el.dataset.g; gocard.querySelectorAll('.go-row').forEach(x => x.classList.toggle('focus', x === el)); expl.innerHTML = goDetail(goFocus); document.getElementById('gobtn').onclick = () => { goOn[goFocus] = !goOn[goFocus]; render(); }; };
+        el.querySelector('.switch').onclick = (e) => { e.stopPropagation(); goOn[el.dataset.g] = !goOn[el.dataset.g]; goFocus = el.dataset.g; render(); }; });
+      const n = ['tests', 'ui'].filter(k => goOn[k]).length;
+      act.innerHTML = `<div class="tot"><span><b>Nothing up front</b></span><span>Adds a few minutes to the first task that touches each screen or test</span></div>${allowance(null)}
+        <button class="btn primary lg" ${n ? '' : 'disabled'}>${n ? `Start work and import as you go` : 'Nothing turned on'}</button>${skip}`;
+      return;
+    }
+  }
+  rows.innerHTML = COMPONENTS.map(c => `<tr><td class="comp"><b>${ic(c.i, 16)}${c.t}${c.shared ? `<span class="tag info">Shared</span>` : ''}${c.isNew ? `<span class="tag warn">New</span>` : ''}</b><div class="p mono muted">${c.p}</div></td>${cell(c, 'tests')}${cell(c, 'ui')}</tr>`).join('');
+  showDetail();
+  const r = W.combine(sel);
+  sum.innerHTML = summary();
+  act.innerHTML = (r ? `<div class="tot"><span><b>${r.items.length}</b> selected</span>${cx(r.score)}<span>${ic('timer', 12)} <b>${dur(r.t)}</b></span></div>${allowance(r.u)}` : allowance(null)) +
+    (back ? (r ? `<button class="btn primary lg">${(() => { const up = r.items.filter(x => stale(x.c.id + ':' + x.k)).length, im = r.items.length - up;
+        if (r.items.length === 1 && sel['web:ui']) return 'Import the 4 sign-in screens';
+        return [im ? `Import ${im}` : '', up ? `${im ? 'update' : 'Update'} ${up} record${up > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and '); })()}</button>` : `<button class="btn lg" disabled>Nothing selected</button>`)
+      : (r ? `<button class="btn primary lg">Import ${r.items.length} extra${r.items.length > 1 ? 's' : ''} and start work</button>` : `<button class="btn lg" disabled>Nothing selected</button>`) + skip);
+  rows.querySelectorAll('.cell[data-k]').forEach(el => {
+    const key = el.dataset.k;
+    el.onclick = () => { focus = key.split(':'); if (!el.dataset.na && !el.dataset.kept) sel[key] = !sel[key]; render(); };
+    el.onmouseenter = () => { focus = key.split(':'); rows.querySelectorAll('.cell').forEach(x => x.classList.toggle('focus', x === el)); showDetail(); };
+  });
+}
+render();
+const sa = document.getElementById('selall'); if (sa) sa.onclick = () => { Object.keys(OUTSIDE).forEach(k => sel[k] = true); focus = ['web', 'tests']; render(); };
+addEventListener('hashchange', () => location.reload());
+</script></body></html>

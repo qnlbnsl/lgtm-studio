@@ -1,0 +1,115 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. Discover</title>
+<link rel="stylesheet" href="tokens.css?v=3"><link rel="stylesheet" href="wiz.css?v=3"><script src="icons.js?v=3"></script><script src="kit.js?v=3"></script>
+<style>
+.disc { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.disc-head { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--color-line); }
+.disc-head .bar { width: 180px; }
+.found { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.found .n { border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: 6px 8px; display: grid; }
+.found .n b { font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.found .n span { font-size: var(--text-xs); color: var(--color-muted); }
+.prod { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.prod .tag { margin-left: auto; }
+.unsure-item { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--color-line); }
+.unsure-item:first-of-type { border-top: 0; }
+.unsure-item .icon { margin-top: 2px; color: var(--color-warn); }
+.unsure-item small { grid-column: 2; color: var(--color-muted); font-size: var(--text-sm); }
+.log { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); display: grid; gap: 3px; }
+.log .on { color: var(--color-text); }
+.appear { animation: appear var(--motion-slow) var(--ease); }
+@keyframes appear { from { opacity: 0; transform: translateY(3px); } }
+</style></head>
+<body><div id="root"></div>
+<script>
+const { ic, shell, drawMap, NODES, EDGES } = W;
+// The order Studio finds things in. The map grows live; each step also updates the panel.
+const ORDER = ['web', 'ui', 'sdk', 'api', 'pg', 'worker', 'ios', 'redis', 'legacy'];
+const end = location.hash === '#done' ? ORDER.length : 7; // stop with the iOS app still being read
+root.innerHTML = shell({
+  steps: 0,
+  body: `<div class="body split">
+    <section class="disc">
+      <div class="disc-head">
+        <div class="col" style="gap:2px"><div class="h2" id="title">Mapping orbit-notes</div>
+          <div class="muted" id="sub">Import lead · Workstation · dev @ 4e1c9a2</div></div>
+        <div style="margin-left:auto" class="row"><span class="muted num" id="files">0 of 1,380 files read</span><div class="bar"><i class="run" id="fbar" style="width:0%"></i></div></div>
+      </div>
+      <div class="map" id="map"></div>
+    </section>
+    <aside class="panel">
+      <div class="panel-sec">
+        <div class="sec-head">Found so far</div>
+        <div class="found">
+          <div class="n"><b class="num" id="c-prod">0</b><span>Products</span></div>
+          <div class="n"><b class="num" id="c-entry">0</b><span>Entry points</span></div>
+          <div class="n"><b class="num" id="c-pkg">0</b><span>Packages</span></div>
+        </div>
+      </div>
+      <div class="panel-sec">
+        <div class="sec-head">What it contains</div>
+        <div id="prods"></div>
+      </div>
+      <div class="panel-sec">
+        <div class="sec-head">Not yet certain<span class="end num" id="c-unsure"></span></div>
+        <div id="unsure"></div>
+      </div>
+      <div class="panel-sec">
+        <div class="sec-head">Toolchains</div>
+        <div class="row" style="flex-wrap:wrap;gap:4px" id="tools"></div>
+      </div>
+      <div class="panel-sec" id="next" style="margin-top:auto"></div>
+    </aside>
+  </div>`,
+});
+
+const shown = new Set();
+const world = drawMap(map, { state: n => 'hidden', edgeState: () => 'hidden' });
+const PROD = {
+  web: `<div class="prod appear">${ic('monitor', 15)}Website<span class="tag ok">${ic('check', 11)}Certain</span></div>`,
+  sdk: `<div class="prod appear">${ic('package', 15)}SDK library<span class="tag ok">${ic('check', 11)}Published to npm</span></div>`,
+  ios: `<div class="prod appear">${ic('smartphone', 15)}iOS app<span class="tag outline">Reading</span></div>`,
+};
+const UNSURE = {
+  ios: [`iOS app reaches the API server`, `The base address is in Config.plist. No shared client.`],
+  redis: [`Worker uses Redis`, `Only environment names mention it.`],
+  legacy: [`legacy-admin may be retired`, `No other package imports it.`],
+  worker: [`API server queues work for the Worker`, `Matching job names, no direct call.`],
+};
+const TOOLS = { web: ['pnpm workspaces', 'Vite'], api: ['Go 1.24'], pg: ['Docker Compose'], ios: ['Xcode 17'] };
+let i = 0;
+function stepOnce() {
+  const id = ORDER[i++];
+  shown.add(id);
+  world.querySelector(`[data-n="${id}"]`).classList.remove('hidden');
+  world.querySelectorAll('.node.reading').forEach(n => n.classList.remove('reading'));
+  if (i === end && end < ORDER.length) world.querySelector(`[data-n="${id}"]`).classList.add('reading');
+  EDGES.forEach(([a, b]) => { if (shown.has(a) && shown.has(b)) world.querySelector(`[data-e="${a}-${b}"]`).classList.remove('hidden'); });
+  const ns = NODES.filter(n => shown.has(n.id));
+  const read = Math.round(1380 * i / ORDER.length * (i === ORDER.length ? 1 : .92));
+  files.textContent = `${read.toLocaleString()} of 1,380 files read`; fbar.style.width = (read / 13.8) + '%';
+  c_prod = ['web', 'sdk', 'ios'].filter(p => shown.has(p) || (p === 'sdk' && shown.has('sdk')));
+  document.getElementById('c-prod').textContent = c_prod.length;
+  document.getElementById('c-entry').textContent = ns.filter(n => n.k === 'Entry point').length;
+  document.getElementById('c-pkg').textContent = ns.filter(n => !/infrastructure/.test(n.p) && n.k !== 'Data store').length;
+  prods.innerHTML = c_prod.map(p => p === 'ios' && i === ORDER.length ? PROD.ios.replace('<span class="tag outline">Reading</span>', `<span class="tag ok">${ic('check', 11)}Certain</span>`) : PROD[p]).join('') || '<span class="muted">Nothing yet</span>';
+  const us = Object.keys(UNSURE).filter(k => shown.has(k));
+  document.getElementById('c-unsure').textContent = us.length ? us.length : '';
+  unsure.innerHTML = us.map(k => `<div class="unsure-item">${ic('circle-help', 14)}<span>${UNSURE[k][0]}</span><small>${UNSURE[k][1]}</small></div>`).join('') || '<span class="muted">Nothing yet</span>';
+  tools.innerHTML = Object.keys(TOOLS).filter(k => shown.has(k)).flatMap(k => TOOLS[k]).map(t => `<span class="tag">${t}</span>`).join('');
+  if (i === ORDER.length) {
+    title.textContent = 'orbit-notes is mapped'; sub.textContent = 'Basic import complete · map saved as the project’s architecture';
+    fbar.className = 'ok';
+    next.innerHTML = `<div class="row"><span class="tag ok">${ic('circle-check', 12)}Basic import complete</span></div>
+      <div class="muted" style="font-size:var(--text-sm)">4 questions stay open on the map.</div>
+      <button class="btn primary">Choose products ${ic('arrow-right', 14)}</button>`;
+  } else {
+    next.innerHTML = `<div class="log">${['Reading apps/ios/OrbitNotes.xcodeproj', 'Resolving pnpm-workspace.yaml', 'Reading services/worker/cmd'].map((l, k) => `<span class="${k ? '' : 'on'}">${k ? '' : '› '}${l}</span>`).join('')}</div>`;
+  }
+  if (i < end) setTimeout(stepOnce, location.hash === '#still' ? 0 : 650);
+}
+let c_prod = [];
+setTimeout(stepOnce, location.hash === '#still' || location.hash === '#done' ? 0 : 400);
+if (location.hash === '#done') { /* run straight to the end */ }
+addEventListener('hashchange', () => location.reload());
+</script></body></html>

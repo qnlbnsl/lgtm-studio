@@ -1,0 +1,47 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notice from the Repository agent</title>
+<link rel="stylesheet" href="tokens.css?v=3"><link rel="stylesheet" href="wiz.css?v=3"><script src="icons.js?v=3"></script><script src="kit.js?v=3"></script><script src="detail.js?v=3"></script>
+<style>
+.agentpage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.agentpage .thread-col { max-width: 720px; margin: 0 auto; width: 100%; }
+.agentpage .composer-box { max-width: 752px; margin: 0 auto; width: 100%; }
+.found { border: 1px solid var(--color-warn-line); border-radius: var(--radius-md); overflow: hidden; }
+.found-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-weight: var(--weight-strong); background: color-mix(in srgb, var(--color-warn-soft) 40%, transparent); }
+.found-head .icon { color: var(--color-warn); }
+.found-sec { padding: 10px 14px; border-top: 1px solid var(--color-line); display: grid; gap: 6px; font-size: var(--text-sm); }
+.found-sec h4 { font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); }
+.hit { display: grid; grid-template-columns: 16px 190px minmax(0, 1fr); gap: 8px; align-items: start; }
+.hit .icon { color: var(--color-muted); margin-top: 2px; }
+.found-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--color-line); flex-wrap: wrap; }
+.found-foot .est { margin-right: auto; display: flex; gap: 12px; color: var(--color-muted); font-size: var(--text-sm); }
+.found-foot .est b { color: var(--color-text); font-weight: var(--weight-medium); }
+</style></head>
+<body><div id="root"></div>
+<script>
+const { ic, shell, thread, illus } = W;
+const { commitList } = D;
+const notice = `<div class="found">
+  <div class="found-head">${ic('triangle-alert', 15)}3 commits reached <span class="mono">dev</span> without a Studio pull request</div>
+  <div class="found-sec"><h4>Commits</h4>${commitList(['a91f3c2', '5be07d1', 'c3d4e18'])}</div>
+  <div class="found-sec"><h4>What they put out of date</h4>
+    <div class="hit">${ic('test-tube-diagonal', 14)}<span>Tests · Frontend</span><span class="muted">3 tests renamed or added. Changes to the retry code do not run them yet.</span></div>
+    <div class="hit">${ic('palette', 14)}<span>User interface · UI kit</span><span class="muted">The TextField record has no error icon. Reviews of Sign in, Checkout and Settings would flag it.</span></div>
+    <div class="hit">${ic('network', 14)}<span>Architecture map</span><span class="muted"><span class="mono">services/notify</span> is new. The API server calls it.</span></div></div>
+  <div class="found-foot"><span class="est"><span>${ic('timer', 12)} <b>10–20 min</b></span></span>
+    <button class="btn primary">${ic('refresh-cw', 14)}Update the 2 records and the map</button>
+    <a class="btn" href="c.html#outside">Open <span class="mono">/import</span></a></div>
+</div>`;
+const talk = thread([
+  ['day', 'Yesterday'],
+  ['me', 'Which screens use the TextField component?', '17:20'],
+  ['agent', `<p>Sign in, Checkout and Settings. Settings uses it twice, in the profile form and the password form.</p>`, '17:20'],
+  ['day', 'Today'],
+  ['agent', `<p>I fetched <span class="mono">dev</span> and found commits that did not come through Studio. They change what was imported on 12 Dec.</p>${notice}
+    <p>Until they are updated, agents keep using the rest of the records. Only the parts above are out of date.</p>`, '09:12'],
+], '', 'Repository agent');
+root.innerHTML = shell({
+  agentPage: true, state: 'Out of date', repoState: 'Notice',
+  body: `<div class="agentpage">${talk}</div>`,
+});
+document.querySelector('.thread').scrollTop = 1e6;
+</script></body></html>

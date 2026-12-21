@@ -1,0 +1,204 @@
+# How the import wizard is built
+
+**Build plan · Decisions of 2026-12-20**
+
+This plan turns the import wizard design into work units.
+The design is [the brief](brief.md) together with [the mockups](mockups/index.html).
+Where this plan and the brief disagree, this plan is newer and wins.
+The import process itself is not settled yet, and a later decision may change units 5 to 8.
+
+## How the work reaches the base branch
+
+All work for this feature lands on one team branch, `feat/import-wizard`, cut from `dev`.
+Each work unit is built on its own branch from the team branch.
+A unit merges back into the team branch after its review passes, without asking the owner.
+The team branch merges into `dev` through one pull request, which waits for the owner's approval.
+After that merge, the owner's stack is reloaded and the acceptance check below runs.
+
+Each unit has one builder and one reviewer from the other model vendor.
+No separate plan document or plan review is written per unit, following the owner's decision of 2026-11-30.
+Units in the same wave own separate files, so they can run side by side.
+
+## Decisions this plan rests on
+
+The owner decided these on 2026-12-20.
+
+- Adding a repository starts nothing.
+  Twenty added repositories start no agents and no imports.
+- Opening a repository shows the Repository agent's conversation with a fixed greeting written by Studio.
+  The Repository agent starts only when the owner sends it a message or presses Start importing.
+- While a repository is not imported, its Command center shows a Start importing panel in place of widgets.
+- Start importing creates the import project and starts its Import lead.
+- The basic import has no skip.
+  Other agents and projects can run while it works.
+- The import project is a special kind of project.
+  Each repository has at most one, and it stays after the import finishes.
+- In the import project, the Command center tab is replaced by the Import center.
+  All other tabs of a project stay.
+- The Repository agent can do anything to a project that the owner can, such as messaging its lead.
+  It cannot create another import project.
+- The Extras step offers three paths:
+  - **Choose now** shows the grid of components against Tests and User interface, with a side panel for each cell.
+  - **As you go** imports nothing up front.
+    A test is indexed the first time an agent runs it, and a screen is recorded before an agent first changes it.
+    Each addition lands in the pull request of the work that touched it.
+  - **Skip extras** is a small button at the bottom right.
+- Estimates show complexity and elapsed time only.
+  They show no token counts and no share of the weekly allowance, and no new usage measuring is added.
+- Every other project's Command center is the repository's Command center, filtered to that project.
+  A chip reading "Filtering for" and the project name sits beside the Widgets button.
+  Its close button shows the whole repository until the owner leaves the project.
+- The `/import` command and the notices about commits pushed outside Studio are not part of this build.
+  The mockups mark them as such.
+- The old import path, where the Repository agent turns into an Import agent, is removed.
+  Each unit removes the old code its new code replaces.
+  A separate agent handles the wider removal of old code.
+- Screens are designed for a laptop only.
+
+The brief asked for a share of the weekly allowance, for `/import`, and for flagging every change on return.
+Those three parts of the brief are superseded by the decisions above.
+
+## What exists on `dev` that the build extends
+
+The file references below were read on `dev` at revision 616f982bb on 2026-12-20.
+Line numbers drift, so a builder searches for the named function.
+
+- `FileService.RepositorySetup` with the action `start_import` reaches `StartImport` in `src/server/internal/projects/direct_import.go`.
+  It creates a work project with an Import lead on the workflow `repository-import.json`.
+- The website's Start import panel is in `src/frontend/src/screens/repo.tsx`, in the agent column, with a `decide` function.
+- The add-repository dialog chains into a dialog that offers to start the Repository agent, in `src/frontend/src/screens/service.tsx`.
+- Sample mode creates a Repository agent by itself through `SampleRepoSetup` in the same file.
+- Opening a repository page runs a read-only scan on the client, through `useInventory`.
+  It starts no agent.
+- Discovery parts are stored in `import_discovery` and shown by `ImportDiscovery` in `src/frontend/src/screens/mission.tsx`.
+- The Import lead's questions about products, tests, design and previews are in `src/server/internal/requests/import_choice.go`.
+- `ProjectKind` has only `WORK` and `REPOSITORY`.
+  An import project is recognised today only by `import_request_id`.
+- The project tab row is built in `src/frontend/src/app.tsx`.
+  The end-result tab already relabels itself for import projects.
+- `ProjectCenter` and `RepoCenter` in `src/frontend/src/screens/center.tsx` hold different widget sets.
+  The repository's widgets take a repository and no project.
+- The only estimator is the architecture estimate in `src/server/internal/architecture/jobs.go`.
+  It covers the map agent only.
+
+## The work units
+
+### Wave 1: four units that start together
+
+**Unit 1. The import project kind.**
+This unit touches the contract and the server.
+
+- Add `PROJECT_KIND_IMPORT` to `src/contracts/proto`, with a database migration.
+- `StartImport` creates a project of that kind.
+- The server refuses a second import project for the same repository.
+- The Repository agent's role gains the project actions, except creating an import project.
+- Remove the old Import-agent path in `create_project.go` and its branch in the website.
+
+**Unit 2. Lazy repositories and Start importing.**
+This unit touches the website.
+
+- Remove the chained Repository-agent dialog after adding a repository.
+- Remove the Repository agent that sample mode creates by itself.
+- Show a fixed greeting from Studio in the agent column while no Repository agent exists.
+- Show the Start importing panel in `RealRepoCenter` and `SampleRepoCenter` while the repository is not imported.
+  The panel shows the file count, branch, last commit, machine and languages from the existing scan.
+- Start importing calls the existing `start_import` action and opens the new project's Import center.
+- Remove the old Start import and Skip panel in `repo.tsx`.
+- Remove the Skip path and the basic-setup delivery that only the Skip path uses, if nothing else uses them.
+
+**Unit 3. The time estimator.**
+This unit touches the contract and the server.
+
+- The scan reply gains an elapsed-time range and a complexity score for each part of the import.
+- A part's estimate multiplies a count from the scan by a fixed rate.
+- The first rates come from Studio's records of one repository, read on 2026-12-20:
+
+| Part | Rough rate |
+|---|---|
+| Discovery | about 2 minutes per 1,000 files |
+| Repository guide | about 80 minutes |
+| Tests | about 3 minutes of machine time per 100 tests |
+| Screens | about 40 minutes per screen |
+
+- The builder first checks which counts the scan already reports.
+  A count the scan lacks is added to the scan.
+- Every range is wide, because the rates come from a single repository.
+
+**Unit 4. The Command center filtered to a project.**
+This unit touches the website and does not depend on the import.
+
+- The repository's widgets accept an optional project.
+- A project's Command center becomes the repository's Command center with that project set.
+- The chip and its close button follow [the mockup](mockups/index.html), section 4.
+
+### Wave 2: two units that need unit 1
+
+**Unit 5. The Import center and the Discover step.**
+
+- For a project of the import kind, the `center` tab becomes the Import center.
+- The stepper reads Discover, Products, Extras and Import.
+- The Discover step reuses the architecture page's live graph and the existing discovery list.
+
+**Unit 6. The Products step.**
+
+- Product cards highlight their part of the map.
+- The selection answers the existing products question of the Import lead.
+- A repository with one product skips this step.
+- The Import lead's workflow does not change.
+
+### Wave 3: three units that need units 3 and 5
+
+**Unit 7. The Extras step.**
+
+- Build the grid, the side panel for each cell, the As you go path and the Skip extras button, following the mockups.
+- The grid's selection answers the existing questions about tests, design and previews.
+- As you go is stored as a setting of the import project.
+
+**Unit 8. Import as you go.**
+This unit is the least defined, so it starts with a short design inside the unit.
+
+- When a task runs a test that the index does not hold, the test is registered through the existing `register_tests`.
+- When a task is about to change a screen that has no record, the screen is recorded first.
+- Both additions land in that task's own pull request.
+- The import project keeps the count of what was added.
+
+**Unit 9. The progress view.**
+
+- Group the work into Needs you, Running, Done and Not in this import.
+- Build the groups from the discovery parts and the open requests.
+- Pair each percentage with the work it measures, using the existing staging of test and mockup imports.
+
+## How each unit is checked
+
+- The Go tests and the website type check pass on the host.
+- The screen works with sample data and against the real server.
+- A screen that a service does not offer hides itself, because the mock server's `RepositorySetup` is only a stub.
+- Screenshots are compared side by side with the mockups.
+- A unit that changes stored events or tool data also runs `pnpm live-check`.
+
+The acceptance check runs after the team branch merges into `dev`.
+The owner's stack is reloaded, and the sample repository is imported through the new flow from start to finish.
+
+## How the deployment modes differ
+
+The flow is the same in all [four deployment modes](../../modes.md).
+Discovery, the scan and as-you-go recording run on the client that holds the repository.
+The server stores the import project, the estimates and the records in every mode.
+In the multi-node modes, the Start importing panel names the machine that holds the repository.
+
+## Risks
+
+- Unit 8 is the least known, and it may need more than one unit.
+- Recording screens cost about 230 agents for 32 screens in the one measured import.
+  Both the screen estimates and As you go depend on that cost, so the import process may need its own fix first.
+- The removal of old code in units 1 and 2 may collide with the separate removal work.
+  Whichever agent touches a file first owns it.
+
+## Questions that are still open
+
+- Which vendor builds and which reviews.
+  The decision of 2026-12-06 gave building and reviewing to Codex, and it may have changed.
+- Whether the work runs in Herdr workers or inside Studio itself.
+- Whether the owner can mix paths on the Extras step, such as some extras now and the rest as you go.
+- Which path the Extras step opens on.
+- Whether the Deliverables tab stays beside the Import center or folds into it.
