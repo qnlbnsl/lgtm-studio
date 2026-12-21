@@ -141,6 +141,7 @@ const DECISIONS = [
   { file: 'live/terminal.tsx', decision: 'keep', why: 'button stylesheet classes', match: /^btn (?:primary|sm)$/ },
   { file: 'terminal-launch.tsx', text: 'btn sm', decision: 'keep', why: 'the default button stylesheet classes' },
   { file: 'ui.tsx', name: 'sample', decision: 'keep', why: 'example output of the mock review tool' },
+  { file: 'screens/start-import.tsx', within: 'LANGUAGE_OF', decision: 'keep', why: 'programming language names, the same in every language' },
 ];
 
 /** Attributes and component properties that a person reads or hears. */
