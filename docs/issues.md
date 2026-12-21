@@ -6205,3 +6205,21 @@ After those decisions, the schema and the design drop `where: server`.
 The rule holds in every deployment mode.
 It matters most in the remote modes, where the server is hosted for other people.
 In the local modes the server is the person's own, and the same rule keeps one behavior everywhere.
+
+## 2518. The desktop's copy of the website does not cover a server over HTTPS
+
+Found on 2026-12-20, by an independent review of pull request 198. State: open.
+
+The owner decided on 2026-12-20 that the desktop keeps its own copy of the website and keeps it current.
+Pull request 198 builds that copy.
+The copy is served only by the loopback forwarder, which runs only for a plain HTTP network address.
+A server over HTTPS, a server at a loopback address, the Docker Compose launcher and Personal never use the copy.
+Production servers use HTTPS, so the main case is not built.
+
+The review found sixteen further points.
+They include a download that fails behind a redirect or a private certificate authority, a failed update that sends the page load to the server, and open pages that share one pointer to the copy.
+[The website copy document](specs/2026-12-20-desktop-website-copy.md) lists all seventeen with the decisions that are the owner's.
+
+In the local modes, a plain HTTP server on the network uses the copy today.
+In the remote modes, no server uses it.
+
