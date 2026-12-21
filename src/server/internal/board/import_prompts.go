@@ -20,7 +20,7 @@ func importPreviewInstructions(ctx context.Context, q querier, project string) (
 	if err != nil {
 		return "", err
 	}
-	policy := "For [components:linked] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	policy := "For [components:linked] and [components:standalone] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
 	switch setup {
 	case "prepare":
 		policy = "Preview permission: Prepare when needed.\n" + policy

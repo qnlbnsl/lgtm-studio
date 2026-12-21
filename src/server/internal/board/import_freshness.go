@@ -90,6 +90,11 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 			if err != nil {
 				return [32]byte{}, err
 			}
+			if _, standalone := acceptance.ComponentChecks(checks); standalone {
+				for _, id := range acceptance.InventoryComponents(inventory) {
+					fmt.Fprintf(&scope, "\x00component:%s", id)
+				}
+			}
 			// Peer assignments may change without a new mockup revision.
 			// Bind the omitted screens to the scope so a newly unassigned
 			// screen can never inherit a pass from registration alone.
@@ -180,7 +185,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		}
 		// An unrelated screen may change without changing this team's
 		// digest, but dropping a retained inventory item still blocks delivery.
-		if reason, err := inventoryGap(ctx, q, project, r.ID); reason != "" || err != nil {
+		if reason, err := inventoryGap(ctx, q, project, r.ID, checks); reason != "" || err != nil {
 			return r.ID, reason, err
 		}
 		if reason, err := validateImportRecords(ctx, q, project, checks); reason != "" || err != nil {

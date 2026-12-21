@@ -28,6 +28,10 @@ test('paused work keeps every question, and a finished sprint does not hide an o
 test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {
   const [discovery, screens, tests] = group('running');
   expect(discovery.estimate).toBeUndefined();
+  expect(group('done')[1]).toMatchObject({ primary: 'components_verified', done: 46, total: 46, pct: 100, measures: [
+    { id: 'components_recorded', count: 46, total: 46 },
+    { id: 'components_verified', count: 46, total: 46 },
+  ] });
   expect(screens).toMatchObject({ primary: 'screens_verified', done: 12, total: 38, pct: 32, estimate: { low: 60, high: 120 } });
   expect(screens.measures).toEqual([
     { id: 'screens_recorded', count: 38, total: 38, pct: 100 },
@@ -186,4 +190,19 @@ test('documenting commands never adds executable work or blocks a mixed baseline
   });
   expect(mixed.groups.map(g => g.id)).toEqual(['done']);
   expect(mixed.overall).toMatchObject({ pct: 100, total: 3, done: 3, deliverables: 1, deliverablesDone: 1 });
+});
+
+test('a standalone component and a screen with the same identifier count separately and shared demos count once', () => {
+  const done = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'kit', component: 'kit', directory: 'kit/src', suite: '' };
+  const demo = { ...part, componentId: 'search', componentsRecorded: done, componentsVerified: done };
+  const input: ProgressInput = { ...empty, cells: [{ kind: 'interface', component: 'kit', selected: true }],
+    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
+      { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
+  const result = buildProgress(input);
+  expect(result.groups[0].items[0]).toMatchObject({ primary: 'interface_verified', done: 1, total: 2, pct: 50 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(buildProgress({ ...input, parts: [demo, { ...demo, sprintId: 'other' }] }).overall)
+    .toMatchObject({ done: 1, total: 1, pct: 100 });
 });

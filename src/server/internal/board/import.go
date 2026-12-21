@@ -64,6 +64,14 @@ func registrationTargets(text string) []string {
 
 func preserveRegistration(old, updated string) string {
 	replacements := registrationTargets(updated)
+	// Only the original placeholder can become a library-only deliverable.
+	// Keep concrete screen commitments and combined inventories intact.
+	if old == importStatement(importscope.Screens) && slices.Contains(replacements, "[components:standalone]") &&
+		!slices.ContainsFunc(replacements, func(tag string) bool {
+			return strings.HasPrefix(tag, "[screen:") || strings.HasPrefix(tag, "[screens:") || tag == "[components:linked]"
+		}) {
+		return updated
+	}
 	for _, tag := range registrationTargets(old) {
 		if slices.Contains(replacements, tag) {
 			continue
@@ -79,6 +87,8 @@ func preserveRegistration(old, updated string) string {
 		switch {
 		case strings.HasPrefix(tag, "[design:"):
 			outcome = "Studio lists the agreed design source."
+		case tag == "[components:standalone]":
+			outcome = "Each standalone component has a source and a working interactive demo."
 		case strings.HasPrefix(tag, "[components:"):
 			outcome = "Each component links to its source, interactive demo and screens."
 		}

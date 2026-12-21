@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -29,10 +30,14 @@ func importLinks(ctx context.Context, tx *store.Tx, project string, record *link
 	for _, screen := range record.Screens {
 		screens[screen.Id] = true
 	}
-	linked, complete := false, len(screens) > 0
+	var linked, standalone bool
+	complete := true
 	for _, goal := range goals {
-		for _, check := range acceptance.Checks("import", goal, "") {
-			linked = linked || acceptance.Tag(check, "components") != ""
+		checks := acceptance.Checks("import", goal, "")
+		hasLinked, hasStandalone := acceptance.ComponentChecks(checks)
+		linked = linked || hasLinked
+		standalone = standalone || hasStandalone
+		for _, check := range checks {
 			if id := acceptance.Tag(check, "screen"); id != "" && !screens[id] {
 				complete = false
 			}
@@ -41,8 +46,15 @@ func importLinks(ctx context.Context, tx *store.Tx, project string, record *link
 			}
 		}
 	}
-	if !linked {
+	if !linked && !standalone {
 		return "", nil
 	}
-	return acceptance.ComponentCoverage(record, complete), nil
+	var ids map[string]bool
+	if standalone {
+		ids, err = importscope.StandaloneComponents(ctx, tx, project)
+		if err != nil {
+			return "", err
+		}
+	}
+	return acceptance.ComponentCoverage(record, complete && (!linked || len(screens) > 0), ids), nil
 }

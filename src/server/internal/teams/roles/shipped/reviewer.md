@@ -15,6 +15,7 @@ Use only the product’s actual `data-*` attributes and string values.
 Check the visible and populated frame counts in `browser.before.frames` and, after clicks, `browser.after.frames`. Verify the expected content from the samples or a screenshot. The outer controls alone cannot prove a frame rendered.
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 For the integrated saved revision, omit `preview_id` and `route`. Verify the commit and inspect the saved page independently with `screen_id` or `component_id`.
+For `[components:standalone]`, check each inventoried source and exercise its own saved demo with desktop clicks that visibly change it. Check all applicable screen links. A standalone library needs no screens. For `[components:linked]`, check the linked demos and the assigned screens.
 Report missing evidence to the lead.
 
 For import verification, distinguish the browser's `diagnostics` from failed requests, exceptions and failed actions.

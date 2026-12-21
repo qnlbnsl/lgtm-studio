@@ -80,12 +80,13 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	return r.gap, r.repair, err
 }
 
-// browserResult is the outcome of the browser check of one review. Screens maps each screen the review
-// checked to whether every observation it needs is present.
+// Each result records which assigned screens and component demos have all
+// the browser observations required by this review.
 type browserResult struct {
-	gap     string
-	repair  bool
-	screens map[string]bool
+	gap        string
+	repair     bool
+	screens    map[string]bool
+	components map[string]bool
 }
 
 // browserCheck is the server's own check of what a reviewer saw. The progress of an import counts a
@@ -100,10 +101,10 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	if err != nil {
 		return none, err
 	}
-	var linked, required, clicks bool
+	linked, standalone := acceptance.ComponentChecks(checks)
+	var required, clicks bool
 	clickTargets := map[string]bool{}
 	for _, c := range checks {
-		linked = linked || acceptance.Tag(c, "components") != ""
 		required = required || acceptance.Tag(c, "screens") != ""
 		if requiresClick(c) {
 			if key := acceptance.Tag(c, "screen"); key != "" {
@@ -113,7 +114,7 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 			}
 		}
 	}
-	if !linked && !required && len(screens) == 0 {
+	if !standalone && !linked && !required && len(screens) == 0 {
 		return none, nil
 	}
 	var raw []byte
@@ -131,9 +132,22 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 	// A component assignment owns demos independently from the screens
 	// retained in the same record. Other assignments never inherit them.
 	demos := map[string]bool{}
+	assignedDemos := map[string]bool{}
+	if standalone {
+		for _, id := range acceptance.InventoryComponents(inventory) {
+			assignedDemos[id] = true
+			demos["demo:"+id] = true
+		}
+		if screens == nil && !required && !linked {
+			// A retained page from a separate assignment needs no new review.
+			screens = map[string]bool{}
+		}
+	}
 	if linked {
 		for _, demo := range m.Components {
-			demos["demo:"+demo.Id] = true
+			if len(demo.ScreenIds) > 0 {
+				demos["demo:"+demo.Id] = true
+			}
 		}
 	}
 	// Reuse observations only after comparing the record actually viewed.
@@ -250,13 +264,16 @@ func browserCheck(ctx context.Context, q querier, project, sprint string, submis
 		}
 		checked[page.Id] = len(gaps) == before
 	}
+	components := map[string]bool{}
 	for _, demo := range m.Components {
 		if demos["demo:"+demo.Id] {
-			check(previewKey{"demo:" + demo.Id, "", "desktop"}, false)
+			before := len(gaps)
+			check(previewKey{"demo:" + demo.Id, "", "desktop"}, assignedDemos[demo.Id])
+			components[demo.Id] = len(gaps) == before
 		}
 	}
 	if len(gaps) == 0 {
-		return browserResult{screens: checked}, nil
+		return browserResult{screens: checked, components: components}, nil
 	}
-	return browserResult{screens: checked, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
+	return browserResult{screens: checked, components: components, gap: fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", "))}, nil
 }

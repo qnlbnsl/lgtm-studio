@@ -762,7 +762,7 @@ message ImportLeftOut {
   string answer = 3;
 }
 
-// ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+// ImportProgressPart attaches counts to a screen, a standalone component or a group of tests.
 message ImportProgressPart {
   // The assignment, when the sprint names the screens or explicitly names this suite.
   string sprint_id = 1;
@@ -790,8 +790,14 @@ message ImportProgressPart {
   string testing_stage = 11;
   // The linked run state, independent of how many items have run.
   string run_state = 12;
-  // True if a completed screen assignment needs a fresh review.
+  // True if a completed interface assignment needs a fresh review.
   bool acceptance_stale = 13;
+  // The standalone component identifier, distinct from the selected directory.
+  string component_id = 14;
+  // Standalone components recorded with a source and a separate demo.
+  ImportMeasure components_recorded = 15;
+  // Standalone components whose demo passed browser verification.
+  ImportMeasure components_verified = 16;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.
@@ -808,6 +814,10 @@ message GetImportProgressResponse {
   repeated ImportLeftOut left_out = 5;
   // Counts for the selected work rows.
   repeated ImportProgressPart parts = 6;
+  // Distinct components recorded from the standalone inventories.
+  ImportMeasure components_recorded = 7;
+  // Components verified by all assignments that own them.
+  ImportMeasure components_verified = 8;
 }
 
 // GetWorkflowRequest names a project.

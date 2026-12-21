@@ -79,13 +79,17 @@ func measure(count, total int, known bool) *webv1.ImportMeasure {
 // A named target is useful even before inventory, but only an inventory answer
 // closes the denominator. An explicit "none" is different from an absent line.
 func screenInventory(checks []*acceptance.Check, text string) (selected, complete bool) {
+	linked, standalone := acceptance.ComponentChecks(checks)
 	for _, c := range checks {
-		if acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "components") != "" {
+		if acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "screen") != "" || linked {
 			selected = true
 		}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		if list, ok := strings.CutPrefix(strings.TrimSpace(line), "Screens:"); ok && strings.TrimSpace(list) != "" {
+			if standalone && !selected && emptyScreenInventory.MatchString(strings.TrimSpace(list)) {
+				continue
+			}
 			return true, true
 		}
 	}
@@ -144,9 +148,13 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 	// A combined mockup may cover several components. Use a linked source
 	// directory only when it is unambiguous. The mockup page is the fallback.
 	sources := map[string]string{}
+	componentSources := map[string]string{}
 	for _, component := range record.Components {
 		if component.SourcePath == "" {
 			continue
+		}
+		if component.DemoPath != "" && component.DemoPath != component.SourcePath {
+			componentSources[component.Id] = path.Dir(component.SourcePath)
 		}
 		for _, id := range component.ScreenIds {
 			dir := path.Dir(component.SourcePath)
@@ -165,21 +173,26 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		recorded[page.Id] = dir
 	}
 	inventory, saved, missing := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	complete := true
+	complete, hasScreens := true, false
+	components := newComponentProgress()
 	var exclusions string
 	var readExclusions bool
 	for _, sp := range sprints {
 		checks := acceptance.Checks("sprint/"+sp.id, sp.goal, "")
 		selected, known := screenInventory(checks, sp.inventory)
-		if !selected {
+		_, standalone := acceptance.ComponentChecks(checks)
+		if !selected && !standalone {
 			continue
 		}
-		complete = complete && known
+		if selected {
+			hasScreens = true
+			complete = complete && known
+		}
 		ids, err := assignedScreens(ctx, q, project, sp.id, sp.inventory, checks)
 		if err != nil {
 			return err
 		}
-		var passed map[string]bool
+		var passed, demos map[string]bool
 		// An incomplete verdict or hold releases the worker but keeps the
 		// submission. Only observations keyed to today's scope can be reused.
 		retained := false
@@ -209,10 +222,16 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 					return err
 				}
 				if !result.repair {
-					passed = result.screens
+					passed, demos = result.screens, result.components
 					stale = stale && result.gap != ""
 				}
 			}
+		}
+		if standalone {
+			components.add(out, extras, sp.id, acceptance.InventoryComponents(sp.inventory), componentSources, demos, stale)
+		}
+		if !selected {
+			continue
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		if len(ids) == 0 {
@@ -238,7 +257,11 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			out.Parts = append(out.Parts, part)
 		}
 	}
-	known := complete && len(out.Parts) > 0
+	components.totals(out)
+	if components.selected && !hasScreens {
+		return nil
+	}
+	known := complete && hasScreens
 	out.ScreensRecorded = measure(len(saved), len(inventory), known)
 	out.ScreensVerified = measure(len(inventory)-len(missing), len(inventory), known)
 	return nil
