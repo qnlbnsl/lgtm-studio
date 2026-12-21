@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 // A client that waits for its join leaves the state folder's lock to lgtm-client join, logs one
@@ -37,7 +38,7 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 	}
 	quiet("without an identity")
 	// The join takes the folder while the client waits.
-	join, err := state.Open(opts.StateDir)
+	join, err := statetest.Folder(t, opts.StateDir)
 	if err != nil {
 		t.Fatalf("the join could not take the state folder while the client waited: %v", err)
 	}

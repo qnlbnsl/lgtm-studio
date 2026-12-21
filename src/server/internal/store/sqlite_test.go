@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func openLocalDB(t *testing.T, path string) *Store {
@@ -280,12 +282,12 @@ func TestSQLiteReadDeadline(t *testing.T) {
 		}
 		select {
 		case <-read.Done():
-		case <-time.After(time.Second):
+		case <-time.After(testtime.Prompt(t, time.Second)):
 			t.Fatal("read outlived its caller deadline")
 		}
 		// The expired transaction must release its snapshot even before
 		// this idle callback returns. There is only one reader to acquire.
-		wait, release := context.WithTimeout(t.Context(), time.Second)
+		wait, release := context.WithTimeout(t.Context(), testtime.Prompt(t, time.Second))
 		defer release()
 		conn, err := s.sqlite.readers.Conn(wait)
 		if err != nil {

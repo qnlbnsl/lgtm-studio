@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -77,7 +78,7 @@ func TestInstallOutputSplitsAtPieceLimit(t *testing.T) {
 func TestReplayFitsAnOlderInstallPiece(t *testing.T) {
 	t.Parallel()
 	const pieceLimit = 32 << 10
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "client.db"), 0o600, nil)
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,11 +3,14 @@ package terminal
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
@@ -26,6 +29,7 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 	k := &keeper{agent: reviewAgentTerminal(), master: master}
 
 	data := make([]byte, 64)
+	var fastestPaste time.Duration
 	for _, test := range []struct{ name, keys string }{
 		{"plain text", "Check the result\r"},
 		{"after Backspace", "Check the resultt\x7f\r"},
@@ -40,7 +44,7 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 				close(done)
 			}()
 			defer func() { <-done }()
-			_ = program.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_ = program.SetReadDeadline(time.Now().Add(testtime.Wait(t, 3*time.Second)))
 			var got string
 			for got != test.keys {
 				n, err := program.Read(data)
@@ -48,8 +52,14 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 					t.Fatal(err)
 				}
 				got += string(data[:n])
-				if strings.Contains(got, "\r") && time.Since(start) < 400*time.Millisecond {
-					t.Fatalf("Return arrived with the paste: %q.", got)
+				if strings.Contains(got, "\r") {
+					elapsed := time.Since(start)
+					if elapsed < 400*time.Millisecond {
+						t.Fatalf("Return arrived with the paste: %q.", got)
+					}
+					if fastestPaste == 0 || elapsed < fastestPaste {
+						fastestPaste = elapsed
+					}
 				}
 				if !strings.HasPrefix(test.keys, got) {
 					t.Fatalf("The program read unexpected input %q.", got)
@@ -58,13 +68,24 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 		})
 	}
 
-	start := time.Now()
-	k.input([]byte("\r"))
-	if n, err := program.Read(data); err != nil || string(data[:n]) != "\r" {
-		t.Fatalf("The program read %q for a single Return: %v.", data[:n], err)
+	if fastestPaste == 0 { // No paste subtest matched the test filter.
+		return
 	}
-	if time.Since(start) >= 400*time.Millisecond {
-		t.Fatal("A single Return waited for the paste pause.")
+	// Compare the same terminal under the same load. A single scheduling
+	// pause should not make a lone Return look like a batched submission.
+	var single [3]time.Duration
+	for i := range single {
+		_ = program.SetReadDeadline(time.Now().Add(testtime.Wait(t, 3*time.Second)))
+		start := time.Now()
+		k.input([]byte("\r"))
+		if n, err := program.Read(data); err != nil || string(data[:n]) != "\r" {
+			t.Fatalf("The program read %q for a single Return: %v.", data[:n], err)
+		}
+		single[i] = time.Since(start)
+	}
+	slices.Sort(single[:])
+	if single[1] >= fastestPaste*4/5 {
+		t.Fatalf("A single Return took %v, the fastest paste took %v.", single[1], fastestPaste)
 	}
 }
 

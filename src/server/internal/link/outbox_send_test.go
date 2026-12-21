@@ -25,6 +25,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -571,7 +572,7 @@ func TestCommandSendDeadline(t *testing.T) {
 			default:
 			}
 			if err := storetest.Receive(t, "the flow-controlled flush ending", flush.done); err == nil ||
-				time.Now().Before(flush.deadline) || time.Since(flush.deadline) > time.Second {
+				time.Now().Before(flush.deadline) || time.Since(flush.deadline) > testtime.Prompt(t, time.Second) {
 				t.Error("The flow-controlled flush did not fail when its shorter deadline elapsed.")
 			}
 			storetest.Receive(t, "Open closing after the write deadline", probe.closed)

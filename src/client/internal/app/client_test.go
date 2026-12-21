@@ -33,6 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -187,7 +188,7 @@ func appContext(t *testing.T) context.Context {
 
 func appFolder(t *testing.T, dir string) *state.Folder {
 	t.Helper()
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not prepare or reacquire the fixture state folder: %v", err)
 	}
@@ -196,8 +197,8 @@ func appFolder(t *testing.T, dir string) *state.Folder {
 
 func closeAppFolder(t *testing.T, f *state.Folder) {
 	t.Helper()
-	if f.Close() != nil {
-		t.Fatal("could not close the fixture state folder")
+	if err := statetest.CloseFolder(t, f); err != nil {
+		t.Fatalf("could not release the fixture state folder: %v", err)
 	}
 }
 
@@ -213,7 +214,7 @@ func seedApp(t *testing.T, opts Options, p *appPeer, mismatch bool) {
 	if mismatch {
 		machineKey = p.pub
 	}
-	store, err := link.CreateStore(f, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, f, link.StoreOptions{})
 	if err != nil || store.Close() != nil {
 		t.Fatal("could not prepare the fixture store")
 	}
@@ -409,7 +410,7 @@ func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
 			if err != nil || saved.MachineID != appMachineID || !bytes.Equal(saved.ClientPublicKey, req.GetMachinePublicKey()) {
 				t.Error("the published identity does not describe the verified enrollment")
 			}
-			store, err := link.OpenStore(f, link.StoreOptions{})
+			store, err := statetest.Store(t, link.OpenStore, f, link.StoreOptions{})
 			if err != nil || store.Close() != nil {
 				t.Error("the published identity does not have a usable store")
 			}
@@ -628,7 +629,7 @@ func TestAppLogRedactsSecrets(t *testing.T) {
 }
 
 func TestAppPreservesStateOnRemoval(t *testing.T) {
-	// Serial. A concurrent fork can retain the folder lock between enrollment, removal and reopening.
+	t.Parallel()
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 		if err := p.challenge(stream); err != nil {
@@ -782,7 +783,7 @@ func TestAppRunStoreStatus(t *testing.T) {
 
 func seedExhaustedAppStore(t *testing.T, path string) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{})
 	if err != nil {
 		t.Fatal("could not open the fixture database")
 	}

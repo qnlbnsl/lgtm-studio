@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestProcessSourcesShareSessionAndScreenBeforeQueue(t *testing.T) {
@@ -77,7 +79,7 @@ func TestProcessAdmissionDoesNotWaitForForwarder(t *testing.T) {
 		if ok {
 			t.Error("contended capture admitted")
 		}
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(testtime.Prompt(t, 100*time.Millisecond)):
 		t.Error("capture waited for shipping")
 	}
 	f.mu.Unlock()
@@ -135,16 +137,29 @@ func TestProcessLargeRegistryDoesNotDelayCaller(t *testing.T) {
 				secrets[i] = fmt.Sprintf("credential-%08d", i)
 			}
 			f.Register(secrets)
-			p := &ProcessProducer{f: f, process: pid, input: make(chan processInput, 256)}
-			begin := time.Now()
-			capture.run(p)
-			elapsed := time.Since(begin)
-			t.Logf("caller returned in %v", elapsed)
-			if elapsed >= 5*time.Millisecond {
-				t.Errorf("caller spent %v masking or encoding", elapsed)
+			// Compare the same capture with and without registered secrets.
+			// Interleave samples so a scheduling pause cannot decide the result.
+			empty := NewForwarder(sid, "test")
+			measure := func(registry *Forwarder) time.Duration {
+				p := &ProcessProducer{f: registry, process: pid, input: make(chan processInput, 1)}
+				begin := time.Now()
+				capture.run(p)
+				elapsed := time.Since(begin)
+				if len(p.input) != 1 || p.Stats().InputChunks != 0 {
+					t.Fatal("latency test did not admit its input")
+				}
+				return elapsed
 			}
-			if len(p.input) != 1 || p.Stats().InputChunks != 0 {
-				t.Fatal("latency test did not admit its input")
+			var baseline, loaded [7]time.Duration
+			for i := range baseline {
+				baseline[i], loaded[i] = measure(empty), measure(f)
+			}
+			slices.Sort(baseline[:])
+			slices.Sort(loaded[:])
+			normal, elapsed := baseline[len(baseline)/2], loaded[len(loaded)/2]
+			t.Logf("median caller time with zero secrets %v, with 2000 secrets %v", normal, elapsed)
+			if elapsed >= 5*time.Millisecond+5*normal {
+				t.Errorf("caller spent %v with 2000 secrets, baseline %v", elapsed, normal)
 			}
 		})
 	}

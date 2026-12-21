@@ -7,6 +7,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestAppendReadAndReopen(t *testing.T) {
@@ -21,7 +24,7 @@ func TestAppendReadAndReopen(t *testing.T) {
 	}
 	select {
 	case <-changed:
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("Changed did not signal after Append")
 	}
 	input[0] = 'X' // the store must have copied the payload
@@ -233,7 +236,7 @@ func TestAppendRefusesWhenFull(t *testing.T) {
 		setNext(t, f2.Paths().Store, c.start)
 		if c.start > math.MaxInt64+1 {
 			before := readBytes(t, f2.Paths().Store)
-			opened, err := OpenStore(f2, StoreOptions{})
+			opened, err := statetest.Store(t, OpenStore, f2, StoreOptions{})
 			if opened != nil {
 				defer opened.Close()
 			}

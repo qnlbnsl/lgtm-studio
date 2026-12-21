@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func privateDir(t *testing.T) string {
@@ -200,8 +202,8 @@ func TestLoadRefusesNonRegular(t *testing.T) {
 			if !errors.Is(err, ErrKeyNotRegular) {
 				t.Errorf("%s: Load error %v, want ErrKeyNotRegular", name, err)
 			}
-		case <-time.After(time.Second):
-			t.Errorf("%s: Load did not return within 1 second", name)
+		case <-time.After(testtime.Prompt(t, time.Second)):
+			t.Errorf("%s: Load did not return before the deadline", name)
 		}
 	}
 }

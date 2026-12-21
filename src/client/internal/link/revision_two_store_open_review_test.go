@@ -13,6 +13,8 @@ import (
 	"time"
 
 	boltErrors "go.etcd.io/bbolt/errors"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 func TestRevisionTwoStoreOpenErrorClassification(t *testing.T) {
@@ -62,7 +64,7 @@ func TestRevisionTwoStoreOpenPermissionFailure(t *testing.T) {
 					t.Fatalf("fixture open returned %v, want a permission error", err)
 				}
 
-				store, err := OpenStore(f.opts.Folder, StoreOptions{})
+				store, err := statetest.Store(t, OpenStore, f.opts.Folder, StoreOptions{})
 				if store != nil {
 					_ = store.Close()
 				}

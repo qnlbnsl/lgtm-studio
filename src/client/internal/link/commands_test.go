@@ -24,7 +24,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -688,7 +688,7 @@ func stateCommand(n int, expires time.Time, revision uint64, approval linkv1.App
 }
 
 func TestCommandStateAndUnknownAction(t *testing.T) {
-	// Serial. A fork can retain the store lock across the reopen while the simulated clock advances.
+	t.Parallel()
 	t.Run("revision and unsupported action", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
@@ -1189,7 +1189,7 @@ func TestDeclineSurvivesKillBeforeFinish(t *testing.T) {
 				t.Fatal(err)
 			}
 			killReceiptChild(t, dir, tc.mode)
-			folder, err := state.Open(dir)
+			folder, err := statetest.Folder(t, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1261,7 +1261,7 @@ func killReceiptChild(t *testing.T, dir, mode string) {
 }
 
 func holdReceiptCommitInChild(t *testing.T, mode string) {
-	folder, err := state.Open(os.Getenv("LGTM_TEST_DECLINE_KILL_STATE"))
+	folder, err := statetest.Folder(t, os.Getenv("LGTM_TEST_DECLINE_KILL_STATE"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -87,7 +88,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 				}
 				setNext(t, f.file(), uint64(math.MaxInt64)+2)
 				before := readBytes(t, f.file())
-				store, err := OpenStore(f.opts.Folder, StoreOptions{})
+				store, err := statetest.Store(t, OpenStore, f.opts.Folder, StoreOptions{})
 				if store != nil {
 					_ = store.Close()
 				}

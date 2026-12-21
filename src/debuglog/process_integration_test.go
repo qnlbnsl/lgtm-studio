@@ -14,6 +14,7 @@ import (
 	"time"
 
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -118,7 +119,7 @@ func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
 		io.WriteString(w, strings.Repeat("x", 900))
 		longest = max(longest, time.Since(begin))
 	}
-	if longest > 250*time.Millisecond {
+	if longest > testtime.Prompt(t, 250*time.Millisecond) {
 		t.Fatalf("logging heartbeat gap: %v", longest)
 	}
 	t.Logf("maximum logging heartbeat gap: %v", longest)

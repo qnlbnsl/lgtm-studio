@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -25,7 +26,7 @@ func TestExpiredFolderCommandWhileInspectionIsHeld(t *testing.T) {
 		expired.ExpiresAt = timestamppb.New(time.Now().Add(-time.Second))
 		// Seed a completed inspection from before its expiry. The server has
 		// acknowledged its report and can retry the original command unchanged.
-		store, err := OpenStore(peer.opts.Folder, StoreOptions{})
+		store, err := statetest.Store(t, OpenStore, peer.opts.Folder, StoreOptions{})
 		if err != nil {
 			t.Fatal("could not open the store to seed the saved folder receipt")
 		}

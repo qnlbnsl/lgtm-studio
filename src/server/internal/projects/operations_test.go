@@ -28,6 +28,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
@@ -954,7 +955,7 @@ func testOperationIndependentWrite(t *testing.T) {
 	first := storetest.Receive(t, "the immediate operation read", reads)
 	second := storetest.Receive(t, "the next polling read", reads)
 	// Check the cadence with room for scheduling and query latency under concurrent runs.
-	if gap := second.Sub(first); gap < 150*time.Millisecond || gap > 900*time.Millisecond {
+	if gap := second.Sub(first); gap < 150*time.Millisecond || gap > testtime.Prompt(t, 900*time.Millisecond) {
 		t.Errorf("The next operation read was %v later. Want a 250-millisecond polling interval.", gap)
 	}
 

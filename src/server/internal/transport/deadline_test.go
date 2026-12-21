@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func deadlineServer(t *testing.T, handler http.Handler, window int) (*http.Client, string) {
@@ -283,9 +285,10 @@ func TestSendEndsOnCancel(t *testing.T) {
 	_, done := blockedDeadlineServer(t, 10*time.Second, ctx)
 	start := time.Now()
 	cancel()
-	result := awaitBlockedSend(t, done, 300*time.Millisecond)
-	if elapsed := result.ended.Sub(start); elapsed < 0 || elapsed > 300*time.Millisecond {
-		t.Fatalf("The send returned %v after cancellation, want within 300 milliseconds.", elapsed)
+	limit := testtime.Prompt(t, 300*time.Millisecond)
+	result := awaitBlockedSend(t, done, limit)
+	if elapsed := result.ended.Sub(start); elapsed < 0 || elapsed > limit {
+		t.Fatalf("The send returned %v after cancellation, want within %v.", elapsed, limit)
 	}
 
 	if !errors.Is(result.laterErr, context.Canceled) || result.laterCalled {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"golang.org/x/sys/unix"
 )
 
@@ -187,7 +188,7 @@ func TestStopDuringPreviewSandboxCheck(t *testing.T) {
 		if result != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 			t.Fatal(result)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("a stop was blocked by the sandbox check")
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED)

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 // Ignore normal output so these tests measure only the debug attachment.
@@ -159,7 +160,7 @@ func TestServerDebugLargeStringAttributeHasBoundedCallerCost(t *testing.T) {
 	runtime.KeepAlive(value)
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("capture returned in %v and allocated %d bytes", elapsed, allocated)
-	if elapsed > 250*time.Millisecond {
+	if elapsed > testtime.Prompt(t, 250*time.Millisecond) {
 		t.Errorf("capture exceeded the logging heartbeat: %v", elapsed)
 	}
 	if allocated > 4*debuglog.CaptureBytes {

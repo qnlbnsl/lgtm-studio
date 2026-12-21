@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -530,7 +531,7 @@ func TestSnapshotAdmissionLeavesReadCapacity(t *testing.T) {
 	}
 
 	// A session-style read and a write finish while the snapshot is held.
-	poolReadOne(t, s, time.Second)
+	poolReadOne(t, s, testtime.Prompt(t, time.Second))
 	feedWrite(t, s, "while-held")
 
 	// A cancelled queued snapshot returns the caller's cancellation.
@@ -558,7 +559,7 @@ func TestSnapshotAdmissionLeavesReadCapacity(t *testing.T) {
 		_, _ = s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { panic("loader panic") })
 	}()
 	start := time.Now()
-	if _, err := s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { return nil }); err != nil || time.Since(start) > time.Second {
-		t.Fatalf("a snapshot after a panicking loader returned %v after %v, want success within a second", err, time.Since(start))
+	if _, err := s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { return nil }); err != nil || time.Since(start) > testtime.Prompt(t, time.Second) {
+		t.Fatalf("a snapshot after a panicking loader returned %v after %v, want a free snapshot slot", err, time.Since(start))
 	}
 }

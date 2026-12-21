@@ -24,7 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -95,7 +95,7 @@ func requireRevisionTwoReceipt(t *testing.T, raw, state string, standing bool, e
 }
 
 func TestRevisionTwoReceiptWatermarks(t *testing.T) {
-	// Serial. A fork can retain the read lock while the simulated clock exhausts the store reopen timeout.
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		outcome   linkv1.CommandOutcome
@@ -255,7 +255,7 @@ const (
 )
 
 func runInterruptedReceiptChild(t *testing.T, dir string) {
-	folder, err := state.Open(dir)
+	folder, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatal("could not open the child receipt store")
 	}
@@ -327,7 +327,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 			t.Fatal("could not close the initial store before the child starts")
 		}
 		killInterruptedReceiptChild(t, dir)
-		folder, err := state.Open(dir)
+		folder, err := statetest.Folder(t, dir)
 		if err != nil {
 			t.Fatal("could not reopen the store after the kill")
 		}
@@ -565,7 +565,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 				cmd.GetId():                       tc.raw,
 			})
 			before := readBytes(t, path)
-			store, err := OpenStore(folder, StoreOptions{})
+			store, err := statetest.Store(t, OpenStore, folder, StoreOptions{})
 			if err == nil {
 				err = store.prepareRun()
 				if err == nil {

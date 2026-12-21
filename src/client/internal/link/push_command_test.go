@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	bolt "go.etcd.io/bbolt"
@@ -99,7 +100,7 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 
 	// The store's parent-ownership gate is tested separately. This fixture exercises the command
 	// and its durable receipt against an isolated database even in a user namespace.
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "client.db"), 0o600, nil)
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -410,7 +411,7 @@ func TestLifecycleCancellationDoesNotWaitForCleanup(t *testing.T) {
 	for i, ctx := range streams {
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(testtime.Prompt(t, time.Second)):
 			t.Fatalf("Phase %d did not receive shutdown while cleanup was held.", i)
 		}
 		got := context.Cause(ctx)

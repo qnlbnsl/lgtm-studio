@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -153,7 +154,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if checkCanceled.Result() == nil {
 			t.Error("A canceled, unpublished candidate started Welcome.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("A canceled candidate did not leave the occupied machine gate.")
 	}
 
@@ -169,7 +170,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if other.Result() != nil {
 			t.Error("An unrelated admission failed while the first machine was committing.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("An unresolved admission blocked a different machine.")
 	}
 
@@ -190,7 +191,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if admittedC.Result() != nil {
 			t.Fatal("Admission failed during a held transport write.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("The first-write permit held the admission gate across the transport.")
 	}
 }
@@ -242,7 +243,7 @@ func TestHubWakeCoalesces(t *testing.T) {
 	}()
 	select {
 	case <-woke:
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		select {
 		case <-a.Wake():
 		default:
@@ -287,7 +288,7 @@ func TestHubWakeCoalesces(t *testing.T) {
 	})
 	select {
 	case <-removed.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("Wake or removal waited for the machine's admission gate.")
 	}
 	release()

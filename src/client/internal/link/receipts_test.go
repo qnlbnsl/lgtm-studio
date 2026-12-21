@@ -12,6 +12,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -154,7 +155,7 @@ func TestStartedFromEarlierRunIsInterrupted(t *testing.T) {
 			}
 			id := scanCommand(1, 1, exp).GetId()
 			putReceipts(t, folder.Paths().Store, map[string]string{id: tc.raw})
-			store, err := OpenStore(folder, opts)
+			store, err := statetest.Store(t, OpenStore, folder, opts)
 			if err == nil {
 				err = store.prepareRun()
 				if closeErr := store.Close(); closeErr != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -280,7 +281,7 @@ func TestLinkReadCanFinishBeforeTerminalStatus(t *testing.T) {
 				select {
 				case err := <-done:
 					receiveEnded <- err
-				case <-time.After(time.Second):
+				case <-time.After(testtime.Prompt(t, time.Second)):
 					receiveEnded <- nil
 					return connect.NewError(connect.CodeInternal, errors.New("The reader did not leave the handler."))
 				}

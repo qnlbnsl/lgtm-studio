@@ -23,6 +23,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -86,7 +87,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				before = appFile(t, paths.Store)
 			case "invalid required event":
 				folder := appFolder(t, opts.StateDir)
-				store, err := link.OpenStore(folder, link.StoreOptions{})
+				store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 				if err != nil {
 					t.Fatal("could not open the process fixture store")
 				}
@@ -258,7 +259,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		}
 		folder := appFolder(t, opts.StateDir)
 		defer closeAppFolder(t, folder)
-		store, err := link.OpenStore(folder, link.StoreOptions{})
+		store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 		if err != nil {
 			t.Fatal("the recreated history did not reopen")
 		}
@@ -431,7 +432,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			t.Error("the client exited without handing off its restart result")
 		}
 
-		db, err := bolt.Open(paths.Store, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+		db, err := statetest.Bolt(t, paths.Store, bolt.Options{ReadOnly: true})
 		if err != nil {
 			t.Fatal("could not inspect the restarted process's closed database")
 		}
@@ -506,7 +507,7 @@ func runRecoveryProcess(t *testing.T, binaryPath string, opts Options) (*bytes.B
 
 func editRecoveryProcessStore(t *testing.T, path string, update func(*bolt.Tx) error) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{})
 	if err != nil {
 		t.Fatal("could not open the process fixture database")
 	}

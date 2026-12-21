@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 // runChild runs the test binary again as a helper process in the given mode and returns its output.
@@ -47,7 +47,7 @@ func TestHelperStoreProcess(t *testing.T) {
 		return
 	}
 	dir := os.Getenv("LGTM_TEST_DIR")
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		fmt.Println("state error:", err)
 		os.Exit(3)
@@ -56,9 +56,9 @@ func TestHelperStoreProcess(t *testing.T) {
 	case "open-check":
 		var s *Store
 		if os.Getenv("LGTM_TEST_FUNC") == "create" {
-			s, err = CreateStore(f, StoreOptions{})
+			s, err = statetest.Store(t, CreateStore, f, StoreOptions{})
 		} else {
-			s, err = OpenStore(f, StoreOptions{})
+			s, err = statetest.Store(t, OpenStore, f, StoreOptions{})
 		}
 		switch {
 		case s != nil && err == nil:
@@ -76,12 +76,12 @@ func TestHelperStoreProcess(t *testing.T) {
 				os.Exit(86)
 			}
 		}
-		CreateStore(f, StoreOptions{})
+		statetest.Store(t, CreateStore, f, StoreOptions{})
 		os.Exit(0)
 	case "create-or-open":
-		s, err := OpenStore(f, StoreOptions{})
+		s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 		if errors.Is(err, ErrStoreMissing) {
-			s, err = CreateStore(f, StoreOptions{})
+			s, err = statetest.Store(t, CreateStore, f, StoreOptions{})
 		}
 		if err != nil {
 			fmt.Println("error:", err)
@@ -91,9 +91,9 @@ func TestHelperStoreProcess(t *testing.T) {
 		s.Close()
 		os.Exit(0)
 	case "append-loop":
-		s, err := OpenStore(f, StoreOptions{})
+		s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 		if errors.Is(err, ErrStoreMissing) {
-			s, err = CreateStore(f, StoreOptions{})
+			s, err = statetest.Store(t, CreateStore, f, StoreOptions{})
 		}
 		if err != nil {
 			fmt.Println("error:", err)
@@ -109,9 +109,9 @@ func TestHelperStoreProcess(t *testing.T) {
 			fmt.Println("n", n)
 		}
 	case "receipt-loop":
-		s, err := OpenStore(f, StoreOptions{})
+		s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 		if errors.Is(err, ErrStoreMissing) {
-			s, err = CreateStore(f, StoreOptions{})
+			s, err = statetest.Store(t, CreateStore, f, StoreOptions{})
 		}
 		if err != nil {
 			fmt.Println("error:", err)
@@ -158,13 +158,13 @@ func TestOpenStoreCrashDuringCreation(t *testing.T) {
 			if !errors.As(err, &ee) || ee.ExitCode() != 86 {
 				t.Fatalf("the child did not stop at %s: %v %q", step, err, out)
 			}
-			f, err = state.Open(dir)
+			f, err = statetest.Folder(t, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { f.Close() })
 			placed := step == "placed" || step == "dir-synced"
-			s, err := OpenStore(f, StoreOptions{})
+			s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 			if placed {
 				if err != nil || s == nil || s.Next() != 1 || s.Len() != 0 {
 					t.Fatalf("OpenStore after %s gave %v, %v", step, s, err)
@@ -177,7 +177,7 @@ func TestOpenStoreCrashDuringCreation(t *testing.T) {
 				if _, err := os.Lstat(f.Paths().Store); !os.IsNotExist(err) {
 					t.Fatalf("OpenStore made the file: %v", err)
 				}
-				s, err = CreateStore(f, StoreOptions{})
+				s, err = statetest.Store(t, CreateStore, f, StoreOptions{})
 				if err != nil || s == nil || s.Next() != 1 {
 					t.Fatalf("CreateStore after %s gave %v, %v", step, s, err)
 				}
@@ -244,11 +244,11 @@ func TestStoreKillKeepsEveryNumberedEvent(t *testing.T) {
 		if last > printed {
 			printed = last
 		}
-		f, err := state.Open(dir)
+		f, err := statetest.Folder(t, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := OpenStore(f, StoreOptions{})
+		s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 		if err != nil || s == nil {
 			t.Fatalf("round %d: OpenStore after a kill gave %v", round, err)
 		}
@@ -289,11 +289,11 @@ func TestStoreKeepsOrderAndOnceAcrossRestart(t *testing.T) {
 	for round := 0; round < 20; round++ {
 		cmd, sc := startChild(t, "append-loop", "LGTM_TEST_DIR="+dir)
 		killAfter(t, cmd, sc, "n", 5+rng.IntN(30))
-		f, err := state.Open(dir)
+		f, err := statetest.Folder(t, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, err := OpenStore(f, StoreOptions{})
+		s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 		if err != nil || s == nil {
 			t.Fatalf("round %d: %v", round, err)
 		}

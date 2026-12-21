@@ -25,6 +25,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -919,7 +920,7 @@ func TestAfterFolderReport(t *testing.T) {
 
 func readInterruptedFolderWatermark(t *testing.T, path string, cmd *linkv1.Command, reportNumber uint64, version string) uint64 {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{ReadOnly: true})
 	if err != nil {
 		t.Fatal("the stopped run did not release its database")
 	}

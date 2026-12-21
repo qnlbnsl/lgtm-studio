@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestDesktopPipeLifetime(t *testing.T) {
@@ -29,7 +31,7 @@ func TestDesktopPipeLifetime(t *testing.T) {
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("The server did not stop after its desktop parent closed the pipe.")
 	}
 }

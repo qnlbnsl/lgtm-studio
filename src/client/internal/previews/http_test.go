@@ -15,6 +15,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 // runningPreview starts the stand-in product and waits until it runs.
@@ -201,7 +202,7 @@ func TestPreviewReadinessRequiresAWebResponse(t *testing.T) {
 		if ep != nil {
 			t.Fatal("accepted a silent listener")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("a slow handshake blocked stop")
 	}
 }

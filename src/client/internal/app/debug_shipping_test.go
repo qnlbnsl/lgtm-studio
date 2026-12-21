@@ -4,6 +4,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func TestDebugObserverRetainsReportDuringSecretContention(t *testing.T) {
 	observe(event, nil)
 	select {
 	case <-attempted:
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		close(release)
 		t.Fatal("observer did not queue the report for background snapshot")
 	}
@@ -71,7 +72,7 @@ func TestDebugObserverRetainsReportDuringSecretContention(t *testing.T) {
 		if got != event {
 			t.Fatal("observer changed report")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("busy snapshot silently dropped an accepted report")
 	}
 	p.Close()

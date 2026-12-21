@@ -3,6 +3,8 @@ package link
 import (
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestDebugSecretsNeverRefreshOrWait(t *testing.T) {
@@ -21,7 +23,7 @@ func TestDebugSecretsNeverRefreshOrWait(t *testing.T) {
 		if ok {
 			t.Error("contended snapshot admitted")
 		}
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(testtime.Prompt(t, 100*time.Millisecond)):
 		t.Error("debug snapshot blocked")
 	}
 	f.mu.Unlock()

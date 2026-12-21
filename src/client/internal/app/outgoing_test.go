@@ -31,6 +31,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -653,7 +654,7 @@ func readOutgoingRows(t *testing.T, dir string, first uint64, limit int) []link.
 	t.Helper()
 	folder := appFolder(t, dir)
 	defer closeAppFolder(t, folder)
-	store, err := link.OpenStore(folder, link.StoreOptions{})
+	store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 	if err != nil {
 		t.Fatal("could not open the closed outbox to inspect its rows")
 	}
@@ -668,7 +669,7 @@ func seedOutgoingHistory(t *testing.T, dir string) {
 	t.Helper()
 	folder := appFolder(t, dir)
 	defer closeAppFolder(t, folder)
-	store, err := link.OpenStore(folder, link.StoreOptions{})
+	store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 	if err != nil {
 		t.Fatal("could not open the retained-history fixture")
 	}
