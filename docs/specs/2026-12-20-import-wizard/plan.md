@@ -65,6 +65,54 @@ The owner decided these on 2026-12-20.
 The brief asked for a share of the weekly allowance, for `/import`, and for flagging every change on return.
 Those three parts of the brief are superseded by the decisions above.
 
+## Decisions of 2026-12-21
+
+The owner decided these on 2026-12-21. Where they differ from the decisions above, these win.
+
+### When the work counts as finished
+
+- No part of the import wizard counts as finished until the user interface import lands.
+  That is unit 11 phase B, unit 12, and the screen half of As you go.
+- The User interface column in Extras stays visible while that work is built.
+
+### How an import ends
+
+- The Import lead decides when the import is done.
+- When the owner tells the lead that the import is done, the lead reconciles what was imported against what was selected.
+- The import then has one of these statuses:
+  - **In progress** while the lead works.
+  - **Complete** when every selected part was imported.
+  - **Partial** when the owner ended the import with selected parts left over.
+  - **Needs refresh** when an automated check finds files changed outside Studio that the import covered.
+    The name of this status is open; the owner may rename it.
+- Starting the import project again from Needs refresh or Partial imports what is left.
+- This reverses the earlier decision that left notices about commits pushed outside Studio out of this build.
+  The automated check is part of the build.
+- The statuses, the import's settings and its stored records are typed in the contract.
+  The software enforces them.
+  No agent has to interpret free words.
+
+### What happens to the Import lead
+
+- The Import lead writes a session report as its last act, and is then archived.
+- Resuming an archived Import lead does not reload its whole conversation.
+  The lead resumes from its session report, which is a compacted account of the session.
+- The owner may extend this to other agents later. It is not part of this build.
+
+### How the Extras choices combine
+
+- The three choices mix per cell.
+  Each cell of components against extras is set to Now, As you go or Skip on its own.
+  For example, tests can be imported now for two components and skipped for two others, while the interface of one component is imported now and another's as you go.
+- The screen for this is redesigned.
+  Four variants from Mobbin references are under review with the owner.
+
+### The Deliverables tab
+
+- The Deliverables tab stays beside the Import center.
+- On an import project, the Command center is shown as the Import center, and Deliverables is not filled in.
+  Import has its own narrow set of deliverables for the selected parts.
+
 ## What exists on `dev` that the build extends
 
 The file references below were read on `dev` at revision 616f982bb on 2026-12-20.
