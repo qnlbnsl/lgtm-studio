@@ -158,3 +158,58 @@ test('an unreachable server answers 502', async t => {
   t.after(() => bridge.close());
   assert.equal((await call(await bridge.local(`http://localhost:${port}/`))).status, 502);
 });
+
+test('a response the server drops ends for the page, so the website can reconnect', async t => {
+  const site = await server((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/connect+json' });
+    res.write('first', () => req.socket.destroy());
+  });
+  t.after(() => site.close());
+  const target = new URL(`http://localhost:${site.address().port}/`);
+  const bridge = openLoopback(target);
+  t.after(() => bridge.close());
+  const url = new URL(await bridge.local(target.href + 'watch'));
+  const req = request({ host: url.hostname, port: url.port, path: url.pathname, headers: { host: url.host }, agent: false });
+  req.end();
+  const [res] = await once(req, 'response');
+  const dropped = new Promise(resolve => res.on('close', () => resolve(res.complete)));
+  res.resume();
+  assert.equal(await Promise.race([dropped, new Promise(resolve => setTimeout(() => resolve('still open'), 2000))]), false);
+});
+
+test('the response head reaches the page before the first message of a stream', async t => {
+  const site = await server((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/connect+json', connection: 'close' });
+    res.flushHeaders();
+  });
+  t.after(() => { site.close(); site.closeAllConnections(); });
+  const target = new URL(`http://localhost:${site.address().port}/`);
+  const bridge = openLoopback(target);
+  t.after(() => bridge.close());
+  const url = new URL(await bridge.local(target.href + 'watch'));
+  const req = request({ host: url.hostname, port: url.port, path: url.pathname, headers: { host: url.host, connection: 'keep-alive' }, agent: false });
+  req.end();
+  const res = await Promise.race([once(req, 'response').then(([answer]) => answer), new Promise(resolve => setTimeout(resolve, 2000))]);
+  assert.ok(res, 'the page received the response head');
+  // The page's own connection stays open for its next call, whatever the server's connection does.
+  assert.equal(res.headers.connection, 'keep-alive');
+  req.destroy();
+});
+
+test('a server keeps its loopback port across launches when the port is free', async t => {
+  const site = await server((_req, res) => res.end('reached'));
+  t.after(() => site.close());
+  const target = new URL(`http://localhost:${site.address().port}/`);
+  const first = openLoopback(target);
+  const page = await first.local(target.href);
+  // A second window for the same server while the first is open takes another port.
+  const second = openLoopback(target);
+  const other = await second.local(target.href);
+  assert.notEqual(other, page);
+  assert.equal((await call(other)).text, 'reached');
+  await Promise.all([first.close(), second.close()]);
+  const again = openLoopback(target);
+  t.after(() => again.close());
+  assert.equal(await again.local(target.href), page);
+  assert.notEqual(await again.local(`http://localhost:${site.address().port + 1}/`), page);
+});

@@ -111,9 +111,11 @@ async function run() {
   // A preview frame that names another port of the server loads at loopback and keeps its cookie.
   const frame = `http://${address}:${frames.address().port}/?key=k`;
   await evaluate(`new Promise(resolve => {
-    const frame = document.body.appendChild(document.createElement('iframe'));
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-same-origin');
     frame.onload = resolve;
     frame.src = ${JSON.stringify(frame)};
+    document.body.appendChild(frame);
   })`);
   const inner = page.mainFrame.frames[0];
   assert.match(inner.url, /^http:\/\/127\.0\.0\.1:\d+\/\?key=k$/);

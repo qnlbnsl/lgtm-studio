@@ -54,7 +54,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
       guard(child);
       attachBrowser(window, matches, target, bridge?.owns);
       bridge?.frames(child);
-      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => guard(popup.webContents) });
+      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => { guard(popup.webContents); bridge?.frames(popup.webContents); } });
       window.once('closed', () => {
         if (remote === window) {
           remote = undefined;

@@ -130,6 +130,7 @@ function createWindow(show, launch) {
     ownAddress, shell, retry: () => loadStudio(win),
     attachPopup(child) {
       debug.attach(child);
+      loopback?.frames(child.webContents);
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
     },
   });

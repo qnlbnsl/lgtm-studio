@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
 
@@ -14,26 +15,39 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 // address in Host, Origin and Referer.
 export function openLoopback(target) {
   const host = target.hostname.replace(/^\[|\]$/g, '');
-  const agent = new Agent({ keepAlive: true });
+  // A connection per call: a kept connection that the server has closed would fail the next call.
+  const agent = new Agent();
   const ports = new Map(), real = new Map(), tunnels = new Set();
   let closed = false;
   const realOrigin = port => new URL(`http://${target.hostname}:${port}`).origin;
+  // The website keeps its settings by origin. A server's port therefore gets the same loopback
+  // port at every launch, and another free port only while that one is taken.
+  const usual = port => 20000 + createHash('sha256').update(realOrigin(port)).digest().readUInt32BE(0) % 40000;
 
   function listen(port) {
     let entry = ports.get(port);
     if (!entry) {
       entry = new Promise((resolve, reject) => {
         const server = createServer();
+        // A slow upload is the server's to limit, as it is without the forwarder.
+        server.requestTimeout = 0;
         server.on('request', (req, res) => forward(port, req, res));
         server.on('upgrade', (req, socket, head) => tunnel(port, req, socket, head));
-        server.once('error', reject);
-        server.listen(0, '127.0.0.1', () => {
+        let retried = false;
+        server.on('error', error => {
+          if (retried) return reject(error);
+          retried = true;
+          server.listen(0, '127.0.0.1');
+        });
+        server.on('listening', () => {
           const origin = 'http://127.0.0.1:' + server.address().port;
           real.set(origin, realOrigin(port));
           if (closed) server.close();
           resolve({ server, origin });
         });
+        server.listen(usual(port), '127.0.0.1');
       });
+      entry.catch(() => ports.delete(port));
       ports.set(port, entry);
     }
     return entry;
@@ -74,14 +88,21 @@ export function openLoopback(target) {
     if (!own(req)) { res.writeHead(421).end(); return; }
     const out = request({ host, port, method: req.method, path: req.url, headers: toServer(req, port, false), agent });
     out.on('response', async answer => {
-      const head = answer.rawHeaders.slice();
-      for (let i = 0; i < head.length; i += 2) {
-        if (head[i].toLowerCase() === 'location' && /^http:\/\//i.test(head[i + 1])) {
-          head[i + 1] = await local(head[i + 1]).catch(() => {}) ?? head[i + 1];
-        }
+      const head = [];
+      for (let i = 0; i < answer.rawHeaders.length; i += 2) {
+        const name = answer.rawHeaders[i], lower = name.toLowerCase();
+        let value = answer.rawHeaders[i + 1];
+        // The page's connection to the forwarder is not the forwarder's connection to the server.
+        if (lower === 'connection' || lower === 'keep-alive') continue;
+        if (lower === 'location' && /^http:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
+        head.push(name, value);
       }
       res.writeHead(answer.statusCode, answer.statusMessage, head);
+      // A stream's head reaches the page before its first message.
+      res.flushHeaders();
       answer.pipe(res);
+      // A response that the server drops ends for the page as well, so the website reconnects.
+      answer.on('close', () => { if (!answer.complete) res.destroy(); });
     });
     out.on('error', () => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
     // A page that leaves a stream also ends it at the server.
@@ -130,13 +151,15 @@ export function openLoopback(target) {
         void local(event.url).then(address => address && frame?.executeJavaScript(`location.replace(${JSON.stringify(address)})`)).catch(() => {});
       });
     },
+    /** Closes every loopback port. It resolves once the ports are free again. */
     close() {
       closed = true;
       for (const end of [...tunnels]) end();
       agent.destroy();
-      for (const entry of ports.values()) {
-        void entry.then(({ server }) => { server.close(); server.closeAllConnections(); }, () => {});
-      }
+      return Promise.all([...ports.values()].map(entry => entry.then(({ server }) => new Promise(done => {
+        server.close(done);
+        server.closeAllConnections();
+      }), () => {})));
     },
   };
 }
