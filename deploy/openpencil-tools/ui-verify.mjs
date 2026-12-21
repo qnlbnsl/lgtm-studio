@@ -1,9 +1,27 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { createTextActions } from '@open-pencil/core';
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
-import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides';
+import { TextEditor } from '@open-pencil/core/text';
 import { listPrototypeLinks } from '@open-pencil/scene-graph';
+import { UndoManager } from '@open-pencil/scene-graph/undo';
+
+// Use the editor's text commit path with no canvas. The instance owns the
+// override, and the archive writer needs to see its state before the edit.
+function replaceText(graph, layer, text) {
+  const input = new TextEditor({});
+  const actions = createTextActions({
+    graph, undo:new UndoManager(), state:{},
+    getTextEditor:()=>input, getRenderer:()=>null, getRenderers:()=>[],
+    requestRender(){}, runLayoutForNode(){},
+  });
+  actions.startTextEditing(layer.id);
+  input.selectAll();
+  input.insert(text,layer);
+  actions.updateTextEditNode(layer.id,{text:input.state.text});
+  actions.commitTextEdit();
+}
 
 // Exercise the production adapter in the image, including its private directory,
 // CLI, restricted font loader, fig exporter and a separate reopen for every call.
@@ -60,6 +78,7 @@ export async function verifyImport(request) {
   assert.ok(property);
   assert.equal(updated.getNode(instance).componentPropertyAssignments[property.id],'');
   assert.equal(updated.getChildren(instance).find(n=>n.name==='Label').text,'');
+  assert.equal(updated.getChildren(instance).find(n=>n.name==='Hint').text,'New');
   const recaptured = await run(home);
   assert.ok(!recaptured.preserved && recaptured.node===source.node);
   assert.equal(recaptured.instances[0].node_id,instance);
@@ -98,12 +117,13 @@ export async function verifyImport(request) {
   // mask a descendant edit when the document is reopened.
   const label = edited.getChildren(instance).find(n=>n.name==='Hint');
   assert.ok(label);
-  edited.updateNode(label.id,{text:'Owner label'});
-  setInstanceOverride(edited.getNode(instance).instanceOverrides,instance,label.id,'text','Owner label');
+  replaceText(edited,label,'Owner label');
   const override = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',edited,{renderThumbnail:false});
   file = new Blob([override.data]);
   const reopened = await readFigFile(file,{populate:'all'});
-  assert.equal(reopened.getChildren(instance).find(n=>n.name==='Hint').text,'Owner label');
+  const hint = reopened.getChildren(instance).find(n=>n.name==='Hint');
+  assert.equal(hint.text,'Owner label');
+  assert.equal(reopened.getNode(instance).instanceOverrides.descendants.get(hint.id).get('text'),'Owner label');
   assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
   assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
   file = original;

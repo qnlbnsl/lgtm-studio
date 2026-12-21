@@ -6189,3 +6189,15 @@ Since the import fixes of 2026-12-21, project leads and team leads are told to o
 The team lead's role says that each worker starts from the team lead's current commit.
 A task reviewer starts at the submitted revision instead.
 Both texts were already on `dev` before the import wizard.
+
+## 2519. Saving a reopened design could lose text typed inside an instance
+
+Found on 2026-12-21 while checking the editor's import test. State: Fixed in the editor integration and verified against the pinned source. The image rebuild is pending.
+
+OpenPencil changed the instance's text override before the archive writer recorded the original value.
+The writer saw no difference, so reopening the file restored the master's text.
+The editor must save the owner's text on the instance.
+Recapturing the screen must preserve that edit and still accept changes inherited from the master.
+The fix is in `deploy/editor/install.mjs`.
+The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
+It does not block the move.

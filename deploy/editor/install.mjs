@@ -97,6 +97,13 @@ replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigF
       return saved
     }),`)
 
+// The archive writer compares each instance with its state before the first edit.
+// Notify it before the text editor mutates the override map in place, just as
+// the scene graph's recordInstanceOverride does for other edits.
+const textOverride = "    setInstanceOverride(instance.instanceOverrides, instance.id, nodeId, 'text', text)"
+replace('packages/core/src/editor/text.ts', textOverride,
+  `    ctx.graph.willChangeNode(instance)\n${textOverride}`)
+
 // Prototype links: a layer's click opens a frame, kept in the .fig file in Figma's own form
 // (`prototypeInteractions`, with the flow start in `prototypeStartingPoint`), which the editor
 // already carries unread. The model lives in the scene graph package, where the copy of a layer
