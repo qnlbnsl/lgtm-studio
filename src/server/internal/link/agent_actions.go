@@ -43,6 +43,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				GlobalChat:             start.GlobalChat,
 				PromotionSourceAgentId: start.PromotionSourceAgentId,
 				ImportLead:             start.ImportLead,
+				RecoverImportBranch:    start.RecoverImportBranch,
 				TeamLead:               start.TeamLead,
 				ImportWorker:           start.ImportWorker,
 				CheckoutRecovery:       proto.CloneOf(start.CheckoutRecovery),

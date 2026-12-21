@@ -296,6 +296,11 @@ func TestImportWorktreeResumesAdvancedBranch(t *testing.T) {
 			checkout.Dir.Close()
 			t.Fatal("resumed an unrelated branch")
 		}
+		f.run(t, f.lead, "branch", "-D", branch)
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("recreated a missing import branch during resume")
+		}
 	}
 }
 

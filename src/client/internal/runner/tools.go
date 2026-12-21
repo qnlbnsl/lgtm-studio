@@ -891,7 +891,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	definitions = append(definitions, architecture...)
 	definitions = append(definitions, mapToolDefinitions(architecture)...)
 	definitions = append(definitions, toolSchema{"start_import_preview", object(
-		"After Prepare when needed, start the application preview with managed package preparation in the import worktree. Use the project command without installation steps. Use a dedicated loopback HTTP or HTTPS port, disable hot reload and share preview_id with your team. Check the live page using read_design_record kind preview with that ID, even before recording screens. Repeat the call to check status. On failure, read diagnostic and correct the cause before setting retry_failed. No owner tab is needed.",
+		"Start the authorized application preview in the import worktree. Prepare when needed allows managed installation. Run with existing packages allows only launch. Skip previews forbids both. Use the project command without installation steps. Use a dedicated loopback HTTP or HTTPS port, disable hot reload and share preview_id with your team. Check the live page using read_design_record kind preview with that ID, even before recording screens. Repeat the call to check status. On failure, read diagnostic and correct the cause before setting retry_failed. No owner tab is needed.",
 		map[string]any{
 			"name":         str("The preview name."),
 			"retry_failed": map[string]any{"type": "boolean", "description": "Retry a failed launch after fixing its cause. Omit for status checks."},
@@ -1212,7 +1212,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
-				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For previews offer at least two feasible strategies. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
+				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For previews offer at least two feasible strategies. After Finish, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"header":          text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
@@ -1432,6 +1432,8 @@ func (s toolScope) names() []string {
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+		case "start_review_round", "close_review_round":
+			return s.importLead
 		case "ask_owner", "run_tests", "read_test_run":
 			return s.importWorker || (s.importLead && s.teamLead)
 		case browserTabTool:
@@ -1596,7 +1598,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
 				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
 		}, "sprint_id", "to_phase_id")},
-		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. Returns each task's identifier and label.", map[string]any{
+		{"add_tasks", object("Add up to 16 tasks to a sprint, at most 61,440 bytes together. During import Decompose, add build tasks directly. Studio generates their review tasks on completion. Returns each task's identifier and label.", map[string]any{
 			"sprint_id": sprint,
 			"tasks":     list(16, spec, "The tasks."),
 		}, "sprint_id", "tasks")},
@@ -1686,7 +1688,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 				}}, "The statements to add or change."),
 			"remove_numbers":     list(128, statementNumber, "The numbers of the statements to remove."),
 			"next_steps":         text(4096, "The next steps. Absent leaves them unchanged."),
-			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. Wait for owner approval before Import."),
+			"import_scope_ready": flag("Direct import lead only. Resolve Products first. Confirm the final Define draft only after read_import_extras shows a saved decision, discovery ends and all applicable choices including environment for selected previews are answered. Resolve cancelled decisions, including a replacement question when needed. Confirm again after edits or new scope questions. Wait for owner approval before Import."),
 			"screens_change":     flag("True when the agreed end result changes screens, false when it does not."),
 		})},
 		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+
@@ -1695,7 +1697,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"output":      text(4096, "What the project's work in the phase it leaves produced. May be empty."),
 			"output_url":  text(2048, "An https link to that output."),
 		}, "to_phase_id")},
-		{"start_review_round", object("Open the round before add_tasks. Omit reviewed_subject_id on round review tasks. Start reviewers with start_worker. In the plan "+
+		{"start_review_round", object("Ordinary projects only. Open a manual round before adding its review tasks. Omit reviewed_subject_id on round review tasks. Start reviewers with start_worker. In the plan "+
 			"phase, run one full review, then check only unresolved blockers. Round 3 and later require owner approval, "+
 			"and the workflow can require it earlier. "+
 			"In the product review phase, the workflow sets the full rounds and approval rules. Later product rounds "+
@@ -1709,7 +1711,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"over_usage_guardrail": flag("True when you decided to open a round above the usage guardrail of the " +
 				"repository, after the round was refused for it. It approves nothing that waits for the owner."),
 		}, "sprint_id", "kind")},
-		{"close_review_round", object("Close a round when its reviewers have finished, naming the findings that repeat "+
+		{"close_review_round", object("Ordinary projects only. Close a round when its reviewers have finished, naming the findings that repeat "+
 			"another. LGTM Studio merges them and adds up the points of each statement: a minor is 1 point, a major 3 and "+
 			"a blocker 9. Returns the series' state and the points of each statement in the round; a stuck statement "+
 			"stops the series until the owner keeps, changes or drops it.", map[string]any{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -49,6 +50,12 @@ func TestImportScopeChoices(t *testing.T) {
 			}
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
 				t.Fatal("retired product included or active product omitted")
+			}
+		case "environment":
+			choices := view.Questions[0].Options
+			if len(choices) != 3 || len(view.SuggestedOptions) != 0 || view.Questions[0].OwnText ||
+				!strings.Contains(choices[0].Description, "installs") || !strings.Contains(choices[1].Description, "without installing") || !strings.Contains(choices[2].Description, "stays off") {
+				t.Fatalf("preview and installation permissions are unclear: %v", choices)
 			}
 		case "testing":
 			if view.Questions[0].OwnText || len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 || len(view.Questions[0].Options) != 3 {
@@ -145,6 +152,53 @@ INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 		}
 		if single {
 			t.Fatal("the accepted checklist left the single-product flag set")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewEnvironmentDecisionAfterFinish(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "preview.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
+CREATE TABLE project_stages(project_id text,phase_id text);
+CREATE TABLE import_options(project_id text,parts text,setup_policy text);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean,detail text);
+CREATE TABLE import_choices(project_id text,kind text,request_id text);
+CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
+INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}');
+INSERT INTO project_stages VALUES('p','define');
+INSERT INTO import_options VALUES('p','interface','');
+INSERT INTO import_discovery VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {
+			return err
+		}
+		req := &linkv1.AskOwnerRequest{ImportChoice: "environment"}
+		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "The site is already prepared."}}}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
+			return err
+		}
+		for index, want := range []string{"prepare", "manual", "skip"} {
+			if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy=''"); err != nil {
+				return err
+			}
+			answer := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{uint32(index)}}}}}}
+			if err := saveImportAnswer(ctx, tx, stored{projectID: "p"}, form, answer); err != nil {
+				return err
+			}
+			var got string
+			if err := tx.QueryRow(ctx, "SELECT setup_policy FROM import_options").Scan(&got); err != nil || got != want {
+				t.Fatalf("option %d saved %q, want %q: %v", index, got, want, err)
+			}
 		}
 		return nil
 	})

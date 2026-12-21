@@ -211,6 +211,15 @@ func TestDirectImportScopeGate(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// Finishing Extras can select a preview before any environment question.
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1';
+        INSERT INTO import_options(project_id) VALUES('p1')`); err != nil {
+			return err
+		}
+		if _, err = confirm(); err == nil || !strings.Contains(err.Error(), "environment") {
+			t.Fatalf("confirmed without runtime decision: %v", err)
+		}
+		blocked(result.Revision)
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices VALUES('p1','environment','first');
  INSERT INTO requests VALUES('first','p1',true,0)`); err != nil {
 			return err
@@ -233,9 +242,19 @@ func TestDirectImportScopeGate(t *testing.T) {
 			return err
 		}
 		blocked(result.Revision)
+		if _, err = confirm(); err == nil {
+			t.Fatal("an answer without a saved runtime policy authorized previews")
+		}
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'"); err != nil {
+			return err
+		}
 		result, err = confirm()
 		if err != nil {
 			return err
+		}
+		preview, err := importPreviewInstructions(ctx, tx, "p1")
+		if err != nil || !strings.Contains(preview, "Run with existing packages") {
+			t.Fatal("team did not receive manual preparation policy", preview, err)
 		}
 		return f.board.AgreeEndResult(ctx, tx, "p1", result.Revision)
 	})

@@ -47,6 +47,9 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 	if err != nil {
 		return "", err
 	}
+	if level == web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return "", projectError(connect.CodeFailedPrecondition, "The lead permission is read-only. The import lead needs write access to commit the repository guide and integrate the team’s work.")
+	}
 	msg.PermissionLevel = &level
 	h := &importHandoff{replacement: replacement, folder: folder, request: request, head: head, items: []string{"The guide describes the repository"}, parts: parts}
 	if len(parts) > 0 {

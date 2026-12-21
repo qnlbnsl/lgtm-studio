@@ -108,7 +108,7 @@ When the project has no tests, the task's "done when" checks and an agent review
 ## Review rounds
 
 - To recover owner decisions after a handoff or a shortened conversation, call `read_task` with a task identifier and `scope_after` set to 0. Pass each `next_scope_after` as `scope_after` until it is absent. Omit `scope_after` to read the task itself.
-- Call `start_review_round` before `add_tasks`. For a round review, supply `work_area` and `complexity_reason` and omit `reviewed_subject_id`. The server binds the review to the open round. Give each reviewer the returned mode, a review question and the statements to check.
+- Call `start_review_round` before adding the round’s review tasks with `add_tasks`. For a round review, supply `work_area` and `complexity_reason` and omit `reviewed_subject_id`. The server binds the review to the open round. Give each reviewer the returned mode, a review question and the statements to check.
 - In 3 Plan, when review is enabled, run one full review. Ask what could be removed. A later round checks only unresolved blockers on the same statements. Wording changes never restart a full review. Wait for the owner's approval before round 3 and each later round, or sooner if the workflow requires it.
 - If `plan_growth_warning` is true, the plan has more than doubled since its first nonzero measurement. Check which additions can be removed. A missing `plan_bytes` means the size is unknown.
 - In 6 Review, follow the workflow's product review rules. In `blockers_and_majors` mode, verify major defects as well as blockers.

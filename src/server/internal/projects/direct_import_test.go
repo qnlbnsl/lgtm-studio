@@ -2,10 +2,13 @@ package projects
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -59,6 +62,39 @@ INSERT INTO projects(id) VALUES('p')`); err != nil {
 					t.Fatalf("scope %v, part %s, persisted %t, expected %t, goal %s", selected, part, recorded, want, goal)
 				}
 			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "import.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := Service{stages: struct{ ProjectStages }{}}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(repository_id text,kind text,archived boolean,deleted boolean);
+        CREATE TABLE permission_settings(id int,lead_level int);
+        INSERT INTO permission_settings VALUES(1,$1)`, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)); err != nil {
+			return err
+		}
+		for _, choice := range []*web.ImportLeadChoice{nil, {Harness: "codex"}} {
+			id, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), choice, nil, false)
+			if id != "" || connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "read-only") {
+				t.Fatalf("read-only lead reached launch: %q, %v", id, err)
+			}
+		}
+		var level int32
+		if err := tx.QueryRow(ctx, "SELECT lead_level FROM permission_settings WHERE id=1").Scan(&level); err != nil {
+			return err
+		}
+		if level != int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
+			t.Fatal("changed the owner's permissions")
 		}
 		return nil
 	})
