@@ -154,6 +154,25 @@ func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) 
 		record, err := selectDesign(ctx, q, c.repositoryID)
 		return record.record.GetFile(), err
 	}
+	if c.kind == "import" {
+		// A repository revision can precede the first sample page. Its durable
+		// checkout is for committed reads only. Edit in the registering worktree.
+		record, err := selectDesign(ctx, q, c.repositoryID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+		if err == nil && record.machine == c.machine {
+			var bound bool
+			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_design_checkouts
+				WHERE project_id=$1 AND revision=$2 AND checkout_path=$3)`,
+				c.projectID, record.number, c.checkout).Scan(&bound); err != nil {
+				return "", err
+			}
+			if bound {
+				return record.record.GetFile(), nil
+			}
+		}
+	}
 	record, err := selectMock(ctx, q, c.target.key(), "", 0)
 	if err != nil {
 		return "", err

@@ -55,6 +55,7 @@ var (
 	errWorkerNotWorking   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "A tool works only during the lead's turn.")
 	errWorkerMachineFull  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, "The machine already runs as many agents as its limit allows.")
 	errWorkerLevelTooHigh = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, "A worker's permission level cannot be above its lead's.")
+	errImportReadOnly     = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Studio could not start this import assignment with read-only access. The import lead needs to request write access from the owner before retrying without permission_level.")
 	errWorkerChoice       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, "The harness, model or effort is not in the machine's latest description.")
 	// errWorkerLevelNotOffered refuses a worker at a level that its harness does not offer (issue 272).
 	errWorkerLevelNotOffered = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, selection.ErrLevelNotOffered.Error())
@@ -288,9 +289,10 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 		}
 	}
 	var selected *string
+	var importing bool
 	if err := tx.QueryRow(ctx, `
-SELECT folder_id, repository_id, new_agents_machine_id FROM projects WHERE id = $1`, lead.projectID).
-		Scan(&projectFolder, &repositoryID, &selected); err != nil {
+SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT NULL FROM projects WHERE id = $1`, lead.projectID).
+		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
 	target := projectMachine
@@ -349,7 +351,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request)
+	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request, importing)
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -596,10 +598,6 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		start.TeamLead = true
 	}
 	if start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
-		var importing bool
-		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", lead.projectID).Scan(&importing); err != nil {
-			return StartedWorker{}, err
-		}
 		start.ImportLead = teamLead && importing
 		start.ImportWorker = !teamLead && importing
 	}
@@ -1090,7 +1088,7 @@ var agentRoles = map[string]webv1.AgentRole{
 // otherwise turns every shell command into an owner decision (issue 2467).
 // Resolve the owner's policy once, before selecting the harness or recording
 // the launch. Manual changes to a running worker use SetAgentLevel instead.
-func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole string, ceiling webv1.PermissionLevel, request WorkerStart) (webv1.PermissionLevel, error) {
+func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole string, ceiling webv1.PermissionLevel, request WorkerStart, importing bool) (webv1.PermissionLevel, error) {
 	const (
 		unset = webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
 		edit  = webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
@@ -1102,7 +1100,22 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 	}
 	implementation := leadRole == roleTeamLead && !request.ReadOnlyBoundary && request.DiscoveryPart == "" &&
 		(request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER || request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER)
-	if requested != unset && !implementation {
+	// Recheck at both launches. The owner can change the worker setting
+	// between starting a team and handing out its build tasks.
+	importWrite := importing && (request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER)
+	if importWrite && request.ReadOnlyBoundary && request.TaskID == "" {
+		scout, err := request.scoutingBoundary()
+		if err != nil {
+			return unset, err
+		}
+		if scout {
+			if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+				return unset, errWorkerLevelTooHigh
+			}
+			return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
+		}
+	}
+	if requested != unset && !implementation && !importWrite {
 		return requested, nil
 	}
 	configured, err := s.defaultWorkerLevel(ctx, tx)
@@ -1110,6 +1123,15 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 		return unset, err
 	}
 	effective := min(configured, ceiling)
+	if importWrite {
+		if requested != unset {
+			effective = min(requested, effective)
+		}
+		if effective == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return unset, errImportReadOnly
+		}
+		return effective, nil
+	}
 	if requested == unset || requested == edit && configured == auto {
 		return effective, nil
 	}
