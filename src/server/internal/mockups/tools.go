@@ -19,7 +19,6 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -236,13 +235,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}
-	// Keep diagnostic reads available so the team can verify recovery.
-	if caller.kind == "import" && (req.GetRecordDesign() != nil || req.GetRecordMocks() != nil || req.GetOpenpencil().GetOperation() == "call") {
-		if failure, err := previews.ImportFailure(ctx, tx, caller.projectID); err != nil {
-			return nil, err
-		} else if failure != nil {
-			return previewUnavailable(failure.Sentence), nil
-		}
+	if refusal, err := checkImportPreview(ctx, tx, caller, role, req); err != nil || refusal != nil {
+		return refusal, err
 	}
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_DecideUiRegion:

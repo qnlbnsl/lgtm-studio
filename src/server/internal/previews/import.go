@@ -151,9 +151,9 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 }
 
 func importStatus(r record) *link.CallToolResponse {
-	result := &link.StartImportPreviewResult{PreviewId: r.id, State: r.state, Diagnostic: r.error}
-	if failure := r.importFailure(); failure != nil && result.Diagnostic == "" {
-		result.Diagnostic = failure.Sentence
+	result := &link.StartImportPreviewResult{PreviewId: r.id, State: r.state, Diagnostic: r.error, PreviewFailure: r.importFailure()}
+	if result.PreviewFailure != nil && result.Diagnostic == "" {
+		result.Diagnostic = result.PreviewFailure.Sentence
 	}
 	return &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: result}}
 }

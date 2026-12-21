@@ -15,7 +15,7 @@ import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
-import { PreviewFailures } from './preview-failures';
+import { PreviewFailures, usePreviewFailures } from './preview-failures';
 import { ProgressStep } from './progress';
 import '../../css/import-center.css';
 
@@ -125,14 +125,15 @@ export function ImportSteps({ navigation }: { navigation: Navigation }) {
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, replacement, settled, skipped } = navigation;
   useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
+  const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined);
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     <div class="ic-body">
-      {s.server.agentMode && <PreviewFailures key={project.id} projectId={project.id} />}
+      <PreviewFailures failures={failures} />
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
         : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
-        : <ProgressStep {...props} />}
+        : <ProgressStep {...props} previewBlocked={failures.length > 0} />}
     </div>
   </div>;
 }

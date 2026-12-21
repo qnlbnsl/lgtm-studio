@@ -25,6 +25,17 @@ test('paused work keeps every question, and a finished sprint does not hide an o
   expect(noRequest.groups[0].items).toHaveLength(2);
 });
 
+test('a failed preview pauses only unfinished interface rows and preserves the counts', () => {
+  const blocked = buildProgress(SAMPLE_PROGRESS, true);
+  const rows = (id: string) => blocked.groups.find(g => g.id === id)!.items;
+  expect(rows('needs').find(x => x.capability === 'interface')).toMatchObject({ state: 'blocked', done: 12, total: 38 });
+  expect(rows('running').filter(x => x.capability)).toEqual(group('running').filter(x => x.capability === 'tests'));
+  expect(rows('done')).toEqual(group('done'));
+  expect(rows('left')).toEqual(group('left'));
+  expect(blocked.overall).toEqual(model.overall);
+  expect(buildProgress(SAMPLE_PROGRESS, false)).toEqual(model);
+});
+
 test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {
   const [discovery, screens, tests] = group('running');
   expect(discovery.estimate).toBeUndefined();

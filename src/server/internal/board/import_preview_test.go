@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -13,13 +14,7 @@ func TestSQLiteInterfacePreviewGate(t *testing.T) {
 	f := personalWorkflow(t)
 	sp := sprintRow{ID: f.plan(lead, "Website").GetSprintId(), ProjectID: "p1"}
 	f.write("managed launch", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,setup_policy) VALUES ('p1','manual');
-  INSERT INTO previews(id,project_id,name,command,port,machine_id,state,error)
-  VALUES('01800000-0000-7000-8000-000000000001','p1','Screen','start',3200,'m1','failed','untrusted output');`); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,failure_reason)
-  SELECT id,'team','/tree','launch',$1 FROM previews`, int32(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED)); err != nil {
+		if err := failImportPreview(ctx, tx); err != nil {
 			return err
 		}
 		for _, goal := range []string{"The guide describes this repository.", "- [suite:api] Record settings.", "- [screen:home] Record the page.", "- [screens:2] Both pages.", "- [components:standalone] Record the buttons.", "- [design:*] Record the design."} {
@@ -27,11 +22,12 @@ func TestSQLiteInterfacePreviewGate(t *testing.T) {
 				return err
 			}
 			err := checkInterfacePreview(ctx, tx, sp)
+			var refusal *Refusal
 			if strings.Contains(goal, "Record settings") || strings.HasPrefix(goal, "The guide") {
 				if err != nil {
 					t.Fatal(goal, err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "preview command ended") {
+			} else if !errors.As(err, &refusal) || refusal.PreviewFailure.GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED || !strings.Contains(err.Error(), "preview command ended") {
 				t.Fatal(goal, err)
 			}
 		}
@@ -40,4 +36,22 @@ func TestSQLiteInterfacePreviewGate(t *testing.T) {
 		}
 		return checkInterfacePreview(ctx, tx, sp)
 	})
+}
+
+func failImportPreview(ctx context.Context, tx *store.Tx) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,setup_policy) VALUES ('p1','manual');
+  INSERT INTO previews(id,project_id,name,command,port,machine_id,state,error)
+  VALUES('01800000-0000-7000-8000-000000000001','p1','Screen','start',3200,'m1','failed','untrusted output');`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,failure_reason)
+  SELECT id,'team','/tree','launch',$1 FROM previews`, int32(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED)); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func TestSQLitePreviewFailsDuringReview(t *testing.T) {
+	testImportInventory(t, personalWorkflow(t), "preview-failed")
 }

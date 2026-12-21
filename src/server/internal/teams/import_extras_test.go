@@ -8,6 +8,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
@@ -16,7 +17,7 @@ import (
 )
 
 func TestReadImportExtras(t *testing.T) {
-	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations())
+	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), previews.Migrations())
 	checkReadImportExtras(t, db)
 }
 
@@ -26,7 +27,7 @@ func TestReadImportExtrasSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), previews.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkReadImportExtras(t, db)
@@ -55,6 +56,25 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`
 		len(got.Inventory.Components[0].Subpaths) != 2 || got.Inventory.Components[0].Subpaths[1].Name != "clients/mobile" {
 		t.Fatal("missing inventory before Products", reply, err)
 	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,setup_policy) VALUES ('project','manual');
+ INSERT INTO previews(id,project_id,name,command,port,machine_id,state,error)
+ VALUES('01800000-0000-7000-8000-000000000001','project','Screen','start',3200,'machine-1','failed','untrusted');
+ INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id)
+ SELECT id,'team','/tree','launch' FROM previews`)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=$1", int32(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req.CallId = "read-preview"
+	reply, err = f.call(t, req)
+	if err != nil || reply.GetReadImportExtras().GetPreviewFailure().GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED {
+		t.Fatal(reply, err)
+	}
 	invalid := "invalid"
 	valid := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./..."]},"needs":{"tools":["go>=1.22"]}}]}`
 	for _, tc := range []struct {
@@ -78,7 +98,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`
 		}
 		req.CallId = tc.name
 		reply, err = f.call(t, req)
-		if err != nil || reply.GetReadImportExtras() == nil || reply.GetReadImportExtras().TestingCandidate != tc.want || reply.GetReadImportExtras().Extras != nil {
+		if err != nil || reply.GetReadImportExtras() == nil || reply.GetReadImportExtras().PreviewFailure != nil || reply.GetReadImportExtras().TestingCandidate != tc.want || reply.GetReadImportExtras().Extras != nil {
 			t.Fatalf("%s: unexpected testing candidate: %v, %v", tc.name, reply, err)
 		}
 	}

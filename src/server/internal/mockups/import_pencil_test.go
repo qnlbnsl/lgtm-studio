@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
@@ -120,6 +121,9 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			}
 			return reply
 		}
+		if err := checkBlockedInterfaceTools(t, ctx, tx); err != nil {
+			return err
+		}
 		register("team")
 		if got := call("lead", ""); got.GetRefusal() == nil {
 			t.Fatal("Other checkout inherited the drawing", got)
@@ -167,4 +171,54 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 	if err != nil {
 		t.Fatalf("Import tooling failed: %#v", err)
 	}
+}
+
+func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx) error {
+	t.Helper()
+	if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,setup_policy) VALUES ('import','manual');
+ INSERT INTO previews(id,project_id,name,command,port,machine_id,state,error)
+ VALUES('01800000-0000-7000-8000-000000000001','import','Screen','start',3200,'machine','running','');
+ INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id)
+ SELECT id,'team','/checkout','launch' FROM previews`); err != nil {
+		return err
+	}
+	const broken = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT
+	if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=$1", int32(broken)); err != nil {
+		return err
+	}
+	c, err := toolCaller(ctx, tx, "machine", "team")
+	if err != nil {
+		return err
+	}
+	calls := []*link.CallToolRequest{
+		{Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: &link.RecordUiInventoryRequest{}}},
+		{Tool: &link.CallToolRequest_CaptureUiPage{CaptureUiPage: &link.CaptureUiPageRequest{}}},
+		{Tool: &link.CallToolRequest_CheckUiItem{CheckUiItem: &link.CheckUiItemRequest{}}},
+		{Tool: &link.CallToolRequest_DecideUiRegion{DecideUiRegion: &link.DecideUiRegionRequest{}}},
+		{Tool: &link.CallToolRequest_AddUiFlow{AddUiFlow: &link.AddUiFlowRequest{}}},
+		{Tool: &link.CallToolRequest_RecordMocks{RecordMocks: &link.RecordMocksRequest{}}},
+		{Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{}}},
+		{Tool: &link.CallToolRequest_Openpencil{Openpencil: &link.OpenPencilRequest{Operation: "call"}}},
+	}
+	for _, req := range calls {
+		reply, err := checkImportPreview(ctx, tx, c, "team_lead", req)
+		failure := reply.GetRefusal().GetPreviewFailure()
+		if err != nil || failure.GetReason() != broken || failure.Sentence != reply.GetRefusal().Sentence {
+			t.Fatalf("%T: %v, %v", req.Tool, reply, err)
+		}
+	}
+	if reply, err := checkImportPreview(ctx, tx, c, "builder", calls[0]); err != nil || reply.GetRefusal().GetPreviewFailure() != nil {
+		t.Fatal("unauthorized caller learned launch details", reply, err)
+	}
+	read := &link.CallToolRequest{Tool: &link.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &link.ReadDesignRecordRequest{Kind: "preview"}}}
+	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", read); err != nil || reply != nil {
+		t.Fatal("recovery read blocked", reply, err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
+		return err
+	}
+	if reply, err := checkImportPreview(ctx, tx, c, "team_lead", calls[0]); err != nil || reply != nil {
+		t.Fatal("repaired preview still blocked", reply, err)
+	}
+	return nil
 }

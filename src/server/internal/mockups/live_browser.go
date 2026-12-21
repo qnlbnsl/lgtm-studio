@@ -70,6 +70,11 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 	id := req.GetPreviewId()
 	launch, err := previews.ImportLaunch(ctx, q, id, c.agent)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if failure, err := previews.FailedImportLaunch(ctx, q, id, c.agent, nil); err != nil {
+			return nil, err
+		} else if failure != nil {
+			return previewBlocked(failure), nil
+		}
 		return previewUnavailable("No running import preview with that ID is available to this assignment. Check the preview status with the lead. Do not retry in a loop."), nil
 	}
 	starting := errors.Is(err, previews.ErrImportStarting)
@@ -83,6 +88,17 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 				return previewUnavailable(err.Error()), nil
 			}
 			if errors.Is(err, pgx.ErrNoRows) {
+				var failure *web.ImportPreviewFailure
+				if err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+					var lookupErr error
+					failure, lookupErr = previews.FailedImportLaunch(ctx, tx, id, c.agent, &launch)
+					return lookupErr
+				}); err != nil {
+					return nil, err
+				}
+				if failure != nil {
+					return previewBlocked(failure), nil
+				}
 				return previewUnavailable("The preview stopped or the assignment changed during startup. Check with the launching lead."), nil
 			}
 			if err != nil {
@@ -119,7 +135,7 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 			return nil, err
 		}
 		if failure != nil {
-			return previewUnavailable(failure.Sentence), nil
+			return previewBlocked(failure), nil
 		}
 		data, err := json.Marshal(map[string]any{"live": true, "preview_id": id, "launch_id": launch.ID, "route": route, "browser": report})
 		if err != nil {

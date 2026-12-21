@@ -49,6 +49,7 @@ import "lgtm/link/v1/serve.proto";
 import "lgtm/v1/browser.proto";
 import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/work.proto";
+import "lgtm/v1/preview.proto";
 import "lgtm/v1/projects.proto";
 import "lgtm/v1/model_defaults.proto";
 
@@ -353,6 +354,8 @@ message StartImportPreviewResult {
   string state = 2;
   // A bounded, client-screened diagnostic for the launcher when startup failed.
   string diagnostic = 3;
+  // A failure pauses interface work.
+  lgtm.v1.ImportPreviewFailure preview_failure = 4;
 }
 
 // DeferImportBaselineRequest is limited to a failed source preparation.
@@ -728,6 +731,8 @@ message ToolRefusal {
   ToolRefusalKind kind = 1;
   // The server's sentence for the agent, at most 1,024 bytes.
   string sentence = 2;
+  // Present for a blocked interface tool.
+  lgtm.v1.ImportPreviewFailure preview_failure = 3;
 }
 
 // ToolRefusalKind is the fixed reason the server refused a tool call.
@@ -2456,6 +2461,8 @@ message ReadImportExtrasResult {
   lgtm.v1.RepositoryInventory inventory = 4;
   // A valid definition or supported preset was staged. This does not authorize a run.
   bool testing_candidate = 5;
+  // Includes team launches.
+  lgtm.v1.ImportPreviewFailure preview_failure = 6;
 }
 
 // The source inventory precedes capture. Each state has a stable item key.

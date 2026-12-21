@@ -43,6 +43,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
 import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
+import type { ImportPreviewFailure } from "../../v1/preview_pb.js";
 import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
@@ -1173,6 +1174,13 @@ export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImport
    * @generated from field: string diagnostic = 3;
    */
   diagnostic: string;
+
+  /**
+   * A failure pauses interface work.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 4;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
@@ -2143,6 +2151,13 @@ export declare type ToolRefusal = Message<"lgtm.link.v1.ToolRefusal"> & {
    * @generated from field: string sentence = 2;
    */
   sentence: string;
+
+  /**
+   * Present for a blocked interface tool.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 3;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
@@ -6679,6 +6694,13 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
    * @generated from field: bool testing_candidate = 5;
    */
   testingCandidate: boolean;
+
+  /**
+   * Includes team launches.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 6;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
