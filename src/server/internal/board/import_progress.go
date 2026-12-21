@@ -57,11 +57,11 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	selected := slices.ContainsFunc(extras.GetCells(), func(c *webv1.ImportExtraChoice) bool {
 		return c.Selected && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
 	})
-	if extras == nil {
-		selected = !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
-	}
+	// Skipping the environment defers every selected interface cell, including
+	// drawings that a previous import already saved in the repository.
+	selected = (extras == nil || selected) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	if selected && extras != nil {
-		if err := uiMeasures(ctx, q, project, extras, out, ""); err != nil {
+		if err := uiMeasures(ctx, q, project, extras, out, "", nil); err != nil {
 			return err
 		}
 	} else if selected {

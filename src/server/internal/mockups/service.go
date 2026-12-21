@@ -66,6 +66,7 @@ type Options struct {
 	Held             func(context.Context, *store.Tx, string) (bool, error)
 	EditorURL        string
 	EditorToolsURL   string
+	EditorTransport  http.RoundTripper
 	ReviewBrowserURL string
 	ImportPage       func(id, launch, agent, start string) http.Handler
 }

@@ -36,7 +36,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 			return err
 		}
 		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", Route: "/", State: "Home"}}
-		if err := saveUIItems(ctx, tx, "r", "web", items); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", items); err != nil {
 			return err
 		}
 		if items[0].NodeId != "" {
@@ -45,7 +45,7 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE item_key='k'"); err != nil {
 			return err
 		}
-		if err := saveUIItems(ctx, tx, "r", "web", items); err != nil {
+		if err := saveUIItems(ctx, tx, "r", "p", "web", items); err != nil {
 			return err
 		}
 		if items[0].NodeId != "1:2" {
@@ -53,6 +53,16 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 		}
 		if err := checkUIRules(t, ctx, tx); err != nil {
 			return err
+		}
+		if err := checkUINoisyPages(t, ctx, tx); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", []*link.UiItem{{Key: "new", Route: "/", State: "New"}}); err != nil {
+			return err
+		}
+		var retired string
+		if err := tx.QueryRow(ctx, "SELECT inventory_project FROM ui_items WHERE item_key='s' AND node_id='1:3'").Scan(&retired); err != nil || retired != "" {
+			t.Fatal("a vanished state must retain its node without progress credit", retired, err)
 		}
 		for _, stmt := range []string{
 			"INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','1:2','s')",

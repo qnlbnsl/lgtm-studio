@@ -72,7 +72,10 @@ export function snapshot(graph, root) {
   function visit(node) {
     // Ignore serialization bookkeeping, but keep source prototype actions.
     const { source, ...props } = node;
-    hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions]));
+    hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
+    }));
     graph.getChildren(node.id).forEach(visit);
   }
   visit(root);
@@ -94,33 +97,74 @@ export function instances(graph, root, masters) {
 // can still point to them. A changed linked placement needs an explicit edit.
 export function replaceTree(graph, old, fresh, links) {
   const pairs = new Map();
+  const children = n => graph.getChildren(n.id);
+  const compatible = (a,b) => a.type === b.type && a.componentId === b.componentId;
   function match(a,b) {
-    if (!a || a.type !== b.type || a.componentId !== b.componentId) return;
+    if (!compatible(a,b)) throw Error('The imported root changed type.');
     pairs.set(b.id,a);
-    const previous = graph.getChildren(a.id);
-    graph.getChildren(b.id).forEach((child,i) => match(previous[i],child));
+    const previous = new Set(children(a));
+    // Inserting a sibling must not move an existing interaction to it.
+    // Match named placements before falling back to a renamed layer.
+    const pending = new Set(children(b));
+    for (const exact of [true,false]) {
+      for (const child of pending) {
+        const prior = [...previous].find(n => compatible(n,child) && (!exact || n.name === child.name));
+        if (!prior) continue;
+        previous.delete(prior);
+        pending.delete(child);
+        match(prior,child);
+      }
+    }
   }
   match(old,fresh);
   const retained = new Set([...pairs.values()].map(n => n.id));
-  if (!retained.has(old.id) || Object.keys(links).some(id => !retained.has(id))) throw Error('A linked placement changed.');
-  const children = n => graph.getChildren(n.id);
-  function drop(n) {
-    children(n).forEach(drop);
-    if (!retained.has(n.id)) graph.nodes.delete(n.id);
+  if (Object.keys(links).some(id => !retained.has(id))) throw Error('A linked placement changed.');
+  const discard = new Set(pairs.keys());
+  function collect(n) {
+    if (!retained.has(n.id)) discard.add(n.id);
+    children(n).forEach(collect);
   }
-  drop(old);
-  function transfer(node,parentId) {
-    const previous = pairs.get(node.id);
-    const id = previous?.id || node.id;
-    const childIds = children(node).map(child => transfer(child,id));
-    if (previous) {
-      const { source, id: ignored, ...properties } = node;
-      graph.updateNode(id,{ ...properties, childIds, parentId });
-      graph.nodes.delete(node.id);
-    } else graph.updateNode(id,{ parentId,childIds });
+  collect(old);
+  // Resolve all identities before rewriting any parent. Retain the original
+  // layer's source record, including links and the persistent file identity.
+  const remap = id => pairs.get(id)?.id ?? id;
+  function transfer(n,parentId) {
+    const id = remap(n.id);
+    const childIds = children(n).map(child => transfer(child,id));
+    const { source, id: ignored, ...properties } = n;
+    for (const field of ['componentId','mainComponentId','sourceNodeId','instanceOf']) {
+      if (properties[field]) properties[field] = remap(properties[field]);
+    }
+    graph.updateNode(id,{ ...properties, childIds, parentId });
     return id;
   }
-  const parent = graph.getNode(fresh.parentId);
-  graph.updateNode(parent.id,{ childIds:parent.childIds.filter(id => id !== fresh.id) });
   transfer(fresh,old.parentId);
+  const page = graph.getNode(fresh.parentId);
+  graph.updateNode(page.id,{ childIds:page.childIds.filter(id => id !== fresh.id) });
+  // Only detached nodes remain. Never recursively delete a subtree that
+  // now includes live children moved to the retained parent.
+  for (const id of discard) graph.updateNode(id,{ childIds:[] });
+  for (const id of discard) graph.nodes.delete(id);
+}
+
+// Compare local coordinates in each parent, independent of image similarity.
+// The generated vector paths and expanded instance children are implementation
+// details. Their containing boxes are the captured elements.
+export function placementMatches(graph,root,job) {
+  const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
+  const spec = job.Capture.spec;
+  const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
+  function matches(n,s,top=false) {
+    const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
+    if (!n || n.type!==kind) return false;
+    const near = (x,y) => Math.abs(x-y)<=1;
+    if (!top && (!near(n.x,s.x)||!near(n.y,s.y))) return false;
+    const width = s.t==='text' && !s.trunc && ['center','right','end'].includes(s.align) ? Math.ceil(s.w)+4 : s.w;
+    if (!near(n.width,width) || !near(n.height,s.h)) return false;
+    if (s.t==='instance') return n.componentId===job.Masters[s.of];
+    if (s.t==='svg') return graph.getChildren(n.id).length>0;
+    const children = graph.getChildren(n.id);
+    return children.length===(s.children||[]).length && children.every((child,i)=>matches(child,s.children[i]));
+  }
+  return matches(root,tree,true);
 }

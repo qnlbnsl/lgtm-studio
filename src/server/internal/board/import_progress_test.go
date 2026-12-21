@@ -308,6 +308,8 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 	})
 }
 
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea);`
+
 func TestProgressSkipPreviews(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) { testProgressSkipPreviews(t, personalWorkflow(t)) })
 	t.Run("PostgreSQL", func(t *testing.T) { testProgressSkipPreviews(t, newFixture(t)) })
@@ -347,17 +349,17 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 		if err := importProgress(ctx, tx, "p1", &out); err != nil {
 			return err
 		}
-		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 {
+		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 || out.ScreensRecorded != nil {
 			t.Fatal("lost deferred preview", &out)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'"); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual';"+progressItems); err != nil {
 			return err
 		}
 		out.Reset()
 		if err := importProgress(ctx, tx, "p1", &out); err != nil {
 			return err
 		}
-		if len(out.LeftOut) != 0 {
+		if len(out.LeftOut) != 0 || out.ScreensRecorded == nil {
 			t.Fatal("manual preparation deferred a selected preview", &out)
 		}
 		return nil
@@ -420,8 +422,8 @@ func TestScreenPathInventory(t *testing.T) {
 func TestSQLiteSelectedUIProgress(t *testing.T) {
 	f := personalWorkflow(t)
 	f.write("selected interface counts", func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture blob,checked integer,placement_ok integer,interaction_ok integer,visual_ok integer);
- INSERT INTO ui_items VALUES
+		if _, err := tx.Exec(ctx, progressItems+`
+ INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok) VALUES
  ('r1','web','save','web/button.ts','design.fig','1:2','a','data',1,1,1,1),
  ('r1','web','home','','design.fig','1:3','b','data',1,1,0,1),
  ('r1','web','other','','','','',NULL,0,0,0,0),
@@ -432,12 +434,58 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: kind, Selected: true}, {Component: "web/skip", Part: kind}}}
 		var out webv1.GetImportProgressResponse
-		if err := uiMeasures(ctx, tx, "p1", extras, &out, ""); err != nil {
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
 			t.Fatal(err)
 		}
 		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 1 {
 			t.Fatal(&out)
 		}
+		return nil
+	})
+}
+
+func TestSQLiteUICommittedDelivery(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("verify the exact committed drawing", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, progressItems+`
+ CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea);
+ UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true},{"component":"lib","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1';`); err != nil {
+			return err
+		}
+		digest := make([]byte, 32)
+		registered, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "design.fig", Commit: "commit"})
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2)", registered, digest); err != nil {
+			return err
+		}
+		gap := func(label string, want bool) {
+			t.Helper()
+			reason, err := uiDeliveryGap(ctx, tx, "p1")
+			if err != nil || (reason != "") != want {
+				t.Fatalf("%s: %q %v", label, reason, err)
+			}
+		}
+		gap("empty", true)
+		for i, cell := range []string{"web", "lib"} {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2)`, cell, digest); err != nil {
+				return err
+			}
+			gap("selected coverage", i == 0)
+		}
+		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',checked_digest=NULL"} {
+			if _, err := tx.Exec(ctx, change); err != nil {
+				return err
+			}
+			gap(change, true)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", digest); err != nil {
+			return err
+		}
+		gap("verified", false)
+		digest[0] = 1
+		if _, err := tx.Exec(ctx, "UPDATE design_file_revisions SET content_digest=$1", digest); err != nil {
+			return err
+		}
+		gap("same path replaced", true)
 		return nil
 	})
 }

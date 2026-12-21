@@ -14,6 +14,7 @@ const definitions = createToolDescriptors(false).flatMap((descriptor) => {
 const fetch = makePencilHandler(definitions, runPinnedTool, runFontInspection, runUIImport);
 
 if (process.argv.includes('--verify')) {
+  const { verifyImport } = await import('./ui-verify.mjs');
   async function verifyRequest(input, document) {
     const request = new FormData();
     request.set('request', JSON.stringify(input));
@@ -45,6 +46,7 @@ if (process.argv.includes('--verify')) {
   if (JSON.stringify(fonts) !== JSON.stringify(['Example Missing Sans', 'Example Missing Serif'])) {
     throw new Error(`The font inspection reported ${JSON.stringify(fonts)}.`);
   }
+  await verifyImport(verifyRequest);
   console.log('The pinned OpenPencil document tools edited and reopened a design.');
 } else {
   const server = Bun.serve({

@@ -85,10 +85,7 @@ func (m *importPencilMachine) RoundTrip(r *http.Request) (*http.Response, error)
 
 func checkImportOpenPencil(t *testing.T, db *store.Store) {
 	machine := &importPencilMachine{guardedDesignMachine{t: t, data: []byte("original")}}
-	previous := pencilHTTP
-	pencilHTTP = &http.Client{Transport: machine}
-	t.Cleanup(func() { pencilHTTP = previous })
-	s := New(Options{Machines: machine, EditorToolsURL: "http://editor"})
+	s := New(Options{Machines: machine, EditorTransport: machine, EditorToolsURL: "http://editor"})
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
 INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);

@@ -12,6 +12,9 @@ CREATE TABLE ui_items (
     design_path TEXT NOT NULL DEFAULT '',
     snapshot TEXT NOT NULL DEFAULT '',
     capture BLOB,
+    inventory_project TEXT NOT NULL DEFAULT '',
+    checked_digest BLOB,
+    pending_save BLOB,
     placement_ok INT NOT NULL DEFAULT false CHECK (placement_ok IN (0, 1)),
     interaction_ok INT NOT NULL DEFAULT false CHECK (interaction_ok IN (0, 1)),
     visual_ok INT NOT NULL DEFAULT false CHECK (visual_ok IN (0, 1)),
@@ -59,3 +62,5 @@ CREATE TABLE ui_regions (
     FOREIGN KEY (repository_id, evidence_hash) REFERENCES ui_evidence (repository_id, evidence_hash) ON DELETE CASCADE
 ) STRICT;
 CREATE INDEX ui_regions_by_evidence ON ui_regions (repository_id, evidence_hash);
+
+ALTER TABLE design_file_revisions ADD COLUMN content_digest BLOB;

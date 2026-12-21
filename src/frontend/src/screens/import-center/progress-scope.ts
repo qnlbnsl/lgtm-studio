@@ -120,7 +120,7 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       // name cannot turn an unknown owner into a completed selected cell.
       const exact = part.component || ownerOf(part.directory) || (part.screenId ? assigned.get(part.screenId) : undefined);
       const component = saved ? exact : exact ?? matches(part.suite) ?? (sp && matches(sp.name)) ?? unique(paths);
-      if (skipped || excluded(component) || (kind === 'tests' && decision && !decision.suites.includes(part.suite))) {
+      if (skipped || excluded(component) || (kind === 'interface' && component && deferred.has(component)) || (kind === 'tests' && decision && !decision.suites.includes(part.suite))) {
         if (sp) accounted.add(sp.id);
         continue;
       }

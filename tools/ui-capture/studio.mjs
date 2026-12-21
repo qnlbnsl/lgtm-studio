@@ -52,6 +52,9 @@ async function capture(script) {
     for (const selector of script.clicks || []) await page.locator(selector).click();
     if (script.hover) await page.locator(script.hover).hover();
     if (script.focus) await page.locator(script.focus).focus();
+    // Exclude the browser's incidental focus outline after scripted clicks.
+    // Explicit Focused variants retain their focus styling.
+    if (!script.focus) await page.addStyleTag({content: ':focus:not(:focus-visible){outline:none!important}'});
     const root = page.locator(script.selector || 'body');
     await root.waitFor({ state: 'visible' });
     await page.evaluate(async () => {
@@ -64,9 +67,18 @@ async function capture(script) {
       await matches.first().waitFor({ state: 'visible' });
       await matches.evaluateAll((els, item) => {
         const text = Object.fromEntries((item.overrides || []).map(t => [t.property, t.value ?? '']));
-        for (const el of els) window.uiCapture.markInstance(el, item.key, {}, text);
+        els.forEach((el,index) => window.uiCapture.markInstance(el, item.key, {}, text, item.selector + ' >> nth=' + index));
       }, item);
     }
+    // Record behaviour separately from the bitmap. Ignore changing copy
+    // and layout when comparing a reached state with its destination.
+    const state = await root.evaluate(el => {
+      const controls = [el,...el.querySelectorAll('button,input,select,textarea,a,[role],[aria-expanded],[aria-selected],dialog')];
+      return controls.filter(n => n.getClientRects().length).map(n => [
+        n.tagName,n.id,n.getAttribute('role'),n.getAttribute('aria-expanded'),n.getAttribute('aria-selected'),
+        n.getAttribute('aria-checked'),n.checked,n.disabled,n===document.activeElement && !!n.matches(':focus-visible'),
+      ]);
+    });
     const screen = !script.selector;
     const shot = screen ? await page.screenshot() : await root.screenshot();
     const spec = await root.evaluate((el, script) => {
@@ -109,7 +121,7 @@ async function capture(script) {
     const loaded = faces.filter(face => fonts.has(face.url)).map(({ url, ...face }) => ({ ...face, data: fonts.get(url) }));
     const final = new URL(page.url());
     if (final.origin !== origin) throw Error('navigation');
-    return { spec, browser: base64(shot), fonts: loaded, script, landed: final.href.slice(origin.length) };
+    return { spec, state, browser: base64(shot), fonts: loaded, script, landed: final.href.slice(origin.length) };
   } finally { await browser.close(); }
 }
 

@@ -293,7 +293,7 @@
     const abspos = cs.position === 'absolute' || cs.position === 'fixed';
     const inst = instances.get(el);
     if (inst) {
-      return [{ t: 'instance', name: inst.of, of: inst.of, variant: inst.variant, text: inst.text, ...abs(r), absolute: abspos }];
+      return [{ t: 'instance', name: inst.of, of: inst.of, locator: inst.locator, variant: inst.variant, text: inst.text, ...abs(r), absolute: abspos }];
     }
     if (tag === 'IMG') {
       let src = null;
@@ -387,7 +387,7 @@
       document.head.appendChild(st);
     },
     /** Say that an element is an instance of a component; screens captured later place the instance. */
-    markInstance(el, of, variant, text) { instances.set(el, { of, variant, text }); el.setAttribute('data-uic-instance', of); },
+    markInstance(el, of, variant, text, locator) { instances.set(el, { of, variant, text, locator }); el.setAttribute('data-uic-instance', of); },
     clearInstances() { instances.clear(); },
     /** Capture an element as one node tree. The root is placed at 0,0. */
     node(el, opts = {}) {

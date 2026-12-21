@@ -305,3 +305,23 @@ test('the selected drawing counts checked states even when several assignments s
   expect(project(0).groups[0].items[0]).toMatchObject({ state: 'run', done: 1, total: 2, pct: 50 });
   expect(project(1).groups[0].items[0]).toMatchObject({ state: 'done', done: 2, total: 2, pct: 100 });
 });
+
+test('the combined drawing counts a shared state once across a blocked and an active assignment', () => {
+  const one = { count: 1, total: 1, totalKnown: true };
+  const screen = { component: 'web', directory: 'web', suite: '', screenId: 'home', screensRecorded: one, screensVerified: one };
+  const input: ProgressInput = {
+    ...empty,
+    cells: ['web', 'kit', 'later'].map(component => ({ component, selected: true, kind: 'interface' })),
+    leftOut: [{ kind: 'interface', label: 'later', answer: 'Skip previews' }],
+    sprints: ['verify', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Review' })),
+    parts: [
+      { ...screen, sprintId: 'verify' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
+      { ...screen, sprintId: '', component: 'later', screenId: 'deferred' },
+      { component: 'kit', directory: 'kit', suite: '', sprintId: '', componentId: 'button', componentsRecorded: one, componentsVerified: one },
+    ],
+  };
+  const result = buildProgress(input);
+  expect(result.groups.map(group => group.id)).toEqual(['needs', 'done', 'left']);
+  expect(result.groups[0].items[0]).toMatchObject({ title: 'Web', state: 'blocked', total: 1, done: 0 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverables: 2 });
+});

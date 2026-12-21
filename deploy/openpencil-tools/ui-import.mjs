@@ -3,7 +3,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
 import { readFigFile } from '@open-pencil/core/io/formats/fig';
 import { fontManager } from '@open-pencil/core/text';
 import { SceneGraph, setPrototypeLink, listPrototypeLinks } from '@open-pencil/scene-graph';
-import { instances, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
+import { instances, placementMatches, renderSpec, replaceTree, snapshot } from './ui-spec.mjs';
 
 fontManager.setOnlineFontProviders({});
 fontManager.setWebFontFetch(async () => new Response(null,{status:404}));
@@ -29,6 +29,9 @@ async function tool(name,args,write=false) {
 async function main() {
   let graph = await Bun.file(file).exists() ? await load() : await save(new SceneGraph());
   const root = graph.getNode(job.Node);
+  if (job.Action==='check' && (!root || Object.values(job.Masters).some(id=>graph.getNode(id)?.type!=='COMPONENT'))) {
+    return { missing:true, placement:false, interaction:false, renders:[] };
+  }
   if (job.Node && !root) return { error:'An imported node is missing from this drawing.' };
   const info = node => ({ node:node.id, snapshot:snapshot(graph,node), instances:instances(graph,node,job.Masters) });
   const masters = new Map(Object.entries(job.Masters).map(([key,id]) => {
@@ -37,18 +40,13 @@ async function main() {
     return [key,master.name];
   }));
   if (job.Action === 'check') {
-    const placed = instances(graph,root,job.Masters);
-    const { placements } = renderSpec(job,masters);
-    const expected = job.Kind === 'component' ? 'COMPONENT' : 'FRAME';
-    const placement = root.type === expected && Math.abs(root.width-job.Capture.spec.w)<=1 &&
-      Math.abs(root.height-job.Capture.spec.h)<=1 && placed.length === placements.length &&
-      placed.every((p,i) => p.key === placements[i]);
+    const placement = placementMatches(graph,root,job);
     const links = listPrototypeLinks(graph,root.id).filter(l => l.trigger==='ON_CLICK' && l.navigation==='NAVIGATE');
     const interaction = root.name === job.Name + ' [' + job.Key.slice(0,12) + ']' &&
       links.length === Object.keys(job.Links).length && links.every(l => !!l.destinationId && job.Links[l.nodeId]===l.destinationId);
     const exportNode = async id => (await tool('export_image',{ids:[id],scale:1})).base64;
     const renders = [await exportNode(root.id)];
-    if (root.type === 'COMPONENT') {
+    if (job.Kind==='component' && root.type === 'COMPONENT') {
       const copy = graph.createInstance(root.id,root.parentId);
       await save(graph);
       renders.push(await exportNode(copy.id));

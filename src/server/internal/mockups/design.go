@@ -82,11 +82,25 @@ func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req 
 	if err != nil {
 		return nil, err
 	}
+	var digest []byte
+	if c.kind == "import" {
+		var inventoried bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM ui_items WHERE repository_id=$1 AND design_path=$2)", c.repositoryID, req.File).Scan(&inventoried); err != nil {
+			return nil, err
+		}
+		if inventoried {
+			info, _ := s.statDesignFile(ctx, c.place, req.File, &req.Commit)
+			if info.GetSize() == 0 || len(info.GetSha256()) != sha256.Size {
+				return nil, errNoDesign
+			}
+			digest = info.Sha256
+		}
+	}
 	result := new(linkv1.RecordDesignResult)
 	err = tx.QueryRow(ctx, `
-INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record)
-SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5 FROM design_file_revisions WHERE repository_id = $1
-RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data).Scan(&result.Revision)
+INSERT INTO design_file_revisions (repository_id, revision, agent_id, machine_id, checkout_path, record,content_digest)
+SELECT $1, coalesce(max(revision), 0) + 1, $2, $3, $4, $5,$6 FROM design_file_revisions WHERE repository_id = $1
+RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data, digest).Scan(&result.Revision)
 	if err != nil {
 		return nil, err
 	}

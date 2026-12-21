@@ -244,7 +244,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if err != nil {
 			return nil, err
 		}
-		return decideUI(ctx, tx, caller.repositoryID, extras, tool.DecideUiRegion)
+		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
 	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
 		return s.prepareUI(ctx, tx, caller, role, req)
 	case *linkv1.CallToolRequest_RecordUiInventory:

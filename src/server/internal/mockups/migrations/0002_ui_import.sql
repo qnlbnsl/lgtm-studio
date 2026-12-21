@@ -12,6 +12,9 @@ CREATE TABLE ui_items (
     design_path TEXT NOT NULL DEFAULT '',
     snapshot TEXT NOT NULL DEFAULT '',
     capture BYTEA,
+    inventory_project TEXT NOT NULL DEFAULT '',
+    checked_digest BYTEA,
+    pending_save BYTEA,
     placement_ok BOOLEAN NOT NULL DEFAULT false,
     interaction_ok BOOLEAN NOT NULL DEFAULT false,
     visual_ok BOOLEAN NOT NULL DEFAULT false,
@@ -59,3 +62,5 @@ CREATE TABLE ui_regions (
     FOREIGN KEY (repository_id, evidence_hash) REFERENCES ui_evidence (repository_id, evidence_hash) ON DELETE CASCADE
 );
 CREATE INDEX ui_regions_by_evidence ON ui_regions (repository_id, evidence_hash);
+
+ALTER TABLE design_file_revisions ADD COLUMN content_digest BYTEA;

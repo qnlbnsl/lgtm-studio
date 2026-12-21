@@ -60,7 +60,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		}
 		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only selected interface paths in capture assignments.\n", head)
 		if stage.PhaseID == "import" && (setup == "prepare" || setup == "manual") {
-			b.WriteString("For selected interface cells, use record_ui_inventory before capture_ui_page on the running sample preview. Draw components before laptop screens. Add prototype links with add_ui_flow. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Commit and record the drawing with record_design.\n")
+			b.WriteString("For selected interface cells, use record_ui_inventory with all states for each component or route before capture_ui_page on the running sample preview. Skip this work when the owner skipped previews. A preview_failure pauses interface work until recovery. Draw components before laptop screens. Add prototype links with add_ui_flow. Run check_ui_item on components before screens, then decide_ui_region with reasons and recheck repairs. Keep previews running and recheck every selected state on the final combined drawing after changes. Commit and record that exact drawing with record_design.\n")
 		}
 		if setup == "manual" || setup == "prepare" {
 			failure, err := previews.ImportFailure(ctx, q, stage.ProjectID)

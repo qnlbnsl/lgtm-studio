@@ -34,3 +34,44 @@ test('A repeated import keeps linked identities and detects nested editor change
   assert.equal(nodes.get('c').name,'d');
   assert.equal(nodes.size,3);
 });
+
+test('An inserted sibling retains the linked instance and remaps references',()=>{
+  const nodes = new Map();
+  function add(id,parentId,type,name,props={}) {
+    const n={id,parentId,type,name,childIds:[],...props};
+    nodes.set(id,n);
+    nodes.get(parentId)?.childIds.push(id);
+    return n;
+  }
+  const graph={nodes,getNode:id=>nodes.get(id),getChildren:id=>nodes.get(id).childIds.map(i=>nodes.get(i)),
+    updateNode:(id,props)=>Object.assign(nodes.get(id),props)};
+  add('page',null,'CANVAS','Page');
+  const old=add('a','page','FRAME','Screen');
+  add('c','a','INSTANCE','Button',{componentId:'m'});
+  const first=snapshot(graph,old);
+  nodes.set('c',{componentId:'m',...nodes.get('c'),source:{fig:{rawNodeFields:{untouched:true}}}});
+  assert.equal(snapshot(graph,old),first);
+  const fresh=add('b','page','FRAME','Screen');
+  add('insert','b','FRAME','Title');
+  add('d','b','INSTANCE','Button',{componentId:'m'});
+  add('text','d','TEXT','Label',{sourceNodeId:'d'});
+  replaceTree(graph,old,fresh,{c:'target'});
+  assert.deepEqual(old.childIds,['insert','c']);
+  assert.equal(nodes.get('text').parentId,'c');
+  assert.equal(nodes.get('text').sourceNodeId,'c');
+  assert.equal(nodes.get('c').componentId,'m');
+  assert.equal(nodes.get('insert').parentId,'a');
+  assert.ok(!nodes.has('d') && !nodes.has('b'));
+});
+
+test('A nested displacement fails placement even at the correct root size',async()=>{
+  const {placementMatches}=await import('./ui-spec.mjs');
+  const root={type:'FRAME',width:100,height:20};
+  const child={...root,x:0,y:0};
+  const graph={getChildren:n=>n==='root'?[child]:[]};
+  root.id='root';
+  const screen={Kind:'screen',Capture:{spec:{...frame,children:[frame]}}};
+  assert.ok(placementMatches(graph,root,screen));
+  child.x=2;
+  assert.ok(!placementMatches(graph,root,screen));
+});

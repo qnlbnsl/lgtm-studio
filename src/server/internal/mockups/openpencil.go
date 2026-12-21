@@ -31,7 +31,7 @@ const pencilResultLimit = 48 << 10
 var (
 	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
-	errPencilChanged     = errors.New("The design file changed since you read it.")
+	errPencilChanged     = store.NewDomainError("The design file changed since you read it.")
 )
 
 // openPencilInput addresses the pinned runtime. Its document name is assigned by the server.
@@ -202,11 +202,6 @@ func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {
 	return slices.Compact(names)
 }
 
-var pencilHTTP = &http.Client{
-	Timeout:       60 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
 func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, extension string, document []byte) (json.RawMessage, []byte, error) {
 	u, err := url.Parse(s.options.EditorToolsURL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -232,7 +227,8 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	response, err := pencilHTTP.Do(req)
+	client := &http.Client{Transport: s.options.EditorTransport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
 	if err != nil {
 		return nil, nil, errPencilUnavailable
 	}

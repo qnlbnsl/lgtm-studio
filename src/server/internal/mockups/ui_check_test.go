@@ -3,9 +3,11 @@ package mockups
 import (
 	"bytes"
 	"context"
+	"google.golang.org/protobuf/proto"
 	"image"
 	"image/color"
 	"image/png"
+	"math/rand/v2"
 	"testing"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -30,14 +32,14 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	if _, err := saveUIDrawing(ctx, tx, "r", j, uiDrawing{Node: "1:3", Snapshot: "edited", Preserved: true}); err != nil {
 		return err
 	}
-	_, _, snap, _, err := uiItem(ctx, tx, "r", "s", extras)
+	_, _, snap, _, err := uiItem(ctx, tx, "r", "p", "s", extras)
 	if err != nil || snap != "first" {
 		t.Fatal(err, snap)
 	}
 	r := uiRegion{Element: "Save", W: 1, H: 1, Browser: testPNG(0), Design: testPNG(1), Scores: &pb.UiScores{Ssim: 1}}
 	check := func() *pb.CheckUiItemResult {
 		second := r
-		second.X = 8
+		second.X = r.X + 8
 		if err := saveUICheck(ctx, tx, "r", "s", uiCheck{Regions: []uiRegion{r, second}}); err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +51,7 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	}
 	decide := func(choice pb.UiVerdict, reason string, allowed bool) {
 		hash, _, _, _ := r.evidence()
-		reply, err := decideUI(ctx, tx, "r", extras, &pb.DecideUiRegionRequest{EvidenceHash: hash, Verdict: choice, Reason: reason})
+		reply, err := decideUI(ctx, tx, "r", "p", extras, &pb.DecideUiRegionRequest{EvidenceHash: hash, Verdict: choice, Reason: reason})
 		if err != nil || (reply.GetDecideUiRegion().GetLocations() == 2) != allowed {
 			t.Fatal(choice, err, reply)
 		}
@@ -64,6 +66,7 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	}
 	r.Scores = &pb.UiScores{Ssim: 1, Tolerant: 1, Pixelmatch: 1, Local: 1}
 	for i := 0; i <= 3; i++ {
+		r.X = i
 		r.Design = testPNG(uint8(i + 2))
 		if v := check(); v.VisualOk || v.Entries[0].Verdict != pb.UiVerdict_UI_VERDICT_DEFECT || int(v.Entries[0].Rounds) != i {
 			t.Fatal(i, v)
@@ -78,6 +81,72 @@ func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	}
 	if !check().VisualOk {
 		t.Fatal("override lost")
+	}
+	return nil
+}
+
+func checkUINoisyPages(t *testing.T, ctx context.Context, tx *store.Tx) error {
+	t.Helper()
+	// Use incompressible full size crops. Two copies cannot fit on one page.
+	noisy := func(seed uint64) []byte {
+		src := image.NewNRGBA(image.Rect(0, 0, 192, 192))
+		rng := rand.New(rand.NewPCG(seed, 77))
+		for i := range src.Pix {
+			src.Pix[i] = byte(rng.Uint32())
+		}
+		var data bytes.Buffer
+		if err := png.Encode(&data, src); err != nil {
+			t.Fatal(err)
+		}
+		return data.Bytes()
+	}
+	var regions []uiRegion
+	for i := 0; i < 4; i++ {
+		regions = append(regions, uiRegion{X: 192 * i, Element: "Noise", W: 192, H: 192, Scores: &pb.UiScores{Local: 1}, Browser: noisy(1), Design: noisy(uint64(i + 2))})
+	}
+	if err := saveUICheck(ctx, tx, "r", "s", uiCheck{Placement: true, Interaction: true, Regions: regions}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE ui_items SET cell='lib',source_path='lib/button.ts' WHERE item_key='k'"); err != nil {
+		return err
+	}
+	if err := saveUICheck(ctx, tx, "r", "k", uiCheck{Placement: true, Interaction: true, Regions: regions[:1]}); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for offset := uint32(0); ; {
+		reply, err := uiPage(ctx, tx, "r", "s", offset)
+		if err != nil {
+			return err
+		}
+		page := reply.GetCheckUiItem()
+		if proto.Size(reply) > 64<<10 || len(page.Entries) != 1 {
+			t.Fatal("invalid page size", proto.Size(reply))
+		}
+		row := page.Entries[0]
+		if seen[row.EvidenceHash] || !uiPNG(row.BrowserPng) || !uiPNG(row.DesignPng) {
+			t.Fatal("invalid evidence")
+		}
+		seen[row.EvidenceHash] = true
+		if page.NextOffset == nil {
+			break
+		}
+		if *page.NextOffset <= offset {
+			t.Fatal("offset did not advance")
+		}
+		offset = *page.NextOffset
+	}
+	if len(seen) != len(regions) {
+		t.Fatal("lost rows", len(seen))
+	}
+	extras := &web.ImportExtras{}
+	for _, cell := range []string{"web", "lib"} {
+		extras.Cells = append(extras.Cells, &web.ImportExtraChoice{Component: cell, Part: web.ImportPart_IMPORT_PART_INTERFACE, Selected: true})
+	}
+	hash, _, _, _ := regions[0].evidence()
+	reply, err := decideUI(ctx, tx, "r", "p", extras, &pb.DecideUiRegionRequest{EvidenceHash: hash, Verdict: pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, Reason: "Harmless sample data"})
+	if err != nil || reply.GetDecideUiRegion().GetLocations() != 2 {
+		t.Fatal("shared review", reply, err)
 	}
 	return nil
 }

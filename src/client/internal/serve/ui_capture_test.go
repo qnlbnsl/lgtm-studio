@@ -127,15 +127,19 @@ func TestUICaptureBrowser(t *testing.T) {
 			Spec    json.RawMessage
 			Browser []byte
 			Landed  string
+			State   json.RawMessage
 		}
 		err := json.NewDecoder(reader).Decode(&out)
 		reader.Close()
-		if err != nil || out.Landed != "/demo" || len(out.Browser) == 0 {
+		if err != nil || out.Landed != "/demo" || len(out.Browser) == 0 || len(out.State) == 0 {
 			t.Fatalf("invalid capture %v, landed %q", err, out.Landed)
 		}
 		want := []byte(`"text":"Saved"`)
 		if selector == "" {
 			want = []byte(`"Label":""`)
+			if !bytes.Contains(out.Spec, []byte(`"locator":"button >> nth=0"`)) {
+				t.Fatal("missing click target")
+			}
 		}
 		if !bytes.Contains(out.Spec, want) {
 			t.Fatalf("missing %s in %.600s", want, out.Spec)
