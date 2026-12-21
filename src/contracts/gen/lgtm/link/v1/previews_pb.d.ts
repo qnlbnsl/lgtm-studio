@@ -10,6 +10,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { FolderTarget } from "./serve_pb.js";
+import type { PreviewFailureReason } from "../../v1/preview_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/previews.proto.
@@ -118,6 +119,13 @@ export declare type PreviewObserved = Message<"lgtm.link.v1.PreviewObserved"> & 
    * @generated from field: string error = 3;
    */
   error: string;
+
+  /**
+   * Required on failure. Only client launch reasons are valid.
+   *
+   * @generated from field: lgtm.v1.PreviewFailureReason failure_reason = 4;
+   */
+  failureReason: PreviewFailureReason;
 };
 
 /**

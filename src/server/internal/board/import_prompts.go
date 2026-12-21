@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
 
@@ -58,6 +59,15 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 			b.WriteString(roles.DiscoveryPrompt(head, selected) + "\n")
 		}
 		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only selected interface paths in capture assignments.\n", head)
+		if setup == "manual" || setup == "prepare" {
+			failure, err := previews.ImportFailure(ctx, q, stage.ProjectID)
+			if err != nil {
+				return "", err
+			}
+			if failure != nil {
+				fmt.Fprintf(&b, "Interface import paused. %s Continue independent work.\n", failure.Sentence)
+			}
+		}
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved environment decision: %s (prepare permits launch and installation, manual permits launch only, skip permits neither).\n", setup)
 		}

@@ -77,6 +77,167 @@ func (PreviewState) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{0}
 }
 
+// Reasons come from the launcher or isolated browser, never process output or page text.
+type PreviewFailureReason int32
+
+const (
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED  PreviewFailureReason = 0
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT     PreviewFailureReason = 1
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES     PreviewFailureReason = 2
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS        PreviewFailureReason = 3
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX      PreviewFailureReason = 4
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE  PreviewFailureReason = 5
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_START        PreviewFailureReason = 6
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED       PreviewFailureReason = 7
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT      PreviewFailureReason = 8
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED PreviewFailureReason = 9
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE  PreviewFailureReason = 10
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED      PreviewFailureReason = 11
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT     PreviewFailureReason = 12
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT       PreviewFailureReason = 13
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET   PreviewFailureReason = 14
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME      PreviewFailureReason = 15
+	PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER      PreviewFailureReason = 16
+)
+
+// Enum value maps for PreviewFailureReason.
+var (
+	PreviewFailureReason_name = map[int32]string{
+		0:  "PREVIEW_FAILURE_REASON_UNSPECIFIED",
+		1:  "PREVIEW_FAILURE_REASON_CHECKOUT",
+		2:  "PREVIEW_FAILURE_REASON_PACKAGES",
+		3:  "PREVIEW_FAILURE_REASON_TOOLS",
+		4:  "PREVIEW_FAILURE_REASON_SANDBOX",
+		5:  "PREVIEW_FAILURE_REASON_PORT_IN_USE",
+		6:  "PREVIEW_FAILURE_REASON_START",
+		7:  "PREVIEW_FAILURE_REASON_EXITED",
+		8:  "PREVIEW_FAILURE_REASON_TIMEOUT",
+		9:  "PREVIEW_FAILURE_REASON_DISCONNECTED",
+		10: "PREVIEW_FAILURE_REASON_UNAVAILABLE",
+		11: "PREVIEW_FAILURE_REASON_STOPPED",
+		12: "PREVIEW_FAILURE_REASON_DOCUMENT",
+		13: "PREVIEW_FAILURE_REASON_SCRIPT",
+		14: "PREVIEW_FAILURE_REASON_STYLESHEET",
+		15: "PREVIEW_FAILURE_REASON_RUNTIME",
+		16: "PREVIEW_FAILURE_REASON_BROWSER",
+	}
+	PreviewFailureReason_value = map[string]int32{
+		"PREVIEW_FAILURE_REASON_UNSPECIFIED":  0,
+		"PREVIEW_FAILURE_REASON_CHECKOUT":     1,
+		"PREVIEW_FAILURE_REASON_PACKAGES":     2,
+		"PREVIEW_FAILURE_REASON_TOOLS":        3,
+		"PREVIEW_FAILURE_REASON_SANDBOX":      4,
+		"PREVIEW_FAILURE_REASON_PORT_IN_USE":  5,
+		"PREVIEW_FAILURE_REASON_START":        6,
+		"PREVIEW_FAILURE_REASON_EXITED":       7,
+		"PREVIEW_FAILURE_REASON_TIMEOUT":      8,
+		"PREVIEW_FAILURE_REASON_DISCONNECTED": 9,
+		"PREVIEW_FAILURE_REASON_UNAVAILABLE":  10,
+		"PREVIEW_FAILURE_REASON_STOPPED":      11,
+		"PREVIEW_FAILURE_REASON_DOCUMENT":     12,
+		"PREVIEW_FAILURE_REASON_SCRIPT":       13,
+		"PREVIEW_FAILURE_REASON_STYLESHEET":   14,
+		"PREVIEW_FAILURE_REASON_RUNTIME":      15,
+		"PREVIEW_FAILURE_REASON_BROWSER":      16,
+	}
+)
+
+func (x PreviewFailureReason) Enum() *PreviewFailureReason {
+	p := new(PreviewFailureReason)
+	*p = x
+	return p
+}
+
+func (x PreviewFailureReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PreviewFailureReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_preview_proto_enumTypes[1].Descriptor()
+}
+
+func (PreviewFailureReason) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_preview_proto_enumTypes[1]
+}
+
+func (x PreviewFailureReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PreviewFailureReason.Descriptor instead.
+func (PreviewFailureReason) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{1}
+}
+
+// An unresolved prerequisite for the interface import. The sentence is safe to show to the owner.
+type ImportPreviewFailure struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PreviewId     string                 `protobuf:"bytes,1,opt,name=preview_id,json=previewId,proto3" json:"preview_id,omitempty"`
+	Reason        PreviewFailureReason   `protobuf:"varint,2,opt,name=reason,proto3,enum=lgtm.v1.PreviewFailureReason" json:"reason,omitempty"`
+	Sentence      string                 `protobuf:"bytes,3,opt,name=sentence,proto3" json:"sentence,omitempty"`
+	SprintId      string                 `protobuf:"bytes,4,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportPreviewFailure) Reset() {
+	*x = ImportPreviewFailure{}
+	mi := &file_lgtm_v1_preview_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportPreviewFailure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportPreviewFailure) ProtoMessage() {}
+
+func (x *ImportPreviewFailure) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_preview_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportPreviewFailure.ProtoReflect.Descriptor instead.
+func (*ImportPreviewFailure) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ImportPreviewFailure) GetPreviewId() string {
+	if x != nil {
+		return x.PreviewId
+	}
+	return ""
+}
+
+func (x *ImportPreviewFailure) GetReason() PreviewFailureReason {
+	if x != nil {
+		return x.Reason
+	}
+	return PreviewFailureReason_PREVIEW_FAILURE_REASON_UNSPECIFIED
+}
+
+func (x *ImportPreviewFailure) GetSentence() string {
+	if x != nil {
+		return x.Sentence
+	}
+	return ""
+}
+
+func (x *ImportPreviewFailure) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
+}
+
 type Preview struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -97,14 +258,16 @@ type Preview struct {
 	Error     string                 `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
 	StartedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	// Set in place of `project_id` when the preview runs in a repository's main checkout.
-	RepositoryId  string `protobuf:"bytes,12,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	RepositoryId string `protobuf:"bytes,12,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Present only for a managed preview blocking the interface import.
+	ImportFailure *ImportPreviewFailure `protobuf:"bytes,13,opt,name=import_failure,json=importFailure,proto3" json:"import_failure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Preview) Reset() {
 	*x = Preview{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[0]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -116,7 +279,7 @@ func (x *Preview) String() string {
 func (*Preview) ProtoMessage() {}
 
 func (x *Preview) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[0]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -129,7 +292,7 @@ func (x *Preview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Preview.ProtoReflect.Descriptor instead.
 func (*Preview) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{0}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Preview) GetId() string {
@@ -216,6 +379,13 @@ func (x *Preview) GetRepositoryId() string {
 	return ""
 }
 
+func (x *Preview) GetImportFailure() *ImportPreviewFailure {
+	if x != nil {
+		return x.ImportFailure
+	}
+	return nil
+}
+
 // One address at which a running product can be read. `url` is a full address on a display port
 // of the Go server, or a path on the mock server's own address.
 type PreviewFrame struct {
@@ -229,7 +399,7 @@ type PreviewFrame struct {
 
 func (x *PreviewFrame) Reset() {
 	*x = PreviewFrame{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[1]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -241,7 +411,7 @@ func (x *PreviewFrame) String() string {
 func (*PreviewFrame) ProtoMessage() {}
 
 func (x *PreviewFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[1]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -254,7 +424,7 @@ func (x *PreviewFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewFrame.ProtoReflect.Descriptor instead.
 func (*PreviewFrame) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{1}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *PreviewFrame) GetId() string {
@@ -289,7 +459,7 @@ type WatchPreviewsRequest struct {
 
 func (x *WatchPreviewsRequest) Reset() {
 	*x = WatchPreviewsRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[2]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -301,7 +471,7 @@ func (x *WatchPreviewsRequest) String() string {
 func (*WatchPreviewsRequest) ProtoMessage() {}
 
 func (x *WatchPreviewsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[2]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -314,7 +484,7 @@ func (x *WatchPreviewsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPreviewsRequest.ProtoReflect.Descriptor instead.
 func (*WatchPreviewsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *WatchPreviewsRequest) GetProjectId() string {
@@ -347,7 +517,7 @@ type WatchPreviewsResponse struct {
 
 func (x *WatchPreviewsResponse) Reset() {
 	*x = WatchPreviewsResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[3]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -359,7 +529,7 @@ func (x *WatchPreviewsResponse) String() string {
 func (*WatchPreviewsResponse) ProtoMessage() {}
 
 func (x *WatchPreviewsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[3]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -372,7 +542,7 @@ func (x *WatchPreviewsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchPreviewsResponse.ProtoReflect.Descriptor instead.
 func (*WatchPreviewsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WatchPreviewsResponse) GetChange() isWatchPreviewsResponse_Change {
@@ -450,7 +620,7 @@ type PreviewList struct {
 
 func (x *PreviewList) Reset() {
 	*x = PreviewList{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[4]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +632,7 @@ func (x *PreviewList) String() string {
 func (*PreviewList) ProtoMessage() {}
 
 func (x *PreviewList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[4]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +645,7 @@ func (x *PreviewList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewList.ProtoReflect.Descriptor instead.
 func (*PreviewList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PreviewList) GetPreviews() []*Preview {
@@ -494,7 +664,7 @@ type StartPreviewRequest struct {
 
 func (x *StartPreviewRequest) Reset() {
 	*x = StartPreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[5]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -506,7 +676,7 @@ func (x *StartPreviewRequest) String() string {
 func (*StartPreviewRequest) ProtoMessage() {}
 
 func (x *StartPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[5]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -519,7 +689,7 @@ func (x *StartPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPreviewRequest.ProtoReflect.Descriptor instead.
 func (*StartPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *StartPreviewRequest) GetId() string {
@@ -537,7 +707,7 @@ type StartPreviewResponse struct {
 
 func (x *StartPreviewResponse) Reset() {
 	*x = StartPreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[6]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +719,7 @@ func (x *StartPreviewResponse) String() string {
 func (*StartPreviewResponse) ProtoMessage() {}
 
 func (x *StartPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[6]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +732,7 @@ func (x *StartPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartPreviewResponse.ProtoReflect.Descriptor instead.
 func (*StartPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{7}
 }
 
 type StopPreviewRequest struct {
@@ -574,7 +744,7 @@ type StopPreviewRequest struct {
 
 func (x *StopPreviewRequest) Reset() {
 	*x = StopPreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[7]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -586,7 +756,7 @@ func (x *StopPreviewRequest) String() string {
 func (*StopPreviewRequest) ProtoMessage() {}
 
 func (x *StopPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[7]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,7 +769,7 @@ func (x *StopPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopPreviewRequest.ProtoReflect.Descriptor instead.
 func (*StopPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StopPreviewRequest) GetId() string {
@@ -617,7 +787,7 @@ type StopPreviewResponse struct {
 
 func (x *StopPreviewResponse) Reset() {
 	*x = StopPreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[8]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +799,7 @@ func (x *StopPreviewResponse) String() string {
 func (*StopPreviewResponse) ProtoMessage() {}
 
 func (x *StopPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[8]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +812,7 @@ func (x *StopPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopPreviewResponse.ProtoReflect.Descriptor instead.
 func (*StopPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{9}
 }
 
 type OpenPreviewRequest struct {
@@ -654,7 +824,7 @@ type OpenPreviewRequest struct {
 
 func (x *OpenPreviewRequest) Reset() {
 	*x = OpenPreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[9]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -666,7 +836,7 @@ func (x *OpenPreviewRequest) String() string {
 func (*OpenPreviewRequest) ProtoMessage() {}
 
 func (x *OpenPreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[9]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -679,7 +849,7 @@ func (x *OpenPreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPreviewRequest.ProtoReflect.Descriptor instead.
 func (*OpenPreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *OpenPreviewRequest) GetId() string {
@@ -698,7 +868,7 @@ type OpenPreviewResponse struct {
 
 func (x *OpenPreviewResponse) Reset() {
 	*x = OpenPreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[10]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -710,7 +880,7 @@ func (x *OpenPreviewResponse) String() string {
 func (*OpenPreviewResponse) ProtoMessage() {}
 
 func (x *OpenPreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[10]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -723,7 +893,7 @@ func (x *OpenPreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPreviewResponse.ProtoReflect.Descriptor instead.
 func (*OpenPreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *OpenPreviewResponse) GetFrame() *PreviewFrame {
@@ -742,7 +912,7 @@ type ReleasePreviewRequest struct {
 
 func (x *ReleasePreviewRequest) Reset() {
 	*x = ReleasePreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[11]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -754,7 +924,7 @@ func (x *ReleasePreviewRequest) String() string {
 func (*ReleasePreviewRequest) ProtoMessage() {}
 
 func (x *ReleasePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[11]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +937,7 @@ func (x *ReleasePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleasePreviewRequest.ProtoReflect.Descriptor instead.
 func (*ReleasePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReleasePreviewRequest) GetId() string {
@@ -785,7 +955,7 @@ type ReleasePreviewResponse struct {
 
 func (x *ReleasePreviewResponse) Reset() {
 	*x = ReleasePreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[12]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -797,7 +967,7 @@ func (x *ReleasePreviewResponse) String() string {
 func (*ReleasePreviewResponse) ProtoMessage() {}
 
 func (x *ReleasePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[12]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -810,7 +980,7 @@ func (x *ReleasePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleasePreviewResponse.ProtoReflect.Descriptor instead.
 func (*ReleasePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{13}
 }
 
 type SavePreviewRequest struct {
@@ -834,7 +1004,7 @@ type SavePreviewRequest struct {
 
 func (x *SavePreviewRequest) Reset() {
 	*x = SavePreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[13]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -846,7 +1016,7 @@ func (x *SavePreviewRequest) String() string {
 func (*SavePreviewRequest) ProtoMessage() {}
 
 func (x *SavePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[13]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -859,7 +1029,7 @@ func (x *SavePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavePreviewRequest.ProtoReflect.Descriptor instead.
 func (*SavePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SavePreviewRequest) GetId() string {
@@ -920,7 +1090,7 @@ type SavePreviewResponse struct {
 
 func (x *SavePreviewResponse) Reset() {
 	*x = SavePreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[14]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -932,7 +1102,7 @@ func (x *SavePreviewResponse) String() string {
 func (*SavePreviewResponse) ProtoMessage() {}
 
 func (x *SavePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[14]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -945,7 +1115,7 @@ func (x *SavePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavePreviewResponse.ProtoReflect.Descriptor instead.
 func (*SavePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SavePreviewResponse) GetPreview() *Preview {
@@ -964,7 +1134,7 @@ type RemovePreviewRequest struct {
 
 func (x *RemovePreviewRequest) Reset() {
 	*x = RemovePreviewRequest{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[15]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -976,7 +1146,7 @@ func (x *RemovePreviewRequest) String() string {
 func (*RemovePreviewRequest) ProtoMessage() {}
 
 func (x *RemovePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[15]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -989,7 +1159,7 @@ func (x *RemovePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePreviewRequest.ProtoReflect.Descriptor instead.
 func (*RemovePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RemovePreviewRequest) GetId() string {
@@ -1007,7 +1177,7 @@ type RemovePreviewResponse struct {
 
 func (x *RemovePreviewResponse) Reset() {
 	*x = RemovePreviewResponse{}
-	mi := &file_lgtm_v1_preview_proto_msgTypes[16]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1019,7 +1189,7 @@ func (x *RemovePreviewResponse) String() string {
 func (*RemovePreviewResponse) ProtoMessage() {}
 
 func (x *RemovePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_preview_proto_msgTypes[16]
+	mi := &file_lgtm_v1_preview_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,14 +1202,20 @@ func (x *RemovePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePreviewResponse.ProtoReflect.Descriptor instead.
 func (*RemovePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_preview_proto_rawDescGZIP(), []int{17}
 }
 
 var File_lgtm_v1_preview_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\n" +
-	"\x15lgtm/v1/preview.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xf3\x02\n" +
+	"\x15lgtm/v1/preview.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/common.proto\"\xa5\x01\n" +
+	"\x14ImportPreviewFailure\x12\x1d\n" +
+	"\n" +
+	"preview_id\x18\x01 \x01(\tR\tpreviewId\x125\n" +
+	"\x06reason\x18\x02 \x01(\x0e2\x1d.lgtm.v1.PreviewFailureReasonR\x06reason\x12\x1a\n" +
+	"\bsentence\x18\x03 \x01(\tR\bsentence\x12\x1b\n" +
+	"\tsprint_id\x18\x04 \x01(\tR\bsprintId\"\xb9\x03\n" +
 	"\aPreview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -1056,7 +1232,8 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	" \x01(\tR\x05error\x129\n" +
 	"\n" +
 	"started_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12#\n" +
-	"\rrepository_id\x18\f \x01(\tR\frepositoryId\"k\n" +
+	"\rrepository_id\x18\f \x01(\tR\frepositoryId\x12D\n" +
+	"\x0eimport_failure\x18\r \x01(\v2\x1d.lgtm.v1.ImportPreviewFailureR\rimportFailure\"k\n" +
 	"\fPreviewFrame\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x129\n" +
@@ -1107,7 +1284,26 @@ const file_lgtm_v1_preview_proto_rawDesc = "" +
 	"\x15PREVIEW_STATE_STOPPED\x10\x01\x12\x1a\n" +
 	"\x16PREVIEW_STATE_STARTING\x10\x02\x12\x19\n" +
 	"\x15PREVIEW_STATE_RUNNING\x10\x03\x12\x18\n" +
-	"\x14PREVIEW_STATE_FAILED\x10\x042\xb0\x04\n" +
+	"\x14PREVIEW_STATE_FAILED\x10\x04*\x8b\x05\n" +
+	"\x14PreviewFailureReason\x12&\n" +
+	"\"PREVIEW_FAILURE_REASON_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fPREVIEW_FAILURE_REASON_CHECKOUT\x10\x01\x12#\n" +
+	"\x1fPREVIEW_FAILURE_REASON_PACKAGES\x10\x02\x12 \n" +
+	"\x1cPREVIEW_FAILURE_REASON_TOOLS\x10\x03\x12\"\n" +
+	"\x1ePREVIEW_FAILURE_REASON_SANDBOX\x10\x04\x12&\n" +
+	"\"PREVIEW_FAILURE_REASON_PORT_IN_USE\x10\x05\x12 \n" +
+	"\x1cPREVIEW_FAILURE_REASON_START\x10\x06\x12!\n" +
+	"\x1dPREVIEW_FAILURE_REASON_EXITED\x10\a\x12\"\n" +
+	"\x1ePREVIEW_FAILURE_REASON_TIMEOUT\x10\b\x12'\n" +
+	"#PREVIEW_FAILURE_REASON_DISCONNECTED\x10\t\x12&\n" +
+	"\"PREVIEW_FAILURE_REASON_UNAVAILABLE\x10\n" +
+	"\x12\"\n" +
+	"\x1ePREVIEW_FAILURE_REASON_STOPPED\x10\v\x12#\n" +
+	"\x1fPREVIEW_FAILURE_REASON_DOCUMENT\x10\f\x12!\n" +
+	"\x1dPREVIEW_FAILURE_REASON_SCRIPT\x10\r\x12%\n" +
+	"!PREVIEW_FAILURE_REASON_STYLESHEET\x10\x0e\x12\"\n" +
+	"\x1ePREVIEW_FAILURE_REASON_RUNTIME\x10\x0f\x12\"\n" +
+	"\x1ePREVIEW_FAILURE_REASON_BROWSER\x10\x102\xb0\x04\n" +
 	"\x0ePreviewService\x12P\n" +
 	"\rWatchPreviews\x12\x1d.lgtm.v1.WatchPreviewsRequest\x1a\x1e.lgtm.v1.WatchPreviewsResponse0\x01\x12K\n" +
 	"\fStartPreview\x12\x1c.lgtm.v1.StartPreviewRequest\x1a\x1d.lgtm.v1.StartPreviewResponse\x12H\n" +
@@ -1129,59 +1325,63 @@ func file_lgtm_v1_preview_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_preview_proto_rawDescData
 }
 
-var file_lgtm_v1_preview_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_preview_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_lgtm_v1_preview_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_lgtm_v1_preview_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_lgtm_v1_preview_proto_goTypes = []any{
 	(PreviewState)(0),              // 0: lgtm.v1.PreviewState
-	(*Preview)(nil),                // 1: lgtm.v1.Preview
-	(*PreviewFrame)(nil),           // 2: lgtm.v1.PreviewFrame
-	(*WatchPreviewsRequest)(nil),   // 3: lgtm.v1.WatchPreviewsRequest
-	(*WatchPreviewsResponse)(nil),  // 4: lgtm.v1.WatchPreviewsResponse
-	(*PreviewList)(nil),            // 5: lgtm.v1.PreviewList
-	(*StartPreviewRequest)(nil),    // 6: lgtm.v1.StartPreviewRequest
-	(*StartPreviewResponse)(nil),   // 7: lgtm.v1.StartPreviewResponse
-	(*StopPreviewRequest)(nil),     // 8: lgtm.v1.StopPreviewRequest
-	(*StopPreviewResponse)(nil),    // 9: lgtm.v1.StopPreviewResponse
-	(*OpenPreviewRequest)(nil),     // 10: lgtm.v1.OpenPreviewRequest
-	(*OpenPreviewResponse)(nil),    // 11: lgtm.v1.OpenPreviewResponse
-	(*ReleasePreviewRequest)(nil),  // 12: lgtm.v1.ReleasePreviewRequest
-	(*ReleasePreviewResponse)(nil), // 13: lgtm.v1.ReleasePreviewResponse
-	(*SavePreviewRequest)(nil),     // 14: lgtm.v1.SavePreviewRequest
-	(*SavePreviewResponse)(nil),    // 15: lgtm.v1.SavePreviewResponse
-	(*RemovePreviewRequest)(nil),   // 16: lgtm.v1.RemovePreviewRequest
-	(*RemovePreviewResponse)(nil),  // 17: lgtm.v1.RemovePreviewResponse
-	(*timestamppb.Timestamp)(nil),  // 18: google.protobuf.Timestamp
-	(*FeedPosition)(nil),           // 19: lgtm.v1.FeedPosition
+	(PreviewFailureReason)(0),      // 1: lgtm.v1.PreviewFailureReason
+	(*ImportPreviewFailure)(nil),   // 2: lgtm.v1.ImportPreviewFailure
+	(*Preview)(nil),                // 3: lgtm.v1.Preview
+	(*PreviewFrame)(nil),           // 4: lgtm.v1.PreviewFrame
+	(*WatchPreviewsRequest)(nil),   // 5: lgtm.v1.WatchPreviewsRequest
+	(*WatchPreviewsResponse)(nil),  // 6: lgtm.v1.WatchPreviewsResponse
+	(*PreviewList)(nil),            // 7: lgtm.v1.PreviewList
+	(*StartPreviewRequest)(nil),    // 8: lgtm.v1.StartPreviewRequest
+	(*StartPreviewResponse)(nil),   // 9: lgtm.v1.StartPreviewResponse
+	(*StopPreviewRequest)(nil),     // 10: lgtm.v1.StopPreviewRequest
+	(*StopPreviewResponse)(nil),    // 11: lgtm.v1.StopPreviewResponse
+	(*OpenPreviewRequest)(nil),     // 12: lgtm.v1.OpenPreviewRequest
+	(*OpenPreviewResponse)(nil),    // 13: lgtm.v1.OpenPreviewResponse
+	(*ReleasePreviewRequest)(nil),  // 14: lgtm.v1.ReleasePreviewRequest
+	(*ReleasePreviewResponse)(nil), // 15: lgtm.v1.ReleasePreviewResponse
+	(*SavePreviewRequest)(nil),     // 16: lgtm.v1.SavePreviewRequest
+	(*SavePreviewResponse)(nil),    // 17: lgtm.v1.SavePreviewResponse
+	(*RemovePreviewRequest)(nil),   // 18: lgtm.v1.RemovePreviewRequest
+	(*RemovePreviewResponse)(nil),  // 19: lgtm.v1.RemovePreviewResponse
+	(*timestamppb.Timestamp)(nil),  // 20: google.protobuf.Timestamp
+	(*FeedPosition)(nil),           // 21: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_preview_proto_depIdxs = []int32{
-	0,  // 0: lgtm.v1.Preview.state:type_name -> lgtm.v1.PreviewState
-	18, // 1: lgtm.v1.Preview.started_at:type_name -> google.protobuf.Timestamp
-	18, // 2: lgtm.v1.PreviewFrame.expires_at:type_name -> google.protobuf.Timestamp
-	5,  // 3: lgtm.v1.WatchPreviewsResponse.all:type_name -> lgtm.v1.PreviewList
-	1,  // 4: lgtm.v1.WatchPreviewsResponse.saved:type_name -> lgtm.v1.Preview
-	19, // 5: lgtm.v1.WatchPreviewsResponse.position:type_name -> lgtm.v1.FeedPosition
-	1,  // 6: lgtm.v1.PreviewList.previews:type_name -> lgtm.v1.Preview
-	2,  // 7: lgtm.v1.OpenPreviewResponse.frame:type_name -> lgtm.v1.PreviewFrame
-	1,  // 8: lgtm.v1.SavePreviewResponse.preview:type_name -> lgtm.v1.Preview
-	3,  // 9: lgtm.v1.PreviewService.WatchPreviews:input_type -> lgtm.v1.WatchPreviewsRequest
-	6,  // 10: lgtm.v1.PreviewService.StartPreview:input_type -> lgtm.v1.StartPreviewRequest
-	8,  // 11: lgtm.v1.PreviewService.StopPreview:input_type -> lgtm.v1.StopPreviewRequest
-	10, // 12: lgtm.v1.PreviewService.OpenPreview:input_type -> lgtm.v1.OpenPreviewRequest
-	12, // 13: lgtm.v1.PreviewService.ReleasePreview:input_type -> lgtm.v1.ReleasePreviewRequest
-	14, // 14: lgtm.v1.PreviewService.SavePreview:input_type -> lgtm.v1.SavePreviewRequest
-	16, // 15: lgtm.v1.PreviewService.RemovePreview:input_type -> lgtm.v1.RemovePreviewRequest
-	4,  // 16: lgtm.v1.PreviewService.WatchPreviews:output_type -> lgtm.v1.WatchPreviewsResponse
-	7,  // 17: lgtm.v1.PreviewService.StartPreview:output_type -> lgtm.v1.StartPreviewResponse
-	9,  // 18: lgtm.v1.PreviewService.StopPreview:output_type -> lgtm.v1.StopPreviewResponse
-	11, // 19: lgtm.v1.PreviewService.OpenPreview:output_type -> lgtm.v1.OpenPreviewResponse
-	13, // 20: lgtm.v1.PreviewService.ReleasePreview:output_type -> lgtm.v1.ReleasePreviewResponse
-	15, // 21: lgtm.v1.PreviewService.SavePreview:output_type -> lgtm.v1.SavePreviewResponse
-	17, // 22: lgtm.v1.PreviewService.RemovePreview:output_type -> lgtm.v1.RemovePreviewResponse
-	16, // [16:23] is the sub-list for method output_type
-	9,  // [9:16] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	1,  // 0: lgtm.v1.ImportPreviewFailure.reason:type_name -> lgtm.v1.PreviewFailureReason
+	0,  // 1: lgtm.v1.Preview.state:type_name -> lgtm.v1.PreviewState
+	20, // 2: lgtm.v1.Preview.started_at:type_name -> google.protobuf.Timestamp
+	2,  // 3: lgtm.v1.Preview.import_failure:type_name -> lgtm.v1.ImportPreviewFailure
+	20, // 4: lgtm.v1.PreviewFrame.expires_at:type_name -> google.protobuf.Timestamp
+	7,  // 5: lgtm.v1.WatchPreviewsResponse.all:type_name -> lgtm.v1.PreviewList
+	3,  // 6: lgtm.v1.WatchPreviewsResponse.saved:type_name -> lgtm.v1.Preview
+	21, // 7: lgtm.v1.WatchPreviewsResponse.position:type_name -> lgtm.v1.FeedPosition
+	3,  // 8: lgtm.v1.PreviewList.previews:type_name -> lgtm.v1.Preview
+	4,  // 9: lgtm.v1.OpenPreviewResponse.frame:type_name -> lgtm.v1.PreviewFrame
+	3,  // 10: lgtm.v1.SavePreviewResponse.preview:type_name -> lgtm.v1.Preview
+	5,  // 11: lgtm.v1.PreviewService.WatchPreviews:input_type -> lgtm.v1.WatchPreviewsRequest
+	8,  // 12: lgtm.v1.PreviewService.StartPreview:input_type -> lgtm.v1.StartPreviewRequest
+	10, // 13: lgtm.v1.PreviewService.StopPreview:input_type -> lgtm.v1.StopPreviewRequest
+	12, // 14: lgtm.v1.PreviewService.OpenPreview:input_type -> lgtm.v1.OpenPreviewRequest
+	14, // 15: lgtm.v1.PreviewService.ReleasePreview:input_type -> lgtm.v1.ReleasePreviewRequest
+	16, // 16: lgtm.v1.PreviewService.SavePreview:input_type -> lgtm.v1.SavePreviewRequest
+	18, // 17: lgtm.v1.PreviewService.RemovePreview:input_type -> lgtm.v1.RemovePreviewRequest
+	6,  // 18: lgtm.v1.PreviewService.WatchPreviews:output_type -> lgtm.v1.WatchPreviewsResponse
+	9,  // 19: lgtm.v1.PreviewService.StartPreview:output_type -> lgtm.v1.StartPreviewResponse
+	11, // 20: lgtm.v1.PreviewService.StopPreview:output_type -> lgtm.v1.StopPreviewResponse
+	13, // 21: lgtm.v1.PreviewService.OpenPreview:output_type -> lgtm.v1.OpenPreviewResponse
+	15, // 22: lgtm.v1.PreviewService.ReleasePreview:output_type -> lgtm.v1.ReleasePreviewResponse
+	17, // 23: lgtm.v1.PreviewService.SavePreview:output_type -> lgtm.v1.SavePreviewResponse
+	19, // 24: lgtm.v1.PreviewService.RemovePreview:output_type -> lgtm.v1.RemovePreviewResponse
+	18, // [18:25] is the sub-list for method output_type
+	11, // [11:18] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_preview_proto_init() }
@@ -1190,7 +1390,7 @@ func file_lgtm_v1_preview_proto_init() {
 		return
 	}
 	file_lgtm_v1_common_proto_init()
-	file_lgtm_v1_preview_proto_msgTypes[3].OneofWrappers = []any{
+	file_lgtm_v1_preview_proto_msgTypes[4].OneofWrappers = []any{
 		(*WatchPreviewsResponse_All)(nil),
 		(*WatchPreviewsResponse_Saved)(nil),
 		(*WatchPreviewsResponse_RemovedId)(nil),
@@ -1200,8 +1400,8 @@ func file_lgtm_v1_preview_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_preview_proto_rawDesc), len(file_lgtm_v1_preview_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   17,
+			NumEnums:      2,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

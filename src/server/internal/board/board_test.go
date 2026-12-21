@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -82,7 +83,7 @@ INSERT INTO agents VALUES
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), migrations...); err != nil {
+	if err := db.Migrate(t.Context(), append(migrations, previews.Migrations())...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

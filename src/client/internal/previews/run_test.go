@@ -17,6 +17,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // productVariable makes the test binary the stand-in product of a preview.
@@ -158,7 +159,7 @@ func TestPreviewRepeatedStopCannotFollowRestart(t *testing.T) {
 		p := &preview{id: previewOne, stopped: make(chan struct{})}
 		runner.previews[p.id] = p
 		runner.Stop(stop, got.emit)
-		runner.finish(p, got.emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		runner.finish(p, got.emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{})
 		synctest.Wait()
 
 		// A second command can arrive after the first report was numbered. Hold
@@ -169,8 +170,8 @@ func TestPreviewRepeatedStopCannotFollowRestart(t *testing.T) {
 			return got.emit(ctx, event)
 		})
 		synctest.Wait()
-		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, "")
-		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, failure{})
+		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, failure{})
 		close(release)
 		runner.wait.Wait()
 		if len(got.events) != 3 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED ||
@@ -201,7 +202,7 @@ func TestPreviewMissingStopPrecedesNextStartFailure(t *testing.T) {
 		close(release)
 		runner.wait.Wait()
 		if len(got.events) != 2 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED ||
-			got.events[1].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED {
+			got.events[1].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED || got.events[1].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT {
 			t.Fatalf("The reports were %v, want stopped then failed.", states(got.events))
 		}
 	})
@@ -329,7 +330,7 @@ func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
 				return 0, err
 			}
 			return got.emit(ctx, event)
-		}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{})
 	}()
 	<-cleanupStarted
 	outcome := runner.Run(run, got.emit)
@@ -399,7 +400,7 @@ func TestPreviewThatExitsFailsWithItsOutput(t *testing.T) {
 	}
 	events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
 	failed := events[len(events)-1]
-	if !strings.Contains(failed.GetError(), "port "+strconv.Itoa(int(port))+" is mine") || !strings.Contains(failed.GetError(), "cannot find module") {
+	if failed.FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED || !strings.Contains(failed.GetError(), "port "+strconv.Itoa(int(port))+" is mine") || !strings.Contains(failed.GetError(), "cannot find module") {
 		t.Fatalf("error %q", failed.GetError())
 	}
 	for _, event := range events {
@@ -433,7 +434,45 @@ func TestPreviewOnATakenPortFails(t *testing.T) {
 	if outcome := runner.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "sleep 300", Port: port}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 		t.Fatalf("outcome %v", outcome)
 	}
-	if events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED); events[0].GetError() != detailPortTaken {
+	if events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED); events[0].FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || events[0].GetError() != detailPortTaken {
 		t.Fatalf("reports %v", events)
+	}
+}
+
+// None of these failures needs a process, port, or installed sandbox.
+func TestPreviewPreflightReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason web.PreviewFailureReason
+	}{
+		{"checkout", web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT},
+		{"packages", web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES},
+		{"sandbox", web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(context.Context) (string, error) { return "", fmt.Errorf("port in use") }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runner.Shutdown()
+			req := &linkv1.RunPreview{PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "exit 0", FolderTarget: inWorktree()}
+			switch tc.name {
+			case "checkout":
+				req.FolderTarget = nil
+			case "packages":
+				req.PreparePackages = true
+				if err := os.WriteFile(req.CheckoutPath+"/package.json", []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := newReports()
+			if runner.Run(req, got.emit) != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+				t.Fatal("unexpected start")
+			}
+			reports := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+			if len(reports) != 1 || reports[0].FailureReason != tc.reason {
+				t.Fatal(reports)
+			}
+		})
 	}
 }

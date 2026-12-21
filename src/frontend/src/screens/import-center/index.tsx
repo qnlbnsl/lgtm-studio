@@ -15,6 +15,7 @@ import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
+import { PreviewFailures } from './preview-failures';
 import { ProgressStep } from './progress';
 import '../../css/import-center.css';
 
@@ -127,6 +128,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     <div class="ic-body">
+      {s.server.agentMode && <PreviewFailures key={project.id} projectId={project.id} />}
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
         : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />

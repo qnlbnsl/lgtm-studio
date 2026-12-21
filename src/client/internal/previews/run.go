@@ -30,6 +30,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // Limits of a preview, from the rules of "Previews".
@@ -58,6 +59,12 @@ const (
 	detailNoAnswer        = "The preview did not answer on its port in time."
 	detailExited          = "The preview's process ended."
 )
+
+// Output is untrusted diagnostic data. Only the failing step sets the reason.
+type failure struct {
+	reason web.PreviewFailureReason
+	detail string
+}
 
 // Emit numbers one report of a preview. It returns after the report has a durable number, or with
 // an error when it cannot be numbered or the context ended.
@@ -199,7 +206,7 @@ func (r *Runner) Bind(ctx context.Context, emit Emit) {
 			}
 			r.finish(p, func(_ context.Context, event *linkv1.Event) (uint64, error) {
 				return emit(ctx, event)
-			}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+			}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{})
 		}()
 	}
 }
@@ -237,7 +244,7 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 	}
 	for _, other := range r.previews {
 		if other.port == port {
-			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detailPortTaken, nil)
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, detailPortTaken}, nil)
 			return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 		}
 	}
@@ -256,32 +263,32 @@ func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bo
 
 func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPreview, emit Emit, canStart func() bool) linkv1.CommandOutcome {
 	id, port := p.id, p.port
-	fail := func(detail string) linkv1.CommandOutcome {
+	fail := func(reason web.PreviewFailureReason, detail string) linkv1.CommandOutcome {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		delete(r.previews, id)
 		select {
 		case <-p.stopped:
-			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "", nil)
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{}, nil)
 		default:
-			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detail, nil)
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{reason, detail}, nil)
 		}
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
 	if err := folders.CheckTarget(ctx, dir, request.GetFolderTarget()); err != nil {
-		return fail(err.Error())
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, err.Error())
 	}
 	if r.opts.Check != nil {
 		resolved, err := r.opts.Check(ctx, dir)
 		if err != nil {
-			return fail(detailUnknownCheckout)
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT, detailUnknownCheckout)
 		}
 		dir = resolved
 	}
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {
-		return fail(detailNoStart)
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
 	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
@@ -291,12 +298,16 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		if request.GetPreparePackages() {
 			tools, err = preparePreview(ctx, cmd, r.opts.StateDir)
 			if err != nil {
-				return fail(err.Error())
+				reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PACKAGES
+				if errors.Is(err, errTools) {
+					reason = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_TOOLS
+				}
+				return fail(reason, err.Error())
 			}
 		}
 		scratch, err = r.isolatePreview(ctx, cmd, tools...)
 		if err != nil {
-			return fail(detailNoStart)
+			return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SANDBOX, "The preview sandbox is unavailable.")
 		}
 	}
 	cleanup := func() {
@@ -306,19 +317,19 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	}
 	if answers(port) {
 		cleanup()
-		return fail(detailPortTaken)
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, detailPortTaken)
 	}
 	r.mu.Lock()
 	if ctx.Err() != nil || !canStart() {
 		r.mu.Unlock()
 		cleanup()
-		return fail(detailNoStart)
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
 	}
 	read, write, err := os.Pipe()
 	if err != nil {
 		cleanup()
 		r.mu.Unlock()
-		return fail(detailNoStart)
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = write, write
@@ -328,7 +339,7 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 		r.mu.Unlock()
 		_ = read.Close()
 		_ = write.Close()
-		return fail(detailNoStart)
+		return fail(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_START, detailNoStart)
 	}
 	// The pipe's write end now belongs to the group alone, so the reader ends when the last of it does.
 	_ = write.Close()
@@ -366,13 +377,13 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		_ = cmd.Wait()
 		close(p.exited)
 	}()
-	r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, "")
+	r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, failure{})
 	if ready := r.waitReady(p); ready != nil {
 		defer ready.transport.CloseIdleConnections()
 		r.mu.Lock()
 		p.endpoint = ready
 		r.mu.Unlock()
-		r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+		r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, failure{})
 		select {
 		case <-p.exited:
 		case <-p.stopped:
@@ -386,14 +397,14 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		return
 	case <-p.stopped:
 		r.endGroup(p)
-		r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{})
 		return
 	default:
 	}
-	detail := detailNoAnswer
+	reason, detail := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_TIMEOUT, detailNoAnswer
 	select {
 	case <-p.exited:
-		detail = detailExited
+		reason, detail = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED, detailExited
 	default:
 	}
 	r.endGroup(p)
@@ -405,7 +416,7 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 	if strings.TrimSpace(text) == "" {
 		text = detail
 	}
-	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, text)
+	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, failure{reason, text})
 }
 
 // waitReady selects one protocol for the process lifetime. A port accepting
@@ -444,7 +455,7 @@ func (r *Runner) endGroup(p *preview) {
 }
 
 // finish reserves the last report before freeing the ID for another start.
-func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail string) {
+func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail failure) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.previews[p.id] == p {
@@ -456,7 +467,7 @@ func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, det
 // endLocked orders reports of the same preview without making the command
 // handler wait for the link. A numbered terminal report also covers later
 // stop commands for the same run, even while it is still in the outbox.
-func (r *Runner) endLocked(id string, emit Emit, state linkv1.PreviewRunState, detail string, line *record) {
+func (r *Runner) endLocked(id string, emit Emit, state linkv1.PreviewRunState, detail failure, line *record) {
 	previous := r.ended[id].pending
 	done := make(chan struct{})
 	r.ended[id] = endReport{pending: done}
@@ -502,7 +513,7 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 		}
 		p.stopOne.Do(func() { close(p.stopped) })
 	} else if last, ok := r.ended[id]; !ok || last.retry != nil {
-		r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "", last.retry)
+		r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, failure{}, last.retry)
 	}
 	r.mu.Unlock()
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
@@ -540,7 +551,7 @@ func (r *Runner) endpoint(id string) (*endpoint, bool) {
 }
 
 // report emits one state of a preview. A report that the link refuses is written to the log.
-func (r *Runner) report(emit Emit, id string, state linkv1.PreviewRunState, detail string) bool {
+func (r *Runner) report(emit Emit, id string, state linkv1.PreviewRunState, detail failure) bool {
 	if _, err := emit(r.ctx, observed(id, state, detail)); err != nil {
 		if r.ctx.Err() == nil {
 			r.logger.Warn("preview_report_failed", "preview_id", id, "message", err.Error())
@@ -550,10 +561,10 @@ func (r *Runner) report(emit Emit, id string, state linkv1.PreviewRunState, deta
 	return true
 }
 
-func observed(id string, state linkv1.PreviewRunState, detail string) *linkv1.Event {
+func observed(id string, state linkv1.PreviewRunState, detail failure) *linkv1.Event {
 	// The outbox stores only a report that names when it happened.
 	return &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{
-		PreviewId: id, State: state, Error: detail,
+		PreviewId: id, State: state, Error: detail.detail, FailureReason: detail.reason,
 	}}}
 }
 
