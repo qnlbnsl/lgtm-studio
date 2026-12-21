@@ -113,6 +113,11 @@ The owner decided these on 2026-12-21. Where they differ from the decisions abov
 - On an import project, the Command center is shown as the Import center, and Deliverables is not filled in.
   Import has its own narrow set of deliverables for the selected parts.
 
+### Which Extras screen shows the per-cell choice
+
+The owner chose variant C on 2026-12-21: rows with a column each for Now, As you go and Skip, which the owner can group by component or by extra.
+The mockup is [mockups/extras-mix.html](mockups/extras-mix.html).
+
 ## What exists on `dev` that the build extends
 
 The file references below were read on `dev` at revision 616f982bb on 2026-12-20.
