@@ -12,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -92,7 +93,7 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID 
 		// A completed survey with nothing to import ends here. A pending
 		// ask_owner or a failed turn keeps the same survey available for retry.
 		if _, err := tx.Exec(ctx, `UPDATE repository_imports SET state='ready', proposal_id=NULL
- WHERE state='importing' AND repository_id IN (
+ WHERE state='importing' AND NOT `+importscope.DirectProjectSQL+` AND repository_id IN (
  SELECT p.repository_id FROM projects p JOIN agents a ON p.lead_agent_id=a.id
  WHERE a.id=$1 AND a.start_id=$2 AND a.last_answer_turn=$3 AND p.kind='repository'
  AND NOT p.deleted AND NOT p.archived AND p.folder_id=repository_imports.folder_id

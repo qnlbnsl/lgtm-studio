@@ -744,6 +744,11 @@ func (s *Service) noticeMerge(ctx context.Context, tx *store.Tx, id string, kind
 	if err != nil || !found {
 		return err
 	}
+	// The import lead owns delivery. Routine progress must not start a
+	// repository conversation or spend a turn in an existing one.
+	if project.direct {
+		return nil
+	}
 	merge, err := ProjectMergeOf(ctx, tx, id)
 	if err != nil {
 		return err

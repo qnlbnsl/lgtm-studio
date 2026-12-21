@@ -183,9 +183,9 @@ pageTest('recovering a setup never starts a survey or spends an agent turn', asy
   calls[2]!.reply({ inventory, state: 'ready', commit: head });
   await expect.poll(() => calls.length).toBe(4);
   calls[3]!.reply({ inventory, state: 'ready', commit: head });
-  const first = column.getByLabel('First message', exact);
+  const first = column.getByLabel('Message', exact);
   await expect(first).toHaveValue('');
-  const start = column.getByRole('button', { name: 'Start repository agent', ...exact });
+  const start = column.getByRole('button', { name: 'Send', ...exact });
   await expect(start).toBeDisabled();
   expect(peer.createProject.calls).toHaveLength(0);
   await first.fill('Where is the shopping cart?');
@@ -212,8 +212,34 @@ pageTest('switching machines discards an import invitation while the new check r
   await expect.poll(() => calls.length).toBe(2);
   await expect(start).toHaveCount(0);
   calls[1]!.reply({ activeImportProjectId: 'existing' });
-  await expect(column.getByRole('link', { name: 'View active import' })).toHaveAttribute('href', /p\/existing\/status/);
+  await expect(column.getByRole('link', { name: 'View active import' })).toHaveCount(0);
+  await expect(column.getByText('Stopped', exact)).toBeVisible();
+  await expect(column.getByText('No messages', exact)).toBeVisible();
+  await expect(column.getByLabel('Run on', exact)).toBeHidden();
+  const settings = column.getByRole('button', { name: 'Settings', ...exact });
+  await settings.click();
+  await expect(column.getByLabel('Run on', exact)).toHaveValue(other.id);
+  await settings.click();
+  const message = column.getByRole('textbox', { name: 'Message', ...exact });
+  const send = column.getByRole('button', { name: 'Send', ...exact });
+  await expect(message).toHaveValue('');
+  await expect(send).toBeDisabled();
+  await message.fill('What changed?');
+  await message.press('Shift+Enter');
+  await expect(message).toHaveValue('What changed?\n');
   expect(peer.createProject.calls).toHaveLength(0);
+  await message.fill('What changed?');
+  await message.press('Enter');
+  await expect.poll(() => peer.createProject.calls.length).toBe(1);
+  await expect(send).toBeDisabled();
+  const chat = peer.createProject.calls[0]!;
+  expect(chat.body).toMatchObject({
+    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id,
+    goal: 'What changed?', importRepository: false,
+  });
+  chat.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
+  expect(calls.map(call => call.body.action)).toEqual(['', '']);
+  expect(new URL(page.url()).hash).toBe(`#/r/${repository.id}`);
 });
 
 pageTest('the owner starts the repository agent on a folder, and its column and its row in the tree follow', async ({ page, peer }, info) => {

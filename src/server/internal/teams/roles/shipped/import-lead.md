@@ -89,7 +89,9 @@ Check the integrated saved revision separately after recording.
 ## Define verification by observable behavior
 
 Describe what the owner must see and what each important control must do.
-Only specify `[console:strict]` when the owner explicitly requires a clean console.
+Never add a blanket clean-console check as a shortcut for checking that a page works.
+Use `[console:strict]` only when the owner explicitly requires every console error to block acceptance.
+If exceptions are allowed, describe their conditions for the reviewer and omit the strict tag.
 Respect existing agreements and approved exceptions.
 Keep an isolated browser diagnostic as a note when the required result is independently verified.
 Never request a scope change or another repair round for a minor note.

@@ -51,20 +51,29 @@ func TestReviewObservations(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(db.Close)
+			if err := db.Migrate(ctx, projects.Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			// Worker history reads this table while migrating the board.
+			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `CREATE TABLE agents(id text PRIMARY KEY,project_id text,role text,active_turn bigint,state text)`)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
 			if err := db.Migrate(ctx, projects.Migrations(), board.Migrations(), Migrations()); err != nil {
 				t.Fatal(err)
 			}
 			err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 				for i, stmt := range []string{
-					`CREATE TABLE agents(id text PRIMARY KEY,project_id text,role text,active_turn bigint,state text)`,
 					`INSERT INTO agents VALUES ('review','p','reviewer',2,'working')`,
 					`INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
- VALUES ('s','p','r',1,'Views','Review',1,'verify',1,1,$1,'',$2)`,
+ VALUES ('s','p','r',1,'Views','Without console errors. In a saved preview, the autofocus message is not counted when the direct preview works.',1,'verify',1,1,$1,'',$2)`,
 					`INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('s',3,'collect','Ready',false)`,
 					`INSERT INTO import_reviews(sprint_id,worker_id,submission,scope_sha256) VALUES ('s','review',3,$1)`,
 					`INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES ('project:p',2,'lead','machine','folder',$1)`,
 				} {
-					args := map[int][]any{2: {[]string{}, make([]byte, 32)}, 4: {[]byte("scope")}, 5: {[]byte("mock")}}
+					args := map[int][]any{1: {[]string{}, make([]byte, 32)}, 3: {[]byte("scope")}, 4: {[]byte("mock")}}
 					if _, err := tx.Exec(ctx, stmt, args[i]...); err != nil {
 						t.Log("fixture step", i)
 						return err
@@ -89,6 +98,21 @@ func TestReviewObservations(t *testing.T) {
 			if err != nil || count != 1 {
 				t.Fatal(count, err)
 			}
+			req.Clicks = []string{"#add"}
+			report := []byte(`{"before":{"elements":1,"text":"Add"},"completed":1,"after":{"elements":3,"text":"Account"},"changes":[true],"consoleError":true,"diagnostics":["Blocked autofocusing on a <input> element in a cross-origin subframe."],"errors":[]}`)
+			for _, viewport := range []string{"desktop", "phone"} {
+				req.Viewport = &viewport
+				got, err := s.savePreviewObservation(ctx, previewAttempt{"review", 2, 2}, target{projectID: "p"}, req, report, false)
+				if err != nil || got != "diagnostic:changed" {
+					t.Fatalf("%s saved preview: %s, %v", viewport, got, err)
+				}
+			}
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(DISTINCT viewport) FROM import_preview_observations WHERE outcome='diagnostic:changed' AND submission=3").Scan(&count)
+			})
+			if err != nil || count != 2 {
+				t.Fatal(count, err)
+			}
 		})
 	}
 }
@@ -108,8 +132,14 @@ func TestPreviewOutcome(t *testing.T) {
 		{click + `"changes":[false]}`, 1, "", false, "diagnostic:unchanged"},
 		{click + `"changes":[true],"errors":["failure"]}`, 1, "", false, "failed"},
 		{click + `"changes":[true],"runtimeFailure":true}`, 1, "", false, "runtime-failure"},
-		{click + `"changes":[true]}`, 1, "Without console errors", false, "strict-console"},
-		{click + `"changes":[true]}`, 1, approved, false, "strict-console"},
+		{click + `"changes":[true],"diagnostics":["not ios"]}`, 1, "Without console errors", false, "diagnostic:changed"},
+		{click + `"changes":[true],"diagnostics":["not ios"]}`, 1, "[console:strict]", false, "strict-console"},
+		{click + `"changes":[true],"recoveredAutofocus":true}`, 1, "Without console errors. In a saved preview, blocked autofocus is not counted.", false, "diagnostic:changed"},
+		{click + `"changes":[true],"recoveredAutofocus":true,"errors":["blocked request"]}`, 1, approved, false, "failed"},
+		{click + `"changes":[true],"recoveredAutofocus":true,"runtimeFailure":true}`, 1, approved, false, "runtime-failure"},
+		{click + `"changes":[true],"loadFailure":{"type":"script"}}`, 1, approved, false, "failed"},
+		{click + `"changes":[true]}`, 2, approved, false, "failed"},
+		{click + `"changes":[false]}`, 1, approved, false, "diagnostic:unchanged"},
 		{click + `"changes":[true],"recoveredAutofocus":true}`, 1, approved, false, "diagnostic:changed"},
 		{click + `"changes":[true],"recoveredAutofocus":true}`, 1, approved + " [console:strict]", false, "strict-console"},
 		{media, 0, "", false, "needs-image"},

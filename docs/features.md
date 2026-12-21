@@ -141,6 +141,17 @@ It uses each compatible runner's latest load, configured slots and measured cost
 If a runner loses headroom, Studio can move queued work to another eligible machine.
 A running test keeps its assignment.
 
+## The repository conversation during an import
+
+On 2026-12-20, the owner separated the repository conversation from the import lead in Personal and Connect.
+The repository chat shows its empty history and a stopped agent until the owner sends a first message.
+Opening the repository or completing a direct import spends no model turn.
+The import lead stays in the import project.
+
+A future check could compare commits made outside Studio with the repository index.
+It could identify affected screens and test suites before waking the repository agent to investigate a specific problem.
+This check is deferred in both modes.
+
 ## Verifying interactive imports
 
 - **Use project reviews for imports** (implemented, 2026-12-20).
@@ -156,6 +167,8 @@ A running test keeps its assignment.
 - **Score import findings by impact** (implemented, 2026-12-20, [issue 2502](issues.md#2502-a-browser-diagnostic-can-stop-a-working-import)).
   In Personal and Connect, require evidence for the agreed outcome by default.
   Reserve a clean console requirement for an explicit owner choice.
+  Only the `[console:strict]` tag makes every console error an automatic failure.
+  A reviewer verifies requirements written in prose and any exceptions the owner approved.
   The browser reports console diagnostics separately from exceptions, blocked requests and incomplete actions.
   The reviewer compares the same action and fixtures in the saved preview and a direct run of the same build when diagnosing a frame restriction.
   A score below 150 is a minor note.
