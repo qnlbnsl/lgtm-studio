@@ -30,6 +30,7 @@ const (
 	maxAskQuestionBytes       = 2048
 	maxAskHeaderBytes         = 128
 	maxAskOptions             = 8
+	maxProductOptions         = 32
 	maxAskOptionLabelBytes    = 256
 	maxAskOptionDescription   = 1024
 	maxAskRecommendationBytes = 1024
@@ -65,7 +66,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("The question must be nonblank text of at most 2,048 bytes.")
 	case !cleanText(req.GetHeader(), maxAskHeaderBytes):
 		return askInvalid("The header must be text of at most 128 bytes.")
-	case len(req.GetOptions()) > maxAskOptions:
+	case req.GetImportChoice() == "products" && len(req.GetOptions()) > maxProductOptions:
+		return askInvalid("A Products checklist has at most 32 options.")
+	case req.GetImportChoice() != "products" && len(req.GetOptions()) > maxAskOptions:
 		return askInvalid("A question has at most 8 options.")
 	case req.Recommendation != nil && (strings.TrimSpace(req.GetRecommendation()) == "" ||
 		!cleanText(req.GetRecommendation(), maxAskRecommendationBytes)):

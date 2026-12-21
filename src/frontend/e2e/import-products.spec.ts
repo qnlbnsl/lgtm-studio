@@ -92,6 +92,37 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
 
 const once = (...lists: MessageInitShape<typeof RequestSchema>[][]) => async function* () { for (const l of lists) yield l; };
 
+siteTest('nine products share one checklist and one saved answer', async ({ page, website }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
+  const options = Array.from({ length: 9 }, (_, i) => ({
+    label: 'Product ' + (i + 1), description: 'An active product.', componentPaths: ['clients/product-' + i],
+  }));
+  const all = options.map((_, i) => i);
+  const request = ask('nine-products', options);
+  request.body.value.questions[0]!.text = 'Nine products were found.';
+  request.body.value.suggestedOptions = all;
+  let closeIt!: () => void;
+  const closed = new Promise<void>((done) => { closeIt = done; });
+  await open(page, website, async function* () {
+    yield [request];
+    await closed;
+    yield [close(request, [{ options: all }])];
+  }, async ({ step, answer }) => {
+    const ninth = step.getByRole('checkbox', { name: /Product 9/ });
+    await expect(step.getByRole('checkbox')).toHaveCount(9);
+    await expect(ninth).toBeChecked();
+    await step.getByRole('button', { name: 'Continue with 9 products' }).click();
+    await expect.poll(() => answer.calls.length).toBe(1);
+    expect(answer.calls[0]!.body.answer).toMatchObject({ case: 'answers', value: { answers: [{ options: all }] } });
+    answer.calls[0]!.reply({});
+    closeIt();
+    await expect(page.getByRole('button', { name: /Extras$/ })).toHaveAttribute('aria-current', 'step');
+    await page.locator('.ic-steps .done').getByRole('button', { name: /Products$/ }).click();
+    await expect(ninth).toBeChecked();
+    await expect(ninth).toBeDisabled();
+  });
+});
+
 siteTest('the products step marks the map, refuses once, retries, and turns read-only when the question closes', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
   let closeIt!: () => void;

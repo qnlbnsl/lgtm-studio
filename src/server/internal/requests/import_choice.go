@@ -61,6 +61,13 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
  WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if req.ImportChoice == "products" {
+			inv, err := readPinnedInventory(ctx, tx, project)
+			if err != nil {
+				return err
+			}
+			if err := validateProductPaths(inv, req.Options); err != nil {
+				return err
+			}
 			// The accepted checklist supersedes an earlier single-product finding.
 			// The project lock is held until both changes commit with the request.
 			tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=false
@@ -94,6 +101,29 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
 }
 
+// A shared folder may be repeated exactly. Mixing a parent with a child
+// would silently include the excluded child when just the parent is chosen.
+func validateProductPaths(inv *webv1.RepositoryInventory, options []*linkv1.QuestionOption) error {
+	available := productComponents(inv)
+	used := map[string]bool{}
+	for _, option := range options {
+		for _, name := range option.ComponentPaths {
+			if available[name] == nil {
+				return askInvalid("Use only component or subpath names from the pinned inventory in read_import_extras.")
+			}
+			used[name] = true
+		}
+	}
+	for name := range used {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if used[parent] {
+				return askInvalid("Use distinct subpaths when a component spans products. Repeat only exact shared paths, without a parent and its child.")
+			}
+		}
+	}
+	return nil
+}
+
 const maxComponentPaths = 32
 
 // shapeComponentPaths checks the folders that a product stands for and writes them in their plain form. Only a product
@@ -106,7 +136,7 @@ func shapeComponentPaths(choice string, option *linkv1.QuestionOption) error {
 		return nil
 	}
 	if len(option.ComponentPaths) == 0 || len(option.ComponentPaths) > maxComponentPaths {
-		return askInvalid("Give each product between 1 and 32 component_paths: the tracked folders or files that it consists of.")
+		return askInvalid("Give each product between 1 and 32 component_paths: the exact component or subpath names in read_import_extras.")
 	}
 	seen := map[string]bool{}
 	for i, raw := range option.ComponentPaths {
@@ -189,7 +219,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			q.Options = []*linkv1.QuestionOption{
 				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
 				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
-				{Label: "Configure and run", Description: "Run preparation and the selected suites once in isolated test environments. Apply settings after merge."},
+				{Label: "Configure and run", Description: "The selected suites run once in isolated test environments. Only their settings are applied after merge."},
 			}
 			form.SuggestedOptions = []uint32{1}
 		} else {

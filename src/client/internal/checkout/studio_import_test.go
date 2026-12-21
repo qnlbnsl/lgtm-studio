@@ -302,16 +302,35 @@ func TestImportSnapshotIgnoresLaterFilesAndFindsWidgets(t *testing.T) {
 	for _, name := range []string{"a.ts", "b.ts", "c.ts", "d.ts"} {
 		write(t, filepath.Join(f.main, "packages/widgets", name), "export const n = 1;")
 	}
+	write(t, filepath.Join(f.main, "clients/web/src/a_test.go"), "func TestWeb() {}")
+	write(t, filepath.Join(f.main, "clients/mobile/a_test.go"), "func TestMobile() {}\nfunc TestMore() {}")
+	write(t, filepath.Join(f.main, "clients/web/src/Card.tsx"), "export function Card(){return <div/>}")
 	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "export function Widget() {return <div/>}")
 	// Keep the view after the four examples in Git's lexical order.
-	run(t, f.main, "add", "packages")
-	run(t, f.main, "commit", "-m", "Add widgets")
+	run(t, f.main, "add", "packages", "clients")
+	run(t, f.main, "commit", "-m", "Add widgets and clients")
 	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "test('only on disk', () => {})")
+	write(t, filepath.Join(f.main, "clients/web/src/a_test.go"), "func TestLater() {}\nfunc TestNew() {}")
 	write(t, filepath.Join(f.main, "apps/new/page.tsx"), "export default function Page(){return <div/>}")
 	run(t, f.main, "add", "apps", "packages")
 	inv, err := f.open(t, f.main).ImportSnapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	folders := map[string]*web.ImportSubpath{}
+	for _, c := range inv.Components {
+		if c.Name == "clients" {
+			if c.Tests != 3 {
+				t.Fatal("parent counts changed", c)
+			}
+			for _, sub := range c.Subpaths {
+				folders[sub.Name] = sub
+			}
+		}
+	}
+	if folders["clients/web"].GetTests() != 1 || folders["clients/web/src"].GetTests() != 1 ||
+		!folders["clients/web"].GetHasInterfaceComponents() || folders["clients/mobile"].GetTests() != 2 || folders["clients/mobile"].GetHasInterfaceComponents() {
+		t.Fatal("the pinned folders shared counts or included later edits", folders)
 	}
 	for _, c := range inv.Components {
 		if c.Name == "apps/new" {

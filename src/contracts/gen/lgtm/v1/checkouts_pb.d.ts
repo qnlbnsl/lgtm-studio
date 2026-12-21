@@ -2224,6 +2224,13 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: bool has_interface_components = 9;
    */
   hasInterfaceComponents: boolean;
+
+  /**
+   * Tracked folders inside this group. Their counts are already included above.
+   *
+   * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
+   */
+  subpaths: ImportSubpath[];
 };
 
 /**
@@ -2639,6 +2646,45 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
  * Use `create(RepositorySetupResponseSchema)` to create a new message.
  */
 export declare const RepositorySetupResponseSchema: GenMessage<RepositorySetupResponse>;
+
+/**
+ * A product may occupy only one folder inside a scanner group.
+ * Each name is repository-relative. Its counts include its descendants.
+ *
+ * @generated from message lgtm.v1.ImportSubpath
+ */
+export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint32 tests = 2;
+   */
+  tests: number;
+
+  /**
+   * @generated from field: uint32 screens = 3;
+   */
+  screens: number;
+
+  /**
+   * @generated from field: bool counts_partial = 4;
+   */
+  countsPartial: boolean;
+
+  /**
+   * @generated from field: bool has_interface_components = 5;
+   */
+  hasInterfaceComponents: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportSubpath.
+ * Use `create(ImportSubpathSchema)` to create a new message.
+ */
+export declare const ImportSubpathSchema: GenMessage<ImportSubpath>;
 
 /**
  * CheckoutKind is what a checkout is.

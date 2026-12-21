@@ -46,6 +46,7 @@ import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
 import "lgtm/v1/browser.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/work.proto";
 import "lgtm/v1/projects.proto";
 import "lgtm/v1/model_defaults.proto";
@@ -2305,7 +2306,7 @@ message AskOwnerRequest {
   string question = 1;
   // A short header, at most 128 bytes. Empty for none.
   string header = 2;
-  // The options to choose from, at most 8. Empty for a question of free text.
+  // Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
   repeated QuestionOption options = 3;
   // True when several options may be chosen.
   bool multiple = 4;
@@ -2452,4 +2453,7 @@ message ReadImportExtrasResult {
   bool tests_as_you_go = 2;
   // Whether to capture screens before the first change.
   bool screens_as_you_go = 3;
+  // The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
+  // Options use exact component names or their distinct subpath names.
+  lgtm.v1.RepositoryInventory inventory = 4;
 }

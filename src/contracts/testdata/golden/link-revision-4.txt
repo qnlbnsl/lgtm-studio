@@ -420,3 +420,4 @@ message lgtm.link.v1.ReadImportExtrasResult
   1 extras lgtm.v1.ImportExtras
   2 tests_as_you_go bool
   3 screens_as_you_go bool
+  4 inventory lgtm.v1.RepositoryInventory

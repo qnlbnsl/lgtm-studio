@@ -898,7 +898,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
-		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. Absent extras means undecided. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
+		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
 			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
 			map[string]any{"commit": str("The full original import commit.")}, "commit")})
@@ -1191,8 +1191,8 @@ func askToolDefinitions(str func(string) map[string]any,
 		"properties": map[string]any{
 			"label":       text(256, "The option's label."),
 			"description": text(1024, "What the option means. Absent for none."),
-			"component_paths": map[string]any{"type": "array", "items": text(1024, "A tracked folder or file."), "maxItems": 32,
-				"description": "Required only for products. Give one to 32 tracked repository-relative component paths using the inventory names, including Root for top-level files. Include each shared dependency in every product that uses it. Omit for other questions."},
+			"component_paths": map[string]any{"type": "array", "items": text(1024, "An exact component or subpath name from read_import_extras."), "maxItems": 32,
+				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Use distinct subpaths for siblings. Never mix a parent and its child. Include each shared dependency in every product that uses it. Omit for other questions."},
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
@@ -1212,11 +1212,11 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
-				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For previews offer at least two feasible strategies. After Finish, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
+				"description": "Only during Define for a direct import. Consult read_import_extras first. Resolve Products before other choices. For one product use set_read_up with single_product true without asking. For several products give one option per product (up to 32) with a label, a reason and component_paths, plus active_products. Wait for the answer. Finish in Extras settles testing, coverage, design_source and previews together. Ask about them only while undecided. For previews offer at least two feasible strategies. After Finish, resolve environment once in Define for all selected interface paths, even with packages installed. Reuse a recorded answer. Only environment can follow Finish as an import choice. Ask an ordinary question before changing the confirmed strategy. Studio supplies the options except for products and previews. Omit grants and recommendations."},
 			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"header":          text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
-				"description": "The options to choose from. Absent for an answer in the owner's own words."},
+				"description": "Up to 32 options for products and 8 for other questions. Absent for an answer in the owner's own words."},
 			"multiple": map[string]any{"type": "boolean", "description": "True when the owner may choose several options."},
 			"recommendation": text(1024, "The answer that you recommend. When it equals an option's label, accepting it "+
 				"chooses that option. Absent for none."),
@@ -1484,6 +1484,13 @@ func (s toolScope) definitions() []map[string]any {
 	list := []map[string]any{}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); slices.Contains(names, name) {
+			if s.importLead && name == "ask_owner" {
+				schema := definition["inputSchema"].(map[string]any)
+				properties := schema["properties"].(map[string]any)
+				for _, key := range []string{"options", "active_products"} {
+					properties[key].(map[string]any)["maxItems"] = 32
+				}
+			}
 			if s.repositoryChat && name == "post" {
 				definition["description"] = "Post to one active project lead in this repository with to_project_id. A question with needs_reply opens a request. Check wake_outcomes for refusals."
 				schema := definition["inputSchema"].(map[string]any)

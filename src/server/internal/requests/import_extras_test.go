@@ -63,7 +63,7 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	lead := f.agent(t, "", levelAsk)
 	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
 	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
-	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',import_extras_inventory='{"head":"head"}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',import_extras_inventory='{"head":"head","components":[{"name":"apps/web"},{"name":"legacy"}]}' WHERE id=$1`, f.project)
 	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
 	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id,test_definition) VALUES($1,'{"suites":[{"key":"web","kind":"go","go":{"packages":["./apps/web/..."]}}]}')`, f.project)
 	var delivery error
@@ -204,5 +204,32 @@ func TestConfirmedPaths(t *testing.T) {
 	r.Answer.GetAnswers().Answers[0] = &web.QuestionAnswer{Text: proto.String("See my notes.")}
 	if got = confirmedPaths(r); got == nil || len(got.ComponentPaths) != 0 {
 		t.Fatal("a text answer must settle Products without authorizing components", got)
+	}
+}
+
+func TestNestedProductSelectionUsesOnlyTheChosenSibling(t *testing.T) {
+	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{
+		{Name: "clients", Tests: 7, Screens: 3, Subpaths: []*web.ImportSubpath{
+			{Name: "clients/web", Tests: 2}, {Name: "clients/mobile", Tests: 5, Screens: 3},
+		}},
+		{Name: "shared", HasInterfaceComponents: true},
+	}}
+	r := &web.Request{Body: &web.Request_Question{Question: &web.QuestionAsked{ImportChoice: "products", Questions: []*web.Question{{Options: []*web.QuestionOption{
+		{ComponentPaths: []string{"clients/web", "shared"}}, {ComponentPaths: []string{"clients/mobile", "shared"}},
+	}}}}}, Answer: &web.RequestAnswer{Answer: &web.RequestAnswer_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}}
+	choice := confirmedPaths(r)
+	if !selectProductPaths(inv, choice.ComponentPaths) || len(inv.Components) != 2 || len(inv.Estimates) != 1 ||
+		inv.Estimates[0].Component != "clients/web" || inv.Estimates[0].Count != 2 || strings.Join(choice.SharedPaths, ",") != "shared" {
+		t.Fatal(inv, choice)
+	}
+	cells := []*web.ImportExtraChoice{{Component: "clients/web", Part: web.ImportPart_IMPORT_PART_TESTS, Selected: true}, {Component: "shared", Part: web.ImportPart_IMPORT_PART_INTERFACE}}
+	if !matchesInventory(inv, cells) {
+		t.Fatal("the web folder disappeared")
+	}
+	for _, path := range []string{"clients", "clients/mobile"} {
+		cells[0].Component = path
+		if matchesInventory(inv, cells) {
+			t.Fatal("authorized an excluded path", path)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -118,20 +119,20 @@ func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text,kind text,import_extras_inventory text);
 CREATE TABLE project_stages(project_id text,phase_id text);
 CREATE TABLE import_options(project_id text,parts text);
 CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
-INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_SKIP"}');
+INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_SKIP"}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 			return err
 		}
 		req := &linkv1.AskOwnerRequest{ImportChoice: "products", Options: []*linkv1.QuestionOption{
-			{Label: "Site", Description: "Runs on the web.", ComponentPaths: []string{"web"}},
-			{Label: "Client", Description: "Runs on the desktop.", ComponentPaths: []string{"desktop"}},
+			{Label: "Site", Description: "Runs on the web.", ComponentPaths: []string{"clients/web"}},
+			{Label: "Client", Description: "Runs on the desktop.", ComponentPaths: []string{"clients/mobile"}},
 		}}
 		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: req.Options}}}
 		if err := importForm(ctx, tx, "p", "lead", req, form); err == nil {
@@ -140,6 +141,13 @@ INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=''"); err != nil {
 			return err
 		}
+		for _, invalid := range []string{"clients/missing", "clients"} {
+			req.Options[1].ComponentPaths[0] = invalid
+			if err := importForm(ctx, tx, "p", "lead", req, form); err == nil {
+				t.Fatalf("posted a checklist for %s", invalid)
+			}
+		}
+		req.Options[1].ComponentPaths[0] = "clients/mobile"
 		var single bool
 		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery").Scan(&single); err != nil || !single {
 			t.Fatal("a refused checklist cleared the single-product finding", err)
@@ -204,5 +212,57 @@ INSERT INTO import_discovery VALUES('p','products',true,''),('p','dependencies',
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNineProductsSurviveTheSavedAnswer(t *testing.T) {
+	req := &linkv1.AskOwnerRequest{Question: "Which products?", ImportChoice: "products"}
+	var chosen []uint32
+	for i := range 9 {
+		label := fmt.Sprintf("product-%d", i)
+		req.Options = append(req.Options, &linkv1.QuestionOption{Label: label, Description: "Active.", ComponentPaths: []string{"clients/" + label}})
+		req.ActiveProducts = append(req.ActiveProducts, label)
+		chosen = append(chosen, uint32(i))
+	}
+	if err := checkAsk(req); err != nil {
+		t.Fatal(err)
+	}
+	form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: req.Options}}}
+	if err := shapeImportForm(req, form); err != nil || !slices.Equal(form.SuggestedOptions, chosen) {
+		t.Fatal(form, err)
+	}
+	body, err := proto.Marshal(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := stored{kind: questionKind, byTool: true, body: body}
+	msg := &webv1.AnswerRequestRequest{Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: chosen}}}}}
+	outcome, answer, _, _, err := judgeAnswer(row, msg, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.outcome = int16(outcome)
+	row.answer, err = proto.Marshal(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := row.public()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := confirmedPaths(view)
+	if got == nil || len(got.ComponentPaths) != 9 || got.ComponentPaths[8] != "clients/product-8" {
+		t.Fatal(got)
+	}
+	ordinary := &linkv1.AskOwnerRequest{Question: req.Question}
+	for _, option := range req.Options {
+		ordinary.Options = append(ordinary.Options, &linkv1.QuestionOption{Label: option.Label})
+	}
+	if checkAsk(ordinary) == nil {
+		t.Fatal("ordinary questions must still stop at eight")
+	}
+	req.Options = make([]*linkv1.QuestionOption, 33)
+	if err := checkAsk(req); err == nil || !strings.Contains(err.Error(), "32") {
+		t.Fatal("missing Products limit", err)
 	}
 }

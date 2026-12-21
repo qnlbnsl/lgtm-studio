@@ -457,7 +457,7 @@ message Question {
   string header = 1;
   // The masked question.
   string text = 2;
-  // The options to choose from, at most 8. Empty for a question of free text.
+  // Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
   repeated QuestionOption options = 3;
   // True when several options may be chosen.
   bool multiple = 4;
@@ -475,8 +475,8 @@ message QuestionOption {
   string label = 1;
   // The masked description.
   string description = 2;
-  // The tracked folders that the option stands for, each relative to the repository root with / between
-  // folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+  // The component names or nested folder names from the pinned inventory.
+  // Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
   repeated string component_paths = 3;
 }
 

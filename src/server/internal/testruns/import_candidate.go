@@ -3,12 +3,15 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -134,11 +137,78 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 	return "", nil
 }
 
+// Merge only the chosen suite entries into the existing policy. Keep the
+// raw entries because Suite omits some runner arguments, including Go flags.
+func mergeImportSuites(old, candidate string, selected []string) (string, error) {
+	type suite struct {
+		Key string `json:"key"`
+	}
+	settings := map[string]json.RawMessage{}
+	var previous, proposed []json.RawMessage
+	if old != "" {
+		if err := json.Unmarshal([]byte(old), &settings); err != nil {
+			return "", err
+		}
+		if err := json.Unmarshal(settings["suites"], &previous); err != nil {
+			return "", err
+		}
+	}
+	var source map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(candidate), &source); err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(source["suites"], &proposed); err != nil {
+		return "", err
+	}
+	positions := map[string]int{}
+	for i, raw := range previous {
+		var s suite
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", err
+		}
+		positions[s.Key] = i
+	}
+	matched := 0
+	for _, raw := range proposed {
+		var s suite
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", err
+		}
+		if !slices.Contains(selected, s.Key) {
+			continue
+		}
+		matched++
+		if pos, ok := positions[s.Key]; ok {
+			previous[pos] = raw
+		} else {
+			previous = append(previous, raw)
+		}
+	}
+	if matched == 0 || matched != len(selected) {
+		return "", errors.New("The selected import suites do not match the definition.")
+	}
+	if old == "" && matched == len(proposed) && len(source) == 1 {
+		return candidate, nil
+	}
+	suites, err := json.Marshal(previous)
+	if err != nil {
+		return "", err
+	}
+	settings["suites"] = suites
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return "", err
+	}
+	// Two valid inputs together can exceed the suite or file size limit.
+	_, err = ParseDefinition(string(data))
+	return string(data), err
+}
+
 // PromoteImport is called only after confirmed delivery. Leave a newer
 // repository decision alone and surface a changed definition for inspection.
 func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
-	var repo, def, old string
-	err := tx.QueryRow(ctx, `SELECT p.repository_id,o.test_definition,o.prior_definition FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing IN ('baseline','configure') AND NOT o.promoted FOR UPDATE`, project).Scan(&repo, &def, &old)
+	var repo, def, old, raw string
+	err := tx.QueryRow(ctx, `SELECT p.repository_id,o.test_definition,o.prior_definition,p.import_extras FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing IN ('baseline','configure') AND NOT o.promoted FOR UPDATE`, project).Scan(&repo, &def, &old, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -155,7 +225,22 @@ func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
 	if err != nil {
 		return err
 	}
-	if current.Text != def && current.Text != old {
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		return err
+	}
+	// A separate, explicit whole-definition decision has no Extras filter.
+	// A conflicting edit or an oversized union needs owner review in Tests.
+	review := current.Text != def && current.Text != old
+	if !review && extras != nil && current.Text != def {
+		merged, mergeErr := mergeImportSuites(old, def, extras.Suites)
+		if mergeErr != nil {
+			review = true
+		} else {
+			def = merged
+		}
+	}
+	if review {
 		if _, err = proposeDefinition(ctx, tx, repo, "", def, current.SHA256); err != nil {
 			return err
 		}
