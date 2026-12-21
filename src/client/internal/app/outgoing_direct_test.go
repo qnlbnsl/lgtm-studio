@@ -330,7 +330,7 @@ func TestOutgoingDirectLogWaitsForReadWithoutDroppingRecord(t *testing.T) {
 }
 
 func TestOutgoingDirectRestartExitsAfterSendingQueuedResults(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock between enrollment and the restart test.
 	ctx := appContext(t)
 	opts, _ := appOptions(t)
 	defaultOutgoingCredentials(t, opts, "direct-healthy-sign-in")

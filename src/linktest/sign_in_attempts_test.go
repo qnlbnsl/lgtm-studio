@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,8 +71,8 @@ func keyed[T any](msg *T) *connect.Request[T] {
 }
 
 // signInsOf returns the sign-ins that a new watch shows.
-func signInsOf(ctx context.Context, signIns lgtmv1connect.SignInServiceClient) []*webv1.SignIn {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func signInsOf(t *testing.T, signIns lgtmv1connect.SignInServiceClient) []*webv1.SignIn {
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := signIns.WatchSignIns(ctx, connect.NewRequest(&webv1.WatchSignInsRequest{}))
 	if err != nil {
@@ -91,7 +90,7 @@ func signInsOf(ctx context.Context, signIns lgtmv1connect.SignInServiceClient) [
 func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	signIns := lgtmv1connect.NewSignInServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
 	log := &rawLog{next: new(diagnostics)}
@@ -123,7 +122,7 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	approve(t, page, machineID, "Sign-in machine")
 	startClient(t, opts)
 	waitFor(t, 30*time.Second, "the machine online with Claude Code", func() bool {
-		rows, _ := snapshot(t.Context(), page)
+		rows, _ := snapshot(t, page)
 		for _, row := range rows {
 			if row.GetId() == machineID && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetHarnessesScanned() {
 				return slices.ContainsFunc(row.GetHarnesses(), func(h *webv1.InstalledHarness) bool { return h.GetHarness() == "claude" })
@@ -151,7 +150,7 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 	var address string
 	followed := make(chan error, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		ctx, cancel := fixtureContext(t, time.Minute)
 		defer cancel()
 		stream, err := signIns.FollowSignInOutput(ctx, connect.NewRequest(&webv1.FollowSignInOutputRequest{AttemptId: attemptID}))
 		if err != nil {
@@ -201,13 +200,13 @@ func TestSignInAttemptThroughTheTerminal(t *testing.T) {
 		t.Fatalf("SendSignInInput failed: %v", err)
 	}
 	var signIn *webv1.SignIn
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 30*time.Second))
 	for signIn.GetAttempt().GetState() != webv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_SIGNED_IN {
 		if time.Now().After(deadline) {
 			t.Fatalf("The attempt is %v, want signed in; the page shows %q.", signIn.GetAttempt(), output())
 		}
 		time.Sleep(50 * time.Millisecond)
-		for _, s := range signInsOf(t.Context(), signIns) {
+		for _, s := range signInsOf(t, signIns) {
 			if s.GetId() == signInID {
 				signIn = s
 			}

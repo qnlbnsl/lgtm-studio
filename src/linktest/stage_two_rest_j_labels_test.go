@@ -64,7 +64,7 @@ func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 	}
 	main := checkouts.Msg.GetCheckouts()[0].GetRef()
 	waitFor(t, 5*time.Second, "the sandboxed client's Files service", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := fixtureContext(t, time.Second)
 		defer cancel()
 		_, err := files.ListFolder(ctx, connect.NewRequest(&webv1.ListFolderRequest{Checkout: main}))
 		return err == nil

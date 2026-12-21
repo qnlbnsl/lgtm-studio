@@ -246,7 +246,7 @@ func TestS1RepoBaseBranchAndPlan(t *testing.T) {
 func TestS1RepoGitHubMounted(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	server.Clients(t) // signs in through the fixture's cookie jar
 	client := copyProjectHTTPClient(server.HTTPClient)
 	discovered, err := lgtmv1connect.NewSessionServiceClient(client, server.URL).GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))

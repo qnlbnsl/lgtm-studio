@@ -293,7 +293,7 @@ func TestSignInMethodsCloudPlatforms(t *testing.T) {
 
 func watchedMethodPlatforms(t *testing.T, f *signInFixture) map[string]*webv1.PlatformFields {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), signInWait)
+	ctx, cancel := fixtureContext(t, signInWait)
 	defer cancel()
 	watch, err := f.signIns.WatchSignInMethods(ctx, connect.NewRequest(&webv1.WatchSignInMethodsRequest{}))
 	if err != nil {
@@ -400,7 +400,7 @@ func newMethodMachine(t *testing.T, f *signInFixture, harness string, cases []me
 	approve(t, f.page, m.id, "Method fixture "+harness)
 	m.run = startClient(t, m.opts)
 	waitFor(t, signInWait, "the online machine to report "+harness, func() bool {
-		machines, _ := snapshot(t.Context(), f.page)
+		machines, _ := snapshot(t, f.page)
 		for _, machine := range machines {
 			if machine.GetId() == m.id && machine.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE {
 				return slices.ContainsFunc(machine.GetHarnesses(), func(installed *webv1.InstalledHarness) bool {
@@ -480,7 +480,7 @@ func runMethodLead(t *testing.T, m *signInMachine, signInID string, c methodCase
 
 func requireWindowlessUsage(t *testing.T, f *signInFixture, signInID string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), signInWait)
+	ctx, cancel := fixtureContext(t, signInWait)
 	defer cancel()
 	watch, err := f.usage.WatchAccountUsage(ctx, connect.NewRequest(&webv1.WatchAccountUsageRequest{}))
 	if err != nil {

@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
@@ -257,7 +256,7 @@ func openCutoverTarget(t *testing.T) cutoverTarget {
 	origin := os.Getenv(cutoverOriginVariable)
 	if origin == "" {
 		requirePostgres(t)
-		server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+		server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 		return cutoverTarget{page: server.Clients(t), link: server.Link(), server: server, db: openObserver(t, server)}
 	}
 	if !strings.HasPrefix(origin, "http://127.0.0.1:") {
@@ -292,7 +291,7 @@ func signedOldRevisionExchange(t *testing.T, link linkv1connect.LinkServiceClien
 	opts clienttest.Options, id string, revision uint32, first uint64,
 ) linkRefusal {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	stream := link.Open(ctx)
 	defer stream.CloseRequest()

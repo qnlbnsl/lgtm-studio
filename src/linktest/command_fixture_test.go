@@ -57,7 +57,7 @@ func newCommandFixtureWithOptions(t *testing.T, options servertest.Options, cont
 	t.Helper()
 	options.Password = fixturePassword
 	f := new(commandFixture)
-	f.server = servertest.Start(t, options)
+	f.server = startPairedServer(t, options)
 	f.page = f.server.Clients(t)
 	dropResult := controls.dropResult
 	controls.dropResult = func(result noticeResult) bool {
@@ -114,7 +114,7 @@ func requestRestart(t *testing.T, f *commandFixture) {
 func waitForInventory(t *testing.T, f *commandFixture, version string) {
 	t.Helper()
 	waitFor(t, 25*time.Second, "online presence with the fixture inventory", func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
 			if row.GetId() == f.id && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetHarnessesScanned() {
 				return slices.ContainsFunc(row.GetHarnesses(), func(item *webv1.InstalledHarness) bool {
@@ -232,7 +232,7 @@ func injectCommand(t *testing.T, leg *relayLeg, command *linkv1.Command) command
 	case leg.inject <- command:
 	case <-leg.done:
 		t.Fatal("The stream closed before the relay could inject the command.")
-	case <-time.After(time.Second):
+	case <-time.After(fixtureWait(t, time.Second)):
 		t.Fatal("The relay did not accept the injected command.")
 	}
 	return commandDelivery{id: command.GetId(), attempt: command.GetAttempt()}

@@ -31,7 +31,7 @@ func TestStageTwoRestBServiceSettings(t *testing.T) {
 	t.Run("RevisionAndEnrollment", func(t *testing.T) {
 		t.Parallel()
 		requirePostgres(t)
-		s := servertest.Start(t, servertest.Options{Password: fixturePassword})
+		s := startPairedServer(t, servertest.Options{Password: fixturePassword})
 		page := s.Clients(t)
 		settings := restBSettings(s)
 		first := restBReadSettings(t, settings)
@@ -220,7 +220,7 @@ func TestStageTwoRestBAboutAndRestart(t *testing.T) {
 		t.Parallel()
 		requirePostgres(t)
 		binary := restBServerProgram(t)
-		server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+		server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 		server.Clients(t)
 		settings := restBSettings(server)
 		noSource, err := settings.CheckForUpdate(t.Context(), connect.NewRequest(&webv1.CheckForUpdateRequest{}))
@@ -267,7 +267,7 @@ func TestStageTwoRestBAboutAndRestart(t *testing.T) {
 
 func restBRestartServer(t *testing.T, settings lgtmv1connect.SettingsServiceClient, process <-chan error) bool {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := settings.WatchServiceSettings(ctx, connect.NewRequest(&webv1.WatchServiceSettingsRequest{}))
 	if err != nil {
@@ -422,7 +422,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	opts := newClient(t, new(diagnostics))
 	installVersionProbe(t, &opts)

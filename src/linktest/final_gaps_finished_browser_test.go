@@ -27,7 +27,7 @@ VALUES ('reports-lead', $1, $2, 'Reports lead', 'codex', 'lead', 1, 'stopped', 1
 func TestFinalGapsG4FinishedBrowser(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	db := openObserver(t, server)
 	project := newPairedID()
 	const (

@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -382,7 +381,7 @@ func TestIsolationRefused(t *testing.T) {
 		t.Errorf("The refused probe shows the kind %s, want bubblewrap.", refused.GetKind())
 	}
 	name := ""
-	rows, _ := snapshot(t.Context(), f.page)
+	rows, _ := snapshot(t, f.page)
 	for _, row := range rows {
 		if row.GetId() == f.id {
 			name = row.GetName()
@@ -398,7 +397,7 @@ func TestIsolationRefused(t *testing.T) {
 
 	// Wait for the failed description before trying Resume so this checks the order of the refusals.
 	waitFor(t, sprintSixWait, "the harness description to fail after the refused probe", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {

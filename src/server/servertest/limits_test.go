@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -54,8 +55,12 @@ type limitsFixture struct {
 // newLimitsFixture starts a server with the limits and a scripted machine that is ready for starts.
 func newLimitsFixture(t *testing.T, limits app.Limits) *limitsFixture {
 	t.Helper()
-	f := &limitsFixture{launched: time.Now()}
-	f.server = servertest.Start(t, servertest.Options{Password: revisionThreePassword, Limits: limits})
+	f := new(limitsFixture)
+	f.server = servertest.Start(t, servertest.Options{
+		Password: revisionThreePassword, Limits: limits,
+		// Record the launch after database admission and before the application starts its sweep.
+		ConfigurePostgres: func(*pgxpool.Config) { f.launched = time.Now() },
+	})
 	machine, clients := joinFixtureWiringMachine(t, f.server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
 	f.machine = machine

@@ -185,7 +185,7 @@ func newCursorFixture(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSeve
 	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
 	f.repo = m.addRepository(t)
 	waitFor(t, filesWait, "the Cursor stand-in in machine inventory", func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
 			if row.GetId() == m.id && slices.ContainsFunc(row.GetHarnesses(), func(h *webv1.InstalledHarness) bool {
 				return h.GetHarness() == "cursor" && h.GetVersion() == cursorVersion
@@ -262,7 +262,7 @@ func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.Harnes
 	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
 		t.Fatalf("The Cursor harness scan could not be requested (%s).", connect.CodeOf(err))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), filesWait)
+	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {
@@ -459,7 +459,7 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
 `, "CURSOR_FIXTURE_KEY="+cursorKey)
 
 	var terminalID string
-	for _, record := range signInsOf(t.Context(), f.signIns) {
+	for _, record := range signInsOf(t, f.signIns) {
 		switch record.GetName() {
 		case "Cursor fixture terminal":
 			terminalID = record.GetId()
@@ -525,7 +525,7 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND has_session`, terminalID, f.machin
 	f.requireNoSecret(t, cursorKey, []*signInMachine{f.machine}, lead)
 	// Rule 17 calls for this assertion once the preflight confirms the actual setting.
 	t.Run("UsageStatistics", func(t *testing.T) {
-		t.Parallel()
+		// Serial. The parent holds the Cursor server slot through this check.
 		t.Skip("The Cursor preflight has no confirmed usage statistics setting for the pinned build.")
 	})
 }

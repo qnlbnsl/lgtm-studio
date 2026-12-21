@@ -192,11 +192,10 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 }
 
-// TestSprint5GuardNative took 21 seconds alone and 23 seconds in the pool with the race detector on 2026-11-29. Its
-// cases start real guard, client and adapter processes from this binary and signal them, and no case is longer than
-// six seconds. They stay one after another, because their independence side by side is not proven.
+// TestSprint5GuardNative starts private guard, client and adapter processes from this binary.
+// Only the identity reuse case runs before the other subtests resume in parallel.
 func TestSprint5GuardNative(t *testing.T) {
-	t.Parallel()
+	// Serial. The identity reuse case must reacquire its lease without concurrent forks in this package.
 	for _, action := range []string{"adapter exits", "explicit stop", "client dies before acknowledgement", "client dies after acknowledgement", "guard dies before client"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
@@ -285,7 +284,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	}
 
 	t.Run("unrelated group at a reused identity", func(t *testing.T) {
-		t.Parallel()
+		// Serial. The other guards must not inherit the lease between the two recovery attempts.
 		fixture := newGuardFixture(t)
 		supervisor, pid := fixture.reusedIDs(t)
 		supervisorIdentity, supervisorErr := nativeGuardIdentity(supervisor)

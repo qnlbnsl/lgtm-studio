@@ -477,7 +477,7 @@ func setSprintSevenServerField(options *servertest.Options, value any, path ...s
 // It returns the result or the error of tools/call, or an error when no answer came.
 func sprintSevenToolProcess(t *testing.T, launch sprintSevenLaunch, tool string, arguments map[string]any) (json.RawMessage, json.RawMessage, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := fixtureContext(t, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, launch.Command, launch.Args...)
 	cmd.Env, cmd.Dir = append(os.Environ(), launch.Env...), launch.Dir
@@ -582,7 +582,7 @@ func startSprintSevenDriver(t *testing.T, standIn string, config sprintSevenConf
 		_ = d.stdin.Close()
 		select {
 		case <-d.done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(fixtureWait(t, 10*time.Second)):
 			t.Error("The stand-in did not exit when its input closed.")
 		}
 		cancel()

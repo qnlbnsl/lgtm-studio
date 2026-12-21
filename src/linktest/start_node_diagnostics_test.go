@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,7 +44,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 		t.Fatal("The client did not log the start refusal.")
 	}
 	waitFor(t, sprintSixWait, "the automatically refreshed harness choice to show the adapter refusal", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {

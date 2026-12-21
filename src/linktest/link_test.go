@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"os"
@@ -24,7 +23,7 @@ const fixturePassword = "combined fixture password"
 func TestLinkJoinReplay(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	r := startRelay(t, server.Link())
 	r.dropJoin.Store(true)
@@ -32,7 +31,7 @@ func TestLinkJoinReplay(t *testing.T) {
 	opts := newClient(t, logs)
 	token := issueToken(t, page, r.address)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+	ctx, cancel := fixtureContext(t, 9*time.Second)
 	defer cancel()
 	watch, err := page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
 	if err != nil {
@@ -71,7 +70,7 @@ func TestLinkJoinReplay(t *testing.T) {
 	if row.GetId() != first.id || row.GetState() != webv1.ClientState_CLIENT_STATE_WAITING_FOR_APPROVAL {
 		t.Fatal("The open watch did not project the enrolled identity as waiting.")
 	}
-	rows, ok := snapshot(t.Context(), page)
+	rows, ok := snapshot(t, page)
 	if !ok || len(rows) != 1 || rows[0].GetId() != first.id || rows[0].GetState() != row.GetState() {
 		t.Fatal("A new watch did not show exactly one waiting row after the replay.")
 	}
@@ -87,7 +86,7 @@ func TestLinkJoinReplay(t *testing.T) {
 func TestLinkPresenceAcrossRestart(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	opts := newClient(t, new(diagnostics))
 	id := join(t, page, opts, server.URL)
@@ -127,7 +126,7 @@ func TestLinkPresenceAcrossRestart(t *testing.T) {
 func TestLinkKeysAndRemoval(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	r := startRelay(t, server.Link())
 
@@ -151,7 +150,7 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 		!removedLog.has("link_refused", "unknown_machine") {
 		t.Fatal("The removed machine did not receive and record the authenticated unknown_machine refusal.")
 	}
-	if rows, ok := snapshot(t.Context(), page); !ok || len(rows) != 0 {
+	if rows, ok := snapshot(t, page); !ok || len(rows) != 0 {
 		t.Fatal("The removed identity remained in the website watch.")
 	}
 
@@ -208,7 +207,7 @@ func replaceSavedServerKey(t *testing.T, opts clienttest.Options) {
 func TestLinkRemovalNoticeAndRefusal(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	r := startRelay(t, server.Link())
 	logs := new(diagnostics)
@@ -272,7 +271,7 @@ func sendRemovalNotice(t *testing.T, leg *relayLeg, id string, bump uint64) {
 	case leg.inject <- command:
 	case <-leg.done:
 		t.Fatal("The stream closed before the removal notice could be delivered.")
-	case <-time.After(5 * time.Second):
+	case <-time.After(fixtureWait(t, 5*time.Second)):
 		t.Fatal("The stream did not accept the removal notice.")
 	}
 	want := noticeResult{id: id, attempt: 1, outcome: linkv1.CommandOutcome_COMMAND_OUTCOME_DONE}

@@ -148,7 +148,7 @@ func TestStageTwoRestDWorkflowVersions(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
 	folder := t.TempDir()
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, WorkflowsFolder: folder})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, WorkflowsFolder: folder})
 	server.Clients(t)
 	workflows := lgtmv1connect.NewWorkflowServiceClient(server.HTTPClient, server.URL)
 	shipped := restDWorkflow(t, workflows, restDShipped, nil, nil).GetWorkflow()

@@ -81,7 +81,7 @@ func TestStageTwoRestBProjectLifecycle(t *testing.T) {
 	f.project(t, projectID, "the restored project", func(p *webv1.Project) bool { return !p.GetArchived() })
 	archive()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.projects.WatchProjects(ctx, connect.NewRequest(&webv1.WatchProjectsRequest{}))
 	if err != nil {
@@ -245,7 +245,7 @@ func TestStageTwoRestBProjectWorkflow(t *testing.T) {
 	if phase := s1RepoText(f.fields(t, leadStart, "move-done"), "phase_id"); phase != "done" {
 		t.Errorf("The lead's fix sprint move ended in phase %q, want done.", phase)
 	}
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 4*time.Second))
 	for !restBAncestor(t, worktree, teamHead) {
 		if time.Now().After(deadline) {
 			t.Error("The fix reached Done with a passing full run, but its commit was never merged into the project branch.")

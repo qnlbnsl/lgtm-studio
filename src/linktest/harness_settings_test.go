@@ -197,9 +197,7 @@ func harnessSettingsPage(f *filesFixture) lgtmv1connect.HarnessSettingsServiceCl
 
 func settingsInventory(t *testing.T, f *filesFixture, clientID, harness string) *webv1.InstalledHarness {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	clients, _ := snapshot(ctx, f.page)
+	clients, _ := snapshot(t, f.page)
 	for _, client := range clients {
 		if client.GetId() == clientID {
 			for _, row := range client.GetHarnesses() {
@@ -624,7 +622,7 @@ func waitInstalledHarness(t *testing.T, f *filesFixture, harness, version, progr
 func waitInstalledChoice(t *testing.T, f *filesFixture, harness string) {
 	t.Helper()
 	waitFor(t, filesWait, "a signed-in "+harness+" description after installation", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -683,7 +681,7 @@ func (conn *settingsInstallConn) Send(message any) error {
 
 func (tap *settingsInstallTap) untilDescription(t *testing.T, harness, command string, release func(string) bool) []string {
 	t.Helper()
-	deadline := time.NewTimer(20 * time.Second)
+	deadline := time.NewTimer(fixtureWait(t, 20*time.Second))
 	defer deadline.Stop()
 	var output []string
 	seen := make(map[uint64]bool)

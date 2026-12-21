@@ -142,7 +142,7 @@ func TestSweepReleasesMachineBetweenBatches(t *testing.T) {
 	const pending = 145
 	var denied atomic.Bool
 	var lastWrite atomic.Uint32
-	ctx, cancel := context.WithTimeout(t.Context(), storetest.ObservationTimeout)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	f := newPresenceFixture(t, func(cfg *pgxpool.Config) {
 		cfg.ConnConfig.Tracer = streamReviewQueryTrace{
@@ -211,6 +211,9 @@ func TestSweepReleasesMachineBetweenBatches(t *testing.T) {
 		})
 	})
 	claimGate(t, holder, held, "The fixture did not hold the first machine's registry lock.")
+	// Waiting for a database slot and seeding the batches are outside the lock observation.
+	ctx, stop := context.WithTimeout(ctx, storetest.ObservationTimeout)
+	defer stop()
 	err := f.state.SweepCommands(context.WithValue(ctx, sweepBatchKey{}, true))
 	if !denied.Load() {
 		t.Error("The command sweep did not observe PostgreSQL's nonwaiting machine-lock refusal.")

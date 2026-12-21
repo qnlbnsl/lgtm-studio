@@ -309,7 +309,7 @@ func sprintNineGuardFile(startID string) string {
 func (f *sprintNineFixture) restartOrExit(t *testing.T) *relayLeg {
 	t.Helper()
 	f.proc = f.startProcess(t, nil)
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 60*time.Second))
 	for time.Now().Before(deadline) {
 		select {
 		case leg := <-f.arrivals:

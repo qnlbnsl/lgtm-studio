@@ -170,7 +170,7 @@ func newSignInFixture(t *testing.T) *signInFixture {
 func startSignInFixture(t *testing.T, local bool) *signInFixture {
 	t.Helper()
 	f := &signInFixture{t: t, serverLog: &rawLog{next: new(diagnostics)}}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, Local: local})
+	f.server = startPairedServer(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, Local: local})
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	httpClient := copyProjectHTTPClient(f.server.HTTPClient)
@@ -489,7 +489,7 @@ func (m *signInMachine) waitChoice(t *testing.T, signedIn bool) {
 func (m *signInMachine) waitChoiceWithSignIn(t *testing.T, signedIn bool, signInID string) {
 	t.Helper()
 	waitFor(t, signInWait, "the machine's description of Claude Code", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := m.f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -559,7 +559,7 @@ func (f *signInFixture) addSignIn(t *testing.T, name, token string) string {
 // signIn returns the sign-in as a new watch shows it.
 func (f *signInFixture) signIn(t *testing.T, id string) *webv1.SignIn {
 	t.Helper()
-	for _, signIn := range signInsOf(t.Context(), f.signIns) {
+	for _, signIn := range signInsOf(t, f.signIns) {
 		if signIn.GetId() == id {
 			return signIn
 		}
@@ -582,7 +582,7 @@ func (f *signInFixture) machineState(t *testing.T, signInID, machineID string) w
 func (f *signInFixture) waitState(t *testing.T, signInID, machineID string, want webv1.SignInMachineState) {
 	t.Helper()
 	var last webv1.SignInMachineState
-	deadline := time.Now().Add(signInWait)
+	deadline := time.Now().Add(fixtureWait(t, signInWait))
 	for {
 		last = f.machineState(t, signInID, machineID)
 		if last == want {
@@ -598,7 +598,7 @@ func (f *signInFixture) waitState(t *testing.T, signInID, machineID string, want
 // thread reads one snapshot of an agent's thread.
 func (f *signInFixture) thread(t *testing.T, agentID string) []*webv1.ThreadItem {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: agentID}))
 	if err != nil {
@@ -780,10 +780,10 @@ func (f *signInFixture) check(t *testing.T, signInID string) {
 func (f *signInFixture) waitAccount(t *testing.T, signInID, what string, fiveHour, sevenDay uint32) {
 	t.Helper()
 	var rows []*webv1.AccountUsage
-	deadline := time.Now().Add(signInWait)
+	deadline := time.Now().Add(fixtureWait(t, signInWait))
 	for {
 		rows = nil
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := fixtureContext(t, 10*time.Second)
 		watch, err := f.usage.WatchAccountUsage(ctx, connect.NewRequest(&webv1.WatchAccountUsageRequest{}))
 		if err == nil && watch.Receive() {
 			for _, account := range watch.Msg().GetAll().GetAccounts() {

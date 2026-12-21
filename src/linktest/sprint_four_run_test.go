@@ -27,7 +27,7 @@ type pairedScript struct {
 func newPairedScript(t *testing.T, options servertest.Options) pairedScript {
 	t.Helper()
 	options.Password = fixturePassword
-	server := servertest.Start(t, options)
+	server := startPairedServer(t, options)
 	opts := newClient(t, new(diagnostics))
 	id := join(t, server.Clients(t), opts, server.URL)
 	return pairedScript{server: server, opts: opts, id: id, db: openObserver(t, server)}
@@ -139,20 +139,23 @@ FROM link_machines WHERE machine_id=$1`, f.id, generation) {
 
 	t.Run("EqualReadyBoundary", func(t *testing.T) {
 		t.Parallel()
-		f := newPairedScript(t, servertest.Options{})
-		execute(t, f.db, "INSERT INTO link_machines (machine_id,event_mark) VALUES ($1,5)", f.id)
-		firstID, secondID := newPairedID(), newPairedID()
-		requirePairedWelcome(t, f.attempt(t, firstID, 6), 5)
-		f.requireRun(t, firstID, firstID, 5)
-		requirePairedWelcome(t, f.attempt(t, secondID, 6), 5)
-		f.requireRun(t, secondID, secondID, 5)
-		f.server.Restart(t)
-		generation := scalar[uint64](t, f.db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", f.id)
-		requirePairedEnd(t, f.attempt(t, firstID, 6), connect.CodeInvalidArgument, "")
-		f.requireRun(t, secondID, secondID, 5)
-		if scalar[uint64](t, f.db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", f.id) != generation {
-			t.Fatal("The refused superseded run changed the ready generation.")
-		}
+		t.Run("Restart", func(t *testing.T) {
+			t.Parallel()
+			f := newPairedScript(t, servertest.Options{})
+			execute(t, f.db, "INSERT INTO link_machines (machine_id,event_mark) VALUES ($1,5)", f.id)
+			firstID, secondID := newPairedID(), newPairedID()
+			requirePairedWelcome(t, f.attempt(t, firstID, 6), 5)
+			f.requireRun(t, firstID, firstID, 5)
+			requirePairedWelcome(t, f.attempt(t, secondID, 6), 5)
+			f.requireRun(t, secondID, secondID, 5)
+			f.server.Restart(t)
+			generation := scalar[uint64](t, f.db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", f.id)
+			requirePairedEnd(t, f.attempt(t, firstID, 6), connect.CodeInvalidArgument, "")
+			f.requireRun(t, secondID, secondID, 5)
+			if scalar[uint64](t, f.db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", f.id) != generation {
+				t.Fatal("The refused superseded run changed the ready generation.")
+			}
+		})
 		t.Run("ProjectsEffect", parallel(testPairedEqualProjectReadiness))
 	})
 	t.Run("ReplayWindow", parallel(testPairedReplayWindow))
@@ -173,7 +176,7 @@ func testPairedReplayWithOccupiedPermits(t *testing.T) {
 	atFinal, allowFinal := make(chan struct{}), make(chan struct{})
 	releaseEvent := sync.OnceFunc(func() { close(allowFinal) })
 	defer releaseEvent()
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
 		BeforeCommandSend: func(ctx context.Context, id, _ string) error {
 			if current := target.Load(); current != nil && *current == id {
 				return nil
@@ -266,7 +269,7 @@ func testPairedReplayWindow(t *testing.T) {
 	held, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
 		BeforeEventAck: func(ctx context.Context, _ string, number uint64) {
 			if number == 1 {
 				close(held)

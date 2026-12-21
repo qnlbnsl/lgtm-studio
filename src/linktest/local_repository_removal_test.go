@@ -19,7 +19,7 @@ func TestLocalRepositoryRemovalAndReplacement(t *testing.T) {
 	startClient(t, f.opts)
 	_ = receive(t, f.relay.legs, "the approved fixture stream")
 	waitFor(t, 10*time.Second, "the machine to come online", func() bool {
-		clients, _ := snapshot(t.Context(), f.page)
+		clients, _ := snapshot(t, f.page)
 		for _, client := range clients {
 			if client.GetId() == f.id && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE {
 				return true

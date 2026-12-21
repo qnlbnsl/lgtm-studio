@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ func TestHarnessInstallStream(t *testing.T) {
 	f, tap, install := settingsInstallMachine(t, "codex")
 	id := installMissingHarness(t, f, tap, install, "codex")
 	page := harnessSettingsPage(f)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	request := func() *connect.Request[webv1.FollowHarnessInstallRequest] {
 		return connect.NewRequest(&webv1.FollowHarnessInstallRequest{InstallId: id})

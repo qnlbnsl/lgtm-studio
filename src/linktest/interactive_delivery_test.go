@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -32,7 +31,7 @@ func attachDelivery(t *testing.T, f *accountUsageFixture, terminalID string) del
 	http := *f.server.HTTPClient
 	http.Timeout = 0
 	terminal := lgtmv1connect.NewTerminalServiceClient(&http, f.server.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := fixtureContext(t, time.Minute)
 	t.Cleanup(cancel)
 	page, err := terminal.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{TerminalId: terminalID}))
 	if err != nil {

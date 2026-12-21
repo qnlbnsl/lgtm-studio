@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -707,7 +706,7 @@ func testingPoolBudget(t *testing.T, f *testingFixture, suite string) *webv1.Tes
 
 func requireTestingPoolBell(t *testing.T, f *testingFixture, proposalID, runID string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.tests.WatchTestBell(ctx, connect.NewRequest(&webv1.WatchTestBellRequest{}))
 	if err != nil {

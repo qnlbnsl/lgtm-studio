@@ -65,7 +65,7 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 	options := servertest.Options{Password: fixturePassword, Log: serverLog}
 	options.Limits.TerminalIdle = idle
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
-	life.server = servertest.Start(t, options)
+	life.server = startPairedServer(t, options)
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)
@@ -162,7 +162,7 @@ func (f *restCFixture) setTerminals(t *testing.T, on bool) {
 
 func (f *restCFixture) open(t *testing.T, place *webv1.TerminalPlace, name string) (*webv1.Terminal, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), restCWait)
+	ctx, cancel := fixtureContext(t, restCWait)
 	defer cancel()
 	reply, err := f.terminals.OpenTerminal(ctx, s1RepoKeyed(&webv1.OpenTerminalRequest{
 		Place: place, Name: name, Cols: restCCols, Rows: restCRows}))
@@ -186,7 +186,7 @@ func (f *restCFixture) mustOpen(t *testing.T, place *webv1.TerminalPlace, name s
 
 func (f *restCFixture) list(t *testing.T) []*webv1.Terminal {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.terminals.WatchTerminals(ctx, connect.NewRequest(&webv1.WatchTerminalsRequest{}))
 	if err != nil {
@@ -514,7 +514,7 @@ func (p *restCPage) ended() (*webv1.TerminalEnd, bool) {
 
 func (p *restCPage) wait(t *testing.T, text, what string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), restCWait)
+	ctx, cancel := fixtureContext(t, restCWait)
 	defer cancel()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
@@ -813,7 +813,7 @@ func TestStageTwoRestC3ShellWithoutPageEnds(t *testing.T) {
 // restCMarker.
 func (f *restCFixture) requireNothingStored(t *testing.T) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := fixtureContext(t, 30*time.Second)
 	defer cancel()
 	rows, err := f.db.Query(ctx, `SELECT quote_ident(table_schema) || '.' || quote_ident(table_name)
 		FROM information_schema.tables

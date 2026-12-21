@@ -426,7 +426,7 @@ func (f *signInFixture) deviceSignIn(t *testing.T, signInID string, m *codexMach
 func (f *signInFixture) waitAttempt(t *testing.T, signInID, attemptID string, want webv1.SignInAttemptState) *webv1.SignInAttempt {
 	t.Helper()
 	var last *webv1.SignInAttempt
-	deadline := time.Now().Add(signInWait)
+	deadline := time.Now().Add(fixtureWait(t, signInWait))
 	for {
 		last = f.signIn(t, signInID).GetAttempt()
 		if last.GetId() == attemptID && last.GetState() == want && (want != attemptWaiting || last.GetUserCode() != "") {

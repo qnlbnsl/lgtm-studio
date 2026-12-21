@@ -95,7 +95,7 @@ func requireRevisionTwoReceipt(t *testing.T, raw, state string, standing bool, e
 }
 
 func TestRevisionTwoReceiptWatermarks(t *testing.T) {
-	t.Parallel()
+	// Serial. A fork can retain the read lock while the simulated clock exhausts the store reopen timeout.
 	for _, tc := range []struct {
 		name      string
 		outcome   linkv1.CommandOutcome

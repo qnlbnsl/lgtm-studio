@@ -121,7 +121,7 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 	requirePostgres(t)
 	f := &restFFixture{}
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
-	life.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
+	life.server = startPairedServer(t, servertest.Options{Password: fixturePassword})
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)
@@ -321,7 +321,7 @@ func (f *restFFixture) watchRuns(t *testing.T, request *webv1.WatchActionRunsReq
 // wait waits until a run that matches shows in the watch, and returns it.
 func (r *restFRuns) wait(t *testing.T, what string, match func(*webv1.ActionRun) bool) *webv1.ActionRun {
 	t.Helper()
-	for deadline := time.Now().Add(restFRunWait); ; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(fixtureWait(t, restFRunWait)); ; time.Sleep(50 * time.Millisecond) {
 		for _, run := range r.watch.all() {
 			if match(run) {
 				return run
@@ -390,7 +390,7 @@ func (f *restFFixture) release(t *testing.T, runID string) {
 // starter reads the server's record of who started a run.
 func (f *restFFixture) starter(t *testing.T, runID string) (starter, agentID, trigger string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	if err := f.db.QueryRow(ctx, `SELECT starter, coalesce(starter_agent_id, ''), coalesce(trigger, '') FROM action_runs WHERE id = $1`,
 		runID).Scan(&starter, &agentID, &trigger); err != nil {
@@ -455,7 +455,7 @@ func restFExplain(t *testing.T, logs *diagnostics, life *lifecycleFixture) {
 		t.Logf("The client logged %q %q %q.", entry.Message, entry.Code, entry.Remedy)
 	}
 	logs.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtureWait(t, 5*time.Second))
 	defer cancel()
 	for _, query := range []string{
 		`SELECT action || ' ' || coalesce(outcome, '-') || ' ' || dispatched::text FROM link_commands WHERE action LIKE '%action%' ORDER BY seq`,

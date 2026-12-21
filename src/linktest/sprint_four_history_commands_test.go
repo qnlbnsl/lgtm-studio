@@ -551,7 +551,7 @@ func (g *lostHistoryWelcome) wait(t *testing.T, f *commandFixture, leg *relayLeg
 		}
 	case <-leg.done:
 		t.Fatal("The first restored leg closed without a Welcome.")
-	case <-time.After(15 * time.Second):
+	case <-time.After(fixtureWait(t, 15*time.Second)):
 		t.Fatal("The first restored leg did not reach its Welcome.")
 	}
 	return 0

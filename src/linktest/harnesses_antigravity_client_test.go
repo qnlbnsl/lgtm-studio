@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -64,7 +63,7 @@ func TestAntigravityClientRecordedChoices(t *testing.T) {
 		t.Fatalf("Scanning the fixture harness failed (%s).", connect.CodeOf(err))
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), filesWait)
+	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {

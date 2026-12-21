@@ -50,12 +50,12 @@ jobs:
 	gitCommand(t, repo, "add", file)
 	gitCommand(t, repo, "commit", "--quiet", "-m", "isolation fixture")
 	rec := newRecorder()
-	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
+	req := approvedRun(t, newActionRunID(), repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}
 	if ended := rec.wait(t, 30*time.Second); ended.GetOutcome() != linkv1.RunState_RUN_STATE_PASSED {
-		t.Fatalf("end = %v, step log = %q", ended, readStepLog(t, r, testRunID, 0, 1))
+		t.Fatalf("end = %v, step log = %q", ended, readStepLog(t, r, req.RunId, 0, 1))
 	}
 }
 

@@ -93,7 +93,7 @@ func newHeldStartsFixture(t *testing.T, seams servertest.LinkSeams, lost *lostHi
 	for _, change := range configure {
 		change(&options)
 	}
-	f.server = servertest.Start(t, options)
+	f.server = startPairedServer(t, options)
 	f.page = f.server.Clients(t)
 	f.web.server, f.web.page, f.web.projects = f.server, f.page, projectService(f.server)
 	f.web.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -1135,7 +1135,7 @@ SELECT count(*)=1 AND bool_and(command_id=$3) FROM agent_stop_intents WHERE mach
 
 func (f *heldStartsFixture) maximumInventory(t *testing.T, run string) ([]*linkv1.HeldAgentStart, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	tx, err := f.db.Begin(ctx)
 	if err != nil {

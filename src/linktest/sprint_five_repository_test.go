@@ -79,7 +79,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 		BufferBytes: 256 << 10,
 		Checkpoint:  checkpoint,
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../client/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -101,7 +101,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 func buildItemSevenAgent(t *testing.T, dir string) string {
 	t.Helper()
 	agent := filepath.Join(dir, "scripted-agent")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../client/clienttest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -541,7 +541,7 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 	if options.server != nil {
 		options.server(&serverOptions)
 	}
-	f.server = servertest.Start(t, serverOptions)
+	f.server = startPairedServer(t, serverOptions)
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -733,7 +733,7 @@ type itemSevenResult[T any] struct {
 func beginItemSeven[T any](t *testing.T, call func(context.Context) (T, error)) <-chan itemSevenResult[T] {
 	t.Helper()
 	results := make(chan itemSevenResult[T], 1)
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	ctx, cancel := fixtureContext(t, 40*time.Second)
 	t.Cleanup(cancel)
 	go func() {
 		defer cancel()
@@ -748,7 +748,7 @@ func finishItemSeven[T any](t *testing.T, results <-chan itemSevenResult[T]) ite
 	select {
 	case got := <-results:
 		return got
-	case <-time.After(45 * time.Second):
+	case <-time.After(fixtureWait(t, 45*time.Second)):
 		t.Fatal("The protected call did not return within its fixture deadline.")
 	}
 	return itemSevenResult[T]{}

@@ -3,6 +3,8 @@ package actions
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,6 +139,13 @@ func readStepLog(t *testing.T, r *Runner, id string, job, step uint32) string {
 		t.Fatalf("log of job %d step %d: %v", job, step, err)
 	}
 	return string(part.Data)
+}
+
+// The Unix runner reaps processes by LGTM_RUN_ID across the host, even in other workspaces.
+func newActionRunID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
 func approvedRun(t *testing.T, id, checkout, commit, file string) *linkv1.RunAction {

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -65,7 +64,7 @@ func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 	http := *f.server.HTTPClient
 	http.Timeout = 0
 	terminal := lgtmv1connect.NewTerminalServiceClient(&http, f.server.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := fixtureContext(t, time.Minute)
 	defer cancel()
 	page, err := terminal.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{
 		TerminalId: start.GetTerminalId(),

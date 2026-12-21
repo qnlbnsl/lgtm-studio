@@ -26,7 +26,7 @@ import (
 func TestSprintFourCorruptRequiredHistoryStops(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	r := startRelay(t, server.Link())
 	logs := new(diagnostics)
 	opts := newClient(t, logs)
@@ -53,7 +53,7 @@ func TestSprintFourCorruptRequiredHistoryStops(t *testing.T) {
 
 func pairedMachineWatch(t *testing.T, page lgtmv1connect.ClientServiceClient) *connect.ServerStreamForClient[webv1.WatchClientsResponse] {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	t.Cleanup(cancel)
 	watch, err := page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
 	if err != nil {

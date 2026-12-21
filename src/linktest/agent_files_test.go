@@ -506,7 +506,7 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 // roleText reads the text of a role as a new watch shows it.
 func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleText {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.files.WatchRoleTexts(ctx, connect.NewRequest(&webv1.WatchRoleTextsRequest{}))
 	if err != nil {
@@ -690,7 +690,7 @@ func (f *fileSeen) modeOrZero() uint32 {
 // toolSecrets reads the secrets as a new watch shows them.
 func (f *filesFixture) toolSecrets(t *testing.T) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.files.WatchToolSecrets(ctx, connect.NewRequest(&webv1.WatchToolSecretsRequest{}))
 	if err != nil {

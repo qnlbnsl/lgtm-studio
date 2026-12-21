@@ -98,7 +98,7 @@ func testSurvivalUpdateHandover(t *testing.T) {
 	f.release(t, leadStart, "go")
 	f.idle(t, lead)
 	var moved survivalKeeperRecord
-	for deadline := time.Now().Add(sprintSixWait); moved.KeeperPID == 0; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(fixtureWait(t, sprintSixWait)); moved.KeeperPID == 0; time.Sleep(20 * time.Millisecond) {
 		record, ok := readSurvivalKeeper(f.opts.StateDir, leadStart)
 		if ok && record.Phase == survivalKeptPhase && record.KeeperPID != keeper.KeeperPID &&
 			survivalProgram(record.KeeperPID) == current {

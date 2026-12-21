@@ -286,7 +286,7 @@ func (f *botPaired) setMode(t *testing.T, mode webv1.GithubMode) error {
 // wire command, which still goes through authenticated dispatch and settlement.
 func (f *botPaired) push(t *testing.T, branch, remote string, limit time.Duration) (*linkv1.PushBranchResult, string, time.Duration) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	ctx, cancel := fixtureContext(t, limit)
 	defer cancel()
 	var push linkv1.PushBranch
 	var roots []string
@@ -476,7 +476,7 @@ func TestBotIdentityG2OwnerRefresh(t *testing.T) {
 	branch := f.project(t, project, "the project branch", func(p *webv1.Project) bool { return p.GetBranch() != "" }).GetBranch()
 	// The server names the branch before the client has created it in the checkout.
 	var original string
-	for deadline := time.Now().Add(15 * time.Second); original == "" && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(fixtureWait(t, 15*time.Second)); original == "" && time.Now().Before(deadline); {
 		if original = sprintNineBranchCommit(t, f.checkout, branch); original == "" {
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -713,7 +713,7 @@ func botSigningProgram(t *testing.T, name string) string {
 
 func botRun(t *testing.T, program string, args ...string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	ctx, cancel := fixtureContext(t, 12*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
 	if err != nil {

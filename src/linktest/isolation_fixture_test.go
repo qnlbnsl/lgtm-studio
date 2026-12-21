@@ -137,7 +137,7 @@ func isolationBubblewrap(t *testing.T) string {
 		if candidate == "" {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		ctx, cancel := fixtureContext(t, 10*time.Second)
 		err := exec.CommandContext(ctx, candidate, "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/",
 			"--proc", "/proc", "--dev", "/dev", "--", "/bin/true").Run()
 		cancel()
@@ -362,7 +362,7 @@ func (f *isolationFixture) isolation(t *testing.T, what string, ready func(*webv
 	t.Helper()
 	var found *webv1.ClientIsolation
 	waitFor(t, sprintSixWait, what, func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
 			if row.GetId() == f.id && row.GetIsolation() != nil && ready(row.GetIsolation()) {
 				found = row.GetIsolation()

@@ -85,7 +85,7 @@ func TestInteractiveRequestsAndSteering(t *testing.T) {
 	}
 
 	var record interactiveGateRecord
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 45*time.Second))
 	for len(record.Decisions) < 3 || len(record.Continued) < 1 {
 		if time.Now().After(deadline) {
 			agent := f.log.latest(lead)

@@ -37,7 +37,7 @@ func newRestAFixture(t *testing.T, withAgents bool) *restAFixture {
 	t.Helper()
 	requirePostgres(t)
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
-	life.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
+	life.server = startPairedServer(t, servertest.Options{Password: fixturePassword})
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)

@@ -628,7 +628,7 @@ func TestAppLogRedactsSecrets(t *testing.T) {
 }
 
 func TestAppPreservesStateOnRemoval(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock between enrollment, removal and reopening.
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 		if err := p.challenge(stream); err != nil {

@@ -30,7 +30,7 @@ func newProjectFixture(t *testing.T, options servertest.Options, controls relayC
 	t.Helper()
 	options.Password = fixturePassword
 	f := new(projectFixture)
-	f.server = servertest.Start(t, options)
+	f.server = startPairedServer(t, options)
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.relay = startRelayWithControls(t, f.server.Link(), controls)
@@ -95,7 +95,7 @@ func addFolder(ctx context.Context, service lgtmv1connect.ProjectServiceClient, 
 func beginAdd(t *testing.T, service lgtmv1connect.ProjectServiceClient, machineID, key, path string) <-chan addResult {
 	t.Helper()
 	results := make(chan addResult, 1)
-	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	ctx, cancel := fixtureContext(t, 35*time.Second)
 	t.Cleanup(cancel)
 	go func() {
 		defer cancel()
@@ -111,7 +111,7 @@ func finishAdd(t *testing.T, result <-chan addResult) addResult {
 		return got
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
-	case <-time.After(36 * time.Second):
+	case <-time.After(fixtureWait(t, 36*time.Second)):
 		t.Fatal("The Projects caller did not return within its fixture deadline.")
 	}
 	return addResult{}

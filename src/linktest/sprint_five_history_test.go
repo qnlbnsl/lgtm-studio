@@ -97,7 +97,7 @@ func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *hi
 	for _, change := range configure {
 		change(&options)
 	}
-	f.server = servertest.Start(t, options)
+	f.server = startPairedServer(t, options)
 	f.page = f.server.Clients(t)
 	f.web.server, f.web.page, f.web.projects = f.server, f.page, projectService(f.server)
 	f.web.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -244,7 +244,7 @@ func (f *historyFixture) createWithKey(t *testing.T, lead historyLead) *webv1.Cr
 // creation on, because the lead's worktree checks out that branch.
 func (f *historyFixture) requireProject(t *testing.T, lead historyLead) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.web.projects.WatchProjects(ctx, connect.NewRequest(&webv1.WatchProjectsRequest{}))
 	if err != nil {
@@ -454,7 +454,7 @@ func (f *historyFixture) leadState(t *testing.T, lead historyLead, state webv1.A
 
 func (f *historyFixture) requireBell(t *testing.T, scan string, at time.Time) {
 	t.Helper()
-	rows, ok := snapshot(t.Context(), f.page)
+	rows, ok := snapshot(t, f.page)
 	if !ok {
 		t.Fatal("Could not read the authenticated machine watch.")
 	}
@@ -1372,7 +1372,7 @@ func testHistoryLostCreation(t *testing.T) {
 
 func (f *historyFixture) currentChoice(t *testing.T) *webv1.HarnessChoice {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.web.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {

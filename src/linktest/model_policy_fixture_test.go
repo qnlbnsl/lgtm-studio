@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -127,7 +126,7 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 		t.Fatal(err)
 	}
 	waitFor(t, sprintSixWait, "the fixture's Studio account", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := agents.WatchHarnessChoices(ctx, connect.NewRequest(&v1.WatchHarnessChoicesRequest{}))
 		if err != nil {

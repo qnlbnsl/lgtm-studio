@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +52,7 @@ func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
 	startClient(t, opts)
 	waitForClient(t, f.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
 
-	ctx, cancel := context.WithTimeout(t.Context(), filesWait)
+	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {

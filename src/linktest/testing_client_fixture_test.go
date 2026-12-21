@@ -168,7 +168,7 @@ func newTestingFixtureWithReviewer(t *testing.T, reviewer bool) *testingFixture 
 func buildTestingSuite(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test-suite")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", path, "./testdata/test-suite")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -246,7 +246,7 @@ func (f *testingFixture) row(t *testing.T, id, what string, ready func(*webv1.Cl
 	t.Helper()
 	var found *webv1.Client
 	waitFor(t, testingWait, what, func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
 			if row.GetId() == id && ready(row) {
 				found = row
@@ -524,7 +524,7 @@ func testingResult(results []*webv1.TestResult, suite, item string) *webv1.TestR
 // watchedRun returns the run as the project's runs watch shows it, the list of the Actions tab.
 func (f *testingFixture) watchedRun(t *testing.T, projectID, runID string) *webv1.TestRun {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	request := &webv1.WatchTestRunsRequest{RepositoryId: f.repositoryID}
 	if projectID != "" {

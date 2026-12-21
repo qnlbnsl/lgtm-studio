@@ -46,7 +46,7 @@ func countReconnects(t *testing.T, delays []time.Duration, window time.Duration)
 // TestAppReconnectDelays proves that Options.ReconnectDelays replaces the waits between failed connection
 // attempts, and that nil keeps the production delays of 1, 2, 4, 8 and 15 seconds.
 func TestAppReconnectDelays(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can retain the folder lock between enrollment and the reconnect loop.
 	t.Run("short delays are used", func(t *testing.T) {
 		t.Parallel()
 		// With a delay of 50 milliseconds, two seconds hold about forty attempts. The production delays allow two.

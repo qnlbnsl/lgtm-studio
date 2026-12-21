@@ -85,7 +85,7 @@ func TestOwnerMachineFactsOmitTheOutsideWorkspace(t *testing.T) {
 	approve(t, f.page, f.id, "Workspace fixture")
 	startClient(t, f.opts)
 	waitFor(t, signInWait, "the approved facts to appear in WatchClients", func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		return slices.ContainsFunc(rows, func(row *webv1.Client) bool {
 			if row.GetId() != f.id || row.GetCores() == 0 {
 				return false

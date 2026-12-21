@@ -35,7 +35,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
 	host := networkIPv4(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	upstream, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal("The fixture's address did not parse.")
@@ -84,7 +84,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 
 	opts := newClient(t, new(diagnostics))
 	before := connections.Load()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if clienttest.Join(ctx, opts, address, issued.Msg.GetToken()) != nil {
 		t.Fatalf("The real client did not join at %s (%s).", address, opts.Stderr.(*diagnostics).joinFailureCode())

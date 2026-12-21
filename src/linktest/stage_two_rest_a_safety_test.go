@@ -144,7 +144,7 @@ func TestStageTwoRestA8ServiceStream(t *testing.T) {
 		_, err := f.files.ListFolder(ctx, connect.NewRequest(&webv1.ListFolderRequest{Checkout: f.main, Path: "subfolder"}))
 		done <- err
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	held := f.wire.holdCalls(t)
 	done := make(chan error, openCalls)
@@ -178,7 +178,7 @@ func TestStageTwoRestA8ServiceStream(t *testing.T) {
 		t.Errorf("The reopened service stream returned %q, want the tracked text.", data)
 	}
 
-	restartCtx, cancelRestart := context.WithTimeout(t.Context(), 10*time.Second)
+	restartCtx, cancelRestart := fixtureContext(t, 10*time.Second)
 	defer cancelRestart()
 	held = f.wire.holdCalls(t)
 	go startRead(restartCtx, done)

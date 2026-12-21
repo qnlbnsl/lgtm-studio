@@ -39,7 +39,7 @@ func TestPinnedActManualArtifact(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	r.opts.ExtraArgs = nil
 	rec := newRecorder()
-	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
+	req := approvedRun(t, newActionRunID(), repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
 	req.EventName = "workflow_dispatch"
 	req.EventPayload = []byte(`{"inputs":{"label":"preview","publish":false}}`)
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -195,7 +194,7 @@ func restHCall(tool, arguments, result string) sprintSevenAction {
 // nil when none are recorded.
 func (f *restHFixture) mockState(t *testing.T, request *webv1.WatchMockupsRequest) *webv1.MockupState {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.mockups.WatchMockups(ctx, connect.NewRequest(request))
 	if err != nil {

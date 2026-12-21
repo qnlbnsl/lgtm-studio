@@ -121,7 +121,7 @@ func testSprintFiveScript(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	agent := filepath.Join(dir, "scripted-agent")
-	buildCtx, stopBuild := context.WithTimeout(t.Context(), 2*time.Minute)
+	buildCtx, stopBuild := fixtureContext(t, 2*time.Minute)
 	defer stopBuild()
 	build := exec.CommandContext(buildCtx, "go", "build", "-o", agent, "../client/clienttest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")

@@ -95,7 +95,7 @@ func TestSignInReachesEveryMachine(t *testing.T) {
 	for _, m := range machines {
 		f.waitState(t, spare, m.id, refused)
 		count := 0
-		for _, signIn := range signInsOf(t.Context(), f.signIns) {
+		for _, signIn := range signInsOf(t, f.signIns) {
 			for _, machine := range signIn.GetMachines() {
 				if signIn.GetHarness() == "claude" && machine.GetClientId() == m.id && machine.GetState() == works {
 					count++

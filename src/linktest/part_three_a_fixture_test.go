@@ -199,7 +199,7 @@ func partThreeATask(title, kind string, files []string, dependsOn ...string) map
 // snapshot opens a watch of WorkService and returns its first message.
 func partThreeASnapshot[T any](t *testing.T, what string, open func(context.Context) (*connect.ServerStreamForClient[T], error)) *T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := open(ctx)
 	if err != nil {

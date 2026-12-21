@@ -60,7 +60,7 @@ func TestInteractiveLeadGetsItsTools(t *testing.T) {
 	}
 
 	var record interactiveToolsRecord
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 45*time.Second))
 	for record.Call == nil {
 		if time.Now().After(deadline) {
 			agent := f.log.latest(lead)

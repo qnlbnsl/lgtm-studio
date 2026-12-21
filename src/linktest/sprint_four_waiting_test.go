@@ -49,10 +49,15 @@ func retainedPairedEvent(t *testing.T, event *linkv1.Event) []byte {
 func TestSprintFourWaitingReplay(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
+	t.Run("WaitingApproval", parallel(testWaitingApproval))
+	t.Run("StreamFencing", testPairedProjectStreamFencing)
+}
+
+func testWaitingApproval(t *testing.T) {
 	atFinalAck, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, LinkSeams: servertest.LinkSeams{
 		BeforeEventAck: func(ctx context.Context, _ string, number uint64) {
 			if number == 2 {
 				close(atFinalAck)
@@ -139,7 +144,6 @@ func TestSprintFourWaitingReplay(t *testing.T) {
 	requireOpenProject(t, readProjectOperation(t, db, "waiting-report"))
 	remove(t, page, id)
 	requireAddRefusal(t, finishAdd(t, call), connect.CodeNotFound, "The machine was removed.")
-	t.Run("StreamFencing", testPairedProjectStreamFencing)
 }
 
 func testPairedProjectStreamFencing(t *testing.T) {

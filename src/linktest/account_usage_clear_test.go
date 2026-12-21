@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -62,7 +61,7 @@ func TestAccountUsageOwnerClear(t *testing.T) {
 		t.Fatalf("The selection was refused with %s. Want the usage limit.", kind)
 	}
 
-	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, stop := fixtureContext(t, 30*time.Second)
 	defer stop()
 	watch, err := f.usage.WatchAccountUsage(ctx, connect.NewRequest(&webv1.WatchAccountUsageRequest{}))
 	if err != nil {

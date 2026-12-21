@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -132,7 +131,7 @@ type pairedThreadWatch struct {
 
 func (p pairedConversation) threadWatch(t *testing.T) *pairedThreadWatch {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*pairedConversationWait)
+	ctx, cancel := fixtureContext(t, 3*pairedConversationWait)
 	watch, err := p.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: p.agent}))
 	if err != nil {
 		cancel()
@@ -432,7 +431,7 @@ func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort stri
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), pairedConversationWait)
+	ctx, cancel := fixtureContext(t, pairedConversationWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {
