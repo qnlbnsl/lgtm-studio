@@ -60,7 +60,7 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
     if (!board) return result;
     paths.forEach((path, i) => {
       if (sample || !board.graphId) {
-        result.set(path, { ids: board.cards.filter((card) => cardHoldsPath(card.path, path)).map((card) => card.id), role: '' });
+        result.set(path, { ids: board.cards.filter((card) => cardHoldsPath(card.path, path, card.kind === Kind.FILE)).map((card) => card.id), role: '' });
       } else {
         const match = board.components[i];
         if (match) result.set(path, { ids: match.itemIds, role: match.areaLabel });

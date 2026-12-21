@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 )
 
@@ -50,15 +52,12 @@ func (d Deferred) Component(file string, part web.ImportPart) string {
 		return ""
 	}
 	var owner string
+	dir := path.Dir(file)
 	for _, c := range d.cells {
 		if part != c.Part || len(c.Component) <= len(owner) {
 			continue
 		}
-		if c.Component == "Root" {
-			if !strings.Contains(file, "/") {
-				owner = c.Component
-			}
-		} else if strings.HasPrefix(file, c.Component+"/") {
+		if importpaths.OwnsDirectory(c.Component, dir) {
 			owner = c.Component
 		}
 	}

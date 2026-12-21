@@ -242,6 +242,47 @@ func TestNestedProductSelectionUsesOnlyTheChosenSibling(t *testing.T) {
 	}
 }
 
+func TestProductsDirectAndNestedGroups(t *testing.T) {
+	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{
+		{Name: "src", Tests: 2},
+		{Name: "src/web", Tests: 5, Subpaths: []*web.ImportSubpath{
+			{Name: "src/web/pages"}, {Name: "src/web/pages/admin"},
+		}},
+	}}
+	options := []*link.QuestionOption{{ComponentPaths: []string{"src"}}, {ComponentPaths: []string{"src/web"}}}
+	if err := validateProductPaths(inv, options); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range inv.Components {
+		selected := proto.CloneOf(inv)
+		if !selectProductPaths(selected, options[i].ComponentPaths) || len(selected.Components) != 1 ||
+			selected.Components[0].Name != c.Name || len(selected.Estimates) != 1 || selected.Estimates[0].Count != c.Tests {
+			t.Fatalf("choosing %s returned %v", c.Name, selected)
+		}
+		const tests = web.ImportPart_IMPORT_PART_TESTS
+		offer := &web.GetImportExtrasInventoryResponse{Inventory: selected, AllowedParts: []web.ImportPart{tests}}
+		cell := &web.ImportExtraChoice{Component: c.Name, Part: tests, Selected: true}
+		finish := &web.FinishImportExtrasRequest{Extras: &web.ImportExtras{Cells: []*web.ImportExtraChoice{cell}}}
+		if !matchesInventory(offer, finish) {
+			t.Fatal("Finish refused", c.Name)
+		}
+		cell.Component = inv.Components[1-i].Name
+		if matchesInventory(offer, finish) {
+			t.Fatal("Finish included", cell.Component)
+		}
+	}
+	options[1].ComponentPaths[0] = "src/web/pages/admin"
+	if err := validateProductPaths(inv, options); err != nil {
+		t.Fatal(err)
+	}
+	for _, parent := range []string{"src/web", "src/web/pages"} {
+		options[0].ComponentPaths[0] = parent
+		if validateProductPaths(inv, options) == nil {
+			t.Fatal("accepted overlapping paths under", parent)
+		}
+	}
+}
+
 func TestTargetedExtrasFinish(t *testing.T) {
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
 	if err != nil {

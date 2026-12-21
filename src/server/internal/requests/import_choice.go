@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
@@ -101,8 +102,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
 }
 
-// A shared folder may be repeated exactly. Mixing a parent with a child
-// would silently include the excluded child when just the parent is chosen.
+// Exact shared paths count once. Only a recursive parent includes its child.
 func validateProductPaths(inv *webv1.RepositoryInventory, options []*linkv1.QuestionOption) error {
 	available := productComponents(inv)
 	used := map[string]bool{}
@@ -116,8 +116,8 @@ func validateProductPaths(inv *webv1.RepositoryInventory, options []*linkv1.Ques
 	}
 	for name := range used {
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if used[parent] {
-				return askInvalid("Use distinct subpaths when a component spans products. Repeat only exact shared paths, without a parent and its child.")
+			if used[parent] && importpaths.OwnsDirectory(parent, name) {
+				return askInvalid("Use distinct subpaths within a component. A recursive folder overlaps its descendants. Separate scanner components such as src and src/web are independent.")
 			}
 		}
 	}

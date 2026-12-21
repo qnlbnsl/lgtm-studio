@@ -17,6 +17,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -305,17 +306,6 @@ func (c *Checkout) SetupCommit(ctx context.Context, head, parent string) bool {
 var sourceExtensions = map[string]bool{".go": true, ".ts": true, ".tsx": true, ".jsx": true, ".js": true, ".mjs": true, ".rs": true, ".java": true, ".py": true, ".c": true, ".h": true, ".cpp": true, ".cs": true, ".rb": true, ".swift": true, ".php": true, ".vue": true, ".svelte": true, ".kt": true, ".dart": true, ".css": true, ".html": true, ".proto": true, ".ex": true}
 var importLine = regexp.MustCompile(`(?m)^\s*(?:import\s+(?:[^'"\n]*?\s+from\s+)?|export\s+[^\n]*?\s+from\s+|from\s+|(?:const|let|var)\s+\w+\s*=\s*require\(|#include\s*|(?:\w+\s+)?)["']([A-Za-z0-9_./@-]+)["']|^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_.]*)`)
 
-func groupName(file string) string {
-	parts := strings.Split(file, "/")
-	if len(parts) == 1 {
-		return "Root"
-	}
-	if len(parts) >= 3 && slices.Contains([]string{"src", "packages", "apps", "libs", "services", "crates", "cmd", "internal"}, parts[0]) {
-		return parts[0] + "/" + parts[1]
-	}
-	return parts[0]
-}
-
 // SetupInventory checks repository chat entry without opening source files,
 // discovering components or loading a test definition.
 func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory, error) {
@@ -383,7 +373,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 		inv.Partial = true
 		paths = paths[:max(0, bytes.LastIndexByte(paths, 0))]
 		// Tracked paths are sorted, so only the component of the last path can have lost files.
-		cut = groupName(string(paths[bytes.LastIndexByte(paths, 0)+1:]))
+		cut = importpaths.Group(string(paths[bytes.LastIndexByte(paths, 0)+1:]))
 	}
 	groups := map[string]*web.ArchitectureComponent{}
 	sources := map[string]string{}
@@ -404,7 +394,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 		if !importSourceFile(file) {
 			continue
 		}
-		group := groupName(file)
+		group := importpaths.Group(file)
 		g := groups[group]
 		if g == nil {
 			if len(groups) >= 80 || len(group) > 100 {
@@ -486,7 +476,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 	}
 	// The bounded reply keeps whole components before optional subdivisions.
 	for _, name := range slices.Sorted(maps.Keys(folders)) {
-		group := groupName(name + "/")
+		group := importpaths.Group(name + "/")
 		g := groups[group]
 		if g == nil || !slices.Contains(inv.Components, g) {
 			continue
