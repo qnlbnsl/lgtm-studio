@@ -110,8 +110,8 @@ func sprint5FileCheckpoint(ctx context.Context, setup sprint5ClientSetup, name, 
 }
 
 type sprint5Tools struct {
-	helper, agent, scripts string
-	digest                 [32]byte
+	helper, agent string
+	digest        [32]byte
 }
 
 func buildSprint5Tools(t *testing.T) *sprint5Tools {
@@ -123,8 +123,7 @@ func buildSprint5Tools(t *testing.T) *sprint5Tools {
 	if err != nil {
 		t.Fatal("could not resolve the tool folder")
 	}
-	tools := &sprint5Tools{helper: filepath.Join(root, "lgtm-client"), agent: filepath.Join(root, "scripted-agent"),
-		scripts: filepath.Join(root, "scripts")}
+	tools := &sprint5Tools{helper: filepath.Join(root, "lgtm-client"), agent: filepath.Join(root, "scripted-agent")}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	for _, target := range []struct{ path, pkg string }{
@@ -137,17 +136,17 @@ func buildSprint5Tools(t *testing.T) *sprint5Tools {
 		}
 	}
 	data, err := os.ReadFile(tools.agent)
-	if err != nil || os.Mkdir(tools.scripts, 0o700) != nil {
+	if err != nil {
 		t.Fatal("could not prepare the scripted agent")
 	}
 	tools.digest = sha256.Sum256(data)
 	return tools
 }
 
-func (s *sprint5Tools) script(t *testing.T, start string, steps []any) {
+func (e *sprint5Env) script(t *testing.T, start string, steps []any) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{"steps": steps})
-	if err != nil || os.WriteFile(filepath.Join(s.scripts, start+".json"), data, 0o600) != nil {
+	if err != nil || os.WriteFile(filepath.Join(e.scripts, start+".json"), data, 0o600) != nil {
 		t.Fatal("could not write the scripted scenario")
 	}
 }
@@ -226,13 +225,14 @@ func sprint5Start(t *testing.T, home string, n int, dir string) *linkv1.Command 
 
 // sprint5Env is one machine: its peer, state folder and the client processes that use it.
 type sprint5Env struct {
-	t     *testing.T
-	tools *sprint5Tools
-	peer  *commandPeer
-	legs  chan *sprint5Leg
-	home  string
-	state string
-	gates string
+	t       *testing.T
+	tools   *sprint5Tools
+	peer    *commandPeer
+	legs    chan *sprint5Leg
+	home    string
+	state   string
+	gates   string
+	scripts string
 }
 
 func newSprint5Env(t *testing.T, tools *sprint5Tools) *sprint5Env {
@@ -243,6 +243,11 @@ func newSprint5Env(t *testing.T, tools *sprint5Tools) *sprint5Env {
 	}
 	e := &sprint5Env{t: t, tools: tools, peer: newCommandPeer(t), legs: make(chan *sprint5Leg, 4),
 		home: home, state: filepath.Join(home, "lgtm-client"), gates: filepath.Join(home, "gates")}
+	// Sibling machines reuse start identifiers. Only the binaries are shared.
+	e.scripts = filepath.Join(home, "scripts")
+	if os.Mkdir(e.scripts, 0o700) != nil {
+		t.Fatal("could not prepare the scenario folder")
+	}
 	if os.Mkdir(e.gates, 0o700) != nil {
 		t.Fatal("could not prepare the checkpoint folder")
 	}
@@ -275,7 +280,7 @@ func (e *sprint5Env) client(t *testing.T, holds ...string) *sprint5Client {
 	t.Helper()
 	data, err := json.Marshal(sprint5ClientSetup{
 		StateDir: e.state, Home: e.home, Helper: e.tools.helper, Agent: e.tools.agent,
-		Digest: hex.EncodeToString(e.tools.digest[:]), Scripts: e.tools.scripts, Gates: e.gates, Holds: holds,
+		Digest: hex.EncodeToString(e.tools.digest[:]), Scripts: e.scripts, Gates: e.gates, Holds: holds,
 	})
 	config := filepath.Join(e.home, fmt.Sprintf("client-%d.json", time.Now().UnixNano()))
 	if err != nil || os.WriteFile(config, data, 0o600) != nil {
@@ -606,9 +611,9 @@ func testSprint5RecoveryBeforeDial(t *testing.T, tools *sprint5Tools, point stri
 	} else {
 		steps = append(append(steps, sprint5Initialize()...), sprint5OpenAndPrompt()...)
 	}
-	tools.script(t, start.GetId(), append(steps, sprint5Fields{"wait_file": "never-released"}))
+	e.script(t, start.GetId(), append(steps, sprint5Fields{"wait_file": "never-released"}))
 	waiting := append(append([]any{}, sprint5Initialize()...), sprint5OpenAndPrompt()...)
-	tools.script(t, waiter.GetId(), append(waiting, sprint5Fields{"mark_file": "waiter-goal"}, sprint5Fields{"wait_file": "never-released"}))
+	e.script(t, waiter.GetId(), append(waiting, sprint5Fields{"mark_file": "waiter-goal"}, sprint5Fields{"wait_file": "never-released"}))
 
 	hold := "before-agent-started-buffered"
 	if point == "after-agent-started-buffered" {
@@ -739,7 +744,7 @@ func testSprint5OpenedDirectory(t *testing.T, tools *sprint5Tools, substitute bo
 	steps := append([]any{}, sprint5Initialize()...)
 	steps = append(steps, sprint5Fields{"mark_file": "launched"}, sprint5Fields{"wait_file": "resume"})
 	steps = append(steps, sprint5OpenAndPrompt()...)
-	tools.script(t, start.GetId(), append(steps, sprint5Fields{"mark_file": "goal-read"}, sprint5Fields{"wait_file": "never-released"}))
+	e.script(t, start.GetId(), append(steps, sprint5Fields{"mark_file": "goal-read"}, sprint5Fields{"wait_file": "never-released"}))
 
 	client := e.client(t)
 	leg := e.accept(t)

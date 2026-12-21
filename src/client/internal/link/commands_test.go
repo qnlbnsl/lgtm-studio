@@ -688,9 +688,8 @@ func stateCommand(n int, expires time.Time, revision uint64, approval linkv1.App
 }
 
 func TestCommandStateAndUnknownAction(t *testing.T) {
-	t.Parallel()
+	// Serial. A fork can retain the store lock across the reopen while the simulated clock advances.
 	t.Run("revision and unsupported action", func(t *testing.T) {
-		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -730,7 +729,6 @@ func TestCommandStateAndUnknownAction(t *testing.T) {
 		})
 	})
 	t.Run("removal reply uses the normal send path", func(t *testing.T) {
-		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -789,7 +787,6 @@ func TestCommandStateAndUnknownAction(t *testing.T) {
 		})
 	})
 	t.Run("invalid commands", func(t *testing.T) {
-		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		var scans atomic.Int32

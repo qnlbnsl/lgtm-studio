@@ -65,7 +65,7 @@ func (f *folderOperationFixture) pages(t *testing.T) []*linkv1.Event {
 }
 
 func TestScanFolderReportsInPages(t *testing.T) {
-	t.Parallel()
+	// Serial. This test replaces the package-wide scanFolder function.
 	f := newFolderOperationFixture(t)
 	f.events = make(chan *linkv1.Event, 64)
 	// 500 repositories with long paths need several pages.
@@ -189,7 +189,7 @@ func TestScanFolderScreensSecrets(t *testing.T) {
 }
 
 func TestListChildrenReportsInPages(t *testing.T) {
-	t.Parallel()
+	// Serial. This test replaces the package-wide listChildren function.
 	f := newFolderOperationFixture(t)
 	f.events = make(chan *linkv1.Event, 64)
 	var children []*linkv1.ChildFolder
@@ -223,7 +223,7 @@ func TestListChildrenReportsInPages(t *testing.T) {
 }
 
 func TestMakeSigningKeyReportsThePublicKey(t *testing.T) {
-	t.Parallel()
+	// Serial. This test replaces the package-wide makeKey function.
 	f := newFolderOperationFixture(t)
 	var state string
 	replaceFolderOperation(t, &makeKey, func(_ context.Context, stateDir string) (string, linkv1.SigningKeyRefusal) {

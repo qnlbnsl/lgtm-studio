@@ -30,7 +30,7 @@ func TestKilledClientStderrClosesWhileKeeperLives(t *testing.T) {
 	start := sprint5Start(t, e.home, 311, dir)
 	steps := append([]any{sprint5Fields{"spawn_child": "child-identity"}}, sprint5Initialize()...)
 	steps = append(append(steps, sprint5OpenAndPrompt()...), sprint5Fields{"wait_file": "never-released"})
-	tools.script(t, start.GetId(), steps)
+	e.script(t, start.GetId(), steps)
 
 	client := e.client(t)
 	leg := e.accept(t)

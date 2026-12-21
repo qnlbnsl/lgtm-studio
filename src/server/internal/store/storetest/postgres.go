@@ -45,33 +45,27 @@ func NewDatabase(t testing.TB, schema string) *pgxpool.Config {
 		t.Fatal("The PostgreSQL fixture schema is invalid.")
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	// pgx otherwise sizes each pool from the processor count. The store needs
+	// eight connections and opens its page reader separately.
+	config.MaxConns = poolSize
+	ctx, cancel := fixtureContext(t)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(ctx, maintenance.Copy())
+	conn, err := reserveDatabase(ctx, maintenance)
 	if err != nil {
-		t.Fatal("The PostgreSQL fixture maintenance database is unavailable.")
+		t.Fatal(err)
 	}
-	defer closeConnection(conn)
-
-	var canCreate bool
-	err = conn.QueryRow(ctx, "SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user").Scan(&canCreate)
-	if err != nil || !canCreate {
-		t.Fatal("The PostgreSQL fixture login needs the CREATEDB privilege.")
-	}
-	// The pool of the new database and its setup connection must fit under the server's limit.
-	if err := connectionRoom(ctx, conn, int(max(config.MaxConns, 8))+1); err != nil {
-		t.Fatal(err.Error())
-	}
+	// Keep the session lock until the application pools and the database
+	// are gone. Cleanup never has to compete for a new connection.
+	t.Cleanup(func() { closeConnection(conn) })
 
 	database := "lgtm_test_" + strings.ToLower(rand.Text())
 	quotedDatabase := pgx.Identifier{database}.Sanitize()
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+quotedDatabase+" TEMPLATE template0"); err != nil {
-		t.Fatal("The PostgreSQL fixture database could not be created.")
+		t.Fatalf("The PostgreSQL fixture database could not be created (%s).", fixtureFailure(ctx, err))
 	}
-	t.Cleanup(func() { dropDatabase(t, maintenance, quotedDatabase) })
+	t.Cleanup(func() { dropDatabase(t, conn, quotedDatabase) })
 
 	app := config.Copy()
-	app.MaxConns = max(app.MaxConns, 8)
 	app.ConnConfig.Database = database
 	if app.ConnConfig.RuntimeParams == nil {
 		app.ConnConfig.RuntimeParams = make(map[string]string)
@@ -104,39 +98,123 @@ func SkipWithoutDatabase(t testing.TB) {
 	}
 }
 
-// connectionRoom reads the server's connection limit and the connections in use, and refuses a
-// test database that would not fit, so the test fails with a plain sentence and not with 53300.
-func connectionRoom(ctx context.Context, conn *pgx.Conn, need int) error {
-	var limit, reserved, inUse int
+const (
+	poolSize = 8
+	// Budget the pool, the page reader, the maintenance session and two
+	// observers. Bound live copies of template0 on the 8 GiB memory disk too.
+	connectionsPerDatabase = poolSize + 4
+	maxDatabases           = 64
+)
+
+// Only one test per process queues at the server. Otherwise the waiting
+// tests alone can exhaust max_connections before any store gets to open.
+var admitting = make(chan struct{}, 1)
+
+func fixtureContext(t testing.TB) (context.Context, context.CancelFunc) {
+	if timed, ok := t.(interface{ Deadline() (time.Time, bool) }); ok {
+		if deadline, ok := timed.Deadline(); ok {
+			return context.WithDeadline(t.Context(), deadline.Add(-time.Second))
+		}
+	}
+	return context.WithTimeout(t.Context(), 10*time.Minute)
+}
+
+func reserveDatabase(ctx context.Context, maintenance *pgx.ConnConfig) (*pgx.Conn, error) {
+	select {
+	case admitting <- struct{}{}:
+		defer func() { <-admitting }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	for delay := 10 * time.Millisecond; ; delay = min(2*delay, 250*time.Millisecond) {
+		conn, err := pgx.ConnectConfig(ctx, maintenance.Copy())
+		if err == nil {
+			ok, err := tryReserve(ctx, conn)
+			if ok {
+				return conn, nil
+			}
+			// On a small server even the waiters could prevent the running
+			// fixtures from opening their pools. Give the connection back.
+			closeConnection(conn)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "53300" {
+				return nil, fmt.Errorf("The PostgreSQL fixture maintenance database is unavailable (%s).", fixtureFailure(ctx, err))
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("Waiting for PostgreSQL fixture capacity: %w", ctx.Err())
+		case <-time.After(delay):
+		}
+	}
+}
+
+// A free-connection count alone cannot reserve space for pools that have
+// not opened yet. Each database owns one numbered lock in lgtm_store_test,
+// shared by all packages. A process exit also releases its reservations.
+func tryReserve(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	var canCreate bool
+	var limit, inUse int
 	err := conn.QueryRow(ctx, `
-SELECT current_setting('max_connections')::int, current_setting('superuser_reserved_connections')::int,
-       (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')::int`).Scan(&limit, &reserved, &inUse)
+SELECT rolcreatedb, current_setting('max_connections')::int
+       - current_setting('superuser_reserved_connections')::int
+       - COALESCE(current_setting('reserved_connections', true)::int, 0),
+       (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')
+FROM pg_roles WHERE rolname = current_user`).Scan(&canCreate, &limit, &inUse)
 	if err != nil {
-		return errors.New("The PostgreSQL fixture could not read the server's connection limit.")
+		return false, errors.New("The PostgreSQL fixture could not read the server's connection limit.")
 	}
-	return roomFor(limit-reserved, inUse, need)
+	if !canCreate {
+		return false, errors.New("The PostgreSQL fixture login needs the CREATEDB privilege.")
+	}
+	slots, err := databaseSlots(limit, inUse)
+	if err != nil || slots == 0 {
+		return false, err
+	}
+	return tryDatabaseSlot(ctx, conn, slots)
 }
 
-// roomFor compares the connections a test database needs with the free connections of the server.
-func roomFor(limit, inUse, need int) error {
-	if free := limit - inUse; free < need {
-		return fmt.Errorf("The PostgreSQL fixture server has %d free connections, and a test database needs %d.", free, need)
+func databaseSlots(limit, inUse int) (int, error) {
+	if limit < connectionsPerDatabase {
+		return 0, fmt.Errorf("The PostgreSQL fixture server allows %d connections, and a test database needs %d.", limit, connectionsPerDatabase)
 	}
-	return nil
+	if limit-inUse < connectionsPerDatabase-1 { // This session is already counted.
+		return 0, nil
+	}
+	return min(limit/connectionsPerDatabase, maxDatabases), nil
 }
 
-func dropDatabase(t testing.TB, maintenance *pgx.ConnConfig, quotedDatabase string) {
+func tryDatabaseSlot(ctx context.Context, conn *pgx.Conn, slots int) (bool, error) {
+	var acquired bool
+	err := conn.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM generate_series(1, $1::int) AS slot
+               WHERE pg_try_advisory_lock(1645, slot))`, slots).Scan(&acquired)
+	if err != nil {
+		return false, errors.New("The PostgreSQL fixture could not reserve database capacity.")
+	}
+	return acquired, nil
+}
+
+func fixtureFailure(ctx context.Context, err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return "SQLSTATE " + pgErr.Code
+	}
+	if ctx.Err() != nil {
+		return "the deadline passed"
+	}
+	return "the connection failed"
+}
+
+func dropDatabase(t testing.TB, conn *pgx.Conn, quotedDatabase string) {
 	t.Helper()
-	// A loaded host can take longer than ten seconds to finish a forced drop, for instance behind a checkpoint.
-	// The drop returns as soon as it completes, so the longer deadline only delays a real failure.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(ctx, maintenance.Copy())
-	if err != nil {
-		t.Error("The PostgreSQL fixture maintenance database was unavailable during cleanup.")
-		return
-	}
-	defer closeConnection(conn)
 	// A forced drop signals every backend of the database and fails with SQLSTATE 42501 when one of them
 	// belongs to another role, for instance an autovacuum worker that is attached for a moment. The worker
 	// leaves soon, so the drop is repeated until the deadline instead of failing a test that is not at fault.
@@ -149,15 +227,8 @@ func dropDatabase(t testing.TB, maintenance *pgx.ConnConfig, quotedDatabase stri
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if err := dropErr; err != nil {
-		reason := "the cleanup deadline passed"
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
-			reason = "SQLSTATE " + pgErr.Code
-		} else if ctx.Err() == nil {
-			reason = "the connection failed"
-		}
-		t.Errorf("The PostgreSQL fixture database could not be dropped (%s).", reason)
+	if dropErr != nil {
+		t.Errorf("The PostgreSQL fixture database could not be dropped (%s).", fixtureFailure(ctx, dropErr))
 	}
 }
 

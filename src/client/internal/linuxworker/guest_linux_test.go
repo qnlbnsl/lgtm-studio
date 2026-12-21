@@ -28,7 +28,7 @@ func TestGuestIsolationPrerequisites(t *testing.T) {
 }
 
 func TestGuestEnrollmentStatus(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can inherit the lock until exec, blocking the immediate reopen.
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)

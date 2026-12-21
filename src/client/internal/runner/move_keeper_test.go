@@ -64,24 +64,52 @@ func TestKeeperRefusalLogsCause(t *testing.T) {
 	}
 }
 
+func (build acpFixtureBuild) groupWritableCopy(t *testing.T) acpFixtureBuild {
+	t.Helper()
+	// The other guards verify the shared executable on every launch. Change
+	// permissions only on this case's own copy, with the same digest.
+	data, err := os.ReadFile(build.agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build.agent = filepath.Join(t.TempDir(), "scripted-agent")
+	if err := os.WriteFile(build.agent, data, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(build.agent, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	return build
+}
+
+func TestGuardWritableCopyLeavesSharedAgentUsable(t *testing.T) {
+	t.Parallel()
+	build := buildACPFixture(t)
+	writable := build.groupWritableCopy(t)
+	for _, tc := range []struct {
+		program string
+		want    error
+	}{
+		{writable.agent, errGuardAdapterWritable},
+		{build.agent, nil},
+	} {
+		members, err := openGuardLaunchMembers(adapterLaunch{
+			Program: tc.program, Members: map[string][32]byte{tc.program: build.digest},
+		})
+		closeGuardLaunchMembers(members)
+		if !errors.Is(err, tc.want) {
+			t.Fatalf("Checking %s returned %v, want %v.", tc.program, err, tc.want)
+		}
+	}
+}
+
 func TestGuardLogsGroupWritableAdapter(t *testing.T) {
 	t.Parallel()
 	if err := state.CheckParents(os.TempDir()); err != nil {
 		t.Skipf("the sandbox forbids a real guard journal: %v", err)
 	}
-	build := buildACPFixture(t)
+	build := buildACPFixture(t).groupWritableCopy(t)
 	f := build.describe(t, nil, nil, "fixture")
-	resolve := f.describer.resolve
-	f.describer.resolve = func(ctx context.Context, install bool) (adapterLaunch, error) {
-		launch, err := resolve(ctx, install)
-		if err != nil {
-			return launch, err
-		}
-		if err := os.Chmod(launch.Program, 0o770); err != nil {
-			t.Fatal(err)
-		}
-		return launch, nil
-	}
 	var logs bytes.Buffer
 	r, err := New(t.Context(), Options{
 		StateDir: f.describer.stateDir, RunID: "test-run", Limit: 1, Emit: (&keeperBuffer{}).emit,

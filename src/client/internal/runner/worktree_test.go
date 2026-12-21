@@ -312,7 +312,7 @@ func TestAWorktreeStartTakesTheWholeSetOfRoots(t *testing.T) {
 }
 
 func TestWorktreeGitPathOfOlderGit(t *testing.T) {
-	t.Parallel()
+	// Serial. A concurrent fork can hold the script open for writing until exec.
 	dir := t.TempDir()
 	git := filepath.Join(dir, "git")
 	// Git 2.23 echoes an unknown rev-parse option before the requested value.
