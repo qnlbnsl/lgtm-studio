@@ -125,7 +125,7 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 		var failure *web.ImportPreviewFailure
 		err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			var saveErr error
-			failure, saveErr = previews.RecordImportPage(ctx, tx, id, c.agent, launch, route, reason)
+			failure, saveErr = previews.RecordImportPage(ctx, tx, id, c.agent, launch, reason)
 			return saveErr
 		})
 		if err != nil {
@@ -148,8 +148,7 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 // A missed click or a console message does not establish a broken launch.
 func liveFailure(report []byte) web.PreviewFailureReason {
 	var observation struct {
-		RuntimeFailure bool
-		LoadFailure    *struct{ Type string }
+		LoadFailure *struct{ Type string }
 	}
 	if json.Unmarshal(report, &observation) != nil {
 		return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER
@@ -160,12 +159,9 @@ func liveFailure(report []byte) web.PreviewFailureReason {
 			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT
 		case "stylesheet":
 			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET
-		default:
+		case "document":
 			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT
 		}
-	}
-	if observation.RuntimeFailure {
-		return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME
 	}
 	return 0
 }

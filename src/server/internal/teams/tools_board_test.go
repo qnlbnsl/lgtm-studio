@@ -3,14 +3,17 @@ package teams_test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -221,5 +224,48 @@ func TestBoardTools(t *testing.T) {
 	read = mustCall(testWorker, &linkv1.ReadTaskRequest{TaskId: added[1].GetTaskId()}).GetReadTask()
 	if read.GetTask().GetState() != linkv1.TaskState_TASK_STATE_CLAIMED || read.GetTask().GetHolderAgentId() != testWorker {
 		t.Fatalf("read_task returned %v, want task 1.2 claimed by the worker.", read.GetTask())
+	}
+}
+
+func TestSQLiteBoardPreviewRefusal(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "board.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
+	if err := db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	planned, err := f.call(t, boardCall(testLead, "plan", &linkv1.PlanSprintRequest{Name: "Home", Goal: "- [screen:home] Capture the home page."}))
+	if err != nil || planned.GetPlanSprint() == nil {
+		t.Fatal(planned, err)
+	}
+	sprint := planned.GetPlanSprint().SprintId
+	const reason = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_request_id='import';
+ CREATE TABLE import_options(project_id text,setup_policy text);
+ INSERT INTO import_options VALUES ('p1','manual');
+ INSERT INTO previews(id,project_id,name,command,port,machine_id)
+ VALUES ('01800000-0000-7000-8000-000000000001','p1','Home','start',3100,'machine-1')`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id,failure_reason)
+ SELECT id,'team','/checkout','launch',$1,$2 FROM previews`, sprint, int32(reason))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	move := teamCall(testLead, "move", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "build"})
+	reply, err := f.call(t, move)
+	refusal := reply.GetRefusal()
+	failure := refusal.GetPreviewFailure()
+	if err != nil || refusal.GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET ||
+		failure.GetReason() != reason || failure.SprintId != sprint || refusal.Sentence != failure.Sentence {
+		t.Fatal(reply, err)
 	}
 }

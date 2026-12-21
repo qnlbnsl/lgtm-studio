@@ -121,7 +121,9 @@ func TestLivePreviewFailures(t *testing.T) {
 		`{"loadFailure":{"type":"document","status":404}}`:                            web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT,
 		`{"loadFailure":{"type":"script","status":502}}`:                              web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT,
 		`{"loadFailure":{"type":"stylesheet"}}`:                                       web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET,
-		`{"runtimeFailure":true}`:                                                     web.PreviewFailureReason_PREVIEW_FAILURE_REASON_RUNTIME,
+		`{"runtimeFailure":true}`:                                                     0,
+		`{"runtimeFailure":true,"loadFailure":{"type":"script"}}`:                     web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT,
+		`{"loadFailure":{"type":"image"}}`:                                            0,
 		`{"before":{"text":"script failed"},"errors":["failed"],"consoleError":true}`: 0,
 	} {
 		if got := liveFailure([]byte(report)); got != want {

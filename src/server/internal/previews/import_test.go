@@ -65,6 +65,16 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 	if call("prepare", laptop, lead).GetRefusal() == nil || call("prepare", desk, "worker").GetRefusal() == nil || len(f.link.sent()) != 0 {
 		t.Fatal("Started outside the lead checkout")
 	}
+	f.service.options.ImportSetup = false
+	for _, policy := range []string{"prepare", "manual"} {
+		if got := call(policy, desk, lead); got.GetRefusal().GetSentence() != "Managed import previews are not configured." || got.GetRefusal().GetPreviewFailure() != nil {
+			t.Fatal("unexpected refusal on an unconfigured server", got)
+		}
+	}
+	if len(f.link.sent()) != 0 || len(f.list(place{projectID: "p1"})) != 0 {
+		t.Fatal("unconfigured server created a preview")
+	}
+	f.service.options.ImportSetup = true
 	first := call("prepare", desk, lead).GetStartImportPreview()
 	second := call("prepare", desk, lead).GetStartImportPreview()
 	sent := f.link.sent()
@@ -200,11 +210,12 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		_, err = tx.Exec(ctx, "UPDATE import_options SET setup_policy=$1", policy)
 		return err
 	})
+	name, port := "Demo", uint32(3100)
 	start := func(agent string) *link.StartImportPreviewResult {
 		t.Helper()
 		var result *link.StartImportPreviewResult
 		f.apply(func(ctx context.Context, tx *store.Tx) error {
-			reply, err := f.service.StartImportPreview(ctx, tx, desk, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_StartImportPreview{StartImportPreview: &link.StartImportPreviewRequest{Name: "Demo", Command: "npm run dev", Port: 3100}}})
+			reply, err := f.service.StartImportPreview(ctx, tx, desk, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_StartImportPreview{StartImportPreview: &link.StartImportPreviewRequest{Name: name, Command: "npm run dev", Port: port}}})
 			result = reply.GetStartImportPreview()
 			return err
 		})
@@ -295,25 +306,25 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		const broken = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT
 		stale := active
 		stale.ID = "stale"
-		if _, err := RecordImportPage(ctx, tx, id, "builder", stale, "/", broken); !errors.Is(err, pgx.ErrNoRows) {
+		if _, err := RecordImportPage(ctx, tx, id, "builder", stale, broken); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatal("stale observation accepted", err)
 		}
+		const outage = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER
 		for _, tc := range []struct {
-			route        string
-			reason, want web.PreviewFailureReason
-		}{{"/", broken, broken}, {"/other", 0, broken}, {"/", 0, 0}} {
-			issue, err := RecordImportPage(ctx, tx, id, "builder", active, tc.route, tc.reason)
+			reason, stored web.PreviewFailureReason
+		}{{broken, broken}, {outage, broken}, {0, 0}, {outage, 0}} {
+			issue, err := RecordImportPage(ctx, tx, id, "builder", active, tc.reason)
 			if err != nil {
 				return err
 			}
-			if issue.GetReason() != tc.want {
+			if issue.GetReason() != tc.reason {
 				t.Fatal("page gate", tc, issue)
 			}
 			issue, err = ImportFailure(ctx, tx, "p1")
 			if err != nil {
 				return err
 			}
-			if issue.GetReason() != tc.want || tc.want != 0 && issue.GetSprintId() != "sprint" {
+			if issue.GetReason() != tc.stored || tc.stored != 0 && issue.GetSprintId() != "sprint" {
 				t.Fatal("lead gate", tc, issue)
 			}
 		}
@@ -380,10 +391,80 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		if _, err := ImportLaunch(ctx, tx, id, "replacement"); err != nil {
 			t.Fatal(err)
 		}
+		_, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='done';
+ INSERT INTO sprints VALUES('other','p1','execute');
+ INSERT INTO teams VALUES ('other-team','p1',false,ARRAY['other'])`)
+		return err
+	})
+	want := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED
+	if policy == "manual" {
+		f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "The port is in use.")
+		want = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE
+	} else {
+		f.observe(desk, id, link.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if failure, err := ImportFailure(ctx, tx, "p1"); err != nil || failure != nil {
+			t.Fatal("finished sprint paused the import", failure, err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect' WHERE id='sprint';
+ UPDATE agents SET state='stopped' WHERE id='replacement';
+ INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path)
+ SELECT 'new-team',machine_id,role,started_by_agent_id,'lgtm/new','/work/trees/new' FROM agents WHERE id='team';
+ INSERT INTO teams VALUES('new-team','p1',false,ARRAY['sprint'])`); err != nil {
+			return err
+		}
+		if failure, err := AssignmentFailure(ctx, tx, "p1", "other-team"); err != nil || failure != nil {
+			t.Fatal("unrelated team blocked", failure, err)
+		}
+		if failure, err := AssignmentFailure(ctx, tx, "p1", "new-team"); err != nil || failure.GetReason() != want {
+			t.Fatal("reopened sprint lost its blocker", failure, err)
+		}
+		return nil
+	})
+	if start("new-team") != nil {
+		t.Fatal("transferred a launch across worktrees")
+	}
+	name, port = "Reopened", 3101
+	next := start("new-team").GetPreviewId()
+	if next == "" {
+		t.Fatal("replacement could not launch a fresh preview")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if failure, err := ImportFailure(ctx, tx, "p1"); err != nil || failure.GetPreviewId() != id {
+			t.Fatal("queued replacement cleared the failure", failure, err)
+		}
+		return nil
+	})
+	f.observe(desk, next, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if failure, err := ImportFailure(ctx, tx, "p1"); err != nil || failure != nil {
+			t.Fatal("healthy replacement left the sprint blocked", failure, err)
+		}
+		// The old process can outlive its lead. A broken page on that
+		// launch must also be recoverable by a replacement team.
+		launch, err := ImportLaunch(ctx, tx, next, "new-team")
+		if err != nil {
+			return err
+		}
+		if _, err := RecordImportPage(ctx, tx, next, "new-team", launch, web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE agents SET state='stopped' WHERE id='new-team';
+ UPDATE agents SET state='working' WHERE id='team'`)
+		return err
+	})
+	name, port = "Recovered", 3102
+	recovered := start("team").GetPreviewId()
+	f.observe(desk, recovered, link.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if failure, err := ImportFailure(ctx, tx, "p1"); err != nil || failure != nil {
+			t.Fatal("former team's page failure blocked a healthy replacement", failure, err)
+		}
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='skip'"); err != nil {
 			return err
 		}
-		if _, err := ImportLaunch(ctx, tx, id, "replacement"); err == nil {
+		if _, err := ImportLaunch(ctx, tx, recovered, "team"); err == nil {
 			t.Fatal("policy change did not revoke access")
 		}
 		return nil

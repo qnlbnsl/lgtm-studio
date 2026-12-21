@@ -191,9 +191,34 @@ test('inspection rejects redirected scripts and requests outside the keyed frame
     const report = await inspect('demo', [], options)
     assert.deepEqual(outside, [])
     assert.equal(report.before.text, 'Demo')
-    assert.equal(report.loadFailure?.type, 'script')
+    assert.equal(report.loadFailure?.type, options.session ? undefined : 'script')
     assert.match(report.errors.join(' '), /Blocked request/)
   }
+})
+
+test('live sandbox denials and page exceptions stay diagnostic while real load failures block', async t => {
+  const requests = []
+  const { inspect } = await fixture(t, (req, res) => {
+    requests.push(req.url)
+    res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/missing.css')) return res.writeHead(404).end()
+    if (req.url.endsWith('/missing.js')) return res.writeHead(502).end()
+    if (req.url.endsWith('/missing')) return res.writeHead(404).end('Missing')
+    const extra = req.url.endsWith('/style') ? '<link rel="stylesheet" href="/missing.css">'
+      : req.url.endsWith('/script') ? '<script src="/missing.js"></script>' : ''
+    res.end(`<body>Demo<script src="https://outside.invalid/script.js"></script>
+      <link rel="stylesheet" href="https://outside.invalid/style.css">
+      <iframe src="/nested"></iframe>
+      <script>fetch('/write', {method:'POST'}).catch(() => {}); throw Error('sample exception')</script>${extra}`)
+  })
+  const report = await inspect('demo', [], first)
+  assert.equal(report.runtimeFailure, true)
+  assert.equal(report.loadFailure, undefined)
+  assert.match(report.errors.join(' '), /Blocked request/)
+  assert.deepEqual((await inspect('style', [], first)).loadFailure, { type: 'stylesheet', status: 404 })
+  assert.deepEqual((await inspect('script', [], first)).loadFailure, { type: 'script', status: 502 })
+  assert.deepEqual((await inspect('missing', [], first)).loadFailure, { type: 'document', status: 404 })
+  assert.ok(!requests.some(url => url.endsWith('/write') || url.endsWith('/nested')))
 })
 
 test('style checks measure one element after clicks and isolate root profiles and media', async t => {

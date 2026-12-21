@@ -165,17 +165,17 @@ function inspectionRelay(signal) {
 // Only this service knows the actual frame address. Never forward cookies,
 // redirects, requests from popups, or arbitrary headers to the machine.
 const virtual = 'http://preview.invalid'
-async function relay(route, dest, base, signal) {
+async function relay(route, dest, base, signal, deny) {
   const upstream = await fetch(base + dest.pathname.slice(1) + dest.search, { signal, redirect: 'manual' })
   if (upstream.status >= 300 && upstream.status < 400) {
     await upstream.body?.cancel()
-    return route.abort()
+    return deny('Studio blocked a preview redirect')
   }
   const chunks = []
   let bytes = 0
   for await (const chunk of upstream.body ?? []) {
     bytes += chunk.length
-    if (bytes > 16 * 1024 * 1024) return route.abort()
+    if (bytes > 16 * 1024 * 1024) return deny('The preview resource exceeds the size limit')
     chunks.push(chunk)
   }
   return route.fulfill({ status: upstream.status, body: Buffer.concat(chunks),
@@ -365,7 +365,11 @@ async function inspect(options, res) {
     const diagnostics = new Set()
     let autofocus = false, otherConsole = false, runtimeFailure = false
     let loadFailure
+    // Chromium also emits requestfailed for requests denied by our own
+    // sandbox. Only a request forwarded to the live app can fail its load.
+    const forwarded = new WeakSet()
     function failedResource(req, status) {
+      if (live && !forwarded.has(req)) return
       const type = req.resourceType()
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
@@ -380,8 +384,16 @@ async function inspect(options, res) {
       const dest = new URL(req.url())
       if (live && dest.origin === virtual && req.method() === 'GET' && !req.redirectedFrom() &&
           !abort.signal.aborted && req.frame() === page.mainFrame()) {
-        try { return await forward(route, () => relay(route, dest, origin + key, abort.signal)) }
-        catch { return route.abort().catch(() => {}) }
+        try {
+          return await forward(route, () => {
+            forwarded.add(req)
+            return relay(route, dest, origin + key, abort.signal, message => {
+              forwarded.delete(req)
+              runtimeIssue(message)
+              return route.abort()
+            })
+          })
+        } catch { return route.abort().catch(() => {}) }
       }
       if (!live && dest.origin === origin && dest.pathname.startsWith(key) &&
           req.method() === 'GET' && !req.redirectedFrom()) {
@@ -426,7 +438,12 @@ async function inspect(options, res) {
     let frame
     if (live) {
       const target = new URL(virtual + '/' + url.pathname.slice(key.length) + url.search + url.hash)
-      await page.goto(target.href, { waitUntil: 'load' })
+      try {
+        await page.goto(target.href, { waitUntil: 'load' })
+      } catch (error) {
+        if (loadFailure?.type !== 'document') throw error
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ loadFailure }))
+      }
       frame = page.mainFrame()
     } else {
       await page.setContent('<style>body{margin:0}iframe{border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms"></iframe>')

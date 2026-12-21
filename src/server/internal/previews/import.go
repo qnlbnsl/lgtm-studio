@@ -52,15 +52,15 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if reason != "" {
 		return refuse(reason)
 	}
+	if !s.options.ImportSetup {
+		return refuse("Managed import previews are not configured.")
+	}
 	// A status check still works when the machine has gone offline.
 	var blocked web.PreviewFailureReason
 	var target *link.FolderTarget
-	switch {
-	case !s.options.ImportSetup:
-		blocked = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_UNAVAILABLE
-	case path == "":
+	if path == "" {
 		blocked = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_CHECKOUT
-	default:
+	} else {
 		target, err = foldertarget.ForPath(ctx, tx, machine, path)
 		if err != nil {
 			return nil, err

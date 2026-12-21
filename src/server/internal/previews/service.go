@@ -626,7 +626,7 @@ RETURNING id, coalesce(project_id, ''), coalesce(repository_id, '')`, machineID)
 		return err
 	}
 	for _, r := range changed {
-		if _, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1,failed_route='' WHERE preview_id=$2`, int32(lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED), r.id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1 WHERE preview_id=$2`, int32(lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_DISCONNECTED), r.id); err != nil {
 			return err
 		}
 		if err := saved(tx, r); err != nil {

@@ -125,7 +125,8 @@ export function ImportSteps({ navigation }: { navigation: Navigation }) {
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, replacement, settled, skipped } = navigation;
   useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
-  const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined);
+  const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined)
+    .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>
     <div class="ic-body">
@@ -133,7 +134,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
         : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
-        : <ProgressStep {...props} previewBlocked={failures.length > 0} />}
+        : <ProgressStep {...props} blockedSprints={failures.map(f => f.sprintId)} />}
     </div>
   </div>;
 }

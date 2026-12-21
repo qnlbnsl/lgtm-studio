@@ -2,7 +2,6 @@ package previews
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -56,15 +55,37 @@ func (r record) importFailure() *web.ImportPreviewFailure {
 	return &web.ImportPreviewFailure{PreviewId: r.id, SprintId: r.sprint, Reason: r.reason, Sentence: failureSentence(r.reason, r.port)}
 }
 
-// ImportFailure returns one unresolved prerequisite at a time. A failed owner-defined
-// preview must never pause an import. A skipped interface has no runtime prerequisite.
+// The Import lead sees one unresolved prerequisite at a time, including
+// launches made in Define before a sprint existed.
 func ImportFailure(ctx context.Context, q querier, project string) (*web.ImportPreviewFailure, error) {
+	return importFailure(ctx, q, project, "", "")
+}
+
+// SprintFailure limits board moves and review to the launch for this sprint.
+func SprintFailure(ctx context.Context, q querier, project, sprint string) (*web.ImportPreviewFailure, error) {
+	return importFailure(ctx, q, project, sprint, "")
+}
+
+// AssignmentFailure checks writes against the caller's current assignments.
+// A launch without a sprint belongs only to the lead who started it.
+func AssignmentFailure(ctx context.Context, q querier, project, agent string) (*web.ImportPreviewFailure, error) {
+	return importFailure(ctx, q, project, "", agent)
+}
+
+func importFailure(ctx context.Context, q querier, project, sprint, agent string) (*web.ImportPreviewFailure, error) {
 	var r record
 	err := q.QueryRow(ctx, `SELECT v.id,v.port,b.failure_reason,coalesce(b.sprint_id,'')
  FROM previews v JOIN import_preview_launches b ON b.preview_id=v.id
  JOIN import_options o ON o.project_id=v.project_id
+ LEFT JOIN sprints sp ON sp.id=b.sprint_id AND sp.project_id=v.project_id
  WHERE v.project_id=$1 AND o.setup_policy IN ('prepare','manual')
- AND NOT b.superseded AND b.failure_reason<>0 ORDER BY v.id LIMIT 1`, project).Scan(&r.id, &r.port, &r.reason, &r.sprint)
+ AND NOT b.superseded AND b.failure_reason<>0
+ AND (coalesce(b.sprint_id,'')='' OR sp.phase_id<>'done')
+ AND ($2='' OR b.sprint_id=$2)
+ AND ($3='' OR (coalesce(b.sprint_id,'')='' AND b.agent_id=$3)
+      OR EXISTS (SELECT 1 FROM teams t WHERE t.id=$3 AND t.project_id=v.project_id
+                 AND NOT t.deleted AND sp.id=ANY(t.sprint_ids)))
+ ORDER BY v.id LIMIT 1`, project, sprint, agent).Scan(&r.id, &r.port, &r.reason, &r.sprint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -74,10 +95,9 @@ func ImportFailure(ctx context.Context, q querier, project string) (*web.ImportP
 	return r.importFailure(), nil
 }
 
-// RecordImportPage rechecks ownership after the browser call. Only a successful
-// check of the same route can clear a load failure. Keep the first failure until
-// recovery so another route cannot silently replace or dismiss it.
-func RecordImportPage(ctx context.Context, tx *store.Tx, id, agent string, expected Launch, route string, reason web.PreviewFailureReason) (*web.ImportPreviewFailure, error) {
+// Recheck ownership after the browser call. A successful load on any
+// route of this launch clears a page failure.
+func RecordImportPage(ctx context.Context, tx *store.Tx, id, agent string, expected Launch, reason web.PreviewFailureReason) (*web.ImportPreviewFailure, error) {
 	r, err := readRecord(ctx, tx, id, true)
 	if err != nil {
 		return nil, err
@@ -89,12 +109,17 @@ func RecordImportPage(ctx context.Context, tx *store.Tx, id, agent string, expec
 	if current != expected {
 		return nil, pgx.ErrNoRows
 	}
-	if r.reason == 0 && reason == 0 {
-		return nil, nil
+	// An inspection outage tells the caller nothing about the application.
+	// Report it for this call without setting or clearing a load failure.
+	if reason == web.PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER {
+		r.reason = reason
+		return r.importFailure(), nil
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(route)))
-	result, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1,failed_route=CASE WHEN $1=0 THEN '' ELSE $2 END
- WHERE preview_id=$3 AND launch_id=$4 AND NOT superseded AND (failed_route='' OR failed_route=$2)`, int32(reason), hash, id, expected.ID)
+	if r.reason == reason {
+		return r.importFailure(), nil
+	}
+	result, err := tx.Exec(ctx, `UPDATE import_preview_launches SET failure_reason=$1
+ WHERE preview_id=$2 AND launch_id=$3 AND NOT superseded`, int32(reason), id, expected.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,15 +132,19 @@ func RecordImportPage(ctx context.Context, tx *store.Tx, id, agent string, expec
 
 // A corrected command or port needs a new name. Retire a failed launch only
 // when its replacement answers, and only within the same assignment.
+// A former team's running preview can still carry an inaccessible page failure.
+// A launch without a sprint stays tied to the original lead and checkout.
 func supersedeFailed(ctx context.Context, tx *store.Tx, r record) error {
 	rows, err := tx.Query(ctx, `UPDATE import_preview_launches SET superseded=true
  WHERE NOT superseded AND preview_id IN (
  SELECT old.preview_id FROM import_preview_launches old
  JOIN previews v ON v.id=old.preview_id
  JOIN import_preview_launches replacement ON replacement.preview_id=$1
- WHERE old.preview_id<>$1 AND v.project_id=$2 AND v.state IN ('failed','stopped')
- AND old.agent_id=replacement.agent_id AND old.checkout=replacement.checkout
- AND coalesce(old.sprint_id,'')=coalesce(replacement.sprint_id,''))
+ WHERE old.preview_id<>$1 AND v.project_id=$2
+ AND (v.state IN ('failed','stopped')
+      OR (v.state='running' AND old.failure_reason<>0 AND old.agent_id<>replacement.agent_id))
+ AND coalesce(old.sprint_id,'')=coalesce(replacement.sprint_id,'')
+ AND (coalesce(old.sprint_id,'')<>'' OR (old.agent_id=replacement.agent_id AND old.checkout=replacement.checkout)))
  RETURNING preview_id`, r.id, r.place.projectID)
 	if err != nil {
 		return err
