@@ -24,6 +24,9 @@
 .si-est { display: flex; gap: 14px; color: var(--color-muted); font-size: var(--text-sm); align-items: center; }
 .si-note { font-size: var(--text-sm); color: var(--color-faint); display: flex; gap: 6px; align-items: center; margin: 0; }
 .si-reading, .si-finish { padding: var(--space-4); margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.si-failure { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5) 0; overflow-wrap: anywhere; }
+.si-failure .si-title { font-size: var(--text-sm); }
+.si-failure p { margin: var(--space-1) 0 0; }
 @media (max-width: 560px) {
   .si-makes { grid-template-columns: 1fr; }
   .si-col + .si-col { border-left: 0; border-top: 1px solid var(--color-line); }
