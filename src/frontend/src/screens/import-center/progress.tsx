@@ -75,10 +75,13 @@ function Measure({ x }: { x: ProgressItem }) {
   }
   if (x.request && x.who) return <>{t('import_center.progress.measure.asked_by', { who: x.who })}{x.stage && ' ' + t('import_center.progress.measure.sprint', { sprint: x.stage })}</>;
   if (x.capability) return <>
-    {x.measures?.length ? x.measures.map(m => <span class="ip-count" key={m.id} data-measure={m.id}>
+    {x.measures?.map(m => <span class="ip-count" key={m.id + ':' + (m.suite ?? '')} data-measure={m.id}>
+      {m.suite && <>{t('import_center.progress.measure.shared', { suite: m.suite })} </>}
       {measureName(m.id)} <b>{m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : m.count}</b>
       {m.pct !== undefined && ` (${m.pct}%)`}
-    </span>) : !x.reason && t('import_center.progress.measure.pending')}
+    </span>)}
+    {x.sharedSuites?.map(suite => <span class="ip-count" key={suite}>{t('import_center.progress.measure.shared', { suite })}</span>)}
+    {!x.measures?.length && !x.sharedSuites && !x.reason && t('import_center.progress.measure.pending')}
     {x.reason && t(`import_center.progress.measure.${x.reason}`)}
     {x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
   </>;

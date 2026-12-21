@@ -2172,6 +2172,13 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: lgtm.v1.ImportMeasure components_verified = 16;
    */
   componentsVerified?: ImportMeasure | undefined;
+
+  /**
+   * Selected package paths sharing one suite count that cannot be split by file.
+   *
+   * @generated from field: repeated string shared_components = 17;
+   */
+  sharedComponents: string[];
 };
 
 /**
@@ -2241,6 +2248,13 @@ export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgre
    * @generated from field: lgtm.v1.ImportMeasure components_verified = 8;
    */
   componentsVerified?: ImportMeasure | undefined;
+
+  /**
+   * These assignments have no screens to verify. Their board status stands on its own.
+   *
+   * @generated from field: repeated string empty_screen_sprint_ids = 9;
+   */
+  emptyScreenSprintIds: string[];
 };
 
 /**

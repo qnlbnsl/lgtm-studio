@@ -7,6 +7,7 @@ export interface Cell { kind: Capability; component: string; selected: boolean; 
 export interface Estimate { kind: Capability; component: string; low: number; high: number }
 export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
+  sharedComponents?: readonly string[];
   sprintId: string; directory: string; suite: string; screenId?: string; componentId?: string;
   screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
   componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
@@ -15,11 +16,13 @@ export interface Part {
 export interface Decision { path: 'go' | 'skip' | 'now'; tests: boolean; screens: boolean; suites: readonly string[] }
 export interface Scope {
   decision?: Decision;
+  emptyScreenSprintIds?: readonly string[];
   parts: readonly Part[]; estimates: Estimate[]; cells: Cell[]; leftOut: LeftOutInput[];
 }
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
   pending?: boolean; stale?: boolean; testingStage?: string; runState?: string;
+  sharedSuites?: Map<string, { mapped?: number; run?: number }>;
   repeated?: MeasureInput;
   measures?: Partial<Record<MeasureId, MeasureInput>>;
 }
@@ -44,6 +47,20 @@ function add(work: Work, part: Part) {
   include('components_verified', part.componentsVerified);
   include('tests_mapped', part.testsMapped);
   include('tests_run', part.testsRun);
+}
+
+// Each package shows the suite's status. Its first selected row also shows
+// the shared counts, separate from any executions mapped to individual files.
+function addSharedSuite(row: Work, part: Part, showCounts: boolean) {
+  row.testingStage = part.testingStage;
+  row.runState = part.runState;
+  row.sharedSuites ??= new Map();
+  const counts = row.sharedSuites.get(part.suite) ?? {};
+  if (showCounts) {
+    if (part.testsMapped) counts.mapped = (counts.mapped ?? 0) + part.testsMapped.count;
+    if (part.testsRun) counts.run = (counts.run ?? 0) + part.testsRun.count;
+  }
+  row.sharedSuites.set(part.suite, counts);
 }
 
 const unique = <T>(items: T[]) => items.length === 1 ? items[0] : undefined;
@@ -118,10 +135,16 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       const sp = sprints.find(s => s.id === part.sprintId);
       // A confirmed decision uses exact component paths. A title or suite
       // name cannot turn an unknown owner into a completed selected cell.
-      const exact = part.component || ownerOf(part.directory) || (part.screenId ? assigned.get(part.screenId) : undefined);
+      const shared = kind === 'tests' && part.sharedComponents?.length ? part.sharedComponents : undefined;
+      const exact = shared ? undefined : part.component || ownerOf(part.directory) || (part.screenId ? assigned.get(part.screenId) : undefined);
       const component = saved ? exact : exact ?? matches(part.suite) ?? (sp && matches(sp.name)) ?? unique(paths);
       if (skipped || excluded(component) || (kind === 'tests' && decision && !decision.suites.includes(part.suite))) {
         if (sp) accounted.add(sp.id);
+        continue;
+      }
+      if (shared) {
+        const owners = grid.filter(c => c.selected && shared.includes(c.component));
+        owners.forEach((owner, index) => addSharedSuite(ensure(owner.component, sp), part, index === 0));
         continue;
       }
       if (saved && !grid.some(c => c.selected && c.component === component)) {
@@ -160,7 +183,8 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       }
     }
     for (const sp of candidates) {
-      if (accounted.has(sp.id)) continue;
+      // A title mentioning screens or tests cannot override an explicit empty inventory.
+      if (accounted.has(sp.id) || scope.emptyScreenSprintIds?.includes(sp.id)) continue;
       // A separately approved design or guide keeps its own task counts.
       // Only actual screen assignments can add measures after Skip previews.
       if (saved && deferred.size && (kind === 'interface' || !grid.some(c => c.selected))) continue;

@@ -357,8 +357,59 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 		if err := importProgress(ctx, tx, "p1", &out); err != nil {
 			return err
 		}
-		if len(out.LeftOut) != 0 {
-			t.Fatal("manual preparation deferred a selected preview", &out)
+		if len(out.LeftOut) != 0 || len(out.Parts) != 0 || !slices.Equal(out.EmptyScreenSprintIds, []string{guide.SprintId}) ||
+			!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Total != 0 {
+			t.Fatal("the finished guide should keep its own board status", &out)
+		}
+		return nil
+	})
+}
+
+func TestProgressRetainedScreens(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) { testProgressRetainedScreens(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressRetainedScreens(t, newFixture(t)) })
+}
+
+func testProgressRetainedScreens(t *testing.T, f *fixture) {
+	review := f.plan(lead, "Register retained screens").SprintId
+	peer := f.plan(lead, "Web").SprintId
+	f.write("read the combined inventory", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Register the page.' WHERE id=$1", review); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screen:home] Verify Home.' WHERE id=$1", peer); err != nil {
+			return err
+		}
+		const inventory = "Screens: home\nScreen path: home = apps/web"
+		save := func(id string) {
+			if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'inventory',$2,false)", id, inventory); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := screenMeasures(ctx, tx, "p1", nil, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		save(peer)
+		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreensVerified.TotalKnown || out.ScreensVerified.TotalKnown {
+			t.Fatal("the pending inventory needs its placeholder", out)
+		}
+		save(review)
+		if out := read(); !slices.Equal(out.EmptyScreenSprintIds, []string{review}) || len(out.Parts) != 1 || out.Parts[0].SprintId != peer ||
+			out.Parts[0].Component != "apps/web" || !out.ScreensVerified.TotalKnown || out.ScreensVerified.Total != 1 {
+			t.Fatal("only the peer verifies Home", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Click through the page.' WHERE id=$1", review); err != nil {
+			return err
+		}
+		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreenId != "home" || out.ScreensVerified.Total != 1 {
+			t.Fatal("an explicit interaction check still applies to Home", out)
 		}
 		return nil
 	})
@@ -412,6 +463,65 @@ func TestScreenPathInventory(t *testing.T) {
 			if checkScreenPaths(ctx, tx, "p1", text) == nil {
 				t.Errorf("accepted invalid screen paths %q", text)
 			}
+		}
+		return nil
+	})
+}
+
+func TestProgressSharedGoSuite(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) { testProgressSharedGoSuite(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressSharedGoSuite(t, newFixture(t)) })
+}
+
+func testProgressSharedGoSuite(t *testing.T, f *fixture) {
+	f.write("read the two-package baseline", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','baseline','run','{"suites":[{"key":"unit","kind":"go","paths":["docs/**"],"go":{"packages":["./apps/web","./apps/server","./apps/web/cmd"]}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text);
+ INSERT INTO test_runs SELECT 'run','p1','r1',test_definition,'start',false,2,'check','','{}','passed' FROM import_options;
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('run','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('run','unit','linux','TestWeb',1),('run','unit','linux','TestServer',1)`); err != nil {
+			return err
+		}
+		const tests = webv1.ImportPart_IMPORT_PART_TESTS
+		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Suites: []string{"unit"}, Cells: []*webv1.ImportExtraChoice{
+			{Component: "apps/web", Part: tests, Selected: true}, {Component: "apps/server", Part: tests, Selected: true},
+			{Component: "docs", Part: tests, Selected: true},
+		}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		paths := []string{"apps/web", "apps/server"}
+		out := read()
+		if len(out.Parts) != 2 || out.Parts[1].Component != "docs" || out.Parts[1].TestingStage != "documentation" ||
+			out.TestsRun.GetCount() != 2 || out.TestsRun.TotalKnown || !slices.Equal(out.Parts[0].SharedComponents, paths) ||
+			out.Parts[0].TestsRun.GetCount() != 2 || out.Parts[0].TestsRun.TotalKnown || out.Parts[0].RunState != "passed" {
+			t.Fatal("the suite shares one count across both selected packages", out)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE test_runs SET test_files='{"unit":{"apps/web/test.go":["TestWeb"]}}'`); err != nil {
+			return err
+		}
+		out = read()
+		if len(out.Parts) != 3 || out.TestsRun.Count != 2 || out.TestsRun.TotalKnown || !slices.Equal(out.Parts[0].SharedComponents, paths) ||
+			out.Parts[0].TestsRun.Count != 1 || out.Parts[1].Component != "apps/web" || out.Parts[1].TestsRun.Count != 1 {
+			t.Fatal("only unmapped executions belong to the shared count", out)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE test_runs SET test_files='{"unit":{"apps/web/test.go":["TestWeb"],"apps/server/test.go":["TestServer"]}}'`); err != nil {
+			return err
+		}
+		out = read()
+		if len(out.Parts) != 3 || !out.TestsRun.TotalKnown || out.TestsRun.Total != 2 || out.Parts[0].Component != "apps/server" ||
+			out.Parts[1].Component != "apps/web" || len(out.Parts[0].SharedComponents)+len(out.Parts[1].SharedComponents) != 0 {
+			t.Fatal("mapped executions keep their individual directories", out)
 		}
 		return nil
 	})

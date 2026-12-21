@@ -10,7 +10,7 @@ import { ImportExtras_Path } from '@lgtm/api/projects';
 import { ImportPart } from '@lgtm/api/checkouts';
 import { importExtrasInventory } from '../../server/settings';
 import {
-  CAPS, allowedCaps, partOf, combine, componentsOf, eligible, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
+  CAPS, allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { discoveryRunning, discoveryStopped } from './discover';
 import { sampleExtras } from './extras-sample';
@@ -37,12 +37,9 @@ function useExtras({ s, project }: StepProps) {
       if (current) setResponse({ key, scan: { status, components, caps } });
     };
     importExtrasInventory(key.id).then(result => {
-      if (result.productsPending) return publish('pending');
-      if (!result.inventory) return publish('failed');
-      publish('ready', componentsOf(result.inventory.components, result.inventory.estimates, {
-        paths: new Set(result.componentPaths), shared: new Set(result.sharedPaths), pending: false,
-        allowedParts: result.allowedParts,
-      }), allowedCaps(result.allowedParts));
+      const components = offeredComponents(result);
+      if (!components) return publish(result.productsPending ? 'pending' : 'failed');
+      publish('ready', components, allowedCaps(result.allowedParts));
     }).catch(() => publish('failed'));
     return () => { current = false; };
   }, [key]);

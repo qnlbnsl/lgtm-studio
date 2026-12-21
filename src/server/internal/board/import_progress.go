@@ -220,6 +220,12 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		if selected {
 			hasScreens = true
 			complete = complete && known
+			// A guide or registration-only review has its own board status.
+			// A standalone demo can still need verification in the same sprint.
+			if known && len(ids) == 0 && !standalone {
+				out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.id)
+				continue
+			}
 		}
 		var passed, demos map[string]bool
 		// An incomplete verdict or hold releases the worker but keeps the
@@ -263,9 +269,9 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			continue
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-		if len(ids) == 0 {
+		if !known && len(ids) == 0 {
 			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id, Capability: kind, AcceptanceStale: stale,
-				ScreensRecorded: measure(0, 0, known), ScreensVerified: measure(0, 0, known)})
+				ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)})
 		}
 		paths, err := inventoryScreenPaths(sp.inventory)
 		if err != nil {
