@@ -7,15 +7,15 @@
 // stays the same between visits.
 import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
-import { Icon, cx, href, ago, useNow, update, DAY } from '../lib';
+import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, ownerDecisions, pendingProposals, importRetries, proposalRoute, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
+  projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, defineQuestions, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
 import { workflowOf, agentGroups, lastFullRun } from './workflow';
-import type { Agent, Id, Project, Repo, Request, State } from '../types';
+import type { Agent, Id, Project, Repo, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { showView } from './mission';
 import { t } from '../texts';
@@ -31,15 +31,8 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
-import { addonsOffered, commandCentersOffered, watchAddons, watchCommandCenters } from '../server/addons';
+import { addonsOffered, watchAddons } from '../server/addons';
 import { Recommendations } from './recommendations';
-import { WidgetGrid, type Tile } from './home/grid';
-import { WidgetsPanel, type PanelEntry } from './home/panel';
-import { WidgetBody } from './home/widgets';
-import { isSize, mergeShown, nearestSize, offeredSizes, type Size } from './home/layout';
-import type { Placement } from './home/saves';
-import { addonByline } from './addons-shared';
-import './home/home.css';
 import { ProjectAcceptance } from './acceptance';
 import { MainBranch } from './main-branch';
 import { PullRequests } from './pull-requests';
@@ -87,16 +80,6 @@ function Bars({ data, labels, unit, label, from = 0, last }: { data: number[]; l
     </>}
     <button type="button" class="cc-as link" aria-pressed={table} onClick={() => setTable(!table)}>{table ? t('center.bars.show_the_bars') : t('center.bars.show_the_numbers')}</button>
   </div>;
-}
-/** A small line of the last days, with a dot on the last one. It shows a shape; the figure beside it is a total. */
-function Spark({ data, label }: { data: number[]; label: string }) {
-  const w = 88; const h = 24; const max = Math.max(1, ...data); const min = Math.min(...data); const span = Math.max(1, max - min);
-  const pts = data.map((v, i) => [3 + i * (w - 6) / Math.max(1, data.length - 1), h - 3 - (v - min) / span * (h - 6)] as const);
-  const end = pts[pts.length - 1]!;
-  return <svg class="cc-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
-    <polyline points={pts.map((p) => p.join(',')).join(' ')} />
-    <circle cx={end[0]} cy={end[1]} r="3" />
-  </svg>;
 }
 /** One number with its name, and how it moved. */
 function Figure({ name, value, unit, was, than = t('center.figure.the_week_before') }: { name: string; value: ComponentChildren; unit?: string; was?: number | undefined; than?: string }) {
@@ -158,38 +141,12 @@ function facts(s: State, p: Project, now: number) {
 type Facts = ReturnType<typeof facts>;
 interface PW { s: State; p: Project; f: Facts; now: number }
 
-function NeedsYou({ s, p, f, now }: PW) {
-  return <OpenRequests s={s} p={p} reqs={f.reqs} now={now} />;
-}
-/** The project's open requests, the longest wait first, each a link to where it is answered. */
-function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
-  return <Widget title={t('center.needs_you.open_requests')} n={reqs.length} tone="warn" to={(reqs[0]?.proposalNumber !== undefined || reqs[0]?.importRetry) ? routeForRequest(s, reqs[0]) : `/p/${p.id}/questions`} wide>
-    {reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <RequestRows s={s} p={p} reqs={reqs} now={now} />}
-  </Widget>;
-}
-function RequestRows({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
-  const rows = reqs.filter(r => (r.proposalNumber !== undefined || r.importRetry)).concat(reqs.filter(r => r.proposalNumber === undefined && !r.importRetry).slice(0, 6));
-  return <>
-    <ul class="cc-rows">
-      {rows.map((r) => { const a = agentOf(s, r.agent);
-        return <li key={r.id}>
-          <a class="cc-row" href={href(routeForRequest(s, r))}>
-            <Avatar agent={a} s={s} size="sm" status={false} />
-            <span class="who truncate">{agentLabel(s, a, { withTeam: true })}</span>
-            <span class="what"><WorkLabel title={requestLabel(r)} /></span>
-            <span class="kind">{KIND_LABEL[r.kind] || r.kind}</span>
-            <span class="age num">{(r.proposalNumber !== undefined || r.importRetry) ? t('chats.waiting') : ago(r.createdAt, now)}</span>
-          </a>
-        </li>; })}
-    </ul>
-    {reqs.length > rows.length && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: reqs.length - rows.length })}</a>}
-  </>;
-}
-function Working({ s, p, f }: PW) {
-  const list = f.lane('working'); const waiting = f.lane('waiting').length; const idle = f.lane('idle').length;
+/** The agents at work in the projects of the list, each a link to its thread. */
+function Working({ s, fs, project }: { s: State; fs: Facts[]; project?: Project | undefined }) {
+  const list = fs.flatMap((f) => f.lane('working')); const waiting = fs.reduce((n, f) => n + f.lane('waiting').length, 0); const idle = fs.reduce((n, f) => n + f.lane('idle').length, 0);
   const rest = waiting && idle ? t('center.working.waiting_and_idle', { waiting, idle })
     : waiting ? t('center.working.waiting', { waiting }) : idle ? t('center.working.idle', { idle }) : '';
-  return <Widget title={t('center.working.active_agents')} n={list.length} to={`/p/${p.id}/status`} end={rest && <span class="muted">{rest}</span>} wide>
+  return <Widget title={t('center.working.active_agents')} n={list.length} {...(project && { to: `/p/${project.id}/status` })} end={rest && <span class="muted">{rest}</span>} wide>
     {list.length === 0 ? <None>{t('center.working.no_active_agents')}</None> : <ul class="cc-rows">
       {list.map((a: Agent) => <li key={a.id}>
         <a class="cc-row agent" href={href(routeForAgent(s, a))}>
@@ -257,22 +214,6 @@ function Checks({ p, f, now }: PW) {
     </ul>
   </Widget>;
 }
-function Spend({ s, f, now }: PW) {
-  const total = sum(f.agents.map((a) => a.tokens)); const subs = [...new Set(f.agents.map((a) => a.subscription).filter((x): x is Id => !!x))].map((id) => byId(s.subscriptions, id)!).filter(Boolean);
-  return <Widget title={t('center.spend.usage')} to="/usage">
-    <div class="cc-split">
-      <Figure name={t('center.figures.tokens_used')} value={tokens(total)} />
-      <Spark data={f.spend} label={t('center.spend.tokens_on_each_of_the_last', { day_name: dayName(now) })} />
-    </div>
-    <ul class="cc-limits" aria-label={t('center.spend.used_of_each_subscription_s_limit')}>
-      {subs.length > 0 && <li class="k">{t('center.spend.limit_used')}</li>}
-      {subs.map((x) => <li key={x.id}>
-        <span class="truncate">{subLabel(s, x.id)}</span>
-        {x.usage ? <span class="meter"><span class="progress"><i class={x.usage.pct >= USAGE_WARN_PERCENT ? 'warn' : undefined} style={{ width: x.usage.pct + '%' }} /></span><span class={cx('num', x.usage.pct >= USAGE_WARN_PERCENT && 'warn-text')}>{x.usage.pct}%</span></span> : <span class="muted">{t('center.spend.signed_out')}</span>}
-      </li>)}
-    </ul>
-  </Widget>;
-}
 function Recent({ s, p, now }: PW) {
   const commits = ((s.worktrees || []) as Worktree[]).filter((w) => w.project === p.id).flatMap((w) => w.commits.map((c) => ({ c, w }))).sort((a, b) => b.c.ts - a.c.ts)
     .filter((x, i, all) => all.findIndex((y) => y.c.subject === x.c.subject) === i).slice(0, 5);
@@ -293,35 +234,50 @@ function Recent({ s, p, now }: PW) {
 // ---- a project's command center --------------------------------------------------------
 // The owner chose the grid on 2026-11-24, out of three layouts. The order below is the order
 // on the grid. A wide widget takes two columns.
-const PROJECT_WIDGETS: { id: string; name: string }[] = [
-  { id: 'needs', name: t('center.figures.open_requests') }, { id: 'phase', name: t('center.figures.progress') }, { id: 'working', name: t('center.figures.active_agents') }, { id: 'checks', name: t('center.figures.checks') },
-  { id: 'sprints', name: t('center.figures.active_sprints') }, { id: 'tasks', name: t('center.figures.completed_tasks') }, { id: 'usage', name: t('center.figures.usage') }, { id: 'recent', name: t('center.figures.latest_commits') },
-];
 type Named = { id: string; name: string };
-/** The four things the browser remembers about one command center. */
-interface Keys { hidden: 'centerHidden' | 'repoCenterHidden'; order: 'centerOrder' | 'repoCenterOrder'; wide: 'centerWide' | 'repoCenterWide' }
-const PROJECT_KEYS: Keys = { hidden: 'centerHidden', order: 'centerOrder', wide: 'centerWide' };
-const REPO_KEYS: Keys = { hidden: 'repoCenterHidden', order: 'repoCenterOrder', wide: 'repoCenterWide' };
+// What the browser remembers about the command center: the widgets the owner hid, their order, and the ones made wide.
+const REPO_KEYS = { hidden: 'repoCenterHidden', order: 'repoCenterOrder', wide: 'repoCenterWide' } as const;
+// The command center of a project is the command center of its repository, filtered to the project.
+// Some widgets are about the whole repository only, and some about one project only. The rest show either.
+const WHOLE_ONLY = new Set(['health', 'pulls', 'recommendations', 'projects-merged', 'runs', 'base']);
+const PROJECT_ONLY = new Set(['progress', 'acceptance', 'sprints', 'checks', 'tasks', 'commits']);
 /** The owner's order, with any widget the owner has never placed at its usual place after it. */
-const orderOf = (s: State, k: Keys, all: Named[]): string[] => { const saved = (s.prefs[k.order] || []).filter((id) => all.some((x) => x.id === id)); return [...saved, ...all.map((x) => x.id).filter((id) => !saved.includes(id))]; };
+const orderOf = (s: State, all: Named[]): string[] => {
+  const known = new Set([...SAMPLE_WIDGETS, ...REAL_REPO_WIDGETS].map((x) => x.id));
+  const saved = (s.prefs[REPO_KEYS.order] || []).filter((id) => known.has(id));
+  return [...saved, ...all.map((x) => x.id).filter((id) => !saved.includes(id))];
+};
 const setEdit = (on: boolean) => update((s) => { s.ui.ccEdit = on; });
-// Keep disabled widgets in the saved order, even while arranging the others.
-function offeredWidgets(all: Named[]): Named[] {
-  if (all !== REAL_REPO_WIDGETS) return all;
-  if (!checks.testsOffered()) all = all.filter(w => w.id !== 'health');
-  if (!addonsOffered()) return all;
-  const catalog = watchAddons();
-  const plugin = catalog?.addons.find(a => a.id === 'studio-recommendations');
-  if (catalog && (!plugin || plugin.installed?.effective === 'on')) return all;
-  return all.filter(w => w.id !== 'recommendations');
+/** Whether this server offers what a widget shows. */
+function serverOffers(id: string): boolean {
+  switch (id) {
+    case 'health': return checks.testsOffered();
+    case 'recommendations': {
+      if (!addonsOffered()) return true;
+      const catalog = watchAddons();
+      const plugin = catalog?.addons.find((a) => a.id === 'studio-recommendations');
+      return !!catalog && (!plugin || plugin.installed?.effective === 'on');
+    }
+    case 'progress': case 'acceptance': case 'sprints': case 'tasks': return work.workOffered();
+    case 'checks': return actions.actionsOffered();
+    case 'commits': return co.filesOffered() && co.gitOffered();
+    default: return true;
+  }
+}
+/** The widgets of the command center for the whole repository, or for one project, as this server offers them. */
+function widgetsOf(s: State, project: Project | undefined): Named[] {
+  const real = s.server.repositoryMode && s.server.agentMode;
+  const list = !s.server.repositoryMode ? SAMPLE_WIDGETS : real ? REAL_REPO_WIDGETS : REPO_WIDGETS;
+  const scoped = list.filter((w) => !(project ? WHOLE_ONLY : PROJECT_ONLY).has(w.id));
+  return real ? scoped.filter((w) => serverOffers(w.id)) : scoped;
 }
 
 /**
  * The menu of a command center: which widgets show, and the way into arranging them.
  * While the owner arranges, the menu gives way to one button that ends it.
  */
-function WidgetMenu({ s, k, all: registered }: { s: State; k: Keys; all: Named[] }) {
-  const all = offeredWidgets(registered);
+function WidgetMenu({ s, all }: { s: State; all: Named[] }) {
+  const k = REPO_KEYS;
   const hidden = s.prefs[k.hidden] || []; const changed = hidden.length > 0 || (s.prefs[k.order] || []).length > 0 || Object.keys(s.prefs[k.wide] || {}).length > 0;
   const visible = all.filter(w => !hidden.includes(w.id)).length;
   if (s.ui.ccEdit) return <button type="button" class="btn sm primary cc-menu" onClick={() => setEdit(false)}><Icon name="check" size={14} />{t('center.widget_menu.done')}</button>;
@@ -332,18 +288,49 @@ function WidgetMenu({ s, k, all: registered }: { s: State; k: Keys; all: Named[]
     { label: t('center.widget_menu.reset_layout'), icon: 'rotate-ccw', disabled: !changed, onSelect: () => { act.setPref(k.hidden, []); act.setPref(k.order, []); act.setPref(k.wide, {}); } },
   ]} />;
 }
-/** The menus stand at the end of the row of views, so the grid starts at the top of the pane. */
-export const ProjectWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={PROJECT_KEYS} all={PROJECT_WIDGETS} />;
-export const RepoWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={REPO_KEYS} all={s.server.repositoryMode && s.server.agentMode ? REAL_REPO_WIDGETS : REPO_WIDGETS} />;
+/** The menu stands at the end of the row of views, so the grid starts at the top of the pane. */
+export const RepoWidgets = ({ s, project }: { s: State; project?: Project | undefined }) => <WidgetMenu s={s} all={widgetsOf(s, project)} />;
+
+// ---- the filter of a project -----------------------------------------------------------
+/** The project that the command center is filtered to: none once the owner closed the filter, until the owner leaves the project. */
+const filterOf = (s: State, project: Project): Project | undefined => (s.ui.centerAll === project.id ? undefined : project);
+const setFilter = (all: Id | undefined) => update((s) => { s.ui.centerAll = all; });
+/** Called when the owner leaves a project: the next visit starts filtered again. */
+export function resetFilter(): void { if (store.state.ui.centerAll !== undefined) setFilter(undefined); }
+/** The chip beside the Widgets button. The cross shows the whole repository, and the other chip brings the filter back. */
+function CenterFilter({ s, project }: { s: State; project: Project }) {
+  if (s.ui.ccEdit) return null;
+  if (filterOf(s, project)) {
+    return <span class="cc-chip" data-testid="center-filter">
+      <Icon name="filter" size={13} />
+      <span class="cc-chip-k">{t('center.filter.filtering_for')}</span>
+      <b class="truncate" title={project.name}>{project.name}</b>
+      <button type="button" class="icon-btn" aria-label={t('center.filter.show_the_whole_repository')} data-tip={t('center.filter.show_the_whole_repository')} onClick={() => setFilter(project.id)}><Icon name="x" size={12} /></button>
+    </span>;
+  }
+  const repo = byId(s.repos, project.repo);
+  return <button type="button" class="cc-chip" data-testid="center-filter" aria-label={t('center.filter.filter_to_name', { name: project.name })} onClick={() => setFilter(undefined)}>
+    <span class="cc-chip-k">{t('center.filter.all_of')}</span>
+    <b class="truncate" title={repo?.name}>{repo?.name}</b>
+    <span class="cc-chip-sep" aria-hidden="true" />
+    <span class="truncate">{t('center.filter.filter_to_name', { name: project.name })}</span>
+  </button>;
+}
+/** What the row of views shows at its end on a project's command center: the filter, and the menu of widgets. */
+export const ProjectWidgets = ({ s, project }: { s: State; project: Project }) => <>
+  <CenterFilter s={s} project={project} />
+  <RepoWidgets s={s} project={filterOf(s, project)} />
+</>;
+
 /**
  * The grid of one command center. It puts the widgets in the owner's order, leaves out the hidden
  * ones, and tells each widget its place. Arranging ends when the owner leaves the command center.
  */
-function Grid({ s, k, all, parts }: { s: State; k: Keys; all: Named[]; parts: Record<string, ComponentChildren> }) {
+function Grid({ s, all, parts }: { s: State; all: Named[]; parts: Record<string, ComponentChildren> }) {
+  const k = REPO_KEYS;
   useEffect(() => () => setEdit(false), []);
-  const hidden = s.prefs[k.hidden] || []; const order = orderOf(s, k, all); const wide = s.prefs[k.wide] || {};
-  const available = offeredWidgets(all);
-  const shown = order.filter((id) => !hidden.includes(id) && available.some(w => w.id === id));
+  const hidden = s.prefs[k.hidden] || []; const order = orderOf(s, all); const wide = s.prefs[k.wide] || {};
+  const shown = order.filter((id) => !hidden.includes(id) && all.some(w => w.id === id));
   const move = (id: string, by: number) => { const at = shown.indexOf(id); const other = shown[at + by]; if (!other) return; const next = [...order]; const a = next.indexOf(id), b = next.indexOf(other); next[a] = other; next[b] = id; act.setPref(k.order, next); };
   return <div class={cx('cc', s.ui.ccEdit && 'arranging')} data-main>
     <div class="cc-grid">
@@ -353,51 +340,26 @@ function Grid({ s, k, all, parts }: { s: State; k: Keys; all: Named[]; parts: Re
   </div>;
 }
 
-export function ProjectCenter({ s, project: p }: { s: State; project: Project }) {
-  return s.server.agentMode ? <WorkerCenter s={s} project={p} /> : <SampleProjectCenter s={s} project={p} />;
+/** A project's command center: the repository's, filtered to the project until the owner closes the filter. */
+export function ProjectCenter({ s, project }: { s: State; project: Project }) {
+  const repo = byId(s.repos, project.repo);
+  return repo ? <RepoCenter s={s} repo={repo} project={filterOf(s, project)} /> : <NotConnected what="This page" />;
 }
 
-// ---- a project's command center on a server ----------------------------------------------
-// The owner chose on 2026-12-19 that this command center stands on Home's grid: "Edit" at the top right arranges the
-// widgets by dragging, sizes them and adds or removes them through the Widgets panel. The usual layout opens with four
-// small figures, and a figure made Medium or Large lists what it counts. The panel also offers the widgets of Home
-// that add-ons bring, limited to the project's repository. The layout is saved in this browser.
-const PROJECT_LAYOUT: Placement[] = [
-  { widget: 'working', size: 'S' }, { widget: 'requests', size: 'S' }, { widget: 'tasks', size: 'S' }, { widget: 'usage', size: 'S' },
-  { widget: 'progress', size: 'M', columns: 4 }, { widget: 'acceptance', size: 'M', columns: 8 },
-  { widget: 'sprints', size: 'M', columns: 8 }, { widget: 'checks', size: 'S', columns: 4 },
-  { widget: 'commits', size: 'L' }, { widget: 'workers', size: 'L' },
-];
-/** One widget a project's command center can place. */
-interface ProjectEntry {
-  key: string; name: string; sizes: Size[]; available: boolean; from: string;
-  to?: string | undefined; count?: number | undefined; countTone?: string | undefined; end?: ComponentChildren;
-  /** A small one shows its count as its figure, so the head leaves it out. */
-  figure?: boolean;
-  body: (size: Size) => ComponentChildren;
-}
-const STUDIO = (): string => addonByline(true);
-
-/** The project's agents at work, the latest output first. A small one names the first; a larger one lists them. */
-function WorkingBody({ s, project, size, now }: { s: State; project: Project; size: Size; now: number }) {
-  const activity = projectActivity(s).projects.get(project.id);
-  const active = [...activity?.active ?? []].sort((a, b) => (b.lastOutputAt ?? b.startedAt) - (a.lastOutputAt ?? a.startedAt));
+// ---- the widgets that a project and a repository share, on a server that runs agents ----------
+/** The agents at work in the projects, the latest output first. */
+function RealWorking({ s, projects, now, project }: { s: State; projects: Project[]; now: number; project?: Project | undefined }) {
+  const all = projectActivity(s).projects;
+  const activities = projects.flatMap((p) => all.get(p.id) ?? []);
+  const active = activities.flatMap((a) => a.active).sort((a, b) => (b.lastOutputAt ?? b.startedAt) - (a.lastOutputAt ?? a.startedAt));
   const output = (agent: Agent) => { const at = agent.lastOutputAt;
     return <span class="age num" title={at ? new Date(at).toLocaleString() : undefined}>{!at ? t('center.projects.awaiting_output')
       : now - at < 60_000 ? t('center.working_now.now') : ago(at, now)}</span>; };
-  const warn = activity && (activity.offline || activity.stalled) && <p class="warn-text cc-small">
-    {activity.offline ? (s.conn.status === 'reconnecting' ? t('live.startup.connection_word.reconnecting') : t('center.checkouts.offline')) : t('center.projects.stalled')}</p>;
-  if (size === 'S') {
-    const first = active[0]; const title = first && currentAssignment(s, first)?.title;
-    return <>
-      <div class="cc-fig"><span class="v"><b class="num">{active.length}</b><span class="u">{t('center.working_now.of_all', { all: agentsOfProject(s, project.id).length })}</span></span></div>
-      {first ? <p class="cc-now"><a class="link" href={href(routeForAgent(s, first))}>{first.name}</a>{title && <span class="truncate" title={title}>{title}</span>}</p>
-        : <None>{t('center.working.no_active_agents')}</None>}
-      {first && <p class="muted cc-small">{first.lastOutputAt ? now - first.lastOutputAt < 60_000 ? t('center.projects.output_now') : t('center.projects.last_output', { age: ago(first.lastOutputAt, now) }) : t('center.projects.awaiting_output')}</p>}
-      {warn}
-    </>;
-  }
-  return <>
+  const offline = activities.some((a) => a.offline); const stalled = activities.some((a) => a.stalled);
+  const rest = restOf(s, projects.flatMap((p) => projectWorkers(s, p)));
+  const warn = (offline || stalled) && <p class="warn-text cc-small">
+    {offline ? (s.conn.status === 'reconnecting' ? t('live.startup.connection_word.reconnecting') : t('center.checkouts.offline')) : t('center.projects.stalled')}</p>;
+  return <Widget title={t('center.working.active_agents')} n={active.length} {...(project && { to: `/p/${project.id}/agents` })} end={rest && <span class="muted">{rest}</span>} wide>
     {active.length === 0 ? <None>{t('center.working.no_active_agents')}</None> : <ul class="cc-rows cc-scroll">
       {active.map((agent) => { const title = currentAssignment(s, agent)?.title;
         return <li key={agent.id}><a class="cc-row agent" href={href(routeForAgent(s, agent))}>
@@ -408,7 +370,7 @@ function WorkingBody({ s, project, size, now }: { s: State; project: Project; si
         </a></li>; })}
     </ul>}
     {warn}
-  </>;
+  </Widget>;
 }
 /** What the project's agents wait for, besides work: idle and waiting workers. */
 function restOf(s: State, workers: Agent[]): string {
@@ -416,17 +378,6 @@ function restOf(s: State, workers: Agent[]): string {
   const idle = workers.filter((w) => w.state === 'idle' && !agentWaitWord(s, w)).length;
   return waiting && idle ? t('center.working.waiting_and_idle', { waiting, idle })
     : waiting ? t('center.working.waiting', { waiting }) : idle ? t('center.working.idle', { idle }) : '';
-}
-
-function RequestsBody({ s, project, reqs, size, now }: { s: State; project: Project; reqs: Request[]; size: Size; now: number }) {
-  if (size !== 'S') return reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <RequestRows s={s} p={project} reqs={reqs} now={now} />;
-  const first = reqs[0];
-  return <>
-    <div class="cc-fig"><span class="v"><b class="num">{reqs.length}</b></span></div>
-    {first ? <p class="cc-now"><WorkLabel title={requestLabel(first)} to={routeForRequest(s, first)} /></p>
-      : <None>{t('center.needs_you.nothing_waits_for_you')}</None>}
-    {first && <p class="muted cc-small">{(first.proposalNumber !== undefined || first.importRetry) ? t('chats.waiting') : ago(first.createdAt, now)}</p>}
-  </>;
 }
 
 // The project's phase, its active sprints and its finished tasks, from the server's stage, sprints and tasks.
@@ -466,7 +417,7 @@ function SprintsBody({ p }: { p: Project }) {
       </li>; })}
   </ul>;
 }
-function TasksBody({ p, size, now }: { p: Project; size: Size; now: number }) {
+function TasksBody({ p, now }: { p: Project; now: number }) {
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const daily = Array(14).fill(0) as number[];
   for (const task of work.tasksOfProject(p.id)) {
@@ -477,7 +428,7 @@ function TasksBody({ p, size, now }: { p: Project; size: Size; now: number }) {
   const week = sum(daily.slice(7)); const before = sum(daily.slice(0, 7));
   return <>
     <Figure name={t('center.figures.last_7_days')} value={week} was={week - before} />
-    {size !== 'S' && <Bars data={daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />}
+    <Bars data={daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
   </>;
 }
 
@@ -504,28 +455,6 @@ function ChecksBody({ project, now }: { project: Project; now: number }) {
       </a></li>;
     })}
   </ul>;
-}
-
-function UsageBody({ project, now }: { project: Project; now: number }) {
-  const scope = captureSession();
-  const { from, until } = periodBounds('month', now);
-  const [read, setRead] = useState<{ tokens?: bigint; error?: string }>({});
-  useEffect(() => {
-    if (!scope) return;
-    let current = true;
-    setRead({});
-    void readUsage(scope, {
-      from, until, groupBy: UsageDimension.UNSPECIFIED,
-      filters: [{ dimension: UsageDimension.PROJECT, key: project.id }], pageSize: 0, pageToken: '',
-    }).then(
-      (reply) => { if (current && scope.isCurrent()) setRead({ tokens: reply.parentTotal?.tokens ?? 0n }); },
-      (error) => { if (current && scope.isCurrent()) setRead({ error: reason(error) }); },
-    );
-    return () => { current = false; };
-  }, [scope, project.id, from, until]);
-  return read.tokens !== undefined ? <Figure name={t('center.spend.tokens_used')} value={formatTokens(read.tokens)} />
-    : read.error ? <p class="cc-none error-text" role="alert">{read.error}</p>
-    : <p class="cc-none muted" role="status">{t('app.app.loading')}</p>;
 }
 
 function CommitsBody({ project, now }: { project: Project; now: number }) {
@@ -583,10 +512,10 @@ function workerRank(s: State, worker: Agent): number {
   return ({ starting: 2, idle: 3, stopping: 4 } as Record<string, number>)[worker.state] ?? 5;
 }
 /**
- * Every worker of the project, one line each, on a list with a ceiling: the rows scroll inside the widget, and the
- * ones at work come first. A Large widget also names each branch.
+ * Every worker of the project or the repository, one line each, on a list with a ceiling: the rows scroll inside the widget, and the
+ * ones at work come first.
  */
-function WorkersBody({ s, project, workers, size }: { s: State; project: Project; workers: DisplayWorker[]; size: Size }) {
+function WorkersBody({ s, project, workers }: { s: State; project?: Project | undefined; workers: DisplayWorker[] }) {
   if (workers.length === 0) return <None>{t('center.workers.no_workers')}</None>;
   const ranked = workers.map((worker, i) => ({ worker, i, rank: workerRank(s, worker) }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i).map((x) => x.worker);
@@ -599,13 +528,12 @@ function WorkersBody({ s, project, workers, size }: { s: State; project: Project
       </a>
       <span class="what"><AssignmentLabel s={s} agent={worker} /></span>
       <span class="kind truncate"><span>{roleLabel(worker)}</span> · <span title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span></span>
-      {size === 'L' && <span class="branch mono truncate" title={worker.branch || undefined}>{worker.branch || '—'}</span>}
       <span class={cx('state', worker.state === 'failed' ? 'error-text' : wait ? 'warn-text' : worker.state !== 'working' && 'muted')}>
         {worker.state === 'working' && <i class="dot working" />}{wait ?? workerStateWord(worker)}
       </span>
     </li>; };
   return <>
-    <div class={cx('cc-workers-scroll', size)} tabindex={0} role="region" aria-label={t('center.workers.list', { count: workers.length })}>
+    <div class="cc-workers-scroll" tabindex={0} role="region" aria-label={t('center.workers.list', { count: workers.length })}>
       <ul class="cc-rows cc-workers">
         {active > 0 && <li class="cc-group">{t('center.workers.active_group', { count: active })}</li>}
         {ranked.slice(0, active).map(row)}
@@ -613,116 +541,31 @@ function WorkersBody({ s, project, workers, size }: { s: State; project: Project
         {ranked.slice(active).map(row)}
       </ul>
     </div>
-    <a class="cc-more link" href={href(`/p/${project.id}/agents`)}>{t('center.workers.all_in_agents')}<Icon name="chevron-right" size={13} /></a>
+    {project && <a class="cc-more link" href={href(`/p/${project.id}/agents`)}>{t('center.workers.all_in_agents')}<Icon name="chevron-right" size={13} /></a>}
   </>;
 }
 
-function WorkerCenter({ s, project }: { s: State; project: Project }) {
-  const workers = projectWorkers(s, project); const now = useNow();
-  const offered = work.workOffered();
-  work.useStage(s, project.id);
-  work.useBoard(s, offered ? { projectId: project.id } : null);
-  const [editing, setEditing] = useState(false);
-  const [panel, setPanel] = useState(false);
-  const home = commandCentersOffered() ? watchCommandCenters() : undefined;
-  const reqs = ownerDecisions(s, project.id);
-  const activity = projectActivity(s).projects.get(project.id);
-  const scope = { repositoryIds: [project.repo], kinds: [] };
-  const studio = STUDIO();
-  const entries: ProjectEntry[] = [
-    { key: 'working', name: t('center.working_now.title'), sizes: ['S', 'M', 'L'], available: true, from: studio, to: `/p/${project.id}/agents`,
-      count: activity?.active.length || undefined, countTone: '', end: restOf(s, workers), figure: true,
-      body: (size) => <WorkingBody s={s} project={project} size={size} now={now} /> },
-    { key: 'requests', name: t('center.needs_you.open_requests'), sizes: ['S', 'M', 'L'], available: true, from: studio, to: `/p/${project.id}/questions`,
-      count: reqs.length || undefined, figure: true, body: (size) => <RequestsBody s={s} project={project} reqs={reqs} size={size} now={now} /> },
-    { key: 'tasks', name: t('center.throughput.completed_tasks'), sizes: ['S', 'M'], available: offered, from: studio,
-      body: (size) => <TasksBody p={project} size={size} now={now} /> },
-    { key: 'usage', name: t('center.spend.usage'), sizes: ['S', 'M'], available: usageOffered(), from: studio, to: '/usage',
-      body: () => <UsageBody key={project.id} project={project} now={now} /> },
-    { key: 'progress', name: t('center.phase.progress'), sizes: ['S', 'M', 'L'], available: offered, from: studio, to: `/p/${project.id}/status`,
-      body: () => <ProgressBody p={project} now={now} /> },
-    { key: 'acceptance', name: t('acceptance.title'), sizes: ['M', 'L'], available: offered, from: studio,
-      body: () => <ProjectAcceptance key={project.id} s={s} projectId={project.id} /> },
-    { key: 'sprints', name: t('center.sprints.active_sprints'), sizes: ['M', 'L'], available: offered, from: studio, to: `/p/${project.id}/board`,
-      count: (offered && activeSprints(project).length) || undefined, countTone: '', body: () => <SprintsBody p={project} /> },
-    { key: 'checks', name: t('center.checks.checks'), sizes: ['S', 'M', 'L'], available: actions.actionsOffered(), from: studio, to: `/p/${project.id}/actions`,
-      body: () => <ChecksBody project={project} now={now} /> },
-    { key: 'commits', name: t('center.recent.recent_commits'), sizes: ['M', 'L'], available: co.filesOffered() && co.gitOffered(), from: studio, to: `/p/${project.id}/git`,
-      body: () => <CommitsBody key={project.id} project={project} now={now} /> },
-    { key: 'workers', name: t('center.workers.workers'), sizes: ['M', 'L'], available: true, from: studio, count: workers.length || undefined, countTone: '',
-      body: (size) => <WorkersBody s={s} project={project} workers={workers} size={size} /> },
-    // The widgets add-ons bring to Home, over this project's repository. Home's own list of requests stays on Home.
-    ...(home?.widgets ?? []).filter((w) => w.key !== 'studio/needs-attention').map((w): ProjectEntry => ({
-      key: w.key, name: w.name, sizes: offeredSizes(w.sizes), available: w.available, from: w.from,
-      body: (size) => <WidgetBody s={s} scope={scope} entry={w} size={size} />,
-    })),
-  ];
-  const registry = new Map(entries.map((e) => [e.key, e]));
-  const placements = s.prefs.projectCenter ?? PROJECT_LAYOUT;
-  const shown = (p: Placement) => !!registry.get(p.widget)?.available;
-  const visible = placements.filter(shown);
-  const save = (next: Placement[]) => act.setPref('projectCenter', next);
-  const sizeOf = (p: Placement, e: ProjectEntry): Size => nearestSize(isSize(p.size) ? p.size : 'M', e.sizes);
-  const tiles: Tile[] = visible.map((p) => { const e = registry.get(p.widget)!; const size = sizeOf(p, e);
-    return { key: e.key, name: e.name, size, columns: p.columns || 0, height: p.height || 0, sizes: e.sizes,
-      count: size === 'S' && e.figure ? undefined : e.count, countTone: e.countTone, to: e.to, end: e.end, body: e.body(size) }; });
-  const panelEntry = (e: ProjectEntry, off = false): PanelEntry => ({ key: e.key, name: e.name, sizes: e.sizes, size: e.sizes[0]!, available: e.available,
-    from: e.from, addonId: undefined, view: undefined, sample: undefined, off });
-  // A widget this server does not offer stays in the saved layout and out of the panel, so it returns when it is offered.
-  const placed = placements.map((p) => registry.get(p.widget)).filter((e): e is ProjectEntry => !!e?.available).map((e) => panelEntry(e));
-  const more = entries.filter((e) => e.available && !placements.some((p) => p.widget === e.key)).map((e) => panelEntry(e));
-  const done = () => { setEditing(false); setPanel(false); };
-  return <div class="cc pc" data-main>
-    <div class="pc-bar">
-      {editing ? <>
-        <button type="button" class="btn sm" aria-expanded={panel} onClick={() => setPanel(!panel)}><Icon name="plus" size={14} />{t('center.edit.add_widget')}</button>
-        <button type="button" class="btn sm ghost" disabled={!s.prefs.projectCenter} onClick={() => act.setPref('projectCenter', null)}><Icon name="rotate-ccw" size={14} />{t('center.widget_menu.reset_layout')}</button>
-        <button type="button" class="btn sm primary" onClick={done}><Icon name="check" size={14} />{t('center.widget_menu.done')}</button>
-      </> : <button type="button" class="btn sm" onClick={() => setEditing(true)}><Icon name="pencil" size={14} />{t('center.edit.edit')}</button>}
-    </div>
-    <div class={cx('hc', panel && 'open')}>
-      <div class="hc-body">
-        {tiles.length ? <WidgetGrid tiles={tiles} editing={editing}
-          onOrder={(keys) => { const byKey = new Map(visible.map((p) => [p.widget, p])); save(mergeShown(placements, shown, keys.map((k) => byKey.get(k)!).filter(Boolean))); }}
-          onSize={(widget, size, columns = 0, height = 0) => save(placements.map((p) => (p.widget === widget ? { ...p, size, columns, height } : p)))}
-          onRemove={(widget) => save(placements.filter((p) => p.widget !== widget))} />
-          : <p class="cc-none muted" data-empty>{t('center.grid.no_widgets_shown')}</p>}
-      </div>
-      {panel && <WidgetsPanel center={project.name} busy={false} placed={placed} more={more}
-        onAdd={(entry) => save([...placements, { widget: entry.key, size: registry.get(entry.key)?.sizes.includes('M') ? 'M' : entry.sizes[0]! }])}
-        onRemove={(widget) => save(placements.filter((p) => p.widget !== widget))} onClose={() => setPanel(false)} />}
-    </div>
-  </div>;
-}
-
-function SampleProjectCenter({ s, project: p }: { s: State; project: Project }) {
-  const now = useNow(); const f = facts(s, p, now); const w: PW = { s, p, f, now };
-  return <Grid s={s} k={PROJECT_KEYS} all={PROJECT_WIDGETS} parts={{
-    needs: <NeedsYou {...w} />, phase: <Phase {...w} />, working: <Working {...w} />, checks: <Checks {...w} />,
-    sprints: <Sprints {...w} />, tasks: <Throughput {...w} />, usage: <Spend {...w} />, recent: <Recent {...w} />,
-  }} />;
-}
-
 // ---- what a repository's widgets read ---------------------------------------------------
-function repoFacts(s: State, r: Repo, now: number) {
-  const projects = s.projects.filter((p) => p.repo === r.id && !p.archived);
+/** What the sample's widgets read. With a project, only that project counts. */
+function repoFacts(s: State, r: Repo, now: number, project?: Project) {
+  const projects = project ? [project] : s.projects.filter((p) => p.repo === r.id && !p.archived);
   const rows = projects.map((p) => { const f = facts(s, p, now); return { p, f, st: projectStatus(s, p) }; });
   const base = ((s.worktrees || []) as Worktree[]).find((w) => w.repo === r.id && w.kind === 'base');
-  const weekly = projects.length ? series('merged:' + r.id, 12, 0, 5) : Array(12).fill(0) as number[];
+  const weekly = projects.length ? series('merged:' + (project?.id ?? r.id), 12, 0, 5) : Array(12).fill(0) as number[];
   const runs = series('runs:' + r.id, 12, 3, 9); const failed = runs.map((v, i) => (i % 5 === 3 ? 1 : 0));
   const reqs = answerableRequests(s).filter((q) => projects.some((p) => p.id === q.project));
   // Open questions of Define wait for the owner too. The sidebar and the Projects table count them.
   const defs = projects.map((p) => ({ p, n: defineQuestions(s, p.id) })).filter((x) => x.n > 0);
-  const agent = r.agent ? byId(s.agents, r.agent) : undefined;
+  const agent = r.agent && !project ? byId(s.agents, r.agent) : undefined;
   return { rows, base, weekly, runs, failed, reqs, defs, agent };
 }
 type RepoFacts = ReturnType<typeof repoFacts>;
 interface RW { s: State; r: Repo; f: RepoFacts; now: number }
 
 // `real` holds the projects of a real repository. They show as a plain list of names, each a link to its End result.
-function Projects({ r, rows = [], real }: { r: Repo; rows?: RepoFacts['rows']; real?: Project[] }) {
+function Projects({ r, rows = [], real, project }: { r: Repo; rows?: RepoFacts['rows']; real?: Project[]; project?: Project | undefined }) {
   const n = real ? real.length : rows.length;
-  return <Widget title={t('center.projects.projects')} n={n} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
+  return <Widget title={t('center.projects.projects')} n={n} wide end={!project && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
     {n === 0 ? <None>{t('center.projects.no_projects')}</None> : real ? <ul class="cc-rows">
       {real.map((p) => <li key={p.id}>
         {/* The link opens the End result itself, also on a phone where a project in Define first shows its conversation. */}
@@ -742,8 +585,8 @@ function Projects({ r, rows = [], real }: { r: Repo; rows?: RepoFacts['rows']; r
   </Widget>;
 }
 /** What the owner wants from the repository. The repository agent keeps it, and makes the projects. */
-function Plan({ s, r }: { s: State; r: Repo }) {
-  const plan = r.plan || []; const open = plan.filter((g) => g.state === 'open').length;
+function Plan({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
+  const plan = (r.plan || []).filter((g) => !project || g.project === project.id); const open = plan.filter((g) => g.state === 'open').length;
   // A long plan shows its first eight goals, so the widgets after it stay near.
   const [all, setAll] = useState(false); const shown = all ? plan : plan.slice(0, 8);
   return <Widget title={t('center.plan.plan')} wide end={open > 0 && <span class="muted">{t('center.plan.count_goals_without_a_project', { count: open })}</span>}>
@@ -766,7 +609,7 @@ function Plan({ s, r }: { s: State; r: Repo }) {
     {plan.length > 8 && <button type="button" class="cc-more link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('center.plan.show_the_first_8') : t('center.plan.show_all_plan_goals', { plan: plan.length })}</button>}
   </Widget>;
 }
-function Merged({ f, now }: RW) {
+function Merged({ f, now }: Pick<RW, 'f' | 'now'>) {
   const month = sum(f.weekly.slice(8)); const before = sum(f.weekly.slice(4, 8)); const weeks = lastWeeks(now, 12);
   return <Widget title={t('center.merged.sprints_merged')}>
     <Figure name={t('center.figures.last_4_weeks')} value={month} was={month - before} than={t('repositories.trends.the_4_weeks_before')} />
@@ -862,13 +705,13 @@ function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
   </Widget>;
 }
 /** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
-function Checkouts({ s, r }: { s: State; r: Repo }) {
+function Checkouts({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
   const repositoryMode = s.server.repositoryMode;
   const folders = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([clientId, resolvedPath]) => ({ id: clientId, clientId, resolvedPath }));
   // The main checkout is the folder of the repository's own project, which its agent holds.
   const agent = s.server.agentMode ? repositoryAgentOf(s, r.id) : undefined;
   const mainFolder = agent ? projectRecord(agent.project)?.folderId : undefined;
-  const worktrees = s.server.agentMode ? worktreesOf(s, (a) => a === agent || s.projects.some((p) => p.id === a.project && p.repo === r.id)) : [];
+  const worktrees = s.server.agentMode ? worktreesOf(s, (a) => project ? a.project === project.id : a === agent || s.projects.some((p) => p.id === a.project && p.repo === r.id)) : [];
   const origin = r.remote || <span class="muted">{repositoryMode && r.remoteOmitted ? '—' : t('center.checkouts.none')}</span>;
   const valueClass = cx('mono', !repositoryMode && 'truncate');
   return <Widget title={t('center.checkouts.checkouts')} to="/machines" wide>
@@ -924,16 +767,26 @@ export function MachineWorktrees({ s }: { s: State }) {
 }
 
 // The order below is the order on the grid: what to open, what waits, the plan, then the numbers.
-const REPO_WIDGETS: { id: string; name: string }[] = [
+const REPO_WIDGETS: Named[] = [
   { id: 'projects', name: t('center.figures.projects') }, { id: 'needs', name: t('center.figures.open_requests') }, { id: 'plan', name: t('center.figures.plan') }, { id: 'merged', name: t('center.figures.sprints_merged') },
   { id: 'runs', name: t('center.figures.full_runs') }, { id: 'usage', name: t('center.figures.usage_by_project') }, { id: 'base', name: t('center.figures.base_branch') }, { id: 'about', name: t('center.figures.checkouts') },
 ];
+// The sample adds the widgets of one project to the repository's: its progress, sprints, checks, tasks and commits.
+const SAMPLE_WIDGETS: Named[] = [
+  ...REPO_WIDGETS.slice(0, 2), { id: 'working', name: t('center.figures.active_agents') }, { id: 'progress', name: t('center.figures.progress') }, { id: 'sprints', name: t('center.figures.active_sprints') },
+  { id: 'checks', name: t('center.figures.checks') }, { id: 'tasks', name: t('center.figures.completed_tasks') }, { id: 'commits', name: t('center.figures.latest_commits') }, ...REPO_WIDGETS.slice(2),
+];
 
-function SampleRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
-  const now = useNow(); const f = repoFacts(s, r, now); const w: RW = { s, r, f, now };
-  return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
-    projects: <Projects r={r} rows={f.rows} />, needs: <RepoNeeds {...w} />, plan: <Plan {...w} />, merged: <Merged {...w} />,
-    runs: <Runs {...w} />, usage: <UsageBy {...w} />, base: <Base {...w} />, about: <Checkouts s={s} r={r} />,
+/** The sample's command center. A project narrows each widget to the project. */
+function SampleRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
+  // Where the start of an import will show its panel: above the widgets, in each of the two centers.
+  const now = useNow(); const f = repoFacts(s, r, now, project); const w: RW = { s, r, f, now };
+  const pf = project && f.rows[0]?.f; const pw = project && pf ? { s, p: project, f: pf, now } : undefined;
+  return <Grid s={s} all={widgetsOf(s, project)} parts={{
+    projects: <Projects r={r} rows={f.rows} project={project} />, needs: <RepoNeeds {...w} />, working: <Working s={s} fs={f.rows.map((x) => x.f)} project={project} />,
+    ...(pw && { progress: <Phase {...pw} />, sprints: <Sprints {...pw} />, checks: <Checks {...pw} />, tasks: <Throughput {...pw} />, commits: <Recent {...pw} /> }),
+    plan: <Plan s={s} r={r} project={project} />, merged: <Merged {...w} />,
+    runs: <Runs {...w} />, usage: <UsageBy {...w} />, base: <Base {...w} />, about: <Checkouts s={s} r={r} project={project} />,
   }} />;
 }
 
@@ -948,10 +801,10 @@ const MERGE_WORDS: Partial<Record<ProjectMergeState, string>> = {
 const workProjects = (s: State, r: Repo) => s.projects.filter((p) => p.repo === r.id && !p.archived);
 
 /** The work projects of the repository, with the activity of each team, its branch and its merge. */
-function RealProjects({ s, r, now }: { s: State; r: Repo; now: number }) {
+function RealProjects({ s, r, now, project }: { s: State; r: Repo; now: number; project?: Project | undefined }) {
   const { projects } = projectActivity(s);
-  const list = workProjects(s, r);
-  return <Widget title={t('center.projects.projects')} n={list.length} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
+  const list = project ? [project] : workProjects(s, r);
+  return <Widget title={t('center.projects.projects')} n={list.length} wide end={!project && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
     {list.length === 0 ? <None>{t('center.projects.no_projects')}</None> : <ul class="cc-rows">
       {list.map((p) => {
         const lead = s.agents.find((a) => a.id === p.lead); const merge = projectRecord(p.id)?.merge;
@@ -1033,14 +886,14 @@ function WaitingMerge({ p, merge, now }: { p: Project; merge: ProjectMerge; now:
 }
 
 /** What waits for the owner in the repository: merges into the base branch first, then the requests of its agents. */
-function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
-  const projects = workProjects(s, r);
+function RealNeeds({ s, r, now, project }: { s: State; r: Repo; now: number; project?: Project | undefined }) {
+  const projects = project ? [project] : workProjects(s, r);
   const merges = projects.flatMap((p) => {
     const merge = projectRecord(p.id)?.merge;
     return merge && declinable(merge) ? [{ p, merge }] : [];
   });
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
-  const own = repositoryAgentOf(s, r.id)?.project;
+  const own = project ? undefined : repositoryAgentOf(s, r.id)?.project;
   const reqs = ownerDecisions(s).filter((q) => q.project === own || projects.some((p) => p.id === q.project));
   const statementCounts = new Map<Id, number>();
   for (const q of reqs) {
@@ -1136,7 +989,8 @@ function WeeklyTrend({ times, now, unit, label }: { times: number[]; now: number
 }
 
 /** The projects of a repository that the website watches, archived ones included, and the repository agent's own project. */
-function trendProjects(s: State, r: Repo): Id[] {
+function trendProjects(s: State, r: Repo, project?: Project): Id[] {
+  if (project) return [project.id];
   const ids = s.projects.filter((p) => p.repo === r.id).map((p) => p.id);
   const agent = repositoryAgentOf(s, r.id);
   return agent ? [...ids, agent.project] : ids;
@@ -1172,7 +1026,7 @@ async function readRepositorySprints(scope: SessionScope, repositoryId: Id, sign
 type SprintRead = { phase: 'reading' } | { phase: 'read'; sprints: work.WireSprint[] } | { phase: 'refused'; text: string };
 
 /** The sprints of the repository's board that reached Done, by the week in which they entered it. The build loop merges a sprint on its way to Done. */
-function SprintsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
+function SprintsMerged({ s, r, now, project }: { s: State; r: Repo; now: number; project?: Project | undefined }) {
   const offered = work.workOffered(); const [read, setRead] = useState<SprintRead>({ phase: 'reading' });
   useEffect(() => {
     const scope = captureSession();
@@ -1189,7 +1043,7 @@ function SprintsMerged({ s, r, now }: { s: State; r: Repo; now: number }) {
   if (!offered) return <Widget title={title}><NotConnected what="This page" /></Widget>;
   if (read.phase === 'reading') return <Widget title={title}><p class="cc-none muted" aria-busy="true">{t('repositories.trends.reading')}</p></Widget>;
   if (read.phase === 'refused') return <Widget title={title}><p class="cc-none error-text" role="alert" style="overflow-wrap:anywhere">{read.text}</p></Widget>;
-  const ids = new Set(trendProjects(s, r));
+  const ids = new Set(trendProjects(s, r, project));
   const times = read.sprints.flatMap((sp) => (ids.has(sp.projectId) && sp.lane === SprintLane.DONE && sp.phaseEnteredAt ? [timestampMs(sp.phaseEnteredAt)] : []));
   return <Widget title={title}>
     <WeeklyTrend times={times} now={now} unit="sprint" label={t('repositories.trends.sprints_done_in_each_week')} />
@@ -1227,7 +1081,7 @@ async function tokensByProject(scope: SessionScope, signal: AbortSignal): Promis
 }
 
 /** The tokens that each project of the repository and its repository agent used in the last 30 days, from the Usage service. */
-function UsageByProject({ s, r }: { s: State; r: Repo }) {
+function UsageByProject({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
   const offered = usageOffered(); const [read, setRead] = useState<UsageRead>({ phase: 'reading' });
   useEffect(() => {
     const scope = captureSession();
@@ -1249,8 +1103,8 @@ function UsageByProject({ s, r }: { s: State; r: Repo }) {
   }
   const agent = repositoryAgentOf(s, r.id);
   const named = [
-    ...s.projects.filter((p) => p.repo === r.id).map((p) => ({ id: p.id, name: p.name, to: `/p/${p.id}/center` })),
-    ...(agent ? [{ id: agent.project, name: t('repositories.page.repository_agent'), to: `/r/${r.id}` }] : []),
+    ...s.projects.filter((p) => p.repo === r.id && (!project || p.id === project.id)).map((p) => ({ id: p.id, name: p.name, to: `/p/${p.id}/center` })),
+    ...(agent && !project ? [{ id: agent.project, name: t('repositories.page.repository_agent'), to: `/r/${r.id}` }] : []),
   ];
   const used = named.flatMap((x) => { const tokens = read.tokens.get(x.id) ?? 0n; return tokens > 0n ? [{ ...x, tokens }] : []; })
     .sort((a, b) => (b.tokens > a.tokens ? 1 : b.tokens < a.tokens ? -1 : 0));
@@ -1264,9 +1118,12 @@ function UsageByProject({ s, r }: { s: State; r: Repo }) {
   </Widget>;
 }
 
-// The real command center adds the projects merged to the sample's widgets, after the sprints merged.
-const REAL_REPO_WIDGETS: { id: string; name: string }[] = [
-  ...REPO_WIDGETS.slice(0, 2), { id: 'health', name: t('tests.health.title') }, { id: 'pulls', name: t('pulls.title') }, { id: 'recommendations', name: t('recommend.title') },
+// The real command center adds the agents, the project's own widgets, the health, the pull requests and the projects merged to the sample's.
+const REAL_REPO_WIDGETS: Named[] = [
+  ...REPO_WIDGETS.slice(0, 2), { id: 'working', name: t('center.figures.active_agents') }, { id: 'workers', name: t('center.workers.workers') },
+  { id: 'progress', name: t('center.figures.progress') }, { id: 'acceptance', name: t('acceptance.title') }, { id: 'sprints', name: t('center.figures.active_sprints') },
+  { id: 'checks', name: t('center.figures.checks') }, { id: 'tasks', name: t('center.figures.completed_tasks') }, { id: 'commits', name: t('center.recent.recent_commits') },
+  { id: 'health', name: t('tests.health.title') }, { id: 'pulls', name: t('pulls.title') }, { id: 'recommendations', name: t('recommend.title') },
   ...REPO_WIDGETS.slice(2, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
 ];
 
@@ -1281,38 +1138,56 @@ function RepositoryHealth({ repo }: { repo: Repo }) {
   </Widget>;
 }
 
-function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
-  const now = useNow();
-  return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
-    projects: <RealProjects s={s} r={r} now={now} />,
+/** The command center on a server that runs agents. A project narrows each widget to the project, and adds the widgets of its board. */
+function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
+  // Where the start of an import will show its panel: above the widgets, in each of the two centers.
+  const now = useNow(); const offered = work.workOffered();
+  work.useStage(s, project?.id ?? null);
+  work.useBoard(s, project && offered ? { projectId: project.id } : null);
+  const list = project ? [project] : workProjects(s, r);
+  const workers = list.flatMap((p) => projectWorkers(s, p));
+  const own: Record<string, ComponentChildren> = project ? {
+    progress: <Widget title={t('center.phase.progress')} to={`/p/${project.id}/status`}><ProgressBody p={project} now={now} /></Widget>,
+    acceptance: <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>,
+    sprints: <Widget title={t('center.sprints.active_sprints')} n={activeSprints(project).length || undefined} to={`/p/${project.id}/board`} wide><SprintsBody p={project} /></Widget>,
+    checks: <Widget title={t('center.checks.checks')} to={`/p/${project.id}/actions`}><ChecksBody project={project} now={now} /></Widget>,
+    tasks: <Widget title={t('center.throughput.completed_tasks')}><TasksBody p={project} now={now} /></Widget>,
+    commits: <Widget title={t('center.recent.recent_commits')} to={`/p/${project.id}/git`} wide><CommitsBody key={project.id} project={project} now={now} /></Widget>,
+  } : {};
+  return <Grid s={s} all={widgetsOf(s, project)} parts={{
+    projects: <RealProjects s={s} r={r} now={now} project={project} />,
+    working: <RealWorking s={s} projects={list} now={now} project={project} />,
+    workers: <Widget title={t('center.workers.workers')} n={workers.length || undefined} wide><WorkersBody s={s} project={project} workers={workers} /></Widget>,
+    ...own,
     health: <RepositoryHealth key={r.id} repo={r} />,
     pulls: <Widget title={t('pulls.title')}><PullRequests s={s} repo={r} key={r.id} /></Widget>,
     recommendations: <Widget title={t('recommend.title')} to="/home?view=recommendations" wide>
       <Recommendations key={r.id} s={s} repositoryId={r.id} />
     </Widget>,
-    needs: <RealNeeds s={s} r={r} now={now} />,
-    plan: <Plan s={s} r={r} />,
-    merged: <SprintsMerged s={s} r={r} now={now} />,
+    needs: <RealNeeds s={s} r={r} now={now} project={project} />,
+    plan: <Plan s={s} r={r} project={project} />,
+    merged: <SprintsMerged s={s} r={r} now={now} project={project} />,
     'projects-merged': <ProjectsMerged s={s} r={r} now={now} />,
     runs: actions.actionsOffered() ? <ServerFullRuns key={r.id} repositoryId={r.id} />
       : <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
-    usage: <UsageByProject s={s} r={r} />,
+    usage: <UsageByProject s={s} r={r} project={project} />,
     base: <BaseActivity s={s} r={r} now={now} />,
-    about: <Checkouts s={s} r={r} />,
+    about: <Checkouts s={s} r={r} project={project} />,
   }} />;
 }
 
-export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
-  if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
-  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} />;
-  return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
-    projects: <Projects r={r} real={s.projects.filter((p) => p.repo === r.id && !p.archived)} />,
+/** The command center of a repository, or of one project of it when the filter is set. */
+export function RepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
+  if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} project={project} />;
+  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} project={project} />;
+  return <Grid s={s} all={widgetsOf(s, project)} parts={{
+    projects: <Projects r={r} real={project ? [project] : s.projects.filter((p) => p.repo === r.id && !p.archived)} project={project} />,
     needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,
     plan: <Widget title={t('center.repo_center.plan')} wide><NotConnected what="This page" /></Widget>,
     merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,
     runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
     usage: <Widget title={t('center.repo_center.usage_by_project')} to="/usage"><NotConnected what="This page" /></Widget>,
     base: <Widget title={t('center.repo_center.base_branch')} to={`/r/${r.id}/git`}><NotConnected what="This page" /></Widget>,
-    about: <Checkouts s={s} r={r} />,
+    about: <Checkouts s={s} r={r} project={project} />,
   }} />;
 }

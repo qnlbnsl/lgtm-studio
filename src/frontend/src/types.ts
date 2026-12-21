@@ -202,11 +202,9 @@ export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
   interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
   onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
-  centerHidden: string[]; repoCenterHidden: string[];
+  repoCenterHidden: string[];
   // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).
-  centerOrder: string[]; repoCenterOrder: string[]; centerWide: Record<string, boolean>; repoCenterWide: Record<string, boolean>;
-  // The layout of a project's command center on a server, as Home saves its own: none yet means the usual layout.
-  projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
+  repoCenterOrder: string[]; repoCenterWide: Record<string, boolean>;
   [more: string]: unknown;
 }
 export interface Toast { id: Id; text: ComponentChildren; tone: string; [more: string]: unknown }
@@ -275,6 +273,8 @@ export interface UiState {
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */
   focus?: boolean; panelAuto?: boolean; ccEdit?: boolean;
+  /** The project whose command center shows the whole repository, because the owner closed its filter. The owner leaving the project clears it. */
+  centerAll?: Id;
   /** Where the terminal outside a project is open: a repository's main checkout, or a machine. */
   termPlace?: string | null;
   /**

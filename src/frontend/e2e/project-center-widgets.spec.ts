@@ -1,6 +1,6 @@
-// A project's command center on a server stands on Home's grid (owner, 2026-12-19). "Edit" at the top right arranges
-// the widgets, a small widget shows a figure and a larger one lists what it counts, and the list of workers has a
-// ceiling, with the workers that run first.
+// A project's command center is its repository's command center, filtered to the project. The chip "Filtering for" names
+// the project, its cross shows the whole repository, and the filter returns when the owner comes back to the project.
+// The list of workers has a ceiling, with the workers that run first.
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -98,39 +98,37 @@ centerTest('the workers list has a ceiling and puts the running workers first', 
   await page.screenshot({ path: test.info().outputPath('center.png') });
 });
 
-centerTest('Edit sizes, removes and adds widgets, and the layout stays after a reload', async ({ page, rig }, info) => {
-  centerTest.skip(info.project.name === 'phone', 'The phone shows the same grid in one column; arranging is checked on the desktop.');
+centerTest('the chip filters the command center to the project, and closing it shows the whole repository until the project is left', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The chip stands in the row of views, which the phone does not show.');
   await openCenter(page, rig);
-  const working = page.getByRole('region', { name: 'Working now', ...exact });
-  // Small, the widget counts the workers at work and names the latest.
-  await expect(working.locator('.cc-fig b')).toHaveText('1');
-  await expect(working.getByRole('link', { name: 'Builder 42', ...exact })).toBeVisible();
-  await expect(working.locator('.cc-rows')).toHaveCount(0);
+  const chip = page.getByTestId('center-filter');
+  await expect(chip).toContainText('Filtering for');
+  await expect(chip).toContainText(project.name);
+  // The filtered view has the widgets of the project, and the list of projects holds only this one.
+  await expect(page.getByRole('region', { name: 'Workers', ...exact })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Projects', ...exact }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Projects', ...exact }).getByRole('button', { name: 'New project', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Full runs', ...exact })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('filtered.png') });
 
-  const bar = page.locator('.pc-bar');
-  await bar.getByRole('button', { name: 'Edit', ...exact }).click();
-  await expect(bar.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
-  await working.getByRole('button', { name: 'Medium', ...exact }).click();
-  await page.getByRole('region', { name: 'Open requests', ...exact }).getByRole('button', { name: 'Remove Open requests', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toHaveCount(0);
+  await chip.getByRole('button', { name: 'Show the whole repository', ...exact }).click();
+  await expect(chip).toContainText('All of');
+  await expect(chip).toContainText(repository.name);
+  await expect(page.getByRole('region', { name: 'Projects', ...exact }).getByRole('button', { name: 'New project', ...exact })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Workers', ...exact })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Full runs', ...exact })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('whole.png') });
 
-  await bar.getByRole('button', { name: 'Add widget', ...exact }).click();
-  const panel = page.locator('.hc-panel');
-  await expect(panel.locator('.hc-item b')).toContainText(['Working now', 'Workers', 'Open requests']);
-  await bar.getByRole('button', { name: 'Done', ...exact }).click();
-  await expect(panel).toHaveCount(0);
-  // Medium, the widget lists each worker at work.
-  await expect(working.locator('.cc-row.agent')).toHaveCount(1);
-  await page.screenshot({ path: test.info().outputPath('arranged.png') });
+  // The whole repository stays while the owner looks at the project's other views.
+  await page.goto(`${rig.websiteOrigin}/#${root}/agents`);
+  await page.goto(`${rig.websiteOrigin}/#${root}/center`);
+  await expect(page.getByTestId('center-filter')).toContainText('All of');
+  await page.getByTestId('center-filter').click();
+  await expect(page.getByTestId('center-filter')).toContainText('Filtering for');
 
-  await openCenter(page, rig, true);
-  await expect(page.getByRole('region', { name: 'Working now', ...exact }).locator('.cc-row.agent')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toHaveCount(0);
-
-  await bar.getByRole('button', { name: 'Edit', ...exact }).click();
-  await bar.getByRole('button', { name: 'Add widget', ...exact }).click();
-  await panel.getByRole('button', { name: 'Add Open requests', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Open requests', ...exact })).toBeVisible();
-  await bar.getByRole('button', { name: 'Reset layout', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Working now', ...exact }).locator('.cc-fig b')).toHaveText('1');
+  // Leaving the project and coming back restores the filter.
+  await page.getByTestId('center-filter').getByRole('button', { name: 'Show the whole repository', ...exact }).click();
+  await page.goto(`${rig.websiteOrigin}/#/r/${repository.id}`);
+  await page.goto(`${rig.websiteOrigin}/#${root}/center`);
+  await expect(page.getByTestId('center-filter')).toContainText('Filtering for');
 });

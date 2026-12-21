@@ -4,6 +4,16 @@
    because the conversation beside it takes part of the window. */
 .cc { container-type: inline-size; padding: var(--space-4) var(--space-5) var(--space-10); width: 100%; }
 .cc-menu { margin-right: var(--space-2); }
+/* The filter of a project's command center, beside the Widgets button. The cross closes it, and the closed chip opens it again. */
+.cc-chip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 320px; min-height: calc(var(--control) - 4px); padding: 0 var(--space-2); margin-right: var(--space-2);
+  border: 1px solid var(--color-line); border-radius: var(--radius-pill, 999px); background: var(--color-raised); color: var(--color-fg); font-size: var(--text-sm); white-space: nowrap; }
+button.cc-chip { cursor: pointer; font: inherit; font-size: var(--text-sm); }
+button.cc-chip:hover { background: var(--color-hover, var(--color-raised)); }
+.cc-chip-sep { align-self: stretch; width: 1px; margin-inline: var(--space-1); background: var(--color-line); }
+.cc-chip-k { color: var(--color-muted); }
+.cc-chip b { font-weight: var(--weight-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-chip .icon-btn { margin-right: -4px; }
+@media (max-width: 1100px) { .cc-chip .cc-chip-k { display: none; } }
 /* In a narrow window the row of views must still fit: the command center's tab and the menu
    keep their icons, and their words stay for a screen reader. Up to 1280 pixels the Status tab
    also names the stage, so the command center's tab keeps only its icon there too. */
@@ -108,9 +118,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-values tr + tr > * { border-top: 1px solid var(--color-line); }
 .cc-as { justify-self: start; font-size: var(--text-xs); }
 .cc-axis { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--color-muted); }
-.cc-spark { flex: none; overflow: visible; }
-.cc-spark polyline { fill: none; stroke: var(--color-series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.cc-spark circle { fill: var(--color-series-1); stroke: var(--color-surface); stroke-width: 2; }
 .cc-shares { display: grid; gap: 5px; margin-top: 4px; }
 .cc-shares > li { display: grid; grid-template-columns: minmax(0, 132px) minmax(36px, 1fr) 46px; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
 .cc-shares .track { height: 6px; border-radius: 3px; background: var(--color-sunken); overflow: hidden; }
@@ -154,42 +161,26 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-activity .subject { min-width: 0; max-width: 32ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- a project's command center on a server: Home's grid, with "Edit" at the top right ---- */
-.pc { display: flex; flex-direction: column; min-height: 0; }
-.pc-bar { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); min-height: var(--control); margin-bottom: var(--space-2); }
-.pc > .hc { flex: none; align-items: start; }
-.pc .hc-body { overflow: visible; padding: 0; }
-.pc .hc.open { column-gap: var(--space-3); }
-.pc .hc-panel { position: sticky; top: 0; max-height: calc(100vh - 160px); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
-.pc .hc-w-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; }
-.pc .hc-w-head .count:not(.warn) { color: var(--color-muted); }
 .cc-now { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .cc-now .link { flex: none; font-weight: var(--weight-medium); max-width: 100%; }
 .cc-small { font-size: var(--text-sm); }
 /* A list with a ceiling: the rows scroll inside the widget. A widget the owner gave a height fills it instead. */
 .cc-scroll { max-height: 216px; overflow-y: auto; overscroll-behavior: contain; }
-.hc-w.sized .cc-scroll { max-height: none; }
 .cc-workers-scroll { max-height: 336px; overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); border-radius: var(--radius-sm); }
 .cc-workers-scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.hc-w.sized .cc-workers-scroll { max-height: none; }
 .cc-workers > li { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(0, 2fr) minmax(0, 1.1fr) minmax(76px, auto); align-items: center; column-gap: var(--space-3); }
-.cc-workers-scroll.L .cc-workers > li { grid-template-columns: minmax(120px, 1fr) minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(76px, auto); }
 .cc-workers .cc-row { min-width: 0; gap: var(--space-2); }
-.cc-workers .what, .cc-workers .kind, .cc-workers .branch { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-workers .what, .cc-workers .kind { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cc-row.agent .who { flex: 0 1 auto; max-width: 45%; }
 .cc-row.agent .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A small widget beside the project lead's column gets half the row, and a larger one the whole row. */
-@container hc (max-width: 900px) {
-  .pc .hc-w.S { grid-column: span 6; }
-  .pc .hc-w.M, .pc .hc-w.L { grid-column: 1 / -1; }
-}
 .cc-workers .cc-row strong { font-weight: var(--weight-medium); min-width: 0; }
-.cc-workers .kind, .cc-workers .branch { font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
+.cc-workers .kind { font-size: var(--text-sm); color: var(--color-muted); min-width: 0; }
 .cc-workers .state { display: inline-flex; align-items: center; gap: 6px; justify-self: end; font-size: var(--text-sm); white-space: nowrap; }
 .cc-workers > li.cc-group { display: block; position: sticky; top: 0; z-index: 1; min-height: 24px; line-height: 24px; margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3);
   background: var(--color-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: .02em; }
-.pc .cc-more { display: inline-flex; align-items: center; gap: 1px; }
+.cc-more { display: inline-flex; align-items: center; gap: 1px; }
 @container hc (max-width: 640px) {
-  .cc-workers > li, .cc-workers-scroll.L .cc-workers > li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-block: 4px; }
-  .cc-workers .what, .cc-workers .kind, .cc-workers .branch { grid-column: 1 / -1; }
+  .cc-workers > li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; padding-block: 4px; }
+  .cc-workers .what, .cc-workers .kind { grid-column: 1 / -1; }
   .cc-workers .state { grid-row: 1; grid-column: 2; }
 }

@@ -94,7 +94,7 @@ workerTest('workers appear under their lead and in the command center and answer
   await expect(workers).toBeVisible();
   const builder = workers.getByRole('listitem').filter({ hasText: worker.name });
   await expect(builder.getByRole('link', { name: /Builder 1/ })).toHaveAttribute('href', `#${workerPath}`);
-  for (const word of ['Builder', 'Working', worker.assignmentLabel, worker.branch]) await expect(builder.getByText(word, exact)).toBeVisible();
+  for (const word of ['Builder', 'Working', worker.assignmentLabel]) await expect(builder.getByText(word, exact)).toBeVisible();
   await expect(builder.locator('.work-label')).toHaveAttribute('title', worker.assignmentLabel);
   const review = workers.getByRole('listitem').filter({ has: page.getByRole('link', { name: /Reviewer 1/ }) });
   for (const word of ['Reviewer', 'Stopped']) await expect(review.getByText(word, exact)).toBeVisible();
