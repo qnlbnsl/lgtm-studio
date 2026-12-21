@@ -99,11 +99,22 @@ export function compareTolerant(A, B, { align = false, hi = 0.2, lo = 0.08 } = {
   };
   let best = run(0, 0);
   if (align) for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const r = run(sx, sy); if (r.clear < best.clear) best = r; }
+  // Ink share: the clearly different pixels over the pixels that are not plain background in either image. A mostly empty screen hides defects in the whole-area share.
+  const modal = (I) => { const c = new Map(); for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const i = (y * I.w + x) * 4, k = (I.data[i] << 16) | (I.data[i + 1] << 8) | I.data[i + 2]; c.set(k, (c.get(k) || 0) + 1); } return [...c.entries()].sort((a, b) => b[1] - a[1])[0][0]; };
+  const mA = modal(A), mB = modal(B); let ink = 0;
+  const tiles = new Map();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * A.w + x) * 4, j = (y * B.w + x) * 4;
+    const ka = (A.data[i] << 16) | (A.data[i + 1] << 8) | A.data[i + 2], kb = (B.data[j] << 16) | (B.data[j + 1] << 8) | B.data[j + 2];
+    if (ka !== mA || kb !== mB) ink++;
+    if (best.mask[y * w + x]) { const t = ((y >> 5) << 16) | (x >> 5); tiles.set(t, (tiles.get(t) || 0) + 1); }
+  }
+  const worstTile = Math.max(0, ...tiles.values()) / 1024;
   const diff = Buffer.alloc(w * h * 4);
   for (let i = 0; i < w * h; i++) {
     const x = i % w, y = (i / w) | 0, a = px(A, x, y), g = 255 - (255 - (a[0] + a[1] + a[2]) / 3) * 0.25;
     if (best.mask[i]) { diff[i * 4] = 255; diff[i * 4 + 1] = 0; diff[i * 4 + 2] = 60; } else { diff[i * 4] = diff[i * 4 + 1] = diff[i * 4 + 2] = g; }
     diff[i * 4 + 3] = 255;
   }
-  return { ratio: best.clear / Math.max(1, best.total), changed: best.clear, total: best.total, shift: [best.sx, best.sy], size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
+  return { ink, inkRatio: best.clear / Math.max(1, ink), worstTile, ratio: best.clear / Math.max(1, best.total), changed: best.clear, total: best.total, shift: [best.sx, best.sy], size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
 }

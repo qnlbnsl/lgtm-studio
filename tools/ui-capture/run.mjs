@@ -1,14 +1,15 @@
 // Capture run: reads the page scripts, captures components first and screens from instances second, writes out/ui-capture.fig.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
+import { signIn } from './lib/live.mjs';
 import { toJsx, componentSetJsx } from './lib/jsx.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('../../node_modules/@playwright/test');
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, process.env.UIC_OUT || 'out');
+const out = resolve(here, process.env.UIC_OUT || 'out');
 const BASE = process.env.UIC_BASE || 'https://127.0.0.1:4192/';
 const names = {};
 const t0 = Date.now();
@@ -31,12 +32,13 @@ for (const f of process.argv.slice(2)) { const m = await import(join(here, f)); 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
-await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
-await page.goto(BASE); await page.waitForTimeout(1500);
-await page.getByText('Use sample data').click(); await page.waitForTimeout(800);
+await page.clock.install({ time: new Date(process.env.UIC_NOW || '2026-12-01T09:00:00Z') });
+if (process.env.UIC_PASSWORD) await signIn(page, BASE);
+else { await page.goto(BASE); await page.waitForTimeout(1500); if (!process.env.UIC_NO_SAMPLE) { await page.getByText('Use sample data').click(); await page.waitForTimeout(800); } }
 await page.addScriptTag({ content: readFileSync(join(here, 'lib/capture.js'), 'utf8') });
 await page.evaluate(() => window.uiCapture.freeze());
-const go = async (route) => { await page.evaluate((r) => { location.hash = r; }, route); await page.waitForTimeout(900); await page.mouse.move(0, 0); };
+// A route is a hash, or a function that drives the page (a read-only click on a link) to the screen.
+const go = async (route) => { if (typeof route === 'function') await route(page); else await page.evaluate((r) => { location.hash = r; }, route); await page.waitForTimeout(900); await page.mouse.move(0, 0); };
 mkdirSync(join(out, 'browser'), { recursive: true });
 
 // 1. Components.
@@ -46,7 +48,7 @@ for (const c of comps) {
   await go(c.route);
   const loc = page.locator(c.selector).nth(c.nth || 0);
   // States are forced before the shot and the capture, as a user would cause them.
-  if (c.force === 'hover') await loc.hover(); else if (c.force === 'focus') await loc.focus();
+  if (c.force === 'hover') await loc.hover({ force: true, timeout: 5000 }); else if (c.force === 'focus') await loc.focus();
   const id = `component/${slug(c.name)}/${slug(Object.values(c.variant).join('-'))}`;
   const shot = `browser/c-${slug(c.name)}-${slug(Object.values(c.variant).join('-'))}.png`;
   await loc.screenshot({ path: join(out, shot) });
@@ -54,13 +56,14 @@ for (const c of comps) {
   const comp = await page.evaluate(([el, name, variant, texts]) => window.uiCapture.component(el, name, variant, texts), [handle, c.name, c.variant, c.texts || {}]);
   if (!sets.has(c.name)) sets.set(c.name, []);
   sets.get(c.name).push({ ...comp, id, shot });
-  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: c.route, selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot });
+  tracking.push({ id, kind: 'component', name: c.name, variant: c.variant, source: { route: String(c.route).slice(0, 60), selector: c.selector }, status: 'not drawn', nodes: comp.nodes, browser: shot });
 }
 let jsx = '', y = 0;
 const fixups = [];
 for (const [name, vs] of sets) {
   // A component property has one default for the whole set; each variant's own text is set on its layer afterwards.
   const textsOf = (v) => { const a = []; (function f(n) { if (n.t === 'text') a.push(n); (n.children || []).forEach(f); })(v.spec); return a.filter((t) => t.prop); };
+  vs.sort((a, b) => textsOf(b).length - textsOf(a).length); // the variant with most text layers defines the set's text properties
   const first = textsOf(vs[0]);
   for (const v of vs) v.props = Object.fromEntries(textsOf(v).map((t) => [t.prop, t.text]));
   for (const v of vs) textsOf(v).forEach((t, i) => {
@@ -117,7 +120,7 @@ for (const s of scrs) {
     await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.style.visibility = e.dataset.uicV; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.style.color = h.dataset.uicC; }, n.raster);
     n.rasterFile = file; n.name = n.name + ' ' + n.raster;
   }
-  screenSpecs.push({ id, spec, rasters, shot, route: s.route, name: s.name, x: sx });
+  screenSpecs.push({ id, spec, rasters, shot, route: 'x', name: s.name, x: sx });
   sx += 1280 + 80;
 }
 await page.evaluate(() => 0);
@@ -141,8 +144,9 @@ await browser.close();
 // 3. Map names to node ids and write the tracking file.
 const tree = op.tool('get_page_tree', {}, doc);
 writeFileSync(join(out, 'page-tree.json'), JSON.stringify(tree));
-for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: s.route, selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), browser: s.shot });
+for (const s of screenSpecs) tracking.push({ id: s.id, kind: 'screen', name: s.name, source: { route: String(s.route).slice(0, 60), selector: 'body' }, status: 'not drawn', nodes: lib_count(s.spec), browser: s.shot });
 function lib_count(n) { return 1 + (n.children || []).reduce((a, c) => a + lib_count(c), 0); }
 const t1 = Date.now();
+const ids = Object.fromEntries(tracking.map((t) => [t.id, t]));
 writeFileSync(join(out, 'tracking.json'), JSON.stringify({ doc, captureMs: t1 - t0, items: tracking }, null, 2));
 console.log('capture+draw ms', t1 - t0, 'items', tracking.length);

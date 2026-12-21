@@ -68,8 +68,10 @@
   }
 
   // ---- text ----------------------------------------------------------------------------
-  function textNodes(node, el, cs, ctx) {
-    const raw = node.textContent;
+  // Consecutive text nodes of one element (a framework splits "1 of 1 online" into pieces) are one run of text.
+  function textNodes(nodes, el, cs, ctx) {
+    const raw = nodes.map((n) => n.data).join('');
+    const at = []; nodes.forEach((n, k) => { for (let i = 0; i < n.data.length; i++) at.push([n, i]); });
     const ws = cs.whiteSpace;
     const keep = ws === 'pre' || ws === 'pre-wrap' || ws === 'break-spaces';
     if (!raw.trim()) return [];
@@ -78,7 +80,7 @@
     const lines = [];
     let cur = null;
     for (let i = 0; i < raw.length; i++) {
-      range.setStart(node, i); range.setEnd(node, i + 1);
+      range.setStart(at[i][0], at[i][1]); range.setEnd(at[i][0], at[i][1] + 1);
       const rs = range.getClientRects();
       if (!rs.length) continue;
       const rc = rs[0];
@@ -277,10 +279,13 @@
     const kids = [];
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') kids.push(...formText(el, cs));
     else {
+      let run = [];
+      const flush = () => { if (run.length) kids.push(...textNodes(run, el, cs, ctx)); run = []; };
       for (const n of el.childNodes) {
-        if (n.nodeType === 3) kids.push(...textNodes(n, el, cs, ctx));
-        else if (n.nodeType === 1) kids.push(...walk(n, { ...ctx, clip: childClip }));
+        if (n.nodeType === 3) run.push(n);
+        else if (n.nodeType === 1) { flush(); kids.push(...walk(n, { ...ctx, clip: childClip })); }
       }
+      flush();
       if (el.shadowRoot) { /* not used by the site */ }
     }
     // Absolutely positioned ::before and ::after boxes with a fill (switch knobs, dots) become frames.

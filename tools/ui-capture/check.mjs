@@ -1,11 +1,11 @@
 // Check run: renders each component variant and screen with export_image, compares with the browser screenshot, updates tracking.json.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
 import { decode, encode, compareTolerant } from './lib/png.mjs';
 import { existsSync } from 'node:fs';
-const out = join(dirname(fileURLToPath(import.meta.url)), process.env.UIC_OUT || 'out');
+const out = resolve(dirname(fileURLToPath(import.meta.url)), process.env.UIC_OUT || 'out');
 const t0 = Date.now();
 const tr = JSON.parse(readFileSync(join(out, 'tracking.json'), 'utf8'));
 const tree = op.tool('get_page_tree', {}, tr.doc);
@@ -40,16 +40,17 @@ for (const it of tr.items) {
     const res = compareTolerant(cropTo(A, mw, mh), cropTo(B, mw, mh), { align: it.kind === 'component' });
     const dfile = `diff/${it.id.replace(/\//g, '-')}.png`;
     writeFileSync(join(out, dfile), encode(res.diff));
-    Object.assign(it, { diffRatio: +res.ratio.toFixed(5), shift: res.shift, sizes: res.size, opImage: file, diffImage: dfile });
+    Object.assign(it, { diffRatio: +res.ratio.toFixed(5), inkRatio: +res.inkRatio.toFixed(4), worstTile: +res.worstTile.toFixed(3), shift: res.shift, sizes: res.size, opImage: file, diffImage: dfile });
     // The fix log is written by hand between runs: { "<id>": { rounds: [{ found, fixed }], override: "reason" } }.
     const log = fixlog[it.id] || { rounds: [] };
-    const metrics = (log.metrics = log.metrics || []);
-    it.rounds = log.rounds; it.firstRatio = it.firstRatio ?? metrics[0] ?? it.diffRatio;
+    const metrics = (log.metrics = log.metrics || []); metrics.push(it.diffRatio); fixlog[it.id] = log;
+    it.rounds = log.rounds; it.firstRatio = metrics[0]; it.runs = metrics.length;
     it.status = res.ratio <= LIMIT[it.kind] ? 'pass' : (log.rounds.length >= 3 && log.override ? 'override' : (log.rounds.length >= 3 ? 'fail' : 'not passed'));
     if (log.override) it.override = log.override;
   } catch (e) { it.status = 'failed'; it.error = String(e.message).slice(0, 200); }
-  console.log(it.id.padEnd(40), it.status.padEnd(10), 'clear', it.diffRatio, 'shift', JSON.stringify(it.shift), 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
+  console.log(it.id.padEnd(40), it.status.padEnd(10), 'clear', it.diffRatio, 'ink', it.inkRatio, 'tile', it.worstTile, 'shift', JSON.stringify(it.shift), 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
 }
 tr.checkMs = Date.now() - t0;
 writeFileSync(join(out, 'tracking.json'), JSON.stringify(tr, null, 2));
+writeFileSync(fixlogFile, JSON.stringify(fixlog, null, 2));
 console.log('check ms', tr.checkMs);

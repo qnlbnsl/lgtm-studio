@@ -1,14 +1,15 @@
 // Calls the pinned OpenPencil CLI through the throwaway container "uicap-op" (see ../README notes in the report).
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'out');
+const out = resolve(dirname(fileURLToPath(import.meta.url)), '..', process.env.UIC_OUT || 'out');
+const container = process.env.UIC_CONTAINER || 'uicap-op';
 
 export function tool(name, args, file, { write = false, output } = {}) {
   const argsFile = join(out, '.args.json');
   writeFileSync(argsFile, JSON.stringify(args));
-  const cmd = ['exec', '-i', 'uicap-op', 'bun', '/src/packages/cli/dist/index.mjs', 'tool', 'call', name, '/work/' + file,
+  const cmd = ['exec', '-i', container, 'bun', '/src/packages/cli/dist/index.mjs', 'tool', 'call', name, '/work/' + file,
     '--args-file', '/work/.args.json', '--json', ...(write ? ['-w'] : []), ...(output ? ['-o', '/work/' + output] : [])];
   const r = spawnSync('docker', cmd, { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (r.status !== 0) throw new Error(`${name} failed: ${r.stderr || r.stdout}`);
