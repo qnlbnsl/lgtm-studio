@@ -20,7 +20,7 @@ function add(name, destination) {
   copyFileSync(new URL(`./${name}`, import.meta.url), destination, constants.COPYFILE_EXCL)
 }
 
-function addImport(path, existing, extra) {
+function insertAfter(path, existing, extra) {
   replace(path, existing, `${existing}\n${extra}`)
 }
 
@@ -64,15 +64,15 @@ replace('src/app/editor/fonts/browser-fetch.ts', `const ALLOWED_WEB_FONT_HOSTS =
   'fonts.gstatic.com'
 ])`, 'const ALLOWED_WEB_FONT_HOSTS = new Set<string>()')
 
-addImport(files, "import { notificationMessages } from '@/app/i18n/notifications'",
+insertAfter(files, "import { notificationMessages } from '@/app/i18n/notifications'",
   `import { designFiles, frameDesignFile } from '${binding}'`)
 replace(files, '  await openFileInNewTab(file, undefined, url.href)', `  const design = frameDesignFile(url, response, window.location.origin)
   const tab = await openFileInNewTab(file, undefined, url.href)
   if (design && !designFiles.has(tab.state)) designFiles.set(tab.state, design)`)
 
-addImport(source, "import { createDocumentChanges } from '@/app/document/io/changes'",
+insertAfter(source, "import { createDocumentChanges } from '@/app/document/io/changes'",
   `import { designFiles } from '${binding}'`)
-addImport(source, "import { cacheRecentFileCover, drawHomeCardCover } from '@/app/recent-files'",
+insertAfter(source, "import { cacheRecentFileCover, drawHomeCardCover } from '@/app/recent-files'",
   "import { toast } from '@/app/shell/ui'")
 replace(source, '    const isFig = sourceFormat', '    designFiles.delete(state)\n    const isFig = sourceFormat')
 replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigFileAs: () => saveAndTrack(saveFigFileAs),', `    saveFigFile: () => saveAndTrack(async () => {
@@ -110,21 +110,130 @@ add('prototype-export.ts', 'packages/fig/src/node-change/export/prototype.ts')
 
 replace('packages/scene-graph/src/index.ts', "export { generateId, setIdSession } from './ids'",
   "export { generateId, setIdSession } from './ids'\nexport * from './prototype'")
-// A copy of a layer takes new link IDs, and a link to a layer copied with it goes to the copy.
-replace('packages/scene-graph/src/transfer/copied.ts', "import { remapInstanceOverrideState } from '../instances/overrides'",
-  "import { remapInstanceOverrideState } from '../instances/overrides'\nimport { remapCopiedPrototypeLinks } from '../prototype'")
-replace('packages/scene-graph/src/transfer/copied.ts',
+// Invalidate at the mutation, before buffered events. Ordinary link edits keep the source ID.
+// Both checkpoint restorers put back the map and node properties directly.
+const scene = 'packages/scene-graph/src'
+const graph = `${scene}/graph.ts`
+insertAfter(graph, '  nodes = new Map<string, SceneNode>()', '  prototypeOwners: Map<string, string> | undefined')
+replace(graph, '    this.nodes.set(node.id, node)',
+  `    if (node.source.id || this.nodes.get(node.id)?.source.id) this.prototypeOwners = undefined
+    this.nodes.set(node.id, node)`)
+insertAfter(graph, '    this.nodes.delete(id)', '    if (node.source.id) this.prototypeOwners = undefined')
+replace(graph, '    Object.assign(node, changes)',
+  `    if ('source' in changes && changes.source?.id !== node.source.id) this.prototypeOwners = undefined
+    Object.assign(node, changes)`)
+for (const anchor of [
+  '    restoreObjects(graph.nodes, snapshot.nodes, nodeRefs)',
+  '    const { removed, readded } = restoreNodeMap()'
+]) insertAfter(`${scene}/checkpoint.ts`, anchor, '    graph.prototypeOwners = undefined')
+insertAfter('packages/fig/src/document/load-transaction.ts', '      state.sources = sources',
+  '      graph.prototypeOwners = undefined')
+
+// Retain the record identity and actions of components, instance roots and owned slot content.
+// A generated instance child only draws its component layer. It cannot own that layer's GUID.
+const materialize = 'packages/fig/src/instance-overrides/materialize-instance.ts'
+replace(materialize, '  const create = (current: InstanceOccurrence, parent: string, owner?: SceneNode): SceneNode => {',
+  '  const create = (current: InstanceOccurrence, parent: string, owner?: SceneNode, hasRecord = true): SceneNode => {')
+replace(materialize, '    const metadata = occurrenceMetadata(current, converted)',
+  `    const metadata = occurrenceMetadata(current, converted)
+    if (hasRecord) {
+      metadata.id = current.sourceId
+      const record: Record<string, unknown> = current.properties
+      for (const field of ['prototypeInteractions', 'prototypeStartingPoint']) {
+        if (record[field] !== undefined) metadata.fig.rawNodeFields[field] = structuredClone(record[field])
+      }
+    }`)
+replace(materialize, "      (child) => create(child, node.id, node.type === 'INSTANCE' ? node : owner).id",
+  `      (child) => create(
+        child, node.id, node.type === 'INSTANCE' ? node : owner,
+        !!current.slotContentId || (hasRecord && node.type !== 'INSTANCE')
+      ).id`)
+
+// Collect every cloned subtree before resolving links across selected roots. Other references
+// keep the editor's per-tree semantics, including duplication of a component as an instance.
+const copied = `${scene}/transfer/copied.ts`
+insertAfter(copied, "import { remapInstanceOverrideState } from '../instances/overrides'",
+  "import { remapCopiedPrototypeLinks } from '../prototype'")
+insertAfter(copied, '  followTextLinks?: boolean', '  prototypeIds?: Map<string, string>')
+replace(copied,
   "    if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)\n  }\n}",
-  "    if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)\n  }\n  remapCopiedPrototypeLinks(graph, mappedIds)\n}")
-// A layer rebuilt from an instance's records keeps the links its record holds.
-replace('packages/fig/src/instance-overrides/materialize-instance.ts',
-  "  metadata.fig.uniformScaleFactor = symbolDataOf(current.properties)?.uniformScaleFactor ?? null\n  return metadata",
-  `  metadata.fig.uniformScaleFactor = symbolDataOf(current.properties)?.uniformScaleFactor ?? null
-  const record: Record<string, unknown> = current.properties
-  for (const field of ['prototypeInteractions', 'prototypeStartingPoint']) {
-    if (record[field] !== undefined) metadata.fig.rawNodeFields[field] = structuredClone(record[field])
+  `    if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)
   }
-  return metadata`)
+  if (options.prototypeIds) {
+    for (const [original, copy] of mappedIds) options.prototypeIds.set(original, copy)
+  } else remapCopiedPrototypeLinks(graph, mappedIds)
+}`)
+replace(graph, `    overrides: Partial<SceneNode> = {}
+  ): SceneNode | null {
+    const ids = new Map<string, string>()`, `    overrides: Partial<SceneNode> = {},
+    prototypeIds?: Map<string, string>
+  ): SceneNode | null {
+    const ids = new Map<string, string>()`)
+replace(graph, '    remapCopiedReferences(this, ids)', '    remapCopiedReferences(this, ids, { prototypeIds })')
+
+const clipboard = `${core}/editor/clipboard.ts`
+insertAfter(clipboard, "import { uniq } from 'es-toolkit'",
+  "import { remapCopiedPrototypeLinks } from '@open-pencil/scene-graph'")
+replace(clipboard, '  position: Vector\n): SceneNode | null {',
+  '  position: Vector,\n  prototypeIds?: Map<string, string>\n): SceneNode | null {')
+replace(clipboard, '  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position })',
+  '  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position }, prototypeIds)')
+insertAfter(clipboard, '    const newRootIds: string[] = []', '    const prototypeIds = new Map<string, string>()')
+replace(clipboard, '      const clone = duplicateNode(ctx, node, parentId, position)',
+  '      const clone = duplicateNode(ctx, node, parentId, position, prototypeIds)')
+replace(clipboard, '      const subtree = snapshotSubtree(ctx.graph, clone.id)',
+  `      prototypeIds.set(node.id, clone.id)
+    }
+    remapCopiedPrototypeLinks(ctx.graph, prototypeIds)
+    for (const rootId of newRootIds) {
+      const subtree = snapshotSubtree(ctx.graph, rootId)`)
+
+// Both clipboard formats start with references resolved against the live document.
+const snapshot = `${core}/editor/clipboard/snapshot.ts`
+insertAfter(snapshot, "import { copyImages } from '@open-pencil/scene-graph/images'",
+  "import { capturePrototypeLinks } from '@open-pencil/scene-graph'")
+replace(snapshot, '    return { ...structuredClone(node), children: graph.getChildren(node.id).map(capture) }',
+  `    const copy = structuredClone(node)
+    copies.push(copy)
+    return Object.assign(copy, { children: graph.getChildren(node.id).map(capture) })`)
+insertAfter(snapshot, '  const capturedNodes: SceneNode[] = []', '  const copies: SceneNode[] = []')
+insertAfter(snapshot, '  for (const node of nodes) visitReferences(node)', '  capturePrototypeLinks(graph, copies)')
+replace(clipboard, `      const node = ctx.graph.createNode(source.type, parentId, {
+        ...structuredClone(rest),
+        childIds: []`,
+  `      const props = structuredClone(rest)
+      props.source.id = null
+      props.source.orderKey = null
+      const node = ctx.graph.createNode(source.type, parentId, {
+        ...props,
+        childIds: []`)
+replace(clipboard, '    if (dependencyRootIds.length > 0) {',
+  '    remapCopiedPrototypeLinks(ctx.graph, copiedIds, true)\n    if (dependencyRootIds.length > 0) {')
+
+const transfer = `${scene}/transfer/plan.ts`
+insertAfter(transfer, "import { prepareNodeTransfer } from './nodes'",
+  "import { transferPrototypeLinks } from '../prototype'")
+replace(transfer, `    nodes: ordered.map((node) => ({
+      id: mapped(node.id),
+      type: node.type,
+      parentId: destinationParent(node),
+      props: withStyleId(node, prepareNodeTransfer(node, references), styles)
+    })),`, `    nodes: ordered.map((node) => {
+      const props = withStyleId(node, prepareNodeTransfer(node, references), styles)
+      transferPrototypeLinks(source, target, node, props, nodes)
+      return { id: mapped(node.id), type: node.type, parentId: destinationParent(node), props }
+    }),`)
+
+// Reserve missing destinations before both numeric graph IDs and counter GUIDs are assigned.
+const setup = `${core}/io/formats/fig/export/setup.ts`
+insertAfter(setup, "import { ownsSlotContent } from '@open-pencil/scene-graph/slots'",
+  "import { missingPrototypeGuids } from '@open-pencil/scene-graph'")
+insertAfter(setup, '  const assignedGuidValues = new Set<string>()',
+  `  for (const id of missingPrototypeGuids(graph, options.recordOwners)) {
+    assignedGuidValues.add(id)
+    const guid = parseGuidOrNull(id)
+    if (guid && guid.sessionID <= 1) localIdCounter.value = Math.max(localIdCounter.value, guid.localID + 1)
+  }`)
 
 const registry = `${core}/tools/registry/extended.ts`
 replace(registry, "import type { ToolDef } from '#core/tools/schema'",

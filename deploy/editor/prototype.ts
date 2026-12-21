@@ -1,12 +1,11 @@
 // Prototype links for LGTM Studio's OpenPencil build: an interaction on a layer (on click, go to
 // that frame, with this transition). The links live in the layer's raw `.fig` fields, in the shape
 // Figma writes them (`prototypeInteractions`), so a file made in Figma shows its links here and
-// keeps every field this module does not read. A link names its destination by a GUID that spells
-// the destination layer; saving a file rewrites it to the GUID the destination is saved with.
+// keeps every field this module does not read.
 //
-// A link to a layer read from a file names it by the GUID the file gave it. A link to a layer made
-// here names it by the layer's ID and carries `lgtmLocalTarget`, so the two kinds of name are never
-// mixed up: a GUID from a file never finds a layer by ID, and an ID never finds a layer by GUID.
+// Imported actions keep their record GUID until edited. New and transferred actions name the
+// exact runtime layer, including nonnumeric clipboard IDs. Only the exporter chooses file GUIDs.
+import { ownsSlotContent } from './slots/frames'
 import type { SceneGraph } from './graph'
 import { generateId } from './ids'
 import type { SceneNode } from './types'
@@ -75,6 +74,7 @@ type Guid = PrototypeGuid
 export const LOCAL_TARGET = 'lgtmLocalTarget'
 
 export interface PrototypeRawAction {
+  [LOCAL_TARGET]?: string
   transitionNodeID?: Guid
   transitionType?: string
   transitionDuration?: number
@@ -171,102 +171,78 @@ function writeRaw(graph: SceneGraph, node: SceneNode, field: string, value: unkn
   })
 }
 
-interface SourceIndex {
-  ids: Map<string, string>
-  size: number
-  dirty: boolean
-}
-const sourceIndexes = new WeakMap<SceneGraph, SourceIndex>()
-
-/**
- * The layer each GUID read from a file names, kept per document and rebuilt only when layers are
- * added, removed or given another source, so a link is found without walking the document. When
- * two layers hold one GUID, as a paste can leave them, the one made first is the one it names.
- */
-function sourceIndex(graph: SceneGraph): Map<string, string> {
-  let entry = sourceIndexes.get(graph)
-  if (!entry) {
-    const created: SourceIndex = { ids: new Map(), size: -1, dirty: true }
-    const invalidate = (): void => {
-      created.dirty = true
-    }
-    graph.onNodeEvents({
-      created: invalidate,
-      deleted: invalidate,
-      updated: (_id, changes) => {
-        if ('source' in changes) invalidate()
-      }
-    })
-    sourceIndexes.set(graph, created)
-    entry = created
+/** Only layers with a record of their own can carry a link or be its destination. */
+function hasPrototypeRecord(graph: SceneGraph, node: SceneNode): boolean {
+  let parent = node.parentId ? graph.getNode(node.parentId) : undefined
+  let ownedContent = false
+  while (parent) {
+    if (parent.type === 'INSTANCE') {
+      if (!ownedContent) return false
+      ownedContent = false
+    } else if (ownsSlotContent(graph, parent)) ownedContent = true
+    parent = parent.parentId ? graph.getNode(parent.parentId) : undefined
   }
-  if (entry.dirty || entry.size !== graph.nodes.size) {
-    entry.ids.clear()
-    for (const node of graph.nodes.values()) {
-      if (node.source.id && !entry.ids.has(node.source.id)) entry.ids.set(node.source.id, node.id)
-    }
-    entry.size = graph.nodes.size
-    entry.dirty = false
-  }
-  return entry.ids
+  return true
 }
 
-/** The layer a GUID read from a file names, or null when the document holds none. */
+function requirePrototypeRecord(graph: SceneGraph, node: SceneNode): void {
+  if (!hasPrototypeRecord(graph, node)) {
+    throw new Error(`Layer "${node.name}" is inside an instance and has no separate record for links`)
+  }
+}
+
+/** Copies relinquish source IDs before insertion. A generated ID never claims a file record. */
 export function prototypeSourceOwner(graph: SceneGraph, id: string): SceneNode | null {
-  const found = sourceIndex(graph).get(id)
-  const node = found ? graph.getNode(found) : undefined
-  if (node?.source.id === id) return node
-  if (!found) return null
-  // The index went stale under a write that raised no event; rebuild it once.
-  const entry = sourceIndexes.get(graph)
-  if (entry) entry.dirty = true
-  const again = sourceIndex(graph).get(id)
-  return again ? (graph.getNode(again) ?? null) : null
+  if (!graph.prototypeOwners) {
+    const owners = new Map<string, string>()
+    for (const node of graph.nodes.values()) {
+      const key = node.source.id
+      if (key && (!owners.has(key) || key === node.id)) owners.set(key, node.id)
+    }
+    graph.prototypeOwners = owners
+  }
+  const owner = graph.prototypeOwners.get(id)
+  const node = owner ? graph.getNode(owner) : undefined
+  return node?.source.id === id ? node : null
 }
 
-/**
- * The layer an action goes to. A GUID read from a file finds the layer read with it, or, when
- * saving into an archive, the layer that owns that record; it never finds a layer by ID, so a
- * deleted destination stays missing. A link made here finds its layer by ID only.
- */
 export function prototypeDestination(
   graph: SceneGraph,
   action: RawAction,
   recordOwners?: ReadonlyMap<string, string>
 ): SceneNode | null {
-  const id = spell(action.transitionNodeID)
-  if (!id) return null
-  if (action[LOCAL_TARGET] === true) return graph.getNode(id) ?? null
-  const owned = recordOwners?.get(id)
-  const owner = owned ? graph.getNode(owned) : undefined
-  return owner ?? prototypeSourceOwner(graph, id)
+  const local = action[LOCAL_TARGET]
+  let node: SceneNode | null | undefined
+  if (local !== undefined) {
+    node = graph.getNode(local)
+  } else {
+    const key = spell(action.transitionNodeID)
+    if (!key) return null
+    const owner = recordOwners?.get(key)
+    node = owner === undefined ? prototypeSourceOwner(graph, key) : graph.getNode(owner)
+  }
+  return node && hasPrototypeRecord(graph, node) ? node : null
 }
 
-/** A layer that sits inside an instance; its links are not saved with the file. */
-function instanceAround(graph: SceneGraph, node: SceneNode): SceneNode | null {
-  let id = node.parentId
-  while (id) {
-    const parent = graph.getNode(id)
-    if (!parent) return null
-    if (parent.type === 'INSTANCE') return parent
-    id = parent.parentId
+/** Reserve even a missing record's number, including references nested in conditional branches. */
+export function missingPrototypeGuids(
+  graph: SceneGraph,
+  owners?: ReadonlyMap<string, string>
+): Set<string> {
+  const missing = new Set<string>()
+  function visit(actions: RawAction[] | undefined): void {
+    for (const action of actions ?? []) {
+      const key = spell(action.transitionNodeID)
+      if (key && !action[LOCAL_TARGET] && !prototypeDestination(graph, action, owners)) {
+        missing.add(key)
+      }
+      for (const branch of action.conditionalActions ?? []) visit(branch.actions)
+    }
   }
-  return null
-}
-
-/** How a link made now names `node`: by its file GUID when it is the layer that GUID names, else by its ID. */
-function destinationName(graph: SceneGraph, node: SceneNode): { guid: Guid; local: boolean } {
-  const imported = node.source.id ? guidOf(node.source.id) : null
-  if (imported && node.source.id && prototypeSourceOwner(graph, node.source.id)?.id === node.id) {
-    return { guid: imported, local: false }
+  for (const node of graph.nodes.values()) {
+    for (const interaction of rawInteractions(node)) visit(interaction.actions)
   }
-  const guid = guidOf(node.id)
-  if (!guid) {
-    throw new Error(
-      `Layer "${node.id}" has an ID that a .fig file cannot name, so it cannot be a link destination`
-    )
-  }
-  return { guid, local: true }
+  return missing
 }
 
 function toKiwiTransition(transition: PrototypeTransition): string {
@@ -288,7 +264,9 @@ function navigationOf(action: RawAction): PrototypeNavigation {
 export function listPrototypeLinks(graph: SceneGraph, rootId: string): PrototypeLink[] {
   const links: PrototypeLink[] = []
   const visit = (node: SceneNode): void => {
-    for (const interaction of rawInteractions(node)) {
+    const raw = rawInteractions(node)
+    const interactions = raw.length && hasPrototypeRecord(graph, node) ? raw : []
+    for (const interaction of interactions) {
       if (interaction.isDeleted) continue
       ;(interaction.actions ?? []).forEach((action, index) => {
         if (!isLinkAction(action)) return
@@ -359,13 +337,7 @@ export function setPrototypeLink(
   if (node.type === 'CANVAS' || node.type === 'DOCUMENT') {
     throw new Error('A link goes on a layer, not on a page')
   }
-  const instance = instanceAround(graph, node)
-  if (instance) {
-    throw new Error(
-      `Layer "${node.name}" is inside the instance "${instance.name}", and a .fig file keeps no link for a layer inside an instance. ` +
-        'Put the link on the instance or on its component.'
-    )
-  }
+  requirePrototypeRecord(graph, node)
   const interactions = rawInteractions(node).map((item) => structuredClone(item))
   const index = interactions.findIndex((item) =>
     input.linkId
@@ -395,7 +367,7 @@ export function setPrototypeLink(
   const navigation = input.navigation ?? (existingAction ? navigationOf(existingAction) : 'NAVIGATE')
   const trigger = input.trigger ?? existing?.event?.interactionType ?? 'ON_CLICK'
 
-  let destination: { guid: Guid; local: boolean } | undefined
+  const described = describeAction(existingAction ?? {}, input, navigation)
   if (navigation !== 'BACK' && navigation !== 'CLOSE') {
     if (input.destinationId) {
       const target = graph.getNode(input.destinationId)
@@ -403,38 +375,18 @@ export function setPrototypeLink(
       if (!['FRAME', 'COMPONENT', 'COMPONENT_SET', 'SECTION', 'INSTANCE'].includes(target.type)) {
         throw new Error(`Destination "${target.name}" is a ${target.type}, not a frame`)
       }
-      const around = instanceAround(graph, target)
-      if (around) {
-        throw new Error(
-          `Destination "${target.name}" is inside the instance "${around.name}", which a .fig file cannot name`
-        )
-      }
+      requirePrototypeRecord(graph, target)
       const parent = target.parentId ? graph.getNode(target.parentId) : undefined
       if (navigation === 'NAVIGATE' && parent?.type !== 'CANVAS') {
         throw new Error(
           `Destination "${target.name}" is inside another layer; NAVIGATE goes to a top-level frame`
         )
       }
-      destination = destinationName(graph, target)
-    } else if (existingAction?.transitionNodeID) {
-      destination = {
-        guid: existingAction.transitionNodeID,
-        local: existingAction[LOCAL_TARGET] === true
-      }
+      described[LOCAL_TARGET] = target.id
+      delete described.transitionNodeID
+    } else if (!described[LOCAL_TARGET] && !described.transitionNodeID) {
+      throw new Error('A link needs a destination frame')
     }
-    if (!destination) throw new Error('A link needs a destination frame')
-  }
-  const described = describeAction(
-    {
-      ...existingAction,
-      ...(destination ? { transitionNodeID: destination.guid } : {})
-    },
-    input,
-    navigation
-  )
-  if (destination) {
-    if (destination.local) described[LOCAL_TARGET] = true
-    else delete described[LOCAL_TARGET]
   }
   actions[actionIndex] = described
 
@@ -474,6 +426,7 @@ export function removePrototypeLinks(
 ): number {
   const node = graph.getNode(nodeId)
   if (!node) throw new Error(`Node "${nodeId}" not found`)
+  requirePrototypeRecord(graph, node)
   if (which.action !== undefined && !which.linkId) {
     throw new Error('Removing one action needs the link it belongs to')
   }
@@ -500,7 +453,11 @@ export function removePrototypeLinks(
       kept.push({ ...item, actions: left })
     }
   }
-  if (removed > 0) writeRaw(graph, node, 'prototypeInteractions', kept.length ? kept : undefined)
+  // An absent field inherits the component's interactions. An explicit empty list overrides them.
+  if (removed > 0) {
+    const value = kept.length || node.type === 'INSTANCE' ? kept : undefined
+    writeRaw(graph, node, 'prototypeInteractions', value)
+  }
   return removed
 }
 
@@ -516,13 +473,13 @@ export function flowStartOf(node: SceneNode): string | null {
 export function setFlowStart(graph: SceneGraph, frameId: string, name: string | null): void {
   const node = graph.getNode(frameId)
   if (!node) throw new Error(`Node "${frameId}" not found`)
-  if (name === null) {
-    writeRaw(graph, node, 'prototypeStartingPoint', undefined)
-    return
-  }
   const parent = node.parentId ? graph.getNode(node.parentId) : undefined
   if (node.type !== 'FRAME' || parent?.type !== 'CANVAS') {
     throw new Error(`Node "${node.name}" is not a top-level frame`)
+  }
+  if (name === null) {
+    writeRaw(graph, node, 'prototypeStartingPoint', undefined)
+    return
   }
   const existing = node.source.fig.rawNodeFields.prototypeStartingPoint as object | undefined
   writeRaw(graph, node, 'prototypeStartingPoint', { ...existing, name })
@@ -534,7 +491,7 @@ export function listFlowStarts(
   pageId: string
 ): Array<{ id: string; frame: string; name: string }> {
   return graph.getChildren(pageId).flatMap((node) => {
-    const name = flowStartOf(node)
+    const name = node.type === 'FRAME' ? flowStartOf(node) : null
     return name === null ? [] : [{ id: node.id, frame: node.name, name }]
   })
 }
@@ -557,37 +514,114 @@ export function mapPrototypeActions(
   })
 }
 
-/**
- * Copies of layers, as `mappedIds` maps each layer to its copy, take new interaction IDs, and a
- * link to a layer that was copied with them goes to its copy, as Figma's duplicate does.
- */
+/** Every reference is resolved in the source document before a copy enters another namespace. */
+function copyInteractions(
+  interactions: RawInteraction[],
+  target: (action: RawAction) => string | Guid | null,
+  freshIds: boolean
+): RawInteraction[] {
+  return interactions.map((item) => ({
+    ...item,
+    ...(freshIds ? { id: guidOf(generateId()) ?? item.id } : {}),
+    actions: mapPrototypeActions(item.actions, (action) => {
+      if (!action[LOCAL_TARGET] && !action.transitionNodeID) return action
+      const destination = target(action)
+      const { [LOCAL_TARGET]: _local, transitionNodeID: _record, ...rest } = action
+      return typeof destination === 'string'
+        ? { ...rest, [LOCAL_TARGET]: destination }
+        : { ...rest, transitionNodeID: destination ?? { sessionID: UNSET, localID: UNSET } }
+    })
+  }))
+}
+
+/** Duplicate resolves across the entire selection. Clipboard snapshots already hold exact IDs. */
 export function remapCopiedPrototypeLinks(
   graph: SceneGraph,
-  mappedIds: ReadonlyMap<string, string>
+  mappedIds: ReadonlyMap<string, string>,
+  snapshot = false
 ): void {
   for (const copyId of mappedIds.values()) {
     const copy = graph.getNode(copyId)
-    if (!copy) continue
-    const interactions = rawInteractions(copy)
-    if (interactions.length === 0) continue
-    const retarget = (action: RawAction): RawAction => {
-      const id = spell(action.transitionNodeID)
-      if (!id) return action
-      const named =
-        action[LOCAL_TARGET] === true ? graph.getNode(id) : prototypeSourceOwner(graph, id)
-      const copied = named ? mappedIds.get(named.id) : undefined
-      const guid = copied ? guidOf(copied) : null
-      return guid ? { ...action, transitionNodeID: guid, [LOCAL_TARGET]: true } : action
+    if (!copy || !rawInteractions(copy).length) continue
+    const interactions = hasPrototypeRecord(graph, copy)
+      ? copyInteractions(rawInteractions(copy), (action) => {
+          if (snapshot) {
+            const local = action[LOCAL_TARGET]
+            return local ? mappedIds.get(local) ?? null : clipboardTarget(graph, action)
+          }
+          const destination = prototypeDestination(graph, action)
+          return destination ? mappedIds.get(destination.id) ?? destination.id : action.transitionNodeID ?? null
+        }, true)
+      : undefined
+    writeRaw(graph, copy, 'prototypeInteractions', interactions)
+  }
+}
+
+// A clipboard fragment cannot serialize a layer outside the selection. Give each such layer
+// a private GUID that only this document can resolve. A different document sees a missing link.
+const clipboardReferences = new WeakMap<SceneGraph, {
+  byLayer: Map<string, Guid>
+  byGuid: Map<string, string>
+}>()
+
+function clipboardGuid(graph: SceneGraph, id: string): Guid {
+  let refs = clipboardReferences.get(graph)
+  if (!refs) {
+    refs = { byLayer: new Map(), byGuid: new Map() }
+    clipboardReferences.set(graph, refs)
+  }
+  const existing = refs.byLayer.get(id)
+  if (existing) return existing
+  let key = generateId()
+  while (prototypeSourceOwner(graph, key) || graph.getNode(key)) key = generateId()
+  const guid = guidOf(key)!
+  refs.byLayer.set(id, guid)
+  refs.byGuid.set(key, id)
+  return guid
+}
+
+function clipboardTarget(graph: SceneGraph, action: RawAction): string | null {
+  const key = spell(action.transitionNodeID)
+  return key ? clipboardReferences.get(graph)?.byGuid.get(key) ?? null : null
+}
+
+/** The snapshot is a deep copy. Resolve links while the full document is still available. */
+export function capturePrototypeLinks(graph: SceneGraph, copies: SceneNode[]): void {
+  const included = new Set(copies.map((node) => node.id))
+  for (const copy of copies) {
+    const raw = copy.source.fig.rawNodeFields
+    if (!hasPrototypeRecord(graph, copy)) {
+      delete raw.prototypeInteractions
+      delete raw.prototypeStartingPoint
+    } else if (rawInteractions(copy).length) {
+      raw.prototypeInteractions = copyInteractions(rawInteractions(copy), (action) => {
+        const node = prototypeDestination(graph, action)
+        if (!node) return null
+        return included.has(node.id) ? node.id : clipboardGuid(graph, node.id)
+      }, false)
     }
-    writeRaw(
-      graph,
-      copy,
-      'prototypeInteractions',
-      interactions.map((item) => ({
-        ...structuredClone(item),
-        id: guidOf(generateId()) ?? item.id,
-        actions: mapPrototypeActions(structuredClone(item.actions), retarget)
-      }))
-    )
+  }
+}
+
+/** A system paste has its own record namespace, even when its GUIDs also exist in the target. */
+export function transferPrototypeLinks(
+  source: SceneGraph,
+  target: SceneGraph,
+  node: SceneNode,
+  props: Partial<SceneNode>,
+  ids: ReadonlyMap<string, string>
+): void {
+  if (!props.source || node.sharedStyleType !== null) return
+  props.source.id = null
+  props.source.orderKey = null
+  const raw = props.source.fig.rawNodeFields
+  if (!hasPrototypeRecord(source, node)) {
+    delete raw.prototypeInteractions
+    delete raw.prototypeStartingPoint
+  } else if (rawInteractions(node).length) {
+    raw.prototypeInteractions = copyInteractions(rawInteractions(node), (action) => {
+      const destination = prototypeDestination(source, action)
+      return destination ? ids.get(destination.id) ?? null : clipboardTarget(target, action)
+    }, true)
   }
 }

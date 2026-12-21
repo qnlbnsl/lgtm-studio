@@ -2,6 +2,7 @@
 // built image (see prototype-links.sh). Every case saves a design, reopens it and asks again.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
 const cli = process.env.OPENPENCIL_CLI ?? '/src/packages/cli/dist/index.mjs'
@@ -191,6 +192,276 @@ function twoScreens(name) {
   tool(file, 'set_prototype_link', { id: ids['A-button'], destination: ids.B })
   tool(file, 'set_rotation', { id: ids.A, angle: 30 })
   check('a link on a rotated frame is listed', links(file, ids['A-button']).length === 1)
+}
+
+// These cases need several editor operations between saves. Load the same packages as the
+// image's command line, even when this script runs from the mounted work directory.
+const fromEditor = createRequire(cli)
+const { createEditor } = await import(fromEditor.resolve('@open-pencil/core'))
+const { exportFigFile, parseFigFile } = await import(fromEditor.resolve('@open-pencil/core/io/formats/fig'))
+const {
+  listPrototypeLinks, setPrototypeLink, removePrototypeLinks, setFlowStart, prototypeSourceOwner
+} = await import(fromEditor.resolve('@open-pencil/scene-graph'))
+const { captureGraphCheckpoint, captureTouchedCheckpoint } =
+  await import(fromEditor.resolve('@open-pencil/scene-graph/checkpoint'))
+
+async function reopen(graph) {
+  const data = await exportFigFile(graph)
+  return parseFigFile(data.slice().buffer, { populate: 'all' })
+}
+
+function layer(graph, name) {
+  const found = [...graph.nodes.values()].find((node) => node.name === name)
+  if (!found) throw new Error(`Missing layer ${name}`)
+  return found
+}
+
+function frame(editor, name, parent = editor.state.currentPageId) {
+  return editor.graph.createNode('FRAME', parent, { name, width: 100, height: 100 })
+}
+
+function selected(editor) {
+  return [...editor.state.selectedIds].map((id) => editor.graph.getNode(id))
+}
+
+async function copy(editor, ...nodes) {
+  editor.select(nodes.map((node) => node.id))
+  const payload = await editor.prepareCopy()
+  editor.select([])
+  return payload
+}
+
+function firstLink(graph, node) {
+  return listPrototypeLinks(graph, node.id).find((link) => link.nodeId === node.id)
+}
+
+function pair() {
+  const editor = createEditor()
+  const a = frame(editor, 'Source')
+  const b = frame(editor, 'Target')
+  setPrototypeLink(editor.graph, a.id, { destinationId: b.id })
+  return editor
+}
+
+async function savedPair() {
+  const initial = pair()
+  const graph = await reopen(initial.graph)
+  initial.dispose()
+  return createEditor({ graph })
+}
+
+function record(graph, node, id, fields = {}) {
+  const { source } = node
+  const rawNodeFields = { ...source.fig.rawNodeFields, ...fields }
+  graph.updateNode(node.id, { source: { ...source, id, fig: { ...source.fig, rawNodeFields } } })
+}
+
+function refused(label, change) {
+  let error
+  try { change() } catch (caught) { error = caught }
+  check(label, /instance|top-level frame/i.test(error?.message ?? ''), error?.message)
+}
+
+// Round 2, finding 1. Exercise an actual snapshot paste and both directions of history.
+{
+  const editor = await savedPair()
+  const { graph } = editor
+  const a = layer(graph, 'Source')
+  const b = layer(graph, 'Target')
+  const { snapshot } = await copy(editor, b)
+  await editor.pasteSnapshot(snapshot)
+  const [twin] = selected(editor)
+  graph.updateNode(twin.id, { name: 'Pasted target' })
+  editor.select([b.id])
+  editor.deleteSelected()
+  check('deleting the original does not redirect a link to the paste', firstLink(graph, a)?.destinationMissing)
+  editor.undo.undo()
+  check('undo restores the original destination', firstLink(graph, a)?.destinationId === b.id)
+  editor.undo.redo()
+  setPrototypeLink(graph, a.id, { linkId: firstLink(graph, a).id, duration: 0.5 })
+  const saved = await reopen(graph)
+  check('redo, edit and save keep the link missing beside the paste',
+    layer(saved, 'Pasted target') && firstLink(saved, layer(saved, 'Source'))?.destinationMissing)
+  editor.dispose()
+}
+
+// Round 2, findings 2 and 6. The component supplies the instance's initial action.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const component = graph.createNode('COMPONENT', editor.state.currentPageId, { name: 'Card' })
+  const child = frame(editor, 'Header', component.id)
+  const instance = graph.createInstance(component.id, editor.state.currentPageId)
+  const home = frame(editor, 'Home')
+  setPrototypeLink(graph, component.id, { destinationId: home.id })
+  for (const [index, target] of [component, child, instance].entries()) {
+    setPrototypeLink(graph, frame(editor, `Incoming ${index}`).id, {
+      destinationId: target.id, navigation: 'OVERLAY'
+    })
+  }
+  const saved = await reopen(graph)
+  const definition = [...saved.nodes.values()].find((node) => node.type === 'COMPONENT')
+  const placed = [...saved.nodes.values()].find((node) => node.type === 'INSTANCE')
+  for (const [index, target] of [definition, saved.getChildren(definition.id)[0], placed].entries()) {
+    check(`incoming link to record ${index} survives reopen`,
+      firstLink(saved, layer(saved, `Incoming ${index}`))?.destinationId === target.id)
+  }
+  check('the instance inherited its component action', firstLink(saved, placed)?.destinationId === layer(saved, 'Home').id)
+  check('removing the inherited action changes one link', removePrototypeLinks(saved, placed.id) === 1)
+  const cleared = await reopen(saved)
+  const nodes = [...cleared.nodes.values()]
+  check('an empty instance override survives reopening', !firstLink(cleared, nodes.find((node) => node.type === 'INSTANCE')))
+  check('the component action survives instance removal',
+    firstLink(cleared, nodes.find((node) => node.type === 'COMPONENT'))?.destinationId === layer(cleared, 'Home').id)
+  editor.dispose()
+}
+
+// Round 2, findings 3 and 5. All copies follow their own sibling, with a new interaction.
+for (const mode of ['snapshot', 'duplicate', 'system']) {
+  const editor = await savedPair()
+  const { graph } = editor
+  const a = layer(graph, 'Source')
+  const b = layer(graph, 'Target')
+  if (mode === 'duplicate') {
+    editor.select([a.id, b.id])
+    editor.duplicateSelected()
+  } else {
+    const payload = await copy(editor, a, b)
+    if (mode === 'system') await editor.pasteFromHTML(payload.html)
+    else await editor.pasteSnapshot(payload.snapshot)
+  }
+  const copies = selected(editor)
+  const source = copies.find((node) => node.name === a.name)
+  const target = copies.find((node) => node.name === b.name)
+  const link = firstLink(graph, source)
+  check(`${mode} follows the copied sibling`, link?.destinationId === target.id && target.id !== b.id, link)
+  check(`${mode} assigns a fresh interaction`, link?.id && link.id !== firstLink(graph, a).id)
+  editor.undo.undo()
+  editor.undo.redo()
+  check(`${mode} retains the link on redo`, firstLink(graph, source)?.destinationId === target.id)
+  graph.updateNode(source.id, { name: 'New source' })
+  graph.updateNode(target.id, { name: 'New target' })
+  if (mode === 'system') {
+    check('the fragment has a nonnumeric runtime ID', !/^\d+:\d+$/.test(target.id))
+    setPrototypeLink(graph, a.id, { destinationId: target.id })
+  }
+  const saved = await reopen(graph)
+  const newTarget = layer(saved, 'New target')
+  check(`${mode} retains the copied destination on reopen`,
+    firstLink(saved, layer(saved, 'New source'))?.destinationId === newTarget.id)
+  check(`${mode} saves the exact destination selected for the original`,
+    firstLink(saved, layer(saved, 'Source'))?.destinationId === (mode === 'system' ? newTarget.id : layer(saved, 'Target').id))
+  editor.dispose()
+}
+
+// Round 2, finding 4. Both a counter-assigned layer and a layer with a numeric graph ID
+// would otherwise be eligible for one of the missing records.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const source = frame(editor, 'Missing targets')
+  const action = (sessionID, localID) => ({ connectionType: 'INTERNAL_NODE', transitionNodeID: { sessionID, localID } })
+  record(graph, source, '8:1', {
+    prototypeInteractions: [{ id: { sessionID: 8, localID: 9 }, actions: [action(1, 2), action(8, 3)] }]
+  })
+  graph.createNodeWithId('clipboard:0', 'FRAME', editor.state.currentPageId, { name: 'Counter' })
+  graph.createNodeWithId('8:3', 'FRAME', editor.state.currentPageId, { name: 'Numeric' })
+  const saved = await reopen(graph)
+  const after = listPrototypeLinks(saved, layer(saved, 'Missing targets').id)
+  check('whole-file export reserves both missing record numbers', after.length === 2 &&
+    after.every((link) => link.destinationMissing) && !prototypeSourceOwner(saved, '1:2') &&
+    !prototypeSourceOwner(saved, '8:3'), after)
+  editor.dispose()
+}
+
+// Round 2, finding 7. Only owned slot contents have independent records below an instance.
+{
+  const editor = pair()
+  const { graph } = editor
+  const card = graph.createNode('COMPONENT', editor.state.currentPageId, {
+    name: 'Container',
+    componentPropertyDefinitions: [{ id: 'card:body', name: 'Body', type: 'SLOT', defaultValue: '' }]
+  })
+  frame(editor, 'Locked', card.id)
+  graph.createNode('FRAME', card.id, {
+    name: 'Slot', componentPropertyReferences: [{ propertyId: 'card:body', field: 'SLOT_CONTENT' }]
+  })
+  const instance = graph.createInstance(card.id, editor.state.currentPageId)
+  const [locked, slot] = graph.getChildren(instance.id)
+  record(graph, locked, null, {
+    prototypeInteractions: [{ actions: [{ connectionType: 'BACK' }] }],
+    prototypeStartingPoint: { name: 'Inherited' }
+  })
+  refused('ordinary instance removal is refused', () => removePrototypeLinks(graph, locked.id))
+  refused('ordinary instance flow clearing is refused', () => setFlowStart(graph, locked.id, null))
+  check('ordinary instance links stay out of the overlay list', !listPrototypeLinks(graph, instance.id).length)
+  const source = layer(graph, 'Source')
+  const { snapshot } = await copy(editor, source)
+  editor.select([slot.id])
+  await editor.pasteSnapshot(snapshot)
+  const [pasted] = selected(editor)
+  check('slot paste retains the external target', pasted.parentId === slot.id &&
+    firstLink(graph, pasted)?.destinationId === layer(graph, 'Target').id)
+  setPrototypeLink(graph, pasted.id, { destinationId: source.id })
+  const saved = await reopen(graph)
+  const root = [...saved.nodes.values()].find((node) => node.type === 'INSTANCE')
+  const original = saved.getChildren(saved.getPages()[0].id).find((node) => node.name === 'Source')
+  check('the edited slot action survives reopening', listPrototypeLinks(saved, root.id)[0]?.destinationId === original.id)
+  editor.dispose()
+}
+
+// Round 2, finding 8. Only the source is present in the system clipboard.
+{
+  const editor = pair()
+  const { graph } = editor
+  const { html } = await copy(editor, layer(graph, 'Source'))
+  await editor.pasteFromHTML(html)
+  const [pasted] = selected(editor)
+  graph.updateNode(pasted.id, { name: 'External' })
+  const saved = await reopen(graph)
+  check('an omitted live target survives system paste and reopen',
+    firstLink(saved, layer(saved, 'External'))?.destinationId === layer(saved, 'Target').id)
+  const other = createEditor()
+  await other.pasteFromHTML(html)
+  const [foreign] = selected(other)
+  check('the external reference is private to the source document', firstLink(other.graph, foreign)?.destinationMissing)
+  editor.dispose()
+  other.dispose()
+}
+
+// Round 2, finding 9. The graph can change before observers receive events, or roll back.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const root = frame(editor, 'Group')
+  const target = frame(editor, 'Destination')
+  for (const checkpoint of [captureGraphCheckpoint, captureTouchedCheckpoint]) {
+    const before = checkpoint(graph)
+    check('the index starts with a miss', !prototypeSourceOwner(graph, '8:2'))
+    graph.withBufferedEvents(() => {
+      record(graph, target, '8:2')
+      check('buffered writes update record ownership immediately', prototypeSourceOwner(graph, '8:2')?.id === target.id)
+    })
+    before.restore()
+    check('rollback restores the miss', !prototypeSourceOwner(graph, '8:2'))
+  }
+  record(graph, target, '8:2')
+  for (let i = 0; i < 50; i++) {
+    record(graph, frame(editor, `Child ${i}`, root.id), null, {
+      prototypeInteractions: [{ actions: [{ transitionNodeID: { sessionID: 8, localID: 2 } }] }]
+    })
+  }
+  const values = graph.nodes.values
+  let scans = 0
+  graph.nodes.values = function () { scans++; return values.call(this) }
+  const clone = graph.cloneTree(root.id, editor.state.currentPageId, { name: 'Group copy' })
+  delete graph.nodes.values
+  check('cloning fifty linked children indexes at most once', scans <= 1, scans)
+  const saved = await reopen(graph)
+  const links = listPrototypeLinks(saved, layer(saved, clone.name).id)
+  check('all fifty links survive reopen', links.length === 50 &&
+    links.every((link) => link.destinationId === layer(saved, 'Destination').id))
+  editor.dispose()
 }
 
 console.log(failures === 0 ? 'all cases passed' : `${failures} case(s) failed`)

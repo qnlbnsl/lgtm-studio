@@ -27,13 +27,13 @@ export function remapPrototypeInteractions(
   if (!Array.isArray(interactions)) return
   const remap = (action: PrototypeRawAction): PrototypeRawAction => {
     const { [LOCAL_TARGET]: local, ...rest } = action
-    if (!action.transitionNodeID) return rest
+    if (!local && !action.transitionNodeID) return rest
     const destination = prototypeDestination(context.graph, action, context.recordOwners)
     const guid = destination
       ? getOrCreateNodeGuid(context, destination.id, localIdCounter)
       : undefined
     if (guid) return { ...rest, transitionNodeID: guid }
-    return local === true ? { ...rest, transitionNodeID: { ...UNSET_GUID } } : rest
+    return local ? { ...rest, transitionNodeID: { ...UNSET_GUID } } : rest
   }
   ;(nc as { prototypeInteractions?: PrototypeRawInteraction[] }).prototypeInteractions =
     interactions.map((interaction) => ({
