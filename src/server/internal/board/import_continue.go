@@ -114,9 +114,13 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		}
 		// On refresh the lead still has to reconcile the guide with the
 		// map. An idle turn (even the map notification) is not that signal.
-		var refreshed bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND refresh_base<>'')", p.ID).Scan(&refreshed); err != nil || refreshed {
+		base, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		if err != nil || waiting {
 			return err
+		}
+		if base != "" {
+			next = "Reconcile the guide with the refreshed map at " + base + ", then call move_project to delivery. Do not ask the owner for Git work."
+			break
 		}
 		// A lead may have committed the complete setup and ended its turn without
 		// moving the project. Run the same verification as an explicit move.

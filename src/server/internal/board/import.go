@@ -301,6 +301,17 @@ func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	return local, err
 }
 
+// A refresh needs an explicit delivery move once the new map is available.
+func pendingImportRefresh(ctx context.Context, q querier, id string) (base string, waiting bool, err error) {
+	err = q.QueryRow(ctx, `SELECT refresh_base, EXISTS(SELECT 1 FROM import_discovery
+ WHERE project_id=$1 AND part='architecture' AND state IN ('pending','working'))
+ FROM import_options WHERE project_id=$1 AND refresh_base<>''`, id).Scan(&base, &waiting)
+	if err == pgx.ErrNoRows {
+		return "", false, nil
+	}
+	return base, waiting, err
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -318,9 +329,8 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
 	if next == "delivery" {
-		var waiting bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN import_discovery d ON d.project_id=o.project_id
- WHERE o.project_id=$1 AND o.refresh_base<>'' AND d.part='architecture' AND d.state IN ('pending','working'))`, p.ID).Scan(&waiting); err != nil {
+		_, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		if err != nil {
 			return err
 		}
 		if waiting {
@@ -381,6 +391,11 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 				}
 				out.githubBlocked = !out.githubQueued
 			}
+		}
+		// The verified history above retains the base. Later resumes can
+		// use automatic verification again, even if publication is pending.
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET refresh_base='' WHERE project_id=$1 AND refresh_base<>''", p.ID); err != nil {
+			return err
 		}
 		out.text = "Verified setup commit " + head
 		return nil

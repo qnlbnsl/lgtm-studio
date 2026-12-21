@@ -93,11 +93,18 @@ func (s *Service) checkImport(ctx context.Context, w importWatch) error {
 func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply) error {
 	var raw string
 	var data []byte
+	// A local merge can hold the cursor only for its command's lifetime.
+	// Allow a minute from GitHub approval for the receipt. The retry timer
+	// moves every 15 seconds and must never extend that window.
 	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects p WHERE id=$1 AND repository_id=$2
  AND kind='import' AND NOT archived AND NOT deleted AND import_status IN ($3,$4)
  AND NOT EXISTS(SELECT 1 FROM agents WHERE id=p.lead_agent_id AND state='starting')
  AND NOT EXISTS(SELECT 1 FROM project_merges m JOIN projects target ON target.id=m.project_id
- WHERE target.repository_id=p.repository_id AND (m.state='merging' OR (m.state='waiting' AND m.delivery_phase='merge')))
+ WHERE target.repository_id=p.repository_id AND (
+   (m.state='merging' AND m.github_merge_commit='' AND EXISTS(
+     SELECT 1 FROM link_commands c WHERE c.id=m.command_id AND c.outcome IS NULL AND c.expires_at>clock_timestamp()))
+   OR (m.state='waiting' AND m.delivery_phase='merge'
+     AND coalesce(m.decided_at,m.requested_at)>clock_timestamp() - interval '1 minute')))
  AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5`+currentImport+` FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

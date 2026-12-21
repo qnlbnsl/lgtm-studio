@@ -93,8 +93,8 @@ const (
 	importRefreshConflict
 )
 
-func importRefreshGoal(goal string) string {
-	return "The refresh merge has a conflict or an unfinished merge commit in your import worktree. Complete that merge before continuing. Preserve outside changes and approved import assets. If a decision is needed, describe the conflict without asking the owner for Git work.\n\n" + goal
+func importRefreshGoal(goal, revision string) string {
+	return "The import worktree has a conflict or an unfinished merge commit. Complete that merge first. Then merge the latest refresh revision " + revision + " into the import branch if it is not already included. Preserve outside changes and approved import assets. If a decision is needed, describe the conflict without asking the owner for Git work.\n\n" + goal
 }
 
 // After claiming either a retained or a recreated import checkout, advance
@@ -111,20 +111,17 @@ func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *f
 	}
 	git := worktreeGit()
 	run := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, tree.Path, args...) }
-	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err == nil {
-		return importRefreshReady
-	}
-	// A failed launch after a conflict must return the same merge to the
-	// lead. Never adopt a different merge or overwrite a dirty checkout.
+	// An unfinished merge can predate the watched revision. Let the lead
+	// finish it even if the branch already includes the requested commit.
 	pending := func() bool {
-		head, err := run("rev-parse", "--verify", "MERGE_HEAD")
-		return err == nil && head == revision
+		_, err := run("rev-parse", "--verify", "MERGE_HEAD")
+		return err == nil
 	}
 	if pending() {
 		return importRefreshConflict
 	}
-	if dirty, err := run("status", "--porcelain", "--untracked-files=normal"); err != nil || dirty != "" {
-		return importRefreshRefused
+	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err == nil {
+		return importRefreshReady
 	}
 	args := folders.FallbackMergeIdentityArgs()
 	if identity := request.GitIdentity; identity != nil {
@@ -142,6 +139,8 @@ func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *f
 			}
 		}
 	}
+	// Git can preserve unrelated edits and untracked files. Let it reject
+	// overlaps without stashing work or overwriting ignored files.
 	args = append(args, "merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "Refresh the import from its base", revision)
 	if _, err := run(args...); err != nil {
 		if pending() {

@@ -342,11 +342,21 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "pending") {
 						t.Fatal("delivered before the map", err)
 					}
+					before = len(f.told)
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+						t.Fatal("prompted for delivery before the map", err)
+					}
 					if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='mapped' WHERE part='architecture'"); err != nil {
 						return err
 					}
-					if err := b.ContinueImport(ctx, tx, "lead-1"); err != nil {
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 || !strings.Contains(f.told[before], "move_project") {
+						t.Fatal("the idle lead needs a reminder to reconcile the guide", err, f.told[before:])
+					}
+					if _, err := tx.Exec(ctx, "INSERT INTO thread_items VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
 						return err
+					}
+					if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before+1 {
+						t.Fatal("repeated the refresh reminder", err)
 					}
 					if current, _, err := readStage(ctx, tx, "p1"); err != nil || current.PhaseID != "import" {
 						t.Fatal("delivered before the guide", err)
@@ -362,6 +372,12 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				var verifiedBase string
 				if err := tx.QueryRow(ctx, "SELECT delivery_base FROM studio_history WHERE repository_id='r1' AND commit_id=$1", head).Scan(&verifiedBase); err != nil || verifiedBase != wantBase {
 					t.Fatal("missing verification history", verifiedBase, err)
+				}
+				if delivery == "handover" {
+					var refresh string
+					if err := tx.QueryRow(ctx, "SELECT refresh_base FROM import_options WHERE project_id='p1'").Scan(&refresh); err != nil || refresh != "" {
+						t.Fatal("verified delivery left the refresh pending", refresh, err)
+					}
 				}
 				if delivery == "github" || delivery == "github-offline" {
 					var saved string

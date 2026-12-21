@@ -26,6 +26,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 	w := importWatch{Project: "p", Repo: "repo", Since: "base"}
 	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE agents(id text,state text);
+ CREATE TABLE link_commands(id text PRIMARY KEY,outcome text,expires_at timestamptz);
  CREATE TABLE architecture_graphs(repository_id text,job_id text,seq int,scan blob);
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
  INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_extras)
@@ -119,6 +120,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 		}
 		// The client has merged, but the server has not heard the result.
 		if _, err := tx.Exec(ctx, `UPDATE projects SET import_status=2,import_checked_commit='';
+ INSERT INTO link_commands VALUES('cmd',NULL,clock_timestamp() + interval '20 seconds');
  INSERT INTO project_merges(project_id,state,target,requested_at,machine_id,operation_id,command_id)
  VALUES('p','merging','main',clock_timestamp(),'machine','op','cmd')`); err != nil {
 			return err
@@ -139,8 +141,46 @@ func TestImportRefreshSQLite(t *testing.T) {
 		if err := checkDropped(); err != nil {
 			return err
 		}
+		checkResumed := func() error {
+			probe := &link.ArchitectureProbeReply{Revision: "outside", ImportCompared: true,
+				ImportCommits: []*link.ArchitectureScanCommit{{Paths: []string{"api/main.go"}}}}
+			if err := s.applyImportCommits(ctx, tx, w, request, probe); err != nil {
+				return err
+			}
+			var status int32
+			var cursor string
+			if err := tx.QueryRow(ctx, "SELECT import_status,import_checked_commit FROM projects WHERE id='p'").Scan(&status, &cursor); err != nil {
+				return err
+			}
+			if webv1.ImportStatus(status) != webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH || cursor != "outside" {
+				t.Fatal("a stalled merge hid the outside change", status, cursor)
+			}
+			_, err := tx.Exec(ctx, "UPDATE projects SET import_status=2,import_checked_commit='',import_session=$1 WHERE id='p'", partial)
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE link_commands SET expires_at=clock_timestamp() - interval '1 second'"); err != nil {
+			return err
+		}
+		if err := checkResumed(); err != nil {
+			return err
+		}
+		// A recent approval of an older request still protects the merge.
+		if _, err := tx.Exec(ctx, `UPDATE project_merges SET state='waiting',delivery_phase='merge',
+ requested_at=clock_timestamp() - interval '1 hour',decided_at=clock_timestamp()`); err != nil {
+			return err
+		}
+		if err := checkDropped(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE project_merges SET decided_at=clock_timestamp() - interval '2 minutes',
+ delivery_error='Retrying',delivery_next=clock_timestamp() + interval '15 seconds'`); err != nil {
+			return err
+		}
+		if err := checkResumed(); err != nil {
+			return err
+		}
 		// A later request has already replaced the first merge's mutable row.
-		if _, err := tx.Exec(ctx, `UPDATE project_merges SET state='waiting',merge_commit=NULL;
+		if _, err := tx.Exec(ctx, `UPDATE project_merges SET delivery_phase='',merge_commit=NULL;
  INSERT INTO studio_history(repository_id,commit_id) VALUES('repo','merge1'),('repo','merge2')`); err != nil {
 			return err
 		}
