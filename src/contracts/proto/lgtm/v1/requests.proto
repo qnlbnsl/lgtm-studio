@@ -7,6 +7,8 @@ package lgtm.v1;
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
 import "lgtm/v1/common.proto";
+import "lgtm/v1/checkouts.proto";
+import "lgtm/v1/projects.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -36,6 +38,12 @@ service RequestService {
   // on a Mode, Sandbox or question request returns `invalid_argument` with
   // "The answer is not one the request offers."
   rpc AnswerRequest(AnswerRequestRequest) returns (AnswerRequestResponse);
+
+  // Returns the recorded starting scan and durable product resolution for the Extras step.
+  rpc GetImportExtrasInventory(GetImportExtrasInventoryRequest) returns (GetImportExtrasInventoryResponse);
+
+  // Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
+  rpc FinishImportExtras(FinishImportExtrasRequest) returns (FinishImportExtrasResponse);
 
   // WatchPermissionSettings sends the permission settings, then each change.
   rpc WatchPermissionSettings(WatchPermissionSettingsRequest) returns (stream WatchPermissionSettingsResponse);
@@ -467,6 +475,9 @@ message QuestionOption {
   string label = 1;
   // The masked description.
   string description = 2;
+  // The tracked folders that the option stands for, each relative to the repository root with / between
+  // folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+  repeated string component_paths = 3;
 }
 
 // QuestionAnswers holds the answers of a form.
@@ -511,4 +522,44 @@ enum RequestAction {
   REQUEST_ACTION_SANDBOX = 7;
   // Reading a copy of a file that the owner labelled personal. Stage 2, part 9.
   REQUEST_ACTION_PERSONAL_FILE = 8;
+}
+
+// The path, switches and complete set of offered cells.
+message FinishImportExtrasRequest {
+  // The direct import project.
+  string project_id = 1;
+  // The path and individual component choices.
+  ImportExtras extras = 2;
+  // Whether to register tests on first use.
+  bool tests_as_you_go = 3;
+  // Whether to capture screens before the first change.
+  bool screens_as_you_go = 4;
+}
+
+// The committed decision, including the selected suites.
+message FinishImportExtrasResponse {
+  // The path and individual component choices.
+  ImportExtras extras = 1;
+  // Whether to register tests on first use.
+  bool tests_as_you_go = 2;
+  // Whether to capture screens before the first change.
+  bool screens_as_you_go = 3;
+}
+
+// The direct import whose inventory the owner needs.
+message GetImportExtrasInventoryRequest {
+  // The import project identifier.
+  string project_id = 1;
+}
+
+// Only the components of the confirmed products are returned.
+message GetImportExtrasInventoryResponse {
+  // Absent until the lead records a single product or the owner answers the Products checklist.
+  RepositoryInventory inventory = 1;
+  // The confirmed component paths, including shared dependencies once each.
+  repeated string component_paths = 2;
+  // Paths used by several products in the original checklist.
+  repeated string shared_paths = 3;
+  // True while product discovery or its confirmation is outstanding.
+  bool products_pending = 4;
 }

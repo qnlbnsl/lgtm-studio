@@ -1,0 +1,32 @@
+/* The Products step of the Import center: the cards on the left and the map on the right. */
+.icp { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; background: var(--color-bg); }
+.icp:has(.icp-map) { grid-template-columns: minmax(360px, 460px) minmax(0, 1fr); min-height: 520px; }
+.icp-left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--color-line); }
+.icp-scroll { padding: 18px 20px; display: grid; gap: 12px; align-content: start; flex: 1; overflow: auto; }
+.icp-scroll header { display: grid; gap: 4px; }
+.icp-scroll h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-strong); }
+.icp-scroll header p { margin: 0; }
+.icp-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.icp-card { position: relative; cursor: pointer; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); padding: 12px 14px; display: grid; gap: 10px; }
+.icp-card.on { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.icp-card.locked { cursor: default; }
+.icp-card:has(:focus-visible) { outline: 2px solid var(--color-focus, var(--color-primary)); outline-offset: 2px; }
+.icp-input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.icp-head { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; }
+.icp-head b { font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.icp-count { margin-left: auto; color: var(--color-muted); font-size: var(--text-sm); }
+.icp-check { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1px solid var(--color-line-strong); display: grid; place-items: center; background: var(--color-surface); }
+.icp-check.on { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-contrast); }
+.icp-parts { display: grid; gap: 2px; }
+.icp-saved { margin: 0; font-size: var(--text-sm); }
+.icp-part { display: flex; gap: 8px; align-items: center; font-size: var(--text-sm); padding: 3px 0; }
+.icp-role { max-width: 40%; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icp-path { flex: 1; min-width: 0; font-family: var(--font-mono); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icp-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: var(--text-xs); font-weight: var(--weight-medium); background: var(--color-raised); color: var(--color-muted); white-space: nowrap; }
+.icp-tag.info { background: var(--color-info-soft); color: var(--color-info); }
+.icp-reason { margin: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.icp-foot { padding: 12px 20px; border-top: 1px solid var(--color-line); display: flex; align-items: center; gap: 12px; }
+.icp-foot .btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.icp-error { color: var(--color-error); font-size: var(--text-sm); }
+.icp-map { position: relative; min-height: 0; min-width: 0; display: flex; }
+.icp-map > * { flex: 1; min-width: 0; }

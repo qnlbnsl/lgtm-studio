@@ -78,6 +78,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("No statement of the end result has that number.")
 	}
 	for _, option := range req.GetOptions() {
+		if req.ImportChoice != "products" && len(option.GetComponentPaths()) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
 		if strings.TrimSpace(option.GetLabel()) == "" || !cleanText(option.GetLabel(), maxAskOptionLabelBytes) ||
 			!cleanText(option.GetDescription(), maxAskOptionDescription) {
 			return askInvalid("An option needs a nonblank label of at most 256 bytes and a description of at most 1,024 bytes.")
@@ -187,8 +190,15 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		return nil, err
 	}
 	if question.ImportChoice != "" {
+		// A newly discovered decision invalidates any earlier final draft.
+		if _, err = tx.Exec(ctx, "UPDATE projects SET import_scope_ready=false WHERE id=$1", projectID); err != nil {
+			return nil, err
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,$2,$3)
         ON CONFLICT(project_id,kind) DO UPDATE SET request_id=excluded.request_id`, projectID, question.ImportChoice, id); err != nil {
+			return nil, err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved}); err != nil {
 			return nil, err
 		}
 	}

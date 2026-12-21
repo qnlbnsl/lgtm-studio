@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 // Stage 2, part 9, sprint B: the owner renames a project and changes its goal, which the lead hears
@@ -113,6 +114,31 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 		if reply, ok := cleared.reply.(*webv1.SetProjectSettingsResponse); !ok || reply.GetProject().GetSettings() != nil {
 			t.Errorf("The defaults answered %v and %v, want a project without settings.", cleared.reply, cleared.err)
 		}
+	})
+
+	// The owner's choice of "As you go" in the Extras step of the Import center is a setting of an import
+	// project, and no other kind of project can hold it.
+	t.Run("ImportAsYouGo", func(t *testing.T) {
+		on := &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportTestsAsYouGo: true, ImportScreensAsYouGo: true}
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.SetProjectSettings,
+			&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: on}, "as-you-go-work"), connect.CodeInvalidArgument,
+			"Only an import project can import as you go.")
+		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'import' WHERE id = $1", id)
+		storetest.Exec(t, f.observer, `UPDATE projects SET import_tests_as_you_go=true,import_extras=$2 WHERE id=$1`, id,
+			`{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}`)
+		// An ordinary settings editor may still hold a snapshot taken before Finish.
+		result := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
+			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true}}, "stale-settings")
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		got := f.projectRecord(t, s, id).GetSettings()
+		if !got.GetImportTestsAsYouGo() || got.GetImportExtras().GetPath() != webv1.ImportExtras_PATH_AS_YOU_GO ||
+			len(got.GetImportExtras().GetCells()) != 1 || got.ImportExtras.Cells[0].Component != "apps/web" || got.ImportExtras.Cells[0].Selected {
+			t.Fatalf("Lost the import decision: %v", got)
+		}
+		storetest.Exec(t, f.observer, "UPDATE projects SET import_tests_as_you_go=false,import_extras='' WHERE id=$1", id)
+		storetest.Exec(t, f.observer, "UPDATE projects SET kind = 'work' WHERE id = $1", id)
 	})
 
 	t.Run("RestoreAndDelete", func(t *testing.T) {

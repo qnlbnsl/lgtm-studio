@@ -6,6 +6,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 
 import "lgtm/v1/model_defaults.proto";
@@ -69,6 +70,10 @@ service WorkService {
   // GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
   // reason of each override that was not valid.
   rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse);
+
+  // GetImportProgress counts the screens and the tests of an import project from the records the
+  // server already keeps, and lists what the owner's answers left out of the import.
+  rpc GetImportProgress(GetImportProgressRequest) returns (GetImportProgressResponse);
 
   // WatchTeams sends every team of a project, then each change.
   rpc WatchTeams(WatchTeamsRequest) returns (stream WatchTeamsResponse);
@@ -729,6 +734,78 @@ message TaskSpec {
   string paired_assignment_id = 15;
   // The exact reviewed subject.
   string reviewed_subject_id = 16;
+}
+
+// GetImportProgressRequest names an import project.
+message GetImportProgressRequest {
+  // The import project.
+  string project_id = 1;
+}
+
+// ImportMeasure is a count of work, and the count it is measured against when that count is known.
+message ImportMeasure {
+  // How many are finished.
+  uint32 count = 1;
+  // The count that the finished ones are measured against. Meaningful only when total_known.
+  uint32 total = 2;
+  // False when the server has no total to measure against, so no percentage can be shown.
+  bool total_known = 3;
+}
+
+// ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
+message ImportLeftOut {
+  // What was left out: product, tests or interface.
+  string kind = 1;
+  // The product, or the part, that was left out.
+  string label = 2;
+  // The answer that left it out, as the owner saw it.
+  string answer = 3;
+}
+
+// ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+message ImportProgressPart {
+  // The assignment, when the sprint names the screens or explicitly names this suite.
+  string sprint_id = 1;
+  // The test suite key, when known.
+  string suite = 2;
+  // The repository directory of the test files or screen source, when known.
+  string directory = 3;
+  // Both screen counts use the full assigned inventory.
+  ImportMeasure screens_recorded = 4;
+  // The screens that passed browser verification.
+  ImportMeasure screens_verified = 5;
+  // The tests mapped to files.
+  ImportMeasure tests_mapped = 6;
+  // Only an authorized baseline has a run count.
+  ImportMeasure tests_run = 7;
+  // The inventory identifier, so a retained screen counts only once across assignments.
+  string screen_id = 8;
+  // The capability of this assignment, even before the first count.
+  ImportPart capability = 9;
+  // The exact saved component path when its ownership is known.
+  string component = 10;
+  // The authorized testing stage, configure, baseline or deferred.
+  string testing_stage = 11;
+  // The linked run state, independent of how many items have run.
+  string run_state = 12;
+  // True if a completed screen assignment needs a fresh review.
+  bool acceptance_stale = 13;
+}
+
+// GetImportProgressResponse holds server-derived counts of an import project.
+message GetImportProgressResponse {
+  // Screens recorded in the mockups, of the screens that the sprint inventories name.
+  ImportMeasure screens_recorded = 1;
+  // Recorded screens that pass the server's own browser check, of the selected inventory.
+  ImportMeasure screens_verified = 2;
+  // Tests mapped to files by the test definition. The repository's total is not recorded.
+  ImportMeasure tests_mapped = 3;
+  // Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
+  ImportMeasure tests_run = 4;
+  // What the answered import choices left out. Read from the durable request records.
+  repeated ImportLeftOut left_out = 5;
+  // Counts for the selected work rows.
+  repeated ImportProgressPart parts = 6;
 }
 
 // GetWorkflowRequest names a project.

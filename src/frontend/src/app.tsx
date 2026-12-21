@@ -45,6 +45,7 @@ import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
+import { ImportCenter, ImportSteps, importNavigation, isImportProject } from './screens/import-center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -709,7 +710,9 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: tx('app.command_center_navigation.the_terminal'), subs: [[]] },
 };
-const realView = (tab: string, rest: string[]) => {
+const realView = (tab: string, rest: string[], project: Project) => {
+  // The import shell owns step validation and replaces stale or inaccessible steps.
+  if (tab === 'center' && isImportProject(project) && rest.length === 1) return REAL_VIEWS.center;
   if (!Object.hasOwn(REAL_VIEWS, tab)) return null;
   const view = REAL_VIEWS[tab];
   return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
@@ -820,7 +823,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
-  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3)) : null;
+  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3), project) : null;
   // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
   useStage(s, real ? project.id : null);
   // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
@@ -853,6 +856,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
     if (real && !realPage) return tx('app.project_view.not_found');
+    if (tab === 'center' && isImportProject(project)) return tx('import_center.tab');
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || tx('app.project_page_titles.sprint');
     if (tab === 'task') return byId(s.tasks, p3)?.label || tx('app.project_page_titles.task');
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : tx('app.project_page_titles.team'); }
@@ -878,10 +882,10 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
-    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
+    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: isImportProject(project) ? tx('import_center.tab') : tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && (proposals || project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
+    !live.on && (proposals || isImportProject(project) || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: isImportProject(project) ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -921,7 +925,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !project.importRequestId ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !isImportProject(project) ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const wizard = current === 'center' && isImportProject(project) ? importNavigation(s, project, p3) : null;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -946,7 +951,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
-    : realPage && project.importRequestId && tab === 'end-result' ? <EndResultView s={s} project={project} />
+    : realPage && isImportProject(project) && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -966,6 +971,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     : realPage && tab === 'team' ? <NotConnected what="Team" />
     : realPage && serverAgentDetails ? <AgentPage key={serverAgentDetails.id} s={s} project={project} agent={serverAgentDetails} />
     : realPage && tab === 'questions' ? <QuestionsTab s={s} project={project} route={route} />
+    : wizard ? <ImportCenter s={s} project={project} navigation={wizard} />
     : realPage && tab === 'center' ? <ProjectCenter s={s} project={project} />
     : realPage && tab === 'board' ? <Board s={s} project={project} route={route} />
     : realPage && tab === 'sprint' ? <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />
@@ -997,7 +1003,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <StatusNav s={s} project={project} current="result" />
     <EndResultView s={s} project={project} />
   </div>;
-  else if (defined && (tab === 'conversation' || tab === 'center')) body = <ProjectCenter s={s} project={project} />;
+  else if (defined && (tab === 'conversation' || tab === 'center')) body = wizard ? <ImportCenter s={s} project={project} navigation={wizard} /> : <ProjectCenter s={s} project={project} />;
   else if ((tab === 'end-result' || tab === 'conversation') && !live.on) body = <EndResultView s={s} project={project} />;
   else if (tab === 'board') body = <Board s={s} project={project} route={route} />;
   else if (tab === 'sprint') body = <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />;
@@ -1041,7 +1047,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
   const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
-  const fill = !viewed && (flush || tab === 'conversation');
+  const fill = !viewed && (!!wizard || flush || tab === 'conversation');
   if (term) body = <div class="with-term">
     <div class={cx('wt-view', fill && 'fill')}>{body}</div>
     <TerminalPanel s={s} place={project} onClose={() => { if (tab === 'terminal') go(`/p/${project.id}/board`); }} />
@@ -1059,7 +1065,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
         <TalkToggle s={s} home={home} locked={false} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
         {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
-        {current === 'center' && <div class="tab-end not-phone"><ProjectWidgets s={s} project={project} /></div>}
+        {current === 'center' && <div class="tab-end not-phone">{wizard ? <ImportSteps navigation={wizard} /> : <ProjectWidgets s={s} project={project} />}</div>}
       </nav>}>
         {body}
       </RealProjectShell>
@@ -1079,10 +1085,12 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
-            {current === 'center' && <ProjectWidgets s={s} project={project} />}
-            <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
-              <Icon name="panel-right" size={15} />
-            </button>} />
+            {wizard ? <ImportSteps navigation={wizard} /> : <>
+              {current === 'center' && <ProjectWidgets s={s} project={project} />}
+              <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
+                <Icon name="panel-right" size={15} />
+              </button>} />
+            </>}
           </div>
         </nav>}>
           {body}

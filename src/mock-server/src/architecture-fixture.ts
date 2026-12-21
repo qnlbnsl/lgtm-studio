@@ -31,11 +31,11 @@
 // The environment variable LGTM_MOCK_ARCHITECTURE_FIXTURE names the file. See serve.ts.
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
 import {
-  ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCorrectionKind as CorrectionKind, ArchitectureExportFormat as ExportFormat,
+  ArchitectureBasis as Basis, ArchitectureItemKind as Kind, ArchitectureBoardSchema, ArchitectureCorrectionKind as CorrectionKind, ArchitectureExportFormat as ExportFormat,
   ArchitectureGraphSchema, ArchitectureItemSchema, GetArchitectureConnectionResponseSchema, ArchitectureLinkKind as LinkKind,
 } from '@lgtm/api/architecture';
 import type { Board, Card, ConnectionPage, Correction, Flow, FlowStep, GraphReader, GraphSummary, Hit, Item, Link } from './architecture-graph.ts';
-import { CONNECTION_PAGE, MAX_FOCUSED_CARDS, MAX_HITS } from './architecture-graph.ts';
+import { componentPlacements, CONNECTION_PAGE, MAX_FOCUSED_CARDS, MAX_HITS } from './architecture-graph.ts';
 import type { PageInput, PageLink, PageNode } from './architecture-page-data.ts';
 
 /** The parsed JSON document of a fixture file. */
@@ -161,6 +161,13 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       if (!stored) return a && b ? { connections: [], total: 0, from: patch(a), to: patch(b) } : undefined;
       const at = Math.max(0, page);
       return { ...stored, connections: stored.connections.slice(at * CONNECTION_PAGE, (at + 1) * CONNECTION_PAGE), total: Math.max(stored.total, stored.connections.length) };
+    },
+    components(board, paths) {
+      return componentPlacements(board, paths, [...cards.values()].filter((card) => card.kind === Kind.FILE && card.path)
+        .map((card) => {
+          const parents = shownOn.get(card.id)?.breadcrumbs ?? items.get(card.id)?.breadcrumbs ?? [];
+          return { path: card.path, chain: [card, ...parents.slice().reverse().map((crumb) => cards.has(crumb.id) ? patch(cards.get(crumb.id)!) : crumb)] };
+        }));
     },
     search(query, kinds) {
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);

@@ -3,13 +3,17 @@ package teams_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
 )
 
 type chatWrites struct {
@@ -31,7 +35,22 @@ func (w *chatWrites) SetAgentReadUp(_ context.Context, _ *store.Tx, repositoryID
 }
 
 func TestRepositoryChatTools(t *testing.T) {
-	f := newToolsFixture(t, "teams_chat_tools", &fakeWorkers{})
+	checkRepositoryChatTools(t, newToolsFixture(t, "teams_chat_tools", &fakeWorkers{}))
+}
+
+func TestRepositoryChatToolsSQLite(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chat.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), teams.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkRepositoryChatTools(t, toolsFixture{db: db, part: teams.NewWithWorkers(&fakeWorkers{})})
+}
+
+func checkRepositoryChatTools(t *testing.T, f toolsFixture) {
 	writes := &chatWrites{}
 	f.part.SetRepositoryChats(writes)
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -57,6 +76,10 @@ ALTER TABLE projects ADD COLUMN import_start_commit text;
 ALTER TABLE projects ADD COLUMN import_request_id text;
 ALTER TABLE projects ADD COLUMN machine_id text;
 CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
+CREATE TABLE import_discovery(project_id text, part text, single_product boolean DEFAULT false);
+CREATE TABLE import_choices(project_id text, kind text, request_id text);
+CREATE TABLE requests(id text, project_id text, open boolean, outcome integer);
+INSERT INTO import_discovery(project_id,part) VALUES('other','products');
 INSERT INTO project_stages VALUES ('other','define');
 UPDATE agents SET role = 'lead', project_id = 'main' WHERE id = 'canonical';
 INSERT INTO agents VALUES
@@ -151,11 +174,40 @@ INSERT INTO chats VALUES
 		}
 	}
 	setScope("UPDATE projects SET machine_id='machine-1',kind='import',import_request_id='request' WHERE id='other'")
-	refused(save("work", "survey", "Not direct"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+	refused(save("work", "missing-head", "Missing starting commit"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 	setScope("UPDATE projects SET import_start_commit='head' WHERE id='other'")
 	if reply, err := f.call(t, save("work", "direct", "Verified entry points.")); err != nil || reply.GetSetReadUp() == nil || writes.repository != "books" || writes.text != "Verified entry points." {
 		t.Fatalf("Direct lead: %v %v %+v", reply, err, writes)
 	}
+	single := func(agent, id string) *linkv1.CallToolRequest {
+		req := save(agent, id, "One product across the website and server.")
+		req.GetSetReadUp().SingleProduct = true
+		return req
+	}
+	refused(single("canonical", "single"), invalid)
+	refused(single("own", "single"), invalid)
+	setScope("INSERT INTO import_choices VALUES('other','products','q')")
+	refused(single("work", "missing"), invalid)
+	setScope("INSERT INTO requests VALUES('q','other',true,0)")
+	refused(single("work", "open"), invalid)
+	setScope(fmt.Sprintf("UPDATE requests SET open=false,outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED))
+	refused(single("work", "answered"), invalid)
+	setScope(fmt.Sprintf("UPDATE requests SET outcome=%d", webv1.RequestOutcome_REQUEST_OUTCOME_WITHDRAWN))
+	if reply, err := f.call(t, single("work", "single")); err != nil || reply.GetSetReadUp() == nil {
+		t.Fatalf("Single product: %v %v", reply, err)
+	}
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		var settled bool
+		err := tx.QueryRow(ctx, "SELECT single_product AND NOT EXISTS (SELECT 1 FROM import_choices WHERE kind='products') AND (SELECT count(*) FROM requests)=1 FROM import_discovery WHERE project_id='other' AND part='products'").Scan(&settled)
+		if err == nil && !settled {
+			return errors.New("single product was not recorded independently of questions")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	setScope("UPDATE project_stages SET phase_id='import' WHERE project_id='other'")
+	refused(single("work", "late"), invalid)
 	setScope("UPDATE project_stages SET phase_id='done' WHERE project_id='other'")
 	refused(save("work", "done", "Already delivered"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 

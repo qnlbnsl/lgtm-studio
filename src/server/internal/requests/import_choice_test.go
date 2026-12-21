@@ -1,20 +1,26 @@
 package requests
 
 import (
+	"context"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportScopeChoices(t *testing.T) {
 	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
+	products := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site.", ComponentPaths: []string{"legacy", "./shared/"}},
+		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"web/src"}}}
 	makeForm := func(r *linkv1.AskOwnerRequest) *linkv1.QuestionAsked {
 		return &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Choose", Options: r.Options, OwnText: true}}}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site"}},
 		{ImportChoice: "coverage"},
 		{ImportChoice: "environment"}, {ImportChoice: "testing"},
 		{ImportChoice: "design_source"},
@@ -37,6 +43,10 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 		switch r.ImportChoice {
 		case "products":
+			if !view.Questions[0].OwnText || len(view.Questions[0].Options) != 2 ||
+				!slices.Equal(view.Questions[0].Options[0].ComponentPaths, []string{"legacy", "shared"}) {
+				t.Fatal("product answer or normalized component paths lost")
+			}
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
 				t.Fatal("retired product included or active product omitted")
 			}
@@ -55,10 +65,18 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Unknown"}},
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site", "Site"}},
-		{ImportChoice: "products", Options: options[:1]},
-		{ImportChoice: "products", Options: []*linkv1.QuestionOption{options[0], options[0]}},
+		{ImportChoice: "products"},
+		{ImportChoice: "products", Options: products[1:]},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Unknown"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site", "Site"}},
+		{ImportChoice: "products", Options: options},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{products[0], products[0]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"../x"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"/abs"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"web/.git/index"}}, products[1]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"a", "a/"}}, products[1]}},
+		{ImportChoice: "previews", Options: products},
+		{ImportChoice: "previews", Options: options[:1]},
 		{ImportChoice: "previews", Options: options, Multiple: true},
 		{ImportChoice: "coverage", Options: options},
 		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},
@@ -69,5 +87,68 @@ func TestImportScopeChoices(t *testing.T) {
 		if shapeImportForm(r, makeForm(r)) == nil {
 			t.Fatalf("accepted invalid scope request: %s", r)
 		}
+	}
+}
+
+func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
+	req := &linkv1.AskOwnerRequest{Question: "Which site?", Options: []*linkv1.QuestionOption{{Label: "Site", ComponentPaths: []string{"site"}}}}
+	if checkAsk(req) == nil {
+		t.Fatal("ordinary option accepted product paths")
+	}
+	req.Options[0].ComponentPaths = nil
+	if err := checkAsk(req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "products.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
+CREATE TABLE project_stages(project_id text,phase_id text);
+CREATE TABLE import_options(project_id text,parts text);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_choices(project_id text,kind text,request_id text);
+CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
+INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_SKIP"}');
+INSERT INTO project_stages VALUES('p','define');
+INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+			return err
+		}
+		req := &linkv1.AskOwnerRequest{ImportChoice: "products", Options: []*linkv1.QuestionOption{
+			{Label: "Site", Description: "Runs on the web.", ComponentPaths: []string{"web"}},
+			{Label: "Client", Description: "Runs on the desktop.", ComponentPaths: []string{"desktop"}},
+		}}
+		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: req.Options}}}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err == nil {
+			t.Fatal("a revised checklist cannot replace confirmed Extras")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=''"); err != nil {
+			return err
+		}
+		var single bool
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery").Scan(&single); err != nil || !single {
+			t.Fatal("a refused checklist cleared the single-product finding", err)
+		}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery").Scan(&single); err != nil {
+			return err
+		}
+		if single {
+			t.Fatal("the accepted checklist left the single-product flag set")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

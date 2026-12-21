@@ -287,7 +287,7 @@ export function startSampleRepositoryAgent(repoId: string, message?: string): vo
   });
 }
 
-/** Starts the import of a sample repository: an Import project with its Import lead, opened on its Command center. */
+/** Starts the import of a sample repository: an Import project with its Import lead, opened on its Import center. */
 export function startSampleImport(s: State, repoId: string): void {
   let opened = '';
   update((st) => {
@@ -296,7 +296,7 @@ export function startSampleImport(s: State, repoId: string): void {
     const id = uid('p'); const lead = id + '-lead'; const machine = sampleMachine(st, repo);
     st.projects.push({ id, repo: repo.id, name: 'Import', prefix: 'IM', goal: 'Import ' + repo.name, stage: 'Define', phase: 'define', branch: IMPORT_BRANCH,
       folder: `${machine ? repo.folders[machine.id] ?? '' : ''}/.worktrees/${IMPORT_BRANCH}`, machine: machine?.id ?? '', lead, shell: 'zsh', createdAt: Date.now(),
-      hasMocks: false, tests: 'on', agentReview: 'on', importRequestId: uid('i') });
+      hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: uid('i') });
     st.agents.push({ id: lead, project: id, team: null, role: 'project-lead', name: 'Import lead', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Automatic review',
       state: 'working', activity: 'Reading the repository', task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
     st.threads[lead] = [{ id: uid('m'), type: 'agent', ts: Date.now(), text: t('start_import.sample_reply', { name: repo.name }) }];

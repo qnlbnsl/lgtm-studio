@@ -589,7 +589,7 @@ const fingerprint = (body: unknown) => JSON.stringify(body, (_key, value: unknow
 
 async function retainedServerCall<T>(
   scope: SessionScope, target: string, body: unknown, call: (options: CallOptions) => Promise<T>,
-  onResult?: (error?: string) => void,
+  onResult?: (error?: string, result?: T) => void,
 ): Promise<T | undefined> {
   const isCurrent = () => scope.isCurrent() && !scope.signal.aborted;
   if (!isCurrent()) return undefined;
@@ -606,7 +606,7 @@ async function retainedServerCall<T>(
     const reply = await callAction(intent.key, { scope, signal: scope.signal, isCurrent }, call, { timeoutMs: serverAttemptTimeout });
     if (reply !== undefined && intents.get(target) === intent) {
       intents.delete(target);
-      onResult?.();
+      onResult?.(undefined, reply);
     }
     return reply;
   } catch (error) {
@@ -643,8 +643,11 @@ export async function answerRequestOnServer(scope: SessionScope, requestId: stri
   const body: MessageInitShape<typeof AnswerRequestRequestSchema> = { requestId, ...answer };
   const reply = await retainedServerCall(scope, answerTarget(requestId), body,
     (options) => scope.clients.requests.answerRequest(body, options),
-    (error) => {
-      setQuestionSubmission(scope, requestId, error === undefined ? { submitted: true } : { submitted: false, error });
+    (error, result) => {
+      const saved = result?.request?.id === requestId ? result.request.answer?.answer : undefined;
+      setQuestionSubmission(scope, requestId, error === undefined
+        ? { submitted: true, answers: saved?.case === 'answers' ? saved.value.answers : undefined }
+        : { submitted: false, error });
     });
   return reply !== undefined;
 }

@@ -38,6 +38,7 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 		row.analysis, row.incompleteSentence = judge(entry.reader, row)
 	}
 	summary.Info = infoOf(entry.reader, row, entry.scan)
+	summary.PackageCount, summary.Toolchains = scanInventory(entry.scan)
 	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
 }
 
@@ -102,6 +103,15 @@ func validFilters(kinds []lgtmv1.ArchitectureLinkKind, statuses []lgtmv1.Archite
 // GetArchitectureBoard reads one board of a saved graph.
 func (s *Service) GetArchitectureBoard(ctx context.Context, req *connect.Request[lgtmv1.GetArchitectureBoardRequest]) (*connect.Response[lgtmv1.GetArchitectureBoardResponse], error) {
 	msg := req.Msg
+	// Eight product options can each carry up to 32 paths.
+	if len(msg.ComponentPaths) > 8*32 {
+		return nil, publicError(errInvalid)
+	}
+	for _, path := range msg.ComponentPaths {
+		if len(path) > 1024 || !validSourcePath(path) {
+			return nil, publicError(errInvalid)
+		}
+	}
 	if (msg.GetItemId() != "" && !validItem(msg.GetItemId())) || msg.GetPage() > maxPage ||
 		!validFilters(msg.GetHiddenKinds(), msg.GetHiddenStatuses()) || len(msg.GetItemIds()) > graph.MaxFocusedCards {
 		return nil, publicError(errInvalid)
@@ -115,20 +125,23 @@ func (s *Service) GetArchitectureBoard(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, publicError(err)
 	}
+	var board *lgtmv1.ArchitectureBoard
 	if len(msg.GetItemIds()) > 0 {
-		board := entry.reader.FocusedBoard(msg.GetItemIds(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
+		board = entry.reader.FocusedBoard(msg.GetItemIds(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
 		if board == nil {
 			return nil, publicError(readFailure(graph.ErrNoItem))
 		}
-		board.GraphId = entry.row.id
-		return connect.NewResponse(&lgtmv1.GetArchitectureBoardResponse{Board: board}), nil
-	}
-	board, err := entry.reader.Board(msg.GetItemId(), msg.GetPage(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
-	if err != nil {
-		return nil, publicError(readFailure(err))
+	} else {
+		board, err = entry.reader.Board(msg.GetItemId(), msg.GetPage(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
+		if err != nil {
+			return nil, publicError(readFailure(err))
+		}
 	}
 	if board != nil {
 		board.GraphId = entry.row.id
+		if len(msg.ComponentPaths) > 0 {
+			board.Components = entry.reader.Components(board, msg.ComponentPaths)
+		}
 	}
 	return connect.NewResponse(&lgtmv1.GetArchitectureBoardResponse{Board: board}), nil
 }

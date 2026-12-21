@@ -350,6 +350,11 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 }
 
 func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory, error) {
+	return c.scanRepository(ctx, false)
+}
+
+func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.RepositoryInventory, error) {
+	source := scanSource{checkout: c}
 	inv, err := c.SetupInventory(ctx)
 	if err != nil {
 		return nil, err
@@ -359,9 +364,18 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 	}
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
 	const limit = 8 << 20
-	paths, code, err := gitRun(ctx, c.git, c.Path, nil, limit, "ls-files", "-z", "--cached")
-	if err != nil || code != 0 {
-		return nil, gitFailed()
+	var paths []byte
+	if committed {
+		paths, err = source.committedPaths(ctx, inv.Head, limit)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		var code int
+		paths, code, err = gitRun(ctx, c.git, c.Path, nil, limit, "ls-files", "-z", "--cached")
+		if err != nil || code != 0 {
+			return nil, gitFailed()
+		}
 	}
 	cut := ""
 	if len(paths) >= limit {
@@ -386,7 +400,7 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 		if screenName(file) && len(inv.Mockups) < 32 {
 			inv.Mockups = append(inv.Mockups, file)
 		}
-		if !sourceExtensions[strings.ToLower(path.Ext(file))] || strings.HasPrefix(file, "third_party/") || strings.Contains("/"+file, "/vendor/") || strings.Contains("/"+file, "/node_modules/") || strings.Contains(file, "/gen/") || strings.Contains(file, ".min.") {
+		if !importSourceFile(file) {
 			continue
 		}
 		group := groupName(file)
@@ -400,6 +414,13 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 			groups[group] = g
 			inv.Components = append(inv.Components, g)
 		}
+		// Eligibility follows every tracked path, independently of the four display examples.
+		switch strings.ToLower(path.Ext(file)) {
+		case ".tsx", ".jsx", ".svelte", ".vue":
+			if !isTestFile(file) {
+				g.HasInterfaceComponents = true
+			}
+		}
 		if len(g.Examples) < 4 {
 			g.Examples = append(g.Examples, file)
 		}
@@ -411,7 +432,7 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 		sources[path.Dir(file)] = group
 	}
 	var module string
-	if b := c.sampleSource("go.mod", 16384); b != nil {
+	if b := source.sample("go.mod", 16384); b != nil {
 		fields := strings.Fields(string(b))
 		if len(fields) > 1 && fields[0] == "module" {
 			module = fields[1] + "/"
@@ -420,7 +441,7 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 	if g := groups[cut]; g != nil {
 		g.CountsPartial = true
 	}
-	c.countTestsAndScreens(ctx, inv, groups, files, sources)
+	source.countTestsAndScreens(ctx, inv, groups, files, sources)
 	budget := 32 << 20
 	for i, file := range files {
 		if ctx.Err() != nil {
@@ -430,7 +451,7 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 			inv.Partial = true
 			break
 		}
-		b := c.sampleSource(file, 256<<10)
+		b := source.sample(file, 256<<10)
 		if b == nil {
 			inv.Partial = true
 			continue

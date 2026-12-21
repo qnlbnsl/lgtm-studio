@@ -28,8 +28,9 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
 	// Keep the count independent of the contract so a new tool requires
 	// an admission review. The 53rd tool lets a lead repair a checkout; the 54th and 55th let the
-	// agent of a repository restore and delete an archived import project.
-	const wantTools = 55
+	// agent of a repository restore and delete an archived import project. The 56th lets the
+	// import lead read the saved Extras decision.
+	const wantTools = 56
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

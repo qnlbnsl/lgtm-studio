@@ -108,7 +108,7 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const checkout = useCheckout(s, repo);
   const { agent, folder } = checkout;
   const real = s.server.repositoryMode && s.server.agentMode && filesOffered();
-  const imports = real ? s.projects.filter(p => p.repo === repo.id && p.importRequestId && !p.archived)
+  const imports = real ? s.projects.filter(p => p.repo === repo.id && p.kind === 'import' && !p.archived)
     .map(p => [p.id, p.importRequestId, projectStage(p.id)?.phaseId]) : [];
   const revision = JSON.stringify([epochs.get(repo.id), folder?.id, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
   // Once requested, the full read (including a failure) stays authoritative across tabs for this checkout.

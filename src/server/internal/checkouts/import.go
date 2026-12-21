@@ -71,7 +71,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 	}
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
-		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: m.Action == "" && m.SetupOnly}}
+		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: m.Action == "" && m.SetupOnly, ImportSnapshot: m.Action == "start_import"}}
 	})
 	if err != nil {
 		return nil, err

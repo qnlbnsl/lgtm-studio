@@ -856,9 +856,12 @@ type QuestionOption struct {
 	// The masked label, at most 256 bytes.
 	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
 	// The masked description, at most 1,024 bytes.
-	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// The tracked folders that the option stands for, each relative to the repository root with / between
+	// folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+	ComponentPaths []string `protobuf:"bytes,3,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *QuestionOption) Reset() {
@@ -903,6 +906,13 @@ func (x *QuestionOption) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *QuestionOption) GetComponentPaths() []string {
+	if x != nil {
+		return x.ComponentPaths
+	}
+	return nil
 }
 
 // RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew
@@ -1351,10 +1361,11 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x126\n" +
 	"\aoptions\x18\x03 \x03(\v2\x1c.lgtm.link.v1.QuestionOptionR\aoptions\x12\x1a\n" +
 	"\bmultiple\x18\x04 \x01(\bR\bmultiple\x12\x19\n" +
-	"\bown_text\x18\x05 \x01(\bR\aownText\"H\n" +
+	"\bown_text\x18\x05 \x01(\bR\aownText\"q\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xdd\x01\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12'\n" +
+	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPaths\"\xdd\x01\n" +
 	"\rRequestClosed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +

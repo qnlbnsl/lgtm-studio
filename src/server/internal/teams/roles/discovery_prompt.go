@@ -26,12 +26,13 @@ func DiscoveryParts(parts []string) []string {
 // DiscoveryPrompt supplies the operational instructions for Define.
 func DiscoveryPrompt(head string, parts []string) string {
 	opening := "Import this repository from commit " + head + ". You are the import project lead. The owner already started this project. Begin Define."
-	scope := "Expand statement 1 for a portable, secret-free .lgtm/repository.md guide. Resolve product selection, UI scope and external design sources with the owner before adding optional deliverables."
+	scope := "Expand statement 1 for a portable, secret-free .lgtm/repository.md guide. Use the confirmed Extras scope for optional deliverables."
 	if len(parts) > 0 {
 		opening = "Update only the following parts of the existing Studio import at commit " + head + ": " + strings.Join(parts, ", ") + ". Begin Define in this project. Read .lgtm/repository.md and the saved setup first. Preserve unaffected assets and decisions."
 		scope = "Keep the repository guide current. Ask only about choices required for this update. Do not install packages or run tests without this import's explicit choice."
 	}
 	sections := []string{opening,
+		"Call read_import_extras on startup, on resume, before scope questions and before assigning work. Resolve Products first. For one product record single_product true with set_read_up without asking. For several products use ask_owner with import_choice products and component_paths per option. Wait for the answer before other import choices. Reuse confirmed decisions.",
 		"Start independent read-only discovery workers in parallel as capacity permits, one per assignment below. Use start_worker with role explorer, permission_level read_only, read_only_boundary true, in_lead_checkout true, required_capabilities [read_only_scouting], complexity medium, complexity_reason and the relevant work_area. Escalate only unresolved assignments to high complexity with the exact question, prior findings and a reason. Use no sprint_id, task_id or branch. Start each task with Subject: and its short name. Collect reports through Studio. Reuse completed findings. Release completed workers after saving their findings. As slots open start the remaining assignments. Do not poll."}
 	for _, part := range DiscoveryParts(parts) {
 		if task, ok := DiscoveryTask(part); ok {
@@ -41,12 +42,12 @@ func DiscoveryPrompt(head string, parts []string) string {
 		}
 	}
 	if len(parts) == 0 || slices.Contains(parts, "tests") {
-		scope += " Use import_choice testing when suites exist."
+		scope += " Use import_choice testing only while Extras is undecided and suites exist."
 	}
 	if len(parts) == 0 || slices.Contains(parts, "interface") || slices.Contains(parts, "dependencies") {
 		scope += " Use import_choice environment before package preparation for requested previews."
 	}
 	return strings.Join(append(sections,
 		"Each report must include the commit, supporting paths and gaps. Read only during discovery. No installs, test runs, app launches, product edits or product plans. Never claim a complete architecture map from a folder listing.",
-		scope+" Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
+		scope+" Wait for Finish in Extras, completed discovery and answers to all applicable scope questions. Then confirm the final Define draft with import_scope_ready true in write_end_result. Only owner approval starts Import. Preserve explicit skips. Studio writes .lgtm/studio.json. Never request approval for that file or ask whether to start this project again."), "\n\n")
 }

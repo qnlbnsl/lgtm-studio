@@ -56,7 +56,7 @@ const docsProject: ProjectRecord = {
   mergeTarget: 'release/next', merge: { state: ProjectMergeState.MERGED, target: 'release/next', mergeCommit: 'f00dfeed' },
 };
 const started = timestampFromMs(Date.UTC(2026, 11, 1, 8));
-const agent = (id: string, project: ProjectRecord, role: AgentRole, more: Omit<AgentRecord, '$typeName'> = {}): AgentRecord => ({
+const agent = (id: string, project: ProjectRecord, role: AgentRole, more: Partial<Omit<AgentRecord, '$typeName'>> = {}): AgentRecord => ({
   id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, clientId: machine.id,
   harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, startedAt: started, ...more,
 });
@@ -154,6 +154,12 @@ async function open(page: Page, peer: Peer, path: string, projectList: ProjectRe
   await expect.poll(() => peer.agents.attempts.length).toBeGreaterThan(0);
   peer.projects.attempts.at(-1)!.send({ change: { case: 'all', value: { projects: projectList } } });
   peer.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: agentList } } });
+}
+function announceImport(peer: Peer) {
+  const project = { ...work, id: 'import-shop', name: 'Import Shop', kind: ProjectKind.IMPORT, leadAgentId: 'import-lead' };
+  peer.projects.attempts.at(-1)!.send({ change: { case: 'saved', value: project } });
+  peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: agent(project.leadAgentId, project, AgentRole.PROJECT_LEAD) } });
+  return project.id;
 }
 const widget = (page: Page, name: string) => page.getByRole('region', { name, ...exact });
 /** The column of the repository agent. A phone shows it after the owner opens it. */
@@ -463,13 +469,13 @@ pageTest.describe('repository import on a laptop', () => {
         action: 'start_import', head, expectedBranch: 'main', expectedImportRepository: 'acme/shop', mergeLocalImport: false,
         checkout: { place: { case: 'folderId', value: mainFolder.id } },
       });
-      activeImportProjectId = searchProject.id!;
+      activeImportProjectId = announceImport(peer);
       start.reply({ directImport: true, inventory, activeImportProjectId });
-      await expect(page).toHaveURL(/#\/p\/search-project\/center/);
+      await expect(page).toHaveURL(/#\/p\/import-shop\/center/);
       expect(peer.createProject.calls, 'The Repository agent is not started.').toHaveLength(0);
       await page.goBack();
       await expect(page.getByText('The import of Shop is running.')).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Open the import', ...exact })).toHaveAttribute('href', /#\/p\/search-project\/center/);
+      await expect(page.getByRole('link', { name: 'Open the import', ...exact })).toHaveAttribute('href', /#\/p\/import-shop\/center/);
       await expect(column.getByText(/Its import is running and is not finished/)).toBeVisible();
       await expect(message).toBeEnabled();
       await message.fill('Where are the tests?');

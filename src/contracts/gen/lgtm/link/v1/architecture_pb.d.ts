@@ -21,8 +21,8 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription, ArchitecturePreview, ArchitectureReviewDraft } from "../../v1/architecture_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription, ArchitectureReviewDraft } from "../../v1/architecture_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/architecture.proto.
@@ -490,6 +490,13 @@ export declare type ArchitectureScanStatus = Message<"lgtm.link.v1.ArchitectureS
    * @generated from field: string revision = 10;
    */
   revision: string;
+
+  /**
+   * A bounded preview of the current job. The compressed result remains authoritative.
+   *
+   * @generated from field: lgtm.v1.ArchitecturePreview preview = 11;
+   */
+  preview?: ArchitecturePreview | undefined;
 };
 
 /**

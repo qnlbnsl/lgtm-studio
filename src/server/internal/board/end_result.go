@@ -82,6 +82,21 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	if !found {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The project's workflow has no phases of the project.")
 	}
+	if req.ImportScopeReady {
+		if !p.Import || stage.PhaseID != "define" || stage.Agreed || req.ScreensChange != nil {
+			return nil, invalid("Only a direct import lead can confirm scope during Define.")
+		}
+		scope, err := lockImportScope(ctx, tx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		if scope.Direct && scope.ExtrasPending {
+			return nil, invalid("The owner must finish Extras before the lead can confirm the final scope.")
+		}
+		if !scope.Direct || scope.Waiting {
+			return nil, invalid("Finish discovery and resolve every scope question before confirming the direct import. Replace cancelled questions.")
+		}
+	}
 	if req.ScreensChange != nil {
 		return b.recordScreensChange(ctx, tx, p, stage, req.GetScreensChange())
 	}
@@ -199,6 +214,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
 	}
 	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return nil, err
+	}
+	if p.Import && stage.PhaseID == "define" {
+		// Each final draft confirms its own scope. Further edits reopen the decision.
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_scope_ready=$2 WHERE id=$1", p.ID, req.ImportScopeReady); err != nil {
+			return nil, err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: p.ID, Change: store.Saved}); err != nil {
+			return nil, err
+		}
 	}
 	return endResultWriteResult(ctx, tx, p.ID, revision)
 }
@@ -386,10 +410,35 @@ func (b *Board) AgreeEndResult(ctx context.Context, tx *store.Tx, projectID stri
 	return b.agreeEndResult(ctx, tx, &webv1.AgreeEndResultRequest{ProjectId: projectID, Revision: revision})
 }
 
+// Serialize confirmation and approval with importForm, which locks these same rows.
+// Read the choices after acquiring the lock so a concurrent question cannot slip through.
+func lockImportScope(ctx context.Context, tx *store.Tx, id string) (importscope.Readiness, error) {
+	var phase string
+	if err := tx.QueryRow(ctx, `SELECT ps.phase_id FROM projects p JOIN project_stages ps ON ps.project_id=p.id WHERE p.id=$1 FOR UPDATE`, id).Scan(&phase); err != nil {
+		return importscope.Readiness{}, err
+	}
+	if phase != "define" {
+		return importscope.Readiness{}, ownerError{code: codeFailedPrecondition, sentence: "The import has already left Define."}
+	}
+	return importscope.Scope(ctx, tx, id)
+}
+
 func (b *Board) agreeEndResult(ctx context.Context, tx *store.Tx, req *webv1.AgreeEndResultRequest) error {
 	p, stage, err := b.ownerStage(ctx, tx, req.ProjectId)
 	if err != nil {
 		return err
+	}
+	if p.Import && stage.PhaseID == "define" {
+		scope, err := lockImportScope(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		if scope.Direct && scope.ExtrasPending {
+			return ownerError{code: codeFailedPrecondition, sentence: "The import is waiting for the Extras decision."}
+		}
+		if !scope.Ready() {
+			return ownerError{code: codeFailedPrecondition, sentence: "Discovery and scope decisions are still pending."}
+		}
 	}
 	var current int
 	if err := tx.QueryRow(ctx, "SELECT end_result_revision FROM project_stages WHERE project_id = $1", p.ID).Scan(&current); err != nil {

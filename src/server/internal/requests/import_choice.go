@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 
@@ -19,15 +20,33 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err := shapeImportForm(req, form); err != nil {
 		return err
 	}
-	var assigned, parts string
-	err := tx.QueryRow(ctx, `SELECT p.id,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
+	var assigned, parts, extras string
+	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &parts)
+ AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return askInvalid("Only the direct import lead can ask a scope question during Define.")
 	}
 	if err != nil {
 		return err
+	}
+	if extras != "" && req.ImportChoice != "environment" {
+		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
+	}
+	if req.ImportChoice != "products" {
+		single, err := singleProductRecorded(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		if !single {
+			product, err := resolvedProducts(ctx, tx, project)
+			if err != nil {
+				return err
+			}
+			if product == nil {
+				return askInvalid("Record a single product with set_read_up or wait for the owner's Products answer before other import choices.")
+			}
+		}
 	}
 	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
@@ -41,6 +60,18 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.open FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
  WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if req.ImportChoice == "products" {
+			// The accepted checklist supersedes an earlier single-product finding.
+			// The project lock is held until both changes commit with the request.
+			tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=false
+                WHERE project_id=$1 AND part='products' AND single_product`, project)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 0 {
+				return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+			}
+		}
 		if req.ImportChoice == "testing" {
 			text, detail, e := testruns.StageQuestion(ctx, tx, project)
 			if e != nil {
@@ -63,6 +94,41 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
 }
 
+const maxComponentPaths = 32
+
+// shapeComponentPaths checks the folders that a product stands for and writes them in their plain form. Only a product
+// carries them, and each product needs at least one, so the website can mark the product's parts on the map.
+func shapeComponentPaths(choice string, option *linkv1.QuestionOption) error {
+	if choice != "products" {
+		if len(option.ComponentPaths) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
+		return nil
+	}
+	if len(option.ComponentPaths) == 0 || len(option.ComponentPaths) > maxComponentPaths {
+		return askInvalid("Give each product between 1 and 32 component_paths: the tracked folders or files that it consists of.")
+	}
+	seen := map[string]bool{}
+	for i, raw := range option.ComponentPaths {
+		clean := path.Clean(strings.TrimPrefix(strings.TrimSpace(raw), "./"))
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") ||
+			strings.ContainsAny(clean, "\\:") || !cleanText(clean, maxAskOptionDescription) {
+			return askInvalid("A component path is a tracked path relative to the repository root, with / between folders.")
+		}
+		for part := range strings.SplitSeq(clean, "/") {
+			if strings.EqualFold(part, ".git") {
+				return askInvalid("A component path must be outside the repository metadata directory.")
+			}
+		}
+		if seen[clean] {
+			return askInvalid("List each component path of a product once.")
+		}
+		seen[clean] = true
+		option.ComponentPaths[i] = clean
+	}
+	return nil
+}
+
 func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) error {
 	if req.Grant != 0 || req.Recommendation != nil || req.Rationale != nil || req.TaskId != nil || req.Statement != nil {
 		return askInvalid("Keep import choices separate from grants, recommendations, proposals and task requests.")
@@ -75,7 +141,10 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	switch req.ImportChoice {
 	case "products", "previews":
 		if len(req.Options) < 2 {
-			return askInvalid("Give at least two distinct options with a short reason for each. Omit the question for a single product.")
+			if req.ImportChoice == "products" {
+				return askInvalid("Give at least two products with reasons and component_paths. For a single product use set_read_up with single_product true.")
+			}
+			return askInvalid("Give at least two distinct options with a short reason for each.")
 		}
 		q.Multiple = req.ImportChoice == "products"
 		q.Header = "Which products should Studio import?"
@@ -92,6 +161,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 				return askInvalid("Use distinct labels and explain each option with evidence.")
 			}
 			labels[key] = true
+			if err := shapeComponentPaths(req.ImportChoice, option); err != nil {
+				return err
+			}
 		}
 		for _, label := range req.ActiveProducts {
 			found := false
@@ -117,7 +189,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			q.Options = []*linkv1.QuestionOption{
 				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
 				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
-				{Label: "Configure and run", Description: "Run preparation and all suites once in isolated test environments. Apply settings after merge."},
+				{Label: "Configure and run", Description: "Run preparation and the selected suites once in isolated test environments. Apply settings after merge."},
 			}
 			form.SuggestedOptions = []uint32{1}
 		} else {
@@ -158,6 +230,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 // Preserve the chosen labels with the assignment. The request holds the full
 // evidence and free text. Do not copy private owner notes into project lists.
 func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, question *linkv1.QuestionAsked, msg *webv1.AnswerRequestRequest) error {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved}); err != nil {
+		return err
+	}
 	part := "interface"
 	title := ""
 	switch question.ImportChoice {
@@ -208,8 +283,5 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 	detail := title + " · " + strings.Join(labels, ", ")
 	_, err := tx.Exec(ctx, `UPDATE import_discovery SET detail=CASE WHEN detail='' THEN $3 ELSE detail || $4 || $3 END
  WHERE project_id=$1 AND part=$2`, request.projectID, part, detail, "\n")
-	if err != nil {
-		return err
-	}
-	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved})
+	return err
 }

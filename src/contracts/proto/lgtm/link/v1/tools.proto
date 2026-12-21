@@ -47,6 +47,7 @@ import "lgtm/link/v1/tests.proto";
 
 import "lgtm/v1/browser.proto";
 import "lgtm/v1/work.proto";
+import "lgtm/v1/projects.proto";
 import "lgtm/v1/model_defaults.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -174,8 +175,10 @@ message CallToolRequest {
     RestoreProjectRequest restore_project = 63;
     // Permanently remove an archived project of this repository.
     DeleteProjectRequest delete_project = 64;
+    // The current import project’s Extras decision.
+    ReadImportExtrasRequest read_import_extras = 65;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 65 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository. The numbers 66 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -297,6 +300,8 @@ message CallToolResponse {
     RestoreProjectResult restore_project = 63;
     // Permanently remove an archived project of this repository.
     DeleteProjectResult delete_project = 64;
+    // The current import project’s Extras decision.
+    ReadImportExtrasResult read_import_extras = 65;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -1352,6 +1357,8 @@ message WriteEndResultRequest {
   optional string next_steps = 3;
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
+  // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+  bool import_scope_ready = 5;
 }
 
 // StatementSpec is one statement to add or change.
@@ -2356,6 +2363,8 @@ message ProposePromotionResult {
 message SetReadUpRequest {
   // The complete replacement text, up to 16,384 bytes.
   string text = 1;
+  // Only the direct import lead in Define may record that the repository has exactly one product.
+  bool single_product = 2;
 }
 
 // The summary was saved.
@@ -2430,4 +2439,17 @@ message RepairCheckoutResult {
   CheckoutRecovery assignment = 1;
   // The client returns true after restoring the registration, false if already protected.
   bool repaired = 2;
+}
+
+// The active import lead reads only its own project.
+message ReadImportExtrasRequest {}
+
+// The decision and first-touch switches for this project.
+message ReadImportExtrasResult {
+  // Absent while the owner is deciding.
+  lgtm.v1.ImportExtras extras = 1;
+  // Whether to register tests on first use.
+  bool tests_as_you_go = 2;
+  // Whether to capture screens before the first change.
+  bool screens_as_you_go = 3;
 }

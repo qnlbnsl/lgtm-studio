@@ -182,6 +182,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	sqliteCheck(t, registerProjectHooks(state, repos))
 	reqs := requests.NewService(db, sessions, registry, state, follower, ctx)
 	reqs.SetAgentMessages(leads.SendOwnerAnswer)
+	reqs.SetExtrasNotice(leads.SendNotice)
 	sqliteCheck(t, registerRequestHooks(state, reqs, leads))
 	for _, hook := range hooks {
 		hook(db, reqs, work)

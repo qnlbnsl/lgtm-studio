@@ -133,9 +133,10 @@ const definedYet = (s: State | undefined, p: Project | undefined): boolean =>
 // then opens the view that fits it.
 export function homeTab(s?: State, p?: Project): string {
   if (live.on) return 'board';
+  if (p?.kind === 'import') return 'center';
   const state = s ?? store.state;
   if (p && state?.server.agentMode && workOffered() && !stageLoaded(p.id)) return '';
-  return (state?.server.sample && p?.importRequestId) || definedYet(state, p) ? 'center' : 'end-result';
+  return definedYet(state, p) ? 'center' : 'end-result';
 }
 // A project made while the page is open starts with an empty draft.
 export function startDefine(s: State, pid: Id, goal: string): void {

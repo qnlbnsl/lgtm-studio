@@ -8171,9 +8171,11 @@ func (x *AddonFolderReply) GetSize() uint64 {
 type RepositoryScan struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Omit source discovery and test definitions for the entry check.
-	SetupOnly     bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SetupOnly bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
+	// Scan the committed tree of the import source, independently of the index and working files.
+	ImportSnapshot bool `protobuf:"varint,2,opt,name=import_snapshot,json=importSnapshot,proto3" json:"import_snapshot,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RepositoryScan) Reset() {
@@ -8209,6 +8211,13 @@ func (*RepositoryScan) Descriptor() ([]byte, []int) {
 func (x *RepositoryScan) GetSetupOnly() bool {
 	if x != nil {
 		return x.SetupOnly
+	}
+	return false
+}
+
+func (x *RepositoryScan) GetImportSnapshot() bool {
+	if x != nil {
+		return x.ImportSnapshot
 	}
 	return false
 }
@@ -9044,10 +9053,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"X\n" +
 	"\x0eRepositoryScan\x12\x1d\n" +
 	"\n" +
-	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\x96\x04\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\x12'\n" +
+	"\x0fimport_snapshot\x18\x02 \x01(\bR\x0eimportSnapshot\"\x96\x04\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +

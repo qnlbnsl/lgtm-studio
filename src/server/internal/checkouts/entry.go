@@ -8,6 +8,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string, bool) (string, error)
@@ -82,6 +83,21 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 				source = inv.Source
 			}
 			err = s.stageImport(ctx, tx, out.ActiveImportProjectId, definition, inv.TestMarkers, m.ImportParts, source)
+		}
+		if err == nil {
+			snapshot := &web.RepositoryInventory{Head: point, Components: inv.Components, Estimates: inv.Estimates, Partial: inv.Partial}
+			data, err := protojson.Marshal(snapshot)
+			if err != nil {
+				return err
+			}
+			saved, err := tx.Exec(ctx, `UPDATE projects SET import_extras_inventory=$1 WHERE id=$2 AND folder_id=$3 AND import_start_commit=$4`,
+				string(data), out.ActiveImportProjectId, folder, point)
+			if err != nil {
+				return err
+			}
+			if saved.RowsAffected() != 1 {
+				return setupChanged()
+			}
 		}
 		var previous string
 		if targeted && inv.ImportTip == inv.Head {

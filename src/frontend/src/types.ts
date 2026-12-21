@@ -1,6 +1,8 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid, not a contract for the engine. The engine's own types live
 // in packages/contracts. Fields that only some records carry are optional.
+import type { ImportExtras_Path } from '@lgtm/api/projects';
+import type { ImportPart } from '@lgtm/api/checkouts';
 import type { ComponentChildren } from 'preact';
 import type { FailedClientRequestKind } from '@lgtm/api/clients';
 import type { UsageState } from './screens/usage';
@@ -81,11 +83,22 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
+  /** The owner chose to add tests, or screens, when an agent first needs them, in the Extras step. */
+  importTestsAsYouGo?: boolean;
+  importScreensAsYouGo?: boolean;
+  /** The choice for each cell of the Extras step. */
+  importExtras?: { path: ImportExtras_Path; cells: { component: string; part: ImportPart; selected: boolean }[]; suites: string[] };
+  /** A sample of the records returned by GetImportProgress. */
+  sampleImportParts?: import('@lgtm/api/work').ImportProgressPart[];
+  /** Whether the project is ordinary work, the repository's own project or its import project. */
+  kind?: 'import' | string;
   importRequestId?: string;
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string }[];
+  importScopeReady?: boolean;
+  importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
@@ -146,7 +159,7 @@ export interface Task {
 
 // ---- requests: questions, approvals, merges and failed starts ------------------------
 export type RequestKind = 'question' | 'approval' | 'merge' | 'failed';
-export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string }
+export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string; /** A sample product’s tracked paths and their roles. */ paths?: string[]; roles?: Record<string, string> }
 export interface MergeCheck { ok: boolean; text: string; value?: string; sub?: string; agent?: Id }
 /** The line counts and the conflict count are left out until they are known. */
 export interface MergeEvidence { tests: MergeCheck; review: MergeCheck; commits: number; files: number; add?: number; del?: number; conflicts?: number | null }
@@ -156,6 +169,11 @@ export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
   importRetry?: boolean;
+  /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
+  importChoice?: string;
+  /** Selected sample options, independent of the displayed answer. */
+  answerOptionIds?: string[];
+  answerOwnText?: string;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

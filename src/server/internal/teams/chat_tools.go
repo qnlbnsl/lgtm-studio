@@ -86,6 +86,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
 		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 			Sentence: "The read-up is blank, is not valid text, or is longer than 16,384 bytes."}
 	}
+	if req.GetSetReadUp().GetSingleProduct() {
+		if err := recordSingleProduct(ctx, tx, req.GetAgentId(), machineID); err != nil {
+			return nil, err
+		}
+	}
 	if err := chats.SetAgentReadUp(ctx, tx, repositoryID, text); err != nil {
 		return nil, chatToolError(err)
 	}

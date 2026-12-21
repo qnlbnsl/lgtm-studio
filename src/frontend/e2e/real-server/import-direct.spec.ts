@@ -11,14 +11,25 @@ test('the repository opens an independent import project from the Start importin
   })), { call: { tool: 'ask_owner', result: 'product-choice', arguments: {
     question: 'The release workflow builds one of two applications.',
     import_choice: 'products', active_products: ['Website'],
-    options: [{ label: 'Website', description: 'The release workflow builds the site.' },
-      { label: 'Legacy app', description: 'The old release workflow was retired.' }],
+    options: [{ label: 'Website', component_paths: ['Root'], description: 'The release workflow builds the site.' },
+      { label: 'Legacy app', component_paths: ['legacy'], description: 'The old release workflow was retired.' }],
   } } }]] });
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
-  // The import project opens on its Command center. The Repository agent stays stopped.
-  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center(?:\/discover)?$/);
+  const steps = page.getByRole('list', { name: 'Import steps' });
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
+  const draft = page.getByRole('complementary', { name: 'Import requirements' });
+  await expect(draft).toContainText('The guide describes the repository');
+  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
+  await expect(page.getByRole('button', { name: 'Approve requirements and start import', ...exact })).toBeDisabled();
+  await expect(page.getByText('Discovery and scope decisions are still pending.', exact)).toBeVisible();
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Import center', ...exact }).click();
+  await steps.getByRole('button', { name: /Discover/ }).click();
+  await expect(page).toHaveURL(/\/center\/discover$/);
   // Future starts use the worker plan. Both assignments share the pinned checkout.
   await plan(request, { turns: [[text('I checked the tracked paths.')]] });
   const workers = new Set<string>();
@@ -35,13 +46,7 @@ test('the repository opens an independent import project from the Start importin
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);
-  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
-  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
-  const draft = page.getByRole('complementary', { name: 'Import requirements' });
-  await expect(draft).toContainText('The guide describes the repository');
-  await expect(draft).toContainText('Approval starts work on the agreed deliverables.');
-  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
-  const discovery = page.getByRole('region', { name: 'Repository discovery' });
+  const discovery = page.getByRole('region', { name: 'Discover', ...exact });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
@@ -52,7 +57,10 @@ test('the repository opens an independent import project from the Start importin
   await expect(dock.getByRole('checkbox', { name: /Legacy app/ })).not.toBeChecked();
   // The scripted agent has no boundaries to submit. A folder map must never read as reviewed.
   await expect(architecture.locator('..')).toContainText('Partial map', { timeout: 30000 });
+  await expect(discovery.getByRole('heading', { name: /map of .* is incomplete/ })).toBeVisible();
+  await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   await page.reload();
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await dock.getByRole('checkbox', { name: /Legacy app/ }).check();
   await dock.getByRole('checkbox', { name: /Website/ }).uncheck();

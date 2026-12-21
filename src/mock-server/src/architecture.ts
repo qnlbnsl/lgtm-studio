@@ -33,11 +33,12 @@
 //
 // This file uses no file, no network and no Node API. Only the export of a page loads
 // architecture-page.ts, which reads the viewer of the real server from its folder.
+import { create } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
   ArchitectureAnalysis as Analysis, ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureLinkKind as LinkKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
-  ArchitectureReviewFindingKind as FindingKind, ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
+  ArchitectureReviewFindingKind as FindingKind, ArchitectureComponentPlacementSchema, ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
 import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts, type Work } from './architecture-graph.ts';
@@ -325,7 +326,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({
     repositoryId: repo.id, graph: repo.graphs[0] && infoOf(repo.graphs[0]), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
-    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents,
+    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents, correctionsVersion: BigInt(repo.version),
     blueprint: repo.blueprints[0] && {
       graph: repo.blueprints[0].reader.info(), version: repo.blueprints[0].version, specificationPath: repo.blueprints[0].specificationPath,
       change: repo.blueprints[0].change, undoAvailable: repo.blueprints.length > 1, review: reviewOf(repo),
@@ -770,11 +771,18 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         needSession(ctx);
         note('GetArchitectureBoard', graphs.get(req.graphId)?.repo.id ?? '');
         if (req.itemIds.length > MAX_FOCUSED_CARDS) throw new ConnectError(`A focused board holds at most ${MAX_FOCUSED_CARDS} items.`, Code.InvalidArgument);
+        if (req.componentPaths.length > 256 || req.componentPaths.some((path) =>
+          bytes(path) > 1024 || /[\\\0]/.test(path) || path.split('/').some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git'))) {
+          throw new ConnectError('The component paths are invalid.', Code.InvalidArgument);
+        }
+        const graph = graphOf(req.graphId);
         const board = req.itemIds.length
-          ? graphOf(req.graphId).focusedBoard(req.itemIds, req.hiddenKinds, req.hiddenStatuses)
-          : graphOf(req.graphId).board(req.itemId, req.page, req.hiddenKinds, req.hiddenStatuses);
+          ? graph.focusedBoard(req.itemIds, req.hiddenKinds, req.hiddenStatuses)
+          : graph.board(req.itemId, req.page, req.hiddenKinds, req.hiddenStatuses);
         if (!board) throw noItem(req.itemIds[0] ?? req.itemId);
-        return out({ board });
+        const components = req.componentPaths.length
+          ? graph.components(board, req.componentPaths).map((item) => create(ArchitectureComponentPlacementSchema, item)) : [];
+        return out({ board: { ...board, components } });
       },
       getArchitectureItem(req, ctx) {
         needSession(ctx);

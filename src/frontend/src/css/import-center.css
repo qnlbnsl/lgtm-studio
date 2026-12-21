@@ -1,0 +1,15 @@
+/* The Import center shell: the stepper and the step body. Each step has its own stylesheet. */
+.ic { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; }
+.ic-steps { white-space: nowrap; display: flex; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.ic-steps li { display: inline-flex; align-items: center; gap: 4px; }
+.ic-steps button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border-radius: var(--radius-pill, 999px); color: var(--color-faint); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ic-steps button:not([disabled]) { cursor: pointer; }
+.ic-step-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--color-line-strong); font-size: 10px; }
+.ic-steps .done button { color: var(--color-muted); }
+.ic-steps .done .ic-step-n { background: var(--color-success-soft); border-color: transparent; color: var(--color-success); }
+.ic-steps .on button { color: var(--color-text); background: var(--color-raised); }
+.ic-steps .on .ic-step-n { background: var(--color-primary); border-color: transparent; color: var(--color-primary-contrast); }
+.ic-steps .skipped button { color: var(--color-faint); }
+.ic-skipped { font-size: var(--text-xs); color: var(--color-faint); }
+.ic-sep { width: 14px; height: 1px; background: var(--color-line-strong); }
+.ic-body { min-height: 0; overflow: auto; flex: 1; }

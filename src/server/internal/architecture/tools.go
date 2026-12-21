@@ -469,7 +469,7 @@ UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND state <> 1
 	if err := moveScan(ctx, tx, old.id, row.id); err != nil {
 		return nil, err
 	}
-	if err := pruneGraphs(ctx, tx, repo.repositoryID); err != nil {
+	if err := s.pruneGraphs(ctx, tx, repo.repositoryID); err != nil {
 		return nil, err
 	}
 	if repo.questionGraphID != "" {

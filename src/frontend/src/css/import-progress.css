@@ -1,0 +1,41 @@
+/* The Import step of the Import center. Laid out as in docs/specs/2026-12-20-import-wizard/mockups/progress.html. */
+.ic-progress { display: grid; gap: 20px; align-content: start; padding: 4px 0 28px; }
+.ic-progress .ip-card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); margin: 0; padding: 0; list-style: none; }
+.ip-empty { color: var(--color-muted); margin: 0; }
+.ic-progress .ip-overall { padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 18px; align-items: center; }
+.ip-count { display: inline-block; margin-right: 12px; font-variant-numeric: tabular-nums; }
+.ip-item .right .btn { white-space: normal; height: auto; text-align: left; }
+.ip-tag.unresolved { color: var(--color-warn); background: var(--color-warn-soft); }
+.ip-item.unresolved .st { color: var(--color-warn); }
+.ip-pc { font-size: 34px; font-weight: var(--weight-strong); letter-spacing: -.02em; line-height: 1; grid-row: span 2; font-variant-numeric: tabular-nums; }
+.ip-row { display: flex; gap: 8px; align-items: baseline; }
+.ip-bar { height: 10px; background: var(--color-sunken); border-radius: var(--radius-pill); overflow: hidden; display: flex; }
+.ip-bar i { display: block; height: 100%; background: var(--color-primary); }
+.ip-bar i.ok { background: var(--color-success); }
+.ip-bar i.run { background: var(--color-primary); opacity: .7; }
+.ip-meta { grid-column: 1 / -1; display: flex; gap: 18px; color: var(--color-muted); font-size: var(--text-sm); flex-wrap: wrap; padding-top: 4px; }
+.ip-meta b { color: var(--color-text); font-weight: var(--weight-medium); }
+.ip-head { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 8px; }
+.ip-head .n { font-weight: var(--weight-medium); letter-spacing: 0; }
+.ip-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(200px, 32%); gap: 3px 12px; padding: 12px 14px; border-top: 1px solid var(--color-line); align-items: center; }
+.ip-item:first-child { border-top: 0; }
+.ip-item .st { color: var(--color-muted); grid-row: span 2; align-self: start; padding-top: 1px; display: inline-flex; }
+.ip-item .name { font-weight: var(--weight-medium); display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ip-item .name a { color: inherit; }
+.ip-item .measure { grid-column: 2; font-size: var(--text-sm); color: var(--color-muted); }
+.ip-item .measure b { color: var(--color-text); font-weight: var(--weight-medium); }
+.ip-item .right { grid-row: 1 / span 2; grid-column: 3; display: grid; gap: 5px; justify-items: end; font-size: var(--text-sm); color: var(--color-muted); }
+.ip-item .right .ip-bar { width: 100%; }
+.ip-item .num { font-variant-numeric: tabular-nums; }
+.ip-item.blocked { background: color-mix(in srgb, var(--color-warn-soft) 55%, transparent); }
+.ip-item.blocked .st { color: var(--color-warn); }
+.ip-item.done .st { color: var(--color-success); }
+.ip-item.run .st, .ip-item.found .st { color: var(--color-primary); }
+.ip-item.deferred, .ip-item.deferred .measure { color: var(--color-faint); }
+.ip-tag { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--weight-body); color: var(--color-muted); background: var(--color-raised); border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+.ip-tag.blocked { color: var(--color-warn); background: var(--color-warn-soft); }
+.ip-tag.run, .ip-tag.found { color: var(--color-primary); background: var(--color-primary-soft); }
+.ip-tag.done { color: var(--color-success); background: var(--color-success-soft); }
+.ip-spin { animation: ip-spin 1.2s linear infinite; }
+@keyframes ip-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ip-spin { animation: none; } }

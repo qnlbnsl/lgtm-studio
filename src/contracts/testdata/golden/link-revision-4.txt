@@ -97,6 +97,7 @@ message lgtm.link.v1.CallToolRequest
   62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
   63 restore_project lgtm.link.v1.RestoreProjectRequest oneof=tool
   64 delete_project lgtm.link.v1.DeleteProjectRequest oneof=tool
+  65 read_import_extras lgtm.link.v1.ReadImportExtrasRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
@@ -154,6 +155,7 @@ message lgtm.link.v1.CallToolResponse
   62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
   63 restore_project lgtm.link.v1.RestoreProjectResult oneof=result
   64 delete_project lgtm.link.v1.DeleteProjectResult oneof=result
+  65 read_import_extras lgtm.link.v1.ReadImportExtrasResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartImportPreviewRequest
@@ -383,6 +385,7 @@ message lgtm.link.v1.ProposePromotionResult
   1 promotion_id string
 message lgtm.link.v1.SetReadUpRequest
   1 text string
+  2 single_product bool
 message lgtm.link.v1.SetReadUpResult
 message lgtm.link.v1.ReadPromotedChatRequest
   1 before string optional
@@ -412,3 +415,8 @@ message lgtm.link.v1.RepairCheckoutRequest
 message lgtm.link.v1.RepairCheckoutResult
   1 assignment lgtm.link.v1.CheckoutRecovery
   2 repaired bool
+message lgtm.link.v1.ReadImportExtrasRequest
+message lgtm.link.v1.ReadImportExtrasResult
+  1 extras lgtm.v1.ImportExtras
+  2 tests_as_you_go bool
+  3 screens_as_you_go bool

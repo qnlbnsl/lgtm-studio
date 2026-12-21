@@ -3841,6 +3841,13 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: bool setup_only = 1;
    */
   setupOnly: boolean;
+
+  /**
+   * Scan the committed tree of the import source, independently of the index and working files.
+   *
+   * @generated from field: bool import_snapshot = 2;
+   */
+  importSnapshot: boolean;
 };
 
 /**

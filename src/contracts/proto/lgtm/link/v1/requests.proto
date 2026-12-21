@@ -144,6 +144,9 @@ message QuestionOption {
   string label = 1;
   // The masked description, at most 1,024 bytes.
   string description = 2;
+  // The tracked folders that the option stands for, each relative to the repository root with / between
+  // folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+  repeated string component_paths = 3;
 }
 
 // RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew

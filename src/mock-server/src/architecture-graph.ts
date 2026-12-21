@@ -189,6 +189,25 @@ export type GraphInfo = Record<string, unknown> & { id: string; repositoryId: st
 export type GraphSummary = Record<string, unknown> & { info: GraphInfo; flows: Flow[]; recentChanges: Change[]; recentWork: Work[]; corrections: Correction[] };
 export interface ExportFile { fileName: string; mediaType: string; data: Uint8Array }
 
+interface Placement { itemIds: string[]; areaLabel: string }
+
+/** Match files in the saved tree, including those outside the current page and outside ranked search. */
+export function componentPlacements(board: Board, paths: string[], files: { path: string; chain: Crumb[] }[]): Placement[] {
+  const visible = new Set([...board.cards, ...board.usedBy, ...board.uses].map((card) => card.id));
+  return paths.map((path) => {
+    const ids = new Set<string>();
+    let areaLabel = '';
+    for (const file of files) {
+      if (file.path !== path && !file.path.startsWith(path + '/')) continue;
+      for (const item of file.chain) {
+        if (item.kind === Kind.AREA || visible.has(item.id)) ids.add(item.id);
+        if (item.kind === Kind.AREA && !areaLabel) areaLabel = item.label;
+      }
+    }
+    return { itemIds: [...ids], areaLabel };
+  });
+}
+
 /** What the service reads from one saved graph. It mirrors the Reader of the real server. */
 export interface GraphReader {
   info(): GraphInfo;
@@ -200,6 +219,7 @@ export interface GraphReader {
   focusedBoard(itemIds: string[], hiddenKinds: LinkKind[], hiddenStatuses: Status[]): Board | undefined;
   item(itemId: string): Item | undefined;
   connection(from: string, to: string, page: number): ConnectionPage | undefined;
+  components(board: Board, paths: string[]): Placement[];
   search(query: string, kinds: Kind[]): { hits: Hit[]; total: number };
   /** A path of connections between two items as a flow, or undefined. */
   path(from: string, to: string): Flow | undefined;
@@ -797,6 +817,10 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
           crossesProcess: crosses(edge),
         })),
       };
+    },
+    components(board, paths) {
+      return componentPlacements(board, paths, all.filter((node) => node.kind === Kind.FILE && node.path)
+        .map((node) => ({ path: node.path!, chain: crumbs(node).reverse() })));
     },
     search(query, kinds) {
       const words = query.toLowerCase().split(/\s+/).filter(Boolean);

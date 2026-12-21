@@ -461,6 +461,8 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		scan := opened.RepositoryScan
 		if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
+		} else if kind.RepositoryScan.GetImportSnapshot() {
+			scan = opened.ImportSnapshot
 		}
 		x, err := scan(ctx)
 		if err != nil {

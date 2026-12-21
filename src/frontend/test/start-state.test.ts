@@ -138,7 +138,7 @@ it('shares the full scan failure and follows the watched import through archive'
   page.state.scan.refresh();
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
   activeImportProjectId = 'project';
-  const project = { id: activeImportProjectId, repo: page.repo.id, importRequestId: 'request' } as Project;
+  const project = { id: activeImportProjectId, repo: page.repo.id, kind: 'import', importRequestId: 'request' } as Project;
   page.s.projects.push(project);
   page.draw();
   await vi.waitFor(() => expect(page.state.view).toEqual({ kind: 'importing', project: 'project' }));
@@ -170,7 +170,7 @@ it('offers a selected import in Settings only after the previous import is archi
   const commit = 'd'.repeat(40);
   const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide', targetedImport: true };
   const page = repositoryPage(async () => create(RepositorySetupResponseSchema, { directImport: true, inventory, state: 'ready', commit }));
-  const project = { id: 'import', repo: page.repo.id, importRequestId: 'request' } as Project;
+  const project = { id: 'import', repo: page.repo.id, kind: 'import', importRequestId: 'request' } as Project;
   page.s.projects.push(project);
   page.open('setup');
   await vi.waitFor(() => expect(root.textContent).toContain('Repository setup saved'));
@@ -268,10 +268,11 @@ it('releases the start and refreshes the repository even when the reply opens th
   }
 });
 
-it('opens a sample import in the Command center during Define', () => {
+it('opens a sample import in the Import center during Define', () => {
   const s = emptyState() as State;
   s.server.sample = true;
   const project = { stage: 'Define' } as Project;
   expect(homeTab(s, project)).toBe('end-result');
-  expect(homeTab(s, { ...project, importRequestId: 'request' })).toBe('center');
+  expect(homeTab(s, { ...project, importRequestId: 'request' })).toBe('end-result');
+  expect(homeTab(s, { ...project, kind: 'import' })).toBe('center');
 });

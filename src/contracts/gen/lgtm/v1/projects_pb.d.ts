@@ -11,6 +11,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
+import type { ImportPart } from "./checkouts_pb.js";
 
 /**
  * Describes the file lgtm/v1/projects.proto.
@@ -804,6 +805,20 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: string import_github_repository = 26;
    */
   importGithubRepository: string;
+
+  /**
+   * The latest decision for each scope question, even after it leaves WatchRequests.
+   *
+   * @generated from field: repeated lgtm.v1.ImportScopeChoice import_choices = 27;
+   */
+  importChoices: ImportScopeChoice[];
+
+  /**
+   * The lead has settled discovery and every scope choice, including any deliberate omissions.
+   *
+   * @generated from field: bool import_scope_ready = 28;
+   */
+  importScopeReady: boolean;
 };
 
 /**
@@ -852,6 +867,13 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
    * @generated from field: string job_id = 5;
    */
   jobId: string;
+
+  /**
+   * Only on products. The lead confirmed one product without an owner question.
+   *
+   * @generated from field: bool single_product = 6;
+   */
+  singleProduct: boolean;
 };
 
 /**
@@ -2309,6 +2331,28 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
    * @generated from field: uint64 model_overrides_revision = 14;
    */
   modelOverridesRevision: bigint;
+
+  /**
+   * The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
+   * the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
+   * Only an import project can hold true in either field.
+   *
+   * @generated from field: bool import_tests_as_you_go = 15;
+   */
+  importTestsAsYouGo: boolean;
+
+  /**
+   * @generated from field: bool import_screens_as_you_go = 16;
+   */
+  importScreensAsYouGo: boolean;
+
+  /**
+   * Absent until Finish commits the decision, even when the owner skips every cell.
+   * Only FinishImportExtras writes the decision and the two switches.
+   *
+   * @generated from field: lgtm.v1.ImportExtras import_extras = 17;
+   */
+  importExtras?: ImportExtras | undefined;
 };
 
 /**
@@ -2316,6 +2360,100 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
  * Use `create(ProjectSettingsSchema)` to create a new message.
  */
 export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
+
+/**
+ * @generated from message lgtm.v1.ImportExtras
+ */
+export declare type ImportExtras = Message<"lgtm.v1.ImportExtras"> & {
+  /**
+   * @generated from field: lgtm.v1.ImportExtras.Path path = 1;
+   */
+  path: ImportExtras_Path;
+
+  /**
+   * Includes unselected cells so progress can group deferred work by component.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice cells = 2;
+   */
+  cells: ImportExtraChoice[];
+
+  /**
+   * Server-resolved suite keys. Empty means no baseline is authorized.
+   *
+   * @generated from field: repeated string suites = 3;
+   */
+  suites: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportExtras.
+ * Use `create(ImportExtrasSchema)` to create a new message.
+ */
+export declare const ImportExtrasSchema: GenMessage<ImportExtras>;
+
+/**
+ * @generated from enum lgtm.v1.ImportExtras.Path
+ */
+export enum ImportExtras_Path {
+  /**
+   * @generated from enum value: PATH_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: PATH_CHOOSE_NOW = 1;
+   */
+  CHOOSE_NOW = 1,
+
+  /**
+   * @generated from enum value: PATH_AS_YOU_GO = 2;
+   */
+  AS_YOU_GO = 2,
+
+  /**
+   * @generated from enum value: PATH_SKIP = 3;
+   */
+  SKIP = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportExtras.Path.
+ */
+export declare const ImportExtras_PathSchema: GenEnum<ImportExtras_Path>;
+
+/**
+ * ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+ *
+ * @generated from message lgtm.v1.ImportExtraChoice
+ */
+export declare type ImportExtraChoice = Message<"lgtm.v1.ImportExtraChoice"> & {
+  /**
+   * The component, as the architecture map names it.
+   *
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+   *
+   * @generated from field: lgtm.v1.ImportPart part = 2;
+   */
+  part: ImportPart;
+
+  /**
+   * Whether the owner chose to import the cell up front.
+   *
+   * @generated from field: bool selected = 3;
+   */
+  selected: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportExtraChoice.
+ * Use `create(ImportExtraChoiceSchema)` to create a new message.
+ */
+export declare const ImportExtraChoiceSchema: GenMessage<ImportExtraChoice>;
 
 /**
  * LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
@@ -2437,6 +2575,40 @@ export declare type ListSessionBackupsResponse = Message<"lgtm.v1.ListSessionBac
  * Use `create(ListSessionBackupsResponseSchema)` to create a new message.
  */
 export declare const ListSessionBackupsResponseSchema: GenMessage<ListSessionBackupsResponse>;
+
+/**
+ * ImportScopeChoice omits the owner's free text and the agent's transcript.
+ *
+ * @generated from message lgtm.v1.ImportScopeChoice
+ */
+export declare type ImportScopeChoice = Message<"lgtm.v1.ImportScopeChoice"> & {
+  /**
+   * The import_choice of the question.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * False for both a pending decision and a cancellation. WatchRequests carries open forms.
+   *
+   * @generated from field: bool answered = 2;
+   */
+  answered: boolean;
+
+  /**
+   * The candidate products of a products question, in the order offered.
+   *
+   * @generated from field: repeated string product_labels = 3;
+   */
+  productLabels: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportScopeChoice.
+ * Use `create(ImportScopeChoiceSchema)` to create a new message.
+ */
+export declare const ImportScopeChoiceSchema: GenMessage<ImportScopeChoice>;
 
 /**
  * RepositorySetupState is whether a set-up clones or failed.

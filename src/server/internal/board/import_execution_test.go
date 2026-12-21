@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
@@ -158,6 +159,17 @@ func testImportInventory(t *testing.T, scenario string) {
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || gap != "" {
 				t.Fatal(gap, err)
 			}
+			// The progress counts the screen that the check passes, not each observation row.
+			measured := &webv1.GetImportProgressResponse{}
+			if err := screenMeasures(ctx, tx, "p1", nil, measured); err != nil {
+				return err
+			}
+			if got := measured.ScreensRecorded; got.Count != 2 || got.TotalKnown {
+				t.Fatal("wrong recorded screens", got)
+			}
+			if got := measured.ScreensVerified; got.Count != 1 || got.TotalKnown {
+				t.Fatal("wrong verified screens", got)
+			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission+1, r.Scope[:], checks); err != nil || gap == "" {
 				t.Fatal("stale proof reused", err)
 			}
@@ -207,11 +219,23 @@ func testImportInventory(t *testing.T, scenario string) {
 			return nil
 		}
 		if scenario == "progress" {
+			assertProgress := func(want uint32, stale bool) {
+				t.Helper()
+				var progress webv1.GetImportProgressResponse
+				if err := screenMeasures(ctx, tx, "p1", nil, &progress); err != nil {
+					t.Fatal(err)
+				}
+				if len(progress.Parts) != 2 || progress.Parts[0].AcceptanceStale != stale || progress.Parts[0].SprintId != id || progress.Parts[0].ScreensVerified.Count+progress.Parts[1].ScreensVerified.Count != want ||
+					progress.ScreensVerified.Count != want || progress.ScreensVerified.Total != 2 || !progress.ScreensVerified.TotalKnown {
+					t.Fatal("screen evidence did not follow the submission", &progress)
+				}
+			}
 			original := r.Submission
 			for i, target := range []string{"screen:home", "screen:settings"} {
 				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"incomplete":true}`); err != nil {
 					return err
 				}
+				assertProgress(uint32(i), false)
 				r, err = PrepareImportReview(ctx, tx, lead, builder1)
 				if err != nil || r.Previous != "reviewer-2" || r.Submission != original || !strings.Contains(r.Brief, fmt.Sprintf("(%d remaining)", 2-i)) {
 					t.Fatal("lost reviewer or progress", r.Previous, err)
@@ -222,6 +246,7 @@ func testImportInventory(t *testing.T, scenario string) {
 				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
 					return err
 				}
+				assertProgress(uint32(i+1), false)
 			}
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
 				return err
@@ -229,6 +254,30 @@ func testImportInventory(t *testing.T, scenario string) {
 			var phase string
 			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
 				t.Fatal(phase, err)
+			}
+			assertProgress(2, false)
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+				return err
+			}
+			assertProgress(0, true)
+			// Restore the accepted record and add a second assignment that
+			// requires an interaction on home. Only settings is fully verified.
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=1"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ SELECT 'peer',project_id,repository_id,2,'Shared','- [screens:1] Click the home page.',priority,'verify',lane,rank+1,depends_on,plan,workflow_sha256 FROM sprints WHERE id=$1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('peer',1,'inventory','Screens: home',false)`); err != nil {
+				return err
+			}
+			var shared webv1.GetImportProgressResponse
+			if err := screenMeasures(ctx, tx, "p1", nil, &shared); err != nil {
+				return err
+			}
+			if len(shared.Parts) != 3 || shared.ScreensVerified.Count != 1 || shared.ScreensVerified.Total != 2 || shared.ScreensRecorded.Count != 2 {
+				t.Fatal("shared screen passed before both checks", &shared)
 			}
 			return nil
 		}
