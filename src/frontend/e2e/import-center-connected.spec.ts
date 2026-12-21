@@ -3,6 +3,7 @@ import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { RequestService } from '@lgtm/api/requests';
 import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { SessionService } from '@lgtm/api/session';
 import { WorkService } from '@lgtm/api/work';
@@ -91,6 +92,9 @@ const fixture = test.extend<{ connected: { origin: string; architecture: ReturnT
       controlledAgentWatch(WorkService.method.watchPosts).register(router);
       controlledAgentWatch(AgentService.method.watchThread).register(router);
       controlledAgentWatch(AgentService.method.watchHarnessChoices).register(router);
+      router.rpc(RequestService.method.getImportExtrasInventory, ({ projectId }) => ({
+        inventory: { repositoryGuide: projectId === 'confirmed' ? 'The committed guide.' : '' },
+      }));
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow: { phases: [{ id: 'define', first: true }] } }));
       architecture.register(router);
       let summaries = 0;
@@ -122,7 +126,11 @@ fixture('a delivered import reopens from its phase and keeps every reached addre
   const base = connected.origin + '/#/p/delivered/center';
   await page.goto(base);
   await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  await expect(page.locator('.mc-talk')).toBeVisible();
   await step(page, 'Discover').click();
+  await expect(page.locator('.mc-talk')).toHaveCount(0);
+  await expect(page.locator('.ic-nav .tab').first()).toHaveText('Import center');
+  await expect(page.locator('.ic-nav .tab')).toHaveCount(8);
   await expect(page).toHaveURL(base + '/discover');
   await page.getByRole('button', { name: 'Choose products', exact: true }).click();
   await expect(page).toHaveURL(base + '/products');
@@ -161,6 +169,10 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
     await expect(page).toHaveURL(base + id + '/center/extras');
     await expect(step(page, 'Import')).toBeDisabled();
     await expect(page.locator('.ex-foot')).toContainText(id === 'finished' ? 'Extras are saved.' : 'The requirements are ready for approval.');
+    // The expired request leaves only candidate names. The inventory confirms the guide independently.
+    const items = page.locator('.ex-done li');
+    await expect(items).toHaveText(id === 'confirmed' ? ['Architecture map', 'Repository guide', 'Workspace on Machine']
+      : ['Architecture map', 'Workspace on Machine']);
     await expect(page.locator('.ex-foot a')).toHaveAttribute('href', '#/p/' + id + '/end-result');
   }
   for (const id of ['cancelled', 'gap', 'interrupted']) {

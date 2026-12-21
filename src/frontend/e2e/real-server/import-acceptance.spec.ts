@@ -69,7 +69,7 @@ test('an approved import requires all three checks even without child tasks', as
   await save.click();
   await expect(page.getByText('Extras skipped', exact)).toBeVisible();
   await release(request, 'extras-saved');
-  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
+  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
   const requirements = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(requirements).toContainText(checks[2]!);
   await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();

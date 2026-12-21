@@ -5,6 +5,7 @@ import { cx, href, Icon } from '../../lib';
 import { t } from '../../texts';
 import { jobRunning } from '../../server/architecture';
 import { failureText, jobEndedBadly, scanShare } from '../architecture/logic';
+import { selectedProducts } from './products-logic';
 import { DiscoveryMap, useDiscoveryMap } from './discover-map';
 import type { StepId, StepProps } from './index';
 import '../../css/import-discover.css';
@@ -50,6 +51,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const architecture = parts.find(p => p.part === 'architecture');
   const name = s.repos.find(r => r.id === project.repo)?.name ?? project.name;
   const single = skipped && parts.some(p => p.part === 'products' && ['reported', 'reused'].includes(p.state));
+  const selected = selectedProducts(s, project);
   const map = useDiscoveryMap(s, project, name, architecture?.jobId ?? '', single);
   const job = architecture && map.job;
   const stopped = !settled && discoveryStopped(s, project);
@@ -94,6 +96,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       </section>}
       <section class="dc-sec">
         <h3>{t('import_center.discover.parts')}</h3>
+        {selected && <span class="muted">{t('import_center.discover.selected', { products: selected })}</span>}
         {map.products.length ? map.products.map(label => <div class="dc-product" key={label}><Icon name="package" size={15} />{label}</div>)
           : <p class="muted">{t('import_center.discover.nothing')}</p>}
       </section>
@@ -124,6 +127,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
       <footer class="dc-next">
         {running && <p class="dc-log" role="status">› {job && jobRunning(job) && job.activity || t('import_center.discover.state.working')}</p>}
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}
+        {s.server.agentMode && <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>}
         {nextStep && <button type="button" class="btn primary" onClick={next}>
           {t(nextStep === 'products' ? 'import_center.discover.choose' : 'import_center.step.extras')}<Icon name="arrow-right" size={14} />
         </button>}

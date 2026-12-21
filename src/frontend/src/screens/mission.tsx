@@ -801,9 +801,9 @@ export function StageMark({ mid }: { s: State; project: Project; mid?: Component
 // `list` says whether the chosen view shows its own list on the far right.
 interface ProjectShellProps {
   s: State; project: Project; path: string; home?: boolean; tabrow?: ComponentChildren; other?: ComponentChildren;
-  flush?: boolean; focus?: boolean; list?: boolean; children?: ComponentChildren;
+  flush?: boolean; focus?: boolean; talkOpen?: boolean; list?: boolean; children?: ComponentChildren;
 }
-export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, list = true, children }: ProjectShellProps) {
+export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, talkOpen, list = true, children }: ProjectShellProps) {
   const lead = leadOf(s, project); const d = defineOf(s, project.id);
   // A project of the real workspace shows its lead through the thread watch of the session.
   const real = !!s.server.agentMode; const scope = real ? captureSession() : null;
@@ -823,8 +823,8 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     const hi = (end?.offsetParent ? end.getBoundingClientRect().left : r.right) - 16; const lo = (start ? start.getBoundingClientRect().right : r.left) + 10;
     if (t.right > hi) row.scrollLeft += t.right - hi; else if (t.left < lo) row.scrollLeft -= lo - t.left;
   }, [path, narrow]);
-  const talk = !focus && (narrow ? pane === 'talk' : s.prefs.panelOpen || !!other);
-  const side = focus || !narrow || pane === 'doc';
+  const talk = talkOpen ?? (!focus && (narrow ? pane === 'talk' : s.prefs.panelOpen || !!other));
+  const side = focus || !narrow || (talkOpen === undefined ? pane === 'doc' : !talkOpen);
   // The divider between the two parts drags. It needs the widths that are on the page now.
   const both = talk && side && !narrow;
   const cols = useRef<HTMLDivElement>(null); const talkEl = useRef<HTMLElement>(null); const [box, setBox] = useState({ talk: 520, all: 1200 });

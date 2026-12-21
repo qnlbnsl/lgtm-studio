@@ -85,6 +85,13 @@ export function productsOf(s: State, project: Project): ProductsView | null {
   return record ? ofServer(request, record) : ofSample(request);
 }
 
+/** The snapshot names candidates. Only a recorded answer identifies the selected products. */
+export function selectedProducts(s: State, project: Project): string {
+  const view = productsOf(s, project);
+  const labels = view?.recorded.map(i => view.products[i]?.label).filter(Boolean) ?? [];
+  return new Intl.ListFormat('en').format(labels);
+}
+
 /** Only the lead's explicit determination settles Products without an owner question. */
 export function skipsProducts(s: State, project: Project): boolean {
   return !!project.importDiscovery?.some((part) => part.part === 'products' && part.singleProduct)

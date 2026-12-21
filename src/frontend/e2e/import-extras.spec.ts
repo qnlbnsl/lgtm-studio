@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
@@ -34,6 +35,9 @@ test.describe('Extras step', () => {
         await expect(region).toBeVisible();
         expect(await region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       }
+      await expect(page.locator('.ex-done li')).toHaveText(['Architecture map', 'Repository guide', /Workspace on .+/, 'Web app, Server, and Client']);
+      await expect(page.locator('.ex-foot .ex-chip')).toHaveText(['Now 3', 'As you go 1', 'Skip 2']);
+      await checkImportLayout(page, test.info(), 'extras');
       await expect(grid).toContainText('No screens');
       await expect(grid.getByRole('radio')).toHaveCount(18);
       await expect(grid.locator('input:checked')).toHaveCount(6);

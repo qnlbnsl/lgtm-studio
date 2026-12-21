@@ -20,10 +20,13 @@ export function ProgressStep({ s, project }: StepProps) {
   const { groups, overall, loading, decision } = buildProgress(input);
   const count = (timing: Timing) => input.cells.filter(c => c.timing === timing).length;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
-    {decision && <div class="ip-decision">{t('import_center.progress.choices', {
-      now: count(Timing.NOW), later: count(Timing.AS_YOU_GO), skip: count(Timing.SKIP),
-    })}</div>}
     {overall && <OverallCard o={overall} />}
+    {(decision || s.server.agentMode) && <div class="ip-scope">
+      {decision && <div class="ip-decision">{t('import_center.progress.choices', {
+        now: count(Timing.NOW), later: count(Timing.AS_YOU_GO), skip: count(Timing.SKIP),
+      })}</div>}
+      {s.server.agentMode && <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>}
+    </div>}
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
     {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}
     {groups.map((g) => <Group key={g.id} g={g} />)}

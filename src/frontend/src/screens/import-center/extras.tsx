@@ -1,5 +1,7 @@
 // Extras keeps one timing per offered component and part, independent of the visible grouping.
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { machineOf } from '../../data';
+import { selectedProducts } from './products-logic';
 import type { StepProps } from './index';
 import { Icon, cx, href } from '../../lib';
 import { t } from '../../texts';
@@ -12,11 +14,11 @@ import {
 import { discoveryRunning, discoveryStopped } from './discover';
 import { sampleExtras } from './extras-sample';
 import { sampleProductScope, storeChoice } from './extras-answers';
-import { CellPanel, Complexity, Time, capName, firstUse, options, timingClass, timingIcon, timingName } from './extras-parts';
+import { CellPanel, Complexity, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
 
-type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: ExtrasComponent[]; caps: Cap[] };
+type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: ExtrasComponent[]; caps: Cap[]; guide: boolean };
 
 /** Live request changes trigger a refresh, but never decide which paths are in scope. */
 function useExtras({ s, project }: StepProps) {
@@ -28,29 +30,46 @@ function useExtras({ s, project }: StepProps) {
   useEffect(() => {
     if (!key.remote) return;
     let current = true;
-    const publish = (status: Scan['status'], components: ExtrasComponent[] = [], caps: Cap[] = []) => {
-      if (current) setResponse({ key, scan: { status, components, caps } });
+    const publish = (status: Scan['status'], components: ExtrasComponent[] = [], caps: Cap[] = [], guide = false) => {
+      if (current) setResponse({ key, scan: { status, components, caps, guide } });
     };
     importExtrasInventory(key.id).then(result => {
       const components = offeredComponents(result);
       if (!components) return publish(result.productsPending ? 'pending' : 'failed');
-      publish('ready', components, allowedCaps(result.allowedParts));
+      publish('ready', components, allowedCaps(result.allowedParts), !!result.inventory?.repositoryGuide);
     }).catch(() => publish('failed'));
     return () => { current = false; };
   }, [key]);
   if (remote) {
-    const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [], caps: [] };
+    const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [], caps: [], guide: false };
     return { ...scan, refresh: () => retry(n => n + 1) };
   }
   const scope = sampleProductScope(s, project);
   const components = scope ? sampleExtras.filter(c => scope.paths.has(c.path)).map(c => ({ ...c, shared: scope.shared.has(c.path) })) : sampleExtras;
-  return { components, caps: CAPS, status: scope?.pending ? 'pending' as const : 'ready' as const, refresh: undefined };
+  return { components, caps: CAPS, guide: true, status: scope?.pending ? 'pending' as const : 'ready' as const, refresh: undefined };
+}
+
+function BasicImport({ s, project, guide }: Pick<StepProps, 's' | 'project'> & { guide: boolean }) {
+  const machine = machineOf(s, project.machine)?.name;
+  const items = [
+    t('import_center.extras.map'),
+    guide && t('import_center.extras.guide'),
+    machine && t('import_center.extras.workspace', { machine }),
+    selectedProducts(s, project),
+  ];
+  return <div class="ex-done">
+    <span class="ex-check"><Icon name="check" size={20} /></span>
+    <div>
+      <b>{t('import_center.extras.done_title')}</b>
+      <ul>{items.map(item => item && <li key={item}><Icon name="circle-check" size={13} />{item}</li>)}</ul>
+    </div>
+  </div>;
 }
 
 export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const { s, project, next, settled } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
-  const { components, caps, status, refresh } = useExtras(props);
+  const { components, caps, guide, status, refresh } = useExtras(props);
   const unavailable = status !== 'ready';
   const saved = project.importExtras;
   const [draft, setDraft] = useState(() => new Map<string, Timing>());
@@ -72,7 +91,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const total = combine(items);
   const later = matching(Timing.AS_YOU_GO);
   const skipped = matching(Timing.SKIP);
-  const shown = rows.find(r => r.key === focus) ?? available[0];
+  const shown = rows.find(r => r.key === focus) ?? available.find(r => r.cap === 'ui') ?? available[0];
   const choose = (targets: ExtraRow[], value: Timing) => {
     if (locked) return;
     setDraft(previous => {
@@ -89,6 +108,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
     if (!stored) { setBusy(false); setFailed(true); return; }
     setConfirmed(true);
   };
+  const chip = (value: Timing) => <span class={cx('ex-chip', timingClass(value))}>
+    <Icon name={timingIcon(value)} size={12} />{timingName(value)} <b>{matching(value).length}</b>
+  </span>;
   const action = s.server.agentMode ? t('import_center.extras.save')
     : items.length ? t('import_center.extras.start_now', { count: items.length })
     : later.length ? t('import_center.extras.start_go') : t('import_center.extras.start_skip');
@@ -100,10 +122,9 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
     part.part === 'architecture' ? part.state === 'mapped' || part.state === 'reused' : part.state === 'reported' || part.state === 'reused');
   return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
-      {complete ? <div class="ex-done"><Icon name="circle-check" size={18} /><div>
-        <b>{t(architecture ? 'import_center.extras.done_title' : 'import_center.extras.discovery_complete')}</b>
-        {architecture && <span>{t('import_center.extras.done_text')}</span>}
-      </div></div> : <p class="ex-note" role="status">
+      {complete && architecture && <BasicImport s={s} project={project} guide={guide} />}
+      {complete && !architecture && <div class="ex-done"><Icon name="circle-check" size={18} /><b>{t('import_center.extras.discovery_complete')}</b></div>}
+      {!complete && <p class="ex-note" role="status">
         {stopped ? t('import_center.discover.stopped', { name: repoName }) : running ? t('import_center.extras.discovery_pending')
           : architecture && !['mapped', 'reused'].includes(architecture.state)
             ? t('import_center.discover.incomplete', { name: repoName }) : t('import_center.extras.discovery_incomplete')}
@@ -139,12 +160,11 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
       <footer class="ex-foot">
         {!unavailable && <>
           <div class="ex-foot-sum">
-            {options.map(value => <span key={value} class={cx('ex-chip', timingClass(value))}>
-              <Icon name={timingIcon(value)} size={12} />{timingName(value)} <b>{matching(value).length}</b>
-            </span>)}
+            {chip(Timing.NOW)}
+            {total ? <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>
+              : <span>{t(items.length ? 'import_center.extras.unknown' : saved && !later.length ? 'import_center.extras.skipped' : 'import_center.extras.nothing_up_front')}</span>}
           </div>
-          <div class="ex-foot-sum">{total ? <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>
-            : t(items.length ? 'import_center.extras.unknown' : saved && !later.length ? 'import_center.extras.skipped' : 'import_center.extras.nothing_up_front')}</div>
+          <div class="ex-foot-sum">{chip(Timing.AS_YOU_GO)}{chip(Timing.SKIP)}</div>
         </>}
         {failed && <p class="ex-error" role="alert">{t('import_center.extras.failed')}</p>}
         {saved && !settled && <p role="status">{t(project.importScopeReady ? 'import_center.extras.ready' : 'import_center.extras.waiting')}</p>}

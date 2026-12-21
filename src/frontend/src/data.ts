@@ -329,6 +329,11 @@ export function seed(): Omit<State, SeededSlices> {
 
   // The sample's tool calls are written as one row of lines, and turned into the live shape below.
   const threads: Record<Id, ThreadItem[]> = {
+    'importlgtm-lead': [
+      { id: 'import-map', type: 'agent', ts: at(90 * MIN), text: 'I mapped 2,310 files and found four products. The repository guide is ready.' },
+      { id: 'import-scope', type: 'agent', ts: at(79 * MIN), text: 'The import covers the Web app, Server, and Client. They share the SDK, so I will count it once.' },
+      { id: 'import-preview', type: 'agent', ts: at(11 * MIN), text: 'The frontend has 38 screens. The sign-in preview needs a test account with sample data.', requests: ['q-import-previews'] },
+    ],
     'lgtm-repo': [
       { id: 'r1', type: 'user', ts: at(6 * DAY), text: 'Here is what I want from this repository next. Steer a project through its lead. Stop being asked for the same approval twice. Answer from my phone. Run agents on a second machine.' },
       { id: 'r2', type: 'agent', ts: at(6 * DAY - 9 * MIN), text: 'I read master and the open issues. I put your four goals on the plan and added one of my own: the navigation has to land first, because the other three link into it.\n\nI made three projects: **Agent console**, **Standing permission rules** and **Phone companion**. Each has its own lead and its own branch. I made no project for the second machine yet. It needs the client package, and Agent console is still changing that package.' },

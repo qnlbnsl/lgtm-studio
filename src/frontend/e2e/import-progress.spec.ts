@@ -3,6 +3,7 @@ import { ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { ImportProgressPartSchema } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
+import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test } from './support/repository-server';
 
 // The Import step of the Import center, in sample mode, on the sample import project of this repository.
@@ -36,6 +37,11 @@ async function openDiscovery(page: Page, origin: string) {
       { id: 'q-import-font', ...question, title: 'The preview needs a font licence.', body: 'The original font is unavailable on this machine.', createdAt: now - 5 * minute,
         options: [{ id: 'fallback', label: 'A substitute font', primary: true }, { id: 'later', label: 'The preview can wait' }] },
     );
+    window.lgtm.store.state.threads[lead.id].push({
+      id: 'import-questions', type: 'agent', ts: now - 5 * minute,
+      text: 'The server tests need a database and the preview needs a font. The other work can continue.',
+      requests: ['q-import-database', 'q-import-font'],
+    });
     location.hash = '#/p/' + id + '/center/discover';
   }, PROJECT);
   const stepper = page.getByRole('list', { name: 'Import steps', exact: true });
@@ -102,6 +108,10 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
     const running = step.getByRole('list', { name: 'Running', exact: true });
+    await page.locator('.mc-dock-head').click();
+    await page.locator('.mc-dock').getByText('The server tests need a database.', { exact: true }).click();
+    await expect(page.locator('.mc-dock').getByText('A disposable database')).toBeVisible();
+    await checkImportLayout(page, test.info(), 'import');
     await expect(running).toContainText('Test suites · Frontend');
     await expect(running.locator('[data-measure="tests_mapped"]')).toContainText('20');
     await expect(running.locator('[data-measure="tests_run"]')).toContainText('12 of 20 (60%)');
