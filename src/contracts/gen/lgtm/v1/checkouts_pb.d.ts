@@ -2195,6 +2195,28 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated string dependencies = 5;
    */
   dependencies: string[];
+
+  /**
+   * Test cases found by a bounded pattern count over the sampled test files.
+   *
+   * @generated from field: uint32 tests = 6;
+   */
+  tests: number;
+
+  /**
+   * Files that look like screens, such as a page or a view of a user interface framework.
+   *
+   * @generated from field: uint32 screens = 7;
+   */
+  screens: number;
+
+  /**
+   * True when the scan could not read every test file or screen candidate of the component. Its counts are then
+   * a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+   *
+   * @generated from field: bool counts_partial = 8;
+   */
+  countsPartial: boolean;
 };
 
 /**
@@ -2202,6 +2224,53 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
  * Use `create(ArchitectureComponentSchema)` to create a new message.
  */
 export declare const ArchitectureComponentSchema: GenMessage<ArchitectureComponent>;
+
+/**
+ * The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
+ *
+ * @generated from message lgtm.v1.ImportPartEstimate
+ */
+export declare type ImportPartEstimate = Message<"lgtm.v1.ImportPartEstimate"> & {
+  /**
+   * @generated from field: lgtm.v1.ImportPart part = 1;
+   */
+  part: ImportPart;
+
+  /**
+   * The component that the entry covers. Empty for a part of the whole repository.
+   *
+   * @generated from field: string component = 2;
+   */
+  component: string;
+
+  /**
+   * What the range was multiplied from: files, tests or screens. Zero for a fixed part.
+   *
+   * @generated from field: uint32 count = 3;
+   */
+  count: number;
+
+  /**
+   * @generated from field: uint32 minutes_low = 4;
+   */
+  minutesLow: number;
+
+  /**
+   * @generated from field: uint32 minutes_high = 5;
+   */
+  minutesHigh: number;
+
+  /**
+   * @generated from field: lgtm.v1.ImportComplexity complexity = 6;
+   */
+  complexity: ImportComplexity;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportPartEstimate.
+ * Use `create(ImportPartEstimateSchema)` to create a new message.
+ */
+export declare const ImportPartEstimateSchema: GenMessage<ImportPartEstimate>;
 
 /**
  * A bounded, data-only view of the selected checkout.
@@ -2363,6 +2432,25 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: bytes asset_index = 27;
    */
   assetIndex: Uint8Array;
+
+  /**
+   * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
+   *
+   * @generated from field: uint32 tests = 28;
+   */
+  tests: number;
+
+  /**
+   * @generated from field: uint32 screen_files = 29;
+   */
+  screenFiles: number;
+
+  /**
+   * Set by the server on a reply to the website. The client does not send it.
+   *
+   * @generated from field: repeated lgtm.v1.ImportPartEstimate estimates = 30;
+   */
+  estimates: ImportPartEstimate[];
 };
 
 /**
@@ -3062,6 +3150,90 @@ export enum ConflictChoice {
  * Describes the enum lgtm.v1.ConflictChoice.
  */
 export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
+
+/**
+ * A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
+ *
+ * @generated from enum lgtm.v1.ImportPart
+ */
+export enum ImportPart {
+  /**
+   * @generated from enum value: IMPORT_PART_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: IMPORT_PART_DISCOVERY = 1;
+   */
+  DISCOVERY = 1,
+
+  /**
+   * @generated from enum value: IMPORT_PART_GUIDE = 2;
+   */
+  GUIDE = 2,
+
+  /**
+   * @generated from enum value: IMPORT_PART_WORKSPACE = 3;
+   */
+  WORKSPACE = 3,
+
+  /**
+   * @generated from enum value: IMPORT_PART_TESTS = 4;
+   */
+  TESTS = 4,
+
+  /**
+   * @generated from enum value: IMPORT_PART_INTERFACE = 5;
+   */
+  INTERFACE = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportPart.
+ */
+export declare const ImportPartSchema: GenEnum<ImportPart>;
+
+/**
+ * The score of a part on a labelled scale. The number of each value is its score from 1 to 5.
+ *
+ * @generated from enum lgtm.v1.ImportComplexity
+ */
+export enum ImportComplexity {
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_TRIVIAL = 1;
+   */
+  TRIVIAL = 1,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_SMALL = 2;
+   */
+  SMALL = 2,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_MODERATE = 3;
+   */
+  MODERATE = 3,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_LARGE = 4;
+   */
+  LARGE = 4,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_VERY_LARGE = 5;
+   */
+  VERY_LARGE = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportComplexity.
+ */
+export declare const ImportComplexitySchema: GenEnum<ImportComplexity>;
 
 /**
  * The committed setup is checked separately from the bounded source scan.

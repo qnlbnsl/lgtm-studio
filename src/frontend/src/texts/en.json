@@ -7042,8 +7042,8 @@
     "other": "{count} files are reused"
   },
   "architecture.start.fact_agent": "Agent step",
-  "architecture.start.fact_agent_value": "{tokens} tokens",
-  "architecture.start.fact_agent_none": "No agent, no tokens",
+  "architecture.start.fact_agent_value": "{time}",
+  "architecture.start.fact_agent_none": "No agent",
   "architecture.start.who_names_the_parts": "Who names the parts",
   "architecture.start.with_agent": "The Architecture agent reviews the structure",
   "architecture.start.with_agent_hint": "The agent chooses the boundaries and explains them. This uses tokens of the chosen account.",

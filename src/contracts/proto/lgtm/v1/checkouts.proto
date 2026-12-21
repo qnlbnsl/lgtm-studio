@@ -842,6 +842,45 @@ message ArchitectureComponent {
   uint32 lines = 3;
   repeated string examples = 4;
   repeated string dependencies = 5;
+  // Test cases found by a bounded pattern count over the sampled test files.
+  uint32 tests = 6;
+  // Files that look like screens, such as a page or a view of a user interface framework.
+  uint32 screens = 7;
+  // True when the scan could not read every test file or screen candidate of the component. Its counts are then
+  // a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+  bool counts_partial = 8;
+}
+
+// A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
+enum ImportPart {
+  IMPORT_PART_UNSPECIFIED = 0;
+  IMPORT_PART_DISCOVERY = 1;
+  IMPORT_PART_GUIDE = 2;
+  IMPORT_PART_WORKSPACE = 3;
+  IMPORT_PART_TESTS = 4;
+  IMPORT_PART_INTERFACE = 5;
+}
+
+// The score of a part on a labelled scale. The number of each value is its score from 1 to 5.
+enum ImportComplexity {
+  IMPORT_COMPLEXITY_UNSPECIFIED = 0;
+  IMPORT_COMPLEXITY_TRIVIAL = 1;
+  IMPORT_COMPLEXITY_SMALL = 2;
+  IMPORT_COMPLEXITY_MODERATE = 3;
+  IMPORT_COMPLEXITY_LARGE = 4;
+  IMPORT_COMPLEXITY_VERY_LARGE = 5;
+}
+
+// The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
+message ImportPartEstimate {
+  ImportPart part = 1;
+  // The component that the entry covers. Empty for a part of the whole repository.
+  string component = 2;
+  // What the range was multiplied from: files, tests or screens. Zero for a fixed part.
+  uint32 count = 3;
+  uint32 minutes_low = 4;
+  uint32 minutes_high = 5;
+  ImportComplexity complexity = 6;
 }
 
 // The committed setup is checked separately from the bounded source scan.
@@ -894,6 +933,11 @@ message RepositoryInventory {
   bool targeted_import = 26;
   // Sent to the server for a full restore, never sent on a chat check.
   bytes asset_index = 27;
+  // Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
+  uint32 tests = 28;
+  uint32 screen_files = 29;
+  // Set by the server on a reply to the website. The client does not send it.
+  repeated ImportPartEstimate estimates = 30;
 }
 
 message ImportLeadChoice {

@@ -3483,9 +3483,9 @@ type ArchitectureEstimate struct {
 	// How long the scan on the client is expected to take, in seconds. The scan uses no model.
 	ScanSecondsLow  uint32 `protobuf:"varint,5,opt,name=scan_seconds_low,json=scanSecondsLow,proto3" json:"scan_seconds_low,omitempty"`
 	ScanSecondsHigh uint32 `protobuf:"varint,6,opt,name=scan_seconds_high,json=scanSecondsHigh,proto3" json:"scan_seconds_high,omitempty"`
-	// How many tokens the agent step is expected to use on the chosen account.
-	AgentTokensLow  uint64 `protobuf:"varint,7,opt,name=agent_tokens_low,json=agentTokensLow,proto3" json:"agent_tokens_low,omitempty"`
-	AgentTokensHigh uint64 `protobuf:"varint,8,opt,name=agent_tokens_high,json=agentTokensHigh,proto3" json:"agent_tokens_high,omitempty"`
+	// How long the agent step is expected to take, in minutes. Only time is estimated.
+	AgentMinutesLow  uint32 `protobuf:"varint,7,opt,name=agent_minutes_low,json=agentMinutesLow,proto3" json:"agent_minutes_low,omitempty"`
+	AgentMinutesHigh uint32 `protobuf:"varint,8,opt,name=agent_minutes_high,json=agentMinutesHigh,proto3" json:"agent_minutes_high,omitempty"`
 	// The files that the client already holds from an earlier scan and will not read again.
 	FilesCached   uint32 `protobuf:"varint,9,opt,name=files_cached,json=filesCached,proto3" json:"files_cached,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3564,16 +3564,16 @@ func (x *ArchitectureEstimate) GetScanSecondsHigh() uint32 {
 	return 0
 }
 
-func (x *ArchitectureEstimate) GetAgentTokensLow() uint64 {
+func (x *ArchitectureEstimate) GetAgentMinutesLow() uint32 {
 	if x != nil {
-		return x.AgentTokensLow
+		return x.AgentMinutesLow
 	}
 	return 0
 }
 
-func (x *ArchitectureEstimate) GetAgentTokensHigh() uint64 {
+func (x *ArchitectureEstimate) GetAgentMinutesHigh() uint32 {
 	if x != nil {
-		return x.AgentTokensHigh
+		return x.AgentMinutesHigh
 	}
 	return 0
 }
@@ -8740,16 +8740,16 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x06change\"|\n" +
 	"#EstimateArchitectureAnalysisRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x120\n" +
-	"\bcheckout\x18\x02 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\"\xc3\x02\n" +
+	"\bcheckout\x18\x02 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\"\xc7\x02\n" +
 	"\x14ArchitectureEstimate\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05bytes\x18\x02 \x01(\x04R\x05bytes\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\tR\brevision\x12\x14\n" +
 	"\x05dirty\x18\x04 \x01(\bR\x05dirty\x12(\n" +
 	"\x10scan_seconds_low\x18\x05 \x01(\rR\x0escanSecondsLow\x12*\n" +
-	"\x11scan_seconds_high\x18\x06 \x01(\rR\x0fscanSecondsHigh\x12(\n" +
-	"\x10agent_tokens_low\x18\a \x01(\x04R\x0eagentTokensLow\x12*\n" +
-	"\x11agent_tokens_high\x18\b \x01(\x04R\x0fagentTokensHigh\x12!\n" +
+	"\x11scan_seconds_high\x18\x06 \x01(\rR\x0fscanSecondsHigh\x12*\n" +
+	"\x11agent_minutes_low\x18\a \x01(\rR\x0fagentMinutesLow\x12,\n" +
+	"\x12agent_minutes_high\x18\b \x01(\rR\x10agentMinutesHigh\x12!\n" +
 	"\ffiles_cached\x18\t \x01(\rR\vfilesCached\"a\n" +
 	"$EstimateArchitectureAnalysisResponse\x129\n" +
 	"\bestimate\x18\x01 \x01(\v2\x1d.lgtm.v1.ArchitectureEstimateR\bestimate\"\xb6\x02\n" +
