@@ -7,14 +7,10 @@ import (
 	"connectrpc.com/connect"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 )
 
 func TestRemoveLocalRepositoryPreservesProjectHistory(t *testing.T) {
 	f := newSetupFixture(t)
-	if err := f.db.Migrate(t.Context(), setupParts(agents.Migrations())...); err != nil {
-		t.Fatal(err)
-	}
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)
 	f.addFolder(t, f.machine, repository, "/work/local-two", nil)

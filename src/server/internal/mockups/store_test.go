@@ -6,6 +6,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
-	db := migrated.NewStore(t, "mockup_check", projects.Migrations(), board.Migrations(), Migrations())
+	db := migrated.NewStore(t, "mockup_check", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Repo', 'main', true)"); err != nil {
 			return err

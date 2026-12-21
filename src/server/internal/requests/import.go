@@ -59,7 +59,7 @@ func importQuestion(items []string) *linkv1.QuestionAsked {
 func reserveImport(ctx context.Context, tx *store.Tx, projectID, agentID, requestID string) error {
 	tag, err := tx.Exec(ctx, `
 UPDATE repository_imports SET proposal_id=$3
-WHERE state='importing' AND EXISTS (
+WHERE state='importing' AND NOT `+importscope.DirectProjectSQL+` AND EXISTS (
  SELECT 1 FROM projects p WHERE p.id=$1 AND p.kind='repository' AND p.lead_agent_id=$2
  AND p.folder_id=repository_imports.folder_id AND p.repository_id=repository_imports.repository_id
  AND NOT p.deleted AND NOT p.archived)
@@ -90,9 +90,9 @@ func (s *Service) SetImportProjects(p *projects.Service) { s.imports = p }
 func (s *Service) missingImport(ctx context.Context, tx *store.Tx, agent, start string, turn int64) error {
 	var machine string
 	err := tx.QueryRow(ctx, `SELECT a.machine_id FROM agents a JOIN projects p ON p.id=a.project_id AND p.lead_agent_id=a.id
- JOIN repository_imports i ON i.repository_id=p.repository_id AND i.folder_id=p.folder_id
+ JOIN repository_imports ON repository_imports.repository_id=p.repository_id AND repository_imports.folder_id=p.folder_id
  WHERE a.id=$1 AND a.start_id=$2 AND a.last_answer_turn=$3 AND p.kind='repository'
- AND i.state='importing' AND NOT p.deleted AND NOT p.archived
+ AND repository_imports.state='importing' AND NOT `+importscope.DirectProjectSQL+` AND NOT p.deleted AND NOT p.archived
  AND NOT EXISTS(SELECT 1 FROM projects ip WHERE ip.import_source_agent_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM requests q WHERE q.agent_id=a.id AND q.by_tool AND q.open)`, agent, start, turn).Scan(&machine)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -6086,7 +6086,33 @@ The worker list and the website now keep that worker visible until the task is r
 The sample website uses the same rule for its local tasks.
 The worker history tests check visibility before and after the release of a claim.
 
-## 2507. A desktop connected to a plain HTTP server could not ask for the microphone
+## 2507. The import project displaced the repository chat
+
+Found and fixed on 2026-12-20 in Personal and Connect.
+The repository column showed an import link and a machine picker.
+The server also refused the first repository message while a direct import was active.
+The repository agent now starts on the first message in the main checkout.
+Its replies cannot close the import or propose it again.
+The import lead handles delivery without sending merge notices to the repository chat.
+
+## 2508. A console exception depended on the exact wording of a statement
+
+Found and fixed on 2026-12-20 in Personal and Connect.
+An independent reviewer accepted an exception for automatic focus inside a saved preview.
+The server expected different wording and failed both viewports.
+The reviewer now checks the agreed conditions for each exception.
+Only an explicit `[console:strict]` tag makes every console error block verification automatically.
+A blocked request, a crash, missing content or a failed interaction still prevents verification.
+Earlier verdicts stay in the review history.
+
+## 2509. Repository and preview fixtures omitted the worker tables
+
+Found and fixed on 2026-12-20 while testing repository chat and import verification.
+The test databases created the board or test runner before the agent tables they read.
+The fixtures now create the required tables before applying those migrations.
+The installed server schema is unchanged in both modes.
+
+## 2513. A desktop connected to a plain HTTP server could not ask for the microphone
 
 Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website; the macOS prompt itself is not yet checked on a Mac.
 

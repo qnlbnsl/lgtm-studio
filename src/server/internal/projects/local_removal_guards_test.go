@@ -8,15 +8,11 @@ import (
 	"connectrpc.com/connect"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 func TestRemoveLocalRepositoryWaitsForOpenMerges(t *testing.T) {
 	f := newSetupFixture(t)
-	if err := f.db.Migrate(t.Context(), setupParts(agents.Migrations())...); err != nil {
-		t.Fatal(err)
-	}
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)
 	project := f.seedRemovalProject(t, repository, false, false)
@@ -43,9 +39,6 @@ SELECT NOT archived AND folder_id = $2 FROM projects WHERE id = $1`, project, fo
 
 func TestRemoveLocalRepositoryAfterItsLastMachine(t *testing.T) {
 	f := newSetupFixture(t)
-	if err := f.db.Migrate(t.Context(), setupParts(agents.Migrations())...); err != nil {
-		t.Fatal(err)
-	}
 	repository := seedSprintFiveRepository(t, f.observer)
 	folder := f.addFolder(t, f.machine, repository, "/work/local", nil)
 	project := f.seedRemovalProject(t, repository, false, false)

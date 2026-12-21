@@ -273,6 +273,44 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if record.GetRevision() != 1 || protojson.Unmarshal([]byte(record.GetFragment()), &file) != nil || file.Path != design.File || file.Commit != head {
 				t.Fatalf("missing design record: %v", record)
 			}
+			// A normal conversation in the main checkout must neither create a
+			// second survey nor finish the direct import when its turn ends.
+			chat := &webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex",
+				Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY, Goal: "Where is the entry point?", ImportRepository: true}
+			if _, err := f.web.CreateProject(ctx, projectRequest(chat, "second-survey")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Fatalf("second survey: %v", err)
+			}
+			chat.ImportRepository = false
+			conversation, err := f.web.CreateProject(ctx, projectRequest(chat, "repository-chat"))
+			sqliteCheck(t, err)
+			start := peer.receive(t).GetCommand()
+			agent := start.GetStartAgent()
+			if agent.GetImportLead() || agent.GetWorktreeBranch() != "" || agent.GetGoal() != chat.Goal || agent.GetAgentId() != conversation.Msg.LeadAgentId || agent.GetAgentId() == lead.AgentId {
+				t.Fatalf("wrong repository agent: %v", agent)
+			}
+			resolution := conversation.Msg.GetModelResolution()
+			selection := &webv1.ModelObservedSelection{ResolutionId: resolution.Id, Selection: resolution.Selection, Placement: resolution.Placement}
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, SessionId: "repository", ObservedSelection: selection,
+			}}})
+			peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+			sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				_, err := reqs.AskOwner(ctx, tx, machine.ID, agent.AgentId, &linkv1.AskOwnerRequest{Question: "Start?", ImportDeliverables: []string{"Record screens"}})
+				if err == nil {
+					t.Fatal("a repository conversation proposed a second import")
+				}
+				return nil
+			}))
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
+				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, Turn: 1, ItemId: projectTestID(t),
+				Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT, Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: guide}},
+			}}})
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
+				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: selection,
+			}}})
+			if next := run("", "after-repository-chat", false); next.State != "importing" || next.ProposalOpen || next.ActiveImportProjectId != started.ActiveImportProjectId {
+				t.Fatalf("repository chat changed the import: %v", next)
+			}
 			const goal = "Add a book."
 			_, err = f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, Goal: goal}, "after-import-summary"))
 			sqliteCheck(t, err)

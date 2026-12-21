@@ -11,6 +11,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -73,7 +74,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	f := newCreateProjectFixture(t, base)
 	// A removal of a repository reads the previews, terminals, action runs and test runs.
 	if err := f.db.Migrate(t.Context(), setupParts()...); err != nil {
-		t.Fatal("The set-up fixture could not apply the migrations of the parts that a removal reads.")
+		t.Fatal(err)
 	}
 	f.applyLimit(t, f.machine, 4)
 	execProjectMigrationSQL(t, f.observer,
@@ -84,7 +85,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 // setupParts names every part that the database of a set-up fixture holds.
 func setupParts(more ...store.Migrations) []store.Migrations {
 	return append([]store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		requests.Migrations(), previews.Migrations(), terminals.Migrations(), actions.Migrations(), testruns.Migrations()}, more...)
+		requests.Migrations(), agents.Migrations(), previews.Migrations(), terminals.Migrations(), actions.Migrations(), testruns.Migrations()}, more...)
 }
 
 func (f *setupFixture) track(t *testing.T, link, key string) *webv1.Repository {

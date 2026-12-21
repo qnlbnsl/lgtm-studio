@@ -372,8 +372,13 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	// session crashes or the owner leaves a proposal unanswered.
 	_, agentRequest := AgentStart(ctx)
 	allowSurvey := handoff != nil || kind == projectKindWork && !agentRequest
+	// The owner can chat in the main checkout while a direct import works on
+	// its own branch. Never use this exception to start a second survey.
+	chat := kind == projectKindRepository && !msg.ImportRepository && !agentRequest
 	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND (state='committed' OR (state='importing' AND NOT $2)))", msg.RepositoryId, allowSurvey).Scan(&importing); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1
+ AND (state='committed' OR (state='importing' AND NOT $2 AND NOT ($3 AND `+importscope.DirectProjectSQL+`))))`,
+		msg.RepositoryId, allowSurvey, chat).Scan(&importing); err != nil {
 		return nil, err
 	}
 	if importing || msg.ImportRepository && kind != projectKindRepository {
