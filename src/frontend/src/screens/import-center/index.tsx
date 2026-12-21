@@ -4,10 +4,14 @@
 // The steps are Discover, Products, Extras and Import. Each step lives in its own file in this folder,
 // with its own stylesheet and its own block of texts, so the steps can be built side by side.
 // The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
-import { useState } from 'preact/hooks';
 import type { Project, State } from '../../types';
+import { useEffect } from 'preact/hooks';
+import { go, Icon, swap } from '../../lib';
+import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { requestRecordsReady, requestsOffered } from '../../server/requests';
+import { captureSession } from '../../server/sync';
 import { t } from '../../texts';
-import { DiscoverStep } from './discover';
+import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
 import { ProductsStep } from './products';
 import { ExtrasStep } from './extras';
 import { ProgressStep } from './progress';
@@ -25,26 +29,85 @@ export function isImportProject(project: Project): boolean {
   return project.kind === 'import';
 }
 
-/** The step the import has reached. */
-export function reachedStep(_s: State, _project: Project): StepId {
+// A cancelled form stays unresolved until the lead replaces it and the owner answers.
+// The project keeps this distinction even when the request watch drops an old form.
+function productsDecision(s: State, project: Project) {
+  const saved = project.importChoices?.find(c => c.kind === 'products');
+  const forms = s.requests.filter(r => r.project === project.id && r.importChoice === 'products');
+  if (forms.some(r => r.status === 'open')) return 'pending';
+  if (saved?.answered || forms.some(r => r.status === 'answered')) return 'answered';
+  return saved || forms.length ? 'pending' : 'absent';
+}
+
+// Only leaving Define confirms that the lead has finished asking scope questions.
+function scopeSettled(s: State, project: Project): boolean {
+  const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
+  return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
+}
+
+/** A single product has no question. A missing or interrupted report alone proves nothing. */
+export function skipsProducts(s: State, project: Project): boolean {
+  if (productsDecision(s, project) !== 'absent') return false;
+  if (scopeSettled(s, project)) return true;
+  return !discoveryRunning(project) && !discoveryStopped(s, project) && !!project.importDiscovery?.some(p =>
+    p.part === 'products' && (p.state === 'reported' || p.state === 'reused'));
+}
+
+export function reachedStep(s: State, project: Project): StepId {
+  if (scopeSettled(s, project)) return 'import';
+  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
+  const decision = productsDecision(s, project);
+  if (decision === 'pending') return 'products';
+  if (decision === 'answered' || skipsProducts(s, project)) return 'extras';
   return 'discover';
 }
 
-export function ImportCenter({ s, project }: { s: State; project: Project }) {
+const stepPath = (project: Project, step: StepId): string => `/p/${project.id}/center/${step}`;
+
+/** Both the tab row and the page use the same interpretation of the address. */
+export function importNavigation(s: State, project: Project, requested: string | undefined) {
   const reached = reachedStep(s, project);
-  const [shown, show] = useState<StepId>(reached);
-  const next = () => show(STEPS[Math.min(STEPS.indexOf(shown) + 1, STEPS.length - 1)]!);
-  const props: StepProps = { s, project, next };
-  return <div class="page ic" data-main>
-    <ol class="ic-steps" aria-label={t('import_center.steps')}>
-      {STEPS.map((id, i) => <li key={id} class={id === shown ? 'on' : STEPS.indexOf(reached) > i ? 'done' : ''}>
-        <button type="button" disabled={STEPS.indexOf(reached) < i} aria-current={id === shown ? 'step' : undefined} onClick={() => show(id)}>
-          <span class="ic-step-n">{i + 1}</span>{t(STEP_NAMES[id])}
+  const skipped = skipsProducts(s, project);
+  const reachedAt = STEPS.indexOf(reached);
+  const enabled = (step: StepId, index: number) => index <= reachedAt && !(step === 'products' && skipped);
+  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? reached;
+  const open = (step: StepId) => go(stepPath(project, step));
+  const nextStep = STEPS.find((step, i) => i > STEPS.indexOf(shown) && enabled(step, i));
+  const next = () => { if (nextStep) open(nextStep); };
+  // A deep link can arrive before either watch has sent its first snapshot.
+  const scope = captureSession();
+  const ready = !s.server.agentMode || ((!workOffered() || stageLoaded(project.id))
+    && (!requestsOffered() || !!scope && requestRecordsReady(scope)));
+  const replacement = ready && requested && requested !== shown ? stepPath(project, shown) : undefined;
+  return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
+}
+
+type Navigation = ReturnType<typeof importNavigation>;
+
+export function ImportSteps({ navigation }: { navigation: Navigation }) {
+  const { reachedAt, skipped, shown, open } = navigation;
+  return <ol class="ic-steps" aria-label={t('import_center.steps')}>
+    {STEPS.map((id, i) => {
+      const skip = id === 'products' && skipped;
+      const state = id === shown ? 'on' : skip ? 'skipped' : reachedAt > i ? 'done' : '';
+      return <li key={id} class={state}>
+        <button type="button" disabled={reachedAt < i || skip} aria-current={id === shown ? 'step' : undefined} onClick={() => open(id)}>
+          <span class="ic-step-n">{state === 'done' ? <Icon name="check" size={11} /> : i + 1}</span>{t(STEP_NAMES[id])}
+          {skip && <span class="ic-skipped">{t('import_center.step.skipped')}</span>}
         </button>
-      </li>)}
-    </ol>
+        {i < STEPS.length - 1 && <span class="ic-sep" aria-hidden="true" />}
+      </li>;
+    })}
+  </ol>;
+}
+
+export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
+  const { shown, next, nextStep, replacement, settled, skipped } = navigation;
+  useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
+  const props: StepProps = { s, project, next };
+  return <div class="ic" data-main>
     <div class="ic-body">
-      {shown === 'discover' ? <DiscoverStep {...props} />
+      {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
         : shown === 'extras' ? <ExtrasStep {...props} />
         : <ProgressStep {...props} />}

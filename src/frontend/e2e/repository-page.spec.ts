@@ -56,7 +56,7 @@ const docsProject: ProjectRecord = {
   mergeTarget: 'release/next', merge: { state: ProjectMergeState.MERGED, target: 'release/next', mergeCommit: 'f00dfeed' },
 };
 const started = timestampFromMs(Date.UTC(2026, 11, 1, 8));
-const agent = (id: string, project: ProjectRecord, role: AgentRole, more: Partial<AgentRecord> = {}): AgentRecord => ({
+const agent = (id: string, project: ProjectRecord, role: AgentRole, more: Partial<Omit<AgentRecord, '$typeName'>> = {}): AgentRecord => ({
   id, name: role === AgentRole.REPOSITORY_AGENT ? 'Repository agent' : 'Project lead', role, projectId: project.id!, clientId: machine.id,
   harness: 'claude', state: AgentState.IDLE, threadRevision: 1n, startedAt: started, ...more,
 });
@@ -148,12 +148,18 @@ const pageTest = test.extend<{ repositories: RepositoryRecord[]; peer: Peer & { 
 pageTest.use({ ignoreHTTPSErrors: true });
 
 /** Opens a page of the website and sends the first snapshots of the projects and the agents. */
-async function open(page: Page, peer: Peer, path: string, projectList: ProjectRecord[] = projects, agentList: AgentRecord[] = agents) {
+async function open(page: Page, peer: Peer & { websiteOrigin: string }, path: string, projectList: ProjectRecord[] = projects, agentList: AgentRecord[] = agents) {
   await page.goto(`${peer.websiteOrigin}/#${path}`);
   await expect.poll(() => peer.projects.attempts.length).toBeGreaterThan(0);
   await expect.poll(() => peer.agents.attempts.length).toBeGreaterThan(0);
   peer.projects.attempts.at(-1)!.send({ change: { case: 'all', value: { projects: projectList } } });
   peer.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: agentList } } });
+}
+function announceImport(peer: Peer) {
+  const project = { ...work, id: 'import-shop', name: 'Import Shop', kind: ProjectKind.IMPORT, leadAgentId: 'import-lead' };
+  peer.projects.attempts.at(-1)!.send({ change: { case: 'saved', value: project } });
+  peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: agent(project.leadAgentId, project, AgentRole.PROJECT_LEAD) } });
+  return project.id;
 }
 const widget = (page: Page, name: string) => page.getByRole('region', { name, ...exact });
 /** The column of the repository agent. A phone shows it after the owner opens it. */
@@ -202,16 +208,23 @@ pageTest('switching machines discards an import invitation while the new check r
   await open(page, peer, `/r/${repository.id}`, [], []);
   const column = await agentColumn(page, info.project.name === 'phone');
   await expect.poll(() => calls.length).toBe(1);
-  calls[0]!.reply({ inventory: { head: 'a'.repeat(40), branch: 'main', partial: true, setupRead: RepositorySetupRead.MISSING } });
+  expect(calls[0]!.body).toMatchObject({ setupOnly: true, checkout: { place: { case: 'folderId', value: mainFolder.id } } });
+  calls[0]!.reply({ directImport: true, inventory: {
+    head: 'a'.repeat(40), branch: 'main', partial: true, isolatedSetup: true, setupRead: RepositorySetupRead.MISSING,
+  } });
   const start = column.getByRole('button', { name: 'Start import', ...exact });
   await expect(start).toBeEnabled();
   await expect(column.getByLabel('First message', exact)).toBeHidden();
-  await column.getByText('Edit import instructions', exact).click();
-  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Survey this repository/);
+  await column.getByRole('button', { name: 'Choose the import lead', ...exact }).click();
+  const resetLead = column.getByRole('button', { name: 'Use the default lead', ...exact });
+  await expect(resetLead).toHaveAttribute('aria-pressed', 'true');
   await column.getByLabel('Run on', exact).selectOption(other.id);
   await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]!.body).toMatchObject({ setupOnly: true, checkout: { place: { case: 'folderId', value: otherFolder.id } } });
+  await expect(column.getByText('Checking checkout…', exact)).toBeVisible();
   await expect(start).toHaveCount(0);
-  calls[1]!.reply({ activeImportProjectId: 'existing' });
+  await expect(resetLead).toHaveCount(0);
+  calls[1]!.reply({ directImport: true, activeImportProjectId: 'existing' });
   await expect(column.getByRole('link', { name: 'View active import' })).toHaveCount(0);
   await expect(column.getByText('Stopped', exact)).toBeVisible();
   await expect(column.getByText('No messages', exact)).toBeVisible();
@@ -503,8 +516,8 @@ pageTest('skip creates basic setup and later starts the project without a reposi
   await expect.poll(() => calls.length).toBe(6);
   expect(calls[5]!.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit, expectedImportRepository: 'acme/shop' });
   expect(calls[5]!.body.importLead).toBeUndefined();
-  calls[5]!.reply({ directImport: true, inventory, activeImportProjectId: repoProject.id });
-  await expect(page).toHaveURL(/end-result/);
+  calls[5]!.reply({ directImport: true, inventory, activeImportProjectId: announceImport(peer) });
+  await expect(page).toHaveURL(/import-shop\/center$/);
   expect(peer.createProject.calls).toHaveLength(0);
 });
 
@@ -533,7 +546,7 @@ pageTest('a skipped import can start from the repository conversation after chec
   const start = calls.find(c => c.body.action)!;
   expect(start.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit,
     expectedImportRepository: 'acme/shop', checkout: { place: { case: 'folderId', value: mainFolder.id } } });
-  start.reply({ ...saved, activeImportProjectId: searchProject.id });
-  await expect(page).toHaveURL(/end-result/);
+  start.reply({ ...saved, activeImportProjectId: announceImport(peer) });
+  await expect(page).toHaveURL(/import-shop\/center$/);
   expect(peer.createProject.calls).toHaveLength(0);
 });

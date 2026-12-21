@@ -202,10 +202,10 @@ export function projectAgentRecords(s: State): void {
     const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
-      ...(project.importRequestId && { importRequestId: project.importRequestId, importSourceAgentId: project.importSourceAgentId,
+      ...(project.importRequestId && { importRequestId: project.importRequestId }),
+      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importChoices: project.importChoices, importSourceAgentId: project.importSourceAgentId,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
         importGithubRepository: project.importGithubRepository }),
-      ...(project.kind === ProjectKind.IMPORT && { kind: 'import' }),
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),

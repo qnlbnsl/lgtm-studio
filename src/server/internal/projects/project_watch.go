@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -109,7 +110,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 	}
 	// The settings of a project of sprint B, with the machine for new agents and the grants of the
 	// leads of sprint I. Stage 2, part 9. A deleted project is in no list.
-	if project.ImportRequestId != "" {
+	if kind != nil && *kind == projectKindImport {
 		if err := json.Unmarshal([]byte(deliverables), &project.ImportDeliverables); err != nil {
 			return nil, err
 		}
@@ -133,7 +134,7 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 }
 
 func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) error {
-	if p.ImportRequestId == "" || p.ImportSourceAgentId != "" {
+	if p.Kind != webv1.ProjectKind_PROJECT_KIND_IMPORT {
 		return nil
 	}
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
@@ -148,5 +149,41 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 		part := new(webv1.ImportDiscoveryPart)
 		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId)
 	})
+	if err != nil {
+		return err
+	}
+	// import_choices points to the replacement request after a cancellation. The
+	// general request snapshot can lose even the newest answer of an old project.
+	rows, err = tx.Query(ctx, `SELECT c.kind, r.outcome, CASE WHEN c.kind='products' THEN r.body END
+ FROM import_choices c JOIN requests r ON r.project_id=c.project_id AND r.id=c.request_id
+ WHERE c.project_id=$1 ORDER BY c.kind`, p.Id)
+	if err != nil {
+		return err
+	}
+	p.ImportChoices, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.ImportScopeChoice, error) {
+		var kind string
+		var outcome int16
+		var body []byte
+		if err := row.Scan(&kind, &outcome, &body); err != nil {
+			return nil, err
+		}
+		return importScopeChoice(kind, webv1.RequestOutcome(outcome), body)
+	})
 	return err
+}
+
+func importScopeChoice(kind string, outcome webv1.RequestOutcome, body []byte) (*webv1.ImportScopeChoice, error) {
+	choice := &webv1.ImportScopeChoice{Kind: kind, Answered: outcome == webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED}
+	if kind == "products" {
+		var form webv1.QuestionAsked
+		if err := proto.Unmarshal(body, &form); err != nil {
+			return nil, err
+		}
+		for _, question := range form.Questions {
+			for _, option := range question.Options {
+				choice.ProductLabels = append(choice.ProductLabels, option.Label)
+			}
+		}
+	}
+	return choice, nil
 }

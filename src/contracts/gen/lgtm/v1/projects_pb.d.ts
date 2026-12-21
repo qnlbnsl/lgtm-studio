@@ -771,7 +771,7 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
   modelOverridesRevision: bigint;
 
   /**
-   * A work project created by approving the initial import proposal continues
+   * An import project created by approving the initial import proposal continues
    * the named agent's transcript and uses the import workflow. Empty otherwise.
    *
    * @generated from field: string import_source_agent_id = 21;
@@ -812,6 +812,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: string import_github_repository = 26;
    */
   importGithubRepository: string;
+
+  /**
+   * The latest decision for each scope question, even after it leaves WatchRequests.
+   *
+   * @generated from field: repeated lgtm.v1.ImportScopeChoice import_choices = 27;
+   */
+  importChoices: ImportScopeChoice[];
 };
 
 /**
@@ -2445,6 +2452,40 @@ export declare type ListSessionBackupsResponse = Message<"lgtm.v1.ListSessionBac
  * Use `create(ListSessionBackupsResponseSchema)` to create a new message.
  */
 export declare const ListSessionBackupsResponseSchema: GenMessage<ListSessionBackupsResponse>;
+
+/**
+ * ImportScopeChoice omits the owner's free text and the agent's transcript.
+ *
+ * @generated from message lgtm.v1.ImportScopeChoice
+ */
+export declare type ImportScopeChoice = Message<"lgtm.v1.ImportScopeChoice"> & {
+  /**
+   * The import_choice of the question.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * False for both a pending decision and a cancellation. WatchRequests carries open forms.
+   *
+   * @generated from field: bool answered = 2;
+   */
+  answered: boolean;
+
+  /**
+   * The candidate products of a products question, in the order offered.
+   *
+   * @generated from field: repeated string product_labels = 3;
+   */
+  productLabels: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ImportScopeChoice.
+ * Use `create(ImportScopeChoiceSchema)` to create a new message.
+ */
+export declare const ImportScopeChoiceSchema: GenMessage<ImportScopeChoice>;
 
 /**
  * RepositorySetupState is whether a set-up clones or failed.

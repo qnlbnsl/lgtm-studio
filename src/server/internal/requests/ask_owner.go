@@ -217,6 +217,9 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
         ON CONFLICT(project_id,kind) DO UPDATE SET request_id=excluded.request_id`, projectID, question.ImportChoice, id); err != nil {
 			return nil, err
 		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved}); err != nil {
+			return nil, err
+		}
 	}
 	item, err := agents.AppendRequestItem(ctx, tx, agentID, turn, id)
 	if err != nil {

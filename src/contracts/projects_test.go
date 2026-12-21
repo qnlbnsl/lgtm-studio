@@ -21,9 +21,9 @@ func TestProjectsMatchItsDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal("the repository service has no generated projects.proto descriptor")
 	}
-	// ImportDiscoveryPart adds the per-assignment state to a watched project.
-	if file.Package() != "lgtm.v1" || file.Messages().Len() != 60 || file.Services().Len() != 1 {
-		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, sixty messages and one service",
+	// ImportScopeChoice preserves the scope history of a watched project.
+	if file.Package() != "lgtm.v1" || file.Messages().Len() != 61 || file.Services().Len() != 1 {
+		t.Errorf("projects.proto has package %s, %d messages and %d services, want lgtm.v1, sixty-one messages and one service",
 			file.Package(), file.Messages().Len(), file.Services().Len())
 	}
 	// Issue 1885 added UpdateRepository, the owner's correction of a repository's main branch.

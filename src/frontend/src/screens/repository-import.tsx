@@ -129,7 +129,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   const [screens, select] = useState(inv?.screens || []);
   if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
   const entry = repositoryEntry(data);
-  if (entry.kind === 'active') return <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a>;
+  if (entry.kind === 'active') return <a class="link" href={href(`/p/${entry.project}/center`)}>View active import</a>;
   if (entry.kind === 'blocked') return <div>
     <p role="alert">{entry.reason}</p>
     <button type="button" class="btn" onClick={refresh}>Retry scan</button>
@@ -161,7 +161,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
           ...((action === 'start_import' || action === 'merge_basic') && { expectedBasicCommit: data.commit }),
           ...(action === 'commit' && { summary, design, screens }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
-          go('/p/' + result.activeImportProjectId + '/end-result');
+          go('/p/' + result.activeImportProjectId + '/center');
           return;
         }
       }
