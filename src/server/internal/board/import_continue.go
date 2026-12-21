@@ -88,8 +88,8 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
  AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
  AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
- AND v.text LIKE $2)
- ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%").Scan(&id, &phase, &number, &revision)
+ AND (v.text LIKE $2 OR v.text LIKE $3))
+ ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%", verificationHold+"%").Scan(&id, &phase, &number, &revision)
 	if err == nil {
 		var assigned bool
 		if e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM posts WHERE project_id=$1 AND event_key=$2)`, p.ID, importStepKey(id, phase, revision)).Scan(&assigned); e != nil || assigned {

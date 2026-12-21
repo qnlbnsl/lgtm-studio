@@ -273,6 +273,13 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if err != nil {
 			return toolRefusal(err)
 		}
+		if problem, err := importLinks(ctx, tx, caller.projectID, tool.RecordMocks); err != nil {
+			return nil, err
+		} else if problem != "" {
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{
+				Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: problem},
+			}}, nil
+		}
 		preview, err := previewCheckout(ctx, tx, caller.projectID, caller.place)
 		if err != nil {
 			return nil, err

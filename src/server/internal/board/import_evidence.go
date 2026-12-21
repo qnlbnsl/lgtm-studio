@@ -21,10 +21,13 @@ type checkResult struct {
 	Evidence string `json:"evidence"`
 }
 
+const partialBrowserReview = "Continue the remaining browser checks."
+
 func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*linkv1.Finding) (pass bool, reason string, malformed bool) {
 	var verdict struct {
 		Pass        *bool             `json:"pass"`
 		Checks      []checkResult     `json:"checks"`
+		Incomplete  bool              `json:"incomplete"`
 		Unavailable string            `json:"unavailable"`
 		Findings    []json.RawMessage `json:"findings"`
 	}
@@ -33,6 +36,12 @@ func parseImportVerdict(checks []*acceptance.Check, answer string, findings *[]*
 	d.DisallowUnknownFields()
 	if d.Decode(&verdict) != nil || d.Decode(new(any)) != io.EOF || verdict.Pass == nil || verdict.Findings == nil || len(verdict.Findings) > 64 {
 		return false, "The reviewer did not submit the assigned checklist. Retry the review using the required verdict.", true
+	}
+	if verdict.Incomplete {
+		if *verdict.Pass || len(verdict.Findings) != 0 || verdict.Unavailable != "" {
+			return false, "Submit a partial browser review separately from a verdict.", true
+		}
+		return false, partialBrowserReview, true
 	}
 	if why := strings.TrimSpace(verdict.Unavailable); why != "" {
 		if *verdict.Pass || len(verdict.Findings) > 0 || strings.ContainsRune(why, 0) {
@@ -191,7 +200,7 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				screens[s.Id] = true
 			}
 			if structured {
-				if reason := componentCoverage(&record); reason != "" {
+				if reason := acceptance.ComponentCoverage(&record, true); reason != "" {
 					return reason, nil
 				}
 			}
@@ -212,31 +221,4 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 		}
 	}
 	return "", nil
-}
-
-// Source and demo objects are resolved at the pinned commit by record_mocks.
-// A reviewer must still exercise the controls and check actual reuse.
-func componentCoverage(record *linkv1.RecordMocksRequest) string {
-	screenPaths := map[string]bool{}
-	for _, screen := range record.Screens {
-		screenPaths[screen.Path] = true
-		for _, state := range screen.States {
-			screenPaths[state.Path] = true
-		}
-	}
-	covered := map[string]bool{}
-	for _, component := range record.Components {
-		if component.SourcePath == "" || component.DemoPath == "" || component.SourcePath == component.DemoPath || screenPaths[component.DemoPath] || screenPaths[component.SourcePath] || len(component.ScreenIds) == 0 {
-			return "Give each component a committed source, a separate interactive demo and the screens that use it. Check " + component.Name + "."
-		}
-		for _, id := range component.ScreenIds {
-			covered[id] = true
-		}
-	}
-	for _, screen := range record.Screens {
-		if !covered[screen.Id] {
-			return "Link " + screen.Name + " to its reusable components with source paths and demos. A capture alone cannot complete the import."
-		}
-	}
-	return ""
 }

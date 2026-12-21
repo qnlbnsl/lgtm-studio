@@ -106,6 +106,17 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 						t.Fatal("wrong review recipient", i, f.told[before:])
 					}
 				}
+				if scenario == "malformed" {
+					var stage string
+					if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", first).Scan(&stage); err != nil || stage != "verify" {
+						t.Fatal("bad reviewer output consumed a repair", stage, err)
+					}
+					last := f.told[len(f.told)-1]
+					if !strings.Contains(last, "Verification stalled") || strings.Contains(last, "allow one more") {
+						t.Fatal("missing verification recovery", last)
+					}
+					return nil
+				}
 				if err = submit(); err == nil || !strings.Contains(err.Error(), importPaused) {
 					t.Fatalf("resubmission not blocked: %v", err)
 				}
@@ -179,5 +190,27 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				return nil
 			})
 		})
+	}
+}
+
+func TestVerificationProgress(t *testing.T) {
+	gap := func(n int) string {
+		return fmt.Sprintf("%sMissing browser observations for revision 8 (%d remaining). Open the next screen.", IncompleteReview, n)
+	}
+	malformed := IncompleteReview + "Invalid checklist."
+	for _, v := range []struct {
+		current string
+		past    []string
+		stalled bool
+	}{
+		{gap(83), []string{gap(85), gap(109)}, false},
+		{gap(83), []string{gap(83), gap(85)}, true},
+		{gap(83), []string{malformed, gap(85)}, false},
+		{malformed, []string{IncompleteReview + "a", IncompleteReview + "b"}, true},
+		{malformed, []string{verificationHold + "Try another runner.", malformed}, false},
+	} {
+		if got := verificationStalled(v.current, v.past); got != v.stalled {
+			t.Errorf("stalled=%v for %q after %q", got, v.current, v.past)
+		}
 	}
 }
