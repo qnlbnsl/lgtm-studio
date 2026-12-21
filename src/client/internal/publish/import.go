@@ -46,29 +46,11 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if _, err = repo.output(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", base, v.VerifiedCommit); err != nil {
 		return nil, errImportChanged
 	}
-	changes, ok := checkout.ImportHistory(base, v.VerifiedCommit, func(args ...string) (string, error) {
+	_, ok := checkout.ImportHistory(base, v.VerifiedCommit, func(args ...string) (string, error) {
 		return repo.output(ctx, args...)
 	})
 	if !ok {
 		return nil, errors.New("The import history includes changes outside Studio setup and design assets. Review the branch before publishing.")
-	}
-	if v.BasicOnly {
-		want, err := checkout.BasicSetupJSON(base)
-		if err != nil {
-			return nil, err
-		}
-		data, err := repo.output(ctx, "--no-replace-objects", "cat-file", "blob", v.VerifiedCommit+":.lgtm/studio.json")
-		if err != nil || data != want {
-			return nil, errImportChanged
-		}
-		parents, err := repo.output(ctx, "--no-replace-objects", "rev-list", "--parents", "-1", v.VerifiedCommit)
-		if err != nil || parents != v.VerifiedCommit+" "+base || changes != ".lgtm/studio.json\x00" {
-			return nil, errImportChanged
-		}
-		diff, err := repo.output(ctx, "--no-replace-objects", "diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", base, v.VerifiedCommit)
-		if err != nil || !strings.HasPrefix(diff, ":000000 100644 ") || !strings.HasSuffix(diff, " A\x00.lgtm/studio.json\x00") {
-			return nil, errImportChanged
-		}
 	}
 	target.branch = "refs/heads/" + importdestination.Branch
 	target.tracking = "refs/remotes/origin/" + importdestination.Branch
@@ -79,7 +61,7 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if prior == v.VerifiedCommit {
 		return &link.PushBranchResult{RemoteCommit: prior}, nil
 	}
-	if prior != "" && prior != v.PreviousBasic && (v.BasicOnly || !checkout.MergedImportTip(prior, base, func(args ...string) (string, error) {
+	if prior != "" && prior != v.PreviousBasic && (!checkout.MergedImportTip(prior, base, func(args ...string) (string, error) {
 		return repo.output(ctx, append([]string{"--no-replace-objects"}, args...)...)
 	})) {
 		return nil, errors.New("The remote import branch is already in use. Its contents were left unchanged.")

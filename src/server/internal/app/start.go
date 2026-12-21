@@ -626,9 +626,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
 				settle := projectService.SettleMergePush
-				if result.Command.GetPushBranch().GetVerifiedImport().GetBasicOnly() {
-					settle = checkouts.SettleBasicPush
-				}
 				if result.Command.GetPushCheckout() != nil {
 					settle = checkouts.SettleRemotePush
 				}
@@ -920,7 +917,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
-	checkoutService.SetBasicDelivery(connectionService)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)

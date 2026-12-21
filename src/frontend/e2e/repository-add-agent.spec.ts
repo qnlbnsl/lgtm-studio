@@ -10,12 +10,11 @@ import { serveWebsite, test } from './support/repository-server';
 
 test.use({ ignoreHTTPSErrors: true });
 
-test('a saved folder continues the caller or offers a repository agent', () => {
+test('a saved folder continues the caller and otherwise opens no dialog', () => {
   const selection = { repo: 'saved-repository', machine: 'selected-machine' };
   const back = { type: 'new-project', draft: { goal: 'Read the repository.' } };
-  expect(addedFolderDialog({ ...selection, back, offerAgent: true })).toEqual({ ...back, ...selection });
-  expect(addedFolderDialog({ ...selection, offerAgent: true })).toEqual({ type: 'start-repository-agent', ...selection });
-  expect(addedFolderDialog({ ...selection, offerAgent: false })).toBeNull();
+  expect(addedFolderDialog({ ...selection, back })).toEqual({ ...back, ...selection });
+  expect(addedFolderDialog(selection)).toBeNull();
 });
 
 function untilAborted(signal: AbortSignal) {
@@ -25,7 +24,8 @@ function untilAborted(signal: AbortSignal) {
   });
 }
 
-test('adding an existing folder offers the repository agent on the selected machine', async ({ page, website }) => {
+test('an added folder starts its repository agent only from the first message, on the selected machine', async ({ page, website }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The repository and conversation are visible together on a laptop.');
   const first = { id: 'first', name: 'First machine', state: ClientState.ONLINE };
   const selected = { id: 'selected', name: 'Selected machine', state: ClientState.ONLINE };
   const otherFolder = { id: 'first-folder', clientId: first.id, resolvedPath: '/fixture/first' };
@@ -99,13 +99,16 @@ test('adding an existing folder offers the repository agent on the selected mach
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', exact: true }).click();
 
-    const offer = page.getByRole('dialog', { name: 'Start repository agent', exact: true });
-    await expect(offer.getByLabel('Run on', { exact: true })).toHaveValue(selected.id);
-    await expect(offer.getByLabel('First message', { exact: true })).toHaveValue(/import_deliverables/);
-    await expect(offer.getByText('Repository import', { exact: true })).toHaveCount(0);
+    await expect(add).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Start repository agent', exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/home/);
     expect(starts).toHaveLength(0);
-    const harness = offer.getByLabel('Harness', { exact: true });
-    const subscription = offer.getByLabel('Subscription', { exact: true });
+    await page.goto(web.origin + `/#/r/${repo.id}`);
+    const column = page.getByRole('region', { name: 'Repository agent', exact: true });
+    await column.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(column.getByLabel('Run on', { exact: true })).toHaveValue(selected.id);
+    const harness = column.getByLabel('Harness', { exact: true });
+    const subscription = column.getByLabel('Subscription', { exact: true });
     await expect(harness.locator('option:checked')).toHaveText('Claude Code');
     await expect(subscription.locator('option')).toHaveText(['Claude Agent']);
     await harness.selectOption('codex');
@@ -113,13 +116,12 @@ test('adding an existing folder offers the repository agent on the selected mach
     await expect(subscription.locator('option')).toHaveText(['Personal']);
     await expect(subscription).toHaveValue('codex-personal');
     await harness.selectOption('cursor');
-    await offer.getByLabel('First message', { exact: true }).fill('Read the repository.');
-    await offer.getByRole('button', { name: 'Start repository agent', exact: true }).click();
+    await column.getByLabel('Message', { exact: true }).fill('Read the repository.');
+    await column.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => starts).toMatchObject([{
       kind: ProjectKind.REPOSITORY, repositoryId: repo.id, clientId: selected.id, goal: 'Read the repository.',
       harness: 'cursor', signInId: 'cursor-selected', ownerHarnessDefault: true,
     }]);
-    await expect(offer).toHaveCount(0);
   } finally {
     await Promise.all([peer.stop(), web.stop()]);
   }

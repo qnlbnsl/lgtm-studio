@@ -40,6 +40,8 @@ import * as actions from '../server/actions';
 import * as checks from '../server/tests';
 import * as co from '../server/checkouts';
 import type { FullRunWeek } from '@lgtm/api/actions';
+import type { StartState } from './start-state';
+import { StartImportGate } from './start-import';
 
 // ---- made-up numbers that stay the same --------------------------------------------
 function rng(seed: string): () => number {
@@ -348,7 +350,7 @@ function Grid({ s, all, parts }: { s: State; all: Named[]; parts: Record<string,
 
 /** A project's command center: the repository's, filtered to the project until the owner closes the filter. */
 export function ProjectCenter({ s, project }: { s: State; project: Project }) {
-  return <RepoCenter s={s} repo={repoOf(s, project)} project={filterOf(s, project)} />;
+  return <RepoWidgetGrid s={s} repo={repoOf(s, project)} project={filterOf(s, project)} />;
 }
 
 // ---- the widgets that a project and a repository share, on a server that runs agents ----------
@@ -794,7 +796,6 @@ const SAMPLE_WIDGETS: Named[] = [
 
 /** The sample's command center. A project narrows each widget to the project. */
 function SampleRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
-  // Where the start of an import will show its panel: above the widgets, in each of the two centers.
   const now = useNow(); const f = repoFacts(s, r, now, project); const w: RW = { s, r, f, now, project };
   const pf = project && f.rows[0]?.f; const pw = project && pf ? { s, p: project, f: pf, now } : undefined;
   return <Grid s={s} all={widgetsOf(s, project)} parts={{
@@ -1174,7 +1175,6 @@ function RepositoryHealth({ repo }: { repo: Repo }) {
 
 /** The command center on a server that runs agents. A project narrows each widget to the project, and adds the widgets of its board. */
 function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
-  // Where the start of an import will show its panel: above the widgets, in each of the two centers.
   const now = useNow(); const offered = work.workOffered();
   work.useStage(s, project?.id ?? null);
   work.useBoard(s, project && offered ? { projectId: project.id } : null);
@@ -1210,8 +1210,12 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
   }} />;
 }
 
-/** The command center of a repository, or of one project of it when the filter is set. */
-export function RepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
+/** Only a repository page offers to start an import, even when a project's filter is clear. */
+export function RepoCenter({ s, repo, start }: { s: State; repo: Repo; start: StartState }) {
+  return <StartImportGate s={s} repo={repo} state={start}><RepoWidgetGrid s={s} repo={repo} /></StartImportGate>;
+}
+
+function RepoWidgetGrid({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} project={project} />;
   if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} project={project} />;
   return <Grid s={s} all={widgetsOf(s, project)} parts={{

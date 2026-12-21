@@ -364,6 +364,11 @@ A later verified import can advance that same branch from the recorded basic set
 A changed remote tip stops delivery.
 An older client receives no ordinary branch name to push.
 
+On 2026-12-20, the owner decided that skipping an import no longer exists, so the basic setup is gone.
+The contract reserves `basic_setup`, `expected_basic_commit`, `basic_destination`, `expected_basic_remote` and the response fields `basic_base` to `basic_destination`.
+It also reserves `basic_base_branch` and `basic_only` of `CommitSetup` and `basic_only` of `VerifiedImportPush`.
+A follow-up import still advances a setup commit through `previous_basic`.
+
 ## How a machine carries an import between checkouts
 
 On 2026-12-18, Personal and Connect gained the same optional import fields.

@@ -112,7 +112,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if previous != "" && inv.Source == previous && len(inv.Screens) > 0 && mock.record == nil {
 		return "", "Restore the saved screen inventory before updating the setup.", nil
 	}
-	if inv.Summary == "" || inv.BasicSetup || previous != "" && inv.Source == previous {
+	if inv.Summary == "" || previous != "" && inv.Source == previous {
 		if !allowSetup {
 			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
 		}

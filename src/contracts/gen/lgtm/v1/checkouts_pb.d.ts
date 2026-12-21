@@ -2366,12 +2366,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   setupRead: RepositorySetupRead;
 
   /**
-   * @generated from field: bool basic_setup = 18;
-   */
-  basicSetup: boolean;
-
-  /**
-   * True when the client supports the isolated basic setup operation.
+   * True when the client supports the isolated import branch.
    *
    * @generated from field: bool isolated_setup = 19;
    */
@@ -2546,13 +2541,6 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   importLead?: ImportLeadChoice | undefined;
 
   /**
-   * A later start must acknowledge the basic commit observed in this invitation.
-   *
-   * @generated from field: string expected_basic_commit = 10;
-   */
-  expectedBasicCommit: string;
-
-  /**
    * The invitation showed the local base and explained delivery after review.
    *
    * @generated from field: bool merge_local_import = 11;
@@ -2565,20 +2553,6 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: string expected_import_repository = 12;
    */
   expectedImportRepository: string;
-
-  /**
-   * The invitation disclosed a basic push. Merging needs a separate decision.
-   *
-   * @generated from field: string basic_destination = 13;
-   */
-  basicDestination: string;
-
-  /**
-   * The exact published tip shown for a basic merge or handoff.
-   *
-   * @generated from field: string expected_basic_remote = 14;
-   */
-  expectedBasicRemote: string;
 
   /**
    * Explicit owner selection for a follow-up on a configured checkout.
@@ -2651,38 +2625,6 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: bool direct_import = 11;
    */
   directImport: boolean;
-
-  /**
-   * @generated from field: string basic_base = 12;
-   */
-  basicBase: string;
-
-  /**
-   * @generated from field: string basic_branch = 13;
-   */
-  basicBranch: string;
-
-  /**
-   * A basic setup can be pushing, blocked, published, manual, merging or merged.
-   *
-   * @generated from field: string basic_publication = 14;
-   */
-  basicPublication: string;
-
-  /**
-   * @generated from field: string basic_remote = 15;
-   */
-  basicRemote: string;
-
-  /**
-   * @generated from field: string basic_problem = 16;
-   */
-  basicProblem: string;
-
-  /**
-   * @generated from field: string basic_destination = 17;
-   */
-  basicDestination: string;
 };
 
 /**

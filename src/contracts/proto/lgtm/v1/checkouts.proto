@@ -914,8 +914,9 @@ message RepositoryInventory {
   // Only sent from the checkout to the server during test discovery.
   optional string test_definition = 16;
   RepositorySetupRead setup_read = 17;
-  bool basic_setup = 18;
-  // True when the client supports the isolated basic setup operation.
+  reserved 18;
+  reserved "basic_setup";
+  // True when the client supports the isolated import branch.
   bool isolated_setup = 19;
   // Existing local branch, if present. Never adopt a branch by name alone.
   string import_tip = 20;
@@ -960,16 +961,12 @@ message RepositorySetupRequest {
   bool setup_only = 8;
   // Omit for the configured high-complexity planning order.
   ImportLeadChoice import_lead = 9;
-  // A later start must acknowledge the basic commit observed in this invitation.
-  string expected_basic_commit = 10;
+  reserved 10, 13, 14;
+  reserved "expected_basic_commit", "basic_destination", "expected_basic_remote";
   // The invitation showed the local base and explained delivery after review.
   bool merge_local_import = 11;
   // Set only when the owner started a full import with this destination shown.
   string expected_import_repository = 12;
-  // The invitation disclosed a basic push. Merging needs a separate decision.
-  string basic_destination = 13;
-  // The exact published tip shown for a basic merge or handoff.
-  string expected_basic_remote = 14;
   // Explicit owner selection for a follow-up on a configured checkout.
   repeated string import_parts = 15;
 }
@@ -988,11 +985,6 @@ message RepositorySetupResponse {
   string active_import_project_id = 9;
   reserved 10;
   bool direct_import = 11;
-  string basic_base = 12;
-  string basic_branch = 13;
-  // A basic setup can be pushing, blocked, published, manual, merging or merged.
-  string basic_publication = 14;
-  string basic_remote = 15;
-  string basic_problem = 16;
-  string basic_destination = 17;
+  reserved 12 to 17;
+  reserved "basic_base", "basic_branch", "basic_publication", "basic_remote", "basic_problem", "basic_destination";
 }

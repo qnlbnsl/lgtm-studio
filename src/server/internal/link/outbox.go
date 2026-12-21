@@ -193,7 +193,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		var verified *linkv1.VerifiedImportPush
 		if v := push.VerifiedImport; v != nil {
-			verified = &linkv1.VerifiedImportPush{Repository: v.Repository, BaseBranch: v.BaseBranch, BaseCommit: v.BaseCommit, VerifiedCommit: v.VerifiedCommit, BasicOnly: v.BasicOnly, PreviousBasic: v.PreviousBasic, ReplacementProjectId: v.ReplacementProjectId}
+			verified = &linkv1.VerifiedImportPush{Repository: v.Repository, BaseBranch: v.BaseBranch, BaseCommit: v.BaseCommit, VerifiedCommit: v.VerifiedCommit, PreviousBasic: v.PreviousBasic, ReplacementProjectId: v.ReplacementProjectId}
 		}
 		return string(CommandPushBranch), &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{

@@ -135,7 +135,7 @@ export function homeTab(s?: State, p?: Project): string {
   if (live.on) return 'board';
   const state = s ?? store.state;
   if (p && state?.server.agentMode && workOffered() && !stageLoaded(p.id)) return '';
-  return definedYet(state, p) ? 'center' : 'end-result';
+  return (state?.server.sample && p?.importRequestId) || definedYet(state, p) ? 'center' : 'end-result';
 }
 // A project made while the page is open starts with an empty draft.
 export function startDefine(s: State, pid: Id, goal: string): void {

@@ -678,7 +678,7 @@ export function useAdding({ s, scope, machine, workspace }: {
           const known = st.repos.find((r) => r.id === id);
           if (known) known.folders[clientId] = path;
           else st.repos.push({ id, name: pick.name, prefix: sampleIdentifiers.trackRepository(pick.name), main: pick.kind === 'folder' ? pick.branch ?? 'main' : 'main',
-            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), folders: { [clientId]: path } });
+            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), sampleImport: { state: 'new' }, folders: { [clientId]: path } });
           st.expanded['repo:' + (known ? known.id : id)] = true;
         });
         patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path });

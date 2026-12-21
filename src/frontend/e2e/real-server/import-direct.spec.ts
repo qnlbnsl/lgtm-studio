@@ -1,14 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { exact, plan, record, signIn, text } from './support';
 
-test('the repository opens an independent import project after skipping setup', async ({ page, request }) => {
+test('the repository opens an independent import project from the Start importing panel', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('navigation', { name: 'Repositories', ...exact })
     .getByRole('link', { name: 'browser-repository', ...exact }).click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
-  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const assignments = ['products', 'dependencies'];
   await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
     call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },
@@ -18,12 +14,9 @@ test('the repository opens an independent import project after skipping setup', 
     options: [{ label: 'Website', description: 'The release workflow builds the site.' },
       { label: 'Legacy app', description: 'The old release workflow was retired.' }],
   } } }]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
-  await expect(page).toHaveURL(/end-result/);
-  const draft = page.getByRole('complementary', { name: 'Import requirements' });
-  await expect(draft).toContainText('The guide describes the repository');
-  await expect(draft).toContainText('Approval starts work on the agreed deliverables.');
-  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  // The import project opens on its Command center. The Repository agent stays stopped.
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
   // Future starts use the worker plan. Both assignments share the pinned checkout.
@@ -42,6 +35,12 @@ test('the repository opens an independent import project after skipping setup', 
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
+  const draft = page.getByRole('complementary', { name: 'Import requirements' });
+  await expect(draft).toContainText('The guide describes the repository');
+  await expect(draft).toContainText('Approval starts work on the agreed deliverables.');
+  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
   const discovery = page.getByRole('region', { name: 'Repository discovery' });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();

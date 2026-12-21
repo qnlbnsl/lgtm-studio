@@ -22,10 +22,6 @@ test('an approved import requires all three checks even without child tasks', as
   await expect(repo).toBeVisible();
   const title = 'The guide describes the repository';
   await repo.click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
-  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const exclusion = 'Leave the source files untouched.';
   const checks = ['Identify the tracked file.', 'Report its contents.', 'Preserve the checkout.'];
   await plan(page.request, { turns: [[
@@ -35,7 +31,9 @@ test('an approved import requires all three checks even without child tasks', as
     text('The three checks are ready.'),
     startWorker('team'), startWorker('partial'), startWorker('complete'),
   ], [text('Waiting for verification.')]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
   const requirements = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(requirements).toContainText(checks[2]!);
   await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();

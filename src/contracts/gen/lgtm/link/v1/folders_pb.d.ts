@@ -1005,14 +1005,7 @@ export declare type VerifiedImportPush = Message<"lgtm.link.v1.VerifiedImportPus
   verifiedCommit: string;
 
   /**
-   * A skip can publish only the one new setup file.
-   *
-   * @generated from field: bool basic_only = 5;
-   */
-  basicOnly: boolean;
-
-  /**
-   * A full import may advance its own previously published basic setup.
+   * A follow-up import may advance the setup commit that an earlier import published.
    *
    * @generated from field: string previous_basic = 6;
    */

@@ -25,7 +25,7 @@ func TestImportReplacementBranch(t *testing.T) {
 		}
 		f := &fixture{t: t, db: db, files: &fileService{Service: New(db, nil, nil, nil)}}
 		f.exec(`CREATE TABLE projects (repository_id text,kind text,archived boolean,branch text);
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '')`)
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '')`)
 		head := strings.Repeat("a", 40)
 		inv := &web.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, ImportTip: tip, SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 		f.files.SetStartImport(func(_ context.Context, _ *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, _ []string, replacement bool) (string, error) {
@@ -36,7 +36,7 @@ CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text,
 		}, func(context.Context, *store.Tx, string, *string, []string, []string, string) error { return nil })
 		msg := &web.RepositorySetupRequest{Checkout: folderRef("f1"), Head: head, ExpectedBranch: proto.String("main"), Action: "start_import"}
 		start := func() (*connect.Response[web.RepositorySetupResponse], error) {
-			return f.files.directSetup(t.Context(), call{}, "r1", "", "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv}, nil)
+			return f.files.directSetup(t.Context(), "r1", "", "request", msg, &web.RepositorySetupResponse{DirectImport: true, Inventory: inv}, nil)
 		}
 		if _, err := start(); connect.CodeOf(err) != connect.CodeAlreadyExists {
 			t.Fatalf("Unexpected result for an unrelated branch: %v", err)
@@ -56,10 +56,8 @@ func TestImportOnSecondCheckout(t *testing.T) {
 			f := newFixture(t)
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text;
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '');
-CREATE TABLE basic_import_delivery (repository_id text,local_commit text,state text,remote_commit text,problem text,destination text);
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '');
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
-CREATE TABLE requests (id text,open boolean);
 CREATE TABLE project_stages (project_id text,phase_id text);
 CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text);
 INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ('r1','f1','importing','old')`)

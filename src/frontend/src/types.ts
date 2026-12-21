@@ -71,6 +71,8 @@ export interface Repo {
   description?: string; describedAt?: Ms; describedBy?: Id;
   /** The repository agent, which works in the main checkout. */
   agent?: Id;
+  /** The sample's own record of the import. A repository without it is imported. */
+  sampleImport?: { state: 'new' | 'importing' | 'imported'; project?: Id };
   /** What the owner wants from the repository, as the repository agent keeps it. */
   plan?: RepoGoal[];
   [more: string]: unknown;

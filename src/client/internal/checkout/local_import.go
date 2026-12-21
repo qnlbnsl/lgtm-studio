@@ -13,8 +13,8 @@ import (
 // switch branches, stash files, follow a moving source ref or invoke hooks.
 func (c *Checkout) advanceLocalImport(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
 	base, tip := req.LocalTargetBranch, req.LocalImportCommit
-	if !c.ReadOnly || base == "" || importdestination.IsLocalBranch(base) || !importdestination.IsLocalBranch(req.ImportBranch) || req.BasicOnly && req.ImportBranch != importBranch || !validObjectName(req.Head) || !validObjectName(tip) ||
-		tip == req.Head || req.BasicBaseBranch != "" || req.Identity != nil || req.Summary != "" || req.Design != "" || len(req.Screens) > 0 {
+	if !c.ReadOnly || base == "" || importdestination.IsLocalBranch(base) || !importdestination.IsLocalBranch(req.ImportBranch) || !validObjectName(req.Head) || !validObjectName(tip) ||
+		tip == req.Head || req.Identity != nil || req.Summary != "" || req.Design != "" || len(req.Screens) > 0 {
 		return nil, readOnly()
 	}
 	release, ok := c.BeginGitRemote()
@@ -35,7 +35,7 @@ func (c *Checkout) advanceLocalImport(ctx context.Context, req *link.CommitSetup
 	}
 	setup := &web.RepositoryInventory{Head: tip}
 	c.readSetup(ctx, setup)
-	if setup.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID || setup.BasicSetup != req.BasicOnly || req.BasicOnly && !c.SetupCommit(ctx, tip, req.Head) {
+	if setup.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID {
 		return nil, changed()
 	}
 	if _, ok := ImportHistory(req.Head, tip, func(args ...string) (string, error) {
@@ -63,8 +63,8 @@ func (c *Checkout) advanceLocalImport(ctx context.Context, req *link.CommitSetup
 }
 
 // ImportHistory checks every commit that local or remote delivery would
-// publish, including changes later reverted. Basic setup also checks the
-// exact path list, so return it without trimming any bytes from file names.
+// publish, including changes later reverted. It also returns the
+// exact path list, without trimming any bytes from file names.
 func ImportHistory(base, tip string, read func(...string) (string, error)) (string, bool) {
 	if !validObjectName(base) || !validObjectName(tip) {
 		return "", false

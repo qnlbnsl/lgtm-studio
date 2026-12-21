@@ -14,17 +14,15 @@ test('a direct import drafts its requirements from the checkout and refuses clea
     data: { checkout: response.request().postDataJSON().checkout, head: inventory.head, expectedBranch: inventory.branch, action: 'register_tests' },
   });
   expect(setup.ok(), await setup.text()).toBe(true);
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
-  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   await plan(request, { turns: [[
     { call: { tool: 'write_end_result', result: 'cleanup', arguments: {
       statements: [{ number: 1, text: 'Remove stray builder report' }],
     } } },
     text('Reviewing the requirements.'),
   ]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
   const refused = await record(request, 'cleanup') as { result?: { isError?: boolean } };
   expect(refused.result?.isError, JSON.stringify(refused)).toBe(true);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });

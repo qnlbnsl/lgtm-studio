@@ -50,8 +50,8 @@ func valid(name string) bool {
 // therefore refuse this command even when they ignore the new message.
 func ValidPush(p *link.PushBranch) bool {
 	v := p.GetVerifiedImport()
-	return v != nil && (v.ReplacementProjectId == "" || !v.BasicOnly && projectID.MatchString(v.ReplacementProjectId)) &&
-		(v.PreviousBasic == "" || !v.BasicOnly && commit.MatchString(v.PreviousBasic)) && p.Branch == "" && p.RemoteBranch == Branch && valid(v.Repository) &&
+	return v != nil && (v.ReplacementProjectId == "" || projectID.MatchString(v.ReplacementProjectId)) &&
+		(v.PreviousBasic == "" || commit.MatchString(v.PreviousBasic)) && p.Branch == "" && p.RemoteBranch == Branch && valid(v.Repository) &&
 		v.BaseBranch != "" && !IsLocalBranch(v.BaseBranch) && commit.MatchString(v.BaseCommit) &&
 		commit.MatchString(v.VerifiedCommit) && v.VerifiedCommit != v.BaseCommit && len(v.BaseCommit) == len(v.VerifiedCommit)
 }
