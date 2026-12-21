@@ -3868,3 +3868,13 @@ Unrelated tasks get separate conversations when a number is reused.
 
 Personal and server deployments use the same rules.
 The sample website groups its example workers locally and starts no processes.
+
+## The desktop starts only what the choice needs
+
+State: **agreed** (2026-12-20), not built.
+The desktop starts no server and no client until the person chooses Personal or Connect.
+Personal starts the bundled server and client.
+Connect stops a local server that the app started, enrolls a local client with the chosen server and shows that server in the main window.
+The app remembers the choice for the next launch.
+It stops only processes that it started.
+See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the decisions still open and the behavior in each deployment mode.
