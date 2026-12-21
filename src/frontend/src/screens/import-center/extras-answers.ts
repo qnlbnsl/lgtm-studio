@@ -4,11 +4,14 @@
 import * as act from '../../actions';
 import { update } from '../../lib';
 import { openRequests } from '../../data';
-import { projectSettings, setProjectSettings } from '../../server/settings';
+import { setProjectSettings } from '../../server/settings';
 import { t } from '../../texts';
 import type { Project, Request, State } from '../../types';
 import { isServerRequest } from '../../thread';
 import type { QuestionReply } from '../../server/requests';
+import { create } from '@bufbuild/protobuf';
+import { ImportExtraChoiceSchema } from '@lgtm/api/projects';
+import type { ImportPart } from '@lgtm/api/checkouts';
 import type { Item } from './extras-model';
 
 /** What the owner chose to import up front. A choice of As you go or Skip extras imports nothing up front. */
@@ -66,23 +69,26 @@ export async function answerLead(s: State, project: Project, scope: Scope): Prom
   return sent;
 }
 
-/** Stores the As you go choice as a setting of the import project, which the import reads later. */
-export async function storeAsYouGo(s: State, project: Project, tests: boolean, screens: boolean): Promise<boolean> {
+/** The owner's choice for one cell of the grid. */
+export interface CellChoice { component: string; part: ImportPart; selected: boolean }
+
+/**
+ * Stores what the owner chose as settings of the import project, which unit 8 and the Import progress view read:
+ * the As you go switches, and a choice for each cell that the owner saw (ProjectSettings.import_extras).
+ */
+export async function storeChoice(s: State, project: Project, tests: boolean, screens: boolean, cells: CellChoice[]): Promise<boolean> {
   if (!s.server.agentMode) {
     update(st => {
       const p = st.projects.find(x => x.id === project.id);
-      if (p) { p.importTestsAsYouGo = tests; p.importScreensAsYouGo = screens; }
+      if (p) { p.importTestsAsYouGo = tests; p.importScreensAsYouGo = screens; p.importExtras = cells; }
     });
     return true;
   }
   try {
-    return !!await setProjectSettings(project.id, next => { next.importTestsAsYouGo = tests; next.importScreensAsYouGo = screens; });
+    return !!await setProjectSettings(project.id, next => {
+      next.importTestsAsYouGo = tests;
+      next.importScreensAsYouGo = screens;
+      next.importExtras = cells.map(c => create(ImportExtraChoiceSchema, c));
+    });
   } catch { return false; }
-}
-
-/** Whether the import project already holds an As you go choice, so a later choice of another path can clear it. */
-export function heldAsYouGo(s: State, project: Project): boolean {
-  if (!s.server.agentMode) return !!project.importTestsAsYouGo || !!project.importScreensAsYouGo;
-  const held = projectSettings(project.id);
-  return held.importTestsAsYouGo || held.importScreensAsYouGo;
 }

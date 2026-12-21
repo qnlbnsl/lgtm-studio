@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -558,7 +559,7 @@ func (s *Service) lockOwnedProject(ctx context.Context, tx *store.Tx, id string)
 // settingsRow.targets.
 const projectSettingsColumns = `agent_review, full_rounds, stuck_points, auto_merge_fix,
     remove_credits, github_as, check_action, full_run_action, nightly_full_run,
-    import_tests_as_you_go, import_screens_as_you_go`
+    import_tests_as_you_go, import_screens_as_you_go, import_extras`
 
 // settingsRow is the part of a project's row that holds the settings of sprint B.
 type settingsRow struct {
@@ -571,13 +572,14 @@ type settingsRow struct {
 	nightlyFullRun             bool
 	importTestsAsYouGo         bool
 	importScreensAsYouGo       bool
+	importExtras               string
 }
 
 // targets are the scan targets of projectSettingsColumns.
 func (r *settingsRow) targets() []any {
 	return []any{&r.agentReview, &r.fullRounds, &r.stuckPoints, &r.autoMergeFix,
 		&r.removeCredits, &r.githubAs, &r.checkAction, &r.fullRunAction, &r.nightlyFullRun,
-		&r.importTestsAsYouGo, &r.importScreensAsYouGo}
+		&r.importTestsAsYouGo, &r.importScreensAsYouGo, &r.importExtras}
 }
 
 // isDefault reports whether every setting has the value of a new project.
@@ -585,7 +587,7 @@ func (r settingsRow) isDefault() bool {
 	return r.agentReview == nil && r.fullRounds == nil && r.stuckPoints == nil &&
 		r.autoMergeFix && r.removeCredits == nil && r.githubAs == nil && r.checkAction == nil &&
 		r.fullRunAction == nil && r.nightlyFullRun &&
-		!r.importTestsAsYouGo && !r.importScreensAsYouGo
+		!r.importTestsAsYouGo && !r.importScreensAsYouGo && (r.importExtras == "" || r.importExtras == "[]")
 }
 
 // projectSettings returns the settings that a project carries: nil while every setting of sprints
@@ -601,6 +603,7 @@ func projectSettings(b settingsRow, lead leadSettingsRow) *webv1.ProjectSettings
 		settings = &webv1.ProjectSettings{}
 	}
 	settings.AgentReview = b.agentReview
+	settings.ImportExtras = importExtrasOf(b.importExtras)
 	settings.FullRounds = unsigned(b.fullRounds)
 	settings.StuckPoints = unsigned(b.stuckPoints)
 	settings.AutoMergeFix = b.autoMergeFix
@@ -654,7 +657,7 @@ func validProjectSettings(settings *webv1.ProjectSettings) bool {
 // saveProjectSettings stores the settings of sprint B of a project, in the write of
 // SetProjectSettings. A change reaches the sprints that are planned after it.
 func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings *webv1.ProjectSettings) error {
-	if settings.GetImportTestsAsYouGo() || settings.GetImportScreensAsYouGo() {
+	if settings.GetImportTestsAsYouGo() || settings.GetImportScreensAsYouGo() || len(settings.GetImportExtras()) > 0 {
 		var kind *string
 		if err := tx.QueryRow(ctx, "SELECT kind FROM projects WHERE id = $1 AND NOT deleted", id).Scan(&kind); errors.Is(err, pgx.ErrNoRows) {
 			return errProjectMissing
@@ -673,11 +676,11 @@ func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings 
 	tag, err := tx.Exec(ctx, `
 UPDATE projects SET agent_review = $2, full_rounds = $3, stuck_points = $4,
     auto_merge_fix = $5, remove_credits = $6, github_as = $7, check_action = $8, full_run_action = $9,
-    nightly_full_run = $10, import_tests_as_you_go = $11, import_screens_as_you_go = $12
+    nightly_full_run = $10, import_tests_as_you_go = $11, import_screens_as_you_go = $12, import_extras = $13
 WHERE id = $1 AND NOT deleted`, id, settings.AgentReview, signed(settings.FullRounds), signed(settings.StuckPoints),
 		settings.GetAutoMergeFix(), settings.RemoveCredits, githubAs,
 		settings.CheckAction, settings.FullRunAction, settings.GetNightlyFullRun(),
-		settings.GetImportTestsAsYouGo(), settings.GetImportScreensAsYouGo())
+		settings.GetImportTestsAsYouGo(), settings.GetImportScreensAsYouGo(), importExtrasJSON(settings.GetImportExtras()))
 	if err != nil {
 		return err
 	}
@@ -717,4 +720,32 @@ func WorkflowValues(ctx context.Context, tx *store.Tx, projectID string) (*webv1
 	}
 	return &webv1.ProjectSettings{AgentReview: b.agentReview, FullRounds: unsigned(b.fullRounds),
 		StuckPoints: unsigned(b.stuckPoints)}, nil
+}
+
+// importExtraRow is one cell of the Extras step as it is stored.
+type importExtraRow struct {
+	Component string `json:"component"`
+	Part      int32  `json:"part"`
+	Selected  bool   `json:"selected"`
+}
+
+func importExtrasJSON(choices []*webv1.ImportExtraChoice) string {
+	rows := make([]importExtraRow, 0, len(choices))
+	for _, c := range choices {
+		rows = append(rows, importExtraRow{Component: c.GetComponent(), Part: int32(c.GetPart()), Selected: c.GetSelected()})
+	}
+	out, _ := json.Marshal(rows)
+	return string(out)
+}
+
+func importExtrasOf(stored string) []*webv1.ImportExtraChoice {
+	var rows []importExtraRow
+	if json.Unmarshal([]byte(stored), &rows) != nil {
+		return nil
+	}
+	var out []*webv1.ImportExtraChoice
+	for _, r := range rows {
+		out = append(out, &webv1.ImportExtraChoice{Component: r.Component, Part: webv1.ImportPart(r.Part), Selected: r.Selected})
+	}
+	return out
 }

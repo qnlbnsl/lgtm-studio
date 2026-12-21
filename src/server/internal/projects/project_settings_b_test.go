@@ -131,6 +131,20 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 		if !f.projectRecord(t, s, id).GetSettings().GetImportScreensAsYouGo() {
 			t.Error("The project record does not carry the setting after it was stored.")
 		}
+		cells := []*webv1.ImportExtraChoice{
+			{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Selected: true},
+			{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: false},
+		}
+		saved := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
+			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportExtras: cells}}, "extras-on")
+		reply, ok := saved.reply.(*webv1.SetProjectSettingsResponse)
+		if saved.err != nil || !ok {
+			t.Fatalf("SetProjectSettings with cell choices answered %v and %v.", saved.reply, saved.err)
+		}
+		got := reply.GetProject().GetSettings().GetImportExtras()
+		if len(got) != 2 || got[0].GetComponent() != "apps/web" || !got[0].GetSelected() || got[1].GetPart() != webv1.ImportPart_IMPORT_PART_INTERFACE || got[1].GetSelected() {
+			t.Errorf("The cell choices came back as %v, want the two that were stored.", got)
+		}
 		off := runProjectCall(t.Context(), s.SetProjectSettings, &webv1.SetProjectSettingsRequest{ProjectId: id,
 			Settings: &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true}}, "as-you-go-off")
 		if reply, ok := off.reply.(*webv1.SetProjectSettingsResponse); !ok || reply.GetProject().GetSettings() != nil {

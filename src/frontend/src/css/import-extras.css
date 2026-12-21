@@ -1,4 +1,5 @@
 /* The Extras step of the Import center: the grid of components against tests and screens, and its side panel. */
+.ex-wrap { container-type: inline-size; }
 .ex { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; min-height: 0; }
 .ex-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .ex-muted { color: var(--color-muted); }
@@ -78,3 +79,10 @@
 .ex-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ex-skip { margin-left: auto; font-size: var(--text-xs); color: var(--color-muted); }
 .ex-error { margin: 0; color: var(--color-error); font-size: var(--text-sm); }
+.ex-steps { list-style: decimal; }
+/* The project page shares its width with the lead's chat, so the panel goes below the grid when the step is narrow. */
+@container (max-width: 900px) {
+  .ex { grid-template-columns: minmax(0, 1fr); }
+  .ex-side { position: static; max-height: none; }
+  .ex-tr { grid-template-columns: minmax(130px, 1fr) repeat(2, minmax(0, 1.4fr)); }
+}

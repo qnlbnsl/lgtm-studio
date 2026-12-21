@@ -82,6 +82,8 @@ export interface Project {
   /** The owner chose to add tests, or screens, when an agent first needs them, in the Extras step. Sample mode only. */
   importTestsAsYouGo?: boolean;
   importScreensAsYouGo?: boolean;
+  /** The choice for each cell of the Extras step. Sample mode only. */
+  importExtras?: { component: string; part: number; selected: boolean }[];
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;

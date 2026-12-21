@@ -6,13 +6,14 @@ import { useMemo, useState } from 'preact/hooks';
 import type { StepProps } from './index';
 import { Icon, cx } from '../../lib';
 import { t } from '../../texts';
+import { ImportPart } from '@lgtm/api/checkouts';
 import { useInventory } from '../repository-import';
 import { filesOffered } from '../../server/checkouts';
 import {
   CAPS, combine, componentsOf, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { sampleExtras } from './extras-sample';
-import { NOTHING, answerLead, heldAsYouGo, scopeOf, storeAsYouGo } from './extras-answers';
+import { NOTHING, answerLead, scopeOf, storeChoice } from './extras-answers';
 import { CAP_ICON, CellPanel, Complexity, GoPanel, Time, absentText, capName, countText } from './extras-parts';
 import '../../css/import-extras.css';
 
@@ -59,8 +60,10 @@ export function ExtrasStep(props: StepProps) {
     setBusy(true); setFailed(false);
     const scope = go || skip ? NOTHING : scopeOf(items, withScreens);
     const answered = await answerLead(s, project, scope);
-    const stored = go ? await storeAsYouGo(s, project, goOn.tests, goOn.ui)
-      : heldAsYouGo(s, project) ? await storeAsYouGo(s, project, false, false) : true;
+    const picked = go || skip ? new Set<string>() : chosen;
+    const cells = components.flatMap(c => CAPS.filter(cap => estimateOf(c[cap])).map(cap =>
+      ({ component: c.path, part: cap === 'tests' ? ImportPart.TESTS : ImportPart.INTERFACE, selected: picked.has(keyOf(c, cap)) })));
+    const stored = await storeChoice(s, project, go && goOn.tests, go && goOn.ui, cells);
     setBusy(false);
     if (!answered || !stored) { setFailed(true); return; }
     next();
@@ -72,7 +75,7 @@ export function ExtrasStep(props: StepProps) {
   const goFocus: Cap = focus?.path === '' ? focus.cap : 'tests';
 
   const modes: Mode[] = ['now', 'go'];
-  return <section class="ic-extras ex" aria-label={t('import_center.extras.title')}>
+  return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
       <div class="ex-done"><Icon name="circle-check" size={18} /><div>
         <b>{t('import_center.extras.done_title')}</b>
@@ -168,5 +171,5 @@ export function ExtrasStep(props: StepProps) {
         </div>
       </footer>
     </aside>
-  </section>;
+  </div></section>;
 }

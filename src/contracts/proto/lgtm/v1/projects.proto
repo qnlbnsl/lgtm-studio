@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
@@ -1147,6 +1148,20 @@ message ProjectSettings {
   // Only an import project can hold true in either field.
   bool import_tests_as_you_go = 15;
   bool import_screens_as_you_go = 16;
+  // The owner's choice for each cell of the Extras step, one entry for each component and kind of extra that the
+  // owner saw, selected or not. A cell that has no entry was never shown. Unit 9 of the import wizard derives its
+  // "Not in this import" group from the entries with selected false. Only an import project can hold entries.
+  repeated ImportExtraChoice import_extras = 17;
+}
+
+// ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+message ImportExtraChoice {
+  // The component, as the architecture map names it.
+  string component = 1;
+  // Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+  ImportPart part = 2;
+  // Whether the owner chose to import the cell up front.
+  bool selected = 3;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

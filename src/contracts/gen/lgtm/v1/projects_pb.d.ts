@@ -11,6 +11,7 @@ import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { RunMode } from "./harness_settings_pb.js";
 import type { ModelResolution, ModelWorkArea, ScopedModelOverrides } from "./model_defaults_pb.js";
+import type { ImportPart } from "./checkouts_pb.js";
 
 /**
  * Describes the file lgtm/v1/projects.proto.
@@ -2331,6 +2332,15 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
    * @generated from field: bool import_screens_as_you_go = 16;
    */
   importScreensAsYouGo: boolean;
+
+  /**
+   * The owner's choice for each cell of the Extras step, one entry for each component and kind of extra that the
+   * owner saw, selected or not. A cell that has no entry was never shown. Unit 9 of the import wizard derives its
+   * "Not in this import" group from the entries with selected false. Only an import project can hold entries.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice import_extras = 17;
+   */
+  importExtras: ImportExtraChoice[];
 };
 
 /**
@@ -2338,6 +2348,40 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
  * Use `create(ProjectSettingsSchema)` to create a new message.
  */
 export declare const ProjectSettingsSchema: GenMessage<ProjectSettings>;
+
+/**
+ * ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+ *
+ * @generated from message lgtm.v1.ImportExtraChoice
+ */
+export declare type ImportExtraChoice = Message<"lgtm.v1.ImportExtraChoice"> & {
+  /**
+   * The component, as the architecture map names it.
+   *
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+   *
+   * @generated from field: lgtm.v1.ImportPart part = 2;
+   */
+  part: ImportPart;
+
+  /**
+   * Whether the owner chose to import the cell up front.
+   *
+   * @generated from field: bool selected = 3;
+   */
+  selected: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportExtraChoice.
+ * Use `create(ImportExtraChoiceSchema)` to create a new message.
+ */
+export declare const ImportExtraChoiceSchema: GenMessage<ImportExtraChoice>;
 
 /**
  * LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

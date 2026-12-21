@@ -4545,8 +4545,12 @@ type ProjectSettings struct {
 	// Only an import project can hold true in either field.
 	ImportTestsAsYouGo   bool `protobuf:"varint,15,opt,name=import_tests_as_you_go,json=importTestsAsYouGo,proto3" json:"import_tests_as_you_go,omitempty"`
 	ImportScreensAsYouGo bool `protobuf:"varint,16,opt,name=import_screens_as_you_go,json=importScreensAsYouGo,proto3" json:"import_screens_as_you_go,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The owner's choice for each cell of the Extras step, one entry for each component and kind of extra that the
+	// owner saw, selected or not. A cell that has no entry was never shown. Unit 9 of the import wizard derives its
+	// "Not in this import" group from the entries with selected false. Only an import project can hold entries.
+	ImportExtras  []*ImportExtraChoice `protobuf:"bytes,17,rep,name=import_extras,json=importExtras,proto3" json:"import_extras,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProjectSettings) Reset() {
@@ -4684,6 +4688,77 @@ func (x *ProjectSettings) GetImportScreensAsYouGo() bool {
 	return false
 }
 
+func (x *ProjectSettings) GetImportExtras() []*ImportExtraChoice {
+	if x != nil {
+		return x.ImportExtras
+	}
+	return nil
+}
+
+// ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+type ImportExtraChoice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The component, as the architecture map names it.
+	Component string `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
+	// Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+	Part ImportPart `protobuf:"varint,2,opt,name=part,proto3,enum=lgtm.v1.ImportPart" json:"part,omitempty"`
+	// Whether the owner chose to import the cell up front.
+	Selected      bool `protobuf:"varint,3,opt,name=selected,proto3" json:"selected,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportExtraChoice) Reset() {
+	*x = ImportExtraChoice{}
+	mi := &file_lgtm_v1_projects_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportExtraChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportExtraChoice) ProtoMessage() {}
+
+func (x *ImportExtraChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_projects_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportExtraChoice.ProtoReflect.Descriptor instead.
+func (*ImportExtraChoice) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *ImportExtraChoice) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *ImportExtraChoice) GetPart() ImportPart {
+	if x != nil {
+		return x.Part
+	}
+	return ImportPart_IMPORT_PART_UNSPECIFIED
+}
+
+func (x *ImportExtraChoice) GetSelected() bool {
+	if x != nil {
+		return x.Selected
+	}
+	return false
+}
+
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
 // it. The agreement of the end result still gates planning. Stage 2, part 9, sprint I.
 type LeadGrant struct {
@@ -4699,7 +4774,7 @@ type LeadGrant struct {
 
 func (x *LeadGrant) Reset() {
 	*x = LeadGrant{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[56]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4711,7 +4786,7 @@ func (x *LeadGrant) String() string {
 func (*LeadGrant) ProtoMessage() {}
 
 func (x *LeadGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[56]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4724,7 +4799,7 @@ func (x *LeadGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadGrant.ProtoReflect.Descriptor instead.
 func (*LeadGrant) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{56}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *LeadGrant) GetSetting() LeadGrantSetting {
@@ -4754,7 +4829,7 @@ type ListSessionBackupsRequest struct {
 
 func (x *ListSessionBackupsRequest) Reset() {
 	*x = ListSessionBackupsRequest{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[57]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4766,7 +4841,7 @@ func (x *ListSessionBackupsRequest) String() string {
 func (*ListSessionBackupsRequest) ProtoMessage() {}
 
 func (x *ListSessionBackupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[57]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4779,7 +4854,7 @@ func (x *ListSessionBackupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionBackupsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionBackupsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{57}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ListSessionBackupsRequest) GetRepositoryId() string {
@@ -4825,7 +4900,7 @@ type SessionBackupSummary struct {
 
 func (x *SessionBackupSummary) Reset() {
 	*x = SessionBackupSummary{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[58]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4837,7 +4912,7 @@ func (x *SessionBackupSummary) String() string {
 func (*SessionBackupSummary) ProtoMessage() {}
 
 func (x *SessionBackupSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[58]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4850,7 +4925,7 @@ func (x *SessionBackupSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionBackupSummary.ProtoReflect.Descriptor instead.
 func (*SessionBackupSummary) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{58}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SessionBackupSummary) GetAgentId() string {
@@ -4904,7 +4979,7 @@ type ListSessionBackupsResponse struct {
 
 func (x *ListSessionBackupsResponse) Reset() {
 	*x = ListSessionBackupsResponse{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[59]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4916,7 +4991,7 @@ func (x *ListSessionBackupsResponse) String() string {
 func (*ListSessionBackupsResponse) ProtoMessage() {}
 
 func (x *ListSessionBackupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[59]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4929,7 +5004,7 @@ func (x *ListSessionBackupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionBackupsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionBackupsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{59}
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListSessionBackupsResponse) GetBackups() []*SessionBackupSummary {
@@ -4952,7 +5027,7 @@ type ProjectMerge_Delivery struct {
 
 func (x *ProjectMerge_Delivery) Reset() {
 	*x = ProjectMerge_Delivery{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[60]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4964,7 +5039,7 @@ func (x *ProjectMerge_Delivery) String() string {
 func (*ProjectMerge_Delivery) ProtoMessage() {}
 
 func (x *ProjectMerge_Delivery) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[60]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5035,7 +5110,7 @@ type ProjectMerge_GitHub struct {
 
 func (x *ProjectMerge_GitHub) Reset() {
 	*x = ProjectMerge_GitHub{}
-	mi := &file_lgtm_v1_projects_proto_msgTypes[61]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5047,7 +5122,7 @@ func (x *ProjectMerge_GitHub) String() string {
 func (*ProjectMerge_GitHub) ProtoMessage() {}
 
 func (x *ProjectMerge_GitHub) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_projects_proto_msgTypes[61]
+	mi := &file_lgtm_v1_projects_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5102,7 +5177,7 @@ var File_lgtm_v1_projects_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
-	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x1a\n" +
+	"\x16lgtm/v1/projects.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14lgtm/v1/agents.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\x1a\x1elgtm/v1/harness_settings.proto\x1a\x1clgtm/v1/model_defaults.proto\"\x1a\n" +
 	"\x18WatchRepositoriesRequest\"\xd3\x01\n" +
 	"\x19WatchRepositoriesResponse\x12+\n" +
 	"\x03all\x18\x01 \x01(\v2\x17.lgtm.v1.RepositoryListH\x00R\x03all\x12+\n" +
@@ -5443,7 +5518,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\"H\n" +
 	"\x1aSetProjectSettingsResponse\x12*\n" +
-	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\x83\a\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\xc4\a\n" +
 	"\x0fProjectSettings\x12&\n" +
 	"\fagent_review\x18\x01 \x01(\bH\x00R\vagentReview\x88\x01\x01\x12$\n" +
 	"\vfull_rounds\x18\x02 \x01(\rH\x01R\n" +
@@ -5461,7 +5536,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x0elead_may_start\x18\r \x01(\v2\x12.lgtm.v1.LeadGrantR\fleadMayStart\x128\n" +
 	"\x18model_overrides_revision\x18\x0e \x01(\x04R\x16modelOverridesRevision\x122\n" +
 	"\x16import_tests_as_you_go\x18\x0f \x01(\bR\x12importTestsAsYouGo\x126\n" +
-	"\x18import_screens_as_you_go\x18\x10 \x01(\bR\x14importScreensAsYouGoB\x0f\n" +
+	"\x18import_screens_as_you_go\x18\x10 \x01(\bR\x14importScreensAsYouGo\x12?\n" +
+	"\rimport_extras\x18\x11 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\fimportExtrasB\x0f\n" +
 	"\r_agent_reviewB\x0e\n" +
 	"\f_full_roundsB\x0f\n" +
 	"\r_stuck_pointsB\x11\n" +
@@ -5470,7 +5546,11 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"_github_asB\x0f\n" +
 	"\r_check_actionB\x12\n" +
 	"\x10_full_run_actionB\x17\n" +
-	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"Z\n" +
+	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"v\n" +
+	"\x11ImportExtraChoice\x12\x1c\n" +
+	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12'\n" +
+	"\x04part\x18\x02 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1a\n" +
+	"\bselected\x18\x03 \x01(\bR\bselected\"Z\n" +
 	"\tLeadGrant\x123\n" +
 	"\asetting\x18\x01 \x01(\x0e2\x19.lgtm.v1.LeadGrantSettingR\asetting\x12\x18\n" +
 	"\agranted\x18\x02 \x01(\bR\agranted\"\xab\x01\n" +
@@ -5591,7 +5671,7 @@ func file_lgtm_v1_projects_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_projects_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 62)
+var file_lgtm_v1_projects_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
 var file_lgtm_v1_projects_proto_goTypes = []any{
 	(RepositorySetupState)(0),          // 0: lgtm.v1.RepositorySetupState
 	(CloneFailureReason)(0),            // 1: lgtm.v1.CloneFailureReason
@@ -5658,61 +5738,63 @@ var file_lgtm_v1_projects_proto_goTypes = []any{
 	(*SetProjectSettingsRequest)(nil),  // 62: lgtm.v1.SetProjectSettingsRequest
 	(*SetProjectSettingsResponse)(nil), // 63: lgtm.v1.SetProjectSettingsResponse
 	(*ProjectSettings)(nil),            // 64: lgtm.v1.ProjectSettings
-	(*LeadGrant)(nil),                  // 65: lgtm.v1.LeadGrant
-	(*ListSessionBackupsRequest)(nil),  // 66: lgtm.v1.ListSessionBackupsRequest
-	(*SessionBackupSummary)(nil),       // 67: lgtm.v1.SessionBackupSummary
-	(*ListSessionBackupsResponse)(nil), // 68: lgtm.v1.ListSessionBackupsResponse
-	(*ProjectMerge_Delivery)(nil),      // 69: lgtm.v1.ProjectMerge.Delivery
-	(*ProjectMerge_GitHub)(nil),        // 70: lgtm.v1.ProjectMerge.GitHub
-	(*FeedPosition)(nil),               // 71: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),      // 72: google.protobuf.Timestamp
-	(PermissionLevel)(0),               // 73: lgtm.v1.PermissionLevel
-	(RunMode)(0),                       // 74: lgtm.v1.RunMode
-	(ModelWorkArea)(0),                 // 75: lgtm.v1.ModelWorkArea
-	(*ScopedModelOverrides)(nil),       // 76: lgtm.v1.ScopedModelOverrides
-	(*ModelResolution)(nil),            // 77: lgtm.v1.ModelResolution
+	(*ImportExtraChoice)(nil),          // 65: lgtm.v1.ImportExtraChoice
+	(*LeadGrant)(nil),                  // 66: lgtm.v1.LeadGrant
+	(*ListSessionBackupsRequest)(nil),  // 67: lgtm.v1.ListSessionBackupsRequest
+	(*SessionBackupSummary)(nil),       // 68: lgtm.v1.SessionBackupSummary
+	(*ListSessionBackupsResponse)(nil), // 69: lgtm.v1.ListSessionBackupsResponse
+	(*ProjectMerge_Delivery)(nil),      // 70: lgtm.v1.ProjectMerge.Delivery
+	(*ProjectMerge_GitHub)(nil),        // 71: lgtm.v1.ProjectMerge.GitHub
+	(*FeedPosition)(nil),               // 72: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),      // 73: google.protobuf.Timestamp
+	(PermissionLevel)(0),               // 74: lgtm.v1.PermissionLevel
+	(RunMode)(0),                       // 75: lgtm.v1.RunMode
+	(ModelWorkArea)(0),                 // 76: lgtm.v1.ModelWorkArea
+	(*ScopedModelOverrides)(nil),       // 77: lgtm.v1.ScopedModelOverrides
+	(*ModelResolution)(nil),            // 78: lgtm.v1.ModelResolution
+	(ImportPart)(0),                    // 79: lgtm.v1.ImportPart
 }
 var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	11, // 0: lgtm.v1.WatchRepositoriesResponse.all:type_name -> lgtm.v1.RepositoryList
 	12, // 1: lgtm.v1.WatchRepositoriesResponse.saved:type_name -> lgtm.v1.Repository
-	71, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
+	72, // 2: lgtm.v1.WatchRepositoriesResponse.position:type_name -> lgtm.v1.FeedPosition
 	12, // 3: lgtm.v1.RepositoryList.repositories:type_name -> lgtm.v1.Repository
 	15, // 4: lgtm.v1.Repository.folders:type_name -> lgtm.v1.RepositoryFolder
 	13, // 5: lgtm.v1.Repository.setup:type_name -> lgtm.v1.RepositorySetup
 	14, // 6: lgtm.v1.Repository.plan:type_name -> lgtm.v1.PlanGoal
 	0,  // 7: lgtm.v1.RepositorySetup.state:type_name -> lgtm.v1.RepositorySetupState
 	1,  // 8: lgtm.v1.RepositorySetup.failure:type_name -> lgtm.v1.CloneFailureReason
-	72, // 9: lgtm.v1.RepositorySetup.started_at:type_name -> google.protobuf.Timestamp
+	73, // 9: lgtm.v1.RepositorySetup.started_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: lgtm.v1.PlanGoal.state:type_name -> lgtm.v1.PlanGoalState
-	72, // 11: lgtm.v1.PlanGoal.updated_at:type_name -> google.protobuf.Timestamp
+	73, // 11: lgtm.v1.PlanGoal.updated_at:type_name -> google.protobuf.Timestamp
 	18, // 12: lgtm.v1.InspectFolderResponse.facts:type_name -> lgtm.v1.FolderFacts
 	12, // 13: lgtm.v1.AddRepositoryResponse.repository:type_name -> lgtm.v1.Repository
 	15, // 14: lgtm.v1.AddRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
 	23, // 15: lgtm.v1.WatchProjectsResponse.all:type_name -> lgtm.v1.ProjectList
 	24, // 16: lgtm.v1.WatchProjectsResponse.saved:type_name -> lgtm.v1.Project
-	71, // 17: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
+	72, // 17: lgtm.v1.WatchProjectsResponse.position:type_name -> lgtm.v1.FeedPosition
 	24, // 18: lgtm.v1.ProjectList.projects:type_name -> lgtm.v1.Project
 	3,  // 19: lgtm.v1.Project.kind:type_name -> lgtm.v1.ProjectKind
 	26, // 20: lgtm.v1.Project.merge:type_name -> lgtm.v1.ProjectMerge
 	64, // 21: lgtm.v1.Project.settings:type_name -> lgtm.v1.ProjectSettings
 	25, // 22: lgtm.v1.Project.import_discovery:type_name -> lgtm.v1.ImportDiscoveryPart
 	4,  // 23: lgtm.v1.ProjectMerge.state:type_name -> lgtm.v1.ProjectMergeState
-	72, // 24: lgtm.v1.ProjectMerge.requested_at:type_name -> google.protobuf.Timestamp
-	72, // 25: lgtm.v1.ProjectMerge.decided_at:type_name -> google.protobuf.Timestamp
-	72, // 26: lgtm.v1.ProjectMerge.merged_at:type_name -> google.protobuf.Timestamp
+	73, // 24: lgtm.v1.ProjectMerge.requested_at:type_name -> google.protobuf.Timestamp
+	73, // 25: lgtm.v1.ProjectMerge.decided_at:type_name -> google.protobuf.Timestamp
+	73, // 26: lgtm.v1.ProjectMerge.merged_at:type_name -> google.protobuf.Timestamp
 	5,  // 27: lgtm.v1.ProjectMerge.refusal:type_name -> lgtm.v1.MergeRefusalReason
-	69, // 28: lgtm.v1.ProjectMerge.delivery:type_name -> lgtm.v1.ProjectMerge.Delivery
+	70, // 28: lgtm.v1.ProjectMerge.delivery:type_name -> lgtm.v1.ProjectMerge.Delivery
 	12, // 29: lgtm.v1.CreateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
 	15, // 30: lgtm.v1.CreateRepositoryResponse.folder:type_name -> lgtm.v1.RepositoryFolder
-	73, // 31: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	74, // 31: lgtm.v1.CreateProjectRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
 	3,  // 32: lgtm.v1.CreateProjectRequest.kind:type_name -> lgtm.v1.ProjectKind
-	74, // 33: lgtm.v1.CreateProjectRequest.run_mode:type_name -> lgtm.v1.RunMode
-	75, // 34: lgtm.v1.CreateProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
-	76, // 35: lgtm.v1.CreateProjectRequest.model_overrides:type_name -> lgtm.v1.ScopedModelOverrides
-	77, // 36: lgtm.v1.CreateProjectResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
+	75, // 33: lgtm.v1.CreateProjectRequest.run_mode:type_name -> lgtm.v1.RunMode
+	76, // 34: lgtm.v1.CreateProjectRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	77, // 35: lgtm.v1.CreateProjectRequest.model_overrides:type_name -> lgtm.v1.ScopedModelOverrides
+	78, // 36: lgtm.v1.CreateProjectResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
 	12, // 37: lgtm.v1.TrackRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	73, // 38: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
-	75, // 39: lgtm.v1.SetUpRepositoryRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
+	74, // 38: lgtm.v1.SetUpRepositoryRequest.permission_level:type_name -> lgtm.v1.PermissionLevel
+	76, // 39: lgtm.v1.SetUpRepositoryRequest.work_area:type_name -> lgtm.v1.ModelWorkArea
 	38, // 40: lgtm.v1.ScanFoldersResponse.folders:type_name -> lgtm.v1.ScannedFolder
 	6,  // 41: lgtm.v1.ScannedFolder.refusal:type_name -> lgtm.v1.FolderScanRefusal
 	39, // 42: lgtm.v1.ScannedFolder.repositories:type_name -> lgtm.v1.ScannedRepository
@@ -5725,64 +5807,66 @@ var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	24, // 49: lgtm.v1.DeclineMergeResponse.project:type_name -> lgtm.v1.Project
 	57, // 50: lgtm.v1.ReadBaseBranchResponse.commits:type_name -> lgtm.v1.BaseBranchCommit
 	12, // 51: lgtm.v1.UpdateRepositoryResponse.repository:type_name -> lgtm.v1.Repository
-	72, // 52: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
+	73, // 52: lgtm.v1.BaseBranchCommit.committed_at:type_name -> google.protobuf.Timestamp
 	24, // 53: lgtm.v1.RestoreProjectResponse.project:type_name -> lgtm.v1.Project
 	64, // 54: lgtm.v1.SetProjectSettingsRequest.settings:type_name -> lgtm.v1.ProjectSettings
 	24, // 55: lgtm.v1.SetProjectSettingsResponse.project:type_name -> lgtm.v1.Project
 	8,  // 56: lgtm.v1.ProjectSettings.github_as:type_name -> lgtm.v1.GithubAs
-	65, // 57: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
-	65, // 58: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
-	7,  // 59: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
-	72, // 60: lgtm.v1.SessionBackupSummary.saved_at:type_name -> google.protobuf.Timestamp
-	67, // 61: lgtm.v1.ListSessionBackupsResponse.backups:type_name -> lgtm.v1.SessionBackupSummary
-	70, // 62: lgtm.v1.ProjectMerge.Delivery.github:type_name -> lgtm.v1.ProjectMerge.GitHub
-	9,  // 63: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
-	16, // 64: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
-	19, // 65: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
-	21, // 66: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
-	27, // 67: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
-	29, // 68: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
-	31, // 69: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
-	33, // 70: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
-	35, // 71: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
-	36, // 72: lgtm.v1.ProjectService.ScanFolders:input_type -> lgtm.v1.ScanFoldersRequest
-	40, // 73: lgtm.v1.ProjectService.ListFolders:input_type -> lgtm.v1.ListFoldersRequest
-	44, // 74: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
-	47, // 75: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
-	49, // 76: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
-	51, // 77: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
-	53, // 78: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
-	55, // 79: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
-	58, // 80: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
-	60, // 81: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
-	62, // 82: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
-	66, // 83: lgtm.v1.ProjectService.ListSessionBackups:input_type -> lgtm.v1.ListSessionBackupsRequest
-	10, // 84: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
-	17, // 85: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
-	20, // 86: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
-	22, // 87: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
-	28, // 88: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
-	30, // 89: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
-	32, // 90: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
-	34, // 91: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
-	43, // 92: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
-	37, // 93: lgtm.v1.ProjectService.ScanFolders:output_type -> lgtm.v1.ScanFoldersResponse
-	41, // 94: lgtm.v1.ProjectService.ListFolders:output_type -> lgtm.v1.ListFoldersResponse
-	46, // 95: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
-	48, // 96: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
-	50, // 97: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
-	52, // 98: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
-	54, // 99: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
-	56, // 100: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
-	59, // 101: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
-	61, // 102: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
-	63, // 103: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
-	68, // 104: lgtm.v1.ProjectService.ListSessionBackups:output_type -> lgtm.v1.ListSessionBackupsResponse
-	84, // [84:105] is the sub-list for method output_type
-	63, // [63:84] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	66, // 57: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
+	66, // 58: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
+	65, // 59: lgtm.v1.ProjectSettings.import_extras:type_name -> lgtm.v1.ImportExtraChoice
+	79, // 60: lgtm.v1.ImportExtraChoice.part:type_name -> lgtm.v1.ImportPart
+	7,  // 61: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
+	73, // 62: lgtm.v1.SessionBackupSummary.saved_at:type_name -> google.protobuf.Timestamp
+	68, // 63: lgtm.v1.ListSessionBackupsResponse.backups:type_name -> lgtm.v1.SessionBackupSummary
+	71, // 64: lgtm.v1.ProjectMerge.Delivery.github:type_name -> lgtm.v1.ProjectMerge.GitHub
+	9,  // 65: lgtm.v1.ProjectService.WatchRepositories:input_type -> lgtm.v1.WatchRepositoriesRequest
+	16, // 66: lgtm.v1.ProjectService.InspectFolder:input_type -> lgtm.v1.InspectFolderRequest
+	19, // 67: lgtm.v1.ProjectService.AddRepository:input_type -> lgtm.v1.AddRepositoryRequest
+	21, // 68: lgtm.v1.ProjectService.WatchProjects:input_type -> lgtm.v1.WatchProjectsRequest
+	27, // 69: lgtm.v1.ProjectService.CreateRepository:input_type -> lgtm.v1.CreateRepositoryRequest
+	29, // 70: lgtm.v1.ProjectService.CreateProject:input_type -> lgtm.v1.CreateProjectRequest
+	31, // 71: lgtm.v1.ProjectService.TrackRepository:input_type -> lgtm.v1.TrackRepositoryRequest
+	33, // 72: lgtm.v1.ProjectService.UntrackRepository:input_type -> lgtm.v1.UntrackRepositoryRequest
+	35, // 73: lgtm.v1.ProjectService.SetUpRepository:input_type -> lgtm.v1.SetUpRepositoryRequest
+	36, // 74: lgtm.v1.ProjectService.ScanFolders:input_type -> lgtm.v1.ScanFoldersRequest
+	40, // 75: lgtm.v1.ProjectService.ListFolders:input_type -> lgtm.v1.ListFoldersRequest
+	44, // 76: lgtm.v1.ProjectService.UpdateProject:input_type -> lgtm.v1.UpdateProjectRequest
+	47, // 77: lgtm.v1.ProjectService.ArchiveProject:input_type -> lgtm.v1.ArchiveProjectRequest
+	49, // 78: lgtm.v1.ProjectService.ApproveMerge:input_type -> lgtm.v1.ApproveMergeRequest
+	51, // 79: lgtm.v1.ProjectService.DeclineMerge:input_type -> lgtm.v1.DeclineMergeRequest
+	53, // 80: lgtm.v1.ProjectService.ReadBaseBranch:input_type -> lgtm.v1.ReadBaseBranchRequest
+	55, // 81: lgtm.v1.ProjectService.UpdateRepository:input_type -> lgtm.v1.UpdateRepositoryRequest
+	58, // 82: lgtm.v1.ProjectService.RestoreProject:input_type -> lgtm.v1.RestoreProjectRequest
+	60, // 83: lgtm.v1.ProjectService.DeleteProject:input_type -> lgtm.v1.DeleteProjectRequest
+	62, // 84: lgtm.v1.ProjectService.SetProjectSettings:input_type -> lgtm.v1.SetProjectSettingsRequest
+	67, // 85: lgtm.v1.ProjectService.ListSessionBackups:input_type -> lgtm.v1.ListSessionBackupsRequest
+	10, // 86: lgtm.v1.ProjectService.WatchRepositories:output_type -> lgtm.v1.WatchRepositoriesResponse
+	17, // 87: lgtm.v1.ProjectService.InspectFolder:output_type -> lgtm.v1.InspectFolderResponse
+	20, // 88: lgtm.v1.ProjectService.AddRepository:output_type -> lgtm.v1.AddRepositoryResponse
+	22, // 89: lgtm.v1.ProjectService.WatchProjects:output_type -> lgtm.v1.WatchProjectsResponse
+	28, // 90: lgtm.v1.ProjectService.CreateRepository:output_type -> lgtm.v1.CreateRepositoryResponse
+	30, // 91: lgtm.v1.ProjectService.CreateProject:output_type -> lgtm.v1.CreateProjectResponse
+	32, // 92: lgtm.v1.ProjectService.TrackRepository:output_type -> lgtm.v1.TrackRepositoryResponse
+	34, // 93: lgtm.v1.ProjectService.UntrackRepository:output_type -> lgtm.v1.UntrackRepositoryResponse
+	43, // 94: lgtm.v1.ProjectService.SetUpRepository:output_type -> lgtm.v1.SetUpRepositoryResponse
+	37, // 95: lgtm.v1.ProjectService.ScanFolders:output_type -> lgtm.v1.ScanFoldersResponse
+	41, // 96: lgtm.v1.ProjectService.ListFolders:output_type -> lgtm.v1.ListFoldersResponse
+	46, // 97: lgtm.v1.ProjectService.UpdateProject:output_type -> lgtm.v1.UpdateProjectResponse
+	48, // 98: lgtm.v1.ProjectService.ArchiveProject:output_type -> lgtm.v1.ArchiveProjectResponse
+	50, // 99: lgtm.v1.ProjectService.ApproveMerge:output_type -> lgtm.v1.ApproveMergeResponse
+	52, // 100: lgtm.v1.ProjectService.DeclineMerge:output_type -> lgtm.v1.DeclineMergeResponse
+	54, // 101: lgtm.v1.ProjectService.ReadBaseBranch:output_type -> lgtm.v1.ReadBaseBranchResponse
+	56, // 102: lgtm.v1.ProjectService.UpdateRepository:output_type -> lgtm.v1.UpdateRepositoryResponse
+	59, // 103: lgtm.v1.ProjectService.RestoreProject:output_type -> lgtm.v1.RestoreProjectResponse
+	61, // 104: lgtm.v1.ProjectService.DeleteProject:output_type -> lgtm.v1.DeleteProjectResponse
+	63, // 105: lgtm.v1.ProjectService.SetProjectSettings:output_type -> lgtm.v1.SetProjectSettingsResponse
+	69, // 106: lgtm.v1.ProjectService.ListSessionBackups:output_type -> lgtm.v1.ListSessionBackupsResponse
+	86, // [86:107] is the sub-list for method output_type
+	65, // [65:86] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_projects_proto_init() }
@@ -5791,6 +5875,7 @@ func file_lgtm_v1_projects_proto_init() {
 		return
 	}
 	file_lgtm_v1_agents_proto_init()
+	file_lgtm_v1_checkouts_proto_init()
 	file_lgtm_v1_common_proto_init()
 	file_lgtm_v1_harness_settings_proto_init()
 	file_lgtm_v1_model_defaults_proto_init()
@@ -5816,7 +5901,7 @@ func file_lgtm_v1_projects_proto_init() {
 	file_lgtm_v1_projects_proto_msgTypes[35].OneofWrappers = []any{}
 	file_lgtm_v1_projects_proto_msgTypes[42].OneofWrappers = []any{}
 	file_lgtm_v1_projects_proto_msgTypes[55].OneofWrappers = []any{}
-	file_lgtm_v1_projects_proto_msgTypes[60].OneofWrappers = []any{
+	file_lgtm_v1_projects_proto_msgTypes[61].OneofWrappers = []any{
 		(*ProjectMerge_Delivery_LocalReason)(nil),
 		(*ProjectMerge_Delivery_Github)(nil),
 	}
@@ -5826,7 +5911,7 @@ func file_lgtm_v1_projects_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_projects_proto_rawDesc), len(file_lgtm_v1_projects_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   62,
+			NumMessages:   63,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
