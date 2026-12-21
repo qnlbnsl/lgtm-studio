@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { ExtrasStep } from '../src/screens/import-center/extras';
 import { ProductsMap, useProductsGraph } from '../src/screens/import-center/products-map';
+import { cardHoldsPath } from '../src/screens/import-center/products-paths';
 import * as architecture from '../src/server/architecture';
 import * as sync from '../src/server/sync';
 import type { Project, State } from '../src/types';
@@ -13,6 +14,16 @@ const root = document.createElement('div');
 afterEach(() => {
   render(null, root);
   vi.restoreAllMocks();
+});
+
+it('keeps direct and nested products separate in the scan preview', () => {
+  expect(cardHoldsPath('main.go', 'Root', true)).toBe(true);
+  expect(cardHoldsPath('src', 'Root')).toBe(false);
+  expect(cardHoldsPath('src/main.go', 'src')).toBe(true);
+  expect(cardHoldsPath('src/web/App.tsx', 'src')).toBe(false);
+  expect(cardHoldsPath('src/main.go', 'src/web')).toBe(false);
+  expect(cardHoldsPath('src/web/pages/App.tsx', 'src/web')).toBe(true);
+  expect(cardHoldsPath('clients/web/App.tsx', 'clients')).toBe(true);
 });
 
 it('shows only the assigned preview and historical map, even while a newer scan is current', async () => {

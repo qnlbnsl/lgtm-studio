@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 
@@ -53,18 +54,22 @@ func deferredRun(ctx context.Context, tx *store.Tx, project string, req *link.Ru
 	return true, proposal, err
 }
 
-func touchesSuite(s Suite, files []string) bool {
-	if len(files) == 0 {
-		return false
-	}
-	if s.Kind != "go" || len(s.GoPackages) == 0 || slices.Contains(s.GoPackages, "./...") {
+func matchesDeferredSuite(s Suite, files []string, paths map[string]bool, requested bool) bool {
+	// Module-wide presets and other runners use changed paths for proposals.
+	if s.Kind != "go" || len(s.GoPackages) == 0 || len(s.GoPackages) == 1 && s.GoPackages[0] == "./..." {
 		return len(s.MatchingPaths(files)) > 0
 	}
-	// A changed-run glob alone cannot assign another component's Go packages.
+	// A touched file cannot bring in an excluded package of a Go suite.
+	if !selectedPackages(s.GoPackages, paths) {
+		return false
+	}
+	if requested {
+		return true
+	}
 	for _, pkg := range s.GoPackages {
-		dir := strings.TrimSuffix(strings.TrimPrefix(pkg, "./"), "/...")
+		dir, recursive := strings.CutSuffix(strings.TrimPrefix(pkg, "./"), "/...")
 		for _, file := range files {
-			if dir == "." && !strings.Contains(file, "/") || strings.HasPrefix(file, dir+"/") {
+			if path.Dir(file) == dir || recursive && strings.HasPrefix(file, dir+"/") {
 				return true
 			}
 		}
@@ -128,18 +133,7 @@ func registerTouched(ctx context.Context, tx *store.Tx, scope importscope.Deferr
 		if known[suite.Key] || len(keys) > 0 && !slices.Contains(keys, suite.Key) {
 			continue
 		}
-		// A clean tree has no changed paths. Its bounded Go packages
-		// still identify which suites belong to the saved selection.
-		matches := touchesSuite(suite, touched)
-		if !matches && (len(keys) > 0 || len(files) == 0) && suite.Kind == "go" && len(suite.GoPackages) > 0 {
-			matches = true
-			for _, pkg := range suite.GoPackages {
-				if !selectedPackage(pkg, paths) {
-					matches = false
-					break
-				}
-			}
-		}
+		matches := matchesDeferredSuite(suite, touched, paths, len(keys) > 0 || len(files) == 0)
 		var prior string
 		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT proposal_id FROM import_suite_registrations WHERE import_id=$1 AND suite_key=$2),'')", scope.Import, suite.Key).Scan(&prior); err != nil {
 			return "", err

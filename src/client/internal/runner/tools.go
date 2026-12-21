@@ -1192,7 +1192,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"label":       text(256, "The option's label."),
 			"description": text(1024, "What the option means. Absent for none."),
 			"component_paths": map[string]any{"type": "array", "items": text(1024, "An exact component or subpath name from read_import_extras."), "maxItems": 32,
-				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Use distinct subpaths for siblings. Never mix a parent and its child. Include each shared dependency in every product that uses it. Omit for other questions."},
+				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Separate inventory components such as src and src/web are independent. Within one component, use distinct subpaths and never combine a folder with its descendant. Include each shared dependency in every product that uses it. Omit for other questions."},
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
