@@ -2702,9 +2702,12 @@ type QuestionOption struct {
 	// The masked label.
 	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
 	// The masked description.
-	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// The tracked folders that the option stands for, each relative to the repository root with / between
+	// folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+	ComponentPaths []string `protobuf:"bytes,3,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *QuestionOption) Reset() {
@@ -2749,6 +2752,13 @@ func (x *QuestionOption) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *QuestionOption) GetComponentPaths() []string {
+	if x != nil {
+		return x.ComponentPaths
+	}
+	return nil
 }
 
 // QuestionAnswers holds the answers of a form.
@@ -3034,10 +3044,11 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"background\x88\x01\x01\x12\x1b\n" +
 	"\x06impact\x18\a \x01(\tH\x01R\x06impact\x88\x01\x01B\r\n" +
 	"\v_backgroundB\t\n" +
-	"\a_impact\"H\n" +
+	"\a_impact\"q\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"D\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12'\n" +
+	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPaths\"D\n" +
 	"\x0fQuestionAnswers\x121\n" +
 	"\aanswers\x18\x01 \x03(\v2\x17.lgtm.v1.QuestionAnswerR\aanswers\"L\n" +
 	"\x0eQuestionAnswer\x12\x18\n" +

@@ -2,14 +2,14 @@
 // and which parts several products share. No state and no screen lives here.
 //
 // The Import lead asks the question with `ask_owner` and `import_choice: products`. Each option is one product, with a
-// short label and a reason that cites tracked paths. The options with no structure beyond that are all the server holds,
-// so the parts of a product are the paths that its reason names. The lead leaves retired and example products unchecked
+// short label, a reason and the tracked paths of its components. The lead leaves retired and example products unchecked
 // through `active_products`, which the question reports as its suggested options.
-import type { Project, State } from '../../types';
+// A repository with one product is recorded as a question with that one option. The step is left out once the owner
+// answered it, because that question is the lead's own statement that the repository holds one product.
+// In sample mode the same question is a sample request of the project, and an answer is kept on that request.
+import type { Project, Request, State } from '../../types';
 import { isServerRequest } from '../../thread';
 import type { ServerRequest } from '../../server/requests';
-import { SAMPLE_PRODUCTS } from './products-sample';
-import { pathsOf } from './products-paths';
 
 /** One product that the Import lead offers. */
 export interface Product {
@@ -17,56 +17,78 @@ export interface Product {
   label: string;
   /** The reason that the lead gave, as written. */
   reason: string;
-  /** The tracked paths that the reason names, in order, without a trailing slash. */
+  /** The tracked paths of the product's components, as the lead gave them. */
   paths: string[];
 }
 
-/** The products of a project and how the owner stands toward them. */
+/** The products question of a project and how the owner stands toward it. */
 export interface ProductsView {
+  /** The request that holds the question. */
+  request: Request;
   products: Product[];
-  /** The indexes that the lead suggested, or that the owner answered once the question closed. */
-  chosen: number[];
+  /** The indexes that the lead suggested. */
+  suggested: number[];
+  /** The indexes that the owner chose, once the question closed. */
+  recorded: number[];
+  /** The text that the owner answered with, when the answer holds one. */
+  text: string;
   /** The header of the question. */
   header: string;
-  /** The request to answer, or null when the products come from sample data or the question is closed. */
-  open: ServerRequest | null;
-  /** True once the owner answered. */
-  answered: boolean;
+  /** True while the question waits for the owner. */
+  open: boolean;
 }
 
+const asked = (r: Request): boolean => r.kind === 'question' && (isServerRequest(r)
+  ? r.record.body.case === 'question' && r.record.body.value.importChoice === 'products' : r.importChoice === 'products');
+
 /** The products question of a project: the open one, else the newest that the owner answered. */
-export function productsRequest(s: State, project: Project): ServerRequest | undefined {
-  const asked = s.requests.filter((r): r is ServerRequest => r.project === project.id && isServerRequest(r) && r.record.body.case === 'question'
-    && r.record.body.value.importChoice === 'products');
-  return asked.find((r) => r.status === 'open') ?? asked.filter((r) => r.status === 'answered').sort((a, b) => b.createdAt - a.createdAt)[0];
+export function productsRequest(s: State, project: Project): Request | undefined {
+  const all = s.requests.filter((r) => r.project === project.id && asked(r));
+  return all.find((r) => r.status === 'open') ?? all.filter((r) => r.status === 'answered').sort((a, b) => b.createdAt - a.createdAt)[0];
+}
+
+function ofServer(request: ServerRequest): ProductsView | null {
+  const body = request.record.body;
+  const question = body.case === 'question' ? body.value.questions[0] : undefined;
+  if (body.case !== 'question' || !question) return null;
+  const open = request.status === 'open';
+  const answer = request.record.answer?.answer;
+  const given = answer?.case === 'answers' ? answer.value.answers[0] : undefined;
+  return {
+    request, open, header: question.header, suggested: [...body.value.suggestedOptions],
+    products: question.options.map((o): Product => ({ label: o.label, reason: o.description, paths: [...o.componentPaths] })),
+    recorded: open ? [] : [...(given?.options ?? [])], text: open ? '' : given?.text ?? '',
+  };
+}
+
+function ofSample(request: Request): ProductsView {
+  const options = request.options ?? [];
+  const open = request.status === 'open';
+  const text = open ? '' : request.answer ?? '';
+  const named = new Set(text.split(', '));
+  return {
+    request, open, header: request.title, suggested: options.flatMap((o, i) => o.primary ? [i] : []),
+    products: options.map((o): Product => ({ label: o.label, reason: o.note ?? '', paths: o.paths ?? [] })),
+    recorded: open ? [] : options.flatMap((o, i) => named.has(o.label) ? [i] : []), text,
+  };
 }
 
 /** What the lead's question holds. Null when the project has none. */
 export function productsOf(s: State, project: Project): ProductsView | null {
-  if (!s.server.agentMode) return { products: SAMPLE_PRODUCTS, chosen: SAMPLE_PRODUCTS.flatMap((p, i) => p.suggested ? [i] : []), header: '', open: null, answered: false };
   const request = productsRequest(s, project);
-  const body = request?.record.body;
-  if (!request || body?.case !== 'question') return null;
-  const form = body.value;
-  const question = form.questions[0];
-  if (!question) return null;
-  const products = question.options.map((o): Product => ({ label: o.label, reason: o.description, paths: pathsOf(o.description) }));
-  const open = request.status === 'open';
-  const answer = request.record.answer?.answer;
-  const picked = !open && answer?.case === 'answers' ? answer.value.answers[0]?.options ?? [] : form.suggestedOptions;
-  return { products, chosen: [...picked], header: question.header, open: open ? request : null, answered: !open };
+  if (!request) return null;
+  return isServerRequest(request) ? ofServer(request) : ofSample(request);
 }
 
-/**
- * Whether the step is left out. A repository with one product gets no question, even when that product has several
- * parts, so a project without a products question skips the step once discovery has finished.
- * While a discovery part is still pending or working, the lead may yet ask, so the step stays.
- */
+/** Whether the step is left out: the lead recorded one product, and the owner confirmed it. */
 export function skipsProducts(s: State, project: Project): boolean {
-  if (!s.server.agentMode) return SAMPLE_PRODUCTS.length < 2;
-  if (productsRequest(s, project)) return false;
-  return !(project.importDiscovery ?? []).some((part) => part.state === 'pending' || part.state === 'working');
+  const view = productsOf(s, project);
+  return !!view && !view.open && view.products.length === 1;
 }
+
+/** The answer text of a sample answer, which names the chosen products. */
+export const sampleAnswer = (products: readonly Product[], chosen: ReadonlySet<number>): string =>
+  products.filter((_, i) => chosen.has(i)).map((p) => p.label).join(', ');
 
 /** How many products hold each path. */
 export function sharing(products: readonly Product[]): Map<string, number> {
@@ -82,9 +104,7 @@ export function chosenParts(products: readonly Product[], chosen: ReadonlySet<nu
   return { paths, shared: paths.filter((path) => (held.get(path) ?? 0) > 1).length };
 }
 
-/**
- * For a shared path, the first chosen product that holds it. Another chosen product that holds it too shows "Counted once".
- */
+/** For a shared path, the first chosen product that holds it. Another chosen product that holds it too shows "Counted once". */
 export function countedBy(products: readonly Product[], chosen: ReadonlySet<number>, path: string): number {
   return products.findIndex((p, i) => chosen.has(i) && p.paths.includes(path));
 }

@@ -432,6 +432,14 @@ export declare type QuestionOption = Message<"lgtm.link.v1.QuestionOption"> & {
    * @generated from field: string description = 2;
    */
   description: string;
+
+  /**
+   * The tracked folders that the option stands for, each relative to the repository root with / between
+   * folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+   *
+   * @generated from field: repeated string component_paths = 3;
+   */
+  componentPaths: string[];
 };
 
 /**

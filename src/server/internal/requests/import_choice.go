@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 
@@ -63,6 +64,36 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	return askInvalid("The owner already answered this import choice. Reuse the saved answer in the conversation.")
 }
 
+const maxComponentPaths = 32
+
+// shapeComponentPaths checks the folders that a product stands for and writes them in their plain form. Only a product
+// carries them, and each product needs at least one, so the website can mark the product's parts on the map.
+func shapeComponentPaths(choice string, option *linkv1.QuestionOption) error {
+	if choice != "products" {
+		if len(option.ComponentPaths) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
+		return nil
+	}
+	if len(option.ComponentPaths) == 0 || len(option.ComponentPaths) > maxComponentPaths {
+		return askInvalid("Give each product between 1 and 32 component_paths: the tracked folders or files that it consists of.")
+	}
+	seen := map[string]bool{}
+	for i, raw := range option.ComponentPaths {
+		clean := path.Clean(strings.TrimPrefix(strings.TrimSpace(raw), "./"))
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") ||
+			strings.ContainsAny(clean, "\\:") || !cleanText(clean, maxAskOptionDescription) {
+			return askInvalid("A component path is a tracked path relative to the repository root, with / between folders.")
+		}
+		if seen[clean] {
+			return askInvalid("List each component path of a product once.")
+		}
+		seen[clean] = true
+		option.ComponentPaths[i] = clean
+	}
+	return nil
+}
+
 func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) error {
 	if req.Grant != 0 || req.Recommendation != nil || req.Rationale != nil || len(req.ImportDeliverables) > 0 || req.TaskId != nil || req.Statement != nil {
 		return askInvalid("Keep import choices separate from grants, recommendations, proposals and task requests.")
@@ -74,8 +105,13 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	form.ImportChoice = req.ImportChoice
 	switch req.ImportChoice {
 	case "products", "previews":
-		if len(req.Options) < 2 {
-			return askInvalid("Give at least two distinct options with a short reason for each. Omit the question for a single product.")
+		least := 2
+		if req.ImportChoice == "products" {
+			// One product is asked as one option, so the owner confirms it and the website can skip nothing it does not know.
+			least = 1
+		}
+		if len(req.Options) < least {
+			return askInvalid("Give at least two distinct options with a short reason for each.")
 		}
 		q.Multiple = req.ImportChoice == "products"
 		q.Header = "Which products should Studio import?"
@@ -92,6 +128,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 				return askInvalid("Use distinct labels and explain each option with evidence.")
 			}
 			labels[key] = true
+			if err := shapeComponentPaths(req.ImportChoice, option); err != nil {
+				return err
+			}
 		}
 		for _, label := range req.ActiveProducts {
 			found := false

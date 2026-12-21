@@ -3770,7 +3770,8 @@
   "service.add_subscription.this_machine_is_offline": "This machine is offline.",
   "service.add_subscription.use_an_absolute_folder": "Use an absolute folder",
   "import_center.products.title": "Products",
-  "import_center.products.header": "Which products should Studio import?",
+  "import_center.products.header": "Products available for import",
+  "import_center.products.saved": "Saved answer: {text}",
   "import_center.products.map": "Map of the repository",
   "import_center.products.waiting": "The Import lead has not listed the products yet.",
   "import_center.products.summary": {
