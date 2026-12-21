@@ -28,3 +28,4 @@
   .si-makes { grid-template-columns: 1fr; }
   .si-col + .si-col { border-left: 0; border-top: 1px solid var(--color-line); }
 }
+.si-delivery { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; color: var(--color-muted); font-size: var(--text-sm); }

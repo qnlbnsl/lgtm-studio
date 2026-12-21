@@ -10,10 +10,11 @@ import type { Repo, State } from '../types';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
-export function useInventory(folder: string, setupOnly = false) {
+/** `epoch` makes every reader of a checkout scan it again when it changes. */
+export function useInventory(folder: string, setupOnly = false, epoch = 0) {
   const [scope] = useState(captureSession);
   const [version, bump] = useState(0);
-  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [folder, setupOnly, version]);
+  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [folder, setupOnly, version, epoch]);
   const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
   const enabled = !!scope && !!folder && filesOffered();
   useEffect(() => {
@@ -46,12 +47,12 @@ export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
       </select>
     </label>}
     {scan.loading ? <p role="status">Reading saved setup…</p> : folder &&
-      <ImportPanel key={JSON.stringify([folder.id, scan.data?.state, scan.data?.inventory?.head, scan.data?.summary])}
+      <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, scan.data?.state, scan.data?.inventory?.head, scan.data?.summary])}
         scan={scan} machine={machine(folder.clientId)} />}
   </section>;
 }
 
-function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }: { scan: Scan; machine?: string }) {
+function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine, repoId }: { scan: Scan; machine?: string; repoId: string }) {
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
@@ -61,7 +62,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   const [screens, select] = useState(inv?.screens || []);
   if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
   const entry = repositoryEntry(data);
-  if (entry.kind === 'active') return <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a>;
+  if (entry.kind === 'importing') return entry.project ? <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a> : <p role="status">An import of this repository is running.</p>;
   if (entry.kind === 'blocked') return <div>
     <p role="alert">{entry.reason}</p>
     <button type="button" class="btn" onClick={refresh}>Retry scan</button>
@@ -87,11 +88,11 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
       } else {
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
-          ...(action === "start_import" && inv.targetedImport && !inv.basicSetup && inv.summary && { importParts: parts }),
+          ...(action === "start_import" && inv.targetedImport && inv.summary && { importParts: parts }),
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...(action === 'commit' && { summary, design, screens }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
-          go('/p/' + result.activeImportProjectId + '/end-result');
+          go('/p/' + result.activeImportProjectId + '/center');
           return;
         }
       }
@@ -101,25 +102,13 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   };
   const button = (label: string, action: string, disabled = false) => <button type="button" class="btn" disabled={disabled || !!busy}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
-  if (entry.kind === 'import' && data.directImport) {
-    return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
-      <h3>Set up this repository</h3>
-      <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} → lgtm-studio-import</p>
-      <p>Import starts a separate project using the high-complexity planning models.</p>
-      <div class="row wrap">
-        {inv.importGithubRepository && <span>After review, Studio will push the full import to {inv.importGithubRepository} on GitHub and merge a pull request into {inv.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
-        {inv.localImportDelivery && <span>After review, Studio will merge a full import into {inv.branch} if the local branch is clean and unchanged.</span>}
-        {button('Start import', 'start_import', running)}
-      </div>
-      {running && <p>Wait for the repository agent to finish before changing setup.</p>}
-      {message && <p role="alert">{message} <button type="button" class="btn sm" onClick={refresh}>Refresh setup</button></p>}
-    </div>;
-  }
+  // The first import of a repository starts from the Start importing panel of its Command center.
+  if (entry.kind === 'import') return <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} is not imported. <a class="link" href={href(`/r/${repoId}/center`)}>Open the Command center</a></p>;
   return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
     <h3>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Checkout scan'}</h3>
     <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
-    {machine && running && <p>Keep {machine} online until the import finishes.</p>}
+    {machine && running && <p>{machine} stays online until the import finishes.</p>}
     {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
         <p>Commit {data.commit.slice(0, 8)} contains the reviewed .lgtm/studio.json. Other machines can restore it once they pull the commit.</p>
@@ -131,21 +120,21 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
         <p style="white-space:pre-wrap">{inv.summary}</p>
         <p>{[inv.design, ...inv.screens].filter(Boolean).join(' · ')}</p>
         {button('Use saved setup', 'restore', running)}
-      </> : !data.state ? <p>Start the repository agent to review this checkout.</p>
-        : running ? <p role="status">The import agent is {data.agentState}. Check the conversation for questions.</p> : <>
+      </> : !data.state ? <p>This checkout has no repository agent yet.</p>
+        : running ? <p role="status">The import agent is {data.agentState}, and its questions are in the repository conversation.</p> : <>
           <label>Repository summary<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
           {!!inv.designs.length && <label>Design file<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
             <option value="">Skip design</option>{inv.designs.map(name => <option value={name}>{name}</option>)}
           </select></label>}
           {!!inv.mockups.length && <details><summary>Sample screens ({screens.length})</summary>{inv.mockups.map(name =>
             <label><input type="checkbox" checked={screens.includes(name)} onChange={e => select(e.currentTarget.checked ? [...screens, name] : screens.filter(x => x !== name))} /> {name}</label>)}</details>}
-          <p>Remove any secrets. Only this summary, selected paths and source revision go into .lgtm/studio.json.</p>
+          <p>Only this summary, the selected paths and the source revision go into .lgtm/studio.json.</p>
           {button('Commit setup', 'commit', !summary.trim() || !inv.head)}
         </>}
     {inv.repositoryGuide && <details><summary>Repository guide</summary>
       <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{inv.repositoryGuide}</pre></details>}
     {inv.outstandingParts?.length > 0 && <p role="status">Needs a fresh check · {inv.outstandingParts.join(', ')}</p>}
-    {data.directImport && inv.targetedImport && inv.summary && !inv.basicSetup && !committed &&
+    {data.directImport && inv.targetedImport && inv.summary && !committed &&
       <details><summary>Update part of this import</summary>
         <fieldset class="col" disabled={!!busy}>
           <legend>Keep the other parts unchanged</legend>
@@ -154,7 +143,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
               onChange={e => changeParts(e.currentTarget.checked ? [...parts, id] : parts.filter(p => p !== id))} />{label}</label>)}
           {inv.importGithubRepository && <span>After review, Studio will push to {inv.importGithubRepository} and request a merge into {inv.branch}.</span>}
           {inv.localImportDelivery && <span>After review, Studio will update the clean local {inv.branch} branch.</span>}
-          {inv.changed && <p>Save local changes before starting an update.</p>}
+          {inv.changed && <p>Local changes are not saved, so an update cannot start.</p>}
           {button('Start selected import', 'start_import', running || !parts.length || inv.changed)}
         </fieldset>
       </details>}

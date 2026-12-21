@@ -34,20 +34,20 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, sou
 	inv := out.Inventory
 	folder := m.Checkout.GetFolderId()
 	targeted := len(m.ImportParts) > 0
-	if targeted && (!inv.TargetedImport || inv.BasicSetup || inv.Summary == "" || inv.Changed || !objectName.MatchString(inv.Source)) {
+	if targeted && (!inv.TargetedImport || inv.Summary == "" || inv.Changed || !objectName.MatchString(inv.Source)) {
 		return nil, setupChanged()
 	}
-	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !inv.BasicSetup && !targeted {
+	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !targeted {
 		return nil, refuse(connect.CodeFailedPrecondition, "Select the original branch and refresh the setup check.")
 	}
 	if m.MergeLocalImport && !inv.LocalImportDelivery {
 		return nil, setupChanged()
 	}
 	point := inv.Head
-	if out.State != "" && !(out.State == "ready" && (inv.BasicSetup || targeted)) {
+	if out.State != "" && !(out.State == "ready" && targeted) {
 		return nil, setupChanged()
 	}
-	reuseSetup := targeted && inv.TargetedImport || (inv.BasicSetup || targeted) && inv.ImportTip == point
+	reuseSetup := targeted && inv.TargetedImport || targeted && inv.ImportTip == point
 	if inv.ImportTip != "" && !reuseSetup {
 		return nil, refuse(connect.CodeAlreadyExists, "The import branch already contains other work.")
 	}

@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -230,38 +229,6 @@ func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
 	requireFolder(t, path, true)
 	if f.git(t, main, "symbolic-ref", "--short", "HEAD") != "main" {
 		t.Fatal("the main checkout must keep its branch")
-	}
-}
-
-func TestImportWorktreeContinuesAfterBasicMerge(t *testing.T) {
-	f := newWorktreeFixture(t)
-	const branch = "lgtm-studio-import"
-	current := f.run(t, f.lead, "branch", "--show-current")
-	f.run(t, f.lead, "switch", "-c", branch)
-	setup, err := checkout.BasicSetupJSON(f.head)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(f.lead, ".lgtm"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.lead, ".lgtm", "studio.json"), []byte(setup+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	f.run(t, f.lead, "add", ".lgtm/studio.json")
-	f.run(t, f.lead, "commit", "-m", "Basic setup")
-	f.run(t, f.lead, "switch", current)
-	f.run(t, f.lead, "merge", "--no-ff", "--no-edit", branch)
-	merged := f.run(t, f.lead, "rev-parse", "HEAD")
-	req := f.request(branch)
-	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &merged
-	wt, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
-	if wt == nil {
-		t.Fatalf("Merged setup refused: %v", reason)
-	}
-	defer wt.Dir.Close()
-	if f.run(t, wt.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "branch", "--show-current") != current {
-		t.Fatal("Wrong base or changed original checkout")
 	}
 }
 

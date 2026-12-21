@@ -52,9 +52,6 @@ func (c *Checkout) importObjects(ctx context.Context, head string, paths []strin
 }
 
 func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventory, d setupDocument) bool {
-	if d.Basic && (len(d.Objects) > 0 || len(d.Index) > 0 || len(d.Deferred) > 0) {
-		return false
-	}
 	inv.OutstandingParts = slices.Clone(d.Deferred)
 	if len(d.Objects) == 0 {
 		return len(d.Index) == 0

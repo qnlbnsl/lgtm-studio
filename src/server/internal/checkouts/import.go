@@ -58,9 +58,6 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if (m.MergeLocalImport || m.ExpectedImportRepository != "") && m.Action != "start_import" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
-	if m.BasicDestination != "" {
-		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
-	}
 	var requestID string
 	if m.ImportLead != nil && m.Action != "start_import" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
@@ -135,7 +132,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv.Head != m.Head || m.ExpectedBranch != nil && inv.Branch != m.GetExpectedBranch() {
 		return nil, refuse(connect.CodeFailedPrecondition, "The checkout changed. Refresh the setup check.")
 	}
-	move := portable && (m.Action == "restore" || m.Action == "start_import" && (len(m.ImportParts) > 0 || inv.BasicSetup))
+	move := portable && (m.Action == "restore" || m.Action == "start_import" && len(m.ImportParts) > 0)
 	if otherFolder && !move || out.AgentState == "starting" || out.AgentState == "working" || out.AgentState == "waiting" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
 	}

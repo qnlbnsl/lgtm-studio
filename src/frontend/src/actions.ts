@@ -328,7 +328,7 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
   let repoId = repo;
   if (newRepo) {
     repoId = slug(newRepo);
-    update((st) => { st.repos.push({ id: repoId, name: repoId, prefix: sampleIdentifiers.trackRepository(repoId), main: 'main', remote: null, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
+    update((st) => { st.repos.push({ id: repoId, name: repoId, prefix: sampleIdentifiers.trackRepository(repoId), main: 'main', remote: null, sampleImport: { state: 'new' }, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
   }
   const id = uid('p');
   const r = byId(S().repos, repoId)!;

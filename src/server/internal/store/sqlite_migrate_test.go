@@ -73,9 +73,17 @@ func TestSQLiteMigrateServer(t *testing.T) {
 	// Check the baseline against every CREATE TABLE in the real manifest.
 	table := regexp.MustCompile(`(?im)^CREATE TABLE ([a-z_0-9]+)`)
 	for part, files := range manifest {
+		var all []string
+		for _, f := range files {
+			all = append(all, f.sql)
+		}
+		allSQL := strings.Join(all, "\n")
 		sqliteSchemaCheck(t, db, fmt.Sprint(len(files)), "SELECT version FROM schema_migrations WHERE part = ?", part)
 		for _, f := range files {
 			for _, match := range table.FindAllStringSubmatch(f.sql, -1) {
+				if strings.Contains(allSQL, "DROP TABLE "+match[1]+";") {
+					continue // a later migration removed it
+				}
 				sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", match[1])
 			}
 		}

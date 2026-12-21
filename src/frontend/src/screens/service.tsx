@@ -1,3 +1,4 @@
+import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
 import { DesktopDebug } from './desktop-debug';
@@ -778,6 +779,8 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     const repo = byId(snapshot.repos, saved.repositoryId);
     if (repo?.folderRecords?.some((folder) => folder.id === saved.folderId && folder.clientId === machine.id)) {
       setProgress(null);
+      // The machine that was just added is the checkout the repository page works on.
+      chooseCheckout(repo.id, machine.id);
       update((st) => {
         st.expanded['repo:' + repo.id] = true;
         st.dialog = addedFolderDialog({ repo: repo.id, machine: machine.id, back: d.back });
@@ -924,7 +927,7 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
     if (live.on) return board.addRepository({ path, name, repo: known?.id, back: d.back });
     update((st) => { const r = known || (dup && byId(st.repos, id));
       if (r) r.folders[machine] = path.trim();
-      else st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: found!.main, remote: found!.remote, folders: { [machine]: path.trim() } });
+      else st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: found!.main, remote: found!.remote, sampleImport: { state: 'new' }, folders: { [machine]: path.trim() } });
       st.expanded['repo:' + (r ? r.id : id)] = true; });
     act.toast(tx('service.compatibility_add_repository.added_name_on_name_2', { name, name_2: m.name }));
     if (d.back) act.openDialog({ ...d.back, machine, repo: known ? known.id : id }); else act.closeDialog();
@@ -1002,7 +1005,7 @@ function SampleTrackRepository({ s }: DialogProps) {
   const parsed = parseLink(q); const looksLikeLink = /[:/@]/.test(q.trim()); const word = looksLikeLink ? '' : q.trim().toLowerCase();
   const track = (remote: string, name: string) => {
     const id = act.slug(name); const known = s.repos.find((r) => r.id === id || r.remote === remote);
-    if (!known) update((st) => { st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: 'main', remote, folders: {} }); });
+    if (!known) update((st) => { st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: 'main', remote, sampleImport: { state: 'new' }, folders: {} }); });
     act.closeDialog(); go('/r/' + (known ? known.id : id));
   };
   const list = account ? GITHUB[account]!.repos.filter((r) => r.name.includes(word)) : [];

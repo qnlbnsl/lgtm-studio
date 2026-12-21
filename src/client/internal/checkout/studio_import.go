@@ -20,13 +20,13 @@ import (
 )
 
 const setupPath = ".lgtm/studio.json"
+const importBranch = "lgtm-studio-import"
 
 // Portable data, never a command, an account, a server address or a machine ID.
 type setupDocument struct {
 	Objects  map[string]string `json:"objects,omitempty"`
 	Deferred []string          `json:"deferred,omitempty"`
 	Index    json.RawMessage   `json:"assets,omitempty"`
-	Basic    bool              `json:"basic,omitempty"`
 	Version  int               `json:"version"`
 	Summary  string            `json:"summary"`
 	Source   string            `json:"source"`
@@ -46,9 +46,6 @@ func validSetup(d setupDocument) bool {
 		}
 	}
 	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
-		return false
-	}
-	if d.Basic && (d.Design != "" || len(d.Screens) != 0 || d.Summary != basicSummary) {
 		return false
 	}
 	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
@@ -151,7 +148,6 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	if decoder.Decode(&d) != nil || !validSetup(d) {
 		return invalid
 	}
-	inv.BasicSetup = d.Basic
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
 	if !c.verifyMemory(ctx, inv, d) {
 		return invalid
@@ -160,11 +156,8 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 }
 
 func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
-	if req.LocalTargetBranch != "" || req.LocalImportCommit != "" || req.BasicOnly {
+	if req.LocalTargetBranch != "" || req.LocalImportCommit != "" {
 		return c.advanceLocalImport(ctx, req)
-	}
-	if req.BasicBaseBranch != "" {
-		return c.basicImport(ctx, req)
 	}
 	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
 	// A manual setup targets the main checkout. An automatic one must
@@ -239,7 +232,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 	if automatic && req.ImportBranch == importBranch {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
-		if prior.BasicSetup || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {
+		if req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {
 			// Git status can miss an assume-unchanged entry. Check the actual
 			// file against the selected commit before replacing it atomically.
 			info, err := c.root.Lstat(setupPath)
@@ -347,7 +340,7 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		}
 	}
 	inv.ImportTip, _ = c.resolveCommit(ctx, "refs/heads/"+importBranch)
-	if inv.ImportTip != "" && inv.ImportTip != inv.Head && inv.Summary != "" && !inv.BasicSetup {
+	if inv.ImportTip != "" && inv.ImportTip != inv.Head && inv.Summary != "" {
 		inv.TargetedImport = MergedImportTip(inv.ImportTip, inv.Head, func(args ...string) (string, error) {
 			b, e := c.gitRead(ctx, append([]string{"--no-replace-objects"}, args...)...)
 			return strings.TrimSuffix(string(b), "\n"), e
@@ -504,12 +497,7 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) || d.Source != fields[1] {
 		return false
 	}
-	if d.Basic {
-		want, err := BasicSetupJSON(fields[1])
-		if err != nil || data != want {
-			return false
-		}
-	} else if !validObjectName(d.Objects[guideFile]) {
+	if !validObjectName(d.Objects[guideFile]) {
 		return false
 	}
 	current, err := read("cat-file", "blob", base+":"+setupPath)
@@ -521,5 +509,5 @@ func MergedImportTip(tip, base string, read func(...string) (string, error)) boo
 		return false
 	}
 	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
-		!d.Basic && strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
+		strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
 }

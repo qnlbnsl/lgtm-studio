@@ -15,8 +15,8 @@ test('the repository opens an independent import project from the Start importin
       { label: 'Legacy app', description: 'The old release workflow was retired.' }],
   } } }]] });
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
-  await expect(page).toHaveURL(/end-result/);
-  await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
+  // The import project opens on its Command center. The Repository agent stays stopped.
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
   // Future starts use the worker plan. Both assignments share the pinned checkout.

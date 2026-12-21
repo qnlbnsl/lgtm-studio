@@ -1,6 +1,6 @@
 import { ThreadView } from '../thread';
-import { repositoryEntry } from './repository-entry';
-import { RepositorySetupSettings, useInventory } from './repository-import';
+import { RepositorySetupSettings } from './repository-import';
+import { holdStart, useStartHeld, useStartState } from './start-state';
 import { SampleStartColumn, StartColumn } from './start-import';
 import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
@@ -306,8 +306,12 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
   const [scope] = useState(captureSession);
   const settings = useHarnessSettings(scope);
   const prefix = useId();
-  const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
-  const [clientId, setClientId] = useState(() => defaultFolderMachine(machines) || machines[0]?.id || '');
+  // The composer and the Start importing panel work on one checkout, which the repository keeps while folders are added.
+  const state = useStartState(s, r);
+  const { machines, client: clientId } = state;
+  const held = useStartHeld(r.id);
+  const release = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => release.current?.(), []);
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [pickedMode, setPickedMode] = useState<RunMode>();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
@@ -335,9 +339,6 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
-  // The scan only reads the saved setup. It gives the branch and the commit that the greeting names.
-  const scan = useInventory(r.folderRecords?.find(f => f.clientId === clientId)?.id ?? '', true);
-  const entry = scan.data && repositoryEntry(scan.data);
   const [goal, setGoal] = useState('');
   const canStart = !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
@@ -349,8 +350,13 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
 
   const start = async () => {
     if (!scope || phase !== 'idle' || !canStart) return;
+    // One start runs at a time, whether it comes from this message or from the Start importing button.
+    const taken = holdStart(r.id);
+    if (!taken) return;
+    release.current = taken;
+    const letGo = () => { release.current = undefined; taken(); };
     if (!intent.current) {
-      if (!choice) return;
+      if (!choice) return letGo();
       intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
@@ -358,11 +364,12 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
     setPhase('sending'); setFeedback('');
     try {
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
-      if (!reply) return setPhase('idle');
+      if (!reply) { letGo(); return setPhase('idle'); }
       // The agent joins through the watches, and its conversation then takes this column's place.
       intent.current = null;
       setPhase('started');
     } catch (e) {
+      letGo();
       if (expireSession(scope, e)) return;
       const unresolved = agentActionUnresolved(e);
       if (!unresolved && intent.current === sent) intent.current = null;
@@ -399,7 +406,7 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
       </select>)}
   </>;
   const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle'}
-    onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+    onChange={(e) => { const value = e.currentTarget.value; edit(() => { state.choose(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
     {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
   </select>;
   const chatSettings = <>
@@ -409,11 +416,10 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
       {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
     </select>)}
   </>;
-  const busy = phase !== 'idle';
-  const inv = scan.data?.inventory;
-  const imported = entry?.kind === 'ready' || entry?.kind === 'active';
+  const busy = phase !== 'idle' || held;
+  const inv = state.scan.data?.inventory;
   return <StartColumn repoId={r.id} real busy={busy} status={busy ? t('repositories.page.starting') : t('mission.state_word.stopped')}
-    greeting={{ name: r.name, machine: machine?.name ?? '', branch: inv?.branch, commit: inv?.head, imported }}
+    greeting={{ name: r.name, machine: machine?.name ?? '', branch: inv?.branch, commit: inv?.head, view: state.view.kind }}
     goal={goal} canStart={canStart} onGoal={(value) => edit(() => setGoal(value))} send={() => void start()}
     settings={<>
       {field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}

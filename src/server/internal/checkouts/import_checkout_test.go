@@ -19,8 +19,7 @@ func TestImportOnSecondCheckout(t *testing.T) {
 			f := newFixture(t)
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
 ALTER TABLE projects ADD COLUMN import_request_id text;
-CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '',proposal_id text);
-CREATE TABLE basic_import_delivery (repository_id text,local_commit text,state text,remote_commit text,problem text,destination text);
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', proposal_id text);
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
 CREATE TABLE requests (id text,open boolean);
 CREATE TABLE project_stages (project_id text,phase_id text);
