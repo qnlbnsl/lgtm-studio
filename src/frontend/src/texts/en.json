@@ -3635,6 +3635,7 @@
   "repositories.page.run_on": "Run on",
   "repositories.page.start_repository_agent": "Start repository agent",
   "repositories.page.open_repository": "Open repository",
+  "repositories.page.agent_unconfirmed": "Studio accepted the first message for {name} but could not confirm that the Repository agent is available.",
   "repositories.page.starting": "Starting",
   "repositories.page.worktree": "Worktree",
   "repositories.page.worktrees": "Worktrees",

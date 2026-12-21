@@ -366,7 +366,8 @@ function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: Start
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
       if (!reply) return;
       intent.current = null;
-      await waitForRepositoryAgent(scope, r.id, reply.leadAgentId);
+      const joined = await waitForRepositoryAgent(scope, r.id, reply.projectId, reply.leadAgentId);
+      if (!joined && scope.isCurrent()) act.toast(t('repositories.page.agent_unconfirmed', { name: r.name }), 'error');
     } catch (e) {
       if (expireSession(scope, e)) return;
       const unresolved = agentActionUnresolved(e);

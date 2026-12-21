@@ -414,6 +414,12 @@ pageTest.describe('repository import on a laptop', () => {
       await expect(panel.getByRole('button', { name: 'Start importing', ...exact })).toHaveCount(0);
       await expect(page.getByText('is not imported yet')).toHaveCount(0);
       await expect(column.getByText(/did not finish, so whether it is imported is not known/)).toBeVisible();
+      const tabs = page.getByRole('navigation', { name: 'Repository views', ...exact });
+      await tabs.getByRole('link', { name: 'Board', ...exact }).click();
+      await expect(tabs.getByRole('link', { name: 'Board', ...exact })).toHaveAttribute('aria-current', 'page');
+      await expect(column).toContainText('The scan of the checkout did not finish');
+      await tabs.getByRole('link', { name: 'Command center', ...exact }).click();
+      await expect(panel.getByRole('alert')).toBeVisible();
       expect(peer.setup.read.calls.filter(call => call.body.setupOnly)).toHaveLength(1);
       failing = false;
       await panel.getByRole('button', { name: 'Retry the scan', ...exact }).click();
@@ -589,6 +595,30 @@ pageTest.describe('repository import on a laptop', () => {
       expect(peer.setup.read.calls.find(call => call.body.action)!.body).toMatchObject({
         head, expectedBranch: 'main', mergeLocalImport: true, expectedImportRepository: '',
       });
+    } finally {
+      stop();
+    }
+  });
+
+  pageTest('an archived project releases both starts before the acknowledged agent arrives', async ({ page, peer }) => {
+    peer.setup.enabled = true;
+    const stop = answerScans(peer, call => call.reply({ directImport: true, inventory: localInventory }));
+    try {
+      await open(page, peer, `/r/${repository.id}`, [], []);
+      const column = await agentColumn(page, false);
+      const message = column.getByLabel('Message', exact);
+      const start = page.getByRole('button', { name: 'Start importing', ...exact });
+      await expect(start).toBeEnabled();
+      await message.fill('Where are the tests?');
+      await column.getByRole('button', { name: 'Send', ...exact }).click();
+      await expect.poll(() => peer.createProject.calls.length).toBe(1);
+      await expect(start).toBeDisabled();
+      peer.createProject.calls[0]!.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
+      peer.projects.attempts.at(-1)!.send({ change: { case: 'all', value: { projects: [{ ...repoProject, archived: true }] } } });
+      await expect(page.getByText(/could not confirm that the Repository agent is available/)).toBeVisible();
+      await expect(start).toBeEnabled();
+      await expect(message).toBeEnabled();
+      await expect(column.getByRole('button', { name: 'Send', ...exact })).toBeEnabled();
     } finally {
       stop();
     }

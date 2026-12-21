@@ -1,6 +1,6 @@
 import { go, href } from '../lib';
 import { repositoryEntry } from './repository-entry';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { filesOffered } from '../server/checkouts';
@@ -38,6 +38,11 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
   const separate = folder?.id !== start.folder?.id;
   const other = useInventory(separate ? folder?.id ?? '' : '', false, start.revision);
   const scan = separate ? { ...other, refresh: start.scan.refresh } : start.scan;
+  // Keep this checkout's form mounted across background reads. Only a fresh result can authorize a write.
+  const previous = useRef<Pick<Scan, 'scope' | 'folder' | 'data'> | null>(null);
+  const last = previous.current;
+  const data = scan.data ?? (last && last.scope === scan.scope && last.folder === scan.folder ? last.data : undefined);
+  useLayoutEffect(() => { previous.current = { scope: scan.scope, folder: scan.folder, data }; }, [scan.scope, scan.folder, data]);
   const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable client';
   return <section class="page af-page" aria-label="Repository setup">
     <h2>Repository setup</h2>
@@ -46,13 +51,14 @@ export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Re
         {folders.map(f => <option key={f.id} value={f.id}>{machine(f.clientId)}</option>)}
       </select>
     </label>}
-    {scan.loading ? <p role="status">Reading saved setup…</p> : folder &&
-      <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, scan.data?.state, scan.data?.inventory?.head, scan.data?.summary])}
-        scan={scan} busyAgent={start.busyAgent(scan.data?.agentState)} machine={machine(folder.clientId)} />}
+    {scan.loading && <p role="status">Reading saved setup…</p>}
+    {scan.error && <p role="alert">{scan.error} <button class="btn" type="button" onClick={scan.refresh}>Retry scan</button></p>}
+    {folder && data && <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, data.state, data.inventory?.head, data.summary])}
+      scan={{ ...scan, data }} busyAgent={start.busyAgent(data.agentState)} machine={machine(folder.clientId)} />}
   </section>;
 }
 
-function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent, machine, repoId }: { scan: Scan; busyAgent: string; machine?: string; repoId: string }) {
+function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, busyAgent, machine, repoId }: { scan: Scan; busyAgent: string; machine?: string; repoId: string }) {
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
@@ -60,18 +66,19 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent,
   const [summary, edit] = useState(data?.summary || '');
   const [design, choose] = useState(inv?.design || '');
   const [screens, select] = useState(inv?.screens || []);
-  if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
+  if (!inv || !data) return null;
+  const disabled = !!busy || loading || !!error;
   const entry = repositoryEntry(data);
   if (entry.kind === 'importing') return entry.project ? <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a> : <p role="status">An import of this repository is running.</p>;
   if (entry.kind === 'blocked') return <div>
     <p role="alert">{entry.reason}</p>
-    <button type="button" class="btn" onClick={refresh}>Retry scan</button>
+    <button type="button" class="btn" disabled={disabled} onClick={refresh}>Retry scan</button>
   </div>;
   const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
   const running = !!busyAgent;
   const apply = async (action: string) => {
-    if (!scope || busy) return;
+    if (!scope || disabled) return;
     pending(action); report('');
     const options = actionOptions(scope, requestKey(), scope.signal);
     const checkout = ref(folder);
@@ -101,7 +108,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent,
     } catch (e) { report(e instanceof Error ? e.message : 'Could not update the setup.'); }
     finally { pending(''); }
   };
-  const button = (label: string, action: string, disabled = false) => <button type="button" class="btn" disabled={disabled || !!busy}
+  const button = (label: string, action: string, unavailable = false) => <button type="button" class="btn" disabled={disabled || unavailable}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
   // The first import of a repository starts from the Start importing panel of its Command center.
   if (entry.kind === 'import') return <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} is not imported. <a class="link" href={href(`/r/${repoId}/center`)}>Open the Command center</a></p>;
@@ -137,7 +144,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent,
     {inv.outstandingParts?.length > 0 && <p role="status">Needs a fresh check · {inv.outstandingParts.join(', ')}</p>}
     {data.directImport && inv.targetedImport && inv.summary && !committed &&
       <details><summary>Update part of this import</summary>
-        <fieldset class="col" disabled={!!busy}>
+        <fieldset class="col" disabled={disabled}>
           <legend>Keep the other parts unchanged</legend>
           {Object.entries({ guide: 'Repository guide', architecture: 'Architecture', dependencies: 'Development environment', tests: 'Test settings', interface: 'Design and interactive previews' }).map(([id, label]) =>
             <label class="row" key={id}><input type="checkbox" checked={parts.includes(id)}
@@ -148,7 +155,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent,
           {button('Start selected import', 'start_import', running || !parts.length || inv.changed)}
         </fieldset>
       </details>}
-    <div><button type="button" class="btn" disabled={!!busy} onClick={refresh}>Refresh scan</button></div>
+    <div><button type="button" class="btn" disabled={disabled} onClick={refresh}>Refresh scan</button></div>
     {message && <p role="alert">{message}</p>}
   </div>;
 }

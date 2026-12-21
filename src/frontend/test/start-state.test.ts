@@ -1,14 +1,17 @@
 import { create } from '@bufbuild/protobuf';
 import { RepositorySetupRead, RepositorySetupResponseSchema } from '@lgtm/api/checkouts';
+import { ProjectSchema } from '@lgtm/api/projects';
 import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { homeTab } from '../src/define';
 import { store } from '../src/lib';
+import { RepositorySetupSettings } from '../src/screens/repository-import';
 import { StartImportGate } from '../src/screens/start-import';
 import { holdStart, useStartState, waitForRepositoryAgent, type StartState } from '../src/screens/start-state';
 import * as checkouts from '../src/server/checkouts';
 import * as sync from '../src/server/sync';
+import * as records from '../src/server/agent-records';
 import type { RepositoryAgent } from '../src/server/agent-records';
 import type { Project, Repo, State } from '../src/types';
 
@@ -16,7 +19,9 @@ const root = document.createElement('div');
 const previous = store.state;
 afterEach(() => {
   render(null, root);
+  root.remove();
   store.state = previous;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -48,7 +53,7 @@ it('keeps the start through the watch handoff and stops watching when the sessio
   const stop = vi.fn();
   vi.spyOn(sync, 'observeWatchUpdates').mockImplementation((_, fn) => { publish = fn; return stop; });
   const release = holdStart('shop')!;
-  const joined = waitForRepositoryAgent(scope, 'shop', 'new').finally(release);
+  const joined = waitForRepositoryAgent(scope, 'shop', 'repo-project', 'new').finally(release);
   const agent = repositoryAgent('old', 'shop');
   store.state.agents.push(agent);
   publish();
@@ -56,14 +61,45 @@ it('keeps the start through the watch handoff and stops watching when the sessio
   expect(holdStart('shop')).toBeUndefined();
   agent.id = 'new';
   publish();
-  await joined;
+  expect(await joined).toBe(true);
   expect(stop).toHaveBeenCalledTimes(1);
-  await waitForRepositoryAgent(scope, 'shop', 'new');
+  await waitForRepositoryAgent(scope, 'shop', 'repo-project', 'new');
   expect(stop).toHaveBeenCalledTimes(2);
-  const pending = waitForRepositoryAgent(scope, 'shop', 'later');
+  const pending = waitForRepositoryAgent(scope, 'shop', 'repo-project', 'later');
   controller.abort();
   await pending;
   expect(stop).toHaveBeenCalledTimes(3);
+});
+
+it.each(['archived', 'removed', 'missing', 'missing on refresh', 'timeout'])('releases the first-message lock when the handoff is %s', async outcome => {
+  vi.useFakeTimers();
+  store.state = emptyState() as State;
+  const scope = { isCurrent: () => true, signal: new AbortController().signal } as sync.SessionScope;
+  let publish!: () => void;
+  const stop = vi.fn();
+  vi.spyOn(sync, 'observeWatchUpdates').mockImplementation((_, fn) => { publish = fn; return stop; });
+  const snapshot = vi.spyOn(records, 'currentProjectSnapshot').mockReturnValue({ openedAt: 0, version: 1, project: undefined });
+  const release = holdStart('shop')!;
+  const pending = waitForRepositoryAgent(scope, 'shop', 'repo-project', 'lead').finally(release);
+  publish();
+  expect(stop).not.toHaveBeenCalled();
+  const project = create(ProjectSchema, { id: 'repo-project', leadAgentId: 'lead', archived: outcome === 'archived' });
+  if (outcome === 'timeout') vi.advanceTimersByTime(30_000);
+  else {
+    if (outcome === 'removed') {
+      snapshot.mockReturnValue({ openedAt: 0, version: 1, project });
+      publish();
+      expect(stop).not.toHaveBeenCalled();
+    }
+    snapshot.mockReturnValue({ openedAt: outcome === 'missing' ? performance.now() + 1 : 0, version: outcome === 'missing on refresh' ? 2 : 1,
+      project: outcome === 'archived' ? project : undefined });
+    publish();
+  }
+  expect(stop).toHaveBeenCalledOnce();
+  expect(await pending).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  const again = holdStart('shop')!;
+  again();
 });
 
 function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['repositorySetup']) {
@@ -75,13 +111,16 @@ function repositoryPage(repositorySetup: sync.SessionScope['clients']['files']['
   vi.spyOn(sync, 'captureSession').mockReturnValue(scope);
   vi.spyOn(checkouts, 'filesOffered').mockReturnValue(true);
   let state!: StartState;
+  let tab: 'center' | 'setup' | 'other' = 'center';
   function Page() {
-    state = useStartState(s, repo, 'center');
+    state = useStartState(s, repo, tab);
+    if (tab === 'setup') return h(RepositorySetupSettings, { s, repo, start: state });
+    if (tab === 'other') return null;
     return h(StartImportGate, { s, repo, state, children: null });
   }
   const draw = () => render(h(Page, {}), root);
   draw();
-  return { s, repo, draw, get state() { return state; } };
+  return { s, repo, draw, open(next: typeof tab) { tab = next; draw(); }, get state() { return state; } };
 }
 
 it('shares the full scan failure and follows the watched import through archive', async () => {
@@ -107,6 +146,69 @@ it('shares the full scan failure and follows the watched import through archive'
   activeImportProjectId = '';
   page.draw();
   await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+});
+
+it('keeps a failed full scan across tabs until the checkout changes', async () => {
+  const inventory = { head: 'a'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING };
+  const scan = vi.fn(async ({ setupOnly, checkout }: { setupOnly?: boolean; checkout?: { place?: { value?: unknown } } }) => {
+    if (!setupOnly && checkout?.place?.value === 'folder') throw Error('The full scan failed.');
+    return create(RepositorySetupResponseSchema, { directImport: true, inventory });
+  });
+  const page = repositoryPage(scan);
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('failed'));
+  page.open('other');
+  expect(page.state.view).toEqual({ kind: 'failed', reason: 'The full scan failed.' });
+  page.open('center');
+  expect(page.state.view.kind).toBe('failed');
+  expect(scan).toHaveBeenCalledTimes(2);
+  page.repo.folderRecords = [{ id: 'replacement', clientId: 'laptop', resolvedPath: 'other' }];
+  page.draw();
+  await vi.waitFor(() => expect(page.state.view.kind).toBe('new'));
+});
+
+it('keeps the selected parts and pending action while Settings rechecks the same checkout', async () => {
+  const commit = 'c'.repeat(40);
+  const inventory = { head: commit, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Guide', targetedImport: true };
+  let resume!: () => void;
+  let finish!: () => void;
+  const action = new Promise<void>(resolve => { finish = resolve; });
+  let scan: Promise<void> | undefined;
+  const page = repositoryPage(async request => {
+    if (request.action) await action;
+    else await scan;
+    return create(RepositorySetupResponseSchema, { directImport: true, inventory, state: 'ready', commit });
+  });
+  const agent = repositoryAgent('lead', page.repo.id);
+  agent.state = 'idle';
+  page.s.agents.push(agent);
+  page.open('setup');
+  document.body.append(root);
+  const part = () => root.querySelector<HTMLInputElement>('input[type=checkbox]');
+  const start = () => root.querySelector<HTMLButtonElement>('fieldset button');
+  await vi.waitFor(() => expect(part()).toBeTruthy());
+  part()!.click();
+  await vi.waitFor(() => expect(start()?.disabled).toBe(false));
+  agent.state = 'working';
+  page.draw();
+  await vi.waitFor(() => expect(page.state.scan.loading).toBe(false));
+  expect(part()?.checked).toBe(true);
+  scan = new Promise<void>(resolve => { resume = resolve; });
+  agent.state = 'idle';
+  page.draw();
+  expect(part()?.checked).toBe(true);
+  expect(start()?.disabled).toBe(true);
+  resume();
+  await vi.waitFor(() => expect(start()?.disabled).toBe(false));
+  start()!.click();
+  await vi.waitFor(() => expect(start()?.textContent).toBe('Working…'));
+  page.state.scan.refresh();
+  page.draw();
+  expect(page.state.scan.loading).toBe(true);
+  await vi.waitFor(() => expect(page.state.scan.loading).toBe(false));
+  expect(start()?.textContent).toBe('Working…');
+  expect(part()?.checked).toBe(true);
+  finish();
+  await vi.waitFor(() => expect(start()?.disabled).toBe(false));
 });
 
 it('uses the watched idle state even if a new scan still reports a busy agent', async () => {

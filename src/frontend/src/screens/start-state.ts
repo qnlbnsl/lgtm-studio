@@ -1,11 +1,11 @@
 // What the greeting of a repository and its Command center share while the repository is not imported: the checkout that
 // is selected, the one scan of it, the state that the scan means, and the lock that lets one start run at a time.
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { store } from '../lib';
 import { observeWatchUpdates, type SessionScope } from '../server/sync';
 import { projectStage } from '../server/work-records';
 import { filesOffered } from '../server/checkouts';
-import { placeOf, repositoryAgentOf } from '../server/agent-records';
+import { currentProjectSnapshot, placeOf, repositoryAgentOf } from '../server/agent-records';
 import { defaultFolderMachine } from '../server/folders';
 import { startView, type StartView } from './repository-entry';
 import { useInventory } from './repository-import';
@@ -47,18 +47,34 @@ export function holdStart(repoId: string): (() => void) | undefined {
 }
 
 /** The reply and the joined project and agent watches can arrive in either order, even with the column closed. */
-export function waitForRepositoryAgent(scope: SessionScope, repoId: string, agentId: string): Promise<void> {
+export function waitForRepositoryAgent(scope: SessionScope, repoId: string, projectId: string, agentId: string): Promise<boolean> {
+  const acknowledged = performance.now();
+  let seen = false;
+  let firstSnapshot: number | undefined;
   return new Promise(resolve => {
-    const done = () => {
+    const done = (joined: boolean) => {
+      clearTimeout(timer);
       unwatch();
-      scope.signal.removeEventListener('abort', done);
-      resolve();
+      scope.signal.removeEventListener('abort', cancel);
+      resolve(joined);
     };
+    const cancel = () => done(false);
     const check = () => {
-      if (scope.signal.aborted || !scope.isCurrent() || repositoryAgentOf(store.state, repoId)?.id === agentId) done();
+      if (scope.signal.aborted || !scope.isCurrent()) return cancel();
+      const snapshot = currentProjectSnapshot(scope, projectId);
+      if (snapshot) {
+        // An older snapshot can still be catching up. The same watch can also send a fresh full list.
+        firstSnapshot ??= snapshot.version;
+        const fresh = snapshot.openedAt > acknowledged || snapshot.version !== firstSnapshot;
+        if (snapshot.project?.archived || (!snapshot.project && (seen || fresh))) return cancel();
+        if (snapshot.project) seen = true;
+      }
+      const agent = repositoryAgentOf(store.state, repoId);
+      if (agent?.id === agentId && agent.project === projectId) done(true);
     };
+    const timer = setTimeout(cancel, 30_000);
     const unwatch = observeWatchUpdates(scope, check);
-    scope.signal.addEventListener('abort', done, { once: true });
+    scope.signal.addEventListener('abort', cancel, { once: true });
     check();
   });
 }
@@ -94,11 +110,14 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const real = s.server.repositoryMode && s.server.agentMode && filesOffered();
   const imports = real ? s.projects.filter(p => p.repo === repo.id && p.importRequestId && !p.archived)
     .map(p => [p.id, p.importRequestId, projectStage(p.id)?.phaseId]) : [];
-  const revision = JSON.stringify([epochs.get(repo.id), page, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
-  const quick = useInventory(real && page !== 'setup' && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
+  const revision = JSON.stringify([epochs.get(repo.id), folder?.id, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
+  // Once requested, the full read (including a failure) stays authoritative across tabs for this checkout.
+  const fullFor = useRef('');
+  const expanded = page === 'setup' || fullFor.current === revision;
+  const quick = useInventory(real && !expanded && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
   const initial = startView(quick);
-  const needsFacts = page === 'center' && (initial.kind === 'new' || initial.kind === 'restore');
-  const needsFull = needsFacts || page === 'setup';
+  const needsFull = expanded || (page === 'center' && (initial.kind === 'new' || initial.kind === 'restore'));
+  useLayoutEffect(() => { fullFor.current = needsFull ? revision : ''; }, [needsFull, revision]);
   const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
   const scan = { ...(needsFull ? full : quick), refresh: () => rescan(repo.id) };
   let view: StartView;
