@@ -6111,3 +6111,24 @@ Found and fixed on 2026-12-20 while testing repository chat and import verificat
 The test databases created the board or test runner before the agent tables they read.
 The fixtures now create the required tables before applying those migrations.
 The installed server schema is unchanged in both modes.
+
+## 2513. A desktop connected to a plain HTTP server could not ask for the microphone
+
+Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website; the macOS prompt itself is not yet checked on a Mac.
+
+Chromium offers the microphone only to a secure page.
+A plain HTTP network address is not a secure page, so the website stopped the call before the desktop could ask macOS.
+The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host Studio, so the limit contradicted that decision.
+
+Connect and the client and dedicated profiles now open such a server from a loopback address, which Chromium treats as secure.
+The desktop forwards each port of the server's host through its own loopback port and rewrites Host, Origin and Referer, so the server sees its own address.
+A preview frame navigates to its loopback address itself, because a redirected frame counts as cross-site and loses its same-site cookie.
+The website names the server's own host through `window.studioServer`.
+A server over HTTPS, and a server at a loopback address, open as before.
+
+The change affects multi node local mode with a desktop on another computer than the server.
+Single node local mode already uses loopback, and the remote modes use HTTPS.
+
+Checked with the unit tests of `src/desktop/loopback.mjs` and `src/desktop/connect.mjs`, with `src/desktop/acceptance/loopback.mjs` in the pinned Electron on Linux, and with a case in `src/desktop/launch.test.mjs` that starts the whole desktop with a configured website.
+A review found that a dropped server connection left the page's stream open and that a new loopback port at each launch reset the website's saved settings; both are fixed and tested.
+On both paths, a call to a project lead on a real stack over plain HTTP reached Listening through the loopback address, with Chromium's fake microphone.

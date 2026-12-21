@@ -2,9 +2,12 @@ import { limitPermissions } from './voice-permissions.mjs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { guardStudioNavigation } from './navigation.mjs';
+import { needsLoopback, openLoopback } from './loopback.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
+// A server at a plain HTTP network address opens at a loopback address, where
+// Chromium offers the microphone. See loopback.mjs.
 export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
@@ -18,9 +21,11 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         target.search || target.hash || ownAddress(target.href)) return false;
     if (remote && !remote.isDestroyed()) { remote.focus(); return true; }
     opening = true;
-    const matches = url => { try { return new URL(url).origin === target.origin; } catch { return false; } };
+    let page = target, bridge;
+    const matches = url => { try { return new URL(url).origin === page.origin; } catch { return false; } };
     const isolated = session.fromPartition('studio-connect-' + randomUUID(), { cache: false });
-    const attachMicrophone = limitPermissions(isolated, () => remote, matches, dialog, false, macMedia);
+    const attachMicrophone = limitPermissions(isolated, () => remote, matches, dialog, false, macMedia,
+      origin => bridge?.shown(origin) ?? origin);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let window;
@@ -31,24 +36,34 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' }, body: '{}',
       });
       if (!response.ok || !(await response.json()).services?.includes('lgtm.v1.ProjectService') || !trusted()) return false;
+      if (needsLoopback(target)) {
+        bridge = openLoopback(target);
+        page = new URL(await bridge.local(target.href));
+        // The server names its own host in what it hands the page. Those requests go to its loopback ports.
+        bridge.route(isolated);
+      }
       window = new BrowserWindow({
         title: 'LGTM Studio · ' + target.origin, width: 1440, height: 900, show: false,
-        webPreferences: { session: isolated, preload: join(import.meta.dirname, 'connected-browser.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false },
+        webPreferences: { session: isolated, preload: join(import.meta.dirname, 'connected-browser.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false,
+          // The page names the server it is connected to, not the loopback address it loaded from.
+          additionalArguments: bridge ? ['--studio-server=' + target.host] : [] },
       });
       const child = window.webContents;
       attachMicrophone(child);
       const guard = contents => contents.on('page-title-updated', event => event.preventDefault());
       guard(child);
-      attachBrowser(window, matches, target);
-      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => guard(popup.webContents) });
+      attachBrowser(window, matches, target, bridge?.owns);
+      bridge?.frames(child);
+      guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => { guard(popup.webContents); bridge?.frames(popup.webContents); } });
       window.once('closed', () => {
         if (remote === window) {
           remote = undefined;
           if (!win.isDestroyed() && !signal.aborted) { win.show(); win.focus(); }
         }
+        bridge?.close();
         void isolated.clearData().catch(() => {});
       });
-      await window.loadURL(target.href);
+      await window.loadURL(page.href);
       if (!trusted() || window.isDestroyed() || !matches(child.getURL())) throw Error('Connection ended');
       remote = window;
       window.show();
@@ -56,6 +71,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
       return true;
     } catch {
       if (window && !window.isDestroyed()) window.destroy();
+      bridge?.close();
       return false;
     } finally {
       clearTimeout(timeout);

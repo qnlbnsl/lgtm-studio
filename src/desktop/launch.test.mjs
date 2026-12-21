@@ -2,19 +2,19 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { _electron } from '@playwright/test';
 import executablePath from 'electron';
 
-async function start(t, serve, debug) {
+async function start(t, serve, debug, address = '127.0.0.1') {
   const profile = mkdtempSync(join(tmpdir(), 'studio-launch-'));
   const passwordFile = join(profile, 'password');
   writeFileSync(passwordFile, 'test-only', { mode: 0o600 });
   const server = createServer(serve);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const url = 'http://127.0.0.1:' + server.address().port;
+  await new Promise((resolve) => server.listen(0, address, resolve));
+  const url = `http://${address}:${server.address().port}`;
   let desktop;
   t.after(async () => {
     await desktop?.close();
@@ -40,7 +40,7 @@ async function start(t, serve, debug) {
   const launch = await desktop.firstWindow({ timeout: 8000 });
   await launch.waitForURL('**/launch/index.html*', { timeout: 4000 });
   launch.setDefaultTimeout(6000);
-  return { launch, desktop };
+  return { launch, desktop, url };
 }
 
 test('the launch window stays up through sign-in and hands off once after reload', async (t) => {
@@ -136,4 +136,30 @@ test('a fast connection waits for the mark before showing Ready', async (t) => {
   }, false);
   await launch.getByText('Ready', { exact: true }).waitFor();
   assert.equal(await launch.locator('.name').evaluate((name) => getComputedStyle(name).opacity), '1');
+});
+
+test('a configured website at a plain HTTP network address opens from a loopback address', async (t) => {
+  const address = Object.values(networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  if (!address) return t.skip('this computer has no network address besides loopback');
+  const seen = [];
+  const { launch, desktop, url } = await start(t, (req, res) => {
+    seen.push([req.url, req.headers.host, req.headers.origin]);
+    if (req.url.endsWith('/GetServer')) return res.end('{}');
+    if (req.url.endsWith('/SignIn')) return res.end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
+    res.setHeader('content-type', 'text/html');
+    res.end('<main id="app"><h1>Studio</h1></main>');
+  }, false, address);
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.locator('h1', { hasText: 'Studio' }).waitFor();
+  const server = new URL(url);
+  assert.equal(new URL(site.url()).hostname, '127.0.0.1');
+  assert.notEqual(new URL(site.url()).port, server.port);
+  // The loopback page has a microphone to ask for, and it still names the server.
+  assert.deepEqual(await site.evaluate(() => [isSecureContext, typeof navigator.mediaDevices?.getUserMedia, window.studioServer?.host]),
+    [true, 'function', server.host]);
+  // The password file signed the window in through the loopback address, and the server saw its own address.
+  const signIn = seen.find(([path]) => path.endsWith('/SignIn'));
+  assert.deepEqual(signIn?.slice(1), [server.host, server.origin]);
+  assert.equal(seen.every(([, host]) => host === server.host), true);
 });

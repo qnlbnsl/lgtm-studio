@@ -10,6 +10,7 @@ import { privateFile, startNative } from './native.mjs';
 import { attachConnect } from './connect.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
+import { needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { startSingleNode } from './single-node.mjs';
@@ -26,7 +27,7 @@ const debugLabel = process.env.LGTM_DESKTOP_DEBUG === 'true';
 const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
-let debug, settings, tray, primary, loading, service, ready = false;
+let debug, settings, tray, primary, loading, service, loopback, ready = false;
 let startup, attachMicrophone, animated = Promise.resolve();
 
 /** True for an address of the website itself. */
@@ -106,14 +107,17 @@ function createWindow(show, launch) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false, icon,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs'),
-      additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : [] },
+      // The page names the server it is connected to, not the loopback address it loaded from.
+      additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : settings.server ? ['--studio-server=' + settings.server.host] : [] },
   });
-  const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
+  const destination = studioDestination({ ...settings, editorURL: service?.editorURL });
+  const blocked = url => destination(url) || !!loopback?.owns(url);
+  loopback?.frames(win.webContents);
   if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia,
-    attachBrowser(child, matches, target) {
+    attachBrowser(child, matches, target, owned = () => false) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
-        matches, url => blocked(url) || connectedStudio(url));
+        matches, url => blocked(url) || connectedStudio(url) || owned(url));
     },
   }, ownAddress, stopping.signal);
   debug.attach(win);
@@ -126,6 +130,7 @@ function createWindow(show, launch) {
     ownAddress, shell, retry: () => loadStudio(win),
     attachPopup(child) {
       debug.attach(child);
+      loopback?.frames(child.webContents);
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
     },
   });
@@ -289,7 +294,9 @@ async function start() {
   }
   stopping.signal.throwIfAborted();
   trustOwnCertificate(ses, verifyLocal);
-  attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia);
+  attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia, origin => loopback?.shown(origin) ?? origin);
+  // The server names its own host in what it hands the page. Those requests go to its loopback ports.
+  loopback?.route(ses);
   ready = true;
   progress('Connecting to Studio');
   createWindow(false, loading.isDestroyed() ? undefined : loading);
@@ -299,6 +306,12 @@ async function launch() {
   if (!app.requestSingleInstanceLock()) return app.exit(0);
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
+    // A configured website at a plain HTTP network address opens from a loopback address, where
+    // Chromium offers the microphone. The client still joins the server at its own address.
+    if (['client', 'dedicated'].includes(settings.profile) && needsLoopback(settings.url)) {
+      loopback = openLoopback(settings.url);
+      settings = { ...settings, server: settings.url, url: new URL(await loopback.local(settings.url.href)) };
+    }
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     await app.whenReady();
     app.dock?.setIcon(icon);

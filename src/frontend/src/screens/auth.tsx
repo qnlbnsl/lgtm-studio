@@ -11,7 +11,7 @@ import { SUPPORTED, addable } from './harness-catalog';
 import { AddonsStep } from './addons-step';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { runsAgents } from '../server/tests';
-import { isLoopbackHost } from '../server/address';
+import { isLoopbackHost, pageHost } from '../server/address';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
@@ -55,7 +55,7 @@ export function Login({ s }: ScreenProps) {
   // The live website knows no machine until it is signed in, so it names the page's own address.
   const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
   // A signed-out page knows no machine. It names the server it is connected to.
-  const address = live.on ? (master ? master.address : location.host) : s.server.label;
+  const address = live.on ? (master ? master.address : pageHost()) : s.server.label;
   const down = status === 'unavailable';
   const blocked = down;
   // A server with real agents keeps the outcome controls and its statements, without the inherited instructions.
