@@ -142,3 +142,37 @@ test('the completed library counts 46 verified components with no screens', asyn
     await web.stop();
   }
 });
+
+test('a shared baseline shows both packages as done and the execution count only once', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    const open = await openDiscovery(page, web.origin);
+    const paths = ['apps/web', 'apps/server'];
+    await page.evaluate(({ project, extras, parts }) => {
+      const sample = window.lgtm.store.state.projects.find(p => p.id === project)!;
+      sample.importExtras = extras;
+      sample.sampleImportParts = parts;
+    }, {
+      project: PROJECT,
+      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: ['unit'],
+        cells: paths.map(component => ({ component, part: ImportPart.TESTS, selected: true })) },
+      parts: [create(ImportProgressPartSchema, {
+        capability: ImportPart.TESTS, sharedComponents: paths, suite: 'unit',
+        testingStage: 'baseline', runState: 'passed', testsMapped: {}, testsRun: { count: 2 },
+      })],
+    });
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    const done = step.getByRole('list', { name: 'Done', exact: true });
+    for (const name of ['Web', 'Server']) {
+      const row = done.getByRole('listitem').filter({ hasText: 'Test suites · ' + name });
+      await expect(row).toContainText('Shared suite · unit');
+      await expect(row).not.toContainText('waiting for a confirmed count');
+    }
+    await expect(step.locator('[data-measure="tests_run"]')).toHaveCount(1);
+    await expect(step.locator('[data-measure="tests_run"]')).toContainText('Tests run on at least one platform 2');
+    await expect(step.getByRole('progressbar')).toHaveCount(0);
+  } finally {
+    await web.stop();
+  }
+});

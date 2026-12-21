@@ -296,6 +296,7 @@ message lgtm.v1.ImportProgressPart
   14 component_id string
   15 components_recorded lgtm.v1.ImportMeasure
   16 components_verified lgtm.v1.ImportMeasure
+  17 shared_components string repeated
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
@@ -305,6 +306,7 @@ message lgtm.v1.GetImportProgressResponse
   6 parts lgtm.v1.ImportProgressPart repeated
   7 components_recorded lgtm.v1.ImportMeasure
   8 components_verified lgtm.v1.ImportMeasure
+  9 empty_screen_sprint_ids string repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse

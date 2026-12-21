@@ -798,6 +798,8 @@ message ImportProgressPart {
   ImportMeasure components_recorded = 15;
   // Standalone components whose demo passed browser verification.
   ImportMeasure components_verified = 16;
+  // Selected package paths sharing one suite count that cannot be split by file.
+  repeated string shared_components = 17;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.
@@ -818,6 +820,8 @@ message GetImportProgressResponse {
   ImportMeasure components_recorded = 7;
   // Components verified by all assignments that own them.
   ImportMeasure components_verified = 8;
+  // These assignments have no screens to verify. Their board status stands on its own.
+  repeated string empty_screen_sprint_ids = 9;
 }
 
 // GetWorkflowRequest names a project.

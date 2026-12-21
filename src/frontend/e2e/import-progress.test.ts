@@ -4,7 +4,9 @@ import { ImportExtras_Path, ProjectSettingsSchema } from '@lgtm/api/projects';
 import { decisionOf } from '../src/screens/import-center/progress-decision';
 import { expect, test } from '@playwright/test';
 import { buildProgress, type ProgressInput } from '../src/screens/import-center/progress-model';
-import { pollProgress } from '../src/screens/import-center/progress-poll';
+import { GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
+import { GetImportProgressResponseSchema } from '@lgtm/api/work';
+import { pollProgress, progressReader } from '../src/screens/import-center/progress-poll';
 import { SAMPLE_PROGRESS } from '../src/screens/import-center/progress-sample';
 
 const model = buildProgress(SAMPLE_PROGRESS);
@@ -280,4 +282,123 @@ test('shared pages and library demos with the same identifier each contribute on
   const result = buildProgress(input);
   expect(result.groups[0].items.map(x => x.pct)).toEqual([50, 50]);
   expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+});
+
+test('empty screen assignments keep their board status even when their titles name a selected interface', () => {
+  const verified = { count: 1, total: 1, totalKnown: true };
+  const input: ProgressInput = { ...empty,
+    cells: [{ kind: 'interface', component: 'apps/web', selected: true }],
+    sprints: [
+      { id: 'web', name: 'Web', phaseId: 'done', stage: 'Verified' },
+      { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } },
+      { id: 'register', name: 'Register retained screens', phaseId: 'verify', stage: 'Review' },
+    ],
+    emptyScreenSprintIds: ['guide', 'register'],
+    parts: [{ sprintId: 'web', component: 'apps/web', screenId: 'home', directory: '', suite: '', screensRecorded: verified, screensVerified: verified }],
+  };
+  const result = buildProgress(input);
+  expect(result.groups).toMatchObject([
+    { id: 'running', items: [{ title: 'Register retained screens', state: 'run' }] },
+    { id: 'done', items: [{ title: 'Web', pct: 100 }, { title: 'Guide to the web interface', done: 2, total: 2 }] },
+  ]);
+  const finished = buildProgress({ ...input, sprints: input.sprints.map(s => ({ ...s, phaseId: 'done' })) });
+  expect(finished.overall).toMatchObject({ pct: 100, deliverables: 3, deliverablesDone: 3 });
+});
+
+test('a shared Go baseline completes both packages with one execution count and no invented denominator', () => {
+  const paths = ['apps/web', 'apps/server'];
+  const unknown = { count: 0, totalKnown: false, total: 0 };
+  const part = { sprintId: '', suite: 'unit', directory: '', sharedComponents: paths,
+    testingStage: 'baseline', runState: 'passed', testsMapped: unknown, testsRun: { ...unknown, count: 2 } };
+  const input: ProgressInput = { ...empty, decision: { path: 'now', screens: false, tests: false, suites: ['unit'] },
+    cells: paths.map(component => ({ component, kind: 'tests', selected: true })), parts: [part] };
+  const result = buildProgress(input);
+  expect(result.groups).toMatchObject([{ id: 'done', items: [{ title: 'Web' }, { title: 'Server' }] }]);
+  expect(result.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2 });
+  expect(result.overall?.pct).toBeUndefined();
+  const executions = (model: typeof result) => model.groups.flatMap(g => g.items.flatMap(i => i.measures ?? [])).filter(m => m.id === 'tests_run');
+  expect(executions(result)).toEqual([{ id: 'tests_run', count: 2, suite: 'unit' }]);
+  for (const [runState, group] of [['running', 'running'], ['stopped', 'unresolved'], ['failed', 'done']]) {
+    const changed = buildProgress({ ...input, parts: [{ ...part, runState }] });
+    expect(changed.groups).toMatchObject([{ id: group, items: [{ title: 'Web' }, { title: 'Server' }] }]);
+  }
+  const partial = buildProgress({ ...input, parts: [
+    { ...part, testsRun: { ...unknown, count: 1 } },
+    { ...part, sharedComponents: [], component: paths[0], testsMapped: { ...unknown, count: 1 }, testsRun: { ...unknown, count: 1 } },
+  ] });
+  expect(executions(partial)).toEqual([{ id: 'tests_run', count: 1 }, { id: 'tests_run', count: 1, suite: 'unit' }]);
+  expect(partial.overall?.pct).toBeUndefined();
+  const assigned = buildProgress({ ...input, parts: [{ ...part, sprintId: 'baseline' }],
+    sprints: [{ id: 'baseline', name: 'Tests', phaseId: 'done', stage: 'Verified' }] });
+  expect(assigned.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2 });
+  expect(assigned.groups[0].items[1].sharedSuites).toEqual(['unit']);
+  const excluded = buildProgress({ ...input, decision: { ...input.decision!, suites: [] } });
+  expect(executions(excluded)).toEqual([]);
+  expect(excluded.overall?.deliverablesDone).toBe(0);
+});
+
+test('reopening Import uses the pinned Extras ranges for sibling folders after the checkout changes', async () => {
+  const paths = ['clients/web', 'clients/mobile'];
+  const part = ImportPart.INTERFACE;
+  const pinned = create(GetImportExtrasInventoryResponseSchema, {
+    allowedParts: [part], componentPaths: paths,
+    inventory: { head: 'start', components: paths.map((name, i) => ({ name, screens: i ? 1 : 9 })),
+      estimates: paths.map((component, i) => ({ component, part, minutesLow: i ? 3 : 27, minutesHigh: i ? 8 : 72 })) },
+  });
+  const requests: string[] = [];
+  let checkout = pinned.inventory;
+  const clients = {
+    requests: { getImportExtrasInventory: async ({ projectId }: { projectId: string }) => {
+      requests.push(projectId);
+      return pinned;
+    } },
+    files: { repositorySetup: async () => ({ inventory: checkout }) },
+    work: { getImportProgress: async () => create(GetImportProgressResponseSchema) },
+  };
+  const verified = { count: 1, total: 1, totalKnown: true };
+  for (const head of ['start', 'changed']) {
+    if (head === 'changed') checkout = create(GetImportExtrasInventoryResponseSchema, {
+      inventory: { head, components: [{ name: 'clients', screens: 50 }],
+        estimates: [{ component: 'clients', part, minutesLow: 150, minutesHigh: 400 }] },
+    }).inventory;
+    const read = progressReader('project', clients);
+    const signal = new AbortController().signal;
+    const { estimates } = await read(signal);
+    expect((await read(signal)).estimates).toEqual(estimates);
+    const result = buildProgress({ ...empty, estimates,
+      cells: paths.map(component => ({ kind: 'interface', component, selected: true })),
+      parts: paths.map((component, i) => ({ component, sprintId: '', directory: '', suite: '', screenId: String(i),
+        screensRecorded: verified, screensVerified: { ...verified, count: 1 - i } })),
+    });
+    expect(result.groups[0].items.map(item => item.estimate)).toEqual([
+      { kind: 'interface', component: paths[0], low: 27, high: 72 },
+      { kind: 'interface', component: paths[1], low: 3, high: 8 },
+    ]);
+    expect(result.overall).toMatchObject({ basis: 'estimated', pct: 90 });
+  }
+  expect(requests).toEqual(['project', 'project']);
+});
+
+test('progress retries missing estimates and keeps partial and excluded cells unestimated', async () => {
+  let attempts = 0;
+  const read = progressReader('update', {
+    work: { getImportProgress: async () => create(GetImportProgressResponseSchema) },
+    requests: { getImportExtrasInventory: async () => {
+      if (++attempts === 1) throw new Error('transient');
+      if (attempts === 2) return create(GetImportExtrasInventoryResponseSchema, { productsPending: true });
+      return create(GetImportExtrasInventoryResponseSchema, {
+        componentPaths: ['web', 'kit'], allowedParts: [ImportPart.TESTS],
+        inventory: { components: [{ name: 'web' }, { name: 'kit', countsPartial: true }],
+          estimates: [
+            { component: 'web', part: ImportPart.TESTS, minutesLow: 1, minutesHigh: 2 },
+            { component: 'web', part: ImportPart.INTERFACE, minutesLow: 5, minutesHigh: 10 },
+            { component: 'kit', part: ImportPart.TESTS, minutesLow: 10, minutesHigh: 20 },
+          ] },
+      });
+    } },
+  });
+  const signal = new AbortController().signal;
+  expect((await read(signal)).estimates).toEqual([]);
+  expect((await read(signal)).estimates).toEqual([]);
+  expect((await read(signal)).estimates).toEqual([{ kind: 'tests', component: 'web', low: 1, high: 2 }]);
 });

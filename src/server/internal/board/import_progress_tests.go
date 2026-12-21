@@ -116,7 +116,10 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 			if len(paths) == 1 {
 				part.Component = paths[0]
 			} else if !slices.Contains(paths, part.Component) {
+				// The baseline applies to each package, but an unmapped
+				// execution has no individual package count.
 				part.Component = ""
+				part.SharedComponents = paths
 			}
 		} else if part.Component != "" {
 			runnable[part.Component] = true

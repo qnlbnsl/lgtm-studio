@@ -3,6 +3,7 @@
 // (ImportPartEstimate in the contract), or from extras-sample.ts in sample mode.
 import { t } from '../../texts';
 import { ImportPart, type ArchitectureComponent, type ImportPartEstimate } from '@lgtm/api/checkouts';
+import type { GetImportExtrasInventoryResponse } from '@lgtm/api/requests';
 
 /** The two kinds of extra. */
 export type Cap = 'tests' | 'ui';
@@ -37,6 +38,15 @@ const humanize = (path: string): string => {
   const words = last.replace(/[-_]+/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
+
+/** Extras and Import use the same selected folders and parts from the starting commit. */
+export function offeredComponents(result: GetImportExtrasInventoryResponse) {
+  if (result.productsPending || !result.inventory) return undefined;
+  return componentsOf(result.inventory.components, result.inventory.estimates, {
+    paths: new Set(result.componentPaths), shared: new Set(result.sharedPaths), pending: false,
+    allowedParts: result.allowedParts,
+  });
+}
 
 /** Products names shared paths on each card. A path is counted only once. */
 export function componentsOf(components: ArchitectureComponent[], estimates: ImportPartEstimate[], scope?: ProductScope): ExtrasComponent[] {

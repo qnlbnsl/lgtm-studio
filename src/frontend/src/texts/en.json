@@ -6639,6 +6639,7 @@
   "import_center.progress.measure.documentation": "The repository guide will list the commands. No tests will run.",
   "import_center.progress.measure.documented": "Commands documented, no run.",
   "import_center.progress.measure.pending": "The assignment is waiting for a confirmed count.",
+  "import_center.progress.measure.shared": "Shared suite · {suite}",
   "import_center.progress.left.later": "Included as work reaches it.",
   "import_center.progress.left.skipped": "Not selected.",
   "import_center.progress.measures.components_recorded": "Components recorded",
