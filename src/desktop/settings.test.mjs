@@ -61,6 +61,18 @@ test('configured addresses keep their deep link and never start a server', t => 
   assert.notEqual(readSettings(options).clientDir, client.clientDir);
 });
 
+test('the website can be downloaded from an address of its own', t => {
+  const options = fixture(t);
+  assert.equal(readSettings(options).websiteSource, undefined);
+  assert.equal(readSettings(options).websiteCopies, join(options.userData, 'website-copies'));
+  writeFileSync(join(options.here, 'local.json'), JSON.stringify({ url: 'http://192.0.2.9:8790', websiteSource: 'https://app.example.test/studio?x=1#y' }));
+  assert.equal(readSettings(options).websiteSource.href, 'https://app.example.test/studio/');
+  options.env.LGTM_DESKTOP_WEBSITE_SOURCE = 'http://192.0.2.9:8790';
+  assert.equal(readSettings(options).websiteSource.href, 'http://192.0.2.9:8790/');
+  options.env.LGTM_DESKTOP_WEBSITE_SOURCE = 'ftp://app.example.test';
+  assert.throws(() => readSettings(options), /Studio website address/);
+});
+
 test('invalid, contradictory or incomplete choices never start a different workspace', t => {
   const options = fixture(t);
   for (const [profile, url] of [['client'], ['dedicated'], ['unknown'], ['local', 'https://example.test'], ['dedicated','file:///file'], ['client','https://s:p@example.test']]) {

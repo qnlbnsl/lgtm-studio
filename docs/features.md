@@ -3878,3 +3878,14 @@ Connect stops a local server that the app started, enrolls a local client with t
 The app remembers the choice for the next launch.
 It stops only processes that it started.
 See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the decisions still open and the behavior in each deployment mode.
+
+## The desktop keeps its own copy of the website
+
+State: **built** for a plain HTTP server on the local network (2026-12-20); **agreed** for every other server.
+The owner decided on 2026-12-20 that the website is published separately from the server, and that the desktop downloads it and keeps the copy current.
+A website build publishes a list of its files with their hashes.
+The desktop asks for the list each time the page loads, downloads what changed and serves the page from its copy.
+Calls still go to the server the person connected to.
+A setting names the address where the website is published; without it, the server's own website is the source.
+A server over HTTPS and Personal still load the website as before, because the desktop serves the copy only where it already opens a server from a loopback address.
+See [the desktop instructions](../src/desktop/README.md#where-the-websites-files-come-from).

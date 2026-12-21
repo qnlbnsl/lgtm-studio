@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
+import { join } from 'node:path';
+import { websiteBundle } from './website-bundle.mjs';
 
 const SECURE_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
@@ -13,7 +16,14 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 // gets a loopback port of its own, so the website and its preview frames stay on
 // one site and keep their same-site cookies. The server still sees its own
 // address in Host, Origin and Referer.
-export function openLoopback(target) {
+//
+// With a `bundles` folder, the website's own files come from a copy on this computer. The copy is
+// downloaded from `website`, or from the server when no separate website is configured, and it is
+// brought up to date each time the page loads. Calls, streams and previews still go to the server.
+export function openLoopback(target, { bundles, website } = {}) {
+  const sitePort = Number(target.port) || 80;
+  const source = website ?? new URL(target.origin);
+  const site = bundles && websiteBundle({ dir: join(bundles, createHash('sha256').update(source.href).digest('hex').slice(0, 32)), base: source });
   const host = target.hostname.replace(/^\[|\]$/g, '');
   // A connection per call: a kept connection that the server has closed would fail the next call.
   const agent = new Agent();
@@ -31,7 +41,7 @@ export function openLoopback(target) {
         const server = createServer();
         // A slow upload is the server's to limit, as it is without the forwarder.
         server.requestTimeout = 0;
-        server.on('request', (req, res) => forward(port, req, res));
+        server.on('request', (req, res) => void forward(port, req, res).catch(() => res.destroy()));
         server.on('upgrade', (req, socket, head) => tunnel(port, req, socket, head));
         let retried = false;
         server.on('error', error => {
@@ -84,8 +94,22 @@ export function openLoopback(target) {
   // Only this window's pages call a forwarder by its own loopback address.
   const own = req => req.headers.host === '127.0.0.1:' + req.socket.localPort;
 
-  function forward(port, req, res) {
+  function send(req, res, entry) {
+    const head = { etag: entry.etag, 'cache-control': 'no-cache' };
+    if (req.headers['if-none-match'] === entry.etag) { res.writeHead(304, head).end(); return; }
+    res.writeHead(200, { ...head, 'content-type': entry.type, 'content-length': entry.bytes });
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(entry.file).on('error', () => res.destroy()).pipe(res);
+  }
+
+  async function forward(port, req, res) {
     if (!own(req)) { res.writeHead(421).end(); return; }
+    if (site && port === sitePort && (req.method === 'GET' || req.method === 'HEAD')) {
+      const path = req.url.split('?')[0];
+      const entry = path === '/' || path === '/index.html' ? await site.page().catch(() => {}) : site.file(path.slice(1));
+      if (res.destroyed) return;
+      if (entry) { send(req, res, entry); return; }
+    }
     const out = request({ host, port, method: req.method, path: req.url, headers: toServer(req, port, false), agent });
     out.on('response', async answer => {
       const head = [];

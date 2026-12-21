@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync
 import { hostname, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeBundleList } from './bundle-list.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
@@ -52,6 +53,11 @@ export default defineConfig({
   plugins: [preact({ prefreshEnabled: false }), {
     name: 'lgtm-full-reload',
     handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
+  }, {
+    // A desktop app keeps a copy of the built website. The list tells it which files changed.
+    name: 'lgtm-bundle-list',
+    apply: 'build',
+    closeBundle() { writeBundleList(resolve(here, 'dist')); },
   }],
   publicDir: 'assets/public',
   server: {

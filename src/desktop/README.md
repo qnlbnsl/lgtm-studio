@@ -173,6 +173,30 @@ On a Mac, approve Studio’s prompt and the separate macOS microphone request.
 If macOS has already refused access, enable LGTM Studio in System Settings under Privacy & Security, Microphone.
 Quit Studio completely and reopen it after changing that setting.
 
+## Where the website's files come from
+
+The owner decided on 2026-12-20 that the desktop downloads the website and keeps its copy current.
+The website is published separately from the server.
+Set `websiteSource` in `desktop.json`, or `LGTM_DESKTOP_WEBSITE_SOURCE`, to the address where the website is published.
+Without that setting, the desktop takes the website from the server it connects to.
+
+A website build writes `bundle.json` beside `index.html`.
+That list names every file of the website with its size and its SHA-256 hash.
+Each time the page loads, the desktop asks the website's address for the list.
+If the list changed, the desktop downloads the changed files before it shows the page.
+It checks every file against its hash, and it never serves a file that does not match.
+The copy lives in `website-copies` inside Electron's user data directory, with one folder for each website address.
+
+The desktop serves the copy from the loopback address described above.
+Calls, streams, the voice connection and previews still go to the server.
+If the website's address cannot be reached, the desktop uses the copy it has.
+If that address answers without a usable list, the server serves its own website as before.
+
+This applies where the desktop opens a server from a loopback address, which is a plain HTTP server on the local network in multi node local mode.
+A server over HTTPS serves its own website to the desktop.
+Personal uses the website files packaged with the app, in single node local mode.
+A browser always loads the website from the address it was given.
+
 ## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.

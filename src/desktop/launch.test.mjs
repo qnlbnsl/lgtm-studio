@@ -1,5 +1,6 @@
 // Run from a repository checkout with the desktop dependencies installed.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces, tmpdir } from 'node:os';
@@ -162,4 +163,36 @@ test('a configured website at a plain HTTP network address opens from a loopback
   const signIn = seen.find(([path]) => path.endsWith('/SignIn'));
   assert.deepEqual(signIn?.slice(1), [server.host, server.origin]);
   assert.equal(seen.every(([, host]) => host === server.host), true);
+});
+
+test('a configured website is downloaded once and then served from this computer', async (t) => {
+  const address = Object.values(networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal)?.address;
+  if (!address) return t.skip('this computer has no network address besides loopback');
+  const files = {
+    'index.html': '<main id="app"></main><script type="module" src="/assets/app-1.js"></script>',
+    'assets/app-1.js': 'document.getElementById("app").innerHTML = "<h1>Studio from the copy</h1>";',
+  };
+  const list = JSON.stringify({ format: 1, files: Object.entries(files).map(([path, text]) => (
+    { path, sha256: createHash('sha256').update(text).digest('hex'), bytes: Buffer.byteLength(text) })) });
+  const seen = [];
+  const { launch, desktop } = await start(t, (req, res) => {
+    seen.push(req.url);
+    if (req.url.endsWith('/GetServer')) return res.end('{"signedIn":true}');
+    if (req.url === '/bundle.json') return res.end(list);
+    const file = files[req.url.slice(1)];
+    if (file === undefined) return res.writeHead(404).end();
+    res.setHeader('content-type', req.url.endsWith('.js') ? 'text/javascript' : 'text/html');
+    res.end(file);
+  }, false, address);
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.locator('h1', { hasText: 'Studio from the copy' }).waitFor();
+  assert.equal(new URL(site.url()).hostname, '127.0.0.1');
+  // Each file was downloaded once. No page load fetched it from the server again.
+  assert.equal(seen.filter((url) => url === '/assets/app-1.js').length, 1);
+  assert.equal(seen.filter((url) => url === '/' || url === '/index.html').length, 1);
+  const before = seen.length;
+  await site.reload();
+  await site.locator('h1', { hasText: 'Studio from the copy' }).waitFor();
+  assert.deepEqual(seen.slice(before).filter((url) => !url.startsWith('/lgtm.v1.')), ['/bundle.json']);
 });

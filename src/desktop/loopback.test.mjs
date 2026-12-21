@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { needsLoopback, openLoopback } from './loopback.mjs';
 
@@ -212,4 +215,80 @@ test('a server keeps its loopback port across launches when the port is free', a
   t.after(() => again.close());
   assert.equal(await again.local(target.href), page);
   assert.notEqual(await again.local(`http://localhost:${site.address().port + 1}/`), page);
+});
+
+const sha = text => createHash('sha256').update(text).digest('hex');
+const listOf = files => JSON.stringify({ format: 1, files: Object.entries(files).map(([path, text]) => ({ path, sha256: sha(text), bytes: Buffer.byteLength(text) })) });
+function folder(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-loopback-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('the website comes from the copy on this computer, and calls still reach the server', async t => {
+  let files = { 'index.html': '<main>one</main>', 'assets/app-1.js': 'one()' };
+  const seen = [];
+  const site = await server((req, res) => {
+    seen.push(req.method + ' ' + req.url);
+    const path = req.url.slice(1);
+    if (path === 'bundle.json') return res.end(listOf(files));
+    if (files[path] !== undefined) return res.end(files[path]);
+    if (req.url.startsWith('/lgtm.v1.')) return res.end('called ' + req.headers.host);
+    res.writeHead(404).end('not found');
+  });
+  t.after(() => site.close());
+  const target = new URL(`http://localhost:${site.address().port}/`);
+  const bridge = openLoopback(target, { bundles: folder(t) });
+  t.after(() => bridge.close());
+  const origin = new URL(await bridge.local(target.href)).origin;
+
+  const page = await call(origin + '/');
+  assert.equal(page.text, '<main>one</main>');
+  assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
+  assert.equal(page.headers['cache-control'], 'no-cache');
+  seen.length = 0;
+  const script = await call(origin + '/assets/app-1.js?v=1');
+  assert.equal(script.text, 'one()');
+  assert.equal(script.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal((await call(origin + '/assets/app-1.js', { headers: { 'if-none-match': script.headers.etag } })).status, 304);
+  assert.equal((await call(origin + '/assets/app-1.js', { method: 'HEAD' })).headers['content-length'], '5');
+  assert.deepEqual(seen, [], 'a file of the copy never reaches the server');
+
+  // A call, a path outside the copy and a request that is not a read are the server's to answer.
+  assert.equal((await call(origin + '/lgtm.v1.SessionService/GetServer', { method: 'POST', body: '{}' })).text, 'called ' + target.host);
+  assert.equal((await call(origin + '/missing.js')).status, 404);
+  assert.equal((await call(origin + '/assets/app-1.js', { method: 'POST', body: 'x' })).text, 'one()');
+  assert.deepEqual(seen, ['POST /lgtm.v1.SessionService/GetServer', 'GET /missing.js', 'POST /assets/app-1.js']);
+
+  // A new website build is in use from the next page load on.
+  files = { 'index.html': '<main>two</main>', 'assets/app-2.js': 'two()' };
+  assert.equal((await call(origin + '/assets/app-1.js')).text, 'one()');
+  assert.equal((await call(origin + '/index.html')).text, '<main>two</main>');
+  assert.equal((await call(origin + '/assets/app-2.js')).text, 'two()');
+});
+
+test('the website can come from another address than the server', async t => {
+  const calls = [];
+  const api = await server((req, res) => { calls.push(req.url); res.end('server page'); });
+  const files = { 'index.html': '<main>hosted</main>' };
+  const web = await server((req, res) => (req.url === '/bundle.json' ? res.end(listOf(files)) : res.end(files[req.url.slice(1)])));
+  t.after(() => { api.close(); web.close(); });
+  const target = new URL(`http://localhost:${api.address().port}/`);
+  const bridge = openLoopback(target, { bundles: folder(t), website: new URL(`http://127.0.0.1:${web.address().port}/`) });
+  t.after(() => bridge.close());
+  const origin = new URL(await bridge.local(target.href)).origin;
+  assert.equal((await call(origin + '/')).text, '<main>hosted</main>');
+  assert.equal((await call(origin + '/lgtm.v1.SessionService/GetServer', { method: 'POST', body: '{}' })).text, 'server page');
+  assert.deepEqual(calls, ['/lgtm.v1.SessionService/GetServer']);
+});
+
+test('a server without a list serves its own website through the forwarder', async t => {
+  const site = await server((req, res) => (req.url === '/bundle.json' ? res.writeHead(404).end() : res.end('from the server ' + req.url)));
+  t.after(() => site.close());
+  const target = new URL(`http://localhost:${site.address().port}/`);
+  const bridge = openLoopback(target, { bundles: folder(t) });
+  t.after(() => bridge.close());
+  const origin = new URL(await bridge.local(target.href)).origin;
+  assert.equal((await call(origin + '/')).text, 'from the server /');
+  assert.equal((await call(origin + '/assets/app.js')).text, 'from the server /assets/app.js');
 });

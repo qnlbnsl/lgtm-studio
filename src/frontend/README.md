@@ -55,7 +55,7 @@ The worst-case sample loads with `?data=worst` before the `#`.
 
 Other scripts:
 
-- `pnpm --filter @lgtm/frontend build` writes the finished page to `dist/`.
+- `pnpm --filter @lgtm/frontend build` writes the finished page to `dist/`. It also writes `dist/bundle.json`, the list of files that [a desktop app uses to keep its copy of the website current](../desktop/README.md#where-the-websites-files-come-from).
 - `pnpm --filter @lgtm/frontend typecheck` checks the types with the repository's pinned compiler.
 
 ## Where its sample files and fonts are

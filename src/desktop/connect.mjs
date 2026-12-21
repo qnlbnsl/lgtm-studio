@@ -8,7 +8,7 @@ import { needsLoopback, openLoopback } from './loopback.mjs';
 // windows get neither the Personal partition nor the Personal preload.
 // A server at a plain HTTP network address opens at a loopback address, where
 // Chromium offers the microphone. See loopback.mjs.
-export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser }, ownAddress, signal) {
+export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser, website }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
   host.ipc.handle('studio:connect', async (event, address) => {
@@ -37,7 +37,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
       });
       if (!response.ok || !(await response.json()).services?.includes('lgtm.v1.ProjectService') || !trusted()) return false;
       if (needsLoopback(target)) {
-        bridge = openLoopback(target);
+        bridge = openLoopback(target, website);
         page = new URL(await bridge.local(target.href));
         // The server names its own host in what it hands the page. Those requests go to its loopback ports.
         bridge.route(isolated);

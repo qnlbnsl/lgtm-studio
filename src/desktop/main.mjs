@@ -114,6 +114,7 @@ function createWindow(show, launch) {
   const blocked = url => destination(url) || !!loopback?.owns(url);
   loopback?.frames(win.webContents);
   if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia,
+    website: { bundles: settings.websiteCopies, website: settings.websiteSource },
     attachBrowser(child, matches, target, owned = () => false) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
@@ -309,7 +310,7 @@ async function launch() {
     // A configured website at a plain HTTP network address opens from a loopback address, where
     // Chromium offers the microphone. The client still joins the server at its own address.
     if (['client', 'dedicated'].includes(settings.profile) && needsLoopback(settings.url)) {
-      loopback = openLoopback(settings.url);
+      loopback = openLoopback(settings.url, { bundles: settings.websiteCopies, website: settings.websiteSource });
       settings = { ...settings, server: settings.url, url: new URL(await loopback.local(settings.url.href)) };
     }
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
