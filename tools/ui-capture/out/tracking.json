@@ -1,0 +1,197 @@
+{
+  "doc": "ui-capture.fig",
+  "captureMs": 23247,
+  "items": [
+    {
+      "id": "component/button/primary-large-disabled",
+      "kind": "component",
+      "name": "Button",
+      "variant": {
+        "Kind": "Primary",
+        "Size": "Large",
+        "State": "Disabled"
+      },
+      "source": {
+        "route": "#/login",
+        "selector": "button.btn.primary.lg"
+      },
+      "status": "failed",
+      "nodes": 2,
+      "browser": "browser/c-button-primary-large-disabled.png",
+      "checkName": "check component/button/primary-large-disabled",
+      "nodeId": "971326409:1",
+      "diffRatio": 0.0214,
+      "loudRatio": 0.0066,
+      "sizes": [
+        326,
+        34,
+        326,
+        34
+      ],
+      "opImage": "op/component-button-primary-large-disabled.png",
+      "diffImage": "diff/component-button-primary-large-disabled.png"
+    },
+    {
+      "id": "component/textfield/large-focused",
+      "kind": "component",
+      "name": "TextField",
+      "variant": {
+        "Size": "Large",
+        "State": "Focused"
+      },
+      "source": {
+        "route": "#/login",
+        "selector": "input.input.lg"
+      },
+      "status": "checked",
+      "nodes": 2,
+      "browser": "browser/c-textfield-large-focused.png",
+      "checkName": "check component/textfield/large-focused",
+      "nodeId": "971326409:7",
+      "cropped": true,
+      "diffRatio": 0.0079,
+      "loudRatio": 0.0033,
+      "sizes": [
+        326,
+        35,
+        326,
+        35
+      ],
+      "opImage": "op/component-textfield-large-focused.png",
+      "diffImage": "diff/component-textfield-large-focused.png"
+    },
+    {
+      "id": "component/button/primary-default-enabled",
+      "kind": "component",
+      "name": "Button",
+      "variant": {
+        "Kind": "Primary",
+        "Size": "Default",
+        "State": "Enabled"
+      },
+      "source": {
+        "route": "#/settings",
+        "selector": "button.btn.primary"
+      },
+      "status": "failed",
+      "nodes": 2,
+      "browser": "browser/c-button-primary-default-enabled.png",
+      "checkName": "check component/button/primary-default-enabled",
+      "nodeId": "971326409:3",
+      "diffRatio": 0.111,
+      "loudRatio": 0.0185,
+      "sizes": [
+        56,
+        28,
+        56,
+        28
+      ],
+      "opImage": "op/component-button-primary-default-enabled.png",
+      "diffImage": "diff/component-button-primary-default-enabled.png"
+    },
+    {
+      "id": "component/button/default-default-enabled",
+      "kind": "component",
+      "name": "Button",
+      "variant": {
+        "Kind": "Default",
+        "Size": "Default",
+        "State": "Enabled"
+      },
+      "source": {
+        "route": "#/settings",
+        "selector": "button.btn:text-is(\"Deny\")"
+      },
+      "status": "failed",
+      "nodes": 2,
+      "browser": "browser/c-button-default-default-enabled.png",
+      "checkName": "check component/button/default-default-enabled",
+      "nodeId": "971326409:5",
+      "diffRatio": 0.0913,
+      "loudRatio": 0.0397,
+      "sizes": [
+        54,
+        28,
+        54,
+        28
+      ],
+      "opImage": "op/component-button-default-default-enabled.png",
+      "diffImage": "diff/component-button-default-default-enabled.png"
+    },
+    {
+      "id": "component/textfield/default-enabled",
+      "kind": "component",
+      "name": "TextField",
+      "variant": {
+        "Size": "Default",
+        "State": "Enabled"
+      },
+      "source": {
+        "route": "#/settings",
+        "selector": "input.input.num-field"
+      },
+      "status": "failed",
+      "nodes": 2,
+      "browser": "browser/c-textfield-default-enabled.png",
+      "checkName": "check component/textfield/default-enabled",
+      "nodeId": "971326409:9",
+      "diffRatio": 0.0413,
+      "loudRatio": 0.0238,
+      "sizes": [
+        96,
+        28,
+        96,
+        28
+      ],
+      "opImage": "op/component-textfield-default-enabled.png",
+      "diffImage": "diff/component-textfield-default-enabled.png"
+    },
+    {
+      "id": "screen/sign-in",
+      "kind": "screen",
+      "name": "Sign in",
+      "source": {
+        "route": "#/login",
+        "selector": "body"
+      },
+      "status": "checked",
+      "nodes": 23,
+      "browser": "browser/s-sign-in.png",
+      "nodeId": "179465066:1",
+      "diffRatio": 0.0058,
+      "loudRatio": 0.0016,
+      "sizes": [
+        1280,
+        800,
+        1280,
+        800
+      ],
+      "opImage": "op/screen-sign-in.png",
+      "diffImage": "diff/screen-sign-in.png"
+    },
+    {
+      "id": "screen/settings",
+      "kind": "screen",
+      "name": "Settings",
+      "source": {
+        "route": "#/settings",
+        "selector": "body"
+      },
+      "status": "failed",
+      "nodes": 304,
+      "browser": "browser/s-settings.png",
+      "nodeId": "179465066:29",
+      "diffRatio": 0.0387,
+      "loudRatio": 0.0106,
+      "sizes": [
+        1280,
+        800,
+        1280,
+        800
+      ],
+      "opImage": "op/screen-settings.png",
+      "diffImage": "diff/screen-settings.png"
+    }
+  ],
+  "checkMs": 14844
+}

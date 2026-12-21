@@ -1,0 +1,47 @@
+// Check run: renders each component variant and screen with export_image, compares with the browser screenshot, updates tracking.json.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as op from './lib/opcli.mjs';
+import { decode, encode, compare } from './lib/png.mjs';
+const out = join(dirname(fileURLToPath(import.meta.url)), 'out');
+const t0 = Date.now();
+const tr = JSON.parse(readFileSync(join(out, 'tracking.json'), 'utf8'));
+const tree = op.tool('get_page_tree', {}, tr.doc);
+const all = []; (function f(n) { all.push(n); (n.children || []).forEach(f); })({ children: tree.children });
+const variantName = (v) => Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', ');
+mkdirSync(join(out, 'op'), { recursive: true }); mkdirSync(join(out, 'diff'), { recursive: true });
+const THRESHOLD = 0.02; // an item is "checked" when under 2 percent of its pixels differ
+for (const it of tr.items) {
+  try {
+    let node;
+    if (it.kind === 'component') {
+      const set = all.find((n) => n.type === 'COMPONENT_SET' && n.name === it.name);
+      node = all.find((n) => n.name === it.checkName);
+    } else node = all.find((n) => n.type === 'FRAME' && n.name === it.name && (n.w === 1280));
+    it.nodeId = node.id; it.status = 'drawn';
+    const png = op.exportPng(tr.doc, node.id, 1);
+    const file = `op/${it.id.replace(/\//g, '-')}.png`;
+    writeFileSync(join(out, file), png);
+    const A = decode(readFileSync(join(out, it.browser)));
+    let B = decode(png);
+    // A shadow or focus ring makes the export larger than the element: crop it back to the element's box, centred.
+    if (it.kind === 'component' && (B.w > A.w || B.h > A.h)) {
+      const dx = Math.floor((B.w - A.w) / 2), dy = Math.floor((B.h - A.h) / 2), data = Buffer.alloc(A.w * A.h * 4);
+      for (let y = 0; y < A.h; y++) B.data.copy(data, y * A.w * 4, ((y + dy) * B.w + dx) * 4, ((y + dy) * B.w + dx + A.w) * 4);
+      B = { w: A.w, h: A.h, data }; it.cropped = true;
+    }
+    // The browser crops a fractionally placed element to whole pixels; compare only the area both images cover.
+    const cropTo = (I, w, h) => { if (I.w === w && I.h === h) return I; const d = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y++) I.data.copy(d, y * w * 4, y * I.w * 4, (y * I.w + w) * 4); return { w, h, data: d }; };
+    const mw = Math.min(A.w, B.w), mh = Math.min(A.h, B.h);
+    const res = compare(cropTo(A, mw, mh), cropTo(B, mw, mh));
+    const dfile = `diff/${it.id.replace(/\//g, '-')}.png`;
+    writeFileSync(join(out, dfile), encode(res.diff));
+    Object.assign(it, { diffRatio: +res.ratio.toFixed(4), loudRatio: +res.loudRatio.toFixed(4), sizes: res.size, opImage: file, diffImage: dfile });
+    it.status = res.ratio <= THRESHOLD ? 'checked' : 'failed';
+  } catch (e) { it.status = 'failed'; it.error = String(e.message).slice(0, 200); }
+  console.log(it.id.padEnd(40), it.status.padEnd(8), 'diff', it.diffRatio, 'loud', it.loudRatio, 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
+}
+tr.checkMs = Date.now() - t0;
+writeFileSync(join(out, 'tracking.json'), JSON.stringify(tr, null, 2));
+console.log('check ms', tr.checkMs);
