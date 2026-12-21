@@ -137,3 +137,23 @@ func TestTheLineEvidenceIgnoresTheDiffPrefixSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestImportProbeCommittedPathsOnly(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	writeFile(t, root, "app.go", "package app")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "first")
+	head := strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	writeFile(t, root, "app.go", "package changed")
+	req := &linkv1.ArchitectureProbe{ImportSince: head}
+	reply, err := probe(t.Context(), root, "", req, nil)
+	if err != nil || len(reply.GetImportCommits()) != 0 {
+		t.Fatal(reply, err)
+	}
+	gitIn(t, root, "commit", "-qam", "second")
+	reply, err = probe(t.Context(), root, "", req, nil)
+	if err != nil || len(reply.GetImportCommits()) != 1 || !slices.Equal(reply.ImportCommits[0].Paths, []string{"app.go"}) {
+		t.Fatal(reply, err)
+	}
+}

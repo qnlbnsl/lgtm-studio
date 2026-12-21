@@ -49,7 +49,7 @@ import type { QuestionOption, RequestAction, RequestDecision } from "./requests_
 import type { PostStatus } from "../../v1/work_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
-import type { ImportExtras } from "../../v1/projects_pb.js";
+import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
 import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 
 /**
@@ -533,6 +533,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "readImportExtras";
   } | {
     /**
+     * The Import lead closes the session with its report.
+     *
+     * @generated from field: lgtm.link.v1.FinishImportRequest finish_import = 80;
+     */
+    value: FinishImportRequest;
+    case: "finishImport";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository. The numbers 66 to 69 stay free for other work.
      *
@@ -1000,6 +1008,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: ReadImportExtrasResult;
     case: "readImportExtras";
+  } | {
+    /**
+     * The Import lead closes the session with its report.
+     *
+     * @generated from field: lgtm.link.v1.FinishImportResult finish_import = 80;
+     */
+    value: FinishImportResult;
+    case: "finishImport";
   } | {
     /**
      * What the Architecture tool answered.
@@ -6598,6 +6614,13 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
    * @generated from field: bool testing_candidate = 5;
    */
   testingCandidate: boolean;
+
+  /**
+   * Work that was unfinished or has changed since the previous session.
+   *
+   * @generated from field: lgtm.link.v1.ImportRemainder remaining = 6;
+   */
+  remaining?: ImportRemainder | undefined;
 };
 
 /**
@@ -6605,6 +6628,128 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
  * Use `create(ReadImportExtrasResultSchema)` to create a new message.
  */
 export declare const ReadImportExtrasResultSchema: GenMessage<ReadImportExtrasResult>;
+
+/**
+ * The Import lead supplies no project, status or selection.
+ *
+ * @generated from message lgtm.link.v1.FinishImportRequest
+ */
+export declare type FinishImportRequest = Message<"lgtm.link.v1.FinishImportRequest"> & {
+  /**
+   * A compact account of the session, without secrets, up to 4096 bytes.
+   *
+   * @generated from field: string session_report = 1;
+   */
+  sessionReport: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishImportRequest.
+ * Use `create(FinishImportRequestSchema)` to create a new message.
+ */
+export declare const FinishImportRequestSchema: GenMessage<FinishImportRequest>;
+
+/**
+ * Studio returns the reconciled status.
+ *
+ * @generated from message lgtm.link.v1.FinishImportResult
+ */
+export declare type FinishImportResult = Message<"lgtm.link.v1.FinishImportResult"> & {
+  /**
+   * The outcome of this session.
+   *
+   * @generated from field: lgtm.v1.ImportStatus status = 1;
+   */
+  status: ImportStatus;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishImportResult.
+ * Use `create(FinishImportResultSchema)` to create a new message.
+ */
+export declare const FinishImportResultSchema: GenMessage<FinishImportResult>;
+
+/**
+ * Only Studio writes this record. The report is context, never evidence of completion.
+ *
+ * @generated from message lgtm.link.v1.ImportSession
+ */
+export declare type ImportSession = Message<"lgtm.link.v1.ImportSession"> & {
+  /**
+   * The last session report.
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * The server reconciles work against selections.
+   *
+   * @generated from field: lgtm.link.v1.ImportRemainder remaining = 2;
+   */
+  remaining?: ImportRemainder | undefined;
+
+  /**
+   * The next resume starts a fresh conversation.
+   *
+   * @generated from field: bool archived = 3;
+   */
+  archived: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportSession.
+ * Use `create(ImportSessionSchema)` to create a new message.
+ */
+export declare const ImportSessionSchema: GenMessage<ImportSession>;
+
+/**
+ * Only outstanding work is repeated.
+ *
+ * @generated from message lgtm.link.v1.ImportRemainder
+ */
+export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & {
+  /**
+   * The map needs analysis.
+   *
+   * @generated from field: bool architecture = 1;
+   */
+  architecture: boolean;
+
+  /**
+   * Selected cells without current evidence.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice cells = 2;
+   */
+  cells: ImportExtraChoice[];
+
+  /**
+   * Covered paths changed outside Studio.
+   *
+   * @generated from field: repeated string changed_paths = 3;
+   */
+  changedPaths: string[];
+
+  /**
+   * Verified delivery is still outstanding.
+   *
+   * @generated from field: bool delivery = 4;
+   */
+  delivery: boolean;
+
+  /**
+   * The watched base commit for changed paths. Empty for a partial import without outside changes.
+   *
+   * @generated from field: string revision = 5;
+   */
+  revision: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportRemainder.
+ * Use `create(ImportRemainderSchema)` to create a new message.
+ */
+export declare const ImportRemainderSchema: GenMessage<ImportRemainder>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

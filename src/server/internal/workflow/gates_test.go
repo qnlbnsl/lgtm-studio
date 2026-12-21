@@ -194,7 +194,7 @@ func TestImportStepsDescribeCurrentDeliveryAndBaseline(t *testing.T) {
 	for _, id := range []string{"define", "import"} {
 		steps := workflow.Phase(w, id).Steps
 		message := workflow.StepsMessage(w, id, "Resume")
-		if !strings.Contains(message, steps) || !strings.Contains(steps, "one baseline by the import lead") || !strings.Contains(steps, ".lgtm/studio.json") {
+		if !strings.Contains(message, steps) || !strings.Contains(steps, "finish_import") || !strings.Contains(steps, "session_report") || !strings.Contains(steps, "one baseline by the import lead") || !strings.Contains(steps, ".lgtm/studio.json") {
 			t.Fatal(message)
 		}
 	}

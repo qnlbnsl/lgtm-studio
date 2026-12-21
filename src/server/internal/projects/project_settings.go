@@ -454,9 +454,9 @@ WHERE p.id = $1 FOR KEY SHARE OF r`, id).Scan(&removed); err != nil {
 			if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM projects o WHERE o.repository_id=p.repository_id AND o.id<>p.id
                AND o.kind='import' AND NOT o.archived AND NOT o.deleted),
-       NOT EXISTS (SELECT 1 FROM project_stages s WHERE s.project_id=p.id AND s.phase_id IN ('delivery','handover')),
+       p.import_status=$2,
        EXISTS (SELECT 1 FROM repository_folders f WHERE f.id=p.folder_id AND f.machine_id=p.machine_id AND f.repository_id=p.repository_id)
-FROM projects p WHERE p.id=$1`, id).Scan(&live, &unfinished, &attached); err != nil {
+FROM projects p WHERE p.id=$1`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&live, &unfinished, &attached); err != nil {
 				return nil, err
 			}
 			if live {

@@ -56,10 +56,9 @@ func TestImportOnSecondCheckout(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			f := newFixture(t)
 			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
-ALTER TABLE projects ADD COLUMN import_request_id text, ADD COLUMN import_start_commit text, ADD COLUMN import_extras_inventory text;
+ALTER TABLE projects ADD COLUMN import_request_id text, ADD COLUMN import_status integer DEFAULT 1, ADD COLUMN import_start_commit text, ADD COLUMN import_extras_inventory text;
 CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '');
 CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
-CREATE TABLE project_stages (project_id text,phase_id text);
 CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text);
 INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ('r1','f1','importing','old')`)
 			f.exec(`INSERT INTO repository_folders VALUES ('f2','r1',$1,'/other/shop')`, other)
@@ -111,9 +110,8 @@ INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES (
 			run(connect.CodeFailedPrecondition)
 			f.exec("UPDATE repository_imports SET state='ready'")
 			f.exec("UPDATE projects SET import_request_id='active'")
-			f.exec("INSERT INTO project_stages VALUES('p1','import')")
 			run(connect.CodeFailedPrecondition)
-			f.exec("UPDATE project_stages SET phase_id='handover'")
+			f.exec("UPDATE projects SET import_status=$1", int32(web.ImportStatus_IMPORT_STATUS_COMPLETE))
 			check, err := f.files.RepositorySetup(ctx, connect.NewRequest(&web.RepositorySetupRequest{Checkout: folderRef("f2")}))
 			if err != nil || check.Msg.Commit != "" || check.Msg.State != "" || check.Msg.Inventory.Summary != inv.Summary {
 				t.Fatal("new checkout did not offer setup", check, err)

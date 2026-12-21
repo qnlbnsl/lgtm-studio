@@ -97,6 +97,7 @@ message lgtm.link.v1.CallToolRequest
   63 restore_project lgtm.link.v1.RestoreProjectRequest oneof=tool
   64 delete_project lgtm.link.v1.DeleteProjectRequest oneof=tool
   65 read_import_extras lgtm.link.v1.ReadImportExtrasRequest oneof=tool
+  80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   reserved 45-45
   reserved propose_models
@@ -156,6 +157,7 @@ message lgtm.link.v1.CallToolResponse
   63 restore_project lgtm.link.v1.RestoreProjectResult oneof=result
   64 delete_project lgtm.link.v1.DeleteProjectResult oneof=result
   65 read_import_extras lgtm.link.v1.ReadImportExtrasResult oneof=result
+  80 finish_import lgtm.link.v1.FinishImportResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -424,3 +426,18 @@ message lgtm.link.v1.ReadImportExtrasResult
   3 screens_as_you_go bool
   4 inventory lgtm.v1.RepositoryInventory
   5 testing_candidate bool
+  6 remaining lgtm.link.v1.ImportRemainder
+message lgtm.link.v1.FinishImportRequest
+  1 session_report string
+message lgtm.link.v1.FinishImportResult
+  1 status lgtm.v1.ImportStatus
+message lgtm.link.v1.ImportSession
+  1 report string
+  2 remaining lgtm.link.v1.ImportRemainder
+  3 archived bool
+message lgtm.link.v1.ImportRemainder
+  1 architecture bool
+  2 cells lgtm.v1.ImportExtraChoice repeated
+  3 changed_paths string repeated
+  4 delivery bool
+  5 revision string

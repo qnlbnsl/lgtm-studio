@@ -1,0 +1,206 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"path"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+type importWatch struct {
+	Project, Repo, Machine, Path, Branch, Since string
+}
+
+// The graph can have been drawn from a worktree that has since closed.
+// Compare the registered base checkout, even when no page watches the graph.
+func (s *Service) checkFinishedImports(ctx context.Context) {
+	var imports []importWatch
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT p.id,p.repository_id,f.machine_id,f.resolved_path,p.merge_target,
+ coalesce(nullif(p.import_checked_commit,''),p.import_start_commit) FROM projects p
+ JOIN repository_folders f ON f.id=p.folder_id AND f.repository_id=p.repository_id AND f.machine_id=p.machine_id
+ WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status IN ($1,$2)
+ AND p.import_start_commit IS NOT NULL AND p.import_session IS NOT NULL`, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL))
+		if err != nil {
+			return err
+		}
+		imports, err = pgx.CollectRows(rows, pgx.RowToStructByPos[importWatch])
+		return err
+	})
+	if err != nil {
+		s.log.WarnContext(ctx, "Studio could not read finished imports.", "error", err)
+		return
+	}
+	for _, watch := range imports {
+		if !s.online(watch.Machine) {
+			continue
+		}
+		s.mu.Lock()
+		if s.stopped || s.shutdown.Err() != nil {
+			s.mu.Unlock()
+			return
+		}
+		s.working.Add(1)
+		s.mu.Unlock()
+		go func() {
+			defer s.working.Done()
+			ctx, cancel := context.WithTimeout(s.shutdown, s.limits.CallTimeout)
+			defer cancel()
+			if err := s.checkImport(ctx, watch); err != nil && ctx.Err() == nil {
+				s.log.DebugContext(ctx, "Studio could not check an import.", "error", err)
+			}
+		}()
+	}
+}
+
+func (s *Service) checkImport(ctx context.Context, w importWatch) error {
+	reply, _, err := s.call(ctx, w.Machine, w.Path, &link.ArchitectureCall{Action: &link.ArchitectureCall_Probe{Probe: &link.ArchitectureProbe{ImportSince: w.Since}}}, 0)
+	if err != nil {
+		return err
+	}
+	probe := reply.GetProbe()
+	if probe.GetBranch() != w.Branch || probe.GetRevision() == "" || probe.Revision == w.Since || len(probe.ImportCommits) == 0 {
+		return nil
+	}
+	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return s.applyImportCommits(ctx, tx, w, probe)
+	})
+}
+
+// Check the cursor again under lock. A delayed probe cannot close or
+// invalidate a session that the owner has already restarted.
+func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, probe *link.ArchitectureProbeReply) error {
+	var raw string
+	var data []byte
+	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects WHERE id=$1 AND repository_id=$2
+ AND kind='import' AND NOT archived AND NOT deleted AND import_status IN ($3,$4)
+ AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5 FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		return err
+	}
+	session := new(link.ImportSession)
+	if err = proto.Unmarshal(data, session); err != nil {
+		return err
+	}
+	if session.Remaining == nil {
+		session.Remaining = new(link.ImportRemainder)
+	}
+	work, err := s.teamWorkOf(ctx, tx, w.Repo)
+	if err != nil {
+		return err
+	}
+	studio := map[string]bool{}
+	for _, task := range work {
+		for _, hash := range task.Commits {
+			studio[hash] = true
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(m.merge_commit,''),coalesce(m.github_merge_commit,''),coalesce(l.delivered_commit,''),coalesce(g.verified_commit,'')
+ FROM projects p LEFT JOIN project_merges m ON m.project_id=p.id LEFT JOIN import_local_delivery l ON l.project_id=p.id
+ LEFT JOIN import_github_delivery g ON g.project_id=p.id WHERE p.repository_id=$1`, w.Repo)
+	if err != nil {
+		return err
+	}
+	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
+		var hashes [4]string
+		err := r.Scan(&hashes[0], &hashes[1], &hashes[2], &hashes[3])
+		for _, hash := range hashes {
+			studio[hash] = true
+		}
+		return struct{}{}, err
+	})
+	if err != nil {
+		return err
+	}
+	var scanData []byte
+	err = tx.QueryRow(ctx, `SELECT g.scan FROM architecture_graphs g JOIN import_discovery d ON d.job_id=g.job_id
+ WHERE d.project_id=$1 AND d.part='architecture' AND g.repository_id=$2 AND g.scan IS NOT NULL ORDER BY g.seq DESC LIMIT 1`, w.Project, w.Repo).Scan(&scanData)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	covered := map[string]bool{}
+	if len(scanData) > 0 {
+		scan, err := decodeScan(scanData, s.limits.MaxScanBytes)
+		if err != nil {
+			return err
+		}
+		for _, f := range scan.Files {
+			covered[f.Path] = true
+		}
+	}
+	if !outsideChanges(probe.ImportCommits, studio, covered, extras, session.Remaining) {
+		// Never advance past an incomplete comparison.
+		if probe.ImportCommitsTruncated {
+			return nil
+		}
+		_, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2 WHERE id=$1", w.Project, probe.Revision)
+		return err
+	}
+	session.Remaining.Revision = probe.Revision
+	data, err = proto.Marshal(session)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2, import_status=$3, import_session=$4 WHERE id=$1", w.Project, probe.Revision, int32(webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH), data); err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: w.Project, Change: store.Saved})
+}
+
+func outsideChanges(commits []*link.ArchitectureScanCommit, studio, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) bool {
+	seen := map[string]bool{}
+	changed := false
+	for _, commit := range commits {
+		for _, file := range commit.Paths {
+			if seen[file] {
+				continue
+			}
+			seen[file] = true
+			if studio[commit.Hash] {
+				continue
+			}
+			hit := covered[file]
+			if hit {
+				left.Architecture = true
+			}
+			for _, cell := range extras.GetCells() {
+				if !cell.Selected || !importpaths.OwnsDirectory(cell.Component, path.Dir(file)) {
+					continue
+				}
+				// A nested component owns its files even when the owner skipped it.
+				if slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
+					return c.Part == cell.Part && len(c.Component) > len(cell.Component) && importpaths.OwnsDirectory(c.Component, path.Dir(file))
+				}) {
+					continue
+				}
+				hit = true
+				if !slices.ContainsFunc(left.Cells, func(c *webv1.ImportExtraChoice) bool { return c.Component == cell.Component && c.Part == cell.Part }) {
+					left.Cells = append(left.Cells, cell)
+				}
+			}
+			if hit {
+				changed = true
+				if len(left.ChangedPaths) < 20 && len(file) <= 1024 {
+					left.ChangedPaths = append(left.ChangedPaths, file)
+				}
+			}
+		}
+	}
+	return changed
+}

@@ -372,8 +372,12 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					return nil
 				}
 				var localState string
-				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != "ready" || published {
-					t.Fatal("verified local setup was blocked on owner action", err)
+				wantState := "importing"
+				if delivery == "fast-forward" {
+					wantState = "ready"
+				}
+				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != wantState || published {
+					t.Fatal("Unexpected repository setup state before finish_import", localState, err)
 				}
 				if automatic {
 					if attempts != 1 {
@@ -430,8 +434,8 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					}
 				}
 				var state string
-				if err = tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&state); err != nil || state != "ready" {
-					t.Fatal("import not ready", err)
+				if err = tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&state); err != nil || state != "importing" {
+					t.Fatal("Delivery ended the import without the session report.", err)
 				}
 				return nil
 			})

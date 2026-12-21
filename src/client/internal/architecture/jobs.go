@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,6 +138,31 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 	resolved, err := resolveRoot(root)
 	if err != nil {
 		return nil, err
+	}
+	if since := request.GetImportSince(); since != "" {
+		// Observe committed history only. An import check needs neither the
+		// content fingerprint nor a read of the user's working tree.
+		head, err := gitOutput(ctx, resolved, "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		branch, err := gitOutput(ctx, resolved, "symbolic-ref", "-q", "--short", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		reply := &linkv1.ArchitectureProbeReply{Revision: strings.TrimSpace(string(head)), Branch: strings.TrimSpace(string(branch))}
+		commits, partial := listCommits(ctx, resolved, since, reply.Revision)
+		reply.ImportCommitsTruncated = partial
+		size := proto.Size(reply)
+		for _, commit := range commits {
+			size += proto.Size(commit) + 5
+			if size > 512<<10 {
+				reply.ImportCommitsTruncated = true
+				break
+			}
+			reply.ImportCommits = append(reply.ImportCommits, commit)
+		}
+		return reply, nil
 	}
 	handle, err := os.OpenRoot(resolved)
 	if err != nil {

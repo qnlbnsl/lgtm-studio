@@ -175,7 +175,7 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 			if err := importTests(ctx, tx, "p1", nil, &out); err != nil {
 				return err
 			}
-			if tc.want > 0 && (out.Parts[0].TestingStage != "baseline" || out.Parts[0].RunState != "running") {
+			if tc.want > 0 && (out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_BASELINE || out.Parts[0].RunState != webv1.TestRunState_TEST_RUN_STATE_RUNNING) {
 				t.Fatal("lost baseline status", &out)
 			}
 			if out.TestsRun.GetCount() != tc.want || out.TestsRun.GetTotalKnown() || (tc.sql == "" && len(out.Parts) != 0) {
@@ -216,7 +216,7 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 			return out
 		}
 		out := read()
-		if len(out.Parts) != 1 || out.Parts[0].Component != "web" || out.Parts[0].RunState != "passed" || out.TestsMapped.Count != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+		if len(out.Parts) != 1 || out.Parts[0].Component != "web" || out.Parts[0].RunState != webv1.TestRunState_TEST_RUN_STATE_PASSED || out.TestsMapped.Count != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
 			t.Fatal(out)
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM test_legs"); err != nil {
@@ -228,11 +228,11 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='configure'"); err != nil {
 			return err
 		}
-		if out = read(); out.Parts[0].TestingStage != "configure" || out.TestsRun != nil {
+		if out = read(); out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_CONFIGURE || out.TestsRun != nil {
 			t.Fatal(out)
 		}
 		extras.Suites = nil
-		if out = read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documentation" || out.TestsMapped != nil {
+		if out = read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION || out.TestsMapped != nil {
 			t.Fatal("confirmed empty authorization", out)
 		}
 		return nil
@@ -285,13 +285,13 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 			}
 			return out
 		}
-		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documentation" || out.TestsRun != nil || out.TestsMapped != nil {
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION || out.TestsRun != nil || out.TestsMapped != nil {
 			t.Fatal("the guide has not been verified yet", out)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32)); err != nil {
 			return err
 		}
-		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documented" || out.Parts[0].Component != "web" || out.Parts[0].TestsRun != nil {
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED || out.Parts[0].Component != "web" || out.Parts[0].TestsRun != nil {
 			t.Fatal("expected documentation only", out)
 		}
 		extras.Cells[1].Selected = true
@@ -300,8 +300,8 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 			return err
 		}
 		out := read()
-		if len(out.Parts) != 2 || out.Parts[0].Component != "api" || out.Parts[0].TestingStage != "baseline" ||
-			out.Parts[1].Component != "web" || out.Parts[1].TestingStage != "documented" || out.Parts[1].TestsMapped != nil {
+		if len(out.Parts) != 2 || out.Parts[0].Component != "api" || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_BASELINE ||
+			out.Parts[1].Component != "web" || out.Parts[1].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED || out.Parts[1].TestsMapped != nil {
 			t.Fatal("a change trigger must not claim the command-only cell", out)
 		}
 		return nil

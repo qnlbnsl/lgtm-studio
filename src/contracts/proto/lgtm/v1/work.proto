@@ -10,6 +10,7 @@ import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/tests.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
@@ -787,9 +788,23 @@ message ImportProgressPart {
   // The authorized testing stage, configure, baseline or deferred. A selected
   // cell without a runnable suite has no measures. Its stage is documentation
   // until the guide passes review, then documented.
-  string testing_stage = 11;
+  enum TestingStage {
+    TESTING_STAGE_UNSPECIFIED = 0;
+    // Only configuration was selected.
+    TESTING_STAGE_CONFIGURE = 1;
+    // A baseline was authorized.
+    TESTING_STAGE_BASELINE = 2;
+    // The baseline was deferred.
+    TESTING_STAGE_DEFERRED = 3;
+    // The guide awaits verification.
+    TESTING_STAGE_DOCUMENTATION = 4;
+    // The guide passed verification.
+    TESTING_STAGE_DOCUMENTED = 5;
+  }
+  // The authorized test work.
+  TestingStage testing_stage = 11;
   // The linked run state, independent of how many items have run.
-  string run_state = 12;
+  TestRunState run_state = 12;
   // True if a completed interface assignment needs a fresh review.
   bool acceptance_stale = 13;
   // The standalone component identifier, distinct from the selected directory.

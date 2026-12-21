@@ -1,7 +1,7 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid. The service contract lives in src/contracts.
 // Fields that only some records carry are optional.
-import type { ImportExtras_Path } from '@lgtm/api/projects';
+import type { ImportExtras_Path, ImportStatus } from '@lgtm/api/projects';
 import type { ImportPart } from '@lgtm/api/checkouts';
 import type { ComponentChildren } from 'preact';
 import type { FailedClientRequestKind } from '@lgtm/api/clients';
@@ -96,6 +96,7 @@ export interface Project {
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;
+  importStatus?: ImportStatus;
   importScopeReady?: boolean;
   importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
   importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];

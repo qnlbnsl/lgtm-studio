@@ -27,6 +27,11 @@ type importAssets func(context.Context, *store.Tx, string, string, string, strin
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
 
+// The Agents service also handles an explicit restart of the same project.
+type importResumer interface {
+	ResumeImportLead(context.Context, *store.Tx, string, string, string, string) (string, error)
+}
+
 // RepositorySetup also serves Architecture. A scan never runs repository code,
 // opens a chat, changes server state or writes a file.
 func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[web.RepositorySetupRequest]) (*connect.Response[web.RepositorySetupResponse], error) {
@@ -96,14 +101,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	var repo, source, remote, mainBranch string
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
- coalesce((SELECT CAST(ip.id AS text) FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
+ coalesce((SELECT CAST(ip.id AS text) FROM projects ip
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
-  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),''),coalesce(r.remote,''),coalesce(r.main_branch,'')
+  AND NOT ip.deleted AND NOT ip.archived AND ip.import_status=$5 ORDER BY ip.id LIMIT 1),''),coalesce(r.remote,''),coalesce(r.main_branch,'')
  FROM repository_folders f JOIN repositories r ON r.id=f.repository_id LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &remote, &mainBranch)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &remote, &mainBranch)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -146,6 +151,22 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
 	if direct {
+		// A restart keeps the original scope and checkout. Never restage
+		// the choices or create another project for the outstanding work.
+		if resumer, ok := s.notices.(importResumer); ok && !otherFolder {
+			err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				var err error
+				out.ActiveImportProjectId, err = resumer.ResumeImportLead(ctx, tx, repo, folder, c.machineID, inv.Branch)
+				return err
+			})
+			if err != nil {
+				return nil, setupWriteError(err)
+			}
+			if out.ActiveImportProjectId != "" {
+				out.State = "importing"
+				return connect.NewResponse(out), nil
+			}
+		}
 		return s.directSetup(ctx, repo, source, requestID, m, out, definition)
 	}
 	prior, priorCommit := out.State, out.Commit

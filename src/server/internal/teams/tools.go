@@ -209,6 +209,19 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
+	// A stop command can be in flight when another call reaches the server.
+	// Only a server with repository tools can archive a lead. Receipt
+	// replay runs first, so a lost finish reply is safe.
+	if p.parts().repositories != nil {
+		var closed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN agents a ON a.project_id=p.id
+ WHERE a.id=$1 AND p.kind='import' AND p.import_status<>$2 AND a.session_id IS NULL AND p.lead_agent_id=a.id)`, leadID, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&closed); err != nil {
+			return nil, err
+		}
+		if closed {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, Sentence: "The Import lead is archived."}
+		}
+	}
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartImportPreview:
 		if preview := p.parts().importPreview; preview != nil {
@@ -276,6 +289,19 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_RepairCheckout:
 		return checkoutAssignment(ctx, tx, machineID, req)
+	case *linkv1.CallToolRequest_FinishImport:
+		id, status, err := board.FinishImport(ctx, tx, machineID, req)
+		if err != nil {
+			return nil, err
+		}
+		repositories := p.parts().repositories
+		if repositories == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The import cannot stop its agents."))
+		}
+		if err = repositories.StopProject(ctx, tx, id); err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_FinishImport{FinishImport: &linkv1.FinishImportResult{Status: status}}}, nil
 	case *linkv1.CallToolRequest_ReadImportExtras:
 		return readImportExtras(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_ReadPromotedChat:

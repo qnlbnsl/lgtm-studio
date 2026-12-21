@@ -379,6 +379,8 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 			delete(preview, "diagnostic")
 		}
 		value = preview
+	case *linkv1.CallToolResponse_FinishImport:
+		value = toolValue(result.FinishImport.ProtoReflect())
 	case *linkv1.CallToolResponse_ReadImportExtras:
 		value = toolValue(result.ReadImportExtras.ProtoReflect())
 	case *linkv1.CallToolResponse_DeferImportBaseline:
@@ -635,7 +637,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, refusal
 	}
-	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "read_import_extras" || name == "defer_import_baseline" {
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "finish_import" || name == "read_import_extras" || name == "defer_import_baseline" {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == answerWorkerTool {
@@ -886,10 +888,13 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
-		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Only selected cells authorize up-front work. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
+		toolSchema{"finish_import", object("Only after the owner explicitly ends the import, even with work outstanding. This final call archives the lead. Studio reconciles selected parts and returns complete or partial.", map[string]any{
+			"session_report": str("A compact account of results, decisions, blockers and outstanding work for a fresh conversation. No secrets. At most 4096 bytes."),
+		}, "session_report")},
+		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Only selected cells authorize up-front work. On resume, remaining lists unfinished work, changed paths and the base revision to inspect. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
 			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
-			map[string]any{"commit": str("The full original import commit.")}, "commit")})
+			map[string]any{"commit": str("The full baseline commit assigned by Studio for this session.")}, "commit")})
 	definitions = append(definitions, toolSchema{"run_action", object(
 		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
@@ -1146,7 +1151,7 @@ func testToolDefinitions(str func(string) map[string]any,
 			"scope": map[string]any{"type": "string", "enum": []string{"changed", "all"}, "description": "changed " +
 				"runs the tests that your changes can affect, and all runs every test within the named suites. Absent for changed."},
 			"suites": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32},
-				"maxItems": 16, "description": "The keys of the suites to run. For an import baseline use scope all, the starting commit and exactly the suites from read_import_extras. Do not run if the list is empty. Outside an import, omitting suites selects every approved suite. As you go registers matching suites for owner approval when a task first touches their component."},
+				"maxItems": 16, "description": "The keys of the suites to run. For an import baseline use scope all, the assigned baseline commit and exactly the suites from read_import_extras. Do not run if the list is empty. Outside an import, omitting suites selects every approved suite. As you go registers matching suites for owner approval when a task first touches their component."},
 			"commit": map[string]any{"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
 				"description": "A commit of your checkout to test: 40 or 64 lowercase hexadecimal characters. " +
 					"Absent for your checkout as it is now."},
@@ -1414,7 +1419,7 @@ func (s toolScope) names() []string {
 	// Match the server's stored-role checks before advertising a tool to any harness.
 	names = slices.DeleteFunc(slices.Clone(names), func(name string) bool {
 		switch name {
-		case "plan_sprint", "write_end_result", "move_project", readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras":
+		case "plan_sprint", "write_end_result", "move_project", readPromotedChatTool, "set_read_up", "defer_import_baseline", "read_import_extras", "finish_import":
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
@@ -1439,7 +1444,7 @@ func (s toolScope) setNames() []string {
 	switch s.toolSet {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		if s.importLead {
-			return append(slices.Clone(leadToolNames), "record_design", "set_read_up", "start_import_preview", "defer_import_baseline", "read_import_extras")
+			return append(slices.Clone(leadToolNames), "record_design", "set_read_up", "start_import_preview", "defer_import_baseline", "read_import_extras", "finish_import")
 		}
 		return leadToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:

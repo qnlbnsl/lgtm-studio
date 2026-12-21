@@ -139,10 +139,12 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 	if p.Kind != webv1.ProjectKind_PROJECT_KIND_IMPORT {
 		return nil
 	}
-	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
-    coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'')`, p.Id).Scan(&p.LocalImportBase, &p.ImportGithubRepository); err != nil {
+	var status int32
+	if err := tx.QueryRow(ctx, `SELECT import_status, coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),''),
+    coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'') FROM projects WHERE id=$1`, p.Id).Scan(&status, &p.LocalImportBase, &p.ImportGithubRepository); err != nil {
 		return err
 	}
+	p.ImportStatus = webv1.ImportStatus(status)
 	scope, err := importscope.Scope(ctx, tx, p.Id)
 	if err != nil {
 		return err

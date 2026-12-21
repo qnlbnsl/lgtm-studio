@@ -65,6 +65,7 @@ enum lgtm.link.v1.ArchitectureLookupKind
 message lgtm.link.v1.ArchitectureProbe
   1 fingerprint string
   2 revision string
+  3 import_since string
 message lgtm.link.v1.ArchitectureProbeReply
   1 revision string
   2 branch string
@@ -76,6 +77,8 @@ message lgtm.link.v1.ArchitectureProbeReply
   8 changed_paths string repeated
   9 compared bool
   10 files_cached uint32
+  11 import_commits lgtm.link.v1.ArchitectureScanCommit repeated
+  12 import_commits_truncated bool
 message lgtm.link.v1.ArchitectureScan
   1 version uint32
   2 revision string

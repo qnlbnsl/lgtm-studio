@@ -100,3 +100,53 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`
 		t.Fatal("a stale run read the decision")
 	}
 }
+
+type importStopRecorder struct {
+	fakeRepositories
+	stopped []string
+}
+
+func (r *importStopRecorder) StopProject(_ context.Context, _ *store.Tx, id string) error {
+	r.stopped = append(r.stopped, id)
+	return nil
+}
+
+func TestSQLiteFinishImportReceipt(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "finish.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err = db.Migrate(ctx, projects.Migrations(), agents.Migrations(), teams.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkReadImportExtras(t, db)
+	if err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE project_stages(project_id text,phase_id text,end_result_agreed boolean);
+ CREATE TABLE sprints(project_id text,phase_id text,accepted_sha256 blob);
+ INSERT INTO project_stages VALUES('project','define',false);
+ UPDATE projects SET import_extras='';`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := toolsFixture{db: db, part: teams.New(nil)}
+	stops := &importStopRecorder{}
+	f.part.SetRepositories(stops)
+	req := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "finish", Tool: &link.CallToolRequest_FinishImport{FinishImport: &link.FinishImportRequest{SessionReport: "Discovery was interrupted."}}}
+	for range 2 {
+		reply, err := f.call(t, req)
+		if err != nil || reply.GetFinishImport().GetStatus() != web.ImportStatus_IMPORT_STATUS_PARTIAL {
+			t.Fatal(reply, err)
+		}
+	}
+	if len(stops.stopped) != 1 || stops.stopped[0] != "project" {
+		t.Fatal(stops.stopped)
+	}
+	req.CallId = "again"
+	reply, err := f.call(t, req)
+	if err != nil || reply.GetRefusal() == nil {
+		t.Fatal(reply, err)
+	}
+}

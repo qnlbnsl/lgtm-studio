@@ -159,6 +159,13 @@ export declare type ArchitectureProbe = Message<"lgtm.link.v1.ArchitectureProbe"
    * @generated from field: string revision = 2;
    */
   revision: string;
+
+  /**
+   * For an import check, list committed paths since this revision.
+   *
+   * @generated from field: string import_since = 3;
+   */
+  importSince: string;
 };
 
 /**
@@ -242,6 +249,20 @@ export declare type ArchitectureProbeReply = Message<"lgtm.link.v1.ArchitectureP
    * @generated from field: uint32 files_cached = 10;
    */
   filesCached: number;
+
+  /**
+   * Local history only. Uncommitted edits never invalidate an import.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanCommit import_commits = 11;
+   */
+  importCommits: ArchitectureScanCommit[];
+
+  /**
+   * History exceeded the reply limit.
+   *
+   * @generated from field: bool import_commits_truncated = 12;
+   */
+  importCommitsTruncated: boolean;
 };
 
 /**

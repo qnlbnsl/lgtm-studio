@@ -59,6 +59,8 @@ message ArchitectureProbe {
   string fingerprint = 1;
   // The commit of that scan. Empty for none.
   string revision = 2;
+  // For an import check, list committed paths since this revision.
+  string import_since = 3;
 }
 
 // ArchitectureProbeReply holds the measure of a checkout.
@@ -84,6 +86,10 @@ message ArchitectureProbeReply {
   bool compared = 9;
   // The files that the client holds in its cache and would not read again.
   uint32 files_cached = 10;
+  // Local history only. Uncommitted edits never invalidate an import.
+  repeated ArchitectureScanCommit import_commits = 11;
+  // History exceeded the reply limit.
+  bool import_commits_truncated = 12;
 }
 
 // ArchitectureLimits bounds one scan. Zero means the client's default.

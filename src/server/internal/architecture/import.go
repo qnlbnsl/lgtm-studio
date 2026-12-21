@@ -23,7 +23,7 @@ type ImportNotices interface {
 
 func importHead(ctx context.Context, q querier, job string) (string, error) {
 	var head string
-	err := q.QueryRow(ctx, `SELECT coalesce((SELECT p.import_start_commit FROM import_discovery d
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT coalesce(nullif(p.import_checked_commit,''),p.import_start_commit) FROM import_discovery d
  JOIN projects p ON p.id=d.project_id WHERE d.part='architecture' AND d.job_id=$1),'')`, job).Scan(&head)
 	return head, err
 }
@@ -132,7 +132,7 @@ func (s *Service) reconcileImports(ctx context.Context) error {
 
 func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project string) error {
 	var repoID, folderID, machine, lead, head, path, state, id, phase, leadState string
-	err := tx.QueryRow(ctx, `SELECT p.repository_id,p.folder_id,p.machine_id,p.lead_agent_id,p.import_start_commit,
+	err := tx.QueryRow(ctx, `SELECT p.repository_id,p.folder_id,p.machine_id,p.lead_agent_id,coalesce(nullif(p.import_checked_commit,''),p.import_start_commit),
  coalesce(a.worktree_path,''),d.state,d.job_id,ps.phase_id,a.state FROM import_discovery d
  JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
  JOIN project_stages ps ON ps.project_id=p.id
@@ -156,7 +156,7 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {
 			return err
 		}
-		if next != "working" && phase == "define" && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
+		if next != "working" && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
 			return s.importNotices.ArchitectureReady(ctx, tx, project)
 		}
 		return nil
@@ -189,7 +189,11 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 			return save("failed", j.failureSentence)
 		}
 	}
-	if phase != "define" {
+	var resumed bool
+	if err := tx.QueryRow(ctx, "SELECT import_session IS NOT NULL AND import_status=$2 FROM projects WHERE id=$1", project, int32(lgtmv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&resumed); err != nil {
+		return err
+	}
+	if phase != "define" && !resumed {
 		return save("interrupted", "Discovery ended before a map could start.")
 	}
 	if path == "" || head == "" || (leadState != "working" && leadState != "idle") || !s.online(machine) {
@@ -221,6 +225,11 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 	}
 	if place.machineID != machine || path == place.path {
 		return save("blocked", "The isolated import checkout is unavailable.")
+	}
+	// After an outside commit the original worktree still holds the
+	// imported branch. The watched base is the source of the new map.
+	if resumed {
+		path = place.path
 	}
 	choice, err := s.importModels.ImportArchitecture(ctx, tx, project, machine)
 	if err != nil {

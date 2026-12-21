@@ -179,6 +179,8 @@ message CallToolRequest {
     DeleteProjectRequest delete_project = 64;
     // The current import project’s Extras decision.
     ReadImportExtrasRequest read_import_extras = 65;
+    // The Import lead closes the session with its report.
+    FinishImportRequest finish_import = 80;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository. The numbers 66 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
@@ -305,6 +307,8 @@ message CallToolResponse {
     DeleteProjectResult delete_project = 64;
     // The current import project’s Extras decision.
     ReadImportExtrasResult read_import_extras = 65;
+    // The Import lead closes the session with its report.
+    FinishImportResult finish_import = 80;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -2435,4 +2439,42 @@ message ReadImportExtrasResult {
   lgtm.v1.RepositoryInventory inventory = 4;
   // A valid definition or supported preset was staged. This does not authorize a run.
   bool testing_candidate = 5;
+  // Work that was unfinished or has changed since the previous session.
+  ImportRemainder remaining = 6;
+}
+
+// The Import lead supplies no project, status or selection.
+message FinishImportRequest {
+  // A compact account of the session, without secrets, up to 4096 bytes.
+  string session_report = 1;
+}
+
+// Studio returns the reconciled status.
+message FinishImportResult {
+  // The outcome of this session.
+  lgtm.v1.ImportStatus status = 1;
+}
+
+// Only Studio writes this record. The report is context, never evidence of completion.
+message ImportSession {
+  // The last session report.
+  string report = 1;
+  // The server reconciles work against selections.
+  ImportRemainder remaining = 2;
+  // The next resume starts a fresh conversation.
+  bool archived = 3;
+}
+
+// Only outstanding work is repeated.
+message ImportRemainder {
+  // The map needs analysis.
+  bool architecture = 1;
+  // Selected cells without current evidence.
+  repeated lgtm.v1.ImportExtraChoice cells = 2;
+  // Covered paths changed outside Studio.
+  repeated string changed_paths = 3;
+  // Verified delivery is still outstanding.
+  bool delivery = 4;
+  // The watched base commit for changed paths. Empty for a partial import without outside changes.
+  string revision = 5;
 }
