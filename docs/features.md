@@ -3889,3 +3889,11 @@ Calls still go to the server the person connected to.
 A setting names the address where the website is published; without it, the server's own website is the source.
 A server over HTTPS and Personal still load the website as before, because the desktop serves the copy only where it already opens a server from a loopback address.
 See [the desktop instructions](../src/desktop/README.md#where-the-websites-files-come-from).
+
+## Voice runs in the window
+
+State: **agreed** (2026-12-20), not built.
+The owner decided on 2026-12-20 that voice is an add-on and that no add-on runs on the server.
+The window connects to the voice provider itself, and the server carries no call audio.
+The server signs the call in with the stored key, runs the rules of a call and runs the tools.
+See [the design](specs/2026-12-20-voice-in-the-window.md), which lists the decisions still open and the behavior in each deployment mode.
