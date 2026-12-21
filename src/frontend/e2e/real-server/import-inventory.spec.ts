@@ -24,7 +24,7 @@ test('an existing repository survey reconciles the checkout with Studio before a
   ]] });
   const created = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
     headers: headers(),
-    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.', importRepository: true,
+    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.',
       kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' },
   });
   expect(created.ok(), await created.text()).toBe(true);

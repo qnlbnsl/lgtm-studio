@@ -307,8 +307,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 				FROM projects p LEFT JOIN repository_folders f
 				ON f.id=p.folder_id AND f.repository_id=p.repository_id
 				AND f.machine_id=p.machine_id AND f.machine_id=$3
-				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='work'
-				AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived`,
+				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='import'
+				AND NOT p.deleted AND NOT p.archived`,
 				caller.projectID, caller.repositoryID, machineID).Scan(&checkout)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return toolRefusal(errDesignProject)

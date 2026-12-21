@@ -1254,13 +1254,6 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: string recover_disconnected_start_id = 18;
    */
   recoverDisconnectedStartId: string;
-
-  /**
-   * Start a repository import before allowing work projects.
-   *
-   * @generated from field: bool import_repository = 19;
-   */
-  importRepository: boolean;
 };
 
 /**
@@ -2634,6 +2627,14 @@ export enum ProjectKind {
    * @generated from enum value: PROJECT_KIND_REPOSITORY = 2;
    */
   REPOSITORY = 2,
+
+  /**
+   * A repository's import project, started by the owner. A repository has at most one. It works like
+   * a work project, and the server alone creates it, so a project request cannot ask for this kind.
+   *
+   * @generated from enum value: PROJECT_KIND_IMPORT = 3;
+   */
+  IMPORT = 3,
 }
 
 /**

@@ -267,7 +267,7 @@ test('a repository lead can choose an exact model only with the owner’s record
     [{ call: { tool: 'start_project', result: 'granted-project', arguments_file: 'granted-project-arguments' } }],
   ] });
   const repositoryProject = await rpc(page, 'ProjectService', 'CreateProject', {
-    clientId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.', importRepository: true,
+    clientId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.',
     kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING',
   });
   const lead = repositoryProject.leadAgentId as string;

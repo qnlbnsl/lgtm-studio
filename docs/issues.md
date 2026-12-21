@@ -6174,3 +6174,14 @@ The browser scope must include every screen in a combined click check.
 The evidence must expire when the list of retained screens changes.
 The regression test is in `src/server/internal/board/import_execution_test.go`.
 It does not block the move.
+
+## 2517. The old import survey path still has code and tests after the import kind
+
+Found on 2026-12-20 in unit 1 of the import wizard. State: Open.
+
+The Repository agent no longer turns into an Import agent, and the contract field `import_repository` is gone.
+The code that served that path is still in the server.
+It includes the owner's decision handling in `DecideImport`, the survey proposal in `ask_owner.go`, `requests/import.go`, `bindImport`, `CopyImportHistory` and the `import_source_agent_id` column.
+The survey scenarios of the SQLite import test were removed with the path, so nothing covers an import that starts from a survey.
+The wider removal belongs to the units that build the wizard.
+It does not block the move.

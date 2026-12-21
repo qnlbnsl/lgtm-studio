@@ -126,6 +126,8 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		project.Kind = webv1.ProjectKind_PROJECT_KIND_WORK
 	case *kind == projectKindRepository:
 		project.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
+	case *kind == projectKindImport:
+		project.Kind = webv1.ProjectKind_PROJECT_KIND_IMPORT
 	}
 	return &project, nil
 }

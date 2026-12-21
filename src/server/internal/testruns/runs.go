@@ -232,7 +232,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		}
 	}
 	var project *string
-	if projectKind == "work" {
+	if projectKind == "work" || projectKind == "import" {
 		project = &projectID
 	}
 	_, err = tx.Exec(ctx, `

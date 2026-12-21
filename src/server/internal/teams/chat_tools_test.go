@@ -150,7 +150,7 @@ INSERT INTO chats VALUES
 			t.Fatal(err)
 		}
 	}
-	setScope("UPDATE projects SET machine_id='machine-1',import_request_id='request' WHERE id='other'")
+	setScope("UPDATE projects SET machine_id='machine-1',kind='import',import_request_id='request' WHERE id='other'")
 	refused(save("work", "survey", "Not direct"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 	setScope("UPDATE projects SET import_start_commit='head' WHERE id='other'")
 	if reply, err := f.call(t, save("work", "direct", "Verified entry points.")); err != nil || reply.GetSetReadUp() == nil || writes.repository != "books" || writes.text != "Verified entry points." {

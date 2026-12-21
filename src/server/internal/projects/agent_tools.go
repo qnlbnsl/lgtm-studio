@@ -25,7 +25,7 @@ const maxAgentProjectsListed = 256
 var (
 	// ErrAgentProjectUnknown refuses a project that does not exist, or that is not a work project
 	// of the caller's repository.
-	ErrAgentProjectUnknown = store.NewDomainError("The project does not exist, or it is not a work project of this repository.")
+	ErrAgentProjectUnknown = store.NewDomainError("The project does not exist, or it is not a project of this repository.")
 	errAgentProjectBranch  = store.NewDomainError("The merge target breaks Git's rules for a branch name or is longer than 255 bytes.")
 )
 

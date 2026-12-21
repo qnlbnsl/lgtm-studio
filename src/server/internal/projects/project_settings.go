@@ -140,7 +140,7 @@ func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[webv1.
 			return nil, err
 		}
 		// Only a work project has a branch of its own that merges into a target.
-		if msg.MergeTarget != "" && (kind == nil || *kind != projectKindWork) {
+		if msg.MergeTarget != "" && (kind == nil || *kind != projectKindWork && *kind != projectKindImport) {
 			return nil, errProjectNoMergeTarget
 		}
 		if msg.MergeTarget != "" {
@@ -467,7 +467,7 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[webv1.
 		if err != nil {
 			return nil, err
 		}
-		if kind != projectKindWork || !archived {
+		if kind != projectKindWork && kind != projectKindImport || !archived {
 			return nil, errProjectNotArchived
 		}
 		if _, err := tx.Exec(ctx, "UPDATE projects SET deleted = true WHERE id = $1", msg.ProjectId); err != nil {
