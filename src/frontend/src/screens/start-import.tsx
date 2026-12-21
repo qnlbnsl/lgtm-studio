@@ -6,18 +6,16 @@
 // the owner sends a message, and the import starts when the owner presses Start importing. Both read one state of
 // the repository, so a loading or failed scan never reads as not imported.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { Icon, go, href, update, uid } from '../lib';
 import { startDefine } from '../define';
 import { t } from '../texts';
 import { ThreadView, type ThreadRow } from '../thread';
 import { actionOptions, requestKey } from '../server/agent-actions';
-import { repositoryAgentOf } from '../server/agent-records';
 import { expireSession, reason } from '../server/sync';
-import { repositoryEntry, type StartView } from './repository-entry';
-import { useInventory } from './repository-import';
-import { AGENT_BUSY, holdStart, rescan, useScanEpoch, useStartHeld, useStartState } from './start-state';
+import type { StartView } from './repository-entry';
+import { holdStart, type StartState } from './start-state';
 import type { Machine, Repo, State } from '../types';
 
 // ---- what the panel shows ------------------------------------------------------------
@@ -122,8 +120,8 @@ const machineName = (s: State, id: string) => s.machines.find((m) => m.id === id
  * Shows the Start importing panel in place of the command center while the repository is not imported, and the command
  * center otherwise. The greeting of the repository agent reads the same state.
  */
-export function StartImportGate({ s, repo, children }: { s: State; repo: Repo; children: ComponentChildren }) {
-  const state = useStartState(s, repo);
+export function StartImportGate({ s, repo, state, children }: { s: State; repo: Repo; state: StartState; children: ComponentChildren }) {
+  const [failure, report] = useState<{ folder: string; message: string }>();
   const { view } = state;
   const machine = state.client ? machineName(s, state.client) : sampleMachine(s, repo)?.name ?? '';
   const sample = !s.server.repositoryMode;
@@ -135,7 +133,9 @@ export function StartImportGate({ s, repo, children }: { s: State; repo: Repo; c
     case 'finish': return <><p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
     default:
       return sample ? <SamplePanel s={s} repo={repo} machine={machine} />
-        : <RealPanel key={state.folder!.id} s={s} repo={repo} folder={state.folder!.id} machine={machine} restoring={view.kind === 'restore'} refreshGate={state.scan.refresh} />;
+        : <RealPanel key={state.scan.folder} repo={repo} machine={machine} state={state}
+          error={failure?.folder === state.scan.folder ? failure.message : ''}
+          report={message => report(message ? { folder: state.scan.folder, message } : undefined)} />;
   }
 }
 
@@ -168,57 +168,39 @@ function deliveryLines(inv: { localImportDelivery: boolean; importGithubReposito
 }
 const IMPORT_BRANCH = 'lgtm-studio-import';
 
-function RealPanel({ s, repo, folder, machine, refreshGate, restoring }: {
-  s: State; repo: Repo; folder: string; machine: string; refreshGate: () => void; restoring: boolean;
+function RealPanel({ repo, state, machine, error, report }: {
+  repo: Repo; state: StartState; machine: string; error: string; report: (message: string) => void;
 }) {
-  // One scan gives what the panel shows and what the request carries.
-  const facts = { ...useInventory(folder, false, useScanEpoch(repo.id)), refresh: () => rescan(repo.id) };
-  const held = useStartHeld(repo.id);
-  const [phase, setPhase] = useState<'idle' | 'sending'>('idle');
-  const [error, setError] = useState('');
-  const data = facts.data;
+  // The gate only opens this panel for a successful, actionable full inventory.
+  const { scan: { folder, scope, data, refresh }, held } = state;
+  const agentState = state.busyAgent();
+  const [busy, setBusy] = useState(false);
   const inv = data?.inventory;
-  const entry = data && repositoryEntry(data);
-  const agent = repositoryAgentOf(s, repo.id);
-  const agentState = [data?.agentState, agent?.state].find((state) => !!state && AGENT_BUSY.includes(state)) ?? '';
-  // The scan can change what the repository is while the panel is open. Its gate then reads the checkout again.
-  const moved = entry?.kind === 'ready' || entry?.kind === 'finish';
-  useEffect(() => { if (moved) refreshGate(); }, [moved]);
+  const disabled = busy || held || !!agentState;
   const send = async (action: 'start_import' | 'restore') => {
-    const scope = facts.scope;
-    if (!scope || !inv || phase !== 'idle') return;
+    if (!scope || !inv || disabled) return;
     const release = holdStart(repo.id);
     if (!release) return;
-    setPhase('sending'); setError('');
-    let moveOn = false;
+    setBusy(true);
+    report('');
     try {
       const reply = await scope.clients.files.repositorySetup({
         checkout: { place: { case: 'folderId', value: folder } }, action, head: inv.head, expectedBranch: inv.branch,
         ...(action === 'start_import' && { mergeLocalImport: inv.localImportDelivery, expectedImportRepository: inv.importGithubRepository }),
       }, actionOptions(scope, requestKey(), scope.signal));
       if (!scope.isCurrent()) return;
-      if (action === 'start_import' && reply.activeImportProjectId) { moveOn = true; go('/p/' + reply.activeImportProjectId + '/center'); }
-      else { facts.refresh(); refreshGate(); }
+      refresh();
+      if (action === 'start_import' && reply.activeImportProjectId) go('/p/' + reply.activeImportProjectId + '/center');
     } catch (e) {
-      if (!expireSession(scope, e)) { setError(reason(e)); facts.refresh(); }
+      if (scope.isCurrent() && !expireSession(scope, e)) { report(reason(e)); refresh(); }
     } finally {
-      if (!moveOn) release();
-      setPhase('idle');
+      release();
+      setBusy(false);
     }
   };
-  if (facts.loading || !facts.scope) {
-    return <StartImportPanel name={repo.name} machine={machine} title={restoring ? t('start_import.title_saved', { name: repo.name }) : t('start_import.title_unknown', { name: repo.name })}
-      languages={[]} notice={<p class="si-reading" role="status">{t('start_import.reading')}</p>} />;
-  }
-  if (facts.error || !data || !inv || !entry) return <FailedScan name={repo.name} machine={machine} error={facts.error ?? ''} retry={facts.refresh} />;
-  if (entry.kind === 'blocked') return <FailedScan name={repo.name} machine={machine} error={entry.reason} retry={facts.refresh} />;
-  if (entry.kind === 'importing') return <ImportingNote name={repo.name} project={entry.project} />;
-  if (moved) return <p class="si-reading" role="status">{t('start_import.reading')}</p>;
-  const languages = languagesOf(data);
-  const disabled = phase !== 'idle' || held || !!agentState;
-  const busy = phase !== 'idle';
-  const common = { name: repo.name, machine, branch: inv.branch, commit: inv.head, files: inv.files, languages, error };
-  if (entry.kind === 'restore') {
+  if (!inv) return null;
+  const common = { name: repo.name, machine, branch: inv.branch, commit: inv.head, files: inv.files, languages: languagesOf(data), error };
+  if (state.view.kind === 'restore') {
     return <StartImportPanel {...common} title={t('start_import.title_saved', { name: repo.name })}
       restore={{ busy, disabled, run: () => void send('restore') }}
       notice={<p class="si-finish">{t('start_import.saved', { name: repo.name })}</p>}
@@ -240,7 +222,7 @@ interface Greeting { name: string; machine: string; branch?: string | undefined;
 export function greetingRow(g: Greeting): ThreadRow {
   const where = { name: g.name, machine: g.machine, branch: g.branch, commit: g.commit?.slice(0, 7) };
   const known = !!g.branch && !!g.commit;
-  const key = g.view === 'new' || g.view === 'none' ? (known ? 'greeting_new' : 'greeting_where')
+  const key = g.view === 'new' ? (known ? 'greeting_new' : 'greeting_where')
     : g.view === 'imported' ? (known ? 'greeting_imported' : 'greeting_imported_where') : 'greeting_' + g.view;
   return { key: 'studio-greeting', kind: 'agent', speaker: 'studio', agent: null, name: 'Studio', text: { mode: 'inert', text: t('start_import.' + key as 'start_import.greeting_new', where) } };
 }
@@ -327,11 +309,10 @@ export function startSampleImport(s: State, repoId: string): void {
 }
 
 /** The column of a sample repository that has no agent yet. */
-export function SampleStartColumn({ s, repo }: { s: State; repo: Repo }) {
+export function SampleStartColumn({ s, repo, view }: { s: State; repo: Repo; view: StartView['kind'] }) {
   const [goal, setGoal] = useState('');
-  const state = useStartState(s, repo);
   const machine = sampleMachine(s, repo);
   return <StartColumn repoId={repo.id} real={false} busy={false} status={t('mission.state_word.stopped')} goal={goal} canStart={!!goal.trim()}
-    greeting={{ name: repo.name, machine: machine?.name ?? '', branch: repo.main, commit: SAMPLE.commit, view: state.view.kind }}
+    greeting={{ name: repo.name, machine: machine?.name ?? '', branch: repo.main, commit: SAMPLE.commit, view }}
     onGoal={setGoal} send={() => startSampleRepositoryAgent(repo.id, goal.trim())} />;
 }

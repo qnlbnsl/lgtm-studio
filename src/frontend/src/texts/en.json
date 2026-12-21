@@ -7576,6 +7576,7 @@
   "start_import.open_import": "Open the import",
   "start_import.greeting_new": "This is **{name}**, checked out on {machine} at `{branch}` · `{commit}`. Nothing is imported yet.\n\nImporting maps how the repository fits together and writes a guide that every agent here reads. After that you choose whether to bring in tests and screens.\n\nQuestions about the code can come before the import.",
   "start_import.greeting_where": "This is **{name}**, checked out on {machine}. Nothing is imported yet.\n\nImporting maps how the repository fits together and writes a guide that every agent here reads. After that you choose whether to bring in tests and screens.\n\nQuestions about the code can come before the import.",
+  "start_import.greeting_none": "This is **{name}**, checked out on {machine}. The import state is unavailable.",
   "start_import.greeting_loading": "This is **{name}**, checked out on {machine}. Studio is reading the checkout, so whether it is imported is not known yet.",
   "start_import.greeting_failed": "This is **{name}**, checked out on {machine}. The scan of the checkout did not finish, so whether it is imported is not known.",
   "start_import.greeting_restore": "This is **{name}**, checked out on {machine}. A saved setup exists and is not restored on this machine yet.",

@@ -1,6 +1,6 @@
 import { ThreadView } from '../thread';
 import { RepositorySetupSettings } from './repository-import';
-import { holdStart, useStartHeld, useStartState } from './start-state';
+import { holdStart, useStartState, waitForRepositoryAgent, type StartState } from './start-state';
 import { SampleStartColumn, StartColumn } from './start-import';
 import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
@@ -110,6 +110,12 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
 
 export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId: Id; route: Route; shell?: AgentShell }) {
   const r = byId(s.repos, repoId);
+  if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
+  return <RepositoryPage key={r.id} s={s} r={r} route={route} shell={Shell} />;
+}
+
+function RepositoryPage({ s, r, route, shell: Shell }: { s: State; r: Repo; route: Route; shell?: AgentShell }) {
+  const repoId = r.id;
   const child = route.parts[2] || 'center';
   const terminal = s.server.repositoryMode && child === 'terminal';
   // The Tests view of stage 2, part 11 is a view of a repository on a server that runs tests.
@@ -120,9 +126,8 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const repoTabs = [REPO_TABS[0]!, ...(chats ? [{ id: 'chats', label: t('chats.tab') }] : []), ...REPO_TABS.slice(1), ...(actionsTab ? [{ id: 'actions', label: TITLES.actions! }] : []), ...(testsTab ? [{ id: 'tests', label: t('tests.view.tab') }] : []), ...((s.server.repositoryMode || s.server.sample) ? [{ id: 'settings', label: t('agent_files.settings_tab') }] : [])];
   const tab = terminal || repoTabs.some(({ id }) => id === child) ? child : 'center';
   const title = tab === 'chats' ? t('chats.tab') : terminal ? t('repo.repo_view.terminal') : tab === 'settings' ? t('agent_files.settings_tab') : TITLES[tab];
-  useEffect(() => { if (!r) return undefined; document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r?.name]);
+  useEffect(() => { document.title = t('repo.document_title.repository', { title, repo: r.name }); return () => { document.title = t('repo.document_title.default'); }; }, [title, r.name]);
   const row = useRef<HTMLElement>(null);
-  if (!r) return <div class="view-body"><div class="page"><div class="empty" data-empty><strong>{t('repo.repo_view.this_repository_is_not_known')}</strong><span><a class="link" href={href('/home')}>{t('repo.repo_view.go_to_home')}</a></span></div></div></div>;
   // The Design view of a repository: its design file, its running product, and the map of its code.
   // An older address named a part of the design file straight after "design".
   // Screens is the first page. It lists every drawn screen of the main checkout, where a project
@@ -135,6 +140,8 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
     {pages.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
   </nav>;
+  const start = useStartState(s, r, tab === 'center' || terminal ? 'center' : tab === 'settings' && p3 === 'import' ? 'setup' : 'other');
+  const center = <RepoCenter s={s} repo={r} start={start} />;
   const tabLinks = <Tabs tabs={repoTabs} current={tab} base={`/r/${r.id}/`} />;
 
   if (s.server.repositoryMode) {
@@ -149,14 +156,14 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     // of the terminal shows the command center with the panel.
     const serverTerm = terminalsOffered() && (!!s.prefs.termOpen || terminal);
     const withTerm = (view: ComponentChildren) => serverTerm ? <div class="with-term"><div class="wt-view fill">{view}</div><ServerTerminalPanel s={s} place={{ repositoryId: r.id }} /></div> : view;
-    const unavailable = terminal && terminalsOffered() ? <RepoCenter s={s} repo={r} /> : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
+    const unavailable = terminal && terminalsOffered() ? center : <NotConnected what={terminal ? 'The terminal' : tab === 'files' ? 'Files' : 'This page'} />;
     const settingsBody = tab === 'settings' ? <div class="wf" data-main>
       <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
         {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>Models</a>}
         {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' && p3 !== 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
         {filesOffered() && folders.length > 0 && <a class="wf-tab" aria-current={p3 === 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/import`)}>Repository setup</a>}
       </nav>
-      {p3 === 'import' ? <RepositorySetupSettings s={s} repo={r} /> : p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
+      {p3 === 'import' ? <RepositorySetupSettings s={s} repo={r} start={start} /> : p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
         : agentFiles && folders.length > 0 && <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />}
       <div class="page af-page">
         <div class="row">
@@ -189,11 +196,11 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       : tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered()) ? <ServerDesignTab s={s} place={mainOf(s, r)} base={`/r/${r.id}/design`} route={route} /> : null;
     // On a server that runs agents, the repository agent talks to the owner beside the views, as a project lead does.
     if (s.server.agentMode && Shell) {
-      const agent = repositoryAgentOf(s, r.id); const who = t('repositories.page.repository_agent');
-      const body = settingsBody ? settingsBody : tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
+      const { agent } = start; const who = t('repositories.page.repository_agent');
+      const body = settingsBody ? settingsBody : tab === 'center' ? center : tab === 'board' ? <RepoBoard s={s} repo={r} route={route} />
         : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable;
       return <div class="workspace"><div class="view">
-        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />}
+        <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent s={s} r={r} state={start} />}
           label={who} route={route} home={false} flush={tab === 'board' || !!code || serverTerm}
           tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
@@ -210,7 +217,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
         {tab === 'center' && <div class="tab-end not-phone"><RepoWidgets s={s} /></div>}
       </nav>
       <div class="view-body" style={code || serverTerm ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>
-        {withTerm(settingsBody ? settingsBody : tab === 'center' ? <RepoCenter s={s} repo={r} /> : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable)}
+        {withTerm(settingsBody ? settingsBody : tab === 'center' ? center : tab === 'design' && !code ? <>{designNav()}{unavailable}</> : code ?? unavailable)}
       </div>
     </div></div>;
   }
@@ -233,7 +240,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   else if (tab === 'git') body = <GitTab s={s} project={place} />;
   else if (tab === 'settings') body = <div class="page" data-main><ModelsPage key={r.id} s={s} repositoryId={r.id} /></div>;
   else if (tab === 'board') body = <RepoBoard s={s} repo={r} route={route} />;
-  else body = <RepoCenter s={s} repo={r} />;
+  else body = center;
   // The terminal of a repository opens in its main checkout, under the view.
   const term = !!s.prefs.termOpen;
   if (term) body = <div class="with-term"><div class={cx('wt-view', (tab === 'design' || tab === 'files' || tab === 'git' || tab === 'board') && 'fill')}>{body}</div><TerminalPanel s={s} place={place} /></div>;
@@ -250,7 +257,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   // A repository that has no agent yet shows the greeting of Studio and a composer beside its views.
   if (!agent) return <div class="workspace"><div class="view"><div class="mc">
     {tabrow}
-    <div class="mc-cols"><section class="mc-talk" aria-label={t('repositories.page.repository_agent')}><SampleStartColumn s={s} repo={r} /></section>
+    <div class="mc-cols"><section class="mc-talk" aria-label={t('repositories.page.repository_agent')}><SampleStartColumn s={s} repo={r} view={start.view.kind} /></section>
       <div class="mc-pane no-list"><div class={cx('view-body', fill && 'rp-fill')}>{body}</div></div></div>
   </div></div></div>;
   return <div class="workspace">
@@ -302,19 +309,15 @@ registerDialog('remove-repository', ({ d }) => {
 const DEFAULT_HARNESS = 'claude';
 interface StartPick { signInId?: string; harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
 
-function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
+function StartRepositoryAgent({ s, r, state }: { s: State; r: Repo; state: StartState }) {
   const [scope] = useState(captureSession);
   const settings = useHarnessSettings(scope);
   const prefix = useId();
   // The composer and the Start importing panel work on one checkout, which the repository keeps while folders are added.
-  const state = useStartState(s, r);
-  const { machines, client: clientId } = state;
-  const held = useStartHeld(r.id);
-  const release = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => release.current?.(), []);
+  const { machines, client: clientId, held } = state;
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [pickedMode, setPickedMode] = useState<RunMode>();
-  const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'sending'>('idle');
   const [feedback, setFeedback] = useState('');
   const intent = useRef<ProjectIntent | null>(null);
   const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
@@ -350,30 +353,27 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
 
   const start = async () => {
     if (!scope || phase !== 'idle' || !canStart) return;
-    // One start runs at a time, whether it comes from this message or from the Start importing button.
-    const taken = holdStart(r.id);
-    if (!taken) return;
-    release.current = taken;
-    const letGo = () => { release.current = undefined; taken(); };
     if (!intent.current) {
-      if (!choice) return letGo();
+      if (!choice) return;
       intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
+    const release = holdStart(r.id);
+    if (!release) return;
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
-      if (!reply) { letGo(); return setPhase('idle'); }
-      // The agent joins through the watches, and its conversation then takes this column's place.
+      if (!reply) return;
       intent.current = null;
-      setPhase('started');
+      await waitForRepositoryAgent(scope, r.id, reply.leadAgentId);
     } catch (e) {
-      letGo();
       if (expireSession(scope, e)) return;
       const unresolved = agentActionUnresolved(e);
       if (!unresolved && intent.current === sent) intent.current = null;
       setFeedback(unresolved ? agentActionFailure(e) : reason(e));
+    } finally {
+      release();
       setPhase('idle');
     }
   };
@@ -405,7 +405,7 @@ function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
         {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
       </select>)}
   </>;
-  const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle'}
+  const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle' || held}
     onChange={(e) => { const value = e.currentTarget.value; edit(() => { state.choose(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
     {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
   </select>;

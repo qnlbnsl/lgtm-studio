@@ -35,6 +35,8 @@ test('the repository opens an independent import project from the Start importin
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);
+  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
   const discovery = page.getByRole('region', { name: 'Repository discovery' });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();

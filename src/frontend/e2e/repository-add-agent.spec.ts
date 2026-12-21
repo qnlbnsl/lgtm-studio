@@ -24,7 +24,8 @@ function untilAborted(signal: AbortSignal) {
   });
 }
 
-test('an added folder starts its repository agent only from the first message, on the selected machine', async ({ page, website }) => {
+test('an added folder starts its repository agent only from the first message, on the selected machine', async ({ page, website }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The repository and conversation are visible together on a laptop.');
   const first = { id: 'first', name: 'First machine', state: ClientState.ONLINE };
   const selected = { id: 'selected', name: 'Selected machine', state: ClientState.ONLINE };
   const otherFolder = { id: 'first-folder', clientId: first.id, resolvedPath: '/fixture/first' };
@@ -98,6 +99,7 @@ test('an added folder starts its repository agent only from the first message, o
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', exact: true }).click();
 
+    await expect(add).toBeHidden();
     await expect(page.getByRole('dialog', { name: 'Start repository agent', exact: true })).toHaveCount(0);
     await expect(page).toHaveURL(/#\/home/);
     expect(starts).toHaveLength(0);

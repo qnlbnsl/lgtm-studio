@@ -5,16 +5,15 @@ import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { filesOffered } from '../server/checkouts';
 import { captureSession } from '../server/sync';
-import { placeOf, repositoryAgentOf } from '../server/agent-records';
+import type { StartState } from './start-state';
 import type { Repo, State } from '../types';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
 /** `epoch` makes every reader of a checkout scan it again when it changes. */
-export function useInventory(folder: string, setupOnly = false, epoch = 0) {
-  const [scope] = useState(captureSession);
-  const [version, bump] = useState(0);
-  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [folder, setupOnly, version, epoch]);
+export function useInventory(folder: string, setupOnly = false, epoch = '') {
+  const scope = captureSession();
+  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [scope, folder, setupOnly, epoch]);
   const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
   const enabled = !!scope && !!folder && filesOffered();
   useEffect(() => {
@@ -27,17 +26,18 @@ export function useInventory(folder: string, setupOnly = false, epoch = 0) {
     return () => controller.abort();
   }, [enabled, request, scope]);
   const response = enabled && result?.request === request ? result : undefined;
-  return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response, refresh: () => bump(n => n + 1) };
+  return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response };
 }
 
-type Scan = ReturnType<typeof useInventory>;
-export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
-  const agent = repositoryAgentOf(s, repo.id);
-  const client = agent && placeOf(agent).clientId;
+type Scan = StartState['scan'];
+export function RepositorySetupSettings({ s, repo, start }: { s: State; repo: Repo; start: StartState }) {
   const folders = repo.folderRecords ?? [];
   const [picked, choose] = useState('');
-  const folder = folders.find(f => f.id === picked) ?? folders.find(f => f.clientId === client) ?? folders[0];
-  const scan = useInventory(folder?.id ?? '');
+  const folder = folders.find(f => f.id === picked) ?? start.folder;
+  // Settings can inspect another checkout without moving the agent. Setup changes affect the whole repository.
+  const separate = folder?.id !== start.folder?.id;
+  const other = useInventory(separate ? folder?.id ?? '' : '', false, start.revision);
+  const scan = separate ? { ...other, refresh: start.scan.refresh } : start.scan;
   const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable client';
   return <section class="page af-page" aria-label="Repository setup">
     <h2>Repository setup</h2>
@@ -48,11 +48,11 @@ export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
     </label>}
     {scan.loading ? <p role="status">Reading saved setup…</p> : folder &&
       <ImportPanel repoId={repo.id} key={JSON.stringify([folder.id, scan.data?.state, scan.data?.inventory?.head, scan.data?.summary])}
-        scan={scan} machine={machine(folder.clientId)} />}
+        scan={scan} busyAgent={start.busyAgent(scan.data?.agentState)} machine={machine(folder.clientId)} />}
   </section>;
 }
 
-function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine, repoId }: { scan: Scan; machine?: string; repoId: string }) {
+function ImportPanel({ scan: { scope, folder, data, error, refresh }, busyAgent, machine, repoId }: { scan: Scan; busyAgent: string; machine?: string; repoId: string }) {
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
@@ -69,7 +69,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine, r
   </div>;
   const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
-  const running = ['starting', 'working', 'waiting'].includes(data.agentState);
+  const running = !!busyAgent;
   const apply = async (action: string) => {
     if (!scope || busy) return;
     pending(action); report('');
@@ -92,6 +92,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine, r
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...(action === 'commit' && { summary, design, screens }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
+          refresh();
           go('/p/' + result.activeImportProjectId + '/center');
           return;
         }
@@ -121,7 +122,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine, r
         <p>{[inv.design, ...inv.screens].filter(Boolean).join(' · ')}</p>
         {button('Use saved setup', 'restore', running)}
       </> : !data.state ? <p>This checkout has no repository agent yet.</p>
-        : running ? <p role="status">The import agent is {data.agentState}, and its questions are in the repository conversation.</p> : <>
+        : running ? <p role="status">The Repository agent is {busyAgent}, and its questions are in the repository conversation.</p> : <>
           <label>Repository summary<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
           {!!inv.designs.length && <label>Design file<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
             <option value="">Skip design</option>{inv.designs.map(name => <option value={name}>{name}</option>)}

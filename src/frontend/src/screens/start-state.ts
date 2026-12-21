@@ -1,6 +1,9 @@
 // What the greeting of a repository and its Command center share while the repository is not imported: the checkout that
 // is selected, the one scan of it, the state that the scan means, and the lock that lets one start run at a time.
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
+import { store } from '../lib';
+import { observeWatchUpdates, type SessionScope } from '../server/sync';
+import { projectStage } from '../server/work-records';
 import { filesOffered } from '../server/checkouts';
 import { placeOf, repositoryAgentOf } from '../server/agent-records';
 import { defaultFolderMachine } from '../server/folders';
@@ -10,13 +13,13 @@ import type { Repo, State } from '../types';
 
 const listeners = new Set<() => void>();
 const chosen = new Map<string, string>();
-const held = new Set<string>();
+const held = new Map<string, () => void>();
 const epochs = new Map<string, number>();
 const notify = () => listeners.forEach((listener) => listener());
 
 function useStore(): void {
   const [, bump] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const listener = () => bump((n) => n + 1);
     listeners.add(listener);
     return () => void listeners.delete(listener);
@@ -33,32 +36,44 @@ export function chooseCheckout(repoId: string, clientId: string): void {
 /** Takes the one start of a repository, or answers nothing while another start holds it. The caller releases it when its request ends. */
 export function holdStart(repoId: string): (() => void) | undefined {
   if (held.has(repoId)) return undefined;
-  held.add(repoId);
+  const release = () => {
+    if (held.get(repoId) !== release) return;
+    held.delete(repoId);
+    notify();
+  };
+  held.set(repoId, release);
   notify();
-  return () => { held.delete(repoId); notify(); };
+  return release;
 }
 
-export function useStartHeld(repoId: string): boolean {
-  useStore();
-  return held.has(repoId);
+/** The reply and the joined project and agent watches can arrive in either order, even with the column closed. */
+export function waitForRepositoryAgent(scope: SessionScope, repoId: string, agentId: string): Promise<void> {
+  return new Promise(resolve => {
+    const done = () => {
+      unwatch();
+      scope.signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const check = () => {
+      if (scope.signal.aborted || !scope.isCurrent() || repositoryAgentOf(store.state, repoId)?.id === agentId) done();
+    };
+    const unwatch = observeWatchUpdates(scope, check);
+    scope.signal.addEventListener('abort', done, { once: true });
+    check();
+  });
 }
 
 /** Makes the greeting and the panel of a repository scan its checkout again. */
-export function rescan(repoId: string): void {
+function rescan(repoId: string): void {
   epochs.set(repoId, (epochs.get(repoId) ?? 0) + 1);
   notify();
 }
 
-export function useScanEpoch(repoId: string): number {
-  useStore();
-  return epochs.get(repoId) ?? 0;
-}
-
 /** The agent states in which the server refuses a start of the import. */
-export const AGENT_BUSY = ['starting', 'working', 'waiting'];
+const AGENT_BUSY = ['starting', 'working', 'waiting'];
 
 /** The checkout that the repository page works on. The agent's machine wins, then the selected one, then the default. */
-export function useCheckout(s: State, repo: Repo) {
+function useCheckout(s: State, repo: Repo) {
   useStore();
   const agent = repositoryAgentOf(s, repo.id);
   const records = repo.folderRecords ?? [];
@@ -70,17 +85,32 @@ export function useCheckout(s: State, repo: Repo) {
   return { agent, machines, client, folder, choose: (id: string) => chooseCheckout(repo.id, id) };
 }
 
-/** The state of a repository that is not imported, from its sample record or from the saved-setup read of its checkout. */
-export function useStartState(s: State, repo: Repo) {
+export type StartState = ReturnType<typeof useStartState>;
+
+/** The repository page owns both reads. Only a new or restorable checkout needs a full inventory in the center. */
+export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | 'other') {
   const checkout = useCheckout(s, repo);
-  const real = s.server.repositoryMode && s.server.agentMode;
-  // Reading only the saved setup is quick. The full scan runs in the panel of a repository that is not imported.
-  const scan = { ...useInventory(real && checkout.folder ? checkout.folder.id : '', true, useScanEpoch(repo.id)), refresh: () => rescan(repo.id) };
+  const { agent, folder } = checkout;
+  const real = s.server.repositoryMode && s.server.agentMode && filesOffered();
+  const imports = real ? s.projects.filter(p => p.repo === repo.id && p.importRequestId && !p.archived)
+    .map(p => [p.id, p.importRequestId, projectStage(p.id)?.phaseId]) : [];
+  const revision = JSON.stringify([epochs.get(repo.id), page, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
+  const quick = useInventory(real && page !== 'setup' && (page === 'center' || !agent) ? folder?.id ?? '' : '', true, revision);
+  const initial = startView(quick);
+  const needsFacts = page === 'center' && (initial.kind === 'new' || initial.kind === 'restore');
+  const needsFull = needsFacts || page === 'setup';
+  const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
+  const scan = { ...(needsFull ? full : quick), refresh: () => rescan(repo.id) };
   let view: StartView;
   if (!s.server.repositoryMode) {
     const sample = repo.sampleImport ?? { state: 'imported' as const };
     view = sample.state === 'importing' ? { kind: 'importing', project: sample.project ?? '' } : { kind: sample.state };
-  } else if (!real || !checkout.folder || !filesOffered()) view = { kind: 'none' };
+  } else if (!real || !folder) view = { kind: 'none' };
   else view = startView(scan);
-  return { ...checkout, scan, view };
+  // A scan describes the instant it ran. A watched agent can already have finished that turn.
+  const busyAgent = (scanned = scan.data?.agentState) => {
+    const status = agent?.state ?? scanned;
+    return status && AGENT_BUSY.includes(status) ? status : '';
+  };
+  return { ...checkout, scan, view, held: held.has(repo.id), busyAgent, revision };
 }

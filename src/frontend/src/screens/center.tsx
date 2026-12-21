@@ -47,6 +47,7 @@ import * as actions from '../server/actions';
 import * as checks from '../server/tests';
 import * as co from '../server/checkouts';
 import type { FullRunWeek } from '@lgtm/api/actions';
+import type { StartState } from './start-state';
 import { StartImportGate } from './start-import';
 
 // ---- made-up numbers that stay the same --------------------------------------------
@@ -1304,8 +1305,8 @@ function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
 }
 
 // A repository that is not imported shows the Start importing panel in place of the widgets.
-export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
-  return <StartImportGate s={s} repo={r}><RepoWidgetGrid s={s} repo={r} /></StartImportGate>;
+export function RepoCenter({ s, repo: r, start }: { s: State; repo: Repo; start: StartState }) {
+  return <StartImportGate s={s} repo={r} state={start}><RepoWidgetGrid s={s} repo={r} /></StartImportGate>;
 }
 
 function RepoWidgetGrid({ s, repo: r }: { s: State; repo: Repo }) {
