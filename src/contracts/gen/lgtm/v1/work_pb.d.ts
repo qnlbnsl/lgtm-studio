@@ -2130,7 +2130,9 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
   component: string;
 
   /**
-   * The authorized testing stage, configure, baseline or deferred.
+   * The authorized testing stage, configure, baseline or deferred. A selected
+   * cell without a runnable suite has no measures. Its stage is documentation
+   * until the guide passes review, then documented.
    *
    * @generated from field: string testing_stage = 11;
    */

@@ -11,7 +11,7 @@ import { useServerProgress } from './progress-server';
 import '../../css/import-progress.css';
 
 const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', unresolved: 'circle-alert', done: 'circle-check', left: 'circle-dot' } as const;
-const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'circle-dot', found: 'scan-search', done: 'circle-check', deferred: 'circle-dot', unresolved: 'circle-alert' } as const;
+const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'circle-dot', found: 'scan-search', done: 'circle-check', deferred: 'circle-dot', unresolved: 'circle-alert', documentation: 'file-text' } as const;
 const b = (c: unknown) => <b>{c as string}</b>;
 
 export function ProgressStep({ s, project }: StepProps) {

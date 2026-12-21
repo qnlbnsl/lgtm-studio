@@ -231,7 +231,7 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 			t.Fatal(out)
 		}
 		extras.Suites = nil
-		if out = read(); len(out.Parts) > 0 || out.TestsMapped != nil {
+		if out = read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documentation" || out.TestsMapped != nil {
 			t.Fatal("confirmed empty authorization", out)
 		}
 		return nil
@@ -257,4 +257,52 @@ func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
 	if len(authorizedSuites(d.Suites, extras)) != 0 {
 		t.Fatal("empty decision authorized a suite")
 	}
+}
+
+func TestProgressDocumentsUnrunnableCells(t *testing.T) {
+	f := personalWorkflow(t)
+	f.plan(lead, "Repository guide")
+	f.write("read documentation and baseline together", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ INSERT INTO import_options(project_id,testing,test_definition)
+ VALUES ('p1','discover','{"suites":[
+ {"key":"whole","kind":"command","paths":["web/**"],"command":{"whole":"make test"}},
+ {"key":"global","kind":"go","go":{"packages":["./..."]}},
+ {"key":"api","kind":"go","paths":["web/**"],"go":{"packages":["./api/..."]}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text);`); err != nil {
+			return err
+		}
+		const tests = webv1.ImportPart_IMPORT_PART_TESTS
+		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Cells: []*webv1.ImportExtraChoice{
+			{Component: "web", Part: tests, Selected: true}, {Component: "api", Part: tests},
+		}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documentation" || out.TestsRun != nil || out.TestsMapped != nil {
+			t.Fatal("the guide has not been verified yet", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32)); err != nil {
+			return err
+		}
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != "documented" || out.Parts[0].Component != "web" || out.Parts[0].TestsRun != nil {
+			t.Fatal("expected documentation only", out)
+		}
+		extras.Cells[1].Selected = true
+		extras.Suites = []string{"api"}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline'"); err != nil {
+			return err
+		}
+		out := read()
+		if len(out.Parts) != 2 || out.Parts[0].Component != "api" || out.Parts[0].TestingStage != "baseline" ||
+			out.Parts[1].Component != "web" || out.Parts[1].TestingStage != "documented" || out.Parts[1].TestsMapped != nil {
+			t.Fatal("a change trigger must not claim the command-only cell", out)
+		}
+		return nil
+	})
 }

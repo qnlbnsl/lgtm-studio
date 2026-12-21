@@ -203,3 +203,4 @@ message lgtm.v1.GetImportExtrasInventoryResponse
   2 component_paths string repeated
   3 shared_paths string repeated
   4 products_pending bool
+  5 allowed_parts lgtm.v1.ImportPart repeated

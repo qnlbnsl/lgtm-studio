@@ -157,3 +157,33 @@ test('a stale accepted screen leaves Done until its current evidence passes', ()
   expect(result.groups[0].items[0]).toMatchObject({ reason: 'stale', pct: 0 });
   expect(result.overall?.deliverablesDone).toBe(0);
 });
+
+test('documenting commands never adds executable work or blocks a mixed baseline percentage', () => {
+  const docs: ProgressInput = {
+    ...empty, decision: { path: 'now', tests: false, screens: false, suites: [] },
+    cells: [{ component: 'web', kind: 'tests', selected: true }],
+    estimates: [{ component: 'web', kind: 'tests', low: 5, high: 10 }],
+    parts: [{ kind: 'tests', component: 'web', sprintId: '', directory: '', suite: '', testingStage: 'documentation' }],
+  };
+  const pending = buildProgress(docs);
+  expect(pending.overall).toBeNull();
+  expect(pending.groups[0].items[0]).toMatchObject({ title: 'Web', reason: 'documentation' });
+  expect(pending.groups[0].items[0].estimate).toBeUndefined();
+  const documented = { ...docs.parts[0], testingStage: 'documented' };
+  const only = buildProgress({ ...docs, parts: [documented] });
+  expect(only.overall).toBeNull();
+  expect(only.groups).toMatchObject([{ id: 'done', items: [{ title: 'Web', reason: 'documented' }] }]);
+
+  const guide = { id: 'g', name: 'Guide to web tests', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } };
+  const withGuide = buildProgress({ ...docs, parts: [documented], sprints: [guide] });
+  expect(withGuide.overall).toMatchObject({ basis: 'tasks', pct: 100, done: 2, total: 2, deliverables: 1 });
+
+  const mixed = buildProgress({
+    ...docs, decision: { ...docs.decision!, suites: ['server'] },
+    cells: [...docs.cells, { component: 'api', kind: 'tests', selected: true }],
+    parts: [documented, { kind: 'tests', component: 'api', sprintId: '', directory: '', suite: 'server',
+      testingStage: 'baseline', runState: 'passed', testsRun: { count: 3, total: 3, totalKnown: true } }],
+  });
+  expect(mixed.groups.map(g => g.id)).toEqual(['done']);
+  expect(mixed.overall).toMatchObject({ pct: 100, total: 3, done: 3, deliverables: 1, deliverablesDone: 1 });
+});

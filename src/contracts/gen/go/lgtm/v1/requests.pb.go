@@ -3056,8 +3056,11 @@ type GetImportExtrasInventoryResponse struct {
 	SharedPaths []string `protobuf:"bytes,3,rep,name=shared_paths,json=sharedPaths,proto3" json:"shared_paths,omitempty"`
 	// True while product discovery or its confirmation is outstanding.
 	ProductsPending bool `protobuf:"varint,4,opt,name=products_pending,json=productsPending,proto3" json:"products_pending,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The parts available in Extras. A full import allows both tests and
+	// interface. An update can allow either, both or neither.
+	AllowedParts  []ImportPart `protobuf:"varint,5,rep,packed,name=allowed_parts,json=allowedParts,proto3,enum=lgtm.v1.ImportPart" json:"allowed_parts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetImportExtrasInventoryResponse) Reset() {
@@ -3116,6 +3119,13 @@ func (x *GetImportExtrasInventoryResponse) GetProductsPending() bool {
 		return x.ProductsPending
 	}
 	return false
+}
+
+func (x *GetImportExtrasInventoryResponse) GetAllowedParts() []ImportPart {
+	if x != nil {
+		return x.AllowedParts
+	}
+	return nil
 }
 
 var File_lgtm_v1_requests_proto protoreflect.FileDescriptor
@@ -3323,12 +3333,13 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo\"@\n" +
 	"\x1fGetImportExtrasInventoryRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\xd5\x01\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\x8f\x02\n" +
 	" GetImportExtrasInventoryResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12'\n" +
 	"\x0fcomponent_paths\x18\x02 \x03(\tR\x0ecomponentPaths\x12!\n" +
 	"\fshared_paths\x18\x03 \x03(\tR\vsharedPaths\x12)\n" +
-	"\x10products_pending\x18\x04 \x01(\bR\x0fproductsPending*j\n" +
+	"\x10products_pending\x18\x04 \x01(\bR\x0fproductsPending\x128\n" +
+	"\rallowed_parts\x18\x05 \x03(\x0e2\x13.lgtm.v1.ImportPartR\fallowedParts*j\n" +
 	"\rLeadGrantKind\x12\x1f\n" +
 	"\x1bLEAD_GRANT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LEAD_GRANT_KIND_PLAN\x10\x01\x12\x1e\n" +
@@ -3445,6 +3456,7 @@ var file_lgtm_v1_requests_proto_goTypes = []any{
 	(PermissionLevel)(0),                     // 42: lgtm.v1.PermissionLevel
 	(*ImportExtras)(nil),                     // 43: lgtm.v1.ImportExtras
 	(*RepositoryInventory)(nil),              // 44: lgtm.v1.RepositoryInventory
+	(ImportPart)(0),                          // 45: lgtm.v1.ImportPart
 }
 var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	8,  // 0: lgtm.v1.WatchRequestsResponse.all:type_name -> lgtm.v1.RequestList
@@ -3495,27 +3507,28 @@ var file_lgtm_v1_requests_proto_depIdxs = []int32{
 	43, // 45: lgtm.v1.FinishImportExtrasRequest.extras:type_name -> lgtm.v1.ImportExtras
 	43, // 46: lgtm.v1.FinishImportExtrasResponse.extras:type_name -> lgtm.v1.ImportExtras
 	44, // 47: lgtm.v1.GetImportExtrasInventoryResponse.inventory:type_name -> lgtm.v1.RepositoryInventory
-	6,  // 48: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
-	19, // 49: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
-	38, // 50: lgtm.v1.RequestService.GetImportExtrasInventory:input_type -> lgtm.v1.GetImportExtrasInventoryRequest
-	36, // 51: lgtm.v1.RequestService.FinishImportExtras:input_type -> lgtm.v1.FinishImportExtrasRequest
-	22, // 52: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
-	25, // 53: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
-	14, // 54: lgtm.v1.RequestService.WatchRules:input_type -> lgtm.v1.WatchRulesRequest
-	17, // 55: lgtm.v1.RequestService.RemoveRule:input_type -> lgtm.v1.RemoveRuleRequest
-	7,  // 56: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
-	20, // 57: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
-	39, // 58: lgtm.v1.RequestService.GetImportExtrasInventory:output_type -> lgtm.v1.GetImportExtrasInventoryResponse
-	37, // 59: lgtm.v1.RequestService.FinishImportExtras:output_type -> lgtm.v1.FinishImportExtrasResponse
-	23, // 60: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
-	26, // 61: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
-	15, // 62: lgtm.v1.RequestService.WatchRules:output_type -> lgtm.v1.WatchRulesResponse
-	18, // 63: lgtm.v1.RequestService.RemoveRule:output_type -> lgtm.v1.RemoveRuleResponse
-	56, // [56:64] is the sub-list for method output_type
-	48, // [48:56] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	45, // 48: lgtm.v1.GetImportExtrasInventoryResponse.allowed_parts:type_name -> lgtm.v1.ImportPart
+	6,  // 49: lgtm.v1.RequestService.WatchRequests:input_type -> lgtm.v1.WatchRequestsRequest
+	19, // 50: lgtm.v1.RequestService.AnswerRequest:input_type -> lgtm.v1.AnswerRequestRequest
+	38, // 51: lgtm.v1.RequestService.GetImportExtrasInventory:input_type -> lgtm.v1.GetImportExtrasInventoryRequest
+	36, // 52: lgtm.v1.RequestService.FinishImportExtras:input_type -> lgtm.v1.FinishImportExtrasRequest
+	22, // 53: lgtm.v1.RequestService.WatchPermissionSettings:input_type -> lgtm.v1.WatchPermissionSettingsRequest
+	25, // 54: lgtm.v1.RequestService.SetPermissionSettings:input_type -> lgtm.v1.SetPermissionSettingsRequest
+	14, // 55: lgtm.v1.RequestService.WatchRules:input_type -> lgtm.v1.WatchRulesRequest
+	17, // 56: lgtm.v1.RequestService.RemoveRule:input_type -> lgtm.v1.RemoveRuleRequest
+	7,  // 57: lgtm.v1.RequestService.WatchRequests:output_type -> lgtm.v1.WatchRequestsResponse
+	20, // 58: lgtm.v1.RequestService.AnswerRequest:output_type -> lgtm.v1.AnswerRequestResponse
+	39, // 59: lgtm.v1.RequestService.GetImportExtrasInventory:output_type -> lgtm.v1.GetImportExtrasInventoryResponse
+	37, // 60: lgtm.v1.RequestService.FinishImportExtras:output_type -> lgtm.v1.FinishImportExtrasResponse
+	23, // 61: lgtm.v1.RequestService.WatchPermissionSettings:output_type -> lgtm.v1.WatchPermissionSettingsResponse
+	26, // 62: lgtm.v1.RequestService.SetPermissionSettings:output_type -> lgtm.v1.SetPermissionSettingsResponse
+	15, // 63: lgtm.v1.RequestService.WatchRules:output_type -> lgtm.v1.WatchRulesResponse
+	18, // 64: lgtm.v1.RequestService.RemoveRule:output_type -> lgtm.v1.RemoveRuleResponse
+	57, // [57:65] is the sub-list for method output_type
+	49, // [49:57] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_requests_proto_init() }

@@ -562,4 +562,7 @@ message GetImportExtrasInventoryResponse {
   repeated string shared_paths = 3;
   // True while product discovery or its confirmation is outstanding.
   bool products_pending = 4;
+  // The parts available in Extras. A full import allows both tests and
+  // interface. An update can allow either, both or neither.
+  repeated ImportPart allowed_parts = 5;
 }

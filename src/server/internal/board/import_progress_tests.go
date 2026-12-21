@@ -23,6 +23,9 @@ type importResult struct {
 // Only the owner's baseline may supply results or a resolved file map. A
 // configured definition can supply mappings without authorizing a run.
 func importTests(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
+	if extras != nil && len(extras.Suites) == 0 {
+		return testDocumentation(ctx, q, project, extras, nil, out)
+	}
 	var text, run, stage, state string
 	var files map[string]map[string][]string
 	err := q.QueryRow(ctx, `SELECT o.test_definition,CASE WHEN o.testing='baseline' AND o.baseline_deferred THEN 'deferred' ELSE o.testing END,
@@ -88,6 +91,19 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 	}
 	testMeasures(out, def, stage == "baseline", files, results, assignments)
 	const kind = webv1.ImportPart_IMPORT_PART_TESTS
+	// Go packages determine what runs. Paths are change triggers and can
+	// point to a different component, even one with no runnable suite.
+	runnable := map[string]bool{}
+	owners := map[string][]string{}
+	for _, suite := range def.Suites {
+		for _, pattern := range suite.GoPackages {
+			dir := strings.TrimSuffix(strings.TrimPrefix(pattern, "./"), "/...")
+			if owner := progressComponent(extras, kind, dir); owner != "" && !slices.Contains(owners[suite.Key], owner) {
+				owners[suite.Key] = append(owners[suite.Key], owner)
+				runnable[owner] = true
+			}
+		}
+	}
 	for _, part := range out.Parts {
 		if part.TestsMapped == nil {
 			continue
@@ -96,24 +112,42 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 		part.TestingStage = stage
 		part.RunState = state
 		part.Component = progressComponent(extras, kind, part.Directory)
-		if part.Component != "" {
+		if paths := owners[part.Suite]; len(paths) > 0 {
+			if len(paths) == 1 {
+				part.Component = paths[0]
+			} else if !slices.Contains(paths, part.Component) {
+				part.Component = ""
+			}
+		} else if part.Component != "" {
+			runnable[part.Component] = true
+		}
+	}
+	return testDocumentation(ctx, q, project, extras, runnable, out)
+}
+
+// The guide is statement one of a direct import. Finish only establishes
+// scope. Its commands are documented once the guide passes independent review.
+func testDocumentation(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, runnable map[string]bool, out *webv1.GetImportProgressResponse) error {
+	if extras.GetPath() != webv1.ImportExtras_PATH_CHOOSE_NOW {
+		return nil
+	}
+	stage := ""
+	for _, cell := range extras.Cells {
+		if !cell.Selected || cell.Part != webv1.ImportPart_IMPORT_PART_TESTS || runnable[cell.Component] {
 			continue
 		}
-		// Before a file map exists, the suite's declared paths can still
-		// identify one component. Never choose between multiple owners.
-		for _, suite := range def.Suites {
-			if suite.Key != part.Suite {
-				continue
+		if stage == "" {
+			var verified bool
+			if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1
+ AND number=1 AND phase_id='done' AND accepted_sha256 IS NOT NULL)`, project).Scan(&verified); err != nil {
+				return err
 			}
-			for _, pattern := range suite.Paths {
-				owner := progressComponent(extras, kind, strings.TrimPrefix(pattern, "./"))
-				if owner == "" || part.Component != "" && owner != part.Component {
-					part.Component = ""
-					break
-				}
-				part.Component = owner
+			stage = "documentation"
+			if verified {
+				stage = "documented"
 			}
 		}
+		out.Parts = append(out.Parts, &webv1.ImportProgressPart{Capability: cell.Part, Component: cell.Component, TestingStage: stage})
 	}
 	return nil
 }
@@ -175,7 +209,7 @@ func testMeasures(out *webv1.GetImportProgressResponse, def testdefinition.Defin
 		}
 		mapped += len(dirs)
 		fallback := ""
-		if len(suite.Paths) == 1 {
+		if len(suite.GoPackages) == 0 && len(suite.Paths) == 1 {
 			fallback = path.Dir(suite.Paths[0])
 		}
 		if len(dirs) == 0 {
