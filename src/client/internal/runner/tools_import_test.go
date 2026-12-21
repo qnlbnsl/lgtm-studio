@@ -10,6 +10,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 func TestWriteEndResultImportScopeReady(t *testing.T) {
@@ -92,6 +93,22 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	result.Result = &link.CallToolResponse_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineResult{}}
 	if got := toolResultText(t, result); got != `{"deferred":true}` {
 		t.Fatal(got)
+	}
+}
+
+func TestManagedPreviewToolFailure(t *testing.T) {
+	f := &web.ImportPreviewFailure{PreviewId: "p", Reason: web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE, Sentence: "Port in use."}
+	refusal := toolResult(&link.CallToolResponse{Result: &link.CallToolResponse_Refusal{Refusal: &link.ToolRefusal{PreviewFailure: f, Sentence: f.Sentence}}})
+	if refusal["isError"] != true || !strings.Contains(fmt.Sprint(refusal["content"]), `"reason":"port_in_use"`) {
+		t.Fatal(refusal)
+	}
+	for _, reply := range []*link.CallToolResponse{
+		{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{State: "failed", PreviewFailure: f}}},
+		{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{PreviewFailure: f}}},
+	} {
+		if got := toolResultText(t, reply); !strings.Contains(got, `"reason":"port_in_use"`) {
+			t.Fatal(got)
+		}
 	}
 }
 

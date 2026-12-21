@@ -15,7 +15,7 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
-	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable", "library", "shared"} {
+	for _, scenario := range []string{"missing", "browser", "outage", "preview-failed", "scoped", "progress", "unavailable", "library", "shared"} {
 		t.Run(scenario, func(t *testing.T) { testImportInventory(t, newFixture(t), scenario) })
 	}
 }
@@ -275,6 +275,29 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				if gap, _, err := browserGap(ctx, tx, "p1", id, r.Submission, current[:], named); err != nil || (gap == "") != (i == 0) {
 					t.Fatal("wrong reuse", i, gap, err)
 				}
+			}
+			return nil
+		}
+		if scenario == "preview-failed" {
+			if err := failImportPreview(ctx, tx); err != nil {
+				return err
+			}
+			if handled, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !handled {
+				t.Fatal("reviewer could not finish", handled, err)
+			}
+			recorded, err := importStageOutput(ctx, tx, id, "verify")
+			if err != nil || !strings.HasPrefix(recorded, verificationHold) || !strings.Contains(recorded, "preview command ended") {
+				t.Fatal(recorded, err)
+			}
+			if _, err = PrepareImportReview(ctx, tx, lead, builder1); err == nil || !strings.Contains(err.Error(), "preview command ended") {
+				t.Fatal("review restarted during outage", err)
+			}
+			if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
+				return err
+			}
+			resumed, err := PrepareImportReview(ctx, tx, lead, builder1)
+			if err != nil || resumed.Submission != r.Submission {
+				t.Fatal("lost submission after recovery", err)
 			}
 			return nil
 		}

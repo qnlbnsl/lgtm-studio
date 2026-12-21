@@ -98,11 +98,14 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 		t.Fatalf("wrong Import center reason: %v", got)
 	}
 	failure := call("prepare", desk, lead).GetStartImportPreview()
+	if got := failure.GetPreviewFailure(); got.GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || got.PreviewId != first.PreviewId || got.Sentence != "Another process is using preview port 3100." {
+		t.Fatal("launcher lost the Import center reason", failure)
+	}
 	if failure.GetState() != "failed" || failure.GetDiagnostic() != "The port is in use." || len(f.link.sent()) != 1 {
 		t.Fatalf("status lost the diagnostic or restarted the preview: %v", failure)
 	}
 	msg.RetryFailed = true
-	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || len(f.link.sent()) != 2 {
+	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || retry.GetPreviewFailure().GetReason() != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE || len(f.link.sent()) != 2 {
 		t.Fatal("explicit retry did not start", retry)
 	}
 	check(web.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE)
@@ -237,6 +240,33 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 		t.Fatal("startup wait ended before the next status", err)
 	}
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE previews SET state='failed' WHERE id=$1", id); err != nil {
+			return err
+		}
+		const exited = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=$1 WHERE preview_id=$2", int32(exited), id); err != nil {
+			return err
+		}
+		if _, err := ImportLaunch(ctx, tx, id, "builder"); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("failed launch granted browser access", err)
+		}
+		stale := pending
+		stale.ID = "previous"
+		for _, tc := range []struct {
+			agent    string
+			expected *Launch
+			want     web.PreviewFailureReason
+		}{
+			{"builder", &pending, exited}, {lead, nil, exited}, {"unrelated", nil, 0}, {"builder", &stale, 0},
+		} {
+			failure, err := FailedImportLaunch(ctx, tx, id, tc.agent, tc.expected)
+			if err != nil || failure.GetReason() != tc.want {
+				t.Fatal("failure visibility", tc.agent, failure, err)
+			}
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0 WHERE preview_id=$1", id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE previews SET state='running' WHERE id=$1", id); err != nil {
 			return err
 		}

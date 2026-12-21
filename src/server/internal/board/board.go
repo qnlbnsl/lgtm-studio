@@ -125,8 +125,9 @@ func (b *Board) SetFixSprintMerge(merge func(context.Context, *store.Tx, string,
 // Refusal is a rule that an agent's call broke. The Teams part returns it as the refusal of the
 // tool call, with its kind and its one sentence.
 type Refusal struct {
-	Kind     linkv1.ToolRefusalKind
-	Sentence string
+	PreviewFailure *webv1.ImportPreviewFailure
+	Kind           linkv1.ToolRefusalKind
+	Sentence       string
 }
 
 func (r *Refusal) Error() string { return r.Sentence }

@@ -179,6 +179,7 @@ message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string
   3 diagnostic string
+  4 preview_failure lgtm.v1.ImportPreviewFailure
 message lgtm.link.v1.DeferImportBaselineRequest
   1 commit string
 message lgtm.link.v1.DeferImportBaselineResult
@@ -333,6 +334,7 @@ enum lgtm.link.v1.WorkerState
 message lgtm.link.v1.ToolRefusal
   1 kind lgtm.link.v1.ToolRefusalKind
   2 sentence string
+  3 preview_failure lgtm.v1.ImportPreviewFailure
 enum lgtm.link.v1.ToolRefusalKind
   0 TOOL_REFUSAL_KIND_UNSPECIFIED
   1 TOOL_REFUSAL_KIND_NOT_A_LEAD
@@ -434,6 +436,7 @@ message lgtm.link.v1.ReadImportExtrasResult
   3 screens_as_you_go bool
   4 inventory lgtm.v1.RepositoryInventory
   5 testing_candidate bool
+  6 preview_failure lgtm.v1.ImportPreviewFailure
 message lgtm.link.v1.RecordUiInventoryRequest
   1 cell string
   2 components lgtm.link.v1.UiComponent repeated

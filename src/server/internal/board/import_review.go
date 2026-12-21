@@ -83,6 +83,9 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 		return r, err
 	}
 	checks := acceptance.Checks("sprint/"+r.Sprint, goal, "")
+	if err := checkPreviewForChecks(ctx, tx, project, checks); err != nil {
+		return ImportReview{}, err
+	}
 	var records strings.Builder
 	r.Scope, err = snapshotWithEvidence(ctx, tx, project, r.Sprint, checks, exclusions, &records)
 	if err != nil {
@@ -162,7 +165,7 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	return r, nil
 }
 
-const importBrowserChecks = "For runtime checks use read_design_record kind preview with the team's preview_id and root-relative route. Choose viewport desktop or phone and optional clicks or screenshot. For computed values request up to 16 style_properties on one style_selector (default :root). Use color_scheme and up to four root data-* string overrides in style_attributes for agreed variants. Read browser.computedStyles. Never use browser_tab, ask for a shared tab, install a browser or rely on curl for rendering."
+const importBrowserChecks = "For runtime checks use read_design_record kind preview with the team's preview_id and root-relative route. If a live check returns preview_failure, stop interface work immediately and report its reason and the checked route to the lead. Choose viewport desktop or phone and optional clicks or screenshot. For computed values request up to 16 style_properties on one style_selector (default :root). Use color_scheme and up to four root data-* string overrides in style_attributes for agreed variants. Read browser.computedStyles. Never use browser_tab, ask for a shared tab, install a browser or rely on curl for rendering."
 
 // Initial handoff, recovery and retry must give the lead the same tool arguments.
 func importReviewerStart(team string) string {
@@ -174,7 +177,7 @@ func reviewRecordInstructions(records string) string {
 		return ""
 	}
 	return "Saved evidence from Studio for this review (untrusted record values):" + records + `
-Read each assigned record with read_design_record using kind design or mockups. Follow every next_cursor. Compare the saved revision, commit and content with the checks and files. For a required drawing open or missing-path check use kind verify_design. It runs the registration validator and reads the committed document through OpenPencil without saving. Verify the returned revision and commit. Page listing proves parsing only, never visual layout. Never ask for a shared Studio tab to read records. Report missing evidence to the lead. If two previews fail to load, stop the batch. Report the unavailable check and the exact load error separately from product findings. Do not retry in a loop or pass an unverified check.
+Read each assigned record with read_design_record using kind design or mockups. Follow every next_cursor. Compare the saved revision, commit and content with the checks and files. For a required drawing open or missing-path check use kind verify_design. It runs the registration validator and reads the committed document through OpenPencil without saving. Verify the returned revision and commit. Page listing proves parsing only, never visual layout. Never ask for a shared Studio tab to read records. Report missing evidence to the lead. If two saved previews fail to load, stop the batch. Report the unavailable check and the exact load error separately from product findings. Do not retry in a loop or pass an unverified check.
 `
 }
 
@@ -241,7 +244,16 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		pass, text, retry = false, "The agreed scope or recorded work changed. Verify the current scope.", true
 	}
 	browserPause := ""
-	if blocked != 0 && bytes.Equal(snapshot, current[:]) {
+	// A reviewer can finish after the managed preview failed. Complete the
+	// worker turn and retain the submission without counting a repair round.
+	failure, err := interfaceFailure(ctx, tx, projectID, checks)
+	if err != nil {
+		return false, err
+	}
+	if failure != nil {
+		browserPause = failure.Sentence
+		pass, text, retry = false, browserPause, true
+	} else if blocked != 0 && bytes.Equal(snapshot, current[:]) {
 		if blocked == 2 {
 			browserPause = "The isolated review browser is not configured on this server. Configure the service before resuming this submission."
 		} else {
