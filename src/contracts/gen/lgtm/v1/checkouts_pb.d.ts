@@ -2217,6 +2217,13 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: bool counts_partial = 8;
    */
   countsPartial: boolean;
+
+  /**
+   * At least one tracked, non-test view file supplies interface components, even without routes.
+   *
+   * @generated from field: bool has_interface_components = 9;
+   */
+  hasInterfaceComponents: boolean;
 };
 
 /**

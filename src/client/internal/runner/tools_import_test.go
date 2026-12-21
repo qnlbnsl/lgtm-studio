@@ -14,7 +14,7 @@ import (
 func TestImportToolScopeAndResults(t *testing.T) {
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
-	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
+	for _, name := range []string{"start_import_preview", "defer_import_baseline", "read_import_extras", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
 			t.Fatal(name)
 		}
@@ -26,6 +26,24 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	}
 	req, refusal := toolRequest("set_read_up", json.RawMessage(`{"text":"One site with shared libraries.","single_product":true}`))
 	if refusal != "" || !req.GetSetReadUp().GetSingleProduct() {
+		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("read_import_extras", json.RawMessage(`{}`))
+	if refusal != "" || req.GetReadImportExtras() == nil {
+		t.Fatal(req, refusal)
+	}
+	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
+		t.Fatal("cross-project lookup allowed")
+	}
+	if !slices.Contains(importing.names(), "ask_owner") || !slices.Contains(importing.names(), "run_tests") {
+		t.Fatal("missing import lead tool")
+	}
+	req, refusal = toolRequest("ask_owner", json.RawMessage(`{"question":"Which product is active?","import_choice":"products","options":[{"label":"Site","description":"The active product.","component_paths":["apps/web","packages/ui"]},{"label":"Legacy","description":"Retired.","component_paths":["legacy","packages/ui"]}],"active_products":["Site"]}`))
+	if refusal != "" || len(req.GetAskOwner().GetOptions()) != 2 || !slices.Equal(req.GetAskOwner().Options[0].ComponentPaths, []string{"apps/web", "packages/ui"}) {
+		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("run_tests", json.RawMessage(`{"scope":"all","suites":["frontend"]}`))
+	if refusal != "" || !slices.Equal(req.GetRunTests().GetSuites(), []string{"frontend"}) {
 		t.Fatal(req, refusal)
 	}
 	req, refusal = toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))

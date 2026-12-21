@@ -49,8 +49,9 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	// tellAgent tells an agent the owner's answer to its ask_owner. Stage 2, part 9, sprint I.
-	tellAgent AgentMessageFunc
-	imports   *projects.Service
+	tellAgent    AgentMessageFunc
+	notifyExtras AgentMessageFunc
+	imports      *projects.Service
 }
 
 // NewService creates the Requests service for one server.

@@ -15,8 +15,8 @@ test('the repository opens an independent import project after skipping setup', 
   })), { call: { tool: 'ask_owner', result: 'product-choice', arguments: {
     question: 'The release workflow builds one of two applications.',
     import_choice: 'products', active_products: ['Website'],
-    options: [{ label: 'Website', description: 'The release workflow builds the site.' },
-      { label: 'Legacy app', description: 'The old release workflow was retired.' }],
+    options: [{ label: 'Website', component_paths: ['Root'], description: 'The release workflow builds the site.' },
+      { label: 'Legacy app', component_paths: ['legacy'], description: 'The old release workflow was retired.' }],
   } } }]] });
   await page.getByRole('button', { name: 'Start import', ...exact }).click();
   await expect(page).toHaveURL(/\/center(?:\/discover)?$/);

@@ -49,6 +49,7 @@ import type { QuestionOption, RequestAction, RequestDecision } from "./requests_
 import type { PostStatus } from "../../v1/work_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
+import type { ImportExtras } from "../../v1/projects_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -515,8 +516,16 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "repairCheckout";
   } | {
     /**
+     * The current import project’s Extras decision.
+     *
+     * @generated from field: lgtm.link.v1.ReadImportExtrasRequest read_import_extras = 63;
+     */
+    value: ReadImportExtrasRequest;
+    case: "readImportExtras";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository. The numbers 64 to 69 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -966,6 +975,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: RepairCheckoutResult;
     case: "repairCheckout";
+  } | {
+    /**
+     * The current import project’s Extras decision.
+     *
+     * @generated from field: lgtm.link.v1.ReadImportExtrasResult read_import_extras = 63;
+     */
+    value: ReadImportExtrasResult;
+    case: "readImportExtras";
   } | {
     /**
      * What the Architecture tool answered.
@@ -6498,6 +6515,54 @@ export declare type RepairCheckoutResult = Message<"lgtm.link.v1.RepairCheckoutR
  * Use `create(RepairCheckoutResultSchema)` to create a new message.
  */
 export declare const RepairCheckoutResultSchema: GenMessage<RepairCheckoutResult>;
+
+/**
+ * The active import lead reads only its own project.
+ *
+ * @generated from message lgtm.link.v1.ReadImportExtrasRequest
+ */
+export declare type ReadImportExtrasRequest = Message<"lgtm.link.v1.ReadImportExtrasRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadImportExtrasRequest.
+ * Use `create(ReadImportExtrasRequestSchema)` to create a new message.
+ */
+export declare const ReadImportExtrasRequestSchema: GenMessage<ReadImportExtrasRequest>;
+
+/**
+ * The decision and first-touch switches for this project.
+ *
+ * @generated from message lgtm.link.v1.ReadImportExtrasResult
+ */
+export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExtrasResult"> & {
+  /**
+   * Absent while the owner is deciding.
+   *
+   * @generated from field: lgtm.v1.ImportExtras extras = 1;
+   */
+  extras?: ImportExtras | undefined;
+
+  /**
+   * Whether to register tests on first use.
+   *
+   * @generated from field: bool tests_as_you_go = 2;
+   */
+  testsAsYouGo: boolean;
+
+  /**
+   * Whether to capture screens before the first change.
+   *
+   * @generated from field: bool screens_as_you_go = 3;
+   */
+  screensAsYouGo: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadImportExtrasResult.
+ * Use `create(ReadImportExtrasResultSchema)` to create a new message.
+ */
+export declare const ReadImportExtrasResultSchema: GenMessage<ReadImportExtrasResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

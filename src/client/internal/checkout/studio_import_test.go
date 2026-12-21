@@ -377,3 +377,40 @@ func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
 		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
 	}
 }
+
+func TestImportSnapshotIgnoresLaterFilesAndFindsWidgets(t *testing.T) {
+	f := newFixture(t)
+	run(t, f.main, "config", "user.name", "Studio")
+	run(t, f.main, "config", "user.email", "studio@example.test")
+	for _, name := range []string{"a.ts", "b.ts", "c.ts", "d.ts"} {
+		write(t, filepath.Join(f.main, "packages/widgets", name), "export const n = 1;")
+	}
+	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "export function Widget() {return <div/>}")
+	// Keep the view after the four examples in Git's lexical order.
+	run(t, f.main, "add", "packages")
+	run(t, f.main, "commit", "-m", "Add widgets")
+	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "test('only on disk', () => {})")
+	write(t, filepath.Join(f.main, "apps/new/page.tsx"), "export default function Page(){return <div/>}")
+	run(t, f.main, "add", "apps", "packages")
+	inv, err := f.open(t, f.main).ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range inv.Components {
+		if c.Name == "apps/new" {
+			t.Fatal("included a staged application")
+		}
+		if c.Name == "packages/widgets" {
+			if len(c.Examples) != 4 || !c.HasInterfaceComponents || c.Screens != 0 || c.Tests != 0 || c.CountsPartial {
+				t.Fatal(c)
+			}
+			for _, example := range c.Examples {
+				if strings.HasSuffix(example, ".tsx") {
+					t.Fatal("fixture sampled the component")
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing component library")
+}

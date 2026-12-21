@@ -63,9 +63,10 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text);
-CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '');
+CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false);
 CREATE TABLE import_options (project_id text,testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);

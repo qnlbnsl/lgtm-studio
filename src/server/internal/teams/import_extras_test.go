@@ -1,0 +1,41 @@
+package teams_test
+
+import (
+	"context"
+	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+)
+
+func TestReadImportExtras(t *testing.T) {
+	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations())
+	f := toolsFixture{db: db, part: teams.New(nil)}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras,import_tests_as_you_go)
+VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}',true);
+INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
+VALUES ('lead','project','machine-1','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "read", Tool: &link.CallToolRequest_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasRequest{}}}
+	reply, err := f.call(t, req)
+	got := reply.GetReadImportExtras()
+	if err != nil || !got.GetTestsAsYouGo() || got.GetExtras().GetPath() != web.ImportExtras_PATH_AS_YOU_GO || len(got.Extras.Cells) != 1 {
+		t.Fatal(reply, err)
+	}
+	req.RunId = "stale"
+	reply, err = f.call(t, req)
+	if err == nil && reply.GetRefusal() == nil {
+		t.Fatal("a stale run read the decision")
+	}
+}

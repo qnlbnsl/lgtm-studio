@@ -19,7 +19,7 @@ var localReplacement = regexp.MustCompile(`(?m)=>[ \t]+["\x60]?(?:\.|/)`)
 // Mirror local package patterns in the runner's list. A draft can omit an
 // unfamiliar pattern, since the owner can still supply an explicit entry.
 func (s Suite) includesPackage(file, item string) bool {
-	patterns := s.goPackages
+	patterns := s.GoPackages
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}

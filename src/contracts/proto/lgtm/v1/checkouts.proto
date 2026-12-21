@@ -849,6 +849,8 @@ message ArchitectureComponent {
   // True when the scan could not read every test file or screen candidate of the component. Its counts are then
   // a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
   bool counts_partial = 8;
+  // At least one tracked, non-test view file supplies interface components, even without routes.
+  bool has_interface_components = 9;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.

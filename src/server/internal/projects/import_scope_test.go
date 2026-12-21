@@ -53,10 +53,10 @@ func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `CREATE TABLE import_local_delivery(project_id text, base_branch text);
 CREATE TABLE import_github_delivery(project_id text, repository text);
-CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text);
+CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false);
 CREATE TABLE requests(project_id text, id text, outcome smallint, body bytea);
 CREATE TABLE import_choices(project_id text, kind text, request_id text);
-INSERT INTO import_discovery VALUES('p','products','reported','worker','','');
+INSERT INTO import_discovery VALUES('p','products','reported','worker','','',false);
 INSERT INTO import_choices VALUES('p','products','answer'), ('p','testing','replacement');
 INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); err != nil {
 			return err

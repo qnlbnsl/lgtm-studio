@@ -20,6 +20,7 @@ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET goal='Begin Define. Start discovery workers.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';
 DELETE FROM project_stages WHERE project_id='p1';
 UPDATE agents SET role='team_lead' WHERE id='builder-1';
+INSERT INTO import_discovery(project_id, part, state, single_product) VALUES('p1','products','reported',true);
 INSERT INTO import_discovery(project_id, part, state, detail) VALUES('p1','interface','reported','Previews · Recreate the interface even with reusable controls');
 INSERT INTO import_options(project_id) VALUES('p1');`)
 		if err != nil {
@@ -36,6 +37,12 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			}
 		}
 		checkPolicy(first.Text)
+		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err == nil || !strings.Contains(err.Error(), "Extras") {
+			t.Fatal("premature approval", err)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1'`); err != nil {
+			return err
+		}
 		for _, tc := range []struct{ choice, run, want string }{
 			{"discover", "", "Document commands without a run"},
 			{"configure", "", "Save settings without a run"},
@@ -73,6 +80,9 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			return err
 		}
 		checkPolicy(current.Text)
+		if !strings.Contains(current.Text, "single product recorded, no Products question") {
+			t.Fatal("the resumed lead lost the Products decision")
+		}
 		var sprint string
 		if err = tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1'").Scan(&sprint); err != nil {
 			return err

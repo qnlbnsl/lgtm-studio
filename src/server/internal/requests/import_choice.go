@@ -20,25 +20,37 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err := shapeImportForm(req, form); err != nil {
 		return err
 	}
-	var assigned, parts string
-	err := tx.QueryRow(ctx, `SELECT p.id,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
+	var assigned, parts, extras string
+	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &parts)
+ AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &extras, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return askInvalid("Only the direct import lead can ask a scope question during Define.")
 	}
 	if err != nil {
 		return err
 	}
+	if extras != "" && req.ImportChoice != "environment" {
+		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
+	}
+	single, err := singleProductRecorded(ctx, tx, project)
+	if err != nil {
+		return err
+	}
 	if req.ImportChoice == "products" {
-		var single bool
-		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery WHERE project_id=$1 AND part='products'", project).Scan(&single); err != nil {
-			return err
-		}
 		if single {
 			return askInvalid("The lead already recorded a single product. Continue without a Products question.")
 		}
-	} else if parts != "" {
+	} else if !single {
+		product, err := resolvedProducts(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		if product == nil {
+			return askInvalid("Record a single product with set_read_up or wait for the owner's Products answer before other import choices.")
+		}
+	}
+	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
 		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
 		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
@@ -167,7 +179,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			q.Options = []*linkv1.QuestionOption{
 				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
 				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
-				{Label: "Configure and run", Description: "Run preparation and all suites once in isolated test environments. Apply settings after merge."},
+				{Label: "Configure and run", Description: "Run preparation and the selected suites once in isolated test environments. Apply settings after merge."},
 			}
 			form.SuggestedOptions = []uint32{1}
 		} else {

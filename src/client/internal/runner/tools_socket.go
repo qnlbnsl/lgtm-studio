@@ -443,7 +443,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 			}
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
+	case *linkv1.CallToolRequest_ReadImportExtras, *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
@@ -546,7 +546,7 @@ func (r *Runner) prepareTestSource(ctx context.Context, folder, agent, start str
 
 func attachTestSource(ctx context.Context, tests *linkv1.RunTestsRequest, importing bool, source *linkv1.TestSource, err error) error {
 	tests.Source, tests.SourcePreparationFailure = source, ""
-	if err == nil || !importing || tests.GetCommit() == "" || tests.Scope != linkv1.TestScope_TEST_SCOPE_ALL || len(tests.Suites) != 0 || ctx.Err() != nil {
+	if err == nil || !importing || tests.GetCommit() == "" || tests.Scope != linkv1.TestScope_TEST_SCOPE_ALL || ctx.Err() != nil {
 		return err
 	}
 	switch {

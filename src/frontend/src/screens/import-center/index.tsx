@@ -45,8 +45,9 @@ function productsDecision(s: State, project: Project) {
   return saved || forms.length ? 'pending' : 'absent';
 }
 
-// Only leaving Define confirms that the lead has finished asking scope questions.
+// The Extras decision can arrive before the lead leaves Define.
 function scopeSettled(s: State, project: Project): boolean {
+  if (project.importExtras?.path) return true;
   const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }
@@ -122,7 +123,7 @@ export function ImportCenter({ s, project, navigation }: { s: State; project: Pr
     <div class="ic-body">
       {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
         : shown === 'products' ? <ProductsStep {...props} />
-        : shown === 'extras' ? <ExtrasStep {...props} />
+        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} />
         : <ProgressStep {...props} />}
     </div>
   </div>;

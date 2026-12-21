@@ -10,6 +10,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+const selectedUnitExtras = `{"path":"PATH_CHOOSE_NOW","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","selected":true}],"suites":["unit"]}`
+const selectedUnitDefinition = `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]},"needs":{"tools":["go>=1.22"]}}]}`
+
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 	f := newFixture(t, "candidate")
 	head := strings.Repeat("a", 40)
@@ -17,9 +20,9 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 	if _, err := f.upload(t, f.header(head, data), data); err != nil {
 		t.Fatal(err)
 	}
-	definition := goDefinition
+	definition := selectedUnitDefinition
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3 WHERE id=$1", f.project, newID(t), head); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
 			return err
 		}
 		if err := StageImport(ctx, tx, f.project, &definition, nil, nil, ""); err != nil {
@@ -33,7 +36,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 			t.Fatal("owner did not see exact definition")
 		}
 		source := &link.TestSource{TreeId: head, Commit: &head, Definition: &definition}
-		req := &link.RunTestsRequest{Source: source, Scope: link.TestScope_TEST_SCOPE_ALL}
+		req := &link.RunTestsRequest{Source: source, Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL}
 		run := func() (*link.RunTestsResult, error) {
 			return f.part.RunTests(ctx, tx, f.agentMachine, f.agent, f.start, req)
 		}
@@ -47,7 +50,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 			return err
 		}
 		failure := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{
-			Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
+			Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
 		}}}
 		if response, err := f.part.CallTool(ctx, tx, f.agentMachine, failure); err != nil || response.GetRefusal() == nil {
 			t.Fatal("Missing upload failure", err)
@@ -118,11 +121,11 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 			} else {
 				f = newFixture(t, "baseline_failure")
 			}
-			head, def := strings.Repeat("a", 40), goDefinition
+			head, def := strings.Repeat("a", 40), selectedUnitDefinition
 			deferReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineRequest{Commit: head}}}
-			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
+			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3 WHERE id=$1", f.project, newID(t), head); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
@@ -179,7 +182,7 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 				if !strings.Contains(detail, head+" · not run") || !strings.Contains(detail, "Deferred") || !strings.Contains(detail, "256 MiB") {
 					t.Fatal(detail)
 				}
-				if _, _, err := importBaseline(ctx, tx, f.project, &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
+				if _, _, err := importBaseline(ctx, tx, f.project, &link.RunTestsRequest{Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
 					t.Fatal("Deferred baseline started")
 				}
 				return PromoteImport(ctx, tx, f.project)

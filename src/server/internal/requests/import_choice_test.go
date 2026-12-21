@@ -1,6 +1,7 @@
 package requests
 
 import (
+	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -39,8 +40,9 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 		switch r.ImportChoice {
 		case "products":
-			if view.Questions[0].Options[0].ComponentPaths[0] != "legacy" && len(view.Questions[0].Options) == 2 {
-				t.Fatal("component paths lost")
+			if !view.Questions[0].OwnText || len(view.Questions[0].Options) != 2 ||
+				!slices.Equal(view.Questions[0].Options[0].ComponentPaths, []string{"legacy", "shared"}) {
+				t.Fatal("product answer or normalized component paths lost")
 			}
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
 				t.Fatal("retired product included or active product omitted")
@@ -70,7 +72,8 @@ func TestImportScopeChoices(t *testing.T) {
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"/abs"}}, products[1]}},
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"web/.git/index"}}, products[1]}},
 		{ImportChoice: "products", Options: []*linkv1.QuestionOption{{Label: "A", Description: "Site", ComponentPaths: []string{"a", "a/"}}, products[1]}},
-		{ImportChoice: "previews", Options: []*linkv1.QuestionOption{{Label: "A", ComponentPaths: []string{"a"}}, {Label: "B"}}},
+		{ImportChoice: "previews", Options: products},
+		{ImportChoice: "previews", Options: options[:1]},
 		{ImportChoice: "previews", Options: options, Multiple: true},
 		{ImportChoice: "coverage", Options: options},
 		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},

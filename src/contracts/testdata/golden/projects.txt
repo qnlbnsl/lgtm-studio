@@ -304,6 +304,9 @@ message lgtm.v1.ProjectSettings
   12 lead_may_plan lgtm.v1.LeadGrant
   13 lead_may_start lgtm.v1.LeadGrant
   14 model_overrides_revision uint64
+  15 import_tests_as_you_go bool
+  16 import_screens_as_you_go bool
+  17 import_extras lgtm.v1.ImportExtras
   reserved 4-4
   reserved lead_cap_points
 message lgtm.v1.LeadGrant
@@ -376,6 +379,19 @@ message lgtm.v1.SessionBackupSummary
   6 disconnected_start_id string
 message lgtm.v1.ListSessionBackupsResponse
   1 backups lgtm.v1.SessionBackupSummary repeated
+message lgtm.v1.ImportExtras
+  1 path lgtm.v1.ImportExtras.Path
+  2 cells lgtm.v1.ImportExtraChoice repeated
+  3 suites string repeated
+enum lgtm.v1.ImportExtras.Path
+  0 PATH_UNSPECIFIED
+  1 PATH_CHOOSE_NOW
+  2 PATH_AS_YOU_GO
+  3 PATH_SKIP
+message lgtm.v1.ImportExtraChoice
+  1 component string
+  2 part lgtm.v1.ImportPart
+  3 selected bool
 message lgtm.v1.ImportScopeChoice
   1 kind string
   2 answered bool

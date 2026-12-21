@@ -53,8 +53,8 @@ type Suite struct {
 	Plugin   string
 	Env      map[string]string
 	Network  string
-	// Drafts must respect the package patterns used by the Go runner.
-	goPackages []string
+	// GoPackages is the executable package list. An empty list means the entire module.
+	GoPackages []string
 }
 
 // Needs is what a runner must have to run a leg of a suite (rule 37).
@@ -233,7 +233,7 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 			return Suite{}, err
 		}
 		if raw.Go != nil {
-			suite.goPackages = raw.Go.Packages
+			suite.GoPackages = raw.Go.Packages
 		}
 	case "command":
 		if raw.Go != nil {

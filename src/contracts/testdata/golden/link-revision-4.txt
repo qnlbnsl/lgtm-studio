@@ -95,6 +95,7 @@ message lgtm.link.v1.CallToolRequest
   60 start_import_preview lgtm.link.v1.StartImportPreviewRequest oneof=tool
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineRequest oneof=tool
   62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
+  63 read_import_extras lgtm.link.v1.ReadImportExtrasRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
@@ -150,6 +151,7 @@ message lgtm.link.v1.CallToolResponse
   60 start_import_preview lgtm.link.v1.StartImportPreviewResult oneof=result
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineResult oneof=result
   62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
+  63 read_import_extras lgtm.link.v1.ReadImportExtrasResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartImportPreviewRequest
@@ -409,3 +411,8 @@ message lgtm.link.v1.RepairCheckoutRequest
 message lgtm.link.v1.RepairCheckoutResult
   1 assignment lgtm.link.v1.CheckoutRecovery
   2 repaired bool
+message lgtm.link.v1.ReadImportExtrasRequest
+message lgtm.link.v1.ReadImportExtrasResult
+  1 extras lgtm.v1.ImportExtras
+  2 tests_as_you_go bool
+  3 screens_as_you_go bool

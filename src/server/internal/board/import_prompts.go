@@ -40,7 +40,7 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		return "", err
 	}
 	if err == nil {
-		fmt.Fprintf(&b, "Original import commit %s.\n", head)
+		fmt.Fprintf(&b, "Original import commit %s. Use read_import_extras for any confirmed scope. Include only selected interface paths in capture assignments.\n", head)
 		if setup != "" {
 			fmt.Fprintf(&b, "Saved preparation policy %s.\n", setup)
 		}
@@ -52,24 +52,28 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 		case failed != "":
 			fmt.Fprintf(&b, "Baseline preparation failed before registration on %s. Resolve preparation or record a deferral if recovery is impossible.\n", failed)
 		case testing == "baseline":
-			b.WriteString("The owner selected Configure and run. Start the one outstanding baseline with run_tests and scope all on the original commit.\n")
+			b.WriteString("The owner selected Configure and run. Start the one outstanding baseline on the original commit with run_tests, scope all and suites set to exactly the nonempty list from read_import_extras. Never run an unfiltered Extras baseline.\n")
 		case testing == "configure":
 			b.WriteString("The owner selected Configure testing. Save settings without a run.\n")
 		case testing == "discover":
 			b.WriteString("The owner selected Discover only. Document commands without a run or settings changes.\n")
 		}
 	}
-	rows, err := q.Query(ctx, "SELECT part,state,worker_id,detail FROM import_discovery WHERE project_id=$1 ORDER BY part", stage.ProjectID)
+	rows, err := q.Query(ctx, "SELECT part,state,worker_id,detail,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", stage.ProjectID)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var part, state, worker, detail string
-		if err := rows.Scan(&part, &state, &worker, &detail); err != nil {
+		var single bool
+		if err := rows.Scan(&part, &state, &worker, &detail, &single); err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&b, "Saved %s status %s", part, state)
+		if part == "products" && single {
+			b.WriteString(" (single product recorded, no Products question)")
+		}
 		if worker != "" {
 			fmt.Fprintf(&b, " (worker_id %s)", worker)
 		}
