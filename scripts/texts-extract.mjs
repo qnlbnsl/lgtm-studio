@@ -142,6 +142,8 @@ const DECISIONS = [
   { file: 'terminal-launch.tsx', text: 'btn sm', decision: 'keep', why: 'the default button stylesheet classes' },
   { file: 'ui.tsx', name: 'sample', decision: 'keep', why: 'example output of the mock review tool' },
   { file: 'screens/start-import.tsx', within: 'LANGUAGE_OF', decision: 'keep', why: 'programming language names, the same in every language' },
+  { file: 'screens/import-center/discover-map.tsx', within: 'sampleMap', decision: 'keep', why: 'sample-mode architecture data: component names, folders and tool names' },
+  { file: 'screens/import-center/discover-map.tsx', text: 'Unexpected architecture graph', decision: 'keep', why: 'an internal error that discards a stale board; never shown' },
 ];
 
 /** Attributes and component properties that a person reads or hears. */

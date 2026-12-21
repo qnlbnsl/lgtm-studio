@@ -5181,6 +5181,8 @@
   "import_center.extras.title": "Extras",
   "import_center.extras.done_title": "Basic import complete.",
   "import_center.extras.done_text": "Work can start now. The extras below only add to what is there.",
+  "import_center.extras.duration_hours": "{low}–{high} h",
+  "import_center.extras.duration_minutes": "{low}–{high} min",
   "import_center.extras.more": "Import more",
   "import_center.extras.path": "How extras are imported",
   "import_center.extras.choose_now": "Choose now",

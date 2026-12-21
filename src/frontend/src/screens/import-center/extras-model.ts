@@ -1,6 +1,7 @@
 // What the Extras step of the Import center shows: one cell for each component and each kind of extra, and the estimate of
 // a selection. Only elapsed time and complexity are estimated. The cells come from the scan of the repository
 // (ImportPartEstimate in the contract), or from extras-sample.ts in sample mode.
+import { t } from '../../texts';
 import { ImportPart, type ArchitectureComponent, type ImportPartEstimate } from '@lgtm/api/checkouts';
 
 /** The two kinds of extra. */
@@ -88,7 +89,8 @@ export function combine(items: Item[]): Combined | null {
 
 /** A time as the mockups write it: minutes up to an hour and a half, hours with one decimal above. */
 export function duration(low: number, high: number): string {
-  if (high <= 90) return `${low}–${high} min`;
+  const minutes = () => t('import_center.extras.duration_minutes', { low, high });
+  if (high <= 90) return minutes();
   const hours = (minutes: number) => String(Math.round(minutes / 6) / 10).replace(/\.0$/, '');
-  return hours(low) === hours(high) ? `${low}–${high} min` : `${hours(low)}–${hours(high)} h`;
+  return hours(low) === hours(high) ? minutes() : t('import_center.extras.duration_hours', { low: hours(low), high: hours(high) });
 }
