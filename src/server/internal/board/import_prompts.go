@@ -65,7 +65,11 @@ func importOpening(ctx context.Context, q querier, stage stageRow, goal string) 
 				return "", err
 			}
 			if failure != nil {
-				fmt.Fprintf(&b, "Interface import paused. %s Continue independent work.\n", failure.Sentence)
+				fmt.Fprintf(&b, "The preview_failure in read_import_extras affects preview %s", failure.PreviewId)
+				if failure.SprintId != "" {
+					fmt.Fprintf(&b, " for sprint %s", failure.SprintId)
+				}
+				fmt.Fprintf(&b, ". %s Pause the affected interface work. Continue independent work.\n", failure.Sentence)
 			}
 		}
 		if setup != "" {

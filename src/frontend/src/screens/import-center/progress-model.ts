@@ -132,7 +132,7 @@ function summary(items: (ProgressItem & { repeated?: MeasureInput })[], agents: 
   return result;
 }
 
-export function buildProgress(input: ProgressInput, previewBlocked = false): ProgressModel {
+export function buildProgress(input: ProgressInput, blockedSprints: readonly string[] = []): ProgressModel {
   const needs: ProgressItem[] = [], running: ProgressItem[] = [], unresolved: ProgressItem[] = [], done: ProgressItem[] = [];
   for (const d of input.discovery) {
     const base = { id: 'part:' + d.part, title: d.part, part: d.part, discoveryState: d.state, detail: d.detail, route: d.route || undefined };
@@ -148,7 +148,7 @@ export function buildProgress(input: ProgressInput, previewBlocked = false): Pro
     const asks = input.requests.filter(r => row.phaseId !== 'done' && r.sprintId && row.sprintIds?.includes(r.sprintId) && !attached.has(r.id));
     asks.forEach(r => attached.add(r.id));
     const item = deliverable(row, asks);
-    if (previewBlocked && row.kind === 'interface' && item.state !== 'done') item.state = 'blocked';
+    if (row.kind === 'interface' && item.state !== 'done' && row.sprintIds?.some(id => blockedSprints.includes(id))) item.state = 'blocked';
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
     return { ...item, repeated: row.repeated };
   }) : [];

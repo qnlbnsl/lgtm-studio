@@ -156,7 +156,7 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	var boardRefusal *board.Refusal
 	if errors.As(err, &boardRefusal) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-			Kind: boardRefusal.Kind, Sentence: boardRefusal.Sentence,
+			Kind: boardRefusal.Kind, Sentence: boardRefusal.Sentence, PreviewFailure: boardRefusal.PreviewFailure,
 		}}}, nil
 	}
 	var testsRefusal *testruns.Refusal

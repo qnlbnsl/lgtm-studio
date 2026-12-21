@@ -8,6 +8,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -17,7 +18,7 @@ import (
 )
 
 func TestReadImportExtras(t *testing.T) {
-	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), previews.Migrations())
+	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations())
 	checkReadImportExtras(t, db)
 }
 
@@ -27,7 +28,7 @@ func TestReadImportExtrasSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), previews.Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkReadImportExtras(t, db)

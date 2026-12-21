@@ -15,6 +15,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
@@ -23,7 +24,7 @@ import (
 )
 
 func TestImportOpenPencil(t *testing.T) {
-	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), previews.Migrations(), Migrations()))
+	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportOpenPencil(t *testing.T) {
@@ -32,7 +33,7 @@ func TestSQLiteImportOpenPencil(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), previews.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), previews.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkImportOpenPencil(t, db)
@@ -121,7 +122,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 			}
 			return reply
 		}
-		if err := checkBlockedInterfaceTools(t, ctx, tx); err != nil {
+		if err := checkBlockedInterfaceTools(t, ctx, tx, s); err != nil {
 			return err
 		}
 		register("team")
@@ -173,7 +174,7 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 	}
 }
 
-func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx) error {
+func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx, s *Service) error {
 	t.Helper()
 	if _, err := tx.Exec(ctx, `INSERT INTO import_options(project_id,setup_policy) VALUES ('import','manual');
  INSERT INTO previews(id,project_id,name,command,port,machine_id,state,error)
@@ -201,7 +202,8 @@ func checkBlockedInterfaceTools(t *testing.T, ctx context.Context, tx *store.Tx)
 		{Tool: &link.CallToolRequest_Openpencil{Openpencil: &link.OpenPencilRequest{Operation: "call"}}},
 	}
 	for _, req := range calls {
-		reply, err := checkImportPreview(ctx, tx, c, "team_lead", req)
+		req.AgentId = "team"
+		reply, err := s.CallTool(ctx, tx, "machine", req)
 		failure := reply.GetRefusal().GetPreviewFailure()
 		if err != nil || failure.GetReason() != broken || failure.Sentence != reply.GetRefusal().Sentence {
 			t.Fatalf("%T: %v, %v", req.Tool, reply, err)

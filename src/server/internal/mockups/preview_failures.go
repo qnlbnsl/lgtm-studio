@@ -46,7 +46,7 @@ func checkImportPreview(ctx context.Context, q querier, c caller, role string, r
 	if role != "lead" && role != "team_lead" {
 		return toolRefusal(errDesignRole)
 	}
-	failure, err := previews.ImportFailure(ctx, q, c.projectID)
+	failure, err := previews.AssignmentFailure(ctx, q, c.projectID, c.agent)
 	if err != nil || failure == nil {
 		return nil, err
 	}

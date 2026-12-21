@@ -83,7 +83,7 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 		return r, err
 	}
 	checks := acceptance.Checks("sprint/"+r.Sprint, goal, "")
-	if err := checkPreviewForChecks(ctx, tx, project, checks); err != nil {
+	if err := checkPreviewForChecks(ctx, tx, project, r.Sprint, checks); err != nil {
 		return ImportReview{}, err
 	}
 	var records strings.Builder
@@ -165,7 +165,7 @@ Score each distinct issue once by observed impact. Use findings like {"id":"assi
 	return r, nil
 }
 
-const importBrowserChecks = "For runtime checks use read_design_record kind preview with the team's preview_id and root-relative route. If a live check returns preview_failure, stop interface work immediately and report its reason and the checked route to the lead. Choose viewport desktop or phone and optional clicks or screenshot. For computed values request up to 16 style_properties on one style_selector (default :root). Use color_scheme and up to four root data-* string overrides in style_attributes for agreed variants. Read browser.computedStyles. Never use browser_tab, ask for a shared tab, install a browser or rely on curl for rendering."
+const importBrowserChecks = "For runtime checks use read_design_record kind preview with the team's preview_id and root-relative route. If a live check returns preview_failure, pause the affected interface work and report its reason and the checked route to the lead. Choose viewport desktop or phone and optional clicks or screenshot. For computed values request up to 16 style_properties on one style_selector (default :root). Use color_scheme and up to four root data-* string overrides in style_attributes for agreed variants. Read browser.computedStyles. Never use browser_tab, ask for a shared tab, install a browser or rely on curl for rendering."
 
 // Initial handoff, recovery and retry must give the lead the same tool arguments.
 func importReviewerStart(team string) string {
@@ -246,7 +246,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	browserPause := ""
 	// A reviewer can finish after the managed preview failed. Complete the
 	// worker turn and retain the submission without counting a repair round.
-	failure, err := interfaceFailure(ctx, tx, projectID, checks)
+	failure, err := interfaceFailure(ctx, tx, projectID, id, checks)
 	if err != nil {
 		return false, err
 	}

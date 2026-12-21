@@ -279,7 +279,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			return nil
 		}
 		if scenario == "preview-failed" {
-			if err := failImportPreview(ctx, tx); err != nil {
+			if err := failImportPreview(ctx, tx, id); err != nil {
 				return err
 			}
 			if handled, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !handled {

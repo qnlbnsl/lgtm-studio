@@ -106,7 +106,7 @@ func TestImportBrowserInstructions(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, key := range []string{"read_design_record", "preview_id", "route", "viewport", "clicks", "screenshot",
-			"style_selector", "style_properties", "style_attributes", "color_scheme", "browser.computedStyles",
+			"style_selector", "style_properties", "style_attributes", "color_scheme", "browser.computedStyles", "preview_failure",
 			"Never use `browser_tab`", "saved revision"} {
 			if !strings.Contains(got.Text, key) {
 				t.Errorf("%v lacks import browser guidance for %q", role, key)

@@ -25,15 +25,18 @@ test('paused work keeps every question, and a finished sprint does not hide an o
   expect(noRequest.groups[0].items).toHaveLength(2);
 });
 
-test('a failed preview pauses only unfinished interface rows and preserves the counts', () => {
-  const blocked = buildProgress(SAMPLE_PROGRESS, true);
+test('a failed preview pauses only its unfinished interface row and preserves the counts', () => {
+  const blocked = buildProgress(SAMPLE_PROGRESS, ['sp-fe-ui']);
   const rows = (id: string) => blocked.groups.find(g => g.id === id)!.items;
   expect(rows('needs').find(x => x.capability === 'interface')).toMatchObject({ state: 'blocked', done: 12, total: 38 });
   expect(rows('running').filter(x => x.capability)).toEqual(group('running').filter(x => x.capability === 'tests'));
   expect(rows('done')).toEqual(group('done'));
   expect(rows('left')).toEqual(group('left'));
   expect(blocked.overall).toEqual(model.overall);
-  expect(buildProgress(SAMPLE_PROGRESS, false)).toEqual(model);
+  expect(buildProgress(SAMPLE_PROGRESS, ['sp-ui-kit', 'sp-fe-tests', ''])).toEqual(model);
+  const both = { ...SAMPLE_PROGRESS, requests: [], sprints: SAMPLE_PROGRESS.sprints.map(sp => sp.id === 'sp-ui-kit' ? { ...sp, phaseId: 'execute' } : sp) };
+  const separate = buildProgress(both, ['sp-fe-ui']);
+  expect(separate.groups.find(g => g.id === 'running')!.items.find(x => x.title === 'Ui kit')).toBeDefined();
 });
 
 test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {

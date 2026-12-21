@@ -306,7 +306,7 @@ func setState(ctx context.Context, tx *store.Tx, r record, state, failure string
 	// erase a browser observation made after that response.
 	if _, err := tx.Exec(ctx, `UPDATE import_preview_launches
  SET failure_reason=CASE WHEN $3 THEN failure_reason ELSE $2 END,
- failed_route='',superseded=CASE WHEN $4 THEN false ELSE superseded END
+ superseded=CASE WHEN $4 THEN false ELSE superseded END
  WHERE preview_id=$1`, r.id, int32(reason), state == stateStarting, started); err != nil {
 		return err
 	}

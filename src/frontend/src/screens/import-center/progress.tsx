@@ -14,8 +14,8 @@ const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', unresolv
 const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'circle-dot', found: 'scan-search', done: 'circle-check', deferred: 'circle-dot', unresolved: 'circle-alert', documentation: 'file-text' } as const;
 const b = (c: unknown) => <b>{c as string}</b>;
 
-export function ProgressStep({ s, project, previewBlocked }: StepProps & { previewBlocked: boolean }) {
-  const { groups, overall, loading, decision } = buildProgress(progressInputOf(s, project, useServerProgress(s, project)), previewBlocked);
+export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {
+  const { groups, overall, loading, decision } = buildProgress(progressInputOf(s, project, useServerProgress(s, project)), blockedSprints);
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {decision && <div class="ip-decision">{t(decision.path === 'now' ? 'import_center.progress.path.now'
       : decision.path === 'skip' ? 'import_center.progress.path.skip'
