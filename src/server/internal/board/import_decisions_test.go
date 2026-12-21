@@ -106,6 +106,17 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 						t.Fatal("wrong review recipient", i, f.told[before:])
 					}
 				}
+				if scenario == "malformed" {
+					var stage string
+					if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", first).Scan(&stage); err != nil || stage != "verify" {
+						t.Fatal("bad reviewer output consumed a repair", stage, err)
+					}
+					last := f.told[len(f.told)-1]
+					if !strings.Contains(last, "Verification stalled") || strings.Contains(last, "allow one more") {
+						t.Fatal("missing verification recovery", last)
+					}
+					return nil
+				}
 				if err = submit(); err == nil || !strings.Contains(err.Error(), importPaused) {
 					t.Fatalf("resubmission not blocked: %v", err)
 				}
