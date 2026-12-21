@@ -851,6 +851,8 @@ message ArchitectureComponent {
   bool counts_partial = 8;
   // At least one tracked, non-test view file supplies interface components, even without routes.
   bool has_interface_components = 9;
+  // Tracked folders inside this group. Their counts are already included above.
+  repeated ImportSubpath subpaths = 10;
 }
 
 // A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
@@ -989,4 +991,14 @@ message RepositorySetupResponse {
   bool direct_import = 11;
   reserved 12 to 17;
   reserved "basic_base", "basic_branch", "basic_publication", "basic_remote", "basic_problem", "basic_destination";
+}
+
+// A product may occupy only one folder inside a scanner group.
+// Each name is repository-relative. Its counts include its descendants.
+message ImportSubpath {
+  string name = 1;
+  uint32 tests = 2;
+  uint32 screens = 3;
+  bool counts_partial = 4;
+  bool has_interface_components = 5;
 }

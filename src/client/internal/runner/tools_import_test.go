@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -114,6 +115,41 @@ func TestPreviewStyleArguments(t *testing.T) {
 	for _, v := range []string{`"data-theme"`, `{"data-density":true}`, `{"data-density":null}`} {
 		if _, why := toolRequest("read_design_record", json.RawMessage(`{"kind":"preview","preview_id":"demo","style_attributes":`+v+`}`)); why == "" {
 			t.Fatalf("invalid attributes %s", v)
+		}
+	}
+}
+
+func TestImportLeadProductsChecklistLimit(t *testing.T) {
+	var options []map[string]any
+	var labels []string
+	for i := range 9 {
+		label := fmt.Sprintf("p%d", i)
+		labels = append(labels, label)
+		options = append(options, map[string]any{"label": label, "description": "Active.", "component_paths": []string{"clients/" + label}})
+	}
+	raw, err := json.Marshal(map[string]any{"question": "Which products?", "import_choice": "products", "options": options, "active_products": labels})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, refusal := toolRequest("ask_owner", raw)
+	if refusal != "" || len(req.GetAskOwner().GetOptions()) != 9 || !slices.Equal(req.GetAskOwner().GetActiveProducts(), labels) {
+		t.Fatal(req, refusal)
+	}
+	for _, importing := range []bool{true, false} {
+		scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: importing}
+		want := 8
+		if importing {
+			want = 32
+		}
+		for _, tool := range scope.definitions() {
+			if tool["name"] == "ask_owner" {
+				props := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+				for _, field := range []string{"active_products", "options"} {
+					if got := props[field].(map[string]any)["maxItems"]; got != want {
+						t.Fatalf("%s limit %v, want %d", field, got, want)
+					}
+				}
+			}
 		}
 	}
 }

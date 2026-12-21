@@ -50,6 +50,7 @@ import type { PostStatus } from "../../v1/work_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 import type { ImportExtras } from "../../v1/projects_pb.js";
+import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -6231,7 +6232,7 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
   header: string;
 
   /**
-   * The options to choose from, at most 8. Empty for a question of free text.
+   * Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
    *
    * @generated from field: repeated lgtm.link.v1.QuestionOption options = 3;
    */
@@ -6668,6 +6669,14 @@ export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExt
    * @generated from field: bool screens_as_you_go = 3;
    */
   screensAsYouGo: boolean;
+
+  /**
+   * The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
+   * Options use exact component names or their distinct subpath names.
+   *
+   * @generated from field: lgtm.v1.RepositoryInventory inventory = 4;
+   */
+  inventory?: RepositoryInventory | undefined;
 };
 
 /**

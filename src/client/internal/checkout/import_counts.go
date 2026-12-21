@@ -96,9 +96,60 @@ func screenCandidate(file string, isTest bool) bool {
 	return !isTest && screenExts[strings.ToLower(path.Ext(file))] && architecture.AnalyzerFor(architecture.LanguageOf(file)) != nil
 }
 
+// The Products map accepts 256 distinct paths. Preserve the scanner groups
+// for a single product and keep separate counts for nested product folders.
+func productFolders(inv *web.RepositoryInventory, files []string, sources map[string]string) map[string]*web.ImportSubpath {
+	folders := map[string]*web.ImportSubpath{}
+	for _, file := range files {
+		group := sources[file]
+		if group == "Root" {
+			continue
+		}
+		view := hasInterfaceFile(file)
+		for i := len(group) + 1; i < len(file); i++ {
+			if file[i] != '/' {
+				continue
+			}
+			name := file[:i]
+			if folders[name] == nil {
+				if len(folders)+len(inv.Components) >= 256 {
+					inv.Partial = true
+					break
+				}
+				folders[name] = &web.ImportSubpath{Name: name}
+			}
+			if view {
+				folders[name].HasInterfaceComponents = true
+			}
+		}
+	}
+	return folders
+}
+
+func hasInterfaceFile(file string) bool {
+	switch strings.ToLower(path.Ext(file)) {
+	case ".tsx", ".jsx", ".svelte", ".vue":
+		return !isTestFile(file)
+	}
+	return false
+}
+
 // countTestsAndScreens fills the counts of every component. A component whose candidate files were
 // not all read has partial counts, and it gets no estimate for tests or screens.
-func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string) {
+func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string, folders map[string]*web.ImportSubpath) {
+	record := func(file string, tests, screens uint32, partial bool) {
+		g := groups[sources[file]]
+		g.Tests += tests
+		g.Screens += screens
+		g.CountsPartial = g.CountsPartial || partial
+		for dir := path.Dir(file); dir != "." && dir != g.Name; dir = path.Dir(dir) {
+			if sub := folders[dir]; sub != nil {
+				sub.Tests += tests
+				sub.Screens += screens
+				sub.CountsPartial = sub.CountsPartial || partial
+			}
+		}
+	}
 	queues := map[string][]string{}
 	var order []string
 	for _, file := range files {
@@ -121,41 +172,33 @@ func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.Repo
 				continue
 			}
 			any = true
-			g := groups[group]
+			file := queue[round]
 			if ctx.Err() != nil || read >= countFileLimit || budget <= 0 {
-				g.CountsPartial = true
+				record(file, 0, 0, true)
 				continue
 			}
-			file := queue[round]
 			// Every attempt counts against both limits, and a read never goes past what is left of the budget.
 			read++
 			cost := min(source.size(file), int64(countFileBytes))
 			if cost > int64(budget) {
-				g.CountsPartial = true
+				record(file, 0, 0, true)
 				budget = 0
 				continue
 			}
 			budget -= int(cost)
 			b := source.sample(file, min(countFileBytes, cost))
 			if b == nil {
-				g.CountsPartial = true
+				record(file, 0, 0, true)
 				continue
 			}
 			isTest := isTestFile(file)
 			if re := testPattern(file, isTest); re != nil {
 				n := len(re.FindAllIndex(b, countPerFile+1))
-				if n > countPerFile {
-					n = countPerFile
-					g.CountsPartial = true
-				}
-				g.Tests += uint32(n)
+				record(file, uint32(min(n, countPerFile)), 0, n > countPerFile)
 			}
 			if screenCandidate(file, isTest) {
 				n, ok := screensOf(file, b)
-				g.Screens += uint32(n)
-				if !ok {
-					g.CountsPartial = true
-				}
+				record(file, 0, uint32(n), !ok)
 			}
 		}
 		if !any {

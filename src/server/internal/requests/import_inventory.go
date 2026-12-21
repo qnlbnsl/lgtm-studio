@@ -7,10 +7,10 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/encoding/protojson"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -36,7 +36,7 @@ func (s *Service) GetImportExtrasInventory(ctx context.Context, req *connect.Req
 	return connect.NewResponse(result), nil
 }
 
-func readExtrasInventory(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
+func readPinnedInventory(ctx context.Context, q machines.Querier, project string) (*web.RepositoryInventory, error) {
 	var raw, head string
 	err := q.QueryRow(ctx, `SELECT import_extras_inventory,import_start_commit FROM projects WHERE id=$1 AND kind='import'
     AND import_start_commit IS NOT NULL AND NOT deleted AND NOT archived`, project).Scan(&raw, &head)
@@ -46,9 +46,17 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 	if err != nil {
 		return nil, err
 	}
-	inv := new(web.RepositoryInventory)
-	if raw == "" || protojson.Unmarshal([]byte(raw), inv) != nil || inv.Head != head {
+	inv := importscope.PinnedInventory(raw, head)
+	if inv == nil {
 		return nil, errNotWaiting
+	}
+	return inv, nil
+}
+
+func readExtrasInventory(ctx context.Context, q machines.Querier, project string) (*web.GetImportExtrasInventoryResponse, error) {
+	inv, err := readPinnedInventory(ctx, q, project)
+	if err != nil {
+		return nil, err
 	}
 	single, err := singleProductRecorded(ctx, q, project)
 	if err != nil {
@@ -69,10 +77,43 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 	if result == nil {
 		return &web.GetImportExtrasInventoryResponse{ProductsPending: true}, nil
 	}
-	inv.Components = slices.DeleteFunc(inv.Components, func(c *web.ArchitectureComponent) bool { return !slices.Contains(result.ComponentPaths, c.Name) })
-	inv.Estimates = slices.DeleteFunc(inv.Estimates, func(e *web.ImportPartEstimate) bool { return !slices.Contains(result.ComponentPaths, e.Component) })
+	if !selectProductPaths(inv, result.ComponentPaths) {
+		return nil, errNotWaiting
+	}
 	result.Inventory = inv
 	return result, nil
+}
+
+// A group can be selected as a whole or split at a tracked folder. Never
+// give a nested path the counts or the authorization of its whole group.
+func productComponents(inv *web.RepositoryInventory) map[string]*web.ArchitectureComponent {
+	paths := map[string]*web.ArchitectureComponent{}
+	for _, c := range inv.Components {
+		paths[c.Name] = c
+		for _, sub := range c.Subpaths {
+			paths[sub.Name] = &web.ArchitectureComponent{
+				Name: sub.Name, Tests: sub.Tests, Screens: sub.Screens,
+				CountsPartial: sub.CountsPartial, HasInterfaceComponents: sub.HasInterfaceComponents,
+			}
+		}
+	}
+	return paths
+}
+
+func selectProductPaths(inv *web.RepositoryInventory, selected []string) bool {
+	paths := productComponents(inv)
+	inv.Components = nil
+	for _, name := range selected {
+		c := paths[name]
+		if c == nil {
+			return false
+		}
+		inv.Components = append(inv.Components, c)
+	}
+	// The starting estimates cover whole groups only. Use the same rates
+	// on the pinned counts of the selected folders.
+	inv.Estimates = slices.DeleteFunc(importscope.Estimate(inv), func(e *web.ImportPartEstimate) bool { return e.Component == "" })
+	return true
 }
 
 func singleProductRecorded(ctx context.Context, q machines.Querier, project string) (bool, error) {

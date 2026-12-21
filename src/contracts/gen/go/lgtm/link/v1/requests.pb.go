@@ -775,7 +775,7 @@ type Question struct {
 	Header string `protobuf:"bytes,1,opt,name=header,proto3" json:"header,omitempty"`
 	// The masked question, at most 2,048 bytes.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	// The options to choose from, at most 8. Empty for a question of free text.
+	// Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
 	Options []*QuestionOption `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
 	// True when several options may be chosen.
 	Multiple bool `protobuf:"varint,4,opt,name=multiple,proto3" json:"multiple,omitempty"`
@@ -857,8 +857,8 @@ type QuestionOption struct {
 	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
 	// The masked description, at most 1,024 bytes.
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	// The tracked folders that the option stands for, each relative to the repository root with / between
-	// folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+	// The component names or nested folder names from the pinned inventory.
+	// Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
 	ComponentPaths []string `protobuf:"bytes,3,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

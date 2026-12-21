@@ -37,8 +37,8 @@ func checkReadImportExtras(t *testing.T, db *store.Store) {
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
-INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras,import_tests_as_you_go)
-VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"}]}',true);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_extras_inventory)
+VALUES ('project','repo','folder','machine-1','lead','Project','Goal','import','topic','main','head','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web"},{"name":"clients/mobile"}]}]}');
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
 VALUES ('lead','project','machine-1','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);
 INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
@@ -50,6 +50,19 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import this repository.');`
 	req := &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "read", Tool: &link.CallToolRequest_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasRequest{}}}
 	reply, err := f.call(t, req)
 	got := reply.GetReadImportExtras()
+	if err != nil || got.GetExtras() != nil || got.GetInventory().GetHead() != "head" || len(got.Inventory.Components) != 1 ||
+		len(got.Inventory.Components[0].Subpaths) != 2 || got.Inventory.Components[0].Subpaths[1].Name != "clients/mobile" {
+		t.Fatal("missing inventory before Products", reply, err)
+	}
+	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_AS_YOU_GO","cells":[{"component":"clients/web","part":"IMPORT_PART_TESTS"}]}',import_tests_as_you_go=true WHERE id='project'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req.CallId = "read-confirmed"
+	reply, err = f.call(t, req)
+	got = reply.GetReadImportExtras()
 	if err != nil || !got.GetTestsAsYouGo() || got.GetExtras().GetPath() != web.ImportExtras_PATH_AS_YOU_GO || len(got.Extras.Cells) != 1 {
 		t.Fatal(reply, err)
 	}

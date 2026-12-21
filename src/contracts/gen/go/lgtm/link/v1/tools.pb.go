@@ -13061,7 +13061,7 @@ type AskOwnerRequest struct {
 	Question string `protobuf:"bytes,1,opt,name=question,proto3" json:"question,omitempty"`
 	// A short header, at most 128 bytes. Empty for none.
 	Header string `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
-	// The options to choose from, at most 8. Empty for a question of free text.
+	// Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
 	Options []*QuestionOption `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
 	// True when several options may be chosen.
 	Multiple bool `protobuf:"varint,4,opt,name=multiple,proto3" json:"multiple,omitempty"`
@@ -13918,8 +13918,11 @@ type ReadImportExtrasResult struct {
 	TestsAsYouGo bool `protobuf:"varint,2,opt,name=tests_as_you_go,json=testsAsYouGo,proto3" json:"tests_as_you_go,omitempty"`
 	// Whether to capture screens before the first change.
 	ScreensAsYouGo bool `protobuf:"varint,3,opt,name=screens_as_you_go,json=screensAsYouGo,proto3" json:"screens_as_you_go,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
+	// Options use exact component names or their distinct subpath names.
+	Inventory     *v1.RepositoryInventory `protobuf:"bytes,4,opt,name=inventory,proto3" json:"inventory,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadImportExtrasResult) Reset() {
@@ -13973,11 +13976,18 @@ func (x *ReadImportExtrasResult) GetScreensAsYouGo() bool {
 	return false
 }
 
+func (x *ReadImportExtrasResult) GetInventory() *v1.RepositoryInventory {
+	if x != nil {
+		return x.Inventory
+	}
+	return nil
+}
+
 var File_lgtm_link_v1_tools_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x15lgtm/v1/browser.proto\x1a\x12lgtm/v1/work.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xb5!\n" +
+	"\x18lgtm/link/v1/tools.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19lgtm/link/v1/agents.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1algtm/link/v1/actions.proto\x1a\x1blgtm/link/v1/requests.proto\x1a\x18lgtm/link/v1/tests.proto\x1a\x15lgtm/v1/browser.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x12lgtm/v1/work.proto\x1a\x16lgtm/v1/projects.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xb5!\n" +
 	"\x0fCallToolRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -15046,11 +15056,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"assignment\x18\x01 \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\n" +
 	"assignment\x12\x1a\n" +
 	"\brepaired\x18\x02 \x01(\bR\brepaired\"\x19\n" +
-	"\x17ReadImportExtrasRequest\"\x99\x01\n" +
+	"\x17ReadImportExtrasRequest\"\xd5\x01\n" +
 	"\x16ReadImportExtrasResult\x12-\n" +
 	"\x06extras\x18\x01 \x01(\v2\x15.lgtm.v1.ImportExtrasR\x06extras\x12%\n" +
 	"\x0ftests_as_you_go\x18\x02 \x01(\bR\ftestsAsYouGo\x12)\n" +
-	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo*\x8d\x01\n" +
+	"\x11screens_as_you_go\x18\x03 \x01(\bR\x0escreensAsYouGo\x12:\n" +
+	"\tinventory\x18\x04 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory*\x8d\x01\n" +
 	"\x15MessageWorkerDelivery\x12'\n" +
 	"#MESSAGE_WORKER_DELIVERY_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fMESSAGE_WORKER_DELIVERY_STEERED\x10\x01\x12&\n" +
@@ -15467,7 +15478,8 @@ var file_lgtm_link_v1_tools_proto_goTypes = []any{
 	(*QuestionOption)(nil),                 // 189: lgtm.link.v1.QuestionOption
 	(*CheckoutRecovery)(nil),               // 190: lgtm.link.v1.CheckoutRecovery
 	(*v1.ImportExtras)(nil),                // 191: lgtm.v1.ImportExtras
-	(*structpb.Value)(nil),                 // 192: google.protobuf.Value
+	(*v1.RepositoryInventory)(nil),         // 192: lgtm.v1.RepositoryInventory
+	(*structpb.Value)(nil),                 // 193: google.protobuf.Value
 }
 var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	35,  // 0: lgtm.link.v1.CallToolRequest.start_worker:type_name -> lgtm.link.v1.StartWorkerRequest
@@ -15710,12 +15722,13 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	26,  // 237: lgtm.link.v1.PromotedChatMessage.author:type_name -> lgtm.link.v1.PromotedChatAuthor
 	190, // 238: lgtm.link.v1.RepairCheckoutResult.assignment:type_name -> lgtm.link.v1.CheckoutRecovery
 	191, // 239: lgtm.link.v1.ReadImportExtrasResult.extras:type_name -> lgtm.v1.ImportExtras
-	192, // 240: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	241, // [241:241] is the sub-list for method output_type
-	241, // [241:241] is the sub-list for method input_type
-	241, // [241:241] is the sub-list for extension type_name
-	241, // [241:241] is the sub-list for extension extendee
-	0,   // [0:241] is the sub-list for field type_name
+	192, // 240: lgtm.link.v1.ReadImportExtrasResult.inventory:type_name -> lgtm.v1.RepositoryInventory
+	193, // 241: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	242, // [242:242] is the sub-list for method output_type
+	242, // [242:242] is the sub-list for method input_type
+	242, // [242:242] is the sub-list for extension type_name
+	242, // [242:242] is the sub-list for extension extendee
+	0,   // [0:242] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }

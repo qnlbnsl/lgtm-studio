@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"regexp"
@@ -415,12 +416,7 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 			inv.Components = append(inv.Components, g)
 		}
 		// Eligibility follows every tracked path, independently of the four display examples.
-		switch strings.ToLower(path.Ext(file)) {
-		case ".tsx", ".jsx", ".svelte", ".vue":
-			if !isTestFile(file) {
-				g.HasInterfaceComponents = true
-			}
-		}
+		g.HasInterfaceComponents = g.HasInterfaceComponents || hasInterfaceFile(file)
 		if len(g.Examples) < 4 {
 			g.Examples = append(g.Examples, file)
 		}
@@ -441,7 +437,8 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 	if g := groups[cut]; g != nil {
 		g.CountsPartial = true
 	}
-	source.countTestsAndScreens(ctx, inv, groups, files, sources)
+	folders := productFolders(inv, files, sources)
+	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
 	budget := 32 << 20
 	for i, file := range files {
 		if ctx.Err() != nil {
@@ -486,6 +483,22 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
 		inv.Partial = true
 		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	// The bounded reply keeps whole components before optional subdivisions.
+	for _, name := range slices.Sorted(maps.Keys(folders)) {
+		group := groupName(name + "/")
+		g := groups[group]
+		if g == nil || !slices.Contains(inv.Components, g) {
+			continue
+		}
+		folder := folders[name]
+		folder.CountsPartial = folder.CountsPartial || group == cut
+		g.Subpaths = append(g.Subpaths, folder)
+		if proto.Size(inv) > 58<<10 {
+			g.Subpaths = g.Subpaths[:len(g.Subpaths)-1]
+			inv.Partial = true
+			break
+		}
 	}
 	// The totals follow the components that the reply keeps.
 	inv.Tests, inv.ScreenFiles = 0, 0

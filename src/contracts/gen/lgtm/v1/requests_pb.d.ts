@@ -1143,7 +1143,7 @@ export declare type Question = Message<"lgtm.v1.Question"> & {
   text: string;
 
   /**
-   * The options to choose from, at most 8. Empty for a question of free text.
+   * Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
    *
    * @generated from field: repeated lgtm.v1.QuestionOption options = 3;
    */
@@ -1205,8 +1205,8 @@ export declare type QuestionOption = Message<"lgtm.v1.QuestionOption"> & {
   description: string;
 
   /**
-   * The tracked folders that the option stands for, each relative to the repository root with / between
-   * folders. Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+   * The component names or nested folder names from the pinned inventory.
+   * Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
    *
    * @generated from field: repeated string component_paths = 3;
    */

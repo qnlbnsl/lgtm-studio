@@ -2,6 +2,7 @@ package testruns
 
 import (
 	"context"
+	"crypto/sha256"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,5 +215,87 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 				return PromoteImport(ctx, tx, f.project)
 			})
 		})
+	}
+}
+
+func TestImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	checkImportPromotion(t, newFixture(t, "promotion"))
+}
+
+func TestSQLiteImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "promotion.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkImportPromotion(t, newFixtureFromStore(t, db))
+}
+
+func checkImportPromotion(t *testing.T, f *fixture) {
+	head, data := strings.Repeat("b", 40), []byte("two suites")
+	if _, err := f.upload(t, f.header(head, data), data); err != nil {
+		t.Fatal(err)
+	}
+	candidate := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."],"race":true}},{"key":"mobile","kind":"go","go":{"packages":["./apps/mobile/..."]}}],"full_run":"scheduled","interval_hours":1}`
+	prior := `{"suites":[{"key":"unit","kind":"go"},{"key":"existing","kind":"go"}],"full_run":"before_merge"}`
+	source := &link.TestSource{TreeId: head, Commit: &head, Definition: &candidate}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		digest := sha256.Sum256([]byte(prior))
+		if _, err := tx.Exec(ctx, "INSERT INTO test_definitions(repository_id,definition,sha256) VALUES($1,$2,$3)", f.repository, prior, digest[:]); err != nil {
+			return err
+		}
+		if err := RegisterDefinition(ctx, tx, f.repository, candidate); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3,import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
+			return err
+		}
+		if err := StageImport(ctx, tx, f.project, &candidate, nil, nil, ""); err != nil {
+			return err
+		}
+		if _, _, err := StageQuestion(ctx, tx, f.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
+			return err
+		}
+		run, err := f.part.RunTests(ctx, tx, f.agentMachine, f.agent, f.start, &link.RunTestsRequest{Source: source, Scope: link.TestScope_TEST_SCOPE_ALL, Suites: []string{"unit"}})
+		if err != nil || len(run.Legs) != 1 || run.Legs[0].SuiteKey != "unit" {
+			t.Fatal(run, err)
+		}
+		if message, err := CheckImportSettings(ctx, tx, f.project, &candidate, nil); err != nil || message != "" {
+			t.Fatal(message, err)
+		}
+		if err := PromoteImport(ctx, tx, f.project); err != nil {
+			return err
+		}
+		// Return the fixture's work project to ordinary scheduling.
+		_, err = tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", f.project)
+		return err
+	})
+	run, err := f.runTests(t, source)
+	if err != nil || len(run.Legs) != 2 || run.Legs[0].SuiteKey != "unit" || run.Legs[1].SuiteKey != "existing" {
+		t.Fatal("wrong suites on the next unfiltered run", run, err)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		got, _, err := readApproved(ctx, tx, f.repository)
+		if err != nil || !strings.Contains(got.Text, `"race":true`) || !strings.Contains(got.Text, `"full_run":"before_merge"`) {
+			t.Fatal(got.Text, err)
+		}
+		var pending bool
+		if err := tx.QueryRow(ctx, "SELECT decision IS NULL FROM test_proposals WHERE repository_id=$1 AND definition=$2", f.repository, candidate).Scan(&pending); err != nil || !pending {
+			t.Fatal("full replacement should still require approval", err)
+		}
+		return nil
+	})
+}
+
+func TestImportSuiteMergeWithoutPriorSettings(t *testing.T) {
+	candidate := `{"suites":[{"key":"web","kind":"go"},{"key":"mobile","kind":"go"}],"full_run":"before_merge"}`
+	got, err := mergeImportSuites("", candidate, []string{"web"})
+	if err != nil || got != `{"suites":[{"key":"web","kind":"go"}]}` {
+		t.Fatal("the first selection must not set unrelated suites or policy", got, err)
+	}
+	if _, err := mergeImportSuites("", candidate, []string{"missing"}); err == nil {
+		t.Fatal("unmatched key accepted")
 	}
 }
