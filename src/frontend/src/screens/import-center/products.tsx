@@ -74,8 +74,8 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
   const held = sharing(products);
   const repo = s.repos.find((r) => r.id === project.repo);
   const parts = chosenParts(products, chosen);
-  const jobId = project.importDiscovery?.find(part => part.part === 'architecture')?.jobId ?? '';
-  const graph = useProductsGraph(project.repo, [...held.keys()], !s.server.agentMode, jobId, repo?.name ?? project.name);
+  const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
+  const graph = useProductsGraph(project.repo, [...held.keys()], !s.server.agentMode, architecture?.jobId ?? '', repo?.name ?? project.name);
   const sharedAll = [...held.values()].filter((n) => n > 1).length;
   const settled = !view.open || feedback.submitted;
   const locked = !view.open || feedback.locked || sending;
@@ -123,6 +123,6 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
         </button>
       </footer>
     </div>
-    <ProductsMap key={graph.board?.graphId} graph={graph} paths={parts.paths} />
+    {architecture && <ProductsMap key={graph.board?.graphId} graph={graph} paths={parts.paths} />}
   </section>;
 }

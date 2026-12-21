@@ -63,11 +63,13 @@ const measureName = (id: MeasureId) => t(`import_center.progress.measures.${id}`
 
 function Measure({ x }: { x: ProgressItem }) {
   if (x.part) {
-    const word = t(`import_center.progress.discovery.${x.discoveryState}` as 'import_center.progress.discovery.pending');
+    const word = x.part !== 'architecture' && x.discoveryState === 'reused' ? t('import_center.discover.report_reused')
+      : x.part !== 'architecture' && x.discoveryState === 'partial' ? t('import_center.discover.report_partial')
+      : t(`import_center.progress.discovery.${x.discoveryState}` as 'import_center.progress.discovery.pending');
     return <>{word}{x.detail ? ' ' + x.detail : ''}</>;
   }
   if (x.state === 'deferred') {
-    if (x.component) return <>{t(x.asYouGo ? 'import_center.progress.left.later' : 'import_center.progress.left.skipped')}</>;
+    if (x.component && !x.answer) return <>{t(x.asYouGo ? 'import_center.progress.left.later' : 'import_center.progress.left.skipped')}</>;
     return <>{x.leftKind === 'product' ? t('import_center.progress.left.product')
       : t('import_center.progress.left.answered', { answer: x.answer })}</>;
   }

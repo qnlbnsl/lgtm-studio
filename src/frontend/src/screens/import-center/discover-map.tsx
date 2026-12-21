@@ -146,7 +146,8 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
     return () => { current = false; clearTimeout(timer); };
   }, [scope, project.repo, graphId, rootId]);
 
-  const sample = useMemo(() => real ? null : sampleMap(project, name, jobId, tick), [real, project.id, name, jobId, tick, project.importDiscovery?.find(p => p.part === 'architecture')?.state]);
+  const assignment = project.importDiscovery?.find(p => p.part === 'architecture');
+  const sample = useMemo(() => real || !assignment ? null : sampleMap(project, name, jobId, tick), [real, project.id, name, jobId, tick, assignment?.state]);
   const match = graphId && saved?.scope === scope && saved.graph.info?.id === graphId ? saved : undefined;
   const options = s.requests.findLast(r => r.project === project.id && r.importChoice === 'products')?.options;
   const labelsOffered = project.importChoices?.find(c => c.kind === 'products')?.productLabels;

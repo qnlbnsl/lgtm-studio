@@ -112,16 +112,18 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);
   const running = discoveryRunning(project);
-  const complete = !stopped && !running && (architecture?.state === 'mapped' || architecture?.state === 'reused');
+  const complete = !stopped && !running && project.importDiscovery?.every(part =>
+    part.part === 'architecture' ? part.state === 'mapped' || part.state === 'reused' : part.state === 'reported' || part.state === 'reused');
   const modes: Mode[] = ['now', 'go'];
   return <section class="ic-extras ex-wrap" aria-label={t('import_center.extras.title')}><div class="ex">
     <div class="ex-main">
       {complete ? <div class="ex-done"><Icon name="circle-check" size={18} /><div>
-        <b>{t('import_center.extras.done_title')}</b>
-        <span>{t('import_center.extras.done_text')}</span>
+        <b>{t(architecture ? 'import_center.extras.done_title' : 'import_center.extras.discovery_complete')}</b>
+        {architecture && <span>{t('import_center.extras.done_text')}</span>}
       </div></div> : <p class="ex-note" role="status">
         {stopped ? t('import_center.discover.stopped', { name: repoName }) : running ? t('import_center.extras.discovery_pending')
-          : t('import_center.discover.incomplete', { name: repoName })}
+          : architecture && !['mapped', 'reused'].includes(architecture.state)
+            ? t('import_center.discover.incomplete', { name: repoName }) : t('import_center.extras.discovery_incomplete')}
       </p>}
       <div class="ex-bar">
         <h2>{t('import_center.extras.more')}</h2>

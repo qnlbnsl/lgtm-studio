@@ -10,6 +10,8 @@
 @keyframes dc-slide { from { transform: translateX(0); } to { transform: translateX(185%); } }
 .dc-map { position: relative; min-width: 0; min-height: 0; overflow: auto; background-color: var(--color-sunken); }
 .dc-panel { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--color-line); background: var(--color-surface); min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.dc:not(:has(.dc-map)) { grid-template-columns: minmax(0, 1fr); }
+.dc:not(:has(.dc-map)) .dc-panel { grid-column: 1; grid-row: 2; border-left: 0; }
 .dc-sec { padding: 14px 16px; border-bottom: 1px solid var(--color-line); display: grid; gap: 8px; }
 .dc-sec h3 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); }
 .dc-end { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: var(--weight-medium); }

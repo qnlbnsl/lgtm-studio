@@ -106,7 +106,15 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		if scenario != "missing" {
 			second = "settings"
 		}
-		pages, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}})
+		record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}}
+		if scenario == "automatic" || scenario == "progress" {
+			record.Screens[0].Path = "design/mockups/home.html"
+			record.Components = []*linkv1.MockComponentRecord{
+				{Id: "header", SourcePath: "apps/web/header/view.ts", ScreenIds: []string{"home"}},
+				{Id: "buttons", SourcePath: "apps/web/buttons/view.ts", ScreenIds: []string{"home", "settings"}},
+			}
+		}
+		pages, err := proto.Marshal(record)
 		if err != nil {
 			return err
 		}
@@ -222,6 +230,20 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			}
 			return nil
 		}
+		checkOwners := func() {
+			t.Helper()
+			extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+				{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: true},
+			}}
+			var progress webv1.GetImportProgressResponse
+			if err := screenMeasures(ctx, tx, "p1", extras, &progress); err != nil {
+				t.Fatal(err)
+			}
+			if len(progress.Parts) != 2 || progress.Parts[0].Component != "apps/web" || progress.Parts[1].Component != "apps/web" ||
+				progress.ScreensVerified.Count != 2 || progress.ScreensVerified.Total != 2 || !progress.ScreensVerified.TotalKnown {
+				t.Fatal("verified screens lost their component", &progress)
+			}
+		}
 		if scenario == "automatic" {
 			for _, target := range []string{"screen:home", "screen:settings"} {
 				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
@@ -235,6 +257,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
 				t.Fatal(phase, err)
 			}
+			checkOwners()
 			return nil
 		}
 		if scenario == "progress" {
@@ -275,6 +298,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 				t.Fatal(phase, err)
 			}
 			assertProgress(2, false)
+			checkOwners()
 			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
 				return err
 			}

@@ -187,3 +187,34 @@ test('documenting commands never adds executable work or blocks a mixed baseline
   expect(mixed.groups.map(g => g.id)).toEqual(['done']);
   expect(mixed.overall).toMatchObject({ pct: 100, total: 3, done: 3, deliverables: 1, deliverablesDone: 1 });
 });
+
+test('Skip previews leaves the agreed guide and any separate substitute in the total', () => {
+  const guide = { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } };
+  const scope: ProgressInput = { ...empty, decision: { path: 'now', tests: false, screens: false, suites: [] },
+    cells: [{ kind: 'interface', component: 'apps/web', selected: true }, { kind: 'interface', component: 'apps/admin', selected: false }],
+    leftOut: [{ kind: 'interface', label: 'apps/web', answer: 'Skip previews' }], sprints: [guide] };
+  const result = buildProgress(scope);
+  expect(result.overall).toMatchObject({ done: 2, total: 2, deliverables: 1, pct: 100 });
+  expect(result.groups.map(g => g.id)).toEqual(['done', 'left']);
+  expect(result.groups[1].items).toMatchObject([
+    { title: 'Web', component: true, answer: 'Skip previews' }, { title: 'Admin', component: true, answer: '' },
+  ]);
+  const substitute = { ...guide, id: 'alt', name: 'Static interface design for apps/web', phaseId: 'execute', counts: { done: 1, total: 2 } };
+  const revised = buildProgress({ ...scope, sprints: [guide, substitute] });
+  expect(revised.overall).toMatchObject({ done: 3, total: 4, deliverables: 2, pct: 75 });
+});
+
+test('each assigned component shows its review of a shared page while overall counts the page once', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const components = ['apps/web', 'packages/buttons'];
+  const sprints = components.map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified' }));
+  const parts = components.map(component => ({ sprintId: component, component, screenId: 'home', directory: '', suite: '',
+    screensRecorded: measure, screensVerified: measure }));
+  const input: ProgressInput = { ...empty, sprints, cells: components.map(component => ({ kind: 'interface', component, selected: true })), parts };
+  const result = buildProgress(input);
+  expect(result.groups.map(g => g.id)).toEqual(['done']);
+  expect(result.groups[0].items.map(x => x.pct)).toEqual([100, 100]);
+  expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverablesDone: 2 });
+  parts[1].screensVerified = { ...measure, count: 0 };
+  expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+});
