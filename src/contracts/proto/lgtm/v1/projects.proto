@@ -594,7 +594,7 @@ message Project {
   optional string removed_repository_name = 19;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 20;
-  // A work project created by approving the initial import proposal continues
+  // An import project created by approving the initial import proposal continues
   // the named agent's transcript and uses the import workflow. Empty otherwise.
   string import_source_agent_id = 21;
   // The accepted request. Also identifies the workflow across restarts.
@@ -607,6 +607,8 @@ message Project {
   string local_import_base = 25;
   // The GitHub repository shown when the owner authorized automatic delivery.
   string import_github_repository = 26;
+  // The latest decision for each scope question, even after it leaves WatchRequests.
+  repeated ImportScopeChoice import_choices = 27;
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -1194,3 +1196,13 @@ message SessionBackupSummary {
   string disconnected_start_id = 6;
 }
 message ListSessionBackupsResponse { repeated SessionBackupSummary backups = 1; }
+
+// ImportScopeChoice omits the owner's free text and the agent's transcript.
+message ImportScopeChoice {
+  // The import_choice of the question.
+  string kind = 1;
+  // False for both a pending decision and a cancellation. WatchRequests carries open forms.
+  bool answered = 2;
+  // The candidate products of a products question, in the order offered.
+  repeated string product_labels = 3;
+}

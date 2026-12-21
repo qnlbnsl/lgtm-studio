@@ -388,7 +388,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       if (!scope.isCurrent()) return;
       if (reply.activeImportProjectId) {
         onStarted?.();
-        go('/p/' + reply.activeImportProjectId + '/end-result');
+        go('/p/' + reply.activeImportProjectId + '/center');
       } else scan.refresh();
     } catch (e) {
       if (!expireSession(scope, e)) setFeedback(reason(e));

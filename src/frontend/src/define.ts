@@ -133,6 +133,7 @@ const definedYet = (s: State | undefined, p: Project | undefined): boolean =>
 // then opens the view that fits it.
 export function homeTab(s?: State, p?: Project): string {
   if (live.on) return 'board';
+  if (p?.kind === 'import') return 'center';
   const state = s ?? store.state;
   if (p && state?.server.agentMode && workOffered() && !stageLoaded(p.id)) return '';
   return definedYet(state, p) ? 'center' : 'end-result';

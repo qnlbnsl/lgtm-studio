@@ -1,15 +1,15 @@
 /* The Discover step of the Import center: the header, the live map and the panel of what the scouts found. */
-.dc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 560px; border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; background: var(--color-bg); }
-.dc-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--color-line); }
+.dc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; background: var(--color-bg); }
+.dc-head { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--color-line); }
 .dc-title h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-strong); }
 .dc-title p { margin: 2px 0 0; }
-.dc-progress { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.dc-progress { margin-left: auto; flex-wrap: wrap; display: flex; align-items: center; gap: 12px; }
 .dc-bar { width: 180px; height: 6px; border-radius: 3px; background: var(--color-sunken); overflow: hidden; }
 .dc-bar > i { display: block; height: 100%; background: repeating-linear-gradient(-45deg, var(--color-primary) 0 6px, color-mix(in srgb, var(--color-primary) 70%, transparent) 6px 12px); }
 .dc-bar.indeterminate > i { width: 35%; animation: dc-slide 1.4s var(--ease, ease) infinite alternate; }
 @keyframes dc-slide { from { transform: translateX(0); } to { transform: translateX(185%); } }
 .dc-map { position: relative; min-width: 0; min-height: 0; overflow: auto; background-color: var(--color-sunken); }
-.dc-panel { border-left: 1px solid var(--color-line); background: var(--color-surface); min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.dc-panel { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--color-line); background: var(--color-surface); min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .dc-sec { padding: 14px 16px; border-bottom: 1px solid var(--color-line); display: grid; gap: 8px; }
 .dc-sec h3 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); }
 .dc-end { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: var(--weight-medium); }
@@ -30,8 +30,9 @@
 .dc-unsure .icon { margin-top: 2px; color: var(--color-warn); }
 .dc-unsure small { grid-column: 2; color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .dc-tools { display: flex; flex-wrap: wrap; gap: 4px; }
-.dc-next { margin-top: auto; padding: 14px 16px; display: grid; gap: 8px; }
+.dc-next { position: sticky; bottom: 0; background: var(--color-surface); border-top: 1px solid var(--color-line); margin-top: auto; padding: 14px 16px; display: grid; gap: 8px; }
 .dc-next p { margin: 0; font-size: var(--text-sm); }
-.dc-log { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-muted); }
-.dc-log .on { color: var(--color-text); overflow-wrap: anywhere; }
-.dc-map-empty { margin: 0; padding: 16px; color: var(--muted); font-size: var(--text-sm, 13px); }
+.dc-log { font-family: var(--font-mono); color: var(--color-text); overflow-wrap: anywhere; }
+.dc-product { display: flex; align-items: center; gap: 8px; padding: 4px 0; overflow-wrap: anywhere; }
+.dc-error { position: absolute; bottom: 8px; left: 12px; padding: 8px; background: var(--color-surface); color: var(--color-error); }
+.dc-title { min-width: 0; overflow-wrap: anywhere; }

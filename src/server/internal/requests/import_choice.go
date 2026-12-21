@@ -158,6 +158,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 // Preserve the chosen labels with the assignment. The request holds the full
 // evidence and free text. Do not copy private owner notes into project lists.
 func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, question *linkv1.QuestionAsked, msg *webv1.AnswerRequestRequest) error {
+	if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved}); err != nil {
+		return err
+	}
 	part := "interface"
 	title := ""
 	switch question.ImportChoice {
@@ -208,8 +211,5 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 	detail := title + " · " + strings.Join(labels, ", ")
 	_, err := tx.Exec(ctx, `UPDATE import_discovery SET detail=CASE WHEN detail='' THEN $3 ELSE detail || $4 || $3 END
  WHERE project_id=$1 AND part=$2`, request.projectID, part, detail, "\n")
-	if err != nil {
-		return err
-	}
-	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: request.projectID, Change: store.Saved})
+	return err
 }

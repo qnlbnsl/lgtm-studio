@@ -29,7 +29,7 @@ type importHistory interface {
 // Failure rolls back both the answer and all effects of project creation.
 func (s *Service) DecideImport(ctx context.Context, tx *store.Tx, machine, source, request string, items []string, start bool) error {
 	handoff := &importHandoff{source: source, request: request, items: items}
-	msg := &webv1.CreateProjectRequest{ClientId: machine, Kind: webv1.ProjectKind_PROJECT_KIND_WORK}
+	msg := &webv1.CreateProjectRequest{ClientId: machine, Kind: webv1.ProjectKind_PROJECT_KIND_IMPORT}
 	var permission webv1.PermissionLevel
 	var mode webv1.RunMode
 	err := tx.QueryRow(ctx, `

@@ -42,7 +42,16 @@ wizard.describe('Import center', () => {
     await expect(parts.getByRole('listitem').filter({ hasText: 'Test suites' })).toContainText('Errored');
     await expect(page.getByRole('region', { name: 'Not yet certain', ...exact }).or(page.getByRole('heading', { name: /Not yet certain/ }))).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose products', ...exact })).toHaveCount(0);
+    await expect(page.locator('.tabrow .ic-steps')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Widgets', ...exact })).toHaveCount(0);
+    await expect(page.locator('.dc-progress')).toContainText(/of 1,?180 files read/);
+    await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '3']);
+    await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
+    await expect(page.locator('.dc-product')).toHaveText(['Billing API', 'Invoice worker']);
     await shoot(page, 'discover-running');
+    await parts.getByRole('link', { name: 'Products', ...exact }).click();
+    await expect(page).toHaveURL(/conversation\/importbilling-s1/);
+    await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
   });
 
   wizard('a finished discovery offers Choose products and reaches the Products step', async ({ page, web }) => {
@@ -58,7 +67,7 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(/#\/p\/importatlas\/center\/products/);
   });
 
-  wizard('the step is in the address and survives a reload and a deep link', async ({ page, web }) => {
+  wizard('an inaccessible sample step is replaced with the reached step', async ({ page, web }) => {
     await sample(page, web, '/p/importlgtm/center');
     await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
     await step(page, 'Products').click();
@@ -71,5 +80,6 @@ wizard.describe('Import center', () => {
     await page.evaluate(() => { location.hash = '#/p/importlgtm/center/import'; });
     await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
     await expect(step(page, 'Import')).toBeDisabled();
+    await expect(page).toHaveURL(/center\/extras$/);
   });
 });

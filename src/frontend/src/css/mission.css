@@ -363,4 +363,3 @@ button.mc-count:hover { text-decoration: underline; }
 }
 /* A list has no drag handle where it is not beside its content. */
 @media (max-width: 860px) { .resizer.at-list { display: none; } }
-

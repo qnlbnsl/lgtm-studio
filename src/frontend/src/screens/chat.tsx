@@ -559,7 +559,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
         <div>{summary.brief}</div>
         {summary.condition && <div class="mc-condition">{summary.condition}</div>}
       </section>}
-    {!readOnly && !hideComposer && importProject?.importRequestId && importProject.lead === agent.id && testsOffered() &&
+    {!readOnly && !hideComposer && importProject?.kind === 'import' && importProject.lead === agent.id && testsOffered() &&
       <ImportTestDecision scope={scope} project={importProject} />}
     {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} voice={voice} /> : <div class="mc-box">
       <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} voice={voice} /></div>

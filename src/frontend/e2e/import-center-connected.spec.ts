@@ -1,0 +1,172 @@
+// These cases use the connected project router. They deliberately supply no import request identifier.
+import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ArchitectureItemKind, ArchitectureJobState, ArchitectureService } from '@lgtm/api/architecture';
+import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { WorkService } from '@lgtm/api/work';
+import { expect, type Page } from '@playwright/test';
+import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveWebsite, test } from './support/repository-server';
+
+const step = (page: Page, name: string) => page.getByRole('list', { name: 'Import steps' })
+  .getByRole('button', { name: new RegExp('^\\d?\\s*' + name) });
+const untilClosed = (signal: AbortSignal) => new Promise<void>(resolve => {
+  if (signal.aborted) resolve();
+  else signal.addEventListener('abort', () => resolve(), { once: true });
+});
+
+const scenarios = [
+  { id: 'delivered', phase: 'handover', products: true },
+  { id: 'single', phase: 'import' },
+  { id: 'headless', phase: 'define' },
+  { id: 'cancelled', phase: 'define', products: false },
+  { id: 'gap', phase: 'define', products: true, extra: true },
+  { id: 'interrupted', phase: 'define', products: true, extra: false },
+  { id: 'failed', phase: 'define' },
+  { id: 'stopped', phase: 'define' },
+  ...['partial', 'blocked', 'interrupted', 'failed'].map(state => ({ id: 'map-' + state, phase: 'define', products: true })),
+  { id: 'live', phase: 'define', products: false },
+];
+const fixture = test.extend<{ connected: { origin: string; architecture: ReturnType<typeof architectureWatch> } }>({
+  connected: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    const architecture = architectureWatch();
+    const peer = await serveAgentServer({ pageOrigin: web.origin, routes(router) {
+      router.rpc(SessionService.method.getServer, () => ({
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ArchitectureService.typeName],
+      }));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [{ id: 'client', name: 'Machine', state: ClientState.ONLINE }] } } };
+        await untilClosed(signal);
+      });
+      router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { repositories: [{
+          id: 'repo', name: 'Demo', mainBranch: 'main', folders: [{ id: 'folder', clientId: 'client', resolvedPath: '/fixture' }],
+        }] } } };
+        await untilClosed(signal);
+      });
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        const projects = scenarios.map(({ id, products, extra }) => ({
+          id, name: 'Import ' + id, clientId: 'client', repositoryId: 'repo', folderId: 'folder', leadAgentId: 'lead-' + id,
+          kind: ProjectKind.IMPORT, importDiscovery: [
+            { part: 'products', state: id === 'failed' ? 'pending' : 'reported' },
+            { part: 'architecture', state: id === 'live' ? 'working' : id.startsWith('map-') ? id.slice(4) : 'mapped', jobId: id === 'live' ? 'scan' : '' },
+          ],
+          importChoices: [
+            ...(products === undefined ? [] : [{ kind: 'products', answered: products, productLabels: ['Shop', 'Admin'] }]),
+            ...(extra === undefined ? [] : [{ kind: 'coverage', answered: extra }]),
+          ],
+        }));
+        yield { change: { case: 'all', value: { projects } } };
+        await untilClosed(signal);
+      });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        const agents = scenarios.map(({ id }) => ({
+          id: 'lead-' + id, projectId: id, name: 'Import lead', clientId: 'client', role: AgentRole.PROJECT_LEAD,
+          harness: 'claude', state: id === 'failed' ? AgentState.FAILED : id === 'stopped' ? AgentState.STOPPED : AgentState.IDLE, threadRevision: 1n,
+        }));
+        yield { change: { case: 'all', value: { agents } } };
+        await untilClosed(signal);
+      });
+      router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) {
+        const stages = scenarios.map(({ id, phase }) => ({ id, phaseId: phase }));
+        yield { change: { case: 'all', value: { stages } } };
+        await untilClosed(signal);
+      });
+      controlledAgentWatch(WorkService.method.watchSprints).register(router);
+      controlledAgentWatch(WorkService.method.watchTasks).register(router);
+      controlledAgentWatch(WorkService.method.watchTeams).register(router);
+      controlledAgentWatch(WorkService.method.watchChannels).register(router);
+      controlledAgentWatch(WorkService.method.watchPosts).register(router);
+      controlledAgentWatch(AgentService.method.watchThread).register(router);
+      controlledAgentWatch(AgentService.method.watchHarnessChoices).register(router);
+      router.rpc(WorkService.method.getWorkflow, () => ({ workflow: { phases: [{ id: 'define', first: true }] } }));
+      architecture.register(router);
+      router.rpc(ArchitectureService.method.getArchitectureGraph, ({ graphId }) => ({ graph: { info: { id: graphId } } }));
+      router.rpc(ArchitectureService.method.getArchitectureBoard, ({ graphId }) => ({
+        board: { graphId, focus: { id: 'sys', label: 'Demo', kind: ArchitectureItemKind.SYSTEM },
+          cards: [{ id: 'a:api', label: graphId === 'own' ? 'Checkout server' : 'Unrelated map', kind: ArchitectureItemKind.AREA }] },
+      }));
+    } });
+    try {
+      await page.addInitScript(origin => localStorage.setItem('lgtm:server', origin), peer.origin);
+      await use({ origin: web.origin, architecture });
+    } finally {
+      await peer.stop();
+      await web.stop();
+    }
+  },
+});
+function architectureWatch() { return controlledAgentWatch(ArchitectureService.method.watchArchitecture); }
+
+fixture('a delivered import reopens from its phase and keeps every reached address in browser history', async ({ page, connected }) => {
+  const base = connected.origin + '/#/p/delivered/center';
+  await page.goto(base);
+  await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  await step(page, 'Discover').click();
+  await expect(page).toHaveURL(base + '/discover');
+  await page.getByRole('button', { name: 'Choose products', exact: true }).click();
+  await expect(page).toHaveURL(base + '/products');
+  await page.reload();
+  await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
+  await step(page, 'Extras').click();
+  await expect(page).toHaveURL(base + '/extras');
+  await step(page, 'Import').click();
+  await expect(page).toHaveURL(base + '/import');
+  await page.goBack();
+  await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+  await page.goForward();
+  await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  await page.goto('about:blank');
+  await page.goto(base + '/extras');
+  await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
+  await expect(page).toHaveURL(base + '/extras');
+});
+
+fixture('skips, cancellations and gaps use the project snapshot after old requests expire', async ({ page, connected }) => {
+  const base = connected.origin + '/#/p/';
+  await page.goto(base + 'single/center/products');
+  await expect(page).toHaveURL(base + 'single/center/import');
+  await expect(step(page, 'Products')).toBeDisabled();
+  await page.goto(base + 'headless/center/discover');
+  await expect(step(page, 'Products')).toBeDisabled();
+  await page.locator('.dc-next').getByRole('button', { name: 'Extras' }).click();
+  await expect(page).toHaveURL(base + 'headless/center/extras');
+  for (const id of ['cancelled', 'gap', 'interrupted']) {
+    await page.goto(base + id + '/center/import');
+    await expect(page).toHaveURL(base + id + '/center/' + (id === 'cancelled' ? 'products' : 'extras'));
+    await expect(step(page, 'Import')).toBeDisabled();
+  }
+  for (const state of ['partial', 'failed', 'blocked', 'interrupted']) {
+    await page.goto(base + 'map-' + state + '/center/discover');
+    await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
+    await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();
+    await expect(page.getByText('Basic import complete')).toHaveCount(0);
+  }
+  await page.goto(base + 'stopped/center');
+  await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toBeVisible();
+  await page.goto(base + 'failed/center/unknown');
+  await expect(page).toHaveURL(base + 'failed/center/discover');
+  await expect(page.getByRole('heading', { name: 'Discovery stopped for Demo' })).toBeVisible();
+  await expect(page.locator('.dc-progress')).toHaveCount(0);
+});
+
+fixture('the live board follows the assignment through publication and a newer manual run', async ({ page, connected }) => {
+  await page.goto(connected.origin + '/#/p/live/center');
+  await expect.poll(() => connected.architecture.attempts.length).toBeGreaterThan(0);
+  const watch = connected.architecture.attempts.at(-1)!;
+  const graph = { id: 'manual', jobId: 'other', rootId: 'sys', repositoryId: 'repo' };
+  const own = { ...graph, id: 'own', jobId: 'scan' };
+  const job = { id: 'scan', state: ArchitectureJobState.RUNNING, filesDone: 42, filesTotal: 99 };
+  watch.send({ change: { case: 'all', value: { states: [{ repositoryId: 'repo', graph, job }] } } });
+  await expect(page.locator('.dc-progress')).toContainText('42 of 99 files read');
+  await expect(page.locator('.dc-map [data-card]')).toHaveCount(2);
+  await expect(page.locator('.dc-map')).not.toContainText('Unrelated map');
+  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph: own, job } } });
+  await expect(page.locator('.dc-map')).toContainText('Checkout server');
+  watch.send({ change: { case: 'saved', value: { repositoryId: 'repo', graph, history: [own], job: { ...job, id: 'other' } } } });
+  await expect(page.locator('.dc-progress')).toHaveCount(0);
+  await expect(page.locator('.dc-map')).toContainText('Checkout server');
+});

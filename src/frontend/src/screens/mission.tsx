@@ -7,6 +7,7 @@ import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery } fr
 import { STAGES, ROLES, importRetries, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
+import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
 import { pasteCommand } from './terminal';
 import { RealAgentThread, shownAgent } from './chat';
@@ -563,7 +564,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const tally: [number, string][] = !agreed ? [] : (['holds', 'building', 'review', 'open'] as const).map((k): [number, string] => [
     statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
   ]).filter(([n]) => n > 0);
-  const importing = !!project.importRequestId;
+  const importing = project.kind === 'import';
   const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
   const delivering = work.workBusy('project:' + project.id);
   const merge = importing ? projectRecord(project.id)?.merge : undefined;
@@ -602,6 +603,10 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
         {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
+      </section>}
+      {importing && agreed && <section aria-label={tx('acceptance.title')}>
+        <h3 class="mc-label">{tx('acceptance.title')}</h3>
+        <ProjectAcceptance key={project.id} s={s} projectId={project.id} />
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
@@ -850,4 +855,3 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     </div>
   </div>;
 }
-

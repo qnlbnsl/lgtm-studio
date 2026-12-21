@@ -128,7 +128,7 @@ export function useBoard(s: State, target: BoardTarget | null): void {
 /** Keep retry decisions visible away from the import, sharing any existing watchers. */
 export function useImportBoards(s: State): void {
   const scope = s.server.agentMode && workOffered() ? captureSession() : null;
-  const ids = s.projects.filter(p => p.importRequestId && !p.archived && !p.archiving && projectStage(p.id)?.phaseId === 'import').map(p => p.id);
+  const ids = s.projects.filter(p => p.kind === 'import' && !p.archived && !p.archiving && projectStage(p.id)?.phaseId === 'import').map(p => p.id);
   useEffect(() => {
     if (!scope || !ids.length) return;
     const close = ids.map(projectId => openBoard(scope, { projectId }));

@@ -19,10 +19,16 @@ test('the repository opens an independent import project after skipping setup', 
       { label: 'Legacy app', description: 'The old release workflow was retired.' }],
   } } }]] });
   await page.getByRole('button', { name: 'Start import', ...exact }).click();
-  await expect(page).toHaveURL(/end-result/);
+  await expect(page).toHaveURL(/\/center(?:\/discover)?$/);
+  const steps = page.getByRole('list', { name: 'Import steps' });
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('link', { name: 'Requirements', ...exact }).click();
   await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Import center', ...exact }).click();
+  await steps.getByRole('button', { name: /Discover/ }).click();
+  await expect(page).toHaveURL(/\/center\/discover$/);
   // Future starts use the worker plan. Both assignments share the pinned checkout.
   await plan(request, { turns: [[text('I checked the tracked paths.')]] });
   const workers = new Set<string>();
@@ -39,7 +45,7 @@ test('the repository opens an independent import project after skipping setup', 
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);
-  const discovery = page.getByRole('region', { name: 'Repository discovery' });
+  const discovery = page.getByRole('region', { name: 'Discover', ...exact });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
@@ -50,7 +56,10 @@ test('the repository opens an independent import project after skipping setup', 
   await expect(dock.getByRole('checkbox', { name: /Legacy app/ })).not.toBeChecked();
   // The scripted agent has no boundaries to submit. A folder map must never read as reviewed.
   await expect(architecture.locator('..')).toContainText('Partial map', { timeout: 30000 });
+  await expect(discovery.getByRole('heading', { name: /map of .* is incomplete/ })).toBeVisible();
+  await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   await page.reload();
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await dock.getByRole('checkbox', { name: /Legacy app/ }).check();
   await dock.getByRole('checkbox', { name: /Website/ }).uncheck();

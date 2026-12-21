@@ -2011,7 +2011,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
     </>}
   </div>;
   const series = all.find((x) => x.id === sid) ?? all[0]!;
-  const importing = !!p.importRequestId;
+  const importing = p.kind === 'import';
   const plan = series.kind === work.ReviewSeriesKind.PLAN;
   const sprint = work.wireSprint(series.sprintId);
   const last = series.rounds.at(-1);
