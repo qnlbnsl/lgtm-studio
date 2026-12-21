@@ -5294,7 +5294,7 @@ type RepositoryInventory struct {
 	TargetedImport bool `protobuf:"varint,26,opt,name=targeted_import,json=targetedImport,proto3" json:"targeted_import,omitempty"`
 	// Sent to the server for a full restore, never sent on a chat check.
 	AssetIndex []byte `protobuf:"bytes,27,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
-	// Test cases and screen-like files found by the scan, summed over all components.
+	// Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
 	Tests       uint32 `protobuf:"varint,28,opt,name=tests,proto3" json:"tests,omitempty"`
 	ScreenFiles uint32 `protobuf:"varint,29,opt,name=screen_files,json=screenFiles,proto3" json:"screen_files,omitempty"`
 	// Set by the server on a reply to the website. The client does not send it.

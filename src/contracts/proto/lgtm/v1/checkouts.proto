@@ -933,7 +933,7 @@ message RepositoryInventory {
   bool targeted_import = 26;
   // Sent to the server for a full restore, never sent on a chat check.
   bytes asset_index = 27;
-  // Test cases and screen-like files found by the scan, summed over all components.
+  // Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
   uint32 tests = 28;
   uint32 screen_files = 29;
   // Set by the server on a reply to the website. The client does not send it.

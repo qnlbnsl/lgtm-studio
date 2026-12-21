@@ -2434,7 +2434,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   assetIndex: Uint8Array;
 
   /**
-   * Test cases and screen-like files found by the scan, summed over all components.
+   * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
    *
    * @generated from field: uint32 tests = 28;
    */
