@@ -6163,3 +6163,14 @@ A product repair still requires independent review and follows the configured li
 
 The checks live in the server's board, mockups and reviews packages.
 It does not block the move.
+
+## 2516. A combined browser check could lose a screen assigned to another team
+
+Found on 2026-12-20 in the review of change 201. State: Fixed on the follow-up branch, pending review.
+
+A combined click check could omit a screen owned by another team.
+An ownership change could leave an earlier verification valid even though the team had gained a screen.
+The browser scope must include every screen in a combined click check.
+The evidence must expire when the list of retained screens changes.
+The regression test is in `src/server/internal/board/import_execution_test.go`.
+It does not block the move.
