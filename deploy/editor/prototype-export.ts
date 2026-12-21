@@ -1,54 +1,43 @@
-// Saving prototype links: a link names its destination by a GUID that spells the destination
-// layer's ID, so on saving it is replaced by the GUID the destination is saved under. A
-// destination the document does not hold keeps the GUID it had, since it may name a layer that
-// is not loaded.
+// Saving prototype links: a link names its destination by the GUID the destination was read with,
+// or, for a link made here, by the destination's ID. On saving, each becomes the GUID the
+// destination layer is written under, found from the layer itself, so the saved file names the
+// layer the editor showed. A GUID read from a file that names no layer here, a layer that is not
+// loaded, keeps its GUID. A link made here to a layer that is gone names nothing.
+import {
+  LOCAL_TARGET,
+  mapPrototypeActions,
+  prototypeDestination,
+  type PrototypeRawAction,
+  type PrototypeRawInteraction
+} from '@open-pencil/scene-graph'
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { UNSET_GUID } from '@open-pencil/kiwi/fig/guid'
+import type { NodeChange as KiwiNodeChange } from '@open-pencil/kiwi/fig/codec'
 
 import { getOrCreateNodeGuid, type SceneNodeToKiwiContext } from './context'
-import type { NodeChange as KiwiNodeChange } from '@open-pencil/kiwi/fig/codec'
-import type { GUID } from '@open-pencil/scene-graph/primitives'
-
-interface RawAction {
-  transitionNodeID?: GUID
-  [field: string]: unknown
-}
-interface RawInteraction {
-  actions?: RawAction[]
-  [field: string]: unknown
-}
-
-function spelled(guid: GUID | undefined): string | null {
-  return guid ? `${guid.sessionID}:${guid.localID}` : null
-}
 
 export function remapPrototypeInteractions(
   context: SceneNodeToKiwiContext,
-  node: SceneNode,
+  _node: SceneNode,
   nc: KiwiNodeChange,
   localIdCounter: { value: number }
 ): void {
-  const interactions = (nc as { prototypeInteractions?: RawInteraction[] }).prototypeInteractions
+  const interactions = (nc as { prototypeInteractions?: PrototypeRawInteraction[] })
+    .prototypeInteractions
   if (!Array.isArray(interactions)) return
-  let bySource: Map<string, string> | undefined
-  const find = (guid: GUID | undefined): string | undefined => {
-    const id = spelled(guid)
-    if (!id) return undefined
-    bySource ??= new Map(
-      [...context.graph.getAllNodes()].flatMap((other): Array<[string, string]> =>
-        other.source.id ? [[other.source.id, other.id]] : []
-      )
-    )
-    return bySource.get(id) ?? (context.graph.getNode(id) ? id : undefined)
+  const remap = (action: PrototypeRawAction): PrototypeRawAction => {
+    const { [LOCAL_TARGET]: local, ...rest } = action
+    if (!action.transitionNodeID) return rest
+    const destination = prototypeDestination(context.graph, action, context.recordOwners)
+    const guid = destination
+      ? getOrCreateNodeGuid(context, destination.id, localIdCounter)
+      : undefined
+    if (guid) return { ...rest, transitionNodeID: guid }
+    return local === true ? { ...rest, transitionNodeID: { ...UNSET_GUID } } : rest
   }
-  void node
-  ;(nc as { prototypeInteractions?: RawInteraction[] }).prototypeInteractions = interactions.map(
-    (interaction) => ({
+  ;(nc as { prototypeInteractions?: PrototypeRawInteraction[] }).prototypeInteractions =
+    interactions.map((interaction) => ({
       ...interaction,
-      actions: interaction.actions?.map((action) => {
-        const targetId = find(action.transitionNodeID)
-        const guid = targetId ? getOrCreateNodeGuid(context, targetId, localIdCounter) : undefined
-        return guid ? { ...action, transitionNodeID: guid } : action
-      })
-    })
-  )
+      actions: mapPrototypeActions(interaction.actions, remap)
+    }))
 }

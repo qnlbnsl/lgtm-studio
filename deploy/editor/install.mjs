@@ -1,6 +1,6 @@
 // Install the checkout binding at the pinned editor's successful read and regular Save, and keep
 // the editor's own first-run questions closed, since LGTM Studio embeds it in its design screen.
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const binding = '@/app/document/io/lgtm-design-file'
 const files = 'src/app/shell/menu/files.ts'
@@ -15,11 +15,16 @@ function replace(path, from, to) {
   writeFileSync(path, text.slice(0, position) + to + text.slice(position + from.length))
 }
 
+// A file of ours goes where upstream has none; an upstream file of that name stops the build.
+function add(name, destination) {
+  copyFileSync(new URL(`./${name}`, import.meta.url), destination, constants.COPYFILE_EXCL)
+}
+
 function addImport(path, existing, extra) {
   replace(path, existing, `${existing}\n${extra}`)
 }
 
-copyFileSync(new URL('./lgtm-design-file.ts', import.meta.url), 'src/app/document/io/lgtm-design-file.ts')
+add('lgtm-design-file.ts', 'src/app/document/io/lgtm-design-file.ts')
 
 // A fresh browser profile would open OpenPencil's artificial-intelligence welcome as a modal dialog
 // over the design, on every display port, since each port is its own origin with its own storage.
@@ -94,17 +99,32 @@ replace(source, '    saveFigFile: () => saveAndTrack(saveFigFile),\n    saveFigF
 
 // Prototype links: a layer's click opens a frame, kept in the .fig file in Figma's own form
 // (`prototypeInteractions`, with the flow start in `prototypeStartingPoint`), which the editor
-// already carries unread. The model, the four tools, the saved-GUID remap and the connector drawn
-// for a selected layer are LGTM Studio's, and each is reached from the editor at one place.
+// already carries unread. The model lives in the scene graph package, where the copy of a layer
+// and the save of a file can reach it; the four tools, the connector drawn for a selected layer
+// and the saved-GUID remap are LGTM Studio's, and each is reached from the editor at one place.
 const core = 'packages/core/src'
-mkdirSync(`${core}/prototype`, { recursive: true })
-copyFileSync(new URL('./prototype.ts', import.meta.url), `${core}/prototype/links.ts`)
-copyFileSync(new URL('./prototype-tools.ts', import.meta.url), `${core}/tools/prototype.ts`)
-copyFileSync(new URL('./prototype-overlay.ts', import.meta.url), `${core}/canvas/overlays/prototype-links.ts`)
-copyFileSync(
-  new URL('./prototype-export.ts', import.meta.url),
-  'packages/fig/src/node-change/export/prototype.ts'
-)
+add('prototype.ts', 'packages/scene-graph/src/prototype.ts')
+add('prototype-tools.ts', `${core}/tools/prototype.ts`)
+add('prototype-overlay.ts', `${core}/canvas/overlays/prototype-links.ts`)
+add('prototype-export.ts', 'packages/fig/src/node-change/export/prototype.ts')
+
+replace('packages/scene-graph/src/index.ts', "export { generateId, setIdSession } from './ids'",
+  "export { generateId, setIdSession } from './ids'\nexport * from './prototype'")
+// A copy of a layer takes new link IDs, and a link to a layer copied with it goes to the copy.
+replace('packages/scene-graph/src/transfer/copied.ts', "import { remapInstanceOverrideState } from '../instances/overrides'",
+  "import { remapInstanceOverrideState } from '../instances/overrides'\nimport { remapCopiedPrototypeLinks } from '../prototype'")
+replace('packages/scene-graph/src/transfer/copied.ts',
+  "    if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)\n  }\n}",
+  "    if (Object.keys(changes).length > 0) graph.updateNode(node.id, changes)\n  }\n  remapCopiedPrototypeLinks(graph, mappedIds)\n}")
+// A layer rebuilt from an instance's records keeps the links its record holds.
+replace('packages/fig/src/instance-overrides/materialize-instance.ts',
+  "  metadata.fig.uniformScaleFactor = symbolDataOf(current.properties)?.uniformScaleFactor ?? null\n  return metadata",
+  `  metadata.fig.uniformScaleFactor = symbolDataOf(current.properties)?.uniformScaleFactor ?? null
+  const record: Record<string, unknown> = current.properties
+  for (const field of ['prototypeInteractions', 'prototypeStartingPoint']) {
+    if (record[field] !== undefined) metadata.fig.rawNodeFields[field] = structuredClone(record[field])
+  }
+  return metadata`)
 
 const registry = `${core}/tools/registry/extended.ts`
 replace(registry, "import type { ToolDef } from '#core/tools/schema'",
@@ -117,7 +137,7 @@ replace(overlayPass, "import { drawPixelGrid } from '#core/canvas/overlays/pixel
 replace(overlayPass,
   '  drawHoverHighlight(r, canvas, graph, hoveredNodeId, overlays.rotationPreview)\n',
   '  drawHoverHighlight(r, canvas, graph, hoveredNodeId, overlays.rotationPreview)\n' +
-  '  if (!measuring) drawPrototypeLinks(r, canvas, graph, selectedIds)\n')
+  '  if (!measuring) drawPrototypeLinks(r, canvas, graph, selectedIds, overlays.rotationPreview)\n')
 
 const exportNode = 'packages/fig/src/node-change/export/node.ts'
 replace(exportNode, "import { generatedFrameRecord, writesGeneratedFrame } from './generated'",

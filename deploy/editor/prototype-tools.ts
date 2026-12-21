@@ -1,6 +1,5 @@
 import * as v from 'valibot'
 
-import { graphOf } from '#core/figma-api/graph'
 import {
   PROTOTYPE_EASINGS,
   PROTOTYPE_NAVIGATIONS,
@@ -11,7 +10,9 @@ import {
   removePrototypeLinks,
   setFlowStart,
   setPrototypeLink
-} from '#core/prototype/links'
+} from '@open-pencil/scene-graph'
+
+import { graphOf } from '#core/figma-api/graph'
 import { defineTool, nodeIdInputSchema, toolFailure } from '#core/tools/schema'
 
 function guarded<T>(run: () => T): T | ReturnType<typeof toolFailure> {
@@ -27,7 +28,7 @@ export const setPrototypeLinkTool = defineTool({
   description:
     'Create or update a prototype link: when the trigger happens on a layer, the prototype goes to a frame. ' +
     'A layer holds one link for each trigger, so a second call with the same trigger changes that link. ' +
-    'Fields that are not given stay as they were.',
+    'Fields that are not given stay as the link has them, and so do the actions of the link that do something else, such as opening a URL.',
   execution: { kind: 'sync', mutation: 'document' },
   input: v.strictObject({
     id: v.pipe(v.string(), v.description('ID of the layer the link is on, such as a button')),
@@ -58,6 +59,12 @@ export const setPrototypeLinkTool = defineTool({
     ),
     link: v.optional(
       v.pipe(v.string(), v.description('ID of the link to change, from list_prototype_links'))
+    ),
+    action: v.optional(
+      v.pipe(
+        v.number(),
+        v.description('Which action of that link to change, from list_prototype_links')
+      )
     )
   }),
   execute: (figma, args) =>
@@ -71,27 +78,37 @@ export const setPrototypeLinkTool = defineTool({
         duration: args.duration,
         easing: args.easing,
         timeout: args.timeout,
-        linkId: args.link
+        linkId: args.link,
+        action: args.action
       })
-      return { link, links: listPrototypeLinks(graph, args.id).filter((item) => item.id === link) }
+      return {
+        link,
+        links: listPrototypeLinks(graph, args.id).filter(
+          (item) => item.id === link && item.nodeId === args.id
+        )
+      }
     })
 })
 
 export const removePrototypeLinkTool = defineTool({
   name: 'remove_prototype_link',
   description:
-    'Remove one prototype link from a layer (by link ID or trigger), or all of its links when neither is given.',
+    'Remove prototype links from a layer: one action of a link (link and action), a whole link, the links of a trigger, or all of them. Actions that do something else, such as opening a URL, stay.',
   execution: { kind: 'sync', mutation: 'document' },
   input: v.strictObject({
     id: v.pipe(v.string(), v.description('ID of the layer the link is on')),
     link: v.optional(v.pipe(v.string(), v.description('ID of the link, from list_prototype_links'))),
+    action: v.optional(
+      v.pipe(v.number(), v.description('Remove only this action of the link; needs link'))
+    ),
     trigger: v.optional(v.pipe(v.picklist(PROTOTYPE_TRIGGERS), v.description('Remove the links with this trigger')))
   }),
   execute: (figma, args) =>
     guarded(() => ({
       removed: removePrototypeLinks(graphOf(figma), args.id, {
         linkId: args.link,
-        trigger: args.trigger
+        trigger: args.trigger,
+        action: args.action
       })
     }))
 })
