@@ -10,7 +10,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { PermissionLevel } from '@lgtm/api/agents';
 import {
   RequestAction, RequestAnswerer, RequestDecision, RequestOutcome, RequestService, RequestState,
-  type AnswerRequestRequestSchema, type PermissionSettings, type Request as RequestRecord, type RequestTool,
+  type AnswerRequestRequestSchema, type QuestionAnswer, type PermissionSettings, type Request as RequestRecord, type RequestTool,
 } from '@lgtm/api/requests';
 import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
@@ -308,7 +308,7 @@ export function currentRequest(scope: SessionScope, requestId: string): RequestR
 }
 
 // A successful reply can precede the request watch. Keep every copy of the form locked until it closes.
-type QuestionSubmission = { submitted: true } | { submitted: false; error: string };
+type QuestionSubmission = { submitted: true; answers?: QuestionAnswer[] } | { submitted: false; error: string };
 
 export function questionSubmission(scope: SessionScope, id: string) {
   return currentRecords(scope)?.submissions.get(id);

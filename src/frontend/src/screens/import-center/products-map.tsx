@@ -25,20 +25,22 @@ const root = (graphId: string): Place => ({ graphId, trail: [], page: 0 });
 
 export function useProductsGraph(repositoryId: string, paths: string[], sample: boolean) {
   const [scope] = useState(captureSession);
-  const [graphId, setGraphId] = useState(sample ? 'sample' : '');
+  const [{ graphId, correctionsVersion }, setGraph] = useState({ graphId: sample ? 'sample' : '', correctionsVersion: 0n });
   const [place, setPlace] = useState(() => root(graphId));
   const [loaded, setLoaded] = useState<{ query: BoardQuery; board: ArchitectureBoard } | null>(null);
   useEffect(() => {
     if (sample || !scope) return;
-    return watchArchitecture(scope, repositoryId, (state) => setGraphId(state.graph?.id ?? ''), () => setGraphId(''));
+    return watchArchitecture(scope, repositoryId,
+      (state) => setGraph({ graphId: state.graph?.id ?? '', correctionsVersion: state.correctionsVersion }),
+      () => setGraph({ graphId: '', correctionsVersion: 0n }));
   }, [scope, repositoryId, sample]);
 
   // A saved graph can replace every area. Start at its root before issuing the first board read.
   const { trail, page } = place.graphId === graphId ? place : root(graphId);
   const itemId = trail.at(-1) ?? '';
   const query = useMemo<BoardQuery>(() => ({
-    itemId, page, hiddenKinds: [], hiddenStatuses: [], componentPaths: paths,
-  }), [graphId, itemId, page, JSON.stringify(paths)]);
+    itemId, page, hiddenKinds: [], hiddenStatuses: [], componentPaths: paths, correctionsVersion,
+  }), [graphId, correctionsVersion, itemId, page, JSON.stringify(paths)]);
   useEffect(() => {
     if (sample || !scope || !graphId) return;
     const stop = new AbortController();

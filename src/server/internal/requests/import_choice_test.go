@@ -1,11 +1,14 @@
 package requests
 
 import (
+	"context"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -95,6 +98,58 @@ func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
 	}
 	req.Options[0].ComponentPaths = nil
 	if err := checkAsk(req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "products.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text,lead_agent_id text,import_start_commit text,deleted boolean,archived boolean,import_extras text);
+CREATE TABLE project_stages(project_id text,phase_id text);
+CREATE TABLE import_options(project_id text,parts text);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_choices(project_id text,kind text,request_id text);
+CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
+INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_SKIP"}');
+INSERT INTO project_stages VALUES('p','define');
+INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+			return err
+		}
+		req := &linkv1.AskOwnerRequest{ImportChoice: "products", Options: []*linkv1.QuestionOption{
+			{Label: "Site", Description: "Runs on the web.", ComponentPaths: []string{"web"}},
+			{Label: "Client", Description: "Runs on the desktop.", ComponentPaths: []string{"desktop"}},
+		}}
+		form := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: req.Options}}}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err == nil {
+			t.Fatal("a revised checklist cannot replace confirmed Extras")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_extras=''"); err != nil {
+			return err
+		}
+		var single bool
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery").Scan(&single); err != nil || !single {
+			t.Fatal("a refused checklist cleared the single-product finding", err)
+		}
+		if err := importForm(ctx, tx, "p", "lead", req, form); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery").Scan(&single); err != nil {
+			return err
+		}
+		if single {
+			t.Fatal("the accepted checklist left the single-product flag set")
+		}
+		return nil
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }

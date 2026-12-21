@@ -298,10 +298,12 @@ export interface BoardQuery {
   itemIds?: readonly string[] | undefined;
   /** The ordered inventory of files and folders to locate on this board. */
   componentPaths?: string[];
+  /** The watched correction version only identifies cached boards. */
+  correctionsVersion?: bigint;
   hiddenKinds: ArchitectureLinkKind[];
   hiddenStatuses: ArchitectureStatus[];
 }
-const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort(), query.itemIds ?? [], query.componentPaths ?? []]);
+const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort(), query.itemIds ?? [], query.componentPaths ?? [], query.correctionsVersion?.toString()]);
 
 /** The results of one search. */
 export interface SearchResult { hits: ArchitectureHit[]; total: number }
@@ -351,7 +353,7 @@ function openReader(scope: SessionScope, graphId: string): GraphReader {
     },
     boardNow: (query) => boards.get(boardKey(query)),
     board: (query, signal) => kept(boards, boardKey(query), async () => {
-      const { itemIds, ...rest } = query;
+      const { itemIds, correctionsVersion: _version, ...rest } = query;
       const { board } = await client.getArchitectureBoard({ graphId, ...rest, ...(itemIds?.length && { itemIds: [...itemIds] }) }, reading(scope, signal));
       if (!board) throw new Error(reason(undefined));
       return board;

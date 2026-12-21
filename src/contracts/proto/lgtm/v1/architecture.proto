@@ -502,6 +502,8 @@ message ArchitectureState {
   // The newest version of the repository's blueprint. Absent when the repository has none. It is
   // kept apart from the scanned graph and never replaces it.
   ArchitectureBlueprint blueprint = 10;
+  // Changes on each saved, replaced or removed correction, even when the graph keeps its identifier.
+  int64 corrections_version = 11;
 }
 
 // ArchitectureBlueprint is the newest version of the blueprint of a repository.

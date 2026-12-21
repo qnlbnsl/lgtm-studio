@@ -30,7 +30,7 @@ export function isImportProject(project: Project): boolean {
   return project.kind === 'import';
 }
 
-// A cancelled form stays unresolved until the lead replaces it and the owner answers.
+// A cancelled form waits for a replacement checklist or an explicit single-product finding.
 // The project keeps this distinction even when the request watch drops an old form.
 function productsDecision(s: State, project: Project) {
   const saved = project.importChoices?.find(c => c.kind === 'products');
@@ -42,6 +42,8 @@ function productsDecision(s: State, project: Project) {
     return scope && questionSubmission(scope, open.id)?.submitted ? 'answered' : 'pending';
   }
   if (saved?.answered || forms.some(r => r.status === 'answered')) return 'answered';
+  // The request watch can retain cancelled forms after the project has superseded them.
+  if (!saved && singleProduct(s, project)) return 'absent';
   return saved || forms.length ? 'pending' : 'absent';
 }
 

@@ -33,21 +33,19 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if extras != "" && req.ImportChoice != "environment" {
 		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
 	}
-	single, err := singleProductRecorded(ctx, tx, project)
-	if err != nil {
-		return err
-	}
-	if req.ImportChoice == "products" {
-		if single {
-			return askInvalid("The lead already recorded a single product. Continue without a Products question.")
-		}
-	} else if !single {
-		product, err := resolvedProducts(ctx, tx, project)
+	if req.ImportChoice != "products" {
+		single, err := singleProductRecorded(ctx, tx, project)
 		if err != nil {
 			return err
 		}
-		if product == nil {
-			return askInvalid("Record a single product with set_read_up or wait for the owner's Products answer before other import choices.")
+		if !single {
+			product, err := resolvedProducts(ctx, tx, project)
+			if err != nil {
+				return err
+			}
+			if product == nil {
+				return askInvalid("Record a single product with set_read_up or wait for the owner's Products answer before other import choices.")
+			}
 		}
 	}
 	if parts != "" && req.ImportChoice != "products" {
@@ -62,6 +60,18 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.open FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
  WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if req.ImportChoice == "products" {
+			// The accepted checklist supersedes an earlier single-product finding.
+			// The project lock is held until both changes commit with the request.
+			tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=false
+                WHERE project_id=$1 AND part='products' AND single_product`, project)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 0 {
+				return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+			}
+		}
 		if req.ImportChoice == "testing" {
 			text, detail, e := testruns.StageQuestion(ctx, tx, project)
 			if e != nil {

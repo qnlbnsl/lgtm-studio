@@ -5,10 +5,11 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ArchitectureCorrectionKind, ArchitectureService } from '@lgtm/api/architecture';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestAnswerer, RequestOutcome, RequestService, RequestState, type RequestSchema } from '@lgtm/api/requests';
 import { expect, test } from '@playwright/test';
-import { Code, ConnectError } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
 import { architectureSample, architectureWorkspace } from '../../mock-server/src/architecture-workspace';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
@@ -52,7 +53,7 @@ test('a card of the map holds a path when it is the path or lies above or below 
 });
 
 /** Serves the sample architecture with the import project, and the requests that `feed` yields one list after another. */
-async function open(page: import('@playwright/test').Page, website: Parameters<typeof serveWebsite>[0], feed: (signal: AbortSignal) => AsyncGenerator<MessageInitShape<typeof RequestSchema>[]>, use: (ctx: { refresh: () => void; step: import('@playwright/test').Locator; answer: ReturnType<typeof controlledAgentUnary<typeof RequestService.method.answerRequest.input, typeof RequestService.method.answerRequest.output>> }) => Promise<void>) {
+async function open(page: import('@playwright/test').Page, website: Parameters<typeof serveWebsite>[0], feed: (signal: AbortSignal) => AsyncGenerator<MessageInitShape<typeof RequestSchema>[]>, use: (ctx: { workspace: ReturnType<typeof architectureWorkspace>; refresh: () => void; step: import('@playwright/test').Locator; answer: ReturnType<typeof controlledAgentUnary<typeof RequestService.method.answerRequest.input, typeof RequestService.method.answerRequest.output>> }) => Promise<void>) {
   const web = await serveWebsite(website);
   const answer = controlledAgentUnary(RequestService.method.answerRequest);
   const workspace = architectureWorkspace({ stepMs: 0 });
@@ -78,7 +79,7 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
       await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); localStorage.setItem('lgtm-mock:panelOpen', 'false'); }, server.origin);
       await page.goto(web.origin + '/#/p/' + project.id + '/center');
       await page.getByRole('button', { name: /Products$/ }).click();
-      await use({ refresh: () => workspace.control.saveSample(repo.id), step: page.getByRole('region', { name: 'Products' }), answer });
+      await use({ workspace, refresh: () => workspace.control.saveSample(repo.id), step: page.getByRole('region', { name: 'Products' }), answer });
     } finally { await server.stop(); }
   } finally { await web.stop(); }
 }
@@ -207,21 +208,60 @@ siteTest('a graph refresh while inside Website reopens the root and keeps the pi
   });
 });
 
+siteTest('another tab can correct the same saved graph while Products is open or away', async ({ page, website }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
+  const main = 'web/src/main.tsx';
+  const inventory = ask('move', [{ ...products[0]!, componentPaths: [main] }, ...products.slice(1)]);
+  await open(page, website, once([inventory]), async ({ step, workspace }) => {
+    const api = createClient(ArchitectureService, createRouterTransport(workspace.routes));
+    const move = async (toItemId: string, id = '') => (await api.saveArchitectureCorrection({
+      repositoryId: repo.id, correction: { id, kind: ArchitectureCorrectionKind.MOVE, itemId: 'f:' + main, toItemId },
+    }, { headers: { 'Lgtm-Request-Key': 'move-' + (id || 'new') + '-' + toItemId.slice(2) } })).correction!;
+    const card = (id: string) => step.locator(`[data-id="a:${id}"]`);
+    await expect(card('web')).toHaveAttribute('data-mark', 'answer');
+    const saved = await move('a:ops');
+    await expect(card('ops')).toHaveAttribute('data-mark', 'answer');
+    await expect(card('web')).toHaveClass(/quiet/);
+    // Replacing the same correction keeps both graph identifier and correction count unchanged.
+    await move('a:legacy', saved.id);
+    await expect(card('legacy')).toHaveAttribute('data-mark', 'answer');
+    await expect(card('ops')).toHaveClass(/quiet/);
+    const center = page.url();
+    await page.goto(center.split('#')[0] + '#/p/' + project.id + '/questions/' + inventory.id);
+    await expect(page.locator('article.qd')).toBeVisible();
+    await move('a:ops', saved.id);
+    await page.goto(center);
+    await page.getByRole('button', { name: /Products$/ }).click();
+    await expect(card('ops')).toHaveAttribute('data-mark', 'answer');
+    await expect(card('legacy')).toHaveClass(/quiet/);
+  });
+});
+
 siteTest('an answer saved in Questions advances Products before the watch closes it', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
   await open(page, website, once([question]), async ({ step, answer }) => {
     await expect(step.getByRole('checkbox')).toHaveCount(3);
     const center = page.url();
     await page.goto(center.split('#')[0] + '#/p/' + project.id + '/questions/' + question.id);
-    await page.locator('article.qd').getByRole('button', { name: 'Send answer' }).click();
+    const doc = page.locator('article.qd');
+    await doc.getByRole('checkbox', { name: /Storefront/ }).uncheck();
+    await doc.getByRole('checkbox', { name: /Batch worker/ }).uncheck();
+    await doc.getByRole('checkbox', { name: /Old importer/ }).check();
+    await doc.getByRole('button', { name: 'Send answer' }).click();
     await expect.poll(() => answer.calls.length).toBe(1);
     await page.goto(center);
     await page.getByRole('button', { name: /Products$/ }).click();
     const proceed = step.getByRole('button', { name: /Continue with/ });
     await expect(proceed).toBeDisabled();
-    answer.calls[0]!.reply({ request: close(question, [{ options: [0, 1] }]) });
+    expect(answer.calls[0]!.body.answer).toMatchObject({ case: 'answers', value: { answers: [{ options: [2] }] } });
+    answer.calls[0]!.reply({ request: close(question, [{ options: [2] }]) });
     await expect(proceed).toBeEnabled();
-    await expect(step.getByRole('checkbox').first()).toBeDisabled();
+    await expect(proceed).toHaveText('Continue with 1 product');
+    await expect(step.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await expect(step.getByRole('checkbox', { name: /Old importer/ })).toBeChecked();
+    await expect(step.getByRole('checkbox', { name: /Old importer/ })).toBeDisabled();
+    await expect(step.locator('[data-id="a:legacy"]')).toHaveAttribute('data-mark', 'answer');
+    await expect(step.locator('[data-id="a:web"]')).toHaveClass(/quiet/);
     await proceed.click();
     await expect(page.getByRole('button', { name: /Extras$/ })).toHaveAttribute('aria-current', 'step');
     expect(answer.calls).toHaveLength(1);
@@ -259,6 +299,8 @@ siteTest('sample mode keeps the products, the answer and the map on the sample p
     await expect(step.getByRole('heading', { name: 'Products available for import' })).toBeVisible();
     await expect(step.getByRole('checkbox')).toHaveCount(3);
     await expect(step.getByRole('region', { name: 'Map of the repository' })).toBeVisible();
+    await expect(step.locator('.icp-role')).toHaveCount(5);
+    await expect(step.getByText('Example apps', { exact: true })).toBeVisible();
     await step.getByText('SDK samples', { exact: true }).click();
     await step.getByRole('button', { name: /Continue with/ }).click();
     await page.getByRole('button', { name: /Products$/ }).click();
@@ -267,7 +309,29 @@ siteTest('sample mode keeps the products, the answer and the map on the sample p
     await page.goto(web.origin + '/#/p/importlgtm/center');
     await page.getByRole('button', { name: /Products$/ }).click();
     await expect(step.getByRole('checkbox')).toHaveCount(4);
+    await expect(step.locator('.icp-role')).toHaveCount(8);
+    await expect(step.getByText('Agent runner', { exact: true })).toBeVisible();
     await expect(step.getByRole('checkbox', { checked: true })).toHaveCount(3);
     await expect(step.getByRole('region', { name: 'Map of the repository' }).locator('.archb-card.marked').first()).toBeVisible();
   } finally { await web.stop(); }
 });
+
+for (const ownText of ['', 'Public examples only.']) {
+  siteTest(`sample Questions keeps reverse-order picks ${ownText ? 'with' : 'without'} the owner’s words`, async ({ page, website }, info) => {
+    test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
+    const web = await serveWebsite(website);
+    try {
+      await page.addInitScript(() => { localStorage.setItem('lgtm-mock:panelOpen', 'false'); sessionStorage.setItem('lgtm:welcome-passed', '1'); });
+      await page.goto(web.origin + '/#/p/importatlas/questions/q-import-products');
+      await page.getByRole('button', { name: 'Use sample data' }).click();
+      const doc = page.locator('article.qd');
+      await doc.getByRole('checkbox', { name: /API reference/ }).check();
+      await doc.getByRole('checkbox', { name: /SDK samples/ }).check();
+      if (ownText) await doc.getByRole('textbox').fill(ownText);
+      await doc.getByRole('button', { name: 'Send answer' }).click();
+      await expect(doc.getByRole('checkbox', { checked: true, disabled: true })).toHaveCount(2);
+      await expect(doc.locator('.qd-choices li:has(.qd-tick) b')).toHaveText(ownText ? [ownText] : []);
+      await expect(doc.getByText(/API reference, SDK samples/)).toHaveCount(0);
+    } finally { await web.stop(); }
+  });
+}

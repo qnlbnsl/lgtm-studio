@@ -565,6 +565,10 @@ test('a correction is saved, shown on boards and items, replaced and removed', a
   assert.equal((await api.getArchitectureItem({ graphId, itemId: 'a:web' })).item!.corrections.length, 1);
   assert.equal((await stateOf(api, repositoryId)).graph!.corrections, 1);
   await api.saveArchitectureCorrection({ repositoryId, correction: { id: saved.id, kind: CorrectionKind.RENAME, itemId: 'a:web', text: 'Storefront' } }, key());
+  const replaced = await stateOf(api, repositoryId);
+  assert.equal(replaced.graph!.id, graphId);
+  assert.equal(replaced.graph!.corrections, 1);
+  assert.equal(replaced.correctionsVersion, 2n);
   const gone = (await api.saveArchitectureCorrection({ repositoryId, correction: { kind: CorrectionKind.NOTE, itemId: 'a:removed-long-ago', text: 'Kept.' } }, key())).correction!;
   assert.equal(gone.applied, false);
   const { graph: summary } = await api.getArchitectureGraph({ repositoryId });

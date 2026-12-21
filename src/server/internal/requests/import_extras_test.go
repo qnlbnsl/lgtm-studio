@@ -150,15 +150,15 @@ func TestSingleProductExtrasInventory(t *testing.T) {
 	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',
 	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2},{"name":"packages/ui","screens":1}]}' WHERE id=$1`, f.project)
 	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,single_product) VALUES($1,'products',true)`, f.project)
+	if _, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?", ImportChoice: "coverage"}); err != nil {
+		t.Fatal(err)
+	}
 	_, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which products?", ImportChoice: "products", Options: []*link.QuestionOption{
 		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}},
 		{Label: "Kit", Description: "Shared components.", ComponentPaths: []string{"packages/ui"}},
 	}})
-	if err == nil || !strings.Contains(err.Error(), "single product") {
-		t.Fatal("the recorded product must exclude another checklist", err)
-	}
-	if _, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?", ImportChoice: "coverage"}); err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "already waiting") {
+		t.Fatal("the open coverage question must prevent a competing checklist", err)
 	}
 	err = f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		got, err := readExtrasInventory(ctx, tx, f.project)
