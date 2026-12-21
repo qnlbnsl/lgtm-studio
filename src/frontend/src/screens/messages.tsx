@@ -9,7 +9,7 @@ import {
   useQuery,
 } from '../lib';
 import {
-  agentOf, teamOf, teamName, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
+  agentOf, teamOf, teamName, workerArchive, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
   requestLabel, taskByLabel, HARNESSES, permissionModesOf, machineOf, agentLabel, KIND_LABEL, subLabel,
   taskPath, CONTEXT_WARN_PERCENT, USAGE_WARN_PERCENT,
 } from '../data';
@@ -834,6 +834,7 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   work.useTeams(s, real ? project.id : null);
   work.useMessages(s, real ? project.id : null);
   const now = useNow(15_000);
+  const [history, setHistory] = useState(false);
   const [view, setView] = useState(() => persist('agentsView', 'lanes')); const [team, setTeam] = useState<Id | null>(null);
   const [receipt, setReceipt] = useState<{ id: Id; name: string }>();
   const send: Nudge = async (agent) => {
@@ -844,9 +845,13 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   const all = agentsOfProject(s, project.id); const teams = s.teams.filter((t) => t.project === project.id);
   const filter = !real || team === 'none' || teams.some((t) => t.id === team) ? team : null;
   // The project's lead is project-wide. Its own team ID also identifies its team's work and peers.
-  const agents = filter === 'none' ? all.filter((a) => !a.team || (real && a.id === project.lead && a.team === project.lead))
-    : filter ? all.filter((a) => a.team === filter) : all;
-  const sits = new Map(all.map((a) => [a.id, situation(s, a, now)]));
+  const inArchive = workerArchive(s);
+  const archived = s.agents.filter((a) => a.project === project.id && inArchive(a));
+  const showHistory = history && archived.length > 0;
+  const roster = showHistory ? archived.sort((a, b) => b.startedAt - a.startedAt) : all;
+  const agents = filter === 'none' ? roster.filter((a) => !a.team || (real && a.id === project.lead && a.team === project.lead))
+    : filter ? roster.filter((a) => a.team === filter) : roster;
+  const sits = new Map((showHistory ? all.concat(agents) : all).map((a) => [a.id, situation(s, a, now)]));
   const inLane = (id: string) => agents.filter((a) => sits.get(a.id)!.lane === id);
   const working = all.filter((a) => real ? sits.get(a.id)?.lane === 'working' : a.state === 'working').length; const needs = all.filter((a) => sits.get(a.id)!.lane === 'needs').length;
   const stuck = all.filter((a) => sits.get(a.id)!.stalled).length;
@@ -879,10 +884,12 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
       </div>
     </dl>
     <div class="ag-bar">
-      <div class="seg" role="group" aria-label={tx('messages.agents_tab.layout')}>
+      {archived.length > 0 && <button type="button" class={cx('btn sm', showHistory && 'on')} aria-pressed={showHistory}
+        onClick={() => setHistory(!showHistory)}>{tx('messages.agents_tab.archived', { count: archived.length })}</button>}
+      {!showHistory && <div class="seg" role="group" aria-label={tx('messages.agents_tab.layout')}>
         <button type="button" aria-pressed={view === 'lanes'} onClick={() => pick('lanes')}><Icon name="rows-2" size={13} />{tx('messages.agents_tab.lanes')}</button>
         <button type="button" aria-pressed={view === 'table'} onClick={() => pick('table')}><Icon name="table-2" size={13} />{tx('messages.agents_tab.table')}</button>
-      </div>
+      </div>}
       <Menu class={cx('btn sm', filter && 'on')} label={tx('messages.agents_tab.filter_by_team')} trigger={<>
         <Icon name="users" size={13} />
         <span>{filter === 'none' ? noTeam : filter ? teamName(teamOf(s, filter)) : tx('messages.agents_tab.all_teams')}</span>
@@ -894,7 +901,7 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
       </a></span>}
     </div>
     {!agents.length ? <Empty title={filter ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />
-      : view === 'table' ? <AgentTable s={s} agents={agents} now={now} sits={sits} send={send} />
+      : showHistory || view === 'table' ? <AgentTable s={s} agents={agents} now={now} sits={sits} send={send} />
       : <div class="lanes" data-main>
         {LANES.map((l) => { const list = inLane(l.id);
         return <section key={l.id} class={cx('lane', l.tone, !list.length && 'none')} aria-label={l.name}>

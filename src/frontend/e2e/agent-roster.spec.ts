@@ -248,12 +248,18 @@ rosterTest('G3 replays a lost nudge receipt and reflects only watched configurat
   await expect(roster.getByRole('link', { name: 'Question queued for Waiting worker' })).toHaveAttribute('href', `#${root}/message-board/post/${post.id}`);
   await expect(row.locator('.ws')).toHaveText('Waiting');
 
+  const archive = roster.getByRole('button', { name: 'Archived workers (1)' });
+  await expect(roster.getByRole('row', { name: /Stopped worker/ })).toHaveCount(0);
+  await archive.click();
+  await expect(row).toHaveCount(0);
+  await expect(roster.getByRole('link', { name: 'Open chat with Stopped worker' })).toHaveAttribute('href', '#' + root + '/conversation/' + stopped.id);
   await menu('Nudge', stopped);
   await expect.poll(() => rig.nudge.calls.length).toBe(3);
   expect(rig.nudge.calls[2]?.body.toAgentIds).toEqual([stopped.id]);
   expect(rig.nudge.calls[2]?.reply({ post: { ...post, id: 'roster-stopped-post', sequence: 2n, toAgentIds: [stopped.id] } })).toBe(true);
   await expect(roster.getByRole('link', { name: 'Question queued for Stopped worker' })).toBeVisible();
   await expect(roster.getByRole('row', { name: /Stopped worker/ })).toContainText('Stopped');
+  await archive.click();
 
   await menu('Full access');
   await expect.poll(() => rig.level.calls.length).toBe(1);

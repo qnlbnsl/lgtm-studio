@@ -18,9 +18,9 @@ import (
 // ImportReview matches only a project lead reviewing its own submitted team.
 // The starter cannot supply the acceptance criteria or the review instructions.
 type ImportReview struct {
-	Sprint, Brief string
-	Submission    int
-	Scope         [32]byte
+	Sprint, Brief, Previous string
+	Submission              int
+	Scope                   [32]byte
 }
 
 func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string) (ImportReview, error) {
@@ -28,13 +28,13 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	var project, goal, evidence string
 	var busy bool
 	err := tx.QueryRow(ctx, `
- SELECT s.id,s.project_id,s.goal,o.number,o.text,EXISTS(SELECT 1 FROM import_reviews r JOIN agents a ON a.id=r.worker_id
+ SELECT s.id,s.project_id,s.goal,o.number,o.text,coalesce(s.repair_reviewer_id,''),EXISTS(SELECT 1 FROM import_reviews r JOIN agents a ON a.id=r.worker_id
  WHERE r.sprint_id=s.id AND a.state NOT IN ('stopped','failed'))
  FROM projects p JOIN teams t ON t.project_id=p.id
  JOIN sprints s ON s.project_id=p.id AND s.id=ANY(t.sprint_ids)
  JOIN sprint_outputs o ON o.sprint_id=s.id AND o.number=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')
  WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
- AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived`, lead, subject).Scan(&r.Sprint, &project, &goal, &r.Submission, &evidence, &busy)
+ AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived`, lead, subject).Scan(&r.Sprint, &project, &goal, &r.Submission, &evidence, &r.Previous, &busy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A generic reviewer cannot apply an import verdict. Do not spend a
 		// review turn on a team whose assigned deliverable already passed.
@@ -151,6 +151,9 @@ Read each assigned record with read_design_record using kind design or mockups. 
 }
 
 func (r ImportReview) Bind(ctx context.Context, tx *store.Tx, worker string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM worker_retirements WHERE agent_id=$1", worker); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "UPDATE import_browser_waits SET waiting=0 WHERE sprint_id=$1", r.Sprint); err != nil {
 		return err
 	}
@@ -266,6 +269,12 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	next := "collect"
 	if pass {
 		next = "done"
+	}
+	if err = retireWorker(ctx, tx, worker); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE sprints SET repair_reviewer_id=CASE WHEN $3 AND repair_reviewer_id IS DISTINCT FROM $2 THEN $2::text END WHERE id=$1`, id, worker, !pass && !retry); err != nil {
+		return false, err
 	}
 	if _, err = tx.Exec(ctx, "DELETE FROM import_reviews WHERE worker_id=$1", worker); err != nil {
 		return false, err

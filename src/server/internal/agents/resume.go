@@ -134,7 +134,9 @@ func (s *Service) resumeAgent(ctx context.Context, tx *store.Tx, agentID, messag
 
 // resumeRequest says how a final agent resumes.
 type resumeRequest struct {
-	modelRetry *webv1.ModelResolution
+	// A review repair uses a new, independently resolved assignment.
+	reviewLead, reviewStartPoint string
+	modelRetry                   *webv1.ModelResolution
 	// message is the owner's message. It is empty for the carry-on message of LGTM Studio.
 	message string
 	// automatic is a resume that LGTM Studio begins by itself after a restart of the machine or
@@ -200,6 +202,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		return 0, err
 	}
 	hadSession := lead.sessionID != nil
+	if req.reviewLead != "" && (!hadSession || role != "reviewer" || lead.state != "stopped") {
+		return 0, errResumeSessionChanged
+	}
 	handoff := req.handoffMode != nil
 	if retired {
 		return 0, errResumeTransferred
@@ -267,7 +272,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var resolution *webv1.ModelResolution
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
-		exactStart := chatID != "" || req.crash && recovering
+		exactStart := chatID != "" || req.crash && recovering || req.reviewLead != ""
 		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, exactStart)
 		if err != nil {
 			return 0, err
@@ -309,7 +314,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if !handoff && priorPlacement != nil && savedSignIn != "" &&
 			savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
 			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
-			keep := chatID != "" || recovering || req.automatic && req.withoutTurn
+			keep := chatID != "" || recovering || req.automatic && req.withoutTurn || req.reviewLead != ""
 			if !keep && hadSession && req.modelRetry == nil {
 				// A manual resume can also follow a verified background refresh.
 				keep, err = modelpolicy.VerifiedSessionRenewal(ctx, tx, lead.harness, priorPlacement, resolution.Placement)
@@ -367,7 +372,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	}
 	// A restart of a saved session must never fall back to a new conversation with the
 	// original goal. Leave the saved session and its history for the owner.
-	if (recovering || req.automatic && req.withoutTurn) && lead.resumeOpensNewSession() {
+	if (req.reviewLead != "" || recovering || req.automatic && req.withoutTurn) && lead.resumeOpensNewSession() {
 		return 0, errResumeSessionChanged
 	}
 	// The writer fence grows with each start of a change and with each start of an agent that has
@@ -398,6 +403,12 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		folder, err = s.resumeFolder(ctx, tx, agentID, machineID, start)
 		if err != nil {
 			return 0, err
+		}
+		if req.reviewStartPoint != "" {
+			if start.WorktreeBranch == nil {
+				return 0, errResumeSessionChanged
+			}
+			start.WorktreeStartPoint = proto.String(req.reviewStartPoint)
 		}
 		// A resume carries the project's read-only folders as they are now. Stage 2, part 12, rule 51d.
 		if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
@@ -461,7 +472,7 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 	}
 
 	start.SignInId = startSignInID(signIn)
-	if (chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
+	if (req.reviewLead != "" || chatID != "" || recovering || req.automatic && req.withoutTurn) && start.GetSignInId() != savedSignIn {
 		return 0, errResumeSessionChanged
 	}
 	if (handoff || mode == modeInteractive && lead.sessionID != nil) && start.GetSignInId() != savedSignIn {
@@ -519,6 +530,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		}
 	}
 	origin := ownerMessage
+	if req.reviewLead != "" {
+		origin = MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: req.reviewLead}
+	}
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
@@ -659,6 +673,22 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		start.OpeningTurn = uint64(lastItem + 2)
 	}
 
+	if !handoff && pooledRole(role) {
+		var parent string
+		if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agentID).Scan(&parent); err != nil {
+			return 0, err
+		}
+		_, label, _ := workerRole(agentRoles[role])
+		next, e := workerLabel(ctx, tx, lead.projectID, parent, role, label, name)
+		if e != nil {
+			return 0, e
+		}
+		if next != name {
+			if _, e = tx.Exec(ctx, "UPDATE agents SET name=$2 WHERE id=$1", agentID, next); e != nil {
+				return 0, e
+			}
+		}
+	}
 	// A resume composes the instructions, the guardrail text and the agent files as they are now,
 	// so a change since the earlier start reaches it. Stage 2, part 10, rule 36.
 	var instructions roles.Instructions

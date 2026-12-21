@@ -6077,3 +6077,11 @@ Found on 2026-12-20 during the replay checks. State: Fixed in the server test.
 In Personal and Connect, the contract added checkout repair as the 53rd tool.
 The test still expected 52 tools, so it stopped before checking each request.
 The test now expects 53 tools and still requires a review when the count changes.
+
+## 2506. Archiving a stopped worker could hide an unfinished task from its lead
+
+Found and fixed on 2026-12-20 during the isolated review of worker history.
+In Personal and Connect, the first filter hid every stopped worker even when it held a task.
+The worker list and the website now keep that worker visible until the task is released.
+The sample website uses the same rule for its local tasks.
+The worker history tests check visibility before and after the release of a claim.

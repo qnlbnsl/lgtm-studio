@@ -306,7 +306,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			}
 		}
 		permission := webv1.PermissionLevel(request.GetPermissionLevel())
-		if verification.Sprint != "" {
+		if verification.Sprint != "" || (permission == 0 && request.GetTaskId() != "" && request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER) {
 			permission = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		}
 		// A reviewer of a review task gets a harness of another vendor than the reviewed work's.
@@ -343,7 +343,21 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				assignment = subject
 			}
 		}
-		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
+		previous := verification.Previous
+		if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER && request.GetTaskId() != "" && p.work() != nil {
+			previous, err = board.RepairWorker(ctx, tx, request.GetTaskId())
+			if err != nil {
+				return nil, err
+			}
+		}
+		if previous != "" {
+			const intro = "Recheck the prior findings on the current submission. Collect fresh evidence and check for regressions. Use the new task and its acceptance criteria.\n\n"
+			if len(task)+len(intro) <= maxFirstMessageBytes {
+				task = intro + task
+			}
+		}
+		start := agents.WorkerStart{
+			PreviousReviewer: previous,
 			DiscoveryPart:    request.GetDiscoveryPart(),
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
 			LeadID: leadID,
@@ -359,7 +373,41 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			Branch:            request.Branch,
 			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
-		})
+		}
+		var started agents.StartedWorker
+		var label *string
+		// Reassignment, its model binding and the message share one savepoint.
+		// A stale process cannot retain a claim if continuation is refused.
+		launch := func(child *store.Tx) error {
+			var e error
+			started, e = p.workers.StartWorker(ctx, child, machineID, start)
+			if e != nil || !started.Continuing {
+				return e
+			}
+			assigned, e := p.work().AssignTask(ctx, child, leadID, &linkv1.AssignTaskRequest{TaskId: request.GetTaskId(), WorkerId: started.ID})
+			if e != nil {
+				return e
+			}
+			binding, e := p.work().AssignmentBinding(ctx, child, started.ID)
+			if e != nil {
+				return e
+			}
+			if _, e = p.workers.MessageWorker(agents.WithModelContinuation(ctx, binding), child, machineID, leadID, started.ID, task); e != nil {
+				return e
+			}
+			label = proto.String(assigned.Label)
+			started.Resolution = assigned.Resolution
+			return nil
+		}
+		if previous != "" {
+			err = tx.Savepoint(ctx, launch)
+			if err != nil && started.Continuing {
+				start.PreviousReviewer = ""
+				started, err = p.workers.StartWorker(ctx, tx, machineID, start)
+			}
+		} else {
+			started, err = p.workers.StartWorker(ctx, tx, machineID, start)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -373,9 +421,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 		}
-		label, err := p.holdStartTask(ctx, tx, leadID, request, started.ID)
-		if err != nil {
-			return nil, err
+		if !started.Continuing {
+			label, err = p.holdStartTask(ctx, tx, leadID, request, started.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if request.SprintId != nil {
 			// The project lead's team lead gets its team, which holds the sprint.

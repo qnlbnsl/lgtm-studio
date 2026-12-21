@@ -2637,6 +2637,7 @@
   "messages.agents_tab.agents": "agents",
   "messages.agents_tab.all_printing": "all printing",
   "messages.agents_tab.all_teams": "All teams",
+  "messages.agents_tab.archived": "Archived workers ({count})",
   "messages.agents_tab.filter_by_team": "Filter by team",
   "messages.agents_tab.gb_turns": "{gb} turns",
   "messages.agents_tab.lanes": "Lanes",

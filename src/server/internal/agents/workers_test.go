@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -389,5 +391,89 @@ func requireWorkerRefusal(t *testing.T, err error, kind linkv1.ToolRefusalKind) 
 	var refusal *WorkerRefusal
 	if !errors.As(err, &refusal) || refusal.Kind != kind || refusal.Sentence == "" {
 		t.Fatalf("The request returned %v, want a refusal of kind %s.", err, kind)
+	}
+}
+
+func TestWorkerHistory(t *testing.T) {
+	t.Run("shared", func(t *testing.T) { testWorkerHistory(t, true) })
+	t.Run("private", func(t *testing.T) { testWorkerHistory(t, false) })
+}
+func testWorkerHistory(t *testing.T, shared bool) {
+	f := newWorkersFixture(t, 6)
+	r := WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: "Check the submission.", Harness: "claude", InLeadCheckout: true, PermissionLevel: webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY}
+	if !shared {
+		r.InLeadCheckout = false
+		r.Review = &ReviewChoice{SubjectVendor: "openai", StartPoint: strings.Repeat("b", 40)}
+	}
+	first, err := f.start(t, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := f.workerReport(t, first)
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, worker.machine, worker.started(worker.run))
+	})
+	if err := f.db.Migrate(t.Context(), append(workersParts(), board.Migrations())...); err != nil {
+		t.Fatal(err)
+	}
+	b := board.New(f.db, f.registry, nil)
+	storetest.Exec(t, f.observer, "INSERT INTO worker_retirements(agent_id) VALUES ($1)", worker.agent)
+	var stops int
+	stop := func(ctx context.Context, tx *store.Tx, machine, lead, id string) error {
+		stops++
+		return f.service.StopWorker(ctx, tx, machine, lead, id)
+	}
+	if err := b.RetireCompleted(t.Context(), stop); err != nil || stops != 0 {
+		t.Fatalf("working reviewer stopped: %d (%v)", stops, err)
+	}
+	f.turnEnd(t, worker, worker.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	for range 2 {
+		if err := b.RetireCompleted(t.Context(), stop); err != nil || stops != 1 {
+			t.Fatalf("idle reviewer should stop once: %d (%v)", stops, err)
+		}
+	}
+	f.apply(t, worker.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, worker.machine, worker.ended(worker.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	if list, err := ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 0 {
+		t.Fatalf("active workers: %v (%v)", list, err)
+	}
+	f.service.WorkerBoard = b
+	storetest.Exec(t, f.observer, `INSERT INTO sprints (id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+	VALUES ('s',$1,'repo',1,'Review','Review',1,'build',1,1,'{}','',decode(repeat('00',32),'hex'))`, first.ProjectID)
+	storetest.Exec(t, f.observer, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,holder_agent_id,added_by_owner,files_changed)
+	VALUES ('repair',$1,'s',1,'Review','Check',3,'{}','{}','',1,'blocked',$2,false,'{}')`, first.ProjectID, first.ID)
+	if list, err := f.service.ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 1 || list[0].ID != first.ID {
+		t.Fatalf("lost stopped holder: %v (%v)", list, err)
+	}
+	storetest.Exec(t, f.observer, "UPDATE tasks SET state='queued',holder_agent_id=NULL WHERE id='repair'")
+	if list, err := f.service.ListWorkers(t.Context(), f.observer, r.LeadID); err != nil || len(list) != 0 {
+		t.Fatalf("retained released holder: %v (%v)", list, err)
+	}
+	if _, err := WorkerOf(t.Context(), f.observer, r.LeadID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.start(t, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Name != first.Name || other.ID == first.ID || f.lastStart(t).GetResumeSessionId() != "" {
+		t.Fatal("Unrelated work did not get a clean session in the released position.")
+	}
+	if !shared {
+		r.Review.StartPoint = strings.Repeat("d", 40)
+	}
+	r.PreviousReviewer = first.ID
+	r.Task = "Verify the repair using new evidence."
+	again, err := f.start(t, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := f.lastStart(t)
+	if !shared && (start.GetWorktreeStartPoint() != r.Review.StartPoint || start.GetWorktreeBranch() == "" || start.GetWorktreeBranch() == *first.Branch) {
+		t.Fatal("The private reviewer did not start on a clean branch at the repaired commit.")
+	}
+	if again.ID != first.ID || again.StartID == first.StartID || again.Name == other.Name || start.GetResumeSessionId() != "scripted-session" || start.GetGoal() != r.Task || start.OpeningTurn <= 1 {
+		t.Fatalf("Review did not resume separately: %s %s turn %d, resumed %t", again.ID, again.Name, start.OpeningTurn, start.GetResumeSessionId() != "")
 	}
 }
