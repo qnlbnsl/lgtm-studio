@@ -520,6 +520,7 @@ function base(mode: 'sample' | 'empty' | 'live'): Pick<State, 'prefs' | 'drafts'
       // Whether the terminal panel is open under a project's view.
       termOpen: persist('termOpen', false),
       // The widgets that the owner hid, placed and widened on the command center. A project's command center is its repository's.
+      projectCenter: persist<Prefs['projectCenter']>('projectCenter', null),
       repoCenterHidden: persist<string[]>('repoCenterHidden', []),
       repoCenterOrder: persist<string[]>('repoCenterOrder', []),
       repoCenterWide: persist<Record<string, boolean>>('repoCenterWide', {}),

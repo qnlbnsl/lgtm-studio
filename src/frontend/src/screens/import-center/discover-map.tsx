@@ -11,6 +11,7 @@ import { architectureOffered, graphReader, watchArchitecture } from '../../serve
 import { captureSession } from '../../server/sync';
 import type { Project, State } from '../../types';
 import { t } from '../../texts';
+import { sampleFiles, sampleProducts } from './discovery-sample';
 import { BoardView } from '../architecture/board';
 import { HOME, placeAddress, type Place } from '../architecture/place';
 
@@ -25,7 +26,7 @@ function preview(name: string, products: string[]) {
 }
 
 // A running scan has observed imports, but no reviewed boundaries or graph address.
-function scanBoard(name: string, facts: ArchitecturePreview) {
+export function scanBoard(name: string, facts: ArchitecturePreview) {
   const board = preview(name, []);
   board.cards = [];
   const files = new Map(facts.files.map(f => [f.path, f]));
@@ -37,7 +38,7 @@ function scanBoard(name: string, facts: ArchitecturePreview) {
     const id = 'preview:' + ids.size;
     ids.set(label, id);
     board.cards.push(create(ArchitectureCardSchema, {
-      id, label, kind: file ? Kind.FILE : Kind.AREA, entryPoint: file?.entryPoint,
+      id, label, path: file?.path, kind: file ? Kind.FILE : Kind.AREA, entryPoint: file?.entryPoint,
     }));
     return id;
   };
@@ -56,15 +57,17 @@ function scanBoard(name: string, facts: ArchitecturePreview) {
 function sampleMap(project: Project, name: string, jobId: string, tick: number) {
   const billing = project.id === 'importbilling';
   const atlas = project.id === 'importatlas';
-  const products = billing ? ['Billing API', 'Invoice worker'] : atlas ? ['Documentation site', 'SDK samples', 'API reference']
+  const fresh = jobId === 'sample-' + project.id;
+  const scanning = fresh && project.importDiscovery?.some(part => part.state === 'working');
+  const products = fresh ? sampleProducts.map(p => p.label) : billing ? ['Billing API', 'Invoice worker'] : atlas ? ['Documentation site', 'SDK samples', 'API reference']
     : ['Web app', 'Server', 'Client', 'Command line'];
   const board = preview(name, products);
-  const additions = billing ? ['Payments', 'Invoice templates', 'Accounts'] : atlas ? ['Markdown parser', 'Theme'] : ['Contracts', 'Workflows'];
+  const additions = fresh ? ['UI kit', 'SDK'] : billing ? ['Payments', 'Invoice templates', 'Accounts'] : atlas ? ['Markdown parser', 'Theme'] : ['Contracts', 'Workflows'];
   board.cards.forEach((card, i) => {
     card.areaKind = i === 0 ? (billing ? Area.SERVICE : Area.INTERFACE) : Area.WORKER;
     card.entryPoint = true;
   });
-  const visible = billing ? tick + 1 : additions.length;
+  const visible = scanning ? 1 : billing ? tick + 1 : additions.length;
   additions.slice(0, visible).forEach((label, i) => {
     board.cards.push(create(ArchitectureCardSchema, { id: 'a:lib' + i, kind: Kind.AREA, label, areaKind: Area.LIBRARY }));
   });
@@ -76,21 +79,36 @@ function sampleMap(project: Project, name: string, jobId: string, tick: number) 
       parts: [{ kind: Link.IMPORT, observed: inferred ? 0 : 1, inferred: inferred ? 1 : 0 }],
     }));
   });
+  const filesTotal = fresh ? sampleFiles : billing ? 1180 : atlas ? 640 : 2310;
   const job = create(ArchitectureJobSchema, {
-    id: jobId, repositoryId: project.repo, state: billing ? ArchitectureJobState.RUNNING : ArchitectureJobState.SUCCEEDED,
-    filesTotal: billing ? 1180 : atlas ? 640 : 2310, filesDone: billing ? 412 + tick * 94 : atlas ? 640 : 2310,
-    activity: ['Reading services/payments', 'Reading templates/invoices', 'Reading packages/accounts'][tick],
+    id: jobId, repositoryId: project.repo, state: billing || scanning ? ArchitectureJobState.RUNNING : ArchitectureJobState.SUCCEEDED,
+    filesTotal, filesDone: scanning ? 412 : billing ? 412 + tick * 94 : filesTotal,
+    activity: scanning ? 'Reading apps/web' : ['Reading services/payments', 'Reading templates/invoices', 'Reading packages/accounts'][tick],
   });
   return { board, job, products, tools: billing ? ['Go', 'Docker Compose'] : atlas ? ['pnpm', 'Vite'] : ['Go', 'pnpm', 'Vite'] };
 }
 
-export function useDiscoveryMap(s: State, project: Project, name: string, jobId: string, single: boolean) {
-  const real = s.server.agentMode;
+// Both steps follow the assignment even if a different analysis becomes the latest one.
+export function useImportScan(real: boolean, repositoryId: string, jobId: string) {
   const scope = real ? captureSession() : null;
   const [snapshot, setSnapshot] = useState<{ scope: typeof scope; state: ArchitectureState }>();
-  const state = snapshot?.scope === scope && snapshot.state.repositoryId === project.repo ? snapshot.state : undefined;
-  const [saved, setSaved] = useState<{ scope: typeof scope; board: ArchitectureBoard; graph: ArchitectureGraph }>();
   const [error, setError] = useState('');
+  const state = snapshot?.scope === scope && snapshot.state.repositoryId === repositoryId ? snapshot.state : undefined;
+  useEffect(() => {
+    setError('');
+    if (!scope || !jobId || !architectureOffered()) return;
+    return watchArchitecture(scope, repositoryId, value => { setSnapshot({ scope, state: value }); setError(''); }, setError);
+  }, [scope, repositoryId, jobId]);
+
+  const job = jobId && state?.job?.id === jobId ? state.job : undefined;
+  const info = jobId && state ? [state.graph, ...state.history].find(g => g?.jobId === jobId) : undefined;
+  return { scope, state, job, info, error };
+}
+
+export function useDiscoveryMap(s: State, project: Project, name: string, jobId: string, single: boolean) {
+  const real = !!s.server.agentMode;
+  const { scope, state, job, info, error } = useImportScan(real, project.repo, jobId);
+  const [saved, setSaved] = useState<{ scope: typeof scope; board: ArchitectureBoard; graph: ArchitectureGraph }>();
   const [unavailable, setUnavailable] = useState('');
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -99,13 +117,6 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
       return () => clearTimeout(timer);
     }
   }, [real, project.id, tick]);
-  useEffect(() => {
-    if (!scope || !jobId || !architectureOffered()) return;
-    return watchArchitecture(scope, project.repo, value => { setSnapshot({ scope, state: value }); setError(''); }, setError);
-  }, [scope, project.repo, jobId]);
-
-  const job = jobId && state?.job?.id === jobId ? state.job : undefined;
-  const info = jobId && state && [state.graph, ...state.history].find(g => g?.jobId === jobId);
   const graphId = info ? info.id : '';
   const rootId = info ? info.rootId : '';
   useEffect(() => {
@@ -135,7 +146,7 @@ export function useDiscoveryMap(s: State, project: Project, name: string, jobId:
     return () => { current = false; clearTimeout(timer); };
   }, [scope, project.repo, graphId, rootId]);
 
-  const sample = useMemo(() => real ? null : sampleMap(project, name, jobId, tick), [real, project.id, name, jobId, tick]);
+  const sample = useMemo(() => real ? null : sampleMap(project, name, jobId, tick), [real, project.id, name, jobId, tick, project.importDiscovery?.find(p => p.part === 'architecture')?.state]);
   const match = graphId && saved?.scope === scope && saved.graph.info?.id === graphId ? saved : undefined;
   const options = s.requests.findLast(r => r.project === project.id && r.importChoice === 'products')?.options;
   const labelsOffered = project.importChoices?.find(c => c.kind === 'products')?.productLabels;

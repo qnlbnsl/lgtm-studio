@@ -31,7 +31,11 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
-import { addonsOffered, watchAddons } from '../server/addons';
+import { WidgetBody } from './home/widgets';
+import { isSize, nearestSize, offeredSizes, span } from './home/layout';
+import type { Placement } from './home/saves';
+import './home/home.css';
+import { addonsOffered, watchAddons, watchCommandCenters, type WidgetEntry } from '../server/addons';
 import { Recommendations } from './recommendations';
 import { ProjectAcceptance } from './acceptance';
 import { MainBranch } from './main-branch';
@@ -107,10 +111,11 @@ function Shares({ rows, unit }: { rows: { name: string; to?: string; value: numb
 /** What a widget knows about its place on the grid. The grid sets it; a widget only reads it. */
 interface Slot { edit: boolean; wide: boolean | undefined; first: boolean; last: boolean; move: (by: number) => void; size: (wide: boolean) => void; hide: () => void }
 const SlotOf = createContext<Slot | null>(null);
-interface WidgetProps { title: string; n?: number | undefined; tone?: string | undefined; to?: string | undefined; end?: ComponentChildren; wide?: boolean; children?: ComponentChildren }
-function Widget({ title, n, tone, to, end, wide, children }: WidgetProps) {
+interface WidgetProps { columns?: number; height?: number; title: string; n?: number | undefined; tone?: string | undefined; to?: string | undefined; end?: ComponentChildren; wide?: boolean; children?: ComponentChildren }
+function Widget({ columns, height, title, n, tone, to, end, wide, children }: WidgetProps) {
   const slot = useContext(SlotOf); const isWide = slot?.wide ?? !!wide; const edit = !!slot?.edit;
-  return <section class={cx('cc-w', isWide && 'wide', tone === 'warn' && !!n && 'waits', edit && 'edit')} aria-label={title}>
+  return <section class={cx('cc-w', isWide && 'wide', tone === 'warn' && !!n && 'waits', edit && 'edit')} aria-label={title}
+    style={columns || height ? { '--cc-span': columns, height: height ? height + 'px' : undefined, overflow: 'auto' } : undefined}>
     <header class="cc-head">
       <h2>{to && !edit ? <a href={href(to)}>{title}<Icon name="chevron-right" size={13} /></a> : title}</h2>
       {n != null && n > 0 && <span class={cx('count', tone)}>{n}</span>}
@@ -236,7 +241,7 @@ function Recent({ s, p, now }: PW) {
 // ---- a project's command center --------------------------------------------------------
 // The owner chose the grid on 2026-11-24, out of three layouts. The order below is the order
 // on the grid. A wide widget takes two columns.
-type Named = { id: string; name: string };
+type Named = { id: string; name: string; entry?: WidgetEntry; placement?: Placement };
 // What the browser remembers about the command center: the widgets the owner hid, their order, and the ones made wide.
 const REPO_KEYS = { hidden: 'repoCenterHidden', order: 'repoCenterOrder', wide: 'repoCenterWide' } as const;
 // The command center of a project is the command center of its repository, filtered to the project.
@@ -245,10 +250,16 @@ const WHOLE_ONLY = new Set(['health', 'pulls', 'recommendations', 'projects-merg
 const PROJECT_ONLY = new Set(['progress', 'acceptance', 'sprints', 'checks', 'tasks', 'commits']);
 /** The owner's order, with any widget the owner has never placed at its usual place after it. */
 const orderOf = (s: State, all: Named[]): string[] => {
-  const known = new Set([...SAMPLE_WIDGETS, ...REAL_REPO_WIDGETS].map((x) => x.id));
-  const saved = (s.prefs[REPO_KEYS.order] || []).filter((id) => known.has(id));
-  return [...saved, ...all.map((x) => x.id).filter((id) => !saved.includes(id))];
+  // Keep unavailable entries in the order so a catalog refresh cannot erase a placement.
+  const order = [...(s.prefs.repoCenterOrder ?? [])];
+  for (const w of all) if (!w.entry && !order.includes(w.id)) order.push(w.id);
+  // The previous project grid saved its own positions. The shared order wins after a move.
+  s.prefs.projectCenter?.forEach(({ widget }, index) => {
+    if (!order.includes(widget) && all.some(w => w.entry && w.id === widget)) order.splice(index, 0, widget);
+  });
+  return order;
 };
+const visibleWidget = (s: State, w: Named) => (!w.entry || !!w.placement) && !s.prefs.repoCenterHidden?.includes(w.id);
 const setEdit = (on: boolean) => update((s) => { s.ui.ccEdit = on; });
 /** Whether this server offers what a widget shows. */
 function serverOffers(id: string): boolean {
@@ -271,7 +282,13 @@ function widgetsOf(s: State, project: Project | undefined): Named[] {
   const real = s.server.repositoryMode && s.server.agentMode;
   const list = !s.server.repositoryMode ? SAMPLE_WIDGETS : real ? REAL_REPO_WIDGETS : REPO_WIDGETS;
   const scoped = list.filter((w) => !(project ? WHOLE_ONLY : PROJECT_ONLY).has(w.id));
-  return real ? scoped.filter((w) => serverOffers(w.id)) : scoped;
+  if (!real) return scoped;
+  const widgets = scoped.filter((w) => serverOffers(w.id));
+  for (const entry of watchCommandCenters()?.widgets ?? []) {
+    if (!entry.available || entry.key === 'studio/needs-attention') continue;
+    widgets.push({ id: entry.key, name: entry.name, entry, placement: s.prefs.projectCenter?.find(p => p.widget === entry.key) });
+  }
+  return widgets;
 }
 
 /**
@@ -280,14 +297,25 @@ function widgetsOf(s: State, project: Project | undefined): Named[] {
  */
 function WidgetMenu({ s, all }: { s: State; all: Named[] }) {
   const k = REPO_KEYS;
-  const hidden = s.prefs[k.hidden] || []; const changed = hidden.length > 0 || (s.prefs[k.order] || []).length > 0 || Object.keys(s.prefs[k.wide] || {}).length > 0;
-  const visible = all.filter(w => !hidden.includes(w.id)).length;
+  const hidden = s.prefs[k.hidden] || [];
+  const changed = !!s.prefs.projectCenter || hidden.length > 0 || (s.prefs[k.order] || []).length > 0 || Object.keys(s.prefs[k.wide] || {}).length > 0;
+  const visible = all.filter(w => visibleWidget(s, w)).length;
+  const toggle = ({ id, entry, placement }: Named) => {
+    if (entry && !placement) {
+      const sizes = offeredSizes(entry.sizes);
+      const size = sizes.includes('M') ? 'M' : sizes[0]!;
+      act.setPref(k.order, [...orderOf(s, all).filter(key => key !== id), id]);
+      act.setPref('projectCenter', [...(s.prefs.projectCenter ?? []), { widget: id, size }]);
+      return;
+    }
+    act.setPref(k.hidden, hidden.includes(id) ? hidden.filter(h => h !== id) : [...hidden, id]);
+  };
   if (s.ui.ccEdit) return <button type="button" class="btn sm primary cc-menu" onClick={() => setEdit(false)}><Icon name="check" size={14} />{t('center.widget_menu.done')}</button>;
   return <Menu class="btn sm cc-menu" align="end" width={230} trigger={<><Icon name="sliders-horizontal" size={14} /><span class="cc-menu-k" data-space-waive="clipped-value">{t('center.widget_menu.widgets')}</span><span class="count">{visible}</span></>} items={[
-    ...all.map((x) => ({ label: x.name, checked: !hidden.includes(x.id), onSelect: () => act.setPref(k.hidden, hidden.includes(x.id) ? hidden.filter((h) => h !== x.id) : [...hidden, x.id]) })),
+    ...all.map((x) => ({ label: x.name, checked: visibleWidget(s, x), onSelect: () => toggle(x) })),
     { sep: true },
     { label: t('center.widget_menu.arrange_widgets'), icon: 'chevrons-up-down', disabled: !visible, onSelect: () => setEdit(true) },
-    { label: t('center.widget_menu.reset_layout'), icon: 'rotate-ccw', disabled: !changed, onSelect: () => { act.setPref(k.hidden, []); act.setPref(k.order, []); act.setPref(k.wide, {}); } },
+    { label: t('center.widget_menu.reset_layout'), icon: 'rotate-ccw', disabled: !changed, onSelect: () => { act.setPref(k.hidden, []); act.setPref(k.order, []); act.setPref(k.wide, {}); act.setPref('projectCenter', null); } },
   ]} />;
 }
 /** The menu stands at the end of the row of views, so the grid starts at the top of the pane. */
@@ -334,15 +362,29 @@ export const ProjectWidgets = ({ s, project }: { s: State; project: Project }) =
  * The grid of one command center. It puts the widgets in the owner's order, leaves out the hidden
  * ones, and tells each widget its place. Arranging ends when the owner leaves the command center.
  */
-function Grid({ s, all, parts }: { s: State; all: Named[]; parts: Record<string, ComponentChildren> }) {
+function Grid({ s, all, parts, repositoryId }: { s: State; repositoryId?: string; all: Named[]; parts: Record<string, ComponentChildren> }) {
   const k = REPO_KEYS;
   useEffect(() => () => setEdit(false), []);
   const hidden = s.prefs[k.hidden] || []; const order = orderOf(s, all); const wide = s.prefs[k.wide] || {};
-  const shown = order.filter((id) => !hidden.includes(id) && all.some(w => w.id === id));
+  const shown = order.filter(id => all.some(w => w.id === id && visibleWidget(s, w)));
+  const tile = (id: string) => {
+    const widget = all.find(w => w.id === id);
+    if (!repositoryId || !widget?.entry || !widget.placement) return parts[id];
+    const { entry, placement } = widget;
+    const saved = isSize(placement.size) ? placement.size : 'M';
+    const sizes = offeredSizes(entry.sizes);
+    const original = nearestSize(saved, sizes);
+    const columns = placement.columns || span(original);
+    const resized = wide[id] !== undefined && wide[id] !== (columns > 3);
+    const size = resized ? nearestSize(wide[id] ? 'M' : 'S', sizes) : original;
+    return <Widget title={entry.name} wide={columns > 3} columns={resized ? undefined : columns} height={placement.height}>
+      <WidgetBody s={s} scope={{ repositoryIds: [repositoryId], kinds: [] }} entry={entry} size={size} />
+    </Widget>;
+  };
   const move = (id: string, by: number) => { const at = shown.indexOf(id); const other = shown[at + by]; if (!other) return; const next = [...order]; const a = next.indexOf(id), b = next.indexOf(other); next[a] = other; next[b] = id; act.setPref(k.order, next); };
   return <div class={cx('cc', s.ui.ccEdit && 'arranging')} data-main>
     <div class="cc-grid">
-      {shown.map((id, i) => <SlotOf.Provider key={id} value={{ edit: !!s.ui.ccEdit, wide: wide[id], first: i === 0, last: i === shown.length - 1, move: (by) => move(id, by), size: (w) => act.setPref(k.wide, { ...wide, [id]: w }), hide: () => act.setPref(k.hidden, [...hidden, id]) }}>{parts[id]}</SlotOf.Provider>)}
+      {shown.map((id, i) => <SlotOf.Provider key={id} value={{ edit: !!s.ui.ccEdit, wide: wide[id], first: i === 0, last: i === shown.length - 1, move: (by) => move(id, by), size: (w) => act.setPref(k.wide, { ...wide, [id]: w }), hide: () => act.setPref(k.hidden, [...hidden, id]) }}>{tile(id)}</SlotOf.Provider>)}
     </div>
     {shown.length === 0 && <p class="cc-none muted" data-empty>{t('center.grid.no_widgets_shown')}</p>}
   </div>;
@@ -1188,7 +1230,7 @@ function RealRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project
     tasks: <Widget title={t('center.throughput.completed_tasks')}><TasksBody p={project} now={now} /></Widget>,
     commits: <Widget title={t('center.recent.recent_commits')} to={`/p/${project.id}/git`} wide><CommitsBody key={project.id} project={project} now={now} /></Widget>,
   } : {};
-  return <Grid s={s} all={widgetsOf(s, project)} parts={{
+  return <Grid s={s} repositoryId={r.id} all={widgetsOf(s, project)} parts={{
     projects: <RealProjects s={s} r={r} now={now} project={project} />,
     working: <RealWorking s={s} r={r} projects={list} now={now} project={project} />,
     workers: <Widget title={t('center.workers.workers')} n={workers.length || undefined} wide><WorkersBody s={s} project={project} workers={workers} /></Widget>,

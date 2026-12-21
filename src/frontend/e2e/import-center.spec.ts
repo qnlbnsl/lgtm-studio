@@ -30,6 +30,30 @@ const steps = (page: Page) => page.getByRole('list', { name: 'Import steps', ...
 const step = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp('^\\d?\\s*' + name) });
 
 wizard.describe('Import center', () => {
+  wizard('Start importing takes a new sample through discovery, product selection and Extras', async ({ page, web }, info) => {
+    wizard.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop.');
+    await sample(page, web, '/home');
+    await page.evaluate(() => {
+      window.lgtm.store.state.repos.push({
+        id: 'fresh', name: 'Shop', prefix: 'SH', main: 'main', folders: { studio: 'shop' }, sampleImport: { state: 'new' },
+      });
+      location.hash = '#/r/fresh/center';
+    });
+    await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+    await expect(page).toHaveURL(/#\/p\/p-[^/]+\/center$/);
+    const center = page.url();
+    await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
+    await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
+    await page.locator('.icp-head').getByText('Server', exact).click();
+    await page.getByRole('button', { name: 'Continue with 1 product', ...exact }).click();
+    await expect(page).toHaveURL(center + '/extras');
+    await expect(page.locator('.ex-table')).toContainText('Frontend');
+    await expect(page.locator('.ex-table')).not.toContainText('API server');
+    await page.getByRole('button', { name: 'Skip extras', ...exact }).click();
+    await expect(page).toHaveURL(center + '/import');
+    await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  });
+
   wizard('Discover shows the header, the live map area and the discovery list while the scouts read', async ({ page, web }) => {
     await sample(page, web, '/p/importbilling/center');
     await expect(page.getByRole('heading', { name: 'Mapping billing-api', ...exact })).toBeVisible();

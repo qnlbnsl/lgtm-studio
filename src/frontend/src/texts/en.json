@@ -3810,6 +3810,7 @@
   "import_center.products.title": "Products",
   "import_center.products.header": "Products available for import",
   "import_center.products.saved": "Saved answer: {text}",
+  "import_center.products.map_pending": "The map for this import is pending.",
   "import_center.products.map": "Map of the repository",
   "import_center.products.waiting": "The Import lead has not listed the products yet.",
   "import_center.products.summary": {
@@ -5179,6 +5180,7 @@
   "tests.view.budget_of_a_test": "Budget of a test",
   "tests.view.budget_of_the_suite": "Budget of the suite",
   "import_center.extras.title": "Extras",
+  "import_center.extras.discovery_pending": "Discovery is still running.",
   "import_center.extras.done_title": "Basic import complete.",
   "import_center.extras.done_text": "Work can start now. The extras below only add to what is there.",
   "import_center.extras.duration_hours": "{low}–{high} h",

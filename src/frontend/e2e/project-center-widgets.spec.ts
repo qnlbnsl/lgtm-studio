@@ -1,6 +1,7 @@
 // A project's command center is its repository's command center, filtered to the project. The chip "Filtering for" names
 // the project, its cross shows the whole repository, and the filter returns when the owner comes back to the project.
 // The list of workers has a ceiling, with the workers that run first.
+import { HomeService } from '@lgtm/api/addons';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
@@ -79,8 +80,17 @@ async function peer(pageOrigin: string) {
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName, UsageService.typeName],
+        services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName, UsageService.typeName, HomeService.typeName],
       }));
+      router.rpc(HomeService.method.watchCommandCenters, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { widgets: [
+          { key: 'board/projects', addonId: 'board', name: 'Repository roster', available: true, sizes: ['L'],
+            view: { from: 'projects', large: { drawing: { case: 'list', value: { text: '{name}', limit: 10 } } } } },
+          { key: 'board/off', name: 'Unavailable widget', available: false },
+          { key: 'studio/needs-attention', name: 'Home requests', available: true },
+        ] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
         await untilAborted(signal);
@@ -320,4 +330,32 @@ centerTest('hiding, restoring and arranging widgets holds in both scopes and aft
   await expect(grid(page).first()).toHaveAttribute('aria-label', first!);
   await chipOf(page).click();
   await expect(grid(page).first()).toHaveAttribute('aria-label', first!);
+});
+
+centerTest('a placed add-on keeps its size and repository scope with the project filter on and off', async ({ page, rig }, info) => {
+  centerTest.skip(info.project.name === 'phone', 'The filter stands in the desktop tab row.');
+  await page.addInitScript(() => localStorage.setItem('lgtm-mock:projectCenter', JSON.stringify([
+    { widget: 'board/projects', size: 'L', columns: 9, height: 260 },
+  ])));
+  await openCenter(page, rig);
+  const roster = region(page, 'Repository roster');
+  for (const filtered of [true, false]) {
+    if (!filtered) await closeFilter(page);
+    await expect(grid(page).first()).toHaveAttribute('aria-label', 'Repository roster');
+    await expect(roster).toHaveCSS('height', '260px');
+    await expect(roster.locator('.hc-list')).toContainText(project.name);
+    await expect(roster.locator('.hc-list')).toContainText(other.name);
+    await expect(roster).not.toContainText(archived.name);
+    await page.getByRole('button', { name: /^Widgets/ }).click();
+    await expect(page.getByText('Unavailable widget', exact)).toHaveCount(0);
+    await expect(page.getByText('Home requests', exact)).toHaveCount(0);
+    await page.getByRole('menuitemradio', { name: 'Repository roster', ...exact }).click();
+    await expect(roster).toHaveCount(0);
+    await widgetMenu(page, 'Repository roster');
+    await expect(roster).toBeVisible();
+  }
+  await widgetMenu(page, 'Reset layout');
+  await expect(roster).toHaveCount(0);
+  await widgetMenu(page, 'Repository roster');
+  await expect(roster.locator('.hc-list')).toContainText(project.name);
 });
