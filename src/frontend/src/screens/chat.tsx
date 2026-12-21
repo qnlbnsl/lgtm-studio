@@ -1,4 +1,3 @@
-import { SkippedImportLink } from './repository-import';
 import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
@@ -489,8 +488,6 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const status = <span class="truncate muted" title={runs}>{runs}</span>;
   const spinning = !disconnected && !stopping && !wait && (working || starting || actions.sending);
   const detail = starting ? [harnessName(shown.harness), machine?.name].filter(Boolean).join(' · ') : command && toolKindLabel(command.kind);
-  const importRepo = !readOnly && agent.role === 'repository-agent' && 'repositoryId' in place &&
-    s.repos.find(repo => repo.id === place.repositoryId);
   const activityBar = word && <div class="chat-activity" data-agent-activity>
     {spinning && <Icon name="loader-circle" size={13} class="auth-spin" />}
     <span role="status" class={cx('truncate', (awaitingDecision || wait || activity.quiet || disconnected) && 'warn-text')} title={word}>{word}</span>
@@ -532,7 +529,6 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{agent.name}</span>
       <span class="what truncate grow">{status}</span>
-      {importRepo && <SkippedImportLink repo={importRepo} client={placeOf(agent).clientId} />}
       {meter}
       {browser}
       {terminal}

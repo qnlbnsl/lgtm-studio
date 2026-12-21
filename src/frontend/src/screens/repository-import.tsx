@@ -14,7 +14,7 @@ export function useInventory(folder: string, setupOnly = false) {
   const [scope] = useState(captureSession);
   const [version, bump] = useState(0);
   const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [folder, setupOnly, version]);
-  const [result, setResult] = useState<{ request: typeof request; polls?: number; data?: RepositorySetupResponse; error?: string }>();
+  const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
   const enabled = !!scope && !!folder && filesOffered();
   useEffect(() => {
     if (!enabled || !scope) return;
@@ -26,78 +26,10 @@ export function useInventory(folder: string, setupOnly = false) {
     return () => controller.abort();
   }, [enabled, request, scope]);
   const response = enabled && result?.request === request ? result : undefined;
-  useEffect(() => {
-    if (response?.data?.basicPublication !== 'pushing' || !scope) return;
-    const polls = response.polls ?? 0;
-    if (polls >= 32) {
-      setResult({ request, error: 'The push is still pending. Refresh to check its status.' });
-      return;
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        // A push result needs only the committed setup and its receipt.
-        const data = await scope.clients.files.repositorySetup({ ...request, setupOnly: true },
-          { signal: controller.signal, timeoutMs: 30000 });
-        if (scope.isCurrent() && !controller.signal.aborted) setResult({ request, data, polls: polls + 1 });
-      } catch {
-        if (scope.isCurrent() && !controller.signal.aborted) setResult({ request, error: 'Refresh to check the basic setup push.' });
-      }
-    }, 4000);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [response, scope, request]);
   return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response, refresh: () => bump(n => n + 1) };
 }
 
-export type BasicAction = 'merge_basic_github' | 'own_basic_merge' | 'retry_basic_push';
-
-export function basicFields(action: string, data?: RepositorySetupResponse) {
-  if (action === 'skip_import') return { basicDestination: data?.inventory?.importGithubRepository };
-  if (['merge_basic_github', 'own_basic_merge', 'retry_basic_push'].includes(action)) {
-    return { basicDestination: data?.basicDestination, expectedBasicRemote: data?.basicRemote, expectedBasicCommit: data?.commit };
-  }
-  return {};
-}
-
-export function BasicPublication({ data, busy, act }: {
-  data: RepositorySetupResponse; busy: boolean; act: (action: BasicAction) => void;
-}) {
-  const inv = data.inventory;
-  if (!inv?.importGithubRepository || inv.basicSetup) return null;
-  const state = data.basicPublication;
-  if (!state) return !data.commit ? <span>Skipping pushes only .lgtm/studio.json to lgtm-studio-import on {inv.importGithubRepository}. You decide who merges it.</span> : null;
-  if (data.basicDestination !== inv.importGithubRepository || data.basicBranch !== inv.branch || data.basicBase !== inv.head) {
-    return <span role="alert">The destination changed. The basic setup stays on its original branch.</span>;
-  }
-  if (state === 'pushing') return <span role="status">Pushing basic setup to {data.basicDestination}…</span>;
-  if (state === 'merged') return <span>GitHub merged basic setup into {inv.branch}. Update this checkout before starting a full import.</span>;
-  const blocked = state === 'blocked';
-  const compare = 'https://github.com/' + data.basicDestination + '/compare/' + data.basicBase + '...' + data.basicRemote;
-  return <div class="col" style="gap:var(--space-2)">
-    {data.basicProblem && <span role="alert">{data.basicProblem}</span>}
-    {!blocked && <strong>{state === 'manual' ? 'You’re handling the merge.' : 'Who should merge basic setup into ' + inv.branch + '?'}</strong>}
-    <div class="row wrap">
-      {blocked ? <button type="button" class="btn sm" disabled={busy} onClick={() => act('retry_basic_push')}>Retry basic push</button> : <>
-        <button type="button" class="btn sm primary" disabled={busy} onClick={() => act('merge_basic_github')}>{state === 'merging' ? 'Check merge' : 'Merge for me'}</button>
-        {state === 'published' && <button type="button" class="btn sm" disabled={busy} onClick={() => act('own_basic_merge')}>I’ll merge it</button>}
-        <a class="link" href={compare} target="_blank" rel="noopener noreferrer">View changes</a>
-      </>}
-    </div>
-  </div>;
-}
-
 type Scan = ReturnType<typeof useInventory>;
-// The repository agent has no authority to start an import as a work
-// project. Let the owner review the current checkout and destination in
-// the same setup view used for a first import, without parsing chat text.
-export function SkippedImportLink({ repo, client }: { repo: Repo; client: string }) {
-  const folder = repo.folderRecords?.find(f => f.clientId === client);
-  const { data } = useInventory(folder?.id ?? '', true);
-  const entry = data && repositoryEntry(data);
-  if (entry?.kind !== 'basic' || entry.pending) return null;
-  return <a class="link" href={href(`/r/${repo.id}/settings/import`)}>Start import</a>;
-}
-
 export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
   const agent = repositoryAgentOf(s, repo.id);
   const client = agent && placeOf(agent).clientId;
@@ -155,10 +87,8 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
       } else {
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
-          ...basicFields(action, data),
           ...(action === "start_import" && inv.targetedImport && !inv.basicSetup && inv.summary && { importParts: parts }),
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
-          ...((action === 'start_import' || action === 'merge_basic') && { expectedBasicCommit: data.commit }),
           ...(action === 'commit' && { summary, design, screens }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
           go('/p/' + result.activeImportProjectId + '/end-result');
@@ -171,20 +101,15 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   };
   const button = (label: string, action: string, disabled = false) => <button type="button" class="btn" disabled={disabled || !!busy}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
-  if (entry.kind === 'basic' || (entry.kind === 'import' && data.directImport)) {
-    const pendingSetup = entry.kind === 'basic' && entry.pending;
+  if (entry.kind === 'import' && data.directImport) {
     return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
-      <h3>{entry.kind === 'import' ? 'Set up this repository' : pendingSetup ? 'Finish basic setup' : 'Basic setup saved'}</h3>
+      <h3>Set up this repository</h3>
       <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} → lgtm-studio-import</p>
-      <p>Import starts a separate project using the high-complexity planning models. Skipping saves only the basic setup.</p>
-      <BasicPublication data={data} busy={!!busy || running} act={apply} />
+      <p>Import starts a separate project using the high-complexity planning models.</p>
       <div class="row wrap">
         {inv.importGithubRepository && <span>After review, Studio will push the full import to {inv.importGithubRepository} on GitHub and merge a pull request into {inv.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
         {inv.localImportDelivery && <span>After review, Studio will merge a full import into {inv.branch} if the local branch is clean and unchanged.</span>}
-        {entry.kind === 'basic' && !pendingSetup && inv.localImportDelivery && !inv.basicSetup && button('Merge basic setup into ' + inv.branch, 'merge_basic', running || inv.changed)}
-        {!pendingSetup && button('Start import', 'start_import', running || ['pushing', 'merging', 'merged'].includes(data.basicPublication) && !inv.basicSetup)}
-        {entry.kind === 'import' && button('Skip for now', 'skip_import', running)}
-        {pendingSetup && button('Retry basic setup', 'skip_import', running)}
+        {button('Start import', 'start_import', running)}
       </div>
       {running && <p>Wait for the repository agent to finish before changing setup.</p>}
       {message && <p role="alert">{message} <button type="button" class="btn sm" onClick={refresh}>Refresh setup</button></p>}

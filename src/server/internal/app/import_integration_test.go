@@ -33,10 +33,8 @@ func TestSQLiteImportProject(t *testing.T) {
 }
 func TestSQLiteDirectImport(t *testing.T) {
 	t.Run("target only tests", func(t *testing.T) { testSQLiteImportProject(t, 10) })
-	t.Run("GitHub skip", func(t *testing.T) { testSQLiteImportProject(t, 9) })
 	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
 	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
-	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
 }
 
 func testSQLiteImportProject(t *testing.T, choice uint32) {
@@ -53,7 +51,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	sqliteDescribeHarness(t, peer)
 	const folder = "/work/fixture"
 	address := "https://git.example.test/team/fixture"
-	if choice == 8 || choice == 9 {
+	if choice == 8 {
 		address = "https://github.com/team/fixture.git"
 	}
 	facts := projectFacts(folder, "fixture", address)
@@ -85,27 +83,20 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if choice == 10 {
 			inv.TargetedImport, inv.Summary, inv.Source, inv.SetupRead = true, "Imported", commit, webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 		}
-		if choice == 8 || choice == 9 {
+		if choice == 8 {
 			inv.ImportGithubRepository = "team/fixture"
 		}
-		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
+		run := func(action, key string) *webv1.RepositorySetupResponse {
 			t.Helper()
 			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
 			if choice == 10 {
 				msg.ImportParts = []string{"tests"}
-			}
-			if choice == 9 && action == "skip_import" {
-				msg.BasicDestination = "team/fixture"
 			}
 			if choice == 8 && action == "start_import" {
 				msg.ExpectedImportRepository = "team/fixture"
 				if key == "stale-start" {
 					msg.ExpectedImportRepository = "someone/else"
 				}
-			}
-			if action == "start_import" && choice == 7 && key != "stale-start" {
-				msg.ExpectedBasicCommit = commit
-				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "codex"}
 			}
 			var setup *webv1.RepositorySetupResponse
 			done := storetest.Start(t, func() error {
@@ -115,7 +106,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				}
 				return err
 			})
-			for step := 0; step == 0 || step == 1 && save; step++ {
+			{
 				incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
 				select {
 				case <-done.Done():
@@ -126,10 +117,8 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				}
 				call := incoming.Wait(t)
 				result := &linkv1.CallReply{CallId: call.GetCallId()}
-				if step == 0 && call.GetRepositoryScan() != nil {
+				if call.GetRepositoryScan() != nil {
 					result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: inv}
-				} else if step == 1 && call.GetCommitSetup().GetBasicBaseBranch() == "main" && call.GetCommitSetup().GetImportBranch() == "lgtm-studio-import" {
-					result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
 				} else {
 					t.Fatalf("unexpected call %v", call)
 				}
@@ -146,37 +135,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			return setup
 		}
 		if choice == 8 {
-			if run("", "invitation", false).Inventory.GetImportGithubRepository() != "team/fixture" {
+			if run("", "invitation").Inventory.GetImportGithubRepository() != "team/fixture" {
 				t.Fatal("Destination missing from invitation")
 			}
-			run("start_import", "stale-start", false)
-		}
-		if choice == 9 {
-			saved := run("skip_import", "save-basic-github", true)
-			if saved.BasicPublication != "pushing" || saved.Commit != commit || saved.ActiveImportProjectId != "" {
-				t.Fatalf("unexpected basic publication: %v", saved)
-			}
-			push := peer.receive(t).GetCommand().GetPushBranch()
-			proof := push.GetVerifiedImport()
-			if !proof.GetBasicOnly() || proof.GetVerifiedCommit() != commit || proof.GetBaseCommit() != head || proof.GetRepository() != "team/fixture" || push.GetBranch() != "" {
-				t.Fatalf("unexpected push command: %v", push)
-			}
-			return
+			run("start_import", "stale-start")
 		}
 		point := head
-		if choice == 7 {
-			skipped := run("skip_import", "save-basic", true)
-			if skipped.Commit != commit || skipped.BasicBase != head || skipped.State != "ready" {
-				t.Fatalf("skip %v", skipped)
-			}
-			inv.ImportTip = commit
-			if run("skip_import", "repeat-basic", false).Commit != commit {
-				t.Fatal("repeat skip lost its commit")
-			}
-			run("start_import", "stale-start", false)
-			point = commit
-		}
-		started := run("start_import", "start-direct", false)
+		started := run("start_import", "start-direct")
 		if started.ActiveImportProjectId == "" || started.State != "importing" {
 			t.Fatalf("start %v", started)
 		}
@@ -219,7 +184,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if pinned != point {
 			t.Fatal("lost the initial commit for recovery")
 		}
-		if run("start_import", "repeat-start", false).ActiveImportProjectId != started.ActiveImportProjectId {
+		if run("start_import", "repeat-start").ActiveImportProjectId != started.ActiveImportProjectId {
 			t.Fatal("duplicate import")
 		}
 		if choice == 6 {
@@ -308,7 +273,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: selection,
 			}}})
-			if next := run("", "after-repository-chat", false); next.State != "importing" || next.ProposalOpen || next.ActiveImportProjectId != started.ActiveImportProjectId {
+			if next := run("", "after-repository-chat"); next.State != "importing" || next.ProposalOpen || next.ActiveImportProjectId != started.ActiveImportProjectId {
 				t.Fatalf("repository chat changed the import: %v", next)
 			}
 			const goal = "Add a book."

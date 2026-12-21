@@ -780,10 +780,7 @@ function WatchedAddRepository({ s, d }: DialogProps) {
       setProgress(null);
       update((st) => {
         st.expanded['repo:' + repo.id] = true;
-        st.dialog = addedFolderDialog({
-          repo: repo.id, machine: machine.id, back: d.back,
-          offerAgent: !!st.server.agentMode && !repositoryAgentOf(st, repo.id),
-        });
+        st.dialog = addedFolderDialog({ repo: repo.id, machine: machine.id, back: d.back });
       });
       act.toast(tx('service.watched_add_repository.added_name_on_name_2', { name: repo.name, name_2: machine.name }));
     } else if (snapshot.openedAt > saved.receivedAt) {
@@ -1069,11 +1066,8 @@ function SampleRepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; nam
     update((st) => { st.ui.settingUp = { ...(st.ui.settingUp || {}), [r.id]: m.id }; });
     act.sampleLater(() => update((st) => {
       const x = byId(st.repos, r.id); if (!x) return;
-      const folder = `${m.workspace}/${x.name}`; const aid = x.id + '-repo';
-      x.folders = { [m.id]: folder }; x.agent = aid; st.expanded['repo:' + x.id] = true;
-      st.agents.push({ id: aid, project: 'repository:' + x.id, team: null, role: 'repository-agent', name: 'Repository agent', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Edit files without asking',
-        state: 'working', activity: 'Reading the repository', task: null, context: 3, turns: 1, tokens: 0.1, workState: 'working', stalled: false, startedAt: Date.now() });
-      st.threads[aid] = [{ id: uid('m'), type: 'agent', ts: Date.now(), text: `I cloned **${x.name}** into \`${folder}\` on ${m.name}, and I am reading it now.\n\nTell me what you want from this repository. I keep it as a plan, and I make a project for each goal.` }];
+      const folder = `${m.workspace}/${x.name}`;
+      x.folders = { [m.id]: folder }; st.expanded['repo:' + x.id] = true;
       delete st.ui.settingUp![r.id];
     }), 2600);
   };

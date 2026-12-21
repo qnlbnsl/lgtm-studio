@@ -8,11 +8,9 @@ export function defaultFolderMachine(machines: readonly Machine[], opener?: stri
   return machines.find((m) => m.id === opener)?.id ?? machines.find((m) => m.status === 'online')?.id ?? '';
 }
 
-export function addedFolderDialog({ repo, machine, back, offerAgent }: {
-  repo: string; machine: string; back?: DialogState; offerAgent: boolean;
-}): DialogState | null {
-  if (back) return { ...back, repo, machine };
-  return offerAgent ? { type: 'start-repository-agent', repo, machine } : null;
+/** A saved folder continues the dialog that asked for it. Without one, the repository page shows the new repository. */
+export function addedFolderDialog({ repo, machine, back }: { repo: string; machine: string; back?: DialogState }): DialogState | null {
+  return back ? { ...back, repo, machine } : null;
 }
 
 export const folderMachineRemoved = t('server.folders.folder_machine_removed');

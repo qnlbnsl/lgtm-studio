@@ -1,14 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { exact, plan, record, signIn, text } from './support';
 
-test('the repository opens an independent import project after skipping setup', async ({ page, request }) => {
+test('the repository opens an independent import project from the Start importing panel', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('navigation', { name: 'Repositories', ...exact })
     .getByRole('link', { name: 'browser-repository', ...exact }).click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
-  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const assignments = ['products', 'dependencies'];
   await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
     call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },
@@ -18,7 +14,7 @@ test('the repository opens an independent import project after skipping setup', 
     options: [{ label: 'Website', description: 'The release workflow builds the site.' },
       { label: 'Legacy app', description: 'The old release workflow was retired.' }],
   } } }]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   await expect(page).toHaveURL(/end-result/);
   await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();

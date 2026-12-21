@@ -162,106 +162,22 @@ async function agentColumn(page: Page, phone: boolean) {
   return page.locator('section.mc-talk[aria-label="Repository agent"]');
 }
 
-pageTest('recovering a setup never starts a survey or spends an agent turn', async ({ page, peer }, info) => {
-  peer.setup.enabled = true;
-  const calls = peer.setup.read.calls;
-  const head = 'a'.repeat(40);
-  const inventory = { head, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Saved shop guide.' };
-  await open(page, peer, `/r/${repository.id}`, [], []);
-  const column = await agentColumn(page, info.project.name === 'phone');
-  await expect.poll(() => calls.length).toBe(1);
-  expect(calls[0]!.body.setupOnly).toBe(true);
-  calls[0]!.reply({ inventory: { head, setupRead: RepositorySetupRead.UNREADABLE, invalid: true } });
-  await expect(column.getByRole('alert')).toContainText('could not read');
-  await expect(column.getByLabel('First message', exact)).toHaveCount(0);
-  await column.getByRole('button', { name: 'Retry scan' }).click();
-  await expect.poll(() => calls.length).toBe(2);
-  calls[1]!.reply({ inventory });
-  await column.getByRole('button', { name: 'Use saved setup' }).click();
-  await expect.poll(() => calls.length).toBe(3);
-  expect(calls[2]!.body).toMatchObject({ action: 'restore', head, expectedBranch: 'main' });
-  calls[2]!.reply({ inventory, state: 'ready', commit: head });
-  await expect.poll(() => calls.length).toBe(4);
-  calls[3]!.reply({ inventory, state: 'ready', commit: head });
-  const first = column.getByLabel('Message', exact);
-  await expect(first).toHaveValue('');
-  const start = column.getByRole('button', { name: 'Send', ...exact });
-  await expect(start).toBeDisabled();
-  expect(peer.createProject.calls).toHaveLength(0);
-  await first.fill('Where is the shopping cart?');
-  await start.click();
-  await expect.poll(() => peer.createProject.calls.length).toBe(1);
-  expect(peer.createProject.calls[0]!.body).toMatchObject({ goal: 'Where is the shopping cart?', importRepository: false });
-  peer.createProject.calls[0]!.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
-  expect(calls.map(c => c.body.action)).toEqual(['', '', 'restore', '']);
-});
-
-pageTest('switching machines discards an import invitation while the new check runs', async ({ page, peer }, info) => {
-  peer.setup.enabled = true;
-  const calls = peer.setup.read.calls;
-  await open(page, peer, `/r/${repository.id}`, [], []);
-  const column = await agentColumn(page, info.project.name === 'phone');
-  await expect.poll(() => calls.length).toBe(1);
-  calls[0]!.reply({ inventory: { head: 'a'.repeat(40), branch: 'main', partial: true, setupRead: RepositorySetupRead.MISSING } });
-  const start = column.getByRole('button', { name: 'Start import', ...exact });
-  await expect(start).toBeEnabled();
-  await expect(column.getByLabel('First message', exact)).toBeHidden();
-  await column.getByText('Edit import instructions', exact).click();
-  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Survey this repository/);
-  await column.getByLabel('Run on', exact).selectOption(other.id);
-  await expect.poll(() => calls.length).toBe(2);
-  await expect(start).toHaveCount(0);
-  calls[1]!.reply({ activeImportProjectId: 'existing' });
-  await expect(column.getByRole('link', { name: 'View active import' })).toHaveCount(0);
-  await expect(column.getByText('Stopped', exact)).toBeVisible();
-  await expect(column.getByText('No messages', exact)).toBeVisible();
-  await expect(column.getByLabel('Run on', exact)).toBeHidden();
-  const settings = column.getByRole('button', { name: 'Settings', ...exact });
-  await settings.click();
-  await expect(column.getByLabel('Run on', exact)).toHaveValue(other.id);
-  await settings.click();
-  const message = column.getByRole('textbox', { name: 'Message', ...exact });
-  const send = column.getByRole('button', { name: 'Send', ...exact });
-  await expect(message).toHaveValue('');
-  await expect(send).toBeDisabled();
-  await message.fill('What changed?');
-  await message.press('Shift+Enter');
-  await expect(message).toHaveValue('What changed?\n');
-  expect(peer.createProject.calls).toHaveLength(0);
-  await message.fill('What changed?');
-  await message.press('Enter');
-  await expect.poll(() => peer.createProject.calls.length).toBe(1);
-  await expect(send).toBeDisabled();
-  const chat = peer.createProject.calls[0]!;
-  expect(chat.body).toMatchObject({
-    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id,
-    goal: 'What changed?', importRepository: false,
-  });
-  chat.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
-  expect(calls.map(call => call.body.action)).toEqual(['', '']);
-  expect(new URL(page.url()).hash).toBe(`#/r/${repository.id}`);
-});
-
 pageTest('the owner starts the repository agent on a folder, and its column and its row in the tree follow', async ({ page, peer }, info) => {
   const phone = info.project.name === 'phone';
   await open(page, peer, `/r/${repository.id}`, [], []);
   const column = await agentColumn(page, phone);
   await expect(column.getByRole('heading', { name: 'Repository agent', ...exact })).toBeVisible();
-  const start = column.getByRole('button', { name: 'Start repository agent', ...exact });
+  await column.getByRole('button', { name: 'Settings', ...exact }).click();
   const subscription = column.getByLabel('Subscription', exact);
   const model = column.getByLabel('Model', exact);
   await expect(subscription).toHaveValue(pageClaude.signIn.id);
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
-  const first = column.getByLabel('First message', exact);
-  await expect(first).toHaveValue(/^Survey this repository/);
-  for (const term of ['.lgtm/', 'set_read_up', 'Figma', 'OpenPencil', 'sample data', 'Do not install', 'import_deliverables', 'ask_owner', 'No UI', 'Include design or UI', 'wait for my answer']) {
-    expect(await first.inputValue()).toContain(term);
-  }
-  await expect(start).toBeEnabled();
-  await column.getByLabel('First message', exact).fill('   ');
+  const first = column.getByLabel('Message', exact);
+  const start = column.getByRole('button', { name: 'Send', ...exact });
+  await expect(first).toHaveValue('');
+  await first.fill('   ');
   await expect(start, 'The agent needs a first message.').toBeDisabled();
-
-  await column.getByLabel('First message', exact).fill('Read the repository and tell me how it is tested.');
+  await first.fill('Read the repository and tell me how it is tested.');
   await column.getByLabel('Run on', exact).selectOption(other.id);
   await expect(subscription).toHaveValue(otherClaude.signIn.id);
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(0);
@@ -282,7 +198,7 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
     ...repoAgent, clientId: other.id, signInId: otherClaude.signIn.id, state: AgentState.WORKING,
   } } });
 
-  await expect(column.getByLabel('First message', exact), 'The start form leaves once the agent exists.').toHaveCount(0);
+  await expect(column.getByLabel('Run on', exact), 'The start settings leave once the agent exists.').toHaveCount(0);
   await expect(column.locator('.panel-head').getByText('Repository agent', exact)).toBeVisible();
   await expect(column.getByRole('textbox')).toBeVisible();
 
@@ -302,13 +218,12 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
 pageTest('a refused start keeps the form and shows the server sentence', async ({ page, peer }, info) => {
   await open(page, peer, `/r/${repository.id}`, [], []);
   const column = await agentColumn(page, info.project.name === 'phone');
-  await column.getByLabel('First message', exact).fill('Read the repository.');
-  await expect(column.getByLabel('Subscription', exact)).toHaveValue(pageClaude.signIn.id);
-  await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
+  await column.getByLabel('Message', exact).fill('Read the repository.');
+  await column.getByRole('button', { name: 'Send', ...exact }).click();
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   peer.createProject.calls[0]!.refuse(new ConnectError('A lead already holds this folder.', Code.AlreadyExists));
   await expect(column.getByText('A lead already holds this folder.', exact)).toBeVisible();
-  await expect(column.getByLabel('First message', exact)).toHaveValue('Read the repository.');
+  await expect(column.getByLabel('Message', exact)).toHaveValue('Read the repository.');
 });
 
 // m1 of the second conformance review of repositories in full: a set-up stores the clone's folder and keeps the reason
@@ -324,7 +239,7 @@ pageTest.describe('a set-up whose repository agent was refused', () => {
     await open(page, peer, `/r/${repository.id}`, [], []);
     const column = await agentColumn(page, info.project.name === 'phone');
     await expect(column.getByText('The clone on Page machine is stored, but the repository agent could not start on it.', exact)).toBeVisible();
-    await expect(column.getByLabel('First message', exact), 'The agent starts on the stored folder.').toBeVisible();
+    await expect(column.getByLabel('Message', exact), 'The agent starts on the stored folder.').toBeVisible();
   });
 });
 
@@ -466,74 +381,4 @@ pageTest('Project Settings → General shows the Code of a project with its bran
   await expect(code.getByText(searchWorktree, exact)).toBeVisible();
   await expect(code.getByText(machine.name, exact)).toBeVisible();
   await expect(code.getByLabel('Merge into', exact)).toHaveValue('main');
-});
-
-pageTest('skip creates basic setup and later starts the project without a repository session', async ({ page, peer }, info) => {
-  peer.setup.enabled = true;
-  const calls = peer.setup.read.calls;
-  const head = 'd'.repeat(40);
-  const inventory = { head, branch: 'main', isolatedSetup: true, importGithubRepository: 'acme/shop', setupRead: RepositorySetupRead.MISSING };
-  await open(page, peer, `/r/${repository.id}`, [], []);
-  const column = await agentColumn(page, info.project.name === 'phone');
-  await expect.poll(() => calls.length).toBe(1);
-  calls[0]!.reply({ directImport: true, inventory });
-  await expect(column.getByLabel('First message', exact)).toHaveCount(0);
-  await expect(column.getByText(/Pushes the full import to acme\/shop on GitHub/)).toBeVisible();
-  await column.getByRole('button', { name: 'Skip for now' }).click();
-  await expect.poll(() => calls.length).toBe(2);
-  expect(calls[1]!.body).toMatchObject({ action: 'skip_import', head, expectedBranch: 'main', basicDestination: 'acme/shop' });
-  expect(calls[1]!.body.expectedImportRepository).toBeFalsy();
-  const saved = { directImport: true, inventory, basicPublication: 'published', basicDestination: 'acme/shop',
-    basicRemote: 'c'.repeat(40), basicBase: head, basicBranch: 'main', state: 'ready', commit: 'b'.repeat(40) };
-  calls[1]!.reply(saved);
-  await expect.poll(() => calls.length).toBe(3);
-  calls[2]!.reply(saved);
-  await expect(column.getByRole('button', { name: 'Merge for me' })).toBeVisible();
-  await expect(column.getByRole('link', { name: 'View changes' })).toHaveAttribute('href', 'https://github.com/acme/shop/compare/' + head + '...' + saved.basicRemote);
-  await column.getByRole('button', { name: 'I’ll merge it' }).click();
-  await expect.poll(() => calls.length).toBe(4);
-  expect(calls[3]!.body).toMatchObject({ action: 'own_basic_merge', expectedBasicCommit: saved.commit, expectedBasicRemote: saved.basicRemote, basicDestination: 'acme/shop' });
-  const manual = { ...saved, basicPublication: 'manual' };
-  calls[3]!.reply(manual);
-  await expect.poll(() => calls.length).toBe(5);
-  calls[4]!.reply(manual);
-  await expect(column.getByText('You’re handling the merge.')).toBeVisible();
-  await expect(column.getByLabel('First message', exact)).toHaveValue('');
-  await column.getByRole('button', { name: 'Start import', ...exact }).click();
-  await expect.poll(() => calls.length).toBe(6);
-  expect(calls[5]!.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit, expectedImportRepository: 'acme/shop' });
-  expect(calls[5]!.body.importLead).toBeUndefined();
-  calls[5]!.reply({ directImport: true, inventory, activeImportProjectId: repoProject.id });
-  await expect(page).toHaveURL(/end-result/);
-  expect(peer.createProject.calls).toHaveLength(0);
-});
-
-pageTest('a skipped import can start from the repository conversation after checking the destination', async ({ page, peer }, info) => {
-  peer.setup.enabled = true;
-  const calls = peer.setup.read.calls;
-  const head = 'd'.repeat(40);
-  const saved = { directImport: true, state: 'ready', commit: 'b'.repeat(40), basicBase: head, basicBranch: 'main',
-    inventory: { head, branch: 'main', isolatedSetup: true, importGithubRepository: 'acme/shop', setupRead: RepositorySetupRead.MISSING } };
-  await open(page, peer, `/r/${repository.id}`);
-  const column = await agentColumn(page, info.project.name === 'phone');
-  await expect.poll(() => calls.some(c => c.body.setupOnly)).toBe(true);
-  for (const call of calls) call.reply(saved);
-  const link = column.getByRole('link', { name: 'Start import', ...exact });
-  await expect(link).toBeVisible();
-  const before = calls.length;
-  await link.click();
-  await expect(page).toHaveURL(/settings\/import/);
-  await expect.poll(() => calls.slice(before).some(c => !c.body.setupOnly)).toBe(true);
-  for (const call of calls.slice(before)) call.reply(saved);
-  const setup = page.getByRole('region', { name: 'Repository setup', ...exact });
-  await expect(setup.getByText(/push the full import to acme\/shop/)).toBeVisible();
-  expect(calls.filter(c => c.body.action)).toHaveLength(0);
-  await setup.getByRole('button', { name: 'Start import', ...exact }).click();
-  await expect.poll(() => calls.filter(c => c.body.action).length).toBe(1);
-  const start = calls.find(c => c.body.action)!;
-  expect(start.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit,
-    expectedImportRepository: 'acme/shop', checkout: { place: { case: 'folderId', value: mainFolder.id } } });
-  start.reply({ ...saved, activeImportProjectId: searchProject.id });
-  await expect(page).toHaveURL(/end-result/);
-  expect(peer.createProject.calls).toHaveLength(0);
 });

@@ -1,7 +1,7 @@
-import { actionOptions, requestKey } from '../server/agent-actions';
 import { ThreadView } from '../thread';
 import { repositoryEntry } from './repository-entry';
-import { BasicPublication, basicFields, type BasicAction, RepositorySetupSettings, useInventory } from './repository-import';
+import { RepositorySetupSettings, useInventory } from './repository-import';
+import { SampleStartColumn, StartColumn } from './start-import';
 import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
 import { chatsOffered } from '../server/chats';
@@ -247,8 +247,12 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       {hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} title={s.prefs.listOpen ? t('repo.repo_view.hide_the_list') : t('repo.repo_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}><Icon name="panel-right" size={15} /></button>}
     </div>
   </nav>;
-  // A repository that has no agent yet shows its views alone.
-  if (!agent) return <div class="workspace"><div class="view">{tabrow}<div class={cx('view-body', fill && 'rp-fill')}>{body}</div></div></div>;
+  // A repository that has no agent yet shows the greeting of Studio and a composer beside its views.
+  if (!agent) return <div class="workspace"><div class="view"><div class="mc">
+    {tabrow}
+    <div class="mc-cols"><section class="mc-talk" aria-label={t('repositories.page.repository_agent')}><SampleStartColumn s={s} repo={r} /></section>
+      <div class="mc-pane no-list"><div class={cx('view-body', fill && 'rp-fill')}>{body}</div></div></div>
+  </div></div></div>;
   return <div class="workspace">
     <div class="view">
       <ProjectShell s={s} project={place} path={route.path} flush={fill} focus={(tab === 'board' || tab === 'design' && page === 'architecture') && !!s.ui.focus} list={hasList && !!s.prefs.listOpen} tabrow={tabrow}>
@@ -298,30 +302,12 @@ registerDialog('remove-repository', ({ d }) => {
 const DEFAULT_HARNESS = 'claude';
 interface StartPick { signInId?: string; harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
 
-registerDialog('start-repository-agent', ({ d, s }) => {
-  const repo = byId(s.repos, d.repo);
-  const agent = repo && repositoryAgentOf(s, repo.id);
-  const finish = () => {
-    if (!repo || store.state.dialog !== d) return;
-    act.closeDialog();
-    go(`/r/${repo.id}`);
-  };
-  useEffect(() => { if (agent) finish(); }, [agent]);
-  if (!repo || agent) return null;
-  return <Dialog title={t('repositories.page.start_repository_agent')} onClose={act.closeDialog}>
-    <StartRepositoryAgent s={s} r={repo} preferredMachine={d.machine} onStarted={finish} />
-  </Dialog>;
-});
-
-function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
-  s: State; r: Repo; preferredMachine?: Id; onStarted?: () => void;
-}) {
+function StartRepositoryAgent({ s, r }: { s: State; r: Repo }) {
   const [scope] = useState(captureSession);
   const settings = useHarnessSettings(scope);
   const prefix = useId();
   const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
-  const [customGoal, setGoal] = useState<string>();
-  const [clientId, setClientId] = useState(() => defaultFolderMachine(machines, preferredMachine) || machines[0]?.id || '');
+  const [clientId, setClientId] = useState(() => defaultFolderMachine(machines) || machines[0]?.id || '');
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [pickedMode, setPickedMode] = useState<RunMode>();
   const [phase, setPhase] = useState<'idle' | 'sending' | 'started'>('idle');
@@ -349,20 +335,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
+  // The scan only reads the saved setup. It gives the branch and the commit that the greeting names.
   const scan = useInventory(r.folderRecords?.find(f => f.clientId === clientId)?.id ?? '', true);
   const entry = scan.data && repositoryEntry(scan.data);
-  const [manualLead, setManualLead] = useState(false);
-  const basic = entry?.kind === 'basic';
-  const direct = scan.data?.directImport && (entry?.kind === 'import' || basic);
-  const importing = !direct && entry?.kind === 'import';
-  const canChat = basic && !entry.pending;
-  const choosing = direct && (!basic || canChat) && !scan.loading && !scan.error;
-  const [showSettings, setShowSettings] = useState(false);
-  const saved = entry?.kind === 'restore';
-  const emptyChat = entry?.kind === 'active' || entry?.kind === 'ready';
-  const goal = customGoal ?? (emptyChat || saved || canChat ? '' : t('repositories.page.first_message_template'));
-  const ready = !scan.loading && !scan.error && (!entry || importing || canChat || emptyChat);
-  const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
+  const [goal, setGoal] = useState('');
+  const canStart = !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
@@ -370,72 +347,21 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const setupFailure = setup?.state === 'failed'
     ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
-  const decide = async (action: 'start_import' | 'skip_import' | 'merge_basic' | BasicAction) => {
-    const inv = scan.data?.inventory;
-    if (!scope || !direct || !inv || phase !== 'idle' || scan.loading || scan.error) return;
-    const override = action === 'start_import' && manualLead;
-    if (override && (!choice || !harness)) return;
-    setPhase('sending'); setFeedback('');
-    try {
-      const reply = await scope.clients.files.repositorySetup({
-        checkout: { place: { case: 'folderId', value: scan.folder } },
-        action, head: inv.head, expectedBranch: inv.branch,
-        mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
-        ...basicFields(action, scan.data),
-        expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
-        expectedBasicCommit: canChat ? scan.data?.commit : undefined,
-        ...(override && harness && { importLead: { harness, modelId: pick.modelId, effortId: pick.effortId, signInId: account.id } }),
-      }, actionOptions(scope, requestKey(), scope.signal));
-      if (!scope.isCurrent()) return;
-      if (reply.activeImportProjectId) {
-        onStarted?.();
-        go('/p/' + reply.activeImportProjectId + '/end-result');
-      } else scan.refresh();
-    } catch (e) {
-      if (!expireSession(scope, e)) setFeedback(reason(e));
-    } finally {
-      setPhase('idle');
-    }
-  };
-
-  const restore = async () => {
-    if (!scope || phase !== 'idle' || entry?.kind !== 'restore' || !scan.data?.inventory) return;
-    setPhase('sending'); setFeedback('');
-    try {
-      await scope.clients.files.repositorySetup({
-        checkout: { place: { case: 'folderId', value: scan.folder } },
-        action: 'restore', head: scan.data.inventory.head, expectedBranch: scan.data.inventory.branch,
-      }, actionOptions(scope, requestKey(), scope.signal));
-      if (scope.isCurrent()) scan.refresh();
-    } catch (e) {
-      if (!expireSession(scope, e)) setFeedback(reason(e));
-    } finally {
-      setPhase('idle');
-    }
-  };
-
   const start = async () => {
     if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ importRepository: importing, repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
+      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
-      if (scan.data?.inventory && importing) {
-        await scope.clients.files.repositorySetup({
-          checkout: { place: { case: 'folderId', value: scan.folder } },
-          action: 'register_tests', head: scan.data.inventory.head, expectedBranch: scan.data.inventory.branch,
-        }, actionOptions(scope, requestKey(), scope.signal));
-      }
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
       if (!reply) return setPhase('idle');
       // The agent joins through the watches, and its conversation then takes this column's place.
       intent.current = null;
       setPhase('started');
-      onStarted?.();
     } catch (e) {
       if (expireSession(scope, e)) return;
       const unresolved = agentActionUnresolved(e);
@@ -473,7 +399,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       </select>)}
   </>;
   const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle'}
-    onChange={(e) => { const value = e.currentTarget.value; edit(() => { if (scan.data) setGoal(undefined); setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+    onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
     {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
   </select>;
   const chatSettings = <>
@@ -483,143 +409,18 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
     </select>)}
   </>;
-  if (emptyChat) {
-    const name = t('repositories.page.repository_agent');
-    const label = t('ui.composer.message_the_name', { name: name.toLowerCase() });
-    const busy = phase !== 'idle';
-    return <>
-      <div class="panel-head">
-        <span class="avatar sm"><Icon name="network" size={12} /></span>
-        <span class="who truncate">{name}</span>
-        <span class="what truncate grow muted" role="status">{busy ? t('repositories.page.starting') : t('mission.state_word.stopped')}</span>
-        <button type="button" class="icon-btn" aria-label={t('app.sidebar.settings')} aria-expanded={showSettings}
-          disabled={busy} onClick={() => setShowSettings(!showSettings)}><Icon name="settings" size={15} /></button>
-      </div>
-      {showSettings && <div class="col repo-chat-settings">
-        {field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
-        {chatSettings}
-        {entry.kind === 'ready' && entry.summary && <details><summary>Repository summary</summary><p style="white-space:pre-wrap">{entry.summary}</p></details>}
-      </div>}
-      <ThreadView layout="column" rows={[]} resetKey={r.id} real
-        label={t('mission.lead_rows.conversation_with_the_name', { name: name.toLowerCase() })} empty={t('mission.lead_rows.no_messages')} />
-      <form class="mc-box repo-first-message" aria-busy={busy} onSubmit={(e) => { e.preventDefault(); void start(); }}>
-        {setupFailure && <p class="error-text" data-setup-failure>{setupFailure}</p>}
-        {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined}>{why}</p>}
-        <div class="mc-unit"><div class="composer">
-          <textarea aria-label={t('ui.composer.message')} placeholder={label} rows={2} value={goal} disabled={busy}
-            onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-                e.preventDefault();
-                if (canStart && !busy) void start();
-              }
-            }} />
-          <div class="tools-row">
-            <button type="submit" class="send" aria-label={t('ui.composer.send')} disabled={!canStart || busy}>
-              <Icon name="arrow-up" size={15} />
-            </button>
-          </div>
-        </div></div>
-      </form>
-    </>;
-  }
-  // A direct import shows its choice as labelled facts, grouped under the button each group belongs to.
-  const setupShown = direct && !scan.loading && !scan.error;
-  const inventory = scan.data?.inventory;
-  const firstMessage = field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={saved || canChat ? 3 : 9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
-    onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />);
-  return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
-    onSubmit={(e) => { e.preventDefault(); void start(); }}>
-    {!onStarted && <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>}
-    {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
-    {scan.error && <p class="error-text" role="alert">{scan.error} <button class="btn sm" type="button" onClick={scan.refresh}>Retry</button></p>}
-    {scan.loading && <p role="status">Checking checkout…</p>}
-    {entry?.kind === 'blocked' && <p role="alert">{entry.reason} <button type="button" class="btn sm" onClick={scan.refresh}>Retry scan</button></p>}
-    {entry?.kind === 'finish' && <p>Finish the saved setup first. <a class="link" href={href(`/r/${r.id}/settings/import`)}>Review repository setup</a></p>}
-    {saved && <div class="col" style="gap:var(--space-2);overflow-wrap:anywhere">
-      <strong>Studio</strong>
-      <span>This checkout has a saved setup. You can restore it without starting an agent.</span>
-      {entry.summary && <details><summary>Repository summary</summary><p style="white-space:pre-wrap">{entry.summary}</p></details>}
-      <div><button type="button" class="btn primary" disabled={phase !== 'idle'} onClick={() => void restore()}>
-        {phase === 'idle' ? 'Use saved setup' : 'Restoring…'}
-      </button></div>
-    </div>}
-    {importing && <div class="col" style="gap:var(--space-2);overflow-wrap:anywhere">
-      <strong>Studio</strong>
-      <span>No saved setup was found on {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)}. Start an import to survey this repository.</span>
-    </div>}
-    {!setupShown && field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
-    {setupShown && <div class="col setup-recap">
-      <strong>{canChat ? 'Basic setup saved' : basic ? 'Finish basic setup' : 'Set up this repository'}</strong>
-      {basic && <span>{canChat ? inventory?.basicSetup || scan.data?.basicPublication ? 'Import when you need it, or send a message below.' :
-        'The setup commit is on lgtm-studio-import locally. You can import later or send a message below.' :
-        'Retry to recover the setup commit on lgtm-studio-import.'}</span>}
-      <dl class="dl">
-        <dt><label for={prefix + '-machine'}>{t('repositories.page.run_on')}</label></dt><dd>{machineSelect}</dd>
-        <dt>Local branch</dt>
-        <dd class="branch-route">
-          <span class="input mono"><span class="truncate">{inventory?.branch} · {inventory?.head.slice(0, 8)}</span></span>
-          <span class="branch-route-arrow" aria-label="to">→</span>
-          <span class="input mono"><span class="truncate">lgtm-studio-import</span></span>
-        </dd>
-      </dl>
-      {/* The skip consequence is the Skip for now group below, so the publication shows only once it has a state. */}
-      {scan.data && (basic || scan.data.basicPublication) && <BasicPublication data={scan.data} busy={phase !== 'idle'} act={decide} />}
-      {choosing && <section aria-label="Start import">
-        <span class="label">Start import</span>
-        <dl class="dl">
-          <dt>Agent</dt><dd>Maps the code and writes a repository guide. You choose what else to import.</dd>
-          {inventory?.importGithubRepository && <>
-            <dt>After review</dt><dd>Pushes the full import to {inventory.importGithubRepository} on GitHub and merges a pull request into {inventory.branch} when repository rules allow</dd>
-            <dt>Local checkout</dt><dd>Stays unchanged</dd>
-          </>}
-          {inventory?.localImportDelivery && <>
-            <dt>After review</dt><dd>Merges the full import into {inventory.branch} if the local branch is clean and unchanged</dd>
-          </>}
-          <dt>Import lead</dt>
-          <dd class="row" style="flex-wrap:wrap;gap:var(--space-3)">
-            {!manualLead && <span>Planning · High complexity</span>}
-            <button type="button" class="link" aria-pressed={manualLead} disabled={phase !== 'idle'}
-              onClick={() => setManualLead(on => !on)}>{manualLead ? 'Use the default lead' : 'Choose the import lead'}</button>
-          </dd>
-        </dl>
-        {manualLead && leadFields(prefix + '-import', false)}
-      </section>}
-      {!basic && <section aria-label="Skip for now">
-        <span class="label">Skip for now</span>
-        <dl class="dl">
-          <dt>Agent</dt><dd>None runs. Saves only the basic setup.</dd>
-          {inventory?.importGithubRepository ? <>
-            <dt>Pushes</dt><dd>Only .lgtm/studio.json to lgtm-studio-import on {inventory.importGithubRepository}</dd>
-            <dt>Merge</dt><dd>You decide who merges it</dd>
-          </> : <>
-            <dt>Setup commit</dt><dd>Stays on lgtm-studio-import locally</dd>
-          </>}
-        </dl>
-      </section>}
-      <div class="row" style="flex-wrap:wrap;gap:var(--space-2)">
-        {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice) ||
-          (!!scan.data && !scan.data.inventory?.basicSetup && ['pushing', 'merging', 'merged'].includes(scan.data.basicPublication))}
-          onClick={() => void decide('start_import')}>Start import</button>}
-        {canChat && scan.data?.inventory?.localImportDelivery && !scan.data.inventory.basicSetup && <button type="button" class="btn" disabled={phase !== 'idle' || scan.data.inventory.changed}
-          onClick={() => void decide('merge_basic')}>Merge basic setup into {scan.data.inventory.branch}</button>}
-        {!canChat && <button type="button" class="btn" disabled={phase !== 'idle'}
-          onClick={() => void decide('skip_import')}>{basic ? 'Retry basic setup' : 'Skip for now'}</button>}
-      </div>
-      {phase === 'sending' && <span role="status">Waiting for Studio…</span>}
-      {manualLead && !canChat && !feedback && why && <p class="muted">{why}</p>}
-    </div>}
-    {feedback && entry && !intent.current && <div>
-      {!ready && <p class="error-text" role="alert">{feedback}</p>}
-      <button type="button" class="btn sm" onClick={() => edit(scan.refresh)}>Refresh setup</button>
-    </div>}
-    {ready && <>
-      {importing ? <details><summary>Edit import instructions</summary>{firstMessage}</details> : firstMessage}
+  const busy = phase !== 'idle';
+  const inv = scan.data?.inventory;
+  const imported = entry?.kind === 'ready' || entry?.kind === 'active';
+  return <StartColumn repoId={r.id} real busy={busy} status={busy ? t('repositories.page.starting') : t('mission.state_word.stopped')}
+    greeting={{ name: r.name, machine: machine?.name ?? '', branch: inv?.branch, commit: inv?.head, imported }}
+    goal={goal} canStart={canStart} onGoal={(value) => edit(() => setGoal(value))} send={() => void start()}
+    settings={<>
+      {field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
       {chatSettings}
-      {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
-      <span class="row"><button type="submit" class="btn primary" disabled={!canStart || phase !== 'idle'} aria-busy={phase !== 'idle'}>
-        {phase === 'idle' ? importing ? 'Start import' : t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
-      </button></span>
     </>}
-  </form>;
+    notes={<>
+      {setupFailure && <p class="error-text" data-setup-failure>{setupFailure}</p>}
+      {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined}>{why}</p>}
+    </>} />;
 }

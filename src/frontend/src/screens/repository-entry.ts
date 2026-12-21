@@ -1,7 +1,6 @@
 import { RepositorySetupRead as Read, type RepositorySetupResponse } from '@lgtm/api/checkouts';
 
 type Entry =
-  | { kind: 'basic'; pending: boolean }
   | { kind: 'active'; project: string }
   | { kind: 'blocked'; reason: string }
   | { kind: 'finish' | 'import' }
@@ -28,15 +27,12 @@ export function repositoryEntry(data: RepositorySetupResponse): Entry {
   if (inv.invalid || !inv.head || (inv.setupRead === Read.VALID) !== !!inv.summary) {
     return blocked('The setup check returned inconsistent results. Retry the scan.');
   }
-  if (data.directImport && (inv.basicSetup || (data.basicBase && inv.setupRead === Read.MISSING))) {
-    return { kind: 'basic', pending: !inv.basicSetup && !data.commit };
-  }
   if (data.commit && inv.setupRead === Read.MISSING) {
     return blocked('This checkout is missing the saved setup. Check the branch and commit before continuing.');
   }
   if (data.state === 'committed') return { kind: 'finish' };
   if (inv.setupRead === Read.VALID) {
-    return { kind: data.state === 'ready' && data.commit && !data.basicBase ? 'ready' : 'restore', summary: inv.summary };
+    return { kind: data.state === 'ready' && data.commit ? 'ready' : 'restore', summary: inv.summary };
   }
   if (data.state === 'ready') return { kind: 'ready', summary: data.summary };
   if (!inv.branch) return blocked('Select a base branch before starting an import.');

@@ -14,7 +14,7 @@ test('import choices show the actual test commands and accept a Figma export', a
       question: 'There is no design file.', import_choice: 'design_source',
     } } },
   ]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
   const dock = page.locator('[data-waiting-dock]');
   await dock.getByText('Review test settings and setup commands').click();
   await expect(dock.locator('pre')).toContainText('go>=1.22');

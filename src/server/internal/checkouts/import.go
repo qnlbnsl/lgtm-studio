@@ -37,8 +37,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	folder := m.Checkout.GetFolderId()
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
-	basicAction := m.Action == "merge_basic_github" || m.Action == "own_basic_merge" || m.Action == "retry_basic_push"
-	direct := basicAction || m.Action == "start_import" || m.Action == "skip_import" || m.Action == "merge_basic"
+	direct := m.Action == "start_import"
 	if len(m.ImportParts) > 0 {
 		if m.Action != "start_import" || len(m.ImportParts) > 5 {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
@@ -59,7 +58,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if (m.MergeLocalImport || m.ExpectedImportRepository != "") && m.Action != "start_import" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
-	if m.BasicDestination != "" && !basicAction && m.Action != "skip_import" {
+	if m.BasicDestination != "" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
 	var requestID string
@@ -99,13 +98,12 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
  coalesce((SELECT CAST(ip.id AS text) FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
-  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),''),coalesce(i.basic_base,''),coalesce(i.basic_branch,''),coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(b.state,''),coalesce(b.remote_commit,''),coalesce(b.problem,''),coalesce(b.destination,'')
+  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),''),coalesce(r.remote,''),coalesce(r.main_branch,'')
  FROM repository_folders f JOIN repositories r ON r.id=f.repository_id LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
- LEFT JOIN basic_import_delivery b ON b.repository_id=i.repository_id AND b.local_commit=i.commit_id AND i.state='ready'
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId, &out.BasicBase, &out.BasicBranch, &remote, &mainBranch, &out.BasicPublication, &out.BasicRemote, &out.BasicProblem, &out.BasicDestination)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId, &remote, &mainBranch)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -113,17 +111,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv.LocalImportDelivery || inv.Branch != mainBranch || importdestination.Repository(remote) != inv.ImportGithubRepository {
 		inv.ImportGithubRepository = ""
 	}
-	if m.BasicDestination != "" && (m.BasicDestination != inv.ImportGithubRepository || m.GetExpectedBranch() != mainBranch) {
-		return nil, setupChanged()
-	}
 	if m.ExpectedImportRepository != "" && (m.ExpectedImportRepository != inv.ImportGithubRepository || m.GetExpectedBranch() != mainBranch || m.MergeLocalImport) {
 		return nil, setupChanged()
 	}
 	// The repository lock covers active imports, not every future clone.
 	// Only a valid committed setup can transfer a completed import. Never
-	// carry a pending basic setup or its publication receipt to a new folder.
+	// carry a pending setup to a new folder.
 	otherFolder := source != "" && source != folder
-	portable := otherFolder && out.State == "ready" && out.BasicBase == "" &&
+	portable := otherFolder && out.State == "ready" &&
 		out.ActiveImportProjectId == "" && !out.ProposalOpen && inv.Summary != "" &&
 		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
@@ -153,14 +148,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if out.ProposalOpen {
 		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")
 	}
-	if basicAction {
-		return s.basicDecision(ctx, repo, m, out)
-	}
 	if direct {
 		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, source, requestID, m, out, definition)
-	}
-	if out.BasicBase != "" && m.Action != "restore" {
-		return nil, readOnly()
 	}
 	prior, priorCommit := out.State, out.Commit
 	// Finishing the survey releases the repository even when no portable
@@ -191,10 +180,9 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 		out.Summary, out.Design, out.Screens, out.State = m.Summary, m.Design, m.Screens, "committed"
 	case "restore":
-		if inv.Summary == "" || prior != "" && !unsaved && out.BasicBase == "" && !move {
+		if inv.Summary == "" || prior != "" && !unsaved && !move {
 			return nil, readOnly()
 		}
-		out.BasicBase, out.BasicBranch = "", ""
 		out.Commit, out.Summary, out.State = inv.Head, inv.Summary, "ready"
 	case "finish":
 		if prior != "committed" || out.Commit != inv.Head || inv.Summary == "" {
@@ -212,7 +200,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			return importscope.Capture(ctx, tx, repo, folder, inv)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
- VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET folder_id=excluded.folder_id,state=excluded.state,commit_id=excluded.commit_id,basic_base='',basic_branch=''
+ VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET folder_id=excluded.folder_id,state=excluded.state,commit_id=excluded.commit_id
  WHERE repository_imports.state=$5 AND repository_imports.folder_id=$6 AND repository_imports.commit_id=$7`, repo, folder, out.State, out.Commit, prior, source, priorCommit)
 		if err != nil {
 			return err

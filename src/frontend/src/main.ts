@@ -21,6 +21,7 @@ import './css/workflows.css';
 import './css/service.css';
 import './css/auth.css';
 import './css/center.css';
+import './css/start-import.css';
 
 if (import.meta.env.DEV) await import('preact/debug');
 const { mount } = await import('./app');
