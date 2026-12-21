@@ -220,3 +220,85 @@ func TestDirectImportTurnEndReachesContinuation(t *testing.T) {
 		t.Fatalf("got %d continuation calls", called)
 	}
 }
+
+func TestSQLiteImportWorkerPermissions(t *testing.T) {
+	f := newArchitectureChatFixture(t)
+	lead := f.seedCountLead(t, f.machine, "working", true)
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('repo','Catalog','main',true)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('folder','repo',$1,'/work/catalog')", f.machine); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_request_id)
+ SELECT project_id,'repo','folder',machine_id,id,'Catalog','Import the guide','import','import','main','request' FROM agents WHERE id=$1`, lead)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	setting := levelReadOnly
+	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
+	start := func(request WorkerStart, want webv1.PermissionLevel) string {
+		t.Helper()
+		request.Harness, request.Task = "claude", workerTestTask
+		before := len(f.starts(t))
+		var worker StartedWorker
+		err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			worker, err = f.service.StartWorker(ctx, tx, f.machine, request)
+			return err
+		})
+		starts := f.starts(t)
+		if want == 0 {
+			if refusal, ok := err.(*WorkerRefusal); !ok || !strings.Contains(refusal.Sentence, "read-only") || len(starts) != before {
+				t.Fatalf("Expected a read-only refusal before launch, got %v and %d starts", err, len(starts)-before)
+			}
+			return ""
+		}
+		if err != nil || len(starts) != before+1 || starts[before].GetPermissionLevel() != linkv1.PermissionLevel(want) {
+			t.Fatalf("Expected one launch at %v, got %v and %v", want, starts, err)
+		}
+		return worker.ID
+	}
+	team := WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD}
+	start(team, 0)
+	team.PermissionLevel = levelEdit
+	start(team, 0)
+	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_EXPLORER, InLeadCheckout: true, PermissionLevel: levelReadOnly,
+		ReadOnlyBoundary: true, DiscoveryPart: "products", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}}, levelReadOnly)
+	start(WorkerStart{LeadID: lead, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, PermissionLevel: levelReadOnly}, levelReadOnly)
+
+	setting = levelEdit
+	team.PermissionLevel = 0
+	id := start(team, levelEdit)
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=1,worktree_path='/work/team' WHERE id=$1", id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	builder := WorkerStart{LeadID: id, Role: webv1.AgentRole_AGENT_ROLE_BUILDER}
+	setting = levelReadOnly
+	start(builder, 0)
+	scout := builder
+	scout.ReadOnlyBoundary = true
+	scout.RequiredCapabilities = []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}
+	start(scout, levelReadOnly)
+	scout.TaskID = "build"
+	start(scout, 0)
+	setting = levelAutomatic
+	start(builder, levelEdit)
+	builder.PermissionLevel = levelReadOnly
+	start(builder, 0)
+	// A pending lowering already limits the team's new workers.
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET requested_level=1,level_command_id='lower' WHERE id=$1", id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	builder.PermissionLevel = 0
+	start(builder, 0)
+}

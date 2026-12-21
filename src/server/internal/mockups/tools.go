@@ -294,6 +294,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil
 	case *linkv1.CallToolRequest_RecordDesign:
+		origin := caller
 		if caller.kind != "repository" {
 			// Always resolve authority from the stored project and agent. The
 			// tool advertisement on a client is not an authorization check.
@@ -325,6 +326,15 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
 		if err != nil {
 			return toolRefusal(err)
+		}
+		if origin.kind == "import" {
+			_, err := tx.Exec(ctx, `INSERT INTO import_design_checkouts(project_id, revision, checkout_path)
+				VALUES ($1, $2, $3) ON CONFLICT (project_id) DO UPDATE
+				SET revision=excluded.revision, checkout_path=excluded.checkout_path`,
+				origin.projectID, result.Revision, origin.checkout)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: result}}, nil
 	case *linkv1.CallToolRequest_ReplyOnMockup:
