@@ -108,7 +108,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 	// Reuse observations only after comparing the record actually viewed.
 	// A page could have changed and changed back during this review.
 	revisions := []int{rev}
-	if ids := namedScreens(checks, inventory); len(ids) > 0 {
+	if ids := namedScreens(checks, screens); len(ids) > 0 {
 		current, err := screenDigest(raw, ids)
 		if err != nil {
 			return "", false, err

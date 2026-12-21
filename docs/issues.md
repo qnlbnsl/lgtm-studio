@@ -6147,3 +6147,19 @@ The server now saves the recipient and delivery decision with the post.
 A turn ending retains the report without sending it to a parent.
 Only an addressed Answer can settle an open request through a reply.
 The [routing rules and regression checks](specs/2026-12-20-central-agent-messaging.md) cover both storage engines and the client connection.
+
+## 2515. Incomplete import verification asked the owner for another repair
+
+Found on 2026-12-20 during an import review. State: Fixed on the verification branch, pending review.
+
+The reviewer could inherit another team's browser checks from the combined inventory.
+A missed selector or an incomplete checklist could send the team back to repair work.
+The workflow could also treat consecutive failures of different checks as a single recurring problem.
+
+Studio must preserve verified observations for the same submission and unchanged scope.
+The combined inventory must still contain every agreed screen.
+A reviewer who cannot make progress must report the verification problem through the board.
+A product repair still requires independent review and follows the configured limits.
+
+The checks live in the server's board, mockups and reviews packages.
+It does not block the move.

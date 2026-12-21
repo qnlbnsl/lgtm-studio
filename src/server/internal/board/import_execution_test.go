@@ -13,7 +13,7 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
-	for _, scenario := range []string{"missing", "browser", "outage", "scoped"} {
+	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable"} {
 		t.Run(scenario, func(t *testing.T) { testImportInventory(t, scenario) })
 	}
 }
@@ -24,6 +24,8 @@ func testImportInventory(t *testing.T, scenario string) {
 	var tasks []string
 	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
+ CREATE TABLE agent_waiting_notices(lead_id text);
+ CREATE TABLE requests(project_id text,open boolean);
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
@@ -143,6 +145,75 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission+1, r.Scope[:], checks); err != nil || gap == "" {
 				t.Fatal("stale proof reused", err)
+			}
+			if !strings.Contains(r.Brief, "assigned screens and their states: home.") {
+				t.Fatal("the brief includes peer screens")
+			}
+			// A peer-only change keeps the same named assignment and
+			// observations. A combined count still checks the entire inventory.
+			named := checks[1:]
+			initial, err := importSnapshot(ctx, tx, "p1", id, named, "")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,'screen:home','','desktop','reviewer-2','x','named','changed')`, id, r.Submission, initial[:]); err != nil {
+				return err
+			}
+			for i, path := range []string{"home.html", "changed.html"} {
+				raw, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: path}, {Id: "settings", Path: "changed-peer.html"}}})
+				if err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES ('project:p1',$1,$2)", 2+i, raw); err != nil {
+					return err
+				}
+				current, err := importSnapshot(ctx, tx, "p1", id, named, "")
+				if err != nil || (current == initial) != (i == 0) {
+					t.Fatal("wrong named snapshot", i, err)
+				}
+				if gap, _, err := browserGap(ctx, tx, "p1", id, r.Submission, current[:], named); err != nil || (gap == "") != (i == 0) {
+					t.Fatal("wrong reuse", i, gap, err)
+				}
+			}
+			return nil
+		}
+		if scenario == "unavailable" {
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"unavailable":"Missing video decoder"}`); err != nil {
+				return err
+			}
+			recorded, err := importStageOutput(ctx, tx, id, "verify")
+			if err != nil || !strings.HasPrefix(recorded, verificationHold) || !strings.Contains(recorded, "video decoder") {
+				t.Fatal(recorded, err)
+			}
+			before := len(f.told)
+			if err := b.ContinueImport(ctx, tx, lead); err != nil || len(f.told) != before {
+				t.Fatal("stalled verification was retried", err)
+			}
+			return nil
+		}
+		if scenario == "progress" {
+			original := r.Submission
+			for i, target := range []string{"screen:home", "screen:settings"} {
+				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"incomplete":true}`); err != nil {
+					return err
+				}
+				r, err = PrepareImportReview(ctx, tx, lead, builder1)
+				if err != nil || r.Previous != "reviewer-2" || r.Submission != original || !strings.Contains(r.Brief, fmt.Sprintf("(%d remaining)", 2-i)) {
+					t.Fatal("lost reviewer or progress", r.Previous, err)
+				}
+				if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
+					return err
+				}
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				return err
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err)
 			}
 			return nil
 		}

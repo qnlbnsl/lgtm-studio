@@ -192,3 +192,25 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 		})
 	}
 }
+
+func TestVerificationProgress(t *testing.T) {
+	gap := func(n int) string {
+		return fmt.Sprintf("%sMissing browser observations for revision 8 (%d remaining). Open the next screen.", IncompleteReview, n)
+	}
+	malformed := IncompleteReview + "Invalid checklist."
+	for _, v := range []struct {
+		current string
+		past    []string
+		stalled bool
+	}{
+		{gap(83), []string{gap(85), gap(109)}, false},
+		{gap(83), []string{gap(83), gap(85)}, true},
+		{gap(83), []string{malformed, gap(85)}, false},
+		{malformed, []string{IncompleteReview + "a", IncompleteReview + "b"}, true},
+		{malformed, []string{verificationHold + "Try another runner.", malformed}, false},
+	} {
+		if got := verificationStalled(v.current, v.past); got != v.stalled {
+			t.Errorf("stalled=%v for %q after %q", got, v.current, v.past)
+		}
+	}
+}
