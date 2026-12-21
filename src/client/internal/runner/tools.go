@@ -1600,7 +1600,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"Returns the phase and the lane of the board.", map[string]any{
 			"sprint_id":   sprint,
 			"to_phase_id": text(64, "The identifier of the phase to enter."),
-			"output":      text(4096, "What the sprint's work in the phase it leaves produced. May be empty."),
+			"output":      text(4096, "What the sprint's work in the phase it leaves produced. For import inventory with selected interface paths, list each screen once on Screens: and map every screen to its exact paths. Use one line per applicable path, for example Screen path: home, settings = apps/web and a separate Screen path: home = packages/buttons for a shared page."),
 			"output_url":  text(2048, "An https link to that output."),
 			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
 				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
