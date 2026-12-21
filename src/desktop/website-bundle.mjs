@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const LIST = 'bundle.json';
@@ -25,21 +25,26 @@ function readList(text) {
     paths.add(file.path);
     total += file.bytes;
   }
-  if (!paths.has('index.html') || total > 512 * 1024 * 1024) throw Error('list');
+  if (!paths.has('index.html') || total > 128 * 1024 * 1024) throw Error('list');
   const files = list.files.map(({ path, sha256, bytes }) => ({ path, sha256, bytes })).sort((a, b) => (a.path < b.path ? -1 : 1));
   return { id: sha(files.map(file => file.path + '\n' + file.sha256 + '\n').join('')), files };
 }
 
 /**
- * A copy of one server's website on this computer. `page` asks the server for its list and brings the
- * copy up to date before it answers. A file that is not in the copy is the server's to answer.
+ * A copy of one website on this computer. `page` asks the website's address for its list and brings
+ * the copy up to date before it answers. A file that is not in the copy is the server's to answer.
+ *
+ * The copy is served from memory. Every byte was checked against the list when it was read from the
+ * folder or downloaded, so a later change to the folder cannot reach a page.
  */
 export function websiteBundle({ dir, base, fetch = globalThis.fetch }) {
-  let current, checking;
+  // `good` is the last copy that passed every check. `serving` is what the latest page load uses.
+  let good, serving, checking;
 
-  const entries = (root, list) => new Map(list.files.flatMap(file => {
+  // `bodies` maps each hash to bytes that match it.
+  const entries = (list, bodies) => new Map(list.files.flatMap(file => {
     const type = TYPES[file.path.slice(file.path.lastIndexOf('.') + 1).toLowerCase()];
-    return type ? [[file.path, { file: join(root, ...file.path.split('/')), type, bytes: file.bytes, etag: `"${file.sha256.slice(0, 32)}"`, sha256: file.sha256 }]] : [];
+    return type ? [[file.path, { body: bodies.get(file.sha256), type, bytes: file.bytes, etag: `"${file.sha256.slice(0, 32)}"` }]] : [];
   }));
 
   // The copy from an earlier launch is used again only when every file still matches its hash.
@@ -48,10 +53,13 @@ export function websiteBundle({ dir, base, fetch = globalThis.fetch }) {
       const id = (await readFile(join(dir, 'current'), 'utf8')).trim();
       const list = readList(await readFile(join(dir, id + '.json'), 'utf8'));
       if (list.id !== id) throw Error('list');
+      const bodies = new Map();
       for (const file of list.files) {
-        if (sha(await readFile(join(dir, id, ...file.path.split('/')))) !== file.sha256) throw Error('file');
+        const bytes = await readFile(join(dir, id, ...file.path.split('/')));
+        if (sha(bytes) !== file.sha256) throw Error('file');
+        bodies.set(file.sha256, bytes);
       }
-      current = { id, entries: entries(join(dir, id), list) };
+      good = { id, bodies, entries: entries(list, bodies) };
       for (const name of await readdir(dir)) {
         if (name !== 'current' && name !== id && name !== id + '.json') await rm(join(dir, name), { recursive: true, force: true });
       }
@@ -75,17 +83,20 @@ export function websiteBundle({ dir, base, fetch = globalThis.fetch }) {
     const root = join(dir, list.id), partial = root + '.partial';
     await rm(partial, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });
-    const have = new Map([...(current?.entries.values() ?? [])].map(entry => [entry.sha256, entry.file]));
+    const bodies = new Map();
     const signal = AbortSignal.timeout(60000);
     const waiting = [...list.files];
     async function worker() {
       for (let file = waiting.pop(); file; file = waiting.pop()) {
         const to = join(partial, ...file.path.split('/'));
         await mkdir(dirname(to), { recursive: true });
-        // A file that did not change is taken from the copy in hand.
-        if (have.has(file.sha256)) { await copyFile(have.get(file.sha256), to); continue; }
-        const bytes = await get(file.path, file.bytes, signal);
-        if (bytes.length !== file.bytes || sha(bytes) !== file.sha256) throw Error('file');
+        // A file that did not change is taken from the checked bytes in memory, never from the folder.
+        let bytes = good?.bodies.get(file.sha256) ?? bodies.get(file.sha256);
+        if (!bytes) {
+          bytes = await get(file.path, file.bytes, signal);
+          if (bytes.length !== file.bytes || sha(bytes) !== file.sha256) throw Error('file');
+        }
+        bodies.set(file.sha256, bytes);
         await writeFile(to, bytes);
       }
     }
@@ -94,26 +105,31 @@ export function websiteBundle({ dir, base, fetch = globalThis.fetch }) {
     await rename(partial, root);
     await writeFile(join(dir, 'current.partial'), list.id);
     await rename(join(dir, 'current.partial'), join(dir, 'current'));
-    return { id: list.id, entries: entries(root, list) };
+    return { id: list.id, bodies, entries: entries(list, bodies) };
   }
 
   async function refresh() {
     await kept;
     let text;
     try {
-      text = await get(LIST, 1024 * 1024, AbortSignal.timeout(current ? 3000 : 8000));
+      text = await get(LIST, 1024 * 1024, AbortSignal.timeout(good ? 3000 : 8000));
     } catch (error) {
-      // A server that answers without a list serves its own website. An unreachable server leaves the copy in use.
-      if (error.message === 'status' || error.message === 'size') current = undefined;
+      // An address that answers without a list leaves this load to the server. An unreachable address
+      // leaves the last good copy in use.
+      serving = error.message === 'status' || error.message === 'size' ? undefined : good;
       return;
     }
     try {
       const list = readList(text.toString('utf8'));
-      if (list.id === current?.id) return;
-      await mkdir(dir, { recursive: true });
-      current = await download(list);
+      if (list.id !== good?.id) {
+        await mkdir(dir, { recursive: true });
+        good = await download(list);
+      }
+      serving = good;
     } catch {
-      current = undefined;
+      // The address published a build that could not be read or downloaded. The server answers this
+      // load, and the last good copy stays for a load that cannot reach the address.
+      serving = undefined;
     }
   }
 
@@ -122,9 +138,9 @@ export function websiteBundle({ dir, base, fetch = globalThis.fetch }) {
     async page() {
       checking ??= refresh().finally(() => { checking = undefined; });
       await checking;
-      return current?.entries.get('index.html');
+      return serving?.entries.get('index.html');
     },
     /** A file of the copy that the page was served from, or nothing. */
-    file: path => (path === 'index.html' ? undefined : current?.entries.get(path)),
+    file: path => (path === 'index.html' ? undefined : serving?.entries.get(path)),
   };
 }

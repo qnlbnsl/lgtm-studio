@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -98,8 +97,7 @@ export function openLoopback(target, { bundles, website } = {}) {
     const head = { etag: entry.etag, 'cache-control': 'no-cache' };
     if (req.headers['if-none-match'] === entry.etag) { res.writeHead(304, head).end(); return; }
     res.writeHead(200, { ...head, 'content-type': entry.type, 'content-length': entry.bytes });
-    if (req.method === 'HEAD') { res.end(); return; }
-    createReadStream(entry.file).on('error', () => res.destroy()).pipe(res);
+    res.end(req.method === 'HEAD' ? undefined : entry.body);
   }
 
   async function forward(port, req, res) {

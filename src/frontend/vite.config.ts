@@ -47,6 +47,8 @@ const https = ownCertificate();
 const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
 const behind = { '/lgtm.v1.Voice/Call': { target: server, ws: true }, '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
+let built = resolve(here, 'dist');
+
 export default defineConfig({
   // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module
   // can leave the page without its store. An edit reloads the whole page instead; the session cookie keeps it signed in.
@@ -55,9 +57,11 @@ export default defineConfig({
     handleHotUpdate({ server }) { server.ws.send({ type: 'full-reload' }); return []; },
   }, {
     // A desktop app keeps a copy of the built website. The list tells it which files changed.
+    // The list is written into the folder that this build wrote, which a caller may choose.
     name: 'lgtm-bundle-list',
     apply: 'build',
-    closeBundle() { writeBundleList(resolve(here, 'dist')); },
+    configResolved(config) { built = resolve(config.root, config.build.outDir); },
+    closeBundle() { if (existsSync(join(built, 'index.html'))) writeBundleList(built); },
   }],
   publicDir: 'assets/public',
   server: {

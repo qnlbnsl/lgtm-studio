@@ -70,6 +70,8 @@ async function buildWebsite(scratch) {
   // The config creates its development certificate beside itself. Keep that write in scratch.
   await mkdir(dirname(config), { recursive: true });
   await copyFile(join(frontend, 'vite.config.ts'), config);
+  // The config imports the step that lists the built files.
+  await copyFile(join(frontend, 'bundle-list.ts'), join(dirname(config), 'bundle-list.ts'));
   for (const from of ['node_modules', 'src/frontend/node_modules', 'design', 'third_party']) {
     await symlink(join(root, from), join(mirror, from), 'dir');
   }

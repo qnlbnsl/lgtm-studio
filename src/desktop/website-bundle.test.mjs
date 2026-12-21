@@ -39,11 +39,11 @@ test('the first page load downloads the website and serves it from this computer
   const bundle = websiteBundle({ dir, base });
   assert.equal(bundle.file('assets/app-1.js'), undefined);
   const page = await bundle.page();
-  assert.equal(readFileSync(page.file, 'utf8'), '<main>one</main>');
+  assert.equal(String(page.body), '<main>one</main>');
   assert.equal(page.type, 'text/html; charset=utf-8');
   assert.equal(page.bytes, 16);
   const script = bundle.file('assets/app-1.js');
-  assert.equal(readFileSync(script.file, 'utf8'), 'one()');
+  assert.equal(String(script.body), 'one()');
   assert.equal(script.type, 'text/javascript; charset=utf-8');
   assert.match(script.etag, /^"[0-9a-f]{32}"$/);
   assert.equal(bundle.file('fonts/inter/a.woff2').type, 'font/woff2');
@@ -61,7 +61,7 @@ test('an unchanged website costs one request for the list, also after a restart'
   const again = websiteBundle({ dir, base });
   const page = await again.page();
   await again.page();
-  assert.equal(readFileSync(page.file, 'utf8'), '<main>one</main>');
+  assert.equal(String(page.body), '<main>one</main>');
   assert.deepEqual(seen, ['bundle.json', 'bundle.json']);
 });
 
@@ -72,9 +72,9 @@ test('a changed website is downloaded before the page is served, and only its ch
   seen.length = 0;
   state.site = { 'index.html': '<main>two</main>', 'assets/app-2.js': 'two()', 'fonts/inter/a.woff2': 'font' };
   const page = await bundle.page();
-  assert.equal(readFileSync(page.file, 'utf8'), '<main>two</main>');
-  assert.equal(readFileSync(bundle.file('assets/app-2.js').file, 'utf8'), 'two()');
-  assert.equal(readFileSync(bundle.file('fonts/inter/a.woff2').file, 'utf8'), 'font');
+  assert.equal(String(page.body), '<main>two</main>');
+  assert.equal(String(bundle.file('assets/app-2.js').body), 'two()');
+  assert.equal(String(bundle.file('fonts/inter/a.woff2').body), 'font');
   assert.equal(bundle.file('assets/app-1.js'), undefined);
   assert.deepEqual(seen.slice().sort(), ['assets/app-2.js', 'bundle.json', 'index.html']);
   // The next launch removes the copy that is no longer current.
@@ -89,8 +89,8 @@ test('an unreachable website leaves the copy in use', async t => {
   http.closeAllConnections();
   await once(http, 'close');
   const offline = websiteBundle({ dir, base });
-  assert.equal(readFileSync((await offline.page()).file, 'utf8'), '<main>one</main>');
-  assert.equal(readFileSync(offline.file('assets/app-1.js').file, 'utf8'), 'one()');
+  assert.equal(String((await offline.page()).body), '<main>one</main>');
+  assert.equal(String(offline.file('assets/app-1.js').body), 'one()');
 });
 
 test('a file that does not match its hash is never served', async t => {
@@ -99,16 +99,44 @@ test('a file that does not match its hash is never served', async t => {
   const bundle = websiteBundle({ dir, base });
   assert.equal(await bundle.page(), undefined);
   assert.equal(bundle.file('assets/app-1.js'), undefined);
-  // A copy on disk that was changed afterwards is not used either. The next launch downloads it again.
+  // A copy on disk that was changed afterwards is not used either.
   state.served = undefined;
   const good = websiteBundle({ dir, base });
   await good.page();
-  writeFileSync(good.file('assets/app-1.js').file, 'changed on disk');
+  const onDisk = () => readdirSync(dir, { recursive: true }).filter(name => String(name).endsWith('app-1.js')).map(name => join(dir, String(name)));
+  // While the app runs, it serves the bytes it checked, whatever happens to the folder.
+  for (const file of onDisk()) writeFileSync(file, 'changed on disk');
+  assert.equal(String(good.file('assets/app-1.js').body), 'one()');
+  // An update never takes an unchanged file from the folder without checking it again.
+  state.site = { ...first, 'index.html': '<main>two</main>' };
+  await good.page();
+  assert.equal(String(good.file('assets/app-1.js').body), 'one()');
+  // The new copy in the folder holds the checked bytes. The older copy is removed at the next launch.
+  const current = readFileSync(join(dir, 'current'), 'utf8');
+  assert.equal(readFileSync(join(dir, current, 'assets', 'app-1.js'), 'utf8'), 'one()');
+  // The next launch finds a changed file and downloads it again.
+  for (const file of onDisk()) writeFileSync(file, 'changed on disk');
   state.seen.length = 0;
   const later = websiteBundle({ dir, base });
   await later.page();
-  assert.equal(readFileSync(later.file('assets/app-1.js').file, 'utf8'), 'one()');
+  assert.equal(String(later.file('assets/app-1.js').body), 'one()');
   assert.ok(state.seen.includes('assets/app-1.js'));
+});
+
+test('a failed update keeps the last good copy for a later load without the website', async t => {
+  const { state, dir, base, http } = await host(t, first);
+  const bundle = websiteBundle({ dir, base });
+  await bundle.page();
+  state.site = { 'index.html': '<main>two</main>', 'assets/app-2.js': 'two()' };
+  state.served = { 'assets/app-2.js': 'broken' };
+  // The website answered with a build that could not be downloaded, so the server answers this load.
+  assert.equal(await bundle.page(), undefined);
+  assert.equal(bundle.file('assets/app-1.js'), undefined);
+  http.close();
+  http.closeAllConnections();
+  await once(http, 'close');
+  assert.equal(String((await bundle.page()).body), '<main>one</main>');
+  assert.equal(String(bundle.file('assets/app-1.js').body), 'one()');
 });
 
 test('a website without a list, or with a list that leaves its folder, answers for itself', async t => {

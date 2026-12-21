@@ -185,12 +185,14 @@ That list names every file of the website with its size and its SHA-256 hash.
 Each time the page loads, the desktop asks the website's address for the list.
 If the list changed, the desktop downloads the changed files before it shows the page.
 It checks every file against its hash, and it never serves a file that does not match.
+It serves the checked files from memory, so a later change to the folder on disk cannot reach a page.
 The copy lives in `website-copies` inside Electron's user data directory, with one folder for each website address.
 
 The desktop serves the copy from the loopback address described above.
 Calls, streams, the voice connection and previews still go to the server.
-If the website's address cannot be reached, the desktop uses the copy it has.
-If that address answers without a usable list, the server serves its own website as before.
+If the website's address cannot be reached, the desktop uses the last copy that passed every check.
+If that address answers without a usable list, or an update cannot be downloaded, the server serves its own website for that page load.
+The last good copy stays in place for a later load that cannot reach the address.
 
 This applies where the desktop opens a server from a loopback address, which is a plain HTTP server on the local network in multi node local mode.
 A server over HTTPS serves its own website to the desktop.
