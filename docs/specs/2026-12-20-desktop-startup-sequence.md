@@ -38,31 +38,50 @@ A fix has to be made in both, and the first version of pull request 192 missed o
 
 1. The app starts its bundled server and one client.
 2. A first run goes through setup.
-3. The main window shows the website from the local server.
+3. The main window loads the website packaged with the desktop and connects it to the local server.
 4. The app remembers Personal.
 
-### Connect
+### Connect and approve this computer
 
-1. The app asks for the server's website address.
-2. The app checks that a Studio server answers at that address.
-3. The app stops the local server and its client, if the app itself started them.
-4. The app starts a local client and enrolls it with that server.
-5. The main window shows that server's website, and the person signs in.
-6. The app remembers Connect and the address.
+On 2026-12-20, the owner separated signing in from approving a machine.
+Connect always uses the main window.
+A person can use the server without running a client on this computer.
 
-Connect uses the main window.
-It opens no second window.
+1. The person enters the server address. Studio checks the product and the contract revision before leaving the current server. A failed check leaves the current session in place.
+2. If the person is switching, the app completes the exit steps below. Cancel keeps the original session.
+3. The desktop opens its own website and signs the person in to the chosen server. It remembers Connect and the address after successful sign-in, independently of machine approval. If sign-in fails after exit, the proposed recovery is to offer Retry or the welcome. The previous services have already stopped.
+4. The server checks whether this computer already has a client. It reuses a valid enrollment. If a client already runs on the server's own computer and this is that computer, the server refuses a duplicate and returns the existing machine identifier. Machines shows one entry for this computer regardless of who started the client.
+5. If a request is pending or canceled, Studio shows its current state. When there is no client or request, Studio requests an invitation automatically after sign-in if the person's permissions allow it. Machines shows the new request as pending. The person does not have to transfer an invitation file.
+6. **Approve** completes enrollment and allows the local client to work. **Cancel** invalidates the pending invitation and leaves a **Canceled** entry. **Request again** starts a fresh request. Reopening Connect preserves that choice.
+
+The server must check for a duplicate again when it accepts enrollment, including simultaneous attempts.
+The address of the desktop window alone cannot identify this computer because the desktop can also forward a remote server through loopback.
+The builder must establish how the server verifies that this is the same host.
+The [machine contract](../../src/contracts/proto/lgtm/v1/clients.proto) distinguishes a trusted server host from an address used for display.
+
+[Machines](../../src/frontend/src/screens/add-client.tsx) already requests invitations and approves clients.
+Revoking a token removes a waiting client under the current contract.
+The design therefore needs a record of the canceled request that survives revocation.
+An unapproved request never authorizes agent work.
 
 ### Sign out or switch
 
-1. The app returns to the welcome.
-2. The app stops what it started for the previous choice.
-3. The app clears the session on this device and nothing else.
+On 2026-12-20, the owner chose a warning before leaving a session when local work would stop.
+The warning names the affected work and what an immediate stop could lose.
+It appears before the app stops services or clears the session.
 
-The local database of a Personal installation stays on disk.
-The client's enrollment with a server stays on disk.
-Choosing Personal again opens the same local installation.
-Choosing the same server again reuses the same enrollment.
+- **Stop now** stops the services the app started, even if the leads have unfinished work.
+- **Clean exit** asks all affected leads to save the state needed to resume and close down their work. The app waits for confirmation before stopping its services. A request to stop alone does not prove the work was saved.
+- **Cancel** leaves the session and its services in place.
+
+If a lead cannot finish, the proposed behavior is to show which lead is still waiting and offer Cancel or Stop now.
+Cancel prevents further shutdown steps. It cannot undo work a lead has already saved or closed.
+
+After exit, the app clears this device's session for the previous server.
+Sign out clears the remembered choice and returns to the welcome.
+Switch continues with the new choice.
+The Personal database and approved enrollments stay on disk.
+Returning to Personal opens the same installation.
 
 ## Rules that hold in every step
 
@@ -80,9 +99,11 @@ A session cookie of one server therefore never meets another server's cookie.
 The app stays in the tray, and its services keep running, so agents continue.
 
 **Stop and Quit ends the services that the app started.**
-The app stops them and exits.
+When work would stop, the proposal is to offer the same three choices as Sign out.
+The app exits only after Stop now or a completed Clean exit.
+With no affected work, the app stops its services and exits directly.
 A separately started server keeps running.
-This matches [the present close and quit behavior](../../src/desktop/README.md#close-the-window-or-quit-studio).
+See [the present close and quit behavior](../../src/desktop/README.md#close-the-window-or-quit-studio).
 
 ## What happens to the profiles
 
@@ -93,7 +114,7 @@ The remembered choice replaces it.
 |---|---|
 | `local` | Personal. |
 | `client` | Connect. |
-| `dedicated` | It has no counterpart unless the owner wants a choice that shows a server without a local client. |
+| `dedicated` | Connect works without an approved local client. |
 | `compose` | It stays as a developer switch for the Docker Compose launcher. |
 
 Nothing has shipped, so no existing configuration file needs to keep working.
@@ -103,33 +124,15 @@ Nothing has shipped, so no existing configuration file needs to keep working.
 See [the deployment modes](../modes.md).
 
 - **Single node local mode.** Personal is this mode. The app owns the server and the client, and stops both on Stop and Quit.
-- **Multi node local mode.** Connect to a server on the local network is this mode. The app owns only the enrolled client. A plain Hypertext Transfer Protocol (HTTP) address loads through the loopback address of pull request 192 so that the microphone works.
-- **Single node remote mode and multi node remote mode.** Connect to a hosted server follows the same steps. The app owns only the enrolled client.
-- **The website in a browser.** A browser starts nothing. This design changes nothing for it.
+- **Multi node local mode.** Connect to a server on the local network is this mode. The app stops only a client it started after approval. A plain Hypertext Transfer Protocol (HTTP) address loads through the loopback address of pull request 192 so that the microphone works.
+- **Single node remote mode and multi node remote mode.** Connect to a hosted server follows the same steps. The app stops only a client it started after approval.
+- **The website in a browser.** A development browser starts nothing. The released interface ships in Electron.
 - **The sample website.** It starts no processes. This design changes nothing for it.
 
-## Decisions the owner still has to make
+## Deferred on 2026-12-20 — names for loopback previews
 
-**Connect from the server's own computer.**
-That computer usually runs a client already.
-Enrolling on every Connect would add a second client on the same computer.
-One option is to skip enrollment when the address is a loopback address.
-
-**Switching away from Personal while agents work.**
-Stopping the local server stops those agents.
-The app can ask for confirmation first, as Quit does today, or it can stop them without asking.
-
-**How enrollment gets its invitation.**
-Today a person creates an invitation in Machines and gives the client a file that holds it.
-See `enroll` in [the native launcher](../../src/desktop/native.mjs).
-Enrolling without that step means the desktop requests an invitation itself after sign-in.
-That needs a call the server does not offer to the website today.
-
-**Whether a choice without a local client exists.**
-The owner's present lean, stated on 2026-12-20, is that Connect enrolls a client.
-The first decision above may create an exception.
-
-## A proposal that is not decided: loopback names
+The owner kept the current port arrangement for this work.
+The [feature list](../features.md) records the proposal for later.
 
 Pull request 192 gives each port of a plain HTTP server a loopback port of its own.
 The owner suggested on 2026-12-20 that the desktop could use loopback names instead.
@@ -159,6 +162,10 @@ It is not needed for the startup sequence.
 - Choosing Personal starts both, and the next launch opens Personal without the welcome.
 - Choosing Connect from Personal ends the local server process, and the main window shows the connected server.
 - The next launch after Connect opens that server without the welcome and starts no local server.
+- A canceled request survives a restart. Request again and Approve enroll the machine once.
+- Failed product or contract checks leave the previous session running. A later sign-in failure offers a way back to the welcome.
+- A remote server reached through a local forwarder does not claim the desktop is the server host.
+- Cancel during a switch, sign-out or quit leaves Personal and its leads running. Stop now exits immediately. Clean exit waits for leads and restores their saved work on return.
 - Signing out returns to the welcome, and choosing Personal again shows the earlier local projects.
-- With a server started by hand on the same computer, Connect to it and then Stop and Quit leave that server running.
+- With a server started by hand on the same computer, Connect to it and then Stop and Quit leave that server and its existing client running. Machines shows the existing client once.
 - A voice call works after Connect to a plain HTTP server on the local network.

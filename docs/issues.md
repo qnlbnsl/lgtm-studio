@@ -6218,7 +6218,12 @@ Production servers use HTTPS, so the main case is not built.
 
 The review found sixteen further points.
 They include a download that fails behind a redirect or a private certificate authority, a failed update that sends the page load to the server, and open pages that share one pointer to the copy.
-[The website copy document](specs/2026-12-20-desktop-website-copy.md) lists all seventeen with the decisions that are the owner's.
+[The website copy document](specs/2026-12-20-desktop-website-copy.md) lists all seventeen findings.
+
+On 2026-12-20, the owner replaced the production download plan with a website packaged in Electron.
+Pull request 198 stays open for repairs.
+Verify the packaged website with each server type and account for every finding that applies to a retained path.
+The design decision alone does not resolve this issue.
 
 In the local modes, a plain HTTP server on the network uses the copy today.
 In the remote modes, no server uses it.

@@ -8,9 +8,14 @@ Each piece has a document of its own, and this page says what state each one is 
 
 | Piece | Document | State |
 |---|---|---|
-| What the desktop starts, and when | [The startup design](2026-12-20-desktop-startup-sequence.md) | Design on `dev`. Nothing built. Four decisions open. |
-| The desktop's copy of the website | [The website copy](2026-12-20-desktop-website-copy.md) | Code on this branch. Seventeen findings open. Four decisions open. |
-| Voice in the window | [The voice design](2026-12-20-voice-in-the-window.md) | Design on this branch. Nothing built. Three decisions open. |
+| What the desktop starts, and when | [The startup design](2026-12-20-desktop-startup-sequence.md) | Connect works before machine approval. Switching offers a clean exit. |
+| The desktop's website | [The website design](2026-12-20-desktop-website-copy.md) | The release bundles the website in Electron. The earlier download code has seventeen review findings to account for. |
+| Voice in the window | [The voice design](2026-12-20-voice-in-the-window.md) | GPT-Live comes first. Grok Voice follows later. Studio validates sign-in and tool calls. |
+
+On 2026-12-20, the owner answered the eleven design questions.
+Keep pull request 198 open for repairs and carry all three pieces of work there.
+The answers describe the target behavior. Implementation and verification remain separate work.
+Names for loopback previews and simultaneous server connections are deferred.
 
 One rule of the owner joins them.
 No add-on runs on the server.
@@ -37,19 +42,16 @@ Either can still be merged alone.
 
 ## How the pieces depend on each other
 
-The startup design gives the desktop one main window for every choice.
-The website copy has to serve that window for every kind of server.
-The first open finding of the website copy is therefore best solved inside the startup work.
+The desktop serves its own interface in one main window for Personal and Connect.
+The server supplies services regardless of how the desktop reaches it.
+Voice can move to the window independently using the microphone fix in pull request 192.
 
-Voice does not depend on the other two.
-It needs the microphone fix of pull request 192, which is merged.
+## A suggested order for the builder
 
-## A suggested order
-
-1. Get the owner's answers to the open decisions in the three documents.
-2. Build voice in the window. It is the piece the owner asked for most recently, and it stands alone.
-3. Build the startup sequence.
-4. Finish the website copy inside the startup work, or fix findings 4 to 9 on this branch first.
+1. Start with GPT-Live and verify the boundary between the add-on and Studio.
+2. Combine the startup changes with the packaged website and account for each earlier website finding.
+3. Verify machine approval, clean exit, contract matching and the update prompt across the supported deployments.
+4. Leave Grok Voice for later. Do not offer a provider that is unavailable.
 
 ## Things an agent should know before it starts
 

@@ -1,22 +1,51 @@
-# The desktop's copy of the website: design, state and open findings
+# The website ships with the desktop
 
-On 2026-12-20, the owner decided that the desktop keeps its own copy of the website.
-This document records that decision, what the branch `feat/desktop-website-bundle` builds, and what a review found missing.
-The branch is pull request 198.
-It is not merged, and it is not ready to merge.
+On 2026-12-20, the owner chose to separate the website from the server completely.
+This replaces the earlier proposal to download a production website from a separate address.
+Keep pull request 198 open for repairs, including the startup and voice work.
 
-## What the owner decided
+## Where the window gets its files
 
-- The website is published at an address of its own. That address is separate from the server.
-- The desktop downloads the website from that address and keeps a copy on the computer.
-- When the published website changes, the desktop downloads the new files and uses them.
-- During development, the address is the server's own address. In production, it is a domain that the owner publishes.
-- The owner decided on 2026-12-20 that another agent continues this work from this document.
+The released Electron app includes the website.
+Personal and Connect use that same website for local and remote servers, regardless of transport.
+A production server supplies services. It neither publishes the Studio website nor supplies fallback files.
+A person installs the desktop to use the released interface.
 
-## What the branch builds
+Development may use a separate website host for hot reload.
+The development address is independent of the server selected in Connect.
+The sample website remains a development tool.
+
+Removing the static website affects the [server release](../../scripts/release/server.sh) and the [gateway](../../deploy/Caddyfile).
+Keep the service routes for sign-in, machine connections, installers, voice, previews and the editor.
+After GitHub setup, the person must be able to return to Connections in the desktop.
+
+## How updates and compatibility work
+
+The open window checks periodically and offers the person an update.
+A separately served development website can offer a reload.
+A released website changes with the installed desktop, so the app offers an installation and restart when needed.
+The person can defer it without interrupting work.
+An update to an independently installed add-on requires its own action in Add-ons.
+
+The website and server must use exactly the same contract revision.
+Check the server's reported revision before switching.
+For Connect, compare the proposed update with the selected server before offering it.
+For Personal, check the proposed website against the bundled server that will ship with it.
+Check again when connecting after an update.
+If the revisions differ, show both revisions and explain why the connection cannot proceed.
+Choosing an older website is deferred. The app never silently downloads one from the connected server.
+
+The release mechanism still needs platform verification.
+[Electron's built-in updater](https://www.electronjs.org/docs/latest/api/auto-updater) covers macOS and Windows.
+Linux needs a separate distribution path.
+
+## What the earlier download implementation does
+
+The following sections preserve the review of the code on this branch.
+They describe the earlier design so the builder can account for its findings.
 
 **The website build writes a list.**
-`bundle.json` names every built file with its size and its SHA-256 hash.
+`bundle.json` names every built file with its size and its 256-bit Secure Hash Algorithm (SHA-256) digest.
 The code is in [`bundle-list.ts`](../../src/frontend/bundle-list.ts) and [`vite.config.ts`](../../src/frontend/vite.config.ts).
 
 **The desktop keeps one copy for each website address.**
@@ -38,13 +67,13 @@ It is `websiteSource` in the configuration file, or `LGTM_DESKTOP_WEBSITE_SOURCE
 Without it, the desktop asks the server's own address for the list.
 See [the desktop's instructions](../../src/desktop/README.md).
 
-## Where the copy is used today
+## Where the earlier download code runs
 
 | Window | Uses the copy |
 |---|---|
 | A desktop set to one server at a plain Hypertext Transfer Protocol (HTTP) address on the network | Yes |
 | A Connect window to a plain HTTP server on the network | Yes |
-| Any window to a server over HTTPS | No |
+| Any window to a server over Hypertext Transfer Protocol Secure (HTTPS) | No |
 | Any window to a server at a loopback address | No |
 | The Docker Compose launcher | No |
 | Personal, which shows the website packaged with the app | No |
@@ -62,12 +91,12 @@ The forwarder runs only for a plain HTTP network address.
 
 Not checked: a Mac, a packaged build, a website address over HTTPS, and the Connect window with a copy in a browser test.
 
-## Findings that are open
+## The seventeen findings from the original review
 
 An independent review read the branch at `3ac2bff73` on 2026-12-20.
-None of these findings is fixed.
+This design change alone closes none of them.
 
-### The branch does not meet the decision
+### Gaps against the original download design
 
 1. **A server over HTTPS never gets the copy.** Production servers use HTTPS. The table above shows the gap.
 2. **The copy changes only when a page loads.** A window that stays open keeps the old website until a reload. The reload waits for the list and for the whole download.
@@ -96,42 +125,30 @@ None of these findings is fixed.
 16. No test runs the Vite step, and none gives the build's list to the desktop's reader.
 17. `a server keeps its loopback port across launches when the port is free`, from pull request 192, failed once on a port collision.
 
-## Decisions the owner still has to make
+## How to account for the earlier findings
 
-**How a server over HTTPS gets the copy.**
-One option serves the copy from an Electron protocol handler on the window's session.
-Another option loads every server through the desktop, as [the startup design](2026-12-20-desktop-startup-sequence.md) already proposes for one main window.
-The second option makes the copy one part of that rework.
-
-**Whether an open window updates itself.**
-The desktop can check on a timer and offer a reload.
-It can also stay as it is, and update on the next load.
-
-**How the website and the server are paired.**
-The list can carry the contract revision that the website was built for.
-The desktop can then refuse a copy that does not match the server.
-
-**What happens to pull request 198.**
-It can be closed and its code reused in the startup rework.
-It can stay open while findings 4 to 9 are fixed.
+Keep [issue 2518](../issues.md) open until the builder records evidence for each finding.
+Check findings 1 to 3 against the packaged website, the update prompt and contract matching.
+Reproduce the server outage in finding 9 even when the local page loads successfully.
+For findings 4 to 8 and 10 to 16, repair and test each retained path.
+Where a path disappears, show that the old behavior is unreachable and document the replacement checks.
+Retest the port collision in finding 17 if the forwarder remains.
 
 ## How it behaves in each deployment mode
 
 See [the deployment modes](../modes.md).
 
-- **Single node local mode.** Personal shows the website packaged with the app. The copy is not used.
-- **Multi node local mode.** A plain HTTP server on the network is the one case where the copy is used today.
-- **Single node remote mode and multi node remote mode.** These servers use HTTPS, and the copy is not used. This is finding 1.
-- **The website in a browser.** A browser loads the website from its address as before.
-- **The sample website.** It has no desktop and no copy.
+- **Single node local mode.** Personal opens the packaged website and connects it to the bundled server.
+- **Multi node local mode.** The same website connects to the selected network server or to a local server with several clients.
+- **Single node remote mode and multi node remote mode.** The same website connects to the remote server. The number of clients changes no website files.
+- **Development and sample mode.** A development browser may load the separate website. The sample needs no server.
 
 ## How a builder checks the result
 
-- A desktop connected to a server over HTTPS shows the page from the copy, and the server receives no request for a website file.
-- A changed file in the copy's folder never reaches a page.
-- With the website's address unreachable, the page loads from the last good copy.
-- With one stale file at the website's address, the page still loads from the last good copy.
-- A page that is open keeps loading its own files after another window loads a newer copy.
-- A website address that redirects within its own host still downloads.
-- A workflow runs the desktop's copy and forwarder tests.
-- A voice call still works after Connect to a plain HTTP server.
+- A packaged installation opens Personal and Connect without a website download. No request to the selected server asks for a Studio website file, including on reload or failure.
+- A server installation works without publishing the website. Sign-in, machine connections, GitHub setup, the editor and previews still work.
+- A server outage offers retry even though the local page loads. Recovery restores the sign-in flow.
+- A mismatch shows both revisions and blocks incompatible use. A failed compatibility check leaves the previous connection usable.
+- An open window offers a compatible update. Deferring it preserves the running session. An approved update opens the matching website.
+- A development reload uses the separate development host.
+- A voice call works after Connect to a plain HTTP server on the local network.

@@ -3874,26 +3874,39 @@ The sample website groups its example workers locally and starts no processes.
 State: **agreed** (2026-12-20), not built.
 The desktop starts no server and no client until the person chooses Personal or Connect.
 Personal starts the bundled server and client.
-Connect stops a local server that the app started, enrolls a local client with the chosen server and shows that server in the main window.
-The app remembers the choice for the next launch.
-It stops only processes that it started.
-See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the decisions still open and the behavior in each deployment mode.
+Connect opens the server in the main window before machine approval.
+The server prevents duplicate enrollment on its own computer.
+Machines lets the person approve a request, cancel it or request again.
+The desktop warns before stopping work and offers Stop now, Clean exit and Cancel.
+It remembers one choice and stops only processes that it started.
+See [the startup design](specs/2026-12-20-desktop-startup-sequence.md).
 
-## The desktop keeps its own copy of the website
+## Names for local previews can wait
 
-State: **built** for a plain HTTP server on the local network (2026-12-20); **agreed** for every other server.
-The owner decided on 2026-12-20 that the website is published separately from the server, and that the desktop downloads it and keeps the copy current.
-A website build publishes a list of its files with their hashes.
-The desktop asks for the list each time the page loads, downloads what changed and serves the page from its copy.
-Calls still go to the server the person connected to.
-A setting names the address where the website is published; without it, the server's own website is the source.
-A server over HTTPS and Personal still load the website as before, because the desktop serves the copy only where it already opens a server from a loopback address.
-See [the desktop instructions](../src/desktop/README.md#where-the-websites-files-come-from).
+The owner deferred this idea on 2026-12-20.
+Each preview could have a name under a shared local domain and use the same port.
+First verify that embedded previews keep their cookies in the desktop's version of Electron.
+The proposal applies to desktop previews in every deployment mode.
+See [the deferred proposal](specs/2026-12-20-desktop-startup-sequence.md).
+
+## The desktop ships with the website
+
+On 2026-12-20, the owner chose to package the released website in Electron for every server.
+Development can use a separate host for hot reload.
+The desktop offers updates while open and requires a matching server contract revision.
+See [the website design](specs/2026-12-20-desktop-website-copy.md).
 
 ## Voice runs in the window
 
-State: **agreed** (2026-12-20), not built.
-The owner decided on 2026-12-20 that voice is an add-on and that no add-on runs on the server.
-The window connects to the voice provider itself, and the server carries no call audio.
-The server signs the call in with the stored key, runs the rules of a call and runs the tools.
-See [the design](specs/2026-12-20-voice-in-the-window.md), which lists the decisions still open and the behavior in each deployment mode.
+On 2026-12-20, the owner chose GPT-Live first and deferred Grok Voice.
+Each enabled voice add-on chooses its connection and runs in isolation in the window.
+Studio controls microphone access, validates the sign-in settings and authorizes each tool request.
+The provider receives audio directly from the device in every deployment mode.
+See [the voice design](specs/2026-12-20-voice-in-the-window.md).
+
+## Add-on keys and updates stay separate
+
+On 2026-12-20, the owner chose a separate vault entry for each installed add-on that needs a key.
+Add-ons shows the requested key label beside the add-on identity.
+An available Git update appears in Add-ons and waits for the person to install it.
+These rules apply to Personal and shared installations.
