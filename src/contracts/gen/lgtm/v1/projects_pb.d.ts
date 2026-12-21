@@ -2317,6 +2317,20 @@ export declare type ProjectSettings = Message<"lgtm.v1.ProjectSettings"> & {
    * @generated from field: uint64 model_overrides_revision = 14;
    */
   modelOverridesRevision: bigint;
+
+  /**
+   * The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
+   * the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
+   * Only an import project can hold true in either field.
+   *
+   * @generated from field: bool import_tests_as_you_go = 15;
+   */
+  importTestsAsYouGo: boolean;
+
+  /**
+   * @generated from field: bool import_screens_as_you_go = 16;
+   */
+  importScreensAsYouGo: boolean;
 };
 
 /**

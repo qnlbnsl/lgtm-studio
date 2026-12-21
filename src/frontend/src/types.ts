@@ -79,6 +79,9 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
+  /** The owner chose to add tests, or screens, when an agent first needs them, in the Extras step. Sample mode only. */
+  importTestsAsYouGo?: boolean;
+  importScreensAsYouGo?: boolean;
   importRequestId?: string;
   importSourceAgentId?: string;
   importDeliverables?: string[];

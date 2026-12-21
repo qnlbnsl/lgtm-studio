@@ -4540,8 +4540,13 @@ type ProjectSettings struct {
 	LeadMayStart *LeadGrant `protobuf:"bytes,13,opt,name=lead_may_start,json=leadMayStart,proto3" json:"lead_may_start,omitempty"`
 	// The local model-policy revision. Legacy writes that omit model overrides preserve them.
 	ModelOverridesRevision uint64 `protobuf:"varint,14,opt,name=model_overrides_revision,json=modelOverridesRevision,proto3" json:"model_overrides_revision,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
+	// the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
+	// Only an import project can hold true in either field.
+	ImportTestsAsYouGo   bool `protobuf:"varint,15,opt,name=import_tests_as_you_go,json=importTestsAsYouGo,proto3" json:"import_tests_as_you_go,omitempty"`
+	ImportScreensAsYouGo bool `protobuf:"varint,16,opt,name=import_screens_as_you_go,json=importScreensAsYouGo,proto3" json:"import_screens_as_you_go,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ProjectSettings) Reset() {
@@ -4663,6 +4668,20 @@ func (x *ProjectSettings) GetModelOverridesRevision() uint64 {
 		return x.ModelOverridesRevision
 	}
 	return 0
+}
+
+func (x *ProjectSettings) GetImportTestsAsYouGo() bool {
+	if x != nil {
+		return x.ImportTestsAsYouGo
+	}
+	return false
+}
+
+func (x *ProjectSettings) GetImportScreensAsYouGo() bool {
+	if x != nil {
+		return x.ImportScreensAsYouGo
+	}
+	return false
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
@@ -5424,7 +5443,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\"H\n" +
 	"\x1aSetProjectSettingsResponse\x12*\n" +
-	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\x97\x06\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\x83\a\n" +
 	"\x0fProjectSettings\x12&\n" +
 	"\fagent_review\x18\x01 \x01(\bH\x00R\vagentReview\x88\x01\x01\x12$\n" +
 	"\vfull_rounds\x18\x02 \x01(\rH\x01R\n" +
@@ -5440,7 +5459,9 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14new_agents_client_id\x18\v \x01(\tH\aR\x11newAgentsClientId\x88\x01\x01\x126\n" +
 	"\rlead_may_plan\x18\f \x01(\v2\x12.lgtm.v1.LeadGrantR\vleadMayPlan\x128\n" +
 	"\x0elead_may_start\x18\r \x01(\v2\x12.lgtm.v1.LeadGrantR\fleadMayStart\x128\n" +
-	"\x18model_overrides_revision\x18\x0e \x01(\x04R\x16modelOverridesRevisionB\x0f\n" +
+	"\x18model_overrides_revision\x18\x0e \x01(\x04R\x16modelOverridesRevision\x122\n" +
+	"\x16import_tests_as_you_go\x18\x0f \x01(\bR\x12importTestsAsYouGo\x126\n" +
+	"\x18import_screens_as_you_go\x18\x10 \x01(\bR\x14importScreensAsYouGoB\x0f\n" +
 	"\r_agent_reviewB\x0e\n" +
 	"\f_full_roundsB\x0f\n" +
 	"\r_stuck_pointsB\x11\n" +

@@ -1142,6 +1142,11 @@ message ProjectSettings {
   LeadGrant lead_may_start = 13;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 14;
+  // The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
+  // the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
+  // Only an import project can hold true in either field.
+  bool import_tests_as_you_go = 15;
+  bool import_screens_as_you_go = 16;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

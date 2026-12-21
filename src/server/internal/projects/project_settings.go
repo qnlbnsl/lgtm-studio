@@ -35,6 +35,7 @@ var (
 	// repository's main branch, breaks Git's rules for a branch name.
 	errProjectMainBranchUnusable = store.NewDomainError("The repository's main branch is not a valid branch name.")
 	errProjectRepositoryKind     = store.NewDomainError("The repository's own project cannot be archived.")
+	errImportAsYouGoKind         = store.NewDomainError("Only an import project can import as you go.")
 	errProjectAgentsNotStopped   = store.NewDomainError("An agent of the project has not stopped.")
 	// errProjectMergeOpen refuses to archive a project whose merge waits for the owner, runs, or
 	// holds the owner's approval after a refusal. The command center leaves out archived projects,
@@ -293,7 +294,7 @@ func projectSettingsError(err error) error {
 	switch err {
 	case errProjectMissing:
 		return connect.NewError(connect.CodeNotFound, err)
-	case errProjectNoMergeTarget, errProjectRepositoryKind, errProjectRepositoryRestore:
+	case errProjectNoMergeTarget, errImportAsYouGoKind, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
@@ -556,7 +557,8 @@ func (s *Service) lockOwnedProject(ctx context.Context, tx *store.Tx, id string)
 // projectSettingsColumns are the columns of a project's settings of sprint B, in the order of
 // settingsRow.targets.
 const projectSettingsColumns = `agent_review, full_rounds, stuck_points, auto_merge_fix,
-    remove_credits, github_as, check_action, full_run_action, nightly_full_run`
+    remove_credits, github_as, check_action, full_run_action, nightly_full_run,
+    import_tests_as_you_go, import_screens_as_you_go`
 
 // settingsRow is the part of a project's row that holds the settings of sprint B.
 type settingsRow struct {
@@ -567,19 +569,23 @@ type settingsRow struct {
 	githubAs                   *int16
 	checkAction, fullRunAction *string
 	nightlyFullRun             bool
+	importTestsAsYouGo         bool
+	importScreensAsYouGo       bool
 }
 
 // targets are the scan targets of projectSettingsColumns.
 func (r *settingsRow) targets() []any {
 	return []any{&r.agentReview, &r.fullRounds, &r.stuckPoints, &r.autoMergeFix,
-		&r.removeCredits, &r.githubAs, &r.checkAction, &r.fullRunAction, &r.nightlyFullRun}
+		&r.removeCredits, &r.githubAs, &r.checkAction, &r.fullRunAction, &r.nightlyFullRun,
+		&r.importTestsAsYouGo, &r.importScreensAsYouGo}
 }
 
 // isDefault reports whether every setting has the value of a new project.
 func (r settingsRow) isDefault() bool {
 	return r.agentReview == nil && r.fullRounds == nil && r.stuckPoints == nil &&
 		r.autoMergeFix && r.removeCredits == nil && r.githubAs == nil && r.checkAction == nil &&
-		r.fullRunAction == nil && r.nightlyFullRun
+		r.fullRunAction == nil && r.nightlyFullRun &&
+		!r.importTestsAsYouGo && !r.importScreensAsYouGo
 }
 
 // projectSettings returns the settings that a project carries: nil while every setting of sprints
@@ -606,6 +612,8 @@ func projectSettings(b settingsRow, lead leadSettingsRow) *webv1.ProjectSettings
 	settings.CheckAction = b.checkAction
 	settings.FullRunAction = b.fullRunAction
 	settings.NightlyFullRun = b.nightlyFullRun
+	settings.ImportTestsAsYouGo = b.importTestsAsYouGo
+	settings.ImportScreensAsYouGo = b.importScreensAsYouGo
 	return settings
 }
 
@@ -646,6 +654,17 @@ func validProjectSettings(settings *webv1.ProjectSettings) bool {
 // saveProjectSettings stores the settings of sprint B of a project, in the write of
 // SetProjectSettings. A change reaches the sprints that are planned after it.
 func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings *webv1.ProjectSettings) error {
+	if settings.GetImportTestsAsYouGo() || settings.GetImportScreensAsYouGo() {
+		var kind *string
+		if err := tx.QueryRow(ctx, "SELECT kind FROM projects WHERE id = $1 AND NOT deleted", id).Scan(&kind); errors.Is(err, pgx.ErrNoRows) {
+			return errProjectMissing
+		} else if err != nil {
+			return err
+		}
+		if kind == nil || *kind != projectKindImport {
+			return errImportAsYouGoKind
+		}
+	}
 	var githubAs *int16
 	if settings.GithubAs != nil {
 		as := int16(settings.GetGithubAs())
@@ -654,10 +673,11 @@ func saveProjectSettings(ctx context.Context, tx *store.Tx, id string, settings 
 	tag, err := tx.Exec(ctx, `
 UPDATE projects SET agent_review = $2, full_rounds = $3, stuck_points = $4,
     auto_merge_fix = $5, remove_credits = $6, github_as = $7, check_action = $8, full_run_action = $9,
-    nightly_full_run = $10
+    nightly_full_run = $10, import_tests_as_you_go = $11, import_screens_as_you_go = $12
 WHERE id = $1 AND NOT deleted`, id, settings.AgentReview, signed(settings.FullRounds), signed(settings.StuckPoints),
 		settings.GetAutoMergeFix(), settings.RemoveCredits, githubAs,
-		settings.CheckAction, settings.FullRunAction, settings.GetNightlyFullRun())
+		settings.CheckAction, settings.FullRunAction, settings.GetNightlyFullRun(),
+		settings.GetImportTestsAsYouGo(), settings.GetImportScreensAsYouGo())
 	if err != nil {
 		return err
 	}
