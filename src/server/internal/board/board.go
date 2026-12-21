@@ -86,6 +86,8 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	registerSuites func(context.Context, *store.Tx, string, []string) error
+	beforeEdit     func(context.Context, machines.Querier, string, []string) (string, error)
 	importRounds   ImportRounds
 	importSettings func(context.Context, *store.Tx, string) error
 	deliverLocal   func(context.Context, *store.Tx, string, string) (bool, error)
@@ -102,6 +104,12 @@ type Board struct {
 // New returns the Board part over the store, the machines' registry and the Workflow part.
 func New(db *store.Store, registry *machines.Registry, workflows *workflow.Service) *Board {
 	return &Board{db: db, registry: registry, workflows: workflows}
+}
+
+// SetTaskExtras connects ordinary board tasks to both deferred import choices.
+func (b *Board) SetTaskExtras(register func(context.Context, *store.Tx, string, []string) error, beforeEdit func(context.Context, machines.Querier, string, []string) (string, error)) {
+	b.beforeEdit = beforeEdit
+	b.registerSuites = register
 }
 
 // SetLeadMessages installs the function that tells a lead what the owner changed. Call it once,

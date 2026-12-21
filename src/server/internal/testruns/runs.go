@@ -148,14 +148,22 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	}
 	approvedDigest := effective.SHA256
 	usedPreset := !found
-	if !found && !importing {
+	var scoped bool
+	var proposal string
+	if !importing && projectKind == "work" && source.Definition != nil {
+		scoped, proposal, err = deferredRun(ctx, tx, projectID, req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !found && !importing && !scoped {
 		effective, found, err = rememberSourcePreset(ctx, tx, repositoryID, source.GetMarkers())
 		if err != nil {
 			return nil, err
 		}
 	}
-	differs := false
-	if !importing && source.Definition != nil {
+	differs := scoped && effective.Text != source.GetDefinition()
+	if !importing && !scoped && source.Definition != nil {
 		proposalRunID := runID
 		if !found {
 			proposalRunID = ""
@@ -168,7 +176,12 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		if _, err := tx.Exec(ctx, "DELETE FROM test_agent_waits WHERE agent_id=$1", agentID); err != nil {
 			return nil, err
 		}
-		if !found && source.Definition != nil {
+		if !found && scoped && proposal != "" {
+			if _, err := tx.Exec(ctx, `INSERT INTO test_agent_waits(agent_id,proposal_id)
+ SELECT $1,id FROM test_proposals WHERE repository_id=$2 AND id=$3 AND decision IS NULL AND error IS NULL`, agentID, repositoryID, proposal); err != nil {
+				return nil, err
+			}
+		} else if !found && !scoped && source.Definition != nil {
 			if _, err := tx.Exec(ctx, `INSERT INTO test_agent_waits(agent_id,proposal_id)
  SELECT $1,id FROM test_proposals WHERE repository_id=$2 AND definition=$3 AND decision IS NULL AND error IS NULL`, agentID, repositoryID, source.GetDefinition()); err != nil {
 				return nil, err

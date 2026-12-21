@@ -831,6 +831,11 @@ var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
 func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+	if b.registerSuites != nil && task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW && !task.ReadOnlyBoundary && len(task.Files) > 0 {
+		if err := b.registerSuites(ctx, tx, task.ProjectID, task.Files); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
 		return err
 	}
@@ -848,6 +853,20 @@ func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Age
 		return err
 	}
 	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
+}
+
+func (b *Board) checkOriginals(ctx context.Context, q querier, task taskRow, files []string) error {
+	if b.beforeEdit == nil || task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW || task.ReadOnlyBoundary || len(files) == 0 {
+		return nil
+	}
+	reason, err := b.beforeEdit(ctx, q, task.ProjectID, files)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return invalid(reason)
+	}
+	return nil
 }
 
 // ClaimTask is the worker's tool claim_task. Without a named task, it takes the oldest ready task
@@ -891,6 +910,9 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
 			return nil, err
 		}
+		if err := b.checkOriginals(ctx, tx, task, task.Files); err != nil {
+			return nil, err
+		}
 		if b.modelPolicy != nil {
 			resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, task.ID)
 			if err != nil {
@@ -921,6 +943,9 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 				return nil, err
 			}
 			err = checkTaker(ctx, tx, candidate, worker.ID)
+			if err == nil {
+				err = b.checkOriginals(ctx, tx, candidate, candidate.Files)
+			}
 			var refusal *Refusal
 			if errors.As(err, &refusal) {
 				first = cmp.Or(first, err)
@@ -996,6 +1021,9 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 		}
 	}
 	if err := checkTakeable(ctx, tx, task, role, workerID, true); err != nil {
+		return assignment{}, err
+	}
+	if err := b.checkOriginals(ctx, tx, task, task.Files); err != nil {
 		return assignment{}, err
 	}
 	return assignment{lead: lead, project: p, task: task}, nil
@@ -1252,6 +1280,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
+		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
+			return nil, err
+		}
 		state = stateDone
 	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
 		if task.State == stateBlocked {

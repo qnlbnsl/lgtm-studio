@@ -42,6 +42,8 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req
 			}
 			revision, record = saved.number, designFile(saved.record)
 		}
+	case "original":
+		return readOriginal(ctx, q, t, req)
 	case "mockups":
 		var saved mockRevision
 		saved, err = selectMock(ctx, q, t.key(), "", 0)
