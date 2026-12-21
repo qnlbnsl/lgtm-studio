@@ -221,7 +221,7 @@ var (
 // AnswerWorker answers the tool answer_worker of a lead: it allows or denies, once, an open
 // permission request of one of the lead's own workers. It runs in Link's write of the call, which
 // holds the lock of the lead's machine. A worker that its project placed on another machine has its
-// machine locked here without waiting, as start_worker and message_worker do, and that machine must
+// machine locked here without waiting, as start_worker does, and that machine must
 // be connected for the answer to reach the worker. A rule that the call breaks is a
 // *agents.WorkerRefusal.
 func (s *Service) AnswerWorker(ctx context.Context, tx *store.Tx, machineID, leadID string, req *linkv1.AnswerWorkerRequest) (*linkv1.AnswerWorkerResult, error) {

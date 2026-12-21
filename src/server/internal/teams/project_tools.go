@@ -23,7 +23,7 @@ import (
 // tools of projects and of the plan below. No other agent has them.
 
 const (
-	// maxToolTextBytes is the longest goal of start_project and message of message_project.
+	// maxToolTextBytes is the longest goal of start_project.
 	maxToolTextBytes = 32_768
 	// maxToolChoiceBytes is the longest harness, model or effort that start_project names.
 	maxToolChoiceBytes = 128
@@ -40,20 +40,12 @@ var (
 		Sentence: "A tool works only during the agent's turn."}
 	errProjectGoal = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		Sentence: "The goal is blank, is not valid text, or is longer than 32,768 bytes."}
-	errProjectMessage = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
-		Sentence: "The message is blank, is not valid text, or is longer than 32,768 bytes."}
 	errProjectChoice = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE,
 		Sentence: "The harness, model or effort is not in the machine's latest description."}
 	errProjectComplexity = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		Sentence: "The complexity must be low, medium or high."}
 	errProjectLevelTooHigh = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH,
 		Sentence: "A project lead's permission level cannot be above the repository agent's."}
-	errProjectElsewhere = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER,
-		Sentence: "The project's lead runs on another machine, so it cannot receive a message from this one."}
-	errProjectLeadEnded = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED,
-		Sentence: "The project's lead has ended."}
-	errProjectLeadBusy = &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_BUSY,
-		Sentence: "The project's lead is starting or stopping, or eight of its messages have not reached it yet."}
 )
 
 // Repositories is what the repository agent's tools need from the Projects and Agents parts. Every
@@ -64,7 +56,6 @@ type Repositories interface {
 	StartProject(ctx context.Context, tx *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error)
 	ListProjects(ctx context.Context, tx *store.Tx, repositoryID string) ([]projects.AgentProject, error)
 	ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error)
-	MessageLead(ctx context.Context, tx *store.Tx, machineID, callerID, leadID, text string) (agents.DeliveredMessage, error)
 	StopProject(ctx context.Context, tx *store.Tx, projectID string) error
 	MergeProject(ctx context.Context, tx *store.Tx, repositoryID, projectID, message string) (linkv1.MergeProjectOutcome, error)
 	ArchiveProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error
@@ -171,6 +162,11 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		if err != nil {
 			return nil, err
 		}
+		if work := p.work(); work != nil {
+			if err := work.Opening(ctx, tx, caller.id, result.LeadId, "", tool.StartProject.GetGoal()); err != nil {
+				return nil, err
+			}
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartProject{StartProject: result}}, nil
 
 	case *linkv1.CallToolRequest_ListProjects:
@@ -196,31 +192,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadProject{ReadProject: result}}, nil
 
 	case *linkv1.CallToolRequest_MessageProject:
-		request := tool.MessageProject
-		if !validToolText(request.GetText()) {
-			return nil, errProjectMessage
-		}
-		project, err := repositories.ReadProject(ctx, tx, repositoryID, request.GetProjectId())
-		if err != nil {
-			return nil, err
-		}
-		switch {
-		case project.MachineID != machineID:
-			return nil, errProjectElsewhere
-		case project.LeadState == "stopped" || project.LeadState == "failed":
-			return nil, errProjectLeadEnded
-		}
-		delivered, err := repositories.MessageLead(agents.WithModelContinuation(ctx, request.Continuation), tx, machineID, caller.id, project.LeadID, request.GetText())
-		if err != nil {
-			return nil, err
-		}
-		delivery := linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED
-		if delivered.Turn == delivered.Item {
-			delivery = linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN
-		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MessageProject{MessageProject: &linkv1.MessageProjectResult{
-			Delivery: delivery, Turn: delivered.Turn,
-		}}}, nil
+		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Use post with to_project_id for a project lead."}
 
 	case *linkv1.CallToolRequest_StopProject:
 		// The project must be a work project of the caller's repository, also one the owner started.
@@ -470,18 +442,6 @@ func (r serviceRepositories) ListProjects(ctx context.Context, tx *store.Tx, rep
 
 func (r serviceRepositories) ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error) {
 	return projects.AgentProjectOf(ctx, tx, repositoryID, projectID)
-}
-
-// MessageLead delivers the repository agent's message to a project's lead on the caller's machine,
-// as DeliverMessage does, with the origin that names the repository agent. The call arrived on the
-// machine's current link, so the machine is connected, and Link's write holds its lock.
-func (r serviceRepositories) MessageLead(ctx context.Context, tx *store.Tx, machineID, callerID, leadID, text string) (agents.DeliveredMessage, error) {
-	origin := agents.MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: callerID, Binding: agents.ModelContinuation(ctx)}
-	delivered, err := r.agents.DeliverMessage(ctx, tx, machineID, leadID, origin, text)
-	if agents.CannotReceive(err) {
-		return agents.DeliveredMessage{}, errProjectLeadBusy
-	}
-	return delivered, err
 }
 
 func (r serviceRepositories) StopProject(ctx context.Context, tx *store.Tx, projectID string) error {

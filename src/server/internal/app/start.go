@@ -172,10 +172,8 @@ type Limits struct {
 	// WorkerStall is how long a working worker may store no output in a turn before its lead hears
 	// of it (production ten minutes).
 	WorkerStall time.Duration
-	// WorkerWaitFirst is the time from the beginning of a worker's wait for an answer to the first
-	// notice to its lead (production two minutes), and WorkerWaitRepeat the time between later
-	// notices while a worker still waits (production fifteen minutes). Issue 1904.
-	WorkerWaitFirst, WorkerWaitRepeat time.Duration
+	// WorkerWaitFirst delays permission handoffs.
+	WorkerWaitFirst time.Duration
 	// TerminalDialog is how long the terminal of an interactive agent must wait at a dialog without
 	// a break before the dialog counts as a wait (production three seconds). Issue 1931.
 	TerminalDialog time.Duration
@@ -431,8 +429,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Stop:      seams.Limits.AgentStop,
 		Sweep:     seams.Limits.AgentSweep,
 		Stall:     seams.Limits.WorkerStall,
-		WaitFirst: seams.Limits.WorkerWaitFirst, WaitRepeat: seams.Limits.WorkerWaitRepeat,
-		Dialog: seams.Limits.TerminalDialog,
+		WaitFirst: seams.Limits.WorkerWaitFirst,
+		Dialog:    seams.Limits.TerminalDialog,
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
 	if err := modelPolicy.LoadTeamModels(st.life); err != nil {
@@ -450,10 +448,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return testruns.CheckCommandJob(ctx, tx, machineID, command)
 	})
 	projectService.SetAgentLifecycle(agentService)
-	// A lead hears of every change of its workers in a notice, stored in the write of the change.
+	// A worker change records history. Only actionable transitions post to a lead.
 	// The Board part hears of each change too, so a task shows whether its holder ended.
 	notices := teams.NewNotices(agentService)
-	agentService.RegisterWaitNotices(teams.WaitNotice)
+
 	agentService.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
 		if err := notices.WorkerChanged(ctx, tx, change); err != nil {
 			return err
@@ -554,7 +552,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
 	})
-	// A post that needs a reply wakes each agent addressee. A wake that its agent cannot receive
+	// The board selects at most one agent. A wake that its agent cannot receive
 	// now, or whose machine is not connected, waits as a notice does. The message's thread item
 	// keeps the post's identifier.
 	work.SetWake(agentService.WakeAgent)
@@ -746,7 +744,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// the end of each turn after the usage part recorded it, so it registers after that part. Its
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
-		ImportModels: modelPolicy, ImportNotices: agentService,
+		ImportModels: modelPolicy, ImportNotices: work,
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
 	})
 	if err != nil {

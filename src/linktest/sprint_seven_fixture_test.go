@@ -415,7 +415,7 @@ func sprintSevenChoices(t *testing.T, journal []sprintSixFrame) map[string]strin
 func sprintSevenNotices(items []*webv1.ThreadItem, worker string) []*webv1.ThreadItem {
 	var notices []*webv1.ThreadItem
 	for _, item := range items {
-		if item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE && item.GetOriginAgentId() == worker {
+		if item.GetOriginAgentId() == worker && (item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE || item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT && item.GetPostId() != "") {
 			notices = append(notices, item)
 		}
 	}

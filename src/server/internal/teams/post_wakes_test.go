@@ -10,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -138,6 +139,18 @@ INSERT INTO agents VALUES
 		}
 	}
 
+	notices := teams.NewNotices(nil)
+	notices.SetImportBoard(work)
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		for turn := int64(1); turn <= 277; turn++ {
+			if err := notices.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerTurnEnded, WorkerID: teamLead, LeadID: testLead, Turn: turn, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	bind(teamLead, "next-lead")
 	if retry := post(ask); !proto.Equal(retry, question) {
 		t.Fatalf("The retry lost the original receipt: %v", retry)
@@ -149,11 +162,61 @@ INSERT INTO agents VALUES
 		t.Fatalf("An explicit stale binding was replaced: %v", refused)
 	}
 	bind(testWorker, "next-builder")
-	late := post(boardCall(teamLead, "late", &linkv1.PostRequest{ReplyToPostId: &question.PostId, Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "Can you check the dark theme too?", NeedsReply: true}))
-	if len(late.WokenAgentIds) != 0 || late.WakeOutcomes[0].Refusal == 0 || late.WakeOutcomes[0].GetBinding().GetAssignmentId() != "builder" {
-		t.Fatalf("The follow-up lost the original assignment: %v", late)
+	late, err := f.call(t, boardCall(teamLead, "late", &linkv1.PostRequest{ReplyToPostId: &question.PostId, Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "Late comment.", NeedsReply: true}))
+	if err != nil || late.GetPost() == nil || len(late.GetPost().WakeOutcomes) != 0 {
+		t.Fatalf("A late answer started another request %v", late)
 	}
 	if !slices.Equal(wakes, []string{teamLead, testWorker}) {
 		t.Fatalf("Unexpected wake deliveries: %v", wakes)
+	}
+}
+
+func TestPassiveAndCompetingReplies(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "posts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err = db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f := boardToolsFixtureOn(t, db, &fakeWorkers{})
+	if err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO agents VALUES ($1,'p1',$2,'Builder','builder',$3,'codex',NULL,NULL,'working')`, testWorker, testMachine, testLead)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Migrate(t.Context(), teams.Migrations(), workflow.Migrations(), board.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	work := board.New(db, nil, nil)
+	var wakes []string
+	work.SetWake(func(_ context.Context, _ *store.Tx, _, agent, _, _, _ string) (bool, error) {
+		wakes = append(wakes, agent)
+		return true, nil
+	})
+	f.part.SetBoard(work)
+	post := func(id string, r *linkv1.PostRequest) string {
+		author := testLead
+		if r.ToLead {
+			author = testWorker
+		}
+		result, err := f.call(t, boardCall(author, id, r))
+		if err != nil || result.GetPost() == nil {
+			t.Fatalf("%s failed %v %v", id, result, err)
+		}
+		return result.GetPost().PostId
+	}
+	q := post("question", &linkv1.PostRequest{ToLead: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Which branch?", NeedsReply: true})
+	post("ack", &linkv1.PostRequest{ReplyToPostId: &q, Kind: linkv1.PostKind_POST_KIND_NOTE, Text: "Checking.", NeedsReply: true})
+	if !slices.Equal(wakes, []string{testLead}) {
+		t.Fatalf("Acknowledgement interrupted work: %v", wakes)
+	}
+	for _, id := range []string{"first", "second"} {
+		post(id, &linkv1.PostRequest{ReplyToPostId: &q, Kind: linkv1.PostKind_POST_KIND_ANSWER, Text: "Use dev."})
+	}
+	if !slices.Equal(wakes, []string{testLead, testWorker}) {
+		t.Fatalf("Wrong recipients: %v", wakes)
 	}
 }

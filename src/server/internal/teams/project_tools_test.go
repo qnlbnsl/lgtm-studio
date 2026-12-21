@@ -234,19 +234,11 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		repositories.project = projects.AgentProject{ID: testProject, MachineID: "machine-2", LeadID: testWorkLead, LeadState: "working"}
 		message := &linkv1.MessageProjectRequest{ProjectId: testProject, Text: "Rebase on main."}
 		reply, err = f.call(t, repositoryCall(testLead, 9, message))
-		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
-		repositories.project.MachineID, repositories.project.LeadState = testMachine, "failed"
-		reply, err = f.call(t, repositoryCall(testLead, 10, message))
-		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_WORKER_ENDED)
-		repositories.project.LeadState = "idle"
-		reply, err = f.call(t, repositoryCall(testLead, 11, message))
-		if err != nil || reply.GetMessageProject().GetDelivery() != linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN ||
-			len(repositories.messages) != 1 {
-			t.Fatalf("message_project returned %v, %v; want a turn begun with the message.", reply, err)
+		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
+		if len(repositories.messages) != 0 {
+			t.Fatal("Direct project message bypassed the board")
 		}
-		reply, err = f.call(t, repositoryCall(testLead, 12, &linkv1.MessageProjectRequest{ProjectId: "unknown", Text: "Hello."}))
-		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
-
+		repositories.project.MachineID, repositories.project.LeadState = testMachine, "idle"
 		reply, err = f.call(t, repositoryCall(testLead, 13, &linkv1.MergeProjectRequest{ProjectId: testProject}))
 		if err != nil || reply.GetMergeProject().GetOutcome() != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
 			t.Fatalf("merge_project returned %v, %v; want the merge to wait for the owner.", reply, err)

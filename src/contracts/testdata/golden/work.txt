@@ -199,6 +199,7 @@ message lgtm.v1.Post
   17 purged bool
   18 wake_outcomes lgtm.v1.ModelWakeOutcome repeated
   19 author_continuation lgtm.v1.ModelContinuationBinding
+  20 action_required bool
 message lgtm.v1.ListPostsRequest
   1 project_id string
   2 channel_id string
@@ -217,6 +218,7 @@ message lgtm.v1.CreatePostRequest
   7 reply_to_post_id string optional
   8 task_id string optional
   9 continuations lgtm.v1.ModelContinuationBinding repeated
+  10 action_required bool
 message lgtm.v1.CreatePostResponse
   1 post lgtm.v1.Post
 message lgtm.v1.SetPostAnsweredRequest

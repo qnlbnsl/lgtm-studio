@@ -54,7 +54,13 @@ FROM projects p JOIN agents a ON a.id=p.lead_agent_id WHERE p.id=$1`, work.Proje
 	}
 
 	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
-		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "Project status")
+		if change.LeadID != parent.agent {
+			t.Error("Wrong project parent.")
+		}
+		if err := f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "Project status"); err != errMessageInvalid {
+			t.Error("A direct notice bypassed the board.")
+		}
+		return nil
 	})
 	storetest.Exec(t, f.observer, "UPDATE agents SET state='idle', active_turn=NULL, chat_idle_since=now() WHERE id=$1", chat)
 	lead := reportLead{agent: work.LeadID, project: work.ProjectID, machine: parent.machine, run: recordsID(t),
@@ -69,8 +75,8 @@ FROM projects p JOIN agents a ON a.id=p.lead_agent_id WHERE p.id=$1`, work.Proje
 	storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped', active_turn=NULL, holds_folder=false, chat_retired=true WHERE id=$1", chat)
 	f.endAgent(t, lead, true)
 	if got := storetest.Scalar[int](t, f.observer, `SELECT count(*) FROM thread_items
-WHERE agent_id=$1 AND origin='notice' AND origin_agent_id=$2`, parent.agent, work.LeadID); got != 2 {
-		t.Errorf("The repository agent got %d notices, want both before and after chat retirement.", got)
+WHERE agent_id=$1 AND origin='notice' AND origin_agent_id=$2`, parent.agent, work.LeadID); got != 0 {
+		t.Errorf("The repository agent got %d unkeyed notices.", got)
 	}
 	if storetest.Scalar[bool](t, f.observer, "SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id=$1)", chat) {
 		t.Error("A notice was queued for a retired chat.")

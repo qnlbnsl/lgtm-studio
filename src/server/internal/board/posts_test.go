@@ -272,15 +272,23 @@ func TestOwnerPosts(t *testing.T) {
 		t.Errorf("The test writer reads %q.", got)
 	}
 
-	// A post to two workers of one team goes to the team's channel and wakes both.
+	// Select one actor even in a channel with several readers.
 	ask := webv1.PostKind_POST_KIND_REQUEST
+	if _, err := createPost(&webv1.CreatePostRequest{ToAgentIds: []string{builder1, builder2}, Kind: ask, Text: "Broadcast", NeedsReply: true}); err == nil {
+		t.Fatal("Broadcast wake allowed")
+	}
+	teamID, err := createPost(&webv1.CreatePostRequest{ToAgentIds: []string{builder1, builder2}, Kind: webv1.PostKind_POST_KIND_NOTE, Text: "Team update."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID := f.loadPost(teamID).ChannelId
 	requestID, err := createPost(&webv1.CreatePostRequest{
-		ToAgentIds: []string{builder1, builder2}, Kind: ask, Text: "Rebase on the new schema.", NeedsReply: true,
+		ChannelId: &channelID, ToAgentIds: []string{builder1}, Kind: ask, Text: "Rebase on the new schema.", NeedsReply: true,
 	})
 	if err != nil {
 		t.Fatalf("The owner's request failed: %v", err)
 	}
-	if woken := wakes.take(); !slices.Equal(woken, []string{builder1, builder2}) {
+	if woken := wakes.take(); !slices.Equal(woken, []string{builder1}) {
 		t.Errorf("The owner's request woke %v.", woken)
 	}
 	team := f.channels("p1")[f.loadPost(requestID).GetChannelId()]
@@ -343,5 +351,51 @@ func TestImportOwnerQuestionsGoThroughLead(t *testing.T) {
 	question.ToOwner, question.ToLead = false, true
 	if _, err := f.post(builder1, question); err != nil || !slices.Equal(wakes.take(), []string{lead}) {
 		t.Fatalf("worker could not escalate to lead: %v", err)
+	}
+}
+
+func TestOnlyAnAddressedAnswerClosesItsOwnRequest(t *testing.T) {
+	f := newFixture(t)
+	var wakes wakeRecorder
+	wakes.install(f)
+	for _, req := range []*linkv1.PostRequest{
+		{ToTeam: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, Text: "Anyone?"},
+		{ToAgentIds: []string{builder1, builder2}, Kind: linkv1.PostKind_POST_KIND_HANDOFF, ActionRequired: true, Text: "Both."},
+	} {
+		if _, err := f.post(lead, req); err == nil {
+			t.Fatal("Broadcast action was accepted.")
+		}
+	}
+	post := func(actor string, req *linkv1.PostRequest, want ...string) string {
+		t.Helper()
+		r, err := f.post(actor, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := wakes.take(); !slices.Equal(got, want) {
+			t.Fatalf("woke %v want %v", got, want)
+		}
+		return r.PostId
+	}
+	q := post(lead, &linkv1.PostRequest{ToTeam: true, ToAgentIds: []string{builder1}, Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, Text: "Which file?"}, builder1)
+	a := func(parent string) *linkv1.PostRequest {
+		return &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_ANSWER, ReplyToPostId: &parent, Text: "Here."}
+	}
+	post(builder2, a(q))
+	note := post(builder1, &linkv1.PostRequest{ReplyToPostId: &q, Kind: linkv1.PostKind_POST_KIND_NOTE, NeedsReply: true, Text: "Looking."})
+	post(lead, a(note))
+	if f.loadPost(q).Status != webv1.PostStatus_POST_STATUS_OPEN {
+		t.Fatal("A bystander or comment closed the request.")
+	}
+	answer := post(builder1, a(q), lead)
+	post(builder1, a(q))
+	follow := post(lead, &linkv1.PostRequest{ReplyToPostId: &answer, Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, Text: "Which line?"}, builder1)
+	post(builder1, a(follow), lead)
+	for _, id := range []string{q, follow} {
+		if !slices.ContainsFunc(f.readPosts(lead, true), func(p *linkv1.PostView) bool {
+			return p.PostId == id && !p.NeedsReply && p.Status == webv1.PostStatus_POST_STATUS_ANSWERED && slices.Equal(p.ToAgentIds, []string{builder1})
+		}) {
+			t.Fatal("The author could not inspect the resolved request.")
+		}
 	}
 }

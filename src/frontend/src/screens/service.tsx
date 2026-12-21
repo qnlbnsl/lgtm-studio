@@ -2686,7 +2686,7 @@ function SavedNum({ id, value, unit, min, max, disabled, onSave }: { id: string;
   };
   return <span class="row" style="gap:6px">
     <input id={id} class="input num-field" type="number" inputmode="numeric" min={min} max={max} disabled={disabled} value={draft ?? (value === undefined ? '' : String(value))}
-      onInput={(e) => setDraft(e.currentTarget.value)} onChange={(e) => commit(e.currentTarget.value)} />
+      onInput={(e) => setDraft(e.currentTarget.value)} onBlur={(e) => commit(e.currentTarget.value)} />
     {unit && <span class="muted">{unit}</span>}
   </span>;
 }
@@ -2708,9 +2708,7 @@ function ServerStallWatch(props: ScreenProps) {
       {num('sd-a', tx('service.stall_watch.assigned_not_started'), 'assignedMinutes', 1, 120, 'minutes')}
       {num('sd-w', tx('service.stall_watch.worker_no_output'), 'workerMinutes', 1, 240, 'minutes')}
       {num('sd-l', tx('service.stall_watch.lead_no_output'), 'leadMinutes', 1, 240, 'minutes')}
-      <Row label={tx('service.stall_watch.wake_it_once_first')} hint={tx('service.stall_watch.a_stuck_agent_gets_one_wake')}>
-        <Switch on={w.wakeOnce} label={tx('service.stall_watch.wake_it_once_first')} disabled={disabled} onChange={(v) => set({ wakeOnce: v })} />
-      </Row>
+      <p class="muted">{tx('service.stall_watch.board_recovery')}</p>
       {num('sd-r', tx('service.stall_watch.replace_the_worker'), 'replaceAfter', 1, 9, 'stalls', tx('service.stall_watch.after_this_many_stalls_in_a'))}
       <h3>{tx('service.stall_watch.failure_handling')}</h3>
       {num('sd-c', tx('service.stall_watch.wait_after_a_usage_limit'), 'usageWaitMinutes', 1, 120, 'minutes')}
@@ -3050,9 +3048,7 @@ function StallWatch({ s }: ScreenProps) {
       <Row label={tx('service.stall_watch.lead_no_output')} id="sd-l">
         <Num id="sd-l" value={set.stallLead} min={1} max={240} unit="minutes" onChange={(v) => setS({ stallLead: v })} />
       </Row>
-      <Row label={tx('service.stall_watch.wake_it_once_first')} hint={tx('service.stall_watch.a_stuck_agent_gets_one_wake')}>
-        <Switch on={set.autoNudge} label={tx('service.stall_watch.wake_it_once_first')} onChange={(v) => setS({ autoNudge: v })} />
-      </Row>
+      <p class="muted">{tx('service.stall_watch.board_recovery')}</p>
       <Row label={tx('service.stall_watch.replace_the_worker')} id="sd-r" hint={tx('service.stall_watch.after_this_many_stalls_in_a')}>
         <Num id="sd-r" value={set.replaceAfter} min={1} max={9} unit="stalls" onChange={(v) => setS({ replaceAfter: v })} />
       </Row>

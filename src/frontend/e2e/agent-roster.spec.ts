@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
@@ -256,8 +257,8 @@ rosterTest('G3 replays a lost nudge receipt and reflects only watched configurat
   await menu('Nudge', stopped);
   await expect.poll(() => rig.nudge.calls.length).toBe(3);
   expect(rig.nudge.calls[2]?.body.toAgentIds).toEqual([stopped.id]);
-  expect(rig.nudge.calls[2]?.reply({ post: { ...post, id: 'roster-stopped-post', sequence: 2n, toAgentIds: [stopped.id] } })).toBe(true);
-  await expect(roster.getByRole('link', { name: 'Question queued for Stopped worker' })).toBeVisible();
+  expect(rig.nudge.calls[2]?.reply({ post: { ...post, id: 'roster-stopped-post', sequence: 2n, toAgentIds: [stopped.id], wakeOutcomes: [{ refusal: ModelRejectionCode.STALE_BINDING }] } })).toBe(true);
+  await expect(roster.getByRole('link', { name: 'Post saved. Studio refused delivery.' })).toBeVisible();
   await expect(roster.getByRole('row', { name: /Stopped worker/ })).toContainText('Stopped');
   await archive.click();
 

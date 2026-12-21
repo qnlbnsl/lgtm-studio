@@ -239,6 +239,7 @@ func ownerMove(w *webv1.Workflow, from, to string, facts workflow.Facts) (met bo
 
 // output is what a move of a sprint or a project records.
 type output struct {
+	actor         string
 	localMerged   bool
 	githubQueued  bool
 	githubBlocked bool

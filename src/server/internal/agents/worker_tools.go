@@ -8,7 +8,9 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -52,37 +54,38 @@ func ModelContinuation(ctx context.Context) *webv1.ModelContinuationBinding {
 	return b
 }
 
-// MessageWorker sends a lead's message to one of its workers with DeliverMessage, with the origin
-// "agent" that names the lead. The caller holds the lock of the machine, and the machine is
-// connected, because the call arrived on its current link. A message that breaks a rule returns a
-// *WorkerRefusal before anything is written.
-func (s *Service) MessageWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) (DeliveredMessage, error) {
-	worker, err := WorkerOf(ctx, tx, leadID, workerID)
+// DeliverAssignment is only called after assigning a claimed task in the
+// same transaction. The board owns both the handoff and its delivery.
+func (s *Service) DeliverAssignment(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, taskID, text string) (DeliveredMessage, error) {
+	if s.WorkerBoard == nil {
+		return DeliveredMessage{}, errWorkerMessage
+	}
+	if _, err := WorkerOf(ctx, tx, leadID, workerID); err != nil {
+		return DeliveredMessage{}, err
+	}
+	if len(text) > 8192 {
+		text = "Use read_task for the complete assignment. Task " + taskID
+	}
+	req := &linkv1.PostRequest{ToAgentIds: []string{workerID}, Kind: linkv1.PostKind_POST_KIND_HANDOFF, ActionRequired: true, TaskId: &taskID, Text: text}
+	if b := ModelContinuation(ctx); b != nil {
+		req.Continuations = []*webv1.ModelContinuationBinding{b}
+	}
+	result, err := s.WorkerBoard.AssignmentPost(ctx, tx, leadID, req)
 	if err != nil {
 		return DeliveredMessage{}, err
 	}
-	if worker.MachineID != machineID {
-		if _, err := s.registry.TryLock(ctx, tx, worker.MachineID); err != nil {
-			return DeliveredMessage{}, err
+	var d DeliveredMessage
+	for _, out := range result.WakeOutcomes {
+		if out.Refusal != 0 {
+			return d, modelpolicy.ErrAssignment
 		}
+		d.Validation = out.Validation
 	}
-	binding, _ := ctx.Value(continuationContextKey{}).(*webv1.ModelContinuationBinding)
-	origin := MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: leadID, Binding: binding}
-	delivered, err := s.DeliverMessage(ctx, tx, worker.MachineID, workerID, origin, text)
-	switch {
-	case err == nil:
-		return delivered, nil
-	case errors.Is(err, errMessageInvalid):
-		return DeliveredMessage{}, errWorkerMessage
-	case errors.Is(err, errActionEnded):
-		return DeliveredMessage{}, errWorkerEnded
-	case errors.Is(err, errActionStarting), errors.Is(err, errActionStopping), errors.Is(err, errActionMessagesWaiting):
-		return DeliveredMessage{}, errWorkerBusy
-	case errors.Is(err, errActionNoAgent):
-		return DeliveredMessage{}, errWorkerUnknown
-	default:
-		return DeliveredMessage{}, err
+	err = tx.QueryRow(ctx, "SELECT number,turn FROM thread_items WHERE agent_id=$1 AND post_id=$2", workerID, result.PostId).Scan(&d.Item, &d.Turn)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, errWorkerBusy
 	}
+	return d, err
 }
 
 var errProjectUnknown = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT,
@@ -223,7 +226,7 @@ func CannotReceive(err error) bool {
 		errors.Is(err, errUsageHeld)
 }
 
-// WakeAgent delivers the text of a post that needs a reply to one of its addressees, as a message
+// WakeAgent delivers a board action to its recipient as a message
 // from the post's author: from an agent when authorID names one, and from the owner otherwise. It
 // steers a working agent's turn and begins a turn of an idle agent. The wake follows survival's
 // rules for messages: it joins the agent's queue of notices behind any earlier message, and when
@@ -233,22 +236,51 @@ func CannotReceive(err error) bool {
 // machine's lock. The message's thread item keeps postID, so the website links the message to its
 // post.
 func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, postID, text string) (bool, error) {
+	if authorID != "" && postID == "" {
+		return false, errMessageInvalid
+	}
 	if !validMessageText(text) || (authorID != "" && !leadReportID.MatchString(authorID)) {
 		return false, errMessageInvalid
 	}
-	if s.modelPolicy != nil {
+	if postID != "" {
+		if s.WorkerBoard == nil {
+			return false, errMessageInvalid
+		}
+		allowed, err := board.PendingDelivery(ctx, tx, postID, agentID)
+		if err != nil || !allowed {
+			return false, err
+		}
+		var matches bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM posts p WHERE p.id=$1 AND coalesce(p.author_agent_id,'')=$2
+            AND NOT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$3 AND post_id=$1)
+            AND NOT EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$3 AND post_id=$1))`, postID, authorID, agentID).Scan(&matches); err != nil || !matches {
+			return false, err
+		}
+	}
+	return s.enqueueWake(ctx, tx, machineID, agentID, authorID, postID, text)
+}
+
+// enqueueWake is the transport for a verified board delivery or owner feedback.
+func (s *Service) enqueueWake(ctx context.Context, tx *store.Tx, machineID, agentID, authorID, postID, text string) (bool, error) {
+	if postID != "" {
 		if err := tx.QueryRow(ctx, "SELECT machine_id FROM agents WHERE id=$1", agentID).Scan(&machineID); errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		} else if err != nil {
 			return false, err
 		}
 	}
-	if _, err := s.registry.Lock(ctx, tx, machineID); errors.Is(err, machines.ErrNoMachine) {
+	// Never wait on a second machine under the sender or model lock.
+	// Busy recipients are dispatched by their own sweep.
+	lockErr := tx.Savepoint(ctx, func(child *store.Tx) error { _, e := s.registry.TryLock(ctx, child, machineID); return e })
+	if errors.Is(lockErr, machines.ErrNoMachine) {
 		return false, nil
-	} else if err != nil {
-		return false, err
 	}
-	if s.modelPolicy != nil {
+	var busy *store.Error
+	if lockErr != nil && !(errors.As(lockErr, &busy) && busy.SQLState == "55P03") {
+		return false, lockErr
+	}
+	locked := lockErr == nil
+	if s.modelPolicy != nil && postID != "" {
 		out, err := s.modelPolicy.StoredWake(ctx, tx, postID, agentID)
 		if err != nil {
 			return false, err
@@ -272,6 +304,9 @@ RETURNING id`, machineID, agentID, author, origin, text, postID).Scan(&id)
 	}
 	if err != nil {
 		return false, err
+	}
+	if !locked {
+		return false, nil
 	}
 	return s.dispatchWaitingNotices(ctx, tx, machineID, agentID, id)
 }

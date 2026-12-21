@@ -62,7 +62,7 @@
 .post-meta time, .post-meta .in-ch { color: var(--color-faint); font-size: var(--text-xs); white-space: nowrap; }
 .post-meta .in-ch { font-family: var(--font-mono); }
 .post-meta .in-ch:hover { color: var(--color-text); }
-.post-tags { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--text-sm); min-height: 18px; }
+.post-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; font-size: var(--text-sm); min-height: 18px; }
 .post-tags:empty { display: none; }
 .pk { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-muted); white-space: nowrap; }
 .pk.question { color: var(--color-info); }
@@ -118,7 +118,7 @@
   .post { padding-left: calc(var(--space-3) - 3px); padding-right: var(--space-3); }
   .mb-compose { padding-left: var(--space-3); }
   .mb-scroll .day { margin-inline: var(--space-3); }
-  .post-acts { display: none !important; }
+  .post-acts { position: static; grid-column: 2; display: flex; justify-self: end; box-shadow: none; border: 0; }
   .board-composer .pick { max-width: 120px; }
 }
 

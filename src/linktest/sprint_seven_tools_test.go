@@ -253,7 +253,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "read_worker", ArgumentsFile: "worker", Result: "read"}),
 				sevenCall(sprintSevenCall{Tool: "stop_worker", ArgumentsFile: "worker", Result: "stop"}),
-				sevenCall(sprintSevenCall{Tool: "message_worker", ArgumentsFile: "message", Result: "messaged"}),
+				sevenCall(sprintSevenCall{Tool: "post", ArgumentsFile: "message", Result: "messaged"}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "above", Arguments: sprintSevenStartArguments("builder", "a task above the lead's level",
 					map[string]any{"permission_level": "automatic_review"})}),
 				sevenText("the second lead is done"),
@@ -276,7 +276,7 @@ func testSprintSevenOtherLead(t *testing.T) {
 		t.Fatal("The second lead's start was not the third start, so the plan of the starts does not hold.")
 	}
 	f.writeArguments(t, otherStart, "worker", map[string]any{"worker_id": worker.GetId()})
-	f.writeArguments(t, otherStart, "message", map[string]any{"worker_id": worker.GetId(), "text": "a message from another lead"})
+	f.writeArguments(t, otherStart, "message", map[string]any{"to_agent_ids": []string{worker.GetId()}, "kind": "request", "action_required": true, "text": "a request from another lead"})
 	for _, name := range []string{"read", "stop", "messaged"} {
 		record := f.record(t, otherStart, name)
 		requireSprintSevenGiven(t, record)

@@ -193,7 +193,7 @@ export interface Post {
   /** What a blocked post holds up, and the request that would clear it. */
   blocks?: string; request?: Id;
   /** Live only: how a closed post ended, and its place in the board's order. */
-  outcome?: string; sequence?: number;
+  outcome?: string; sequence?: number; wakeRefused?: boolean;
   [more: string]: unknown;
 }
 

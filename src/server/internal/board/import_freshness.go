@@ -216,5 +216,5 @@ func (b *Board) reopenImportReview(ctx context.Context, tx *store.Tx, p project,
 	}
 	// Resubmit the original collect output through the normal notification path.
 	s.PhaseID = "collect"
-	return b.moveSprint(ctx, tx, p, s, w, workflow.Phase(w, "verify"), output{text: text}, "")
+	return b.moveSprint(ctx, tx, p, s, w, workflow.Phase(w, "verify"), output{actor: team, text: text}, "")
 }

@@ -58,10 +58,10 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		}},
 	}), true).GetAddTasks().GetTasks()[0]
 	call(boardCall(testLead, "post", &linkv1.PostRequest{
-		ToTeam: true, ToOwner: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Which grammar?",
+		ToTeam: true, ToOwner: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, Text: "Which grammar?",
 	}), true)
 	call(boardCall(testLead, "private", &linkv1.PostRequest{
-		ToOwner: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Private question",
+		ToOwner: true, Kind: linkv1.PostKind_POST_KIND_QUESTION, NeedsReply: true, Text: "Private question",
 	}), true)
 	if got := call(boardCall(project, "list", &linkv1.ListTasksRequest{}), true).GetListTasks().Tasks; len(got) != 1 || got[0].TaskId != task.TaskId {
 		t.Fatal("The chat could not list its project's task.")

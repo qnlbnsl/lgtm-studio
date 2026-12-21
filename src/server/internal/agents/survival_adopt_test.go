@@ -52,7 +52,7 @@ func TestKeptStartAdoption(t *testing.T) {
 	// A worker's end is reported before the inventory. Its lead belongs to the older run.
 	for _, lead := range []reportLead{keptIdle, missing} {
 		f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.SendNotice(ctx, tx, machine, lead.agent, endingByItself.agent, "notice: the worker ended")
+			return f.service.SendNotice(ctx, tx, machine, lead.agent, lead.agent, "notice: a local process event")
 		})
 	}
 	if f.deliveredNotices(t, keptIdle) != 0 || f.waitingNotices(t, keptIdle) != 1 {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/proto"
@@ -165,6 +166,13 @@ func (r ImportReview) Bind(ctx context.Context, tx *store.Tx, worker string) err
 // ApplyImportReview consumes a single assigned review in the transaction that
 // finishes its turn. Replayed turns and superseded reviewers have no effect.
 func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, answer string) (bool, error) {
+	// Two reviewers on different machines can finish together. Serialize
+	// before changing either sprint so the last verdict sees the first.
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return false, err
+		}
+	}
 	var id, projectID, goal string
 	var snapshot []byte
 	var submission, blocked int
@@ -324,9 +332,9 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			return false, err
 		}
 		if strings.HasPrefix(text, IncompleteReview+"Verification capability unavailable.") {
-			return true, b.tellProjectLead(ctx, tx, p, text+" Keep this submission. Check available capabilities and continue independent work. Do not repeat the same environment or change the product. Once access is available, "+importReviewerStart(team))
+			return true, b.importHandoff(ctx, tx, p, id, "verify", worker, p.LeadID, text+" Keep this submission. Check available capabilities and continue independent work. Do not repeat the same environment or change the product. Once access is available, "+importReviewerStart(team))
 		}
-		return true, b.tellProjectLead(ctx, tx, p, text+" The submission is still waiting for verification. Start a fresh reviewer. "+importReviewerStart(team)+" Do not redo the implementation.")
+		return true, b.importHandoff(ctx, tx, p, id, "verify", worker, p.LeadID, text+" The submission is still waiting for verification. Start a fresh reviewer. "+importReviewerStart(team)+" Do not redo the implementation.")
 	}
 	if !pass && !retry && importStartPhase(w) == "inventory" {
 		// A rejected integration cannot reuse all its original task passes.
@@ -354,7 +362,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if phase == nil {
 		return false, errors.New("missing import review phase")
 	}
-	if err = b.moveSprint(ctx, tx, p, sprint, w, phase, output{text: text, reviewed: true}, ""); err != nil {
+	if err = b.moveSprint(ctx, tx, p, sprint, w, phase, output{actor: worker, text: text, reviewed: true}, ""); err != nil {
 		return false, err
 	}
 	if pass {

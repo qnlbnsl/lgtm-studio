@@ -88,28 +88,19 @@ func TestStageTwoRestDStallSettings(t *testing.T) {
 	f.ageAgent(t, worker, 65*time.Second)
 	f.ageAgent(t, lead, 21*time.Minute)
 	f.ageAssignment(t, task, 6*time.Minute)
-	f.waitThread(t, worker, "the worker's one-minute wake", func(items []*webv1.ThreadItem) bool {
-		return restDTextCount(items, restDWake) > 0
-	})
-	f.waitPrompt(t, start, "the wake delivered to the silent worker", restDWake)
-	f.waitThread(t, lead, "the silent project lead's wake", func(items []*webv1.ThreadItem) bool {
-		return restDTextCount(items, "You have written nothing for 20 minutes.") > 0
-	})
-	f.noticeWith(t, lead, worker, "the unstarted assignment notice", "has not started on task 1.1", "5 minutes")
-	execute(t, f.db, "UPDATE agent_stalls SET woken_at = statement_timestamp() - interval '9 minutes' WHERE agent_id IN ($1, $2)", worker, lead)
+	f.noticeWith(t, lead, worker, "the unstarted assignment post", "has not started on task 1.1", "5 minutes")
+	f.noticeWith(t, lead, worker, "the worker stall post", "has written nothing for 1 minute.")
 	restDAwaitSweep(t)
-	if count := restDTextCount(f.thread(t, lead), "has written nothing for 1 minute."); count != 0 {
-		t.Errorf("The lead heard of the worker's silence before the wake interval ended.")
+	if count := restDTextCount(f.thread(t, lead), "Say what you are doing."); count != 0 {
+		t.Errorf("A silent lead received %d status probes.", count)
 	}
-	execute(t, f.db, "UPDATE agent_stalls SET woken_at = statement_timestamp() - interval '11 minutes' WHERE agent_id IN ($1, $2)", worker, lead)
-	f.noticeWith(t, lead, worker, "the worker stall notice after the wake", "has written nothing for 1 minute.")
 	// The current public contract has no stall entry for the bell. Observe the owner's recorded
 	// stall with the rest of the watch's outcome.
 	waitFor(t, sprintSixWait, "the recorded project lead stall for the owner", func() bool {
 		return scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM agent_stalls WHERE agent_id = $1 AND told_owner)", lead)
 	})
-	if count := restDTextCount(f.thread(t, worker), restDWake); count != 1 {
-		t.Errorf("One silent turn has %d wakes. Want one.", count)
+	if count := restDTextCount(f.thread(t, worker), restDWake); count != 0 {
+		t.Errorf("One silent turn has %d status probes. Want none.", count)
 	}
 	for _, notice := range []string{"has not started on task 1.1", "has written nothing for 1 minute."} {
 		if count := restDTextCount(f.thread(t, lead), notice); count != 1 {
@@ -293,7 +284,9 @@ func TestStageTwoRestDStallIdleTeam(t *testing.T) {
 	f.ageAgent(t, worker, 6*time.Minute)
 	f.log.wait(t, sprintSixWait, "the idle team lead to stop", team, restDStopped)
 	f.log.wait(t, sprintSixWait, "the idle team's worker to stop", worker, restDStopped)
-	f.noticeWith(t, lead, team, "the project lead's idle closure notice", "was idle for 5 minutes", "Its branch stays.")
+	if count := restDTextCount(f.thread(t, lead), "was idle for 5 minutes"); count != 0 {
+		t.Error("The idle closure sent a progress notification.")
+	}
 	if current := sprintSevenGit(t, f.checkout, "rev-parse", "refs/heads/"+branch); current != head {
 		t.Errorf("The team branch changed from %s to %s on idle shutdown.", head, current)
 	}

@@ -8,6 +8,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
+import { ModelRejectionCode } from '@lgtm/api/model_defaults';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
@@ -27,7 +28,8 @@ const folder = { id: 'mb-folder', clientId: machine.id, resolvedPath: '/fixture/
 const repository = { id: 'mb-repo', name: 'Message repository', folders: [folder] };
 const project = { id: 'mb-project', name: 'Message project', leadAgentId: 'mb-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
 const lead = { id: project.leadAgentId, name: 'Project lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 1n };
-const builder = { ...lead, id: 'mb-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id };
+const builderBinding = { recipientAgentId: 'mb-builder', assignmentId: 'mb-assignment', classificationRevision: 2n, assignmentResolutionId: 'mb-resolution', activeLaunchId: 'mb-launch' };
+const builder = { ...lead, modelSelection: { continuationBinding: builderBinding }, id: 'mb-builder', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id };
 const root = `/p/${project.id}`;
 
 const workflow: MessageInitShape<typeof WorkflowSchema> = {
@@ -216,13 +218,17 @@ messageTest('the owner reads, answers and writes posts on the Message board', as
   await asked.hover();
   await asked.getByRole('button', { name: 'Reply in thread', ...exact }).click();
   const thread = page.getByRole('complementary', { name: 'Thread', ...exact });
+  const replyKind = thread.getByRole('button', { name: /\(Kind of post\)$/ });
+  await expect(replyKind).toContainText('Note');
+  await replyKind.click();
+  await page.getByRole('menuitemradio', { name: 'Answer', ...exact }).click();
   await thread.getByRole('textbox', { name: /^Post to Message project\./ }).fill('Yes, keep the order.');
   await thread.getByRole('button', { name: 'Post', ...exact }).click();
   await expect.poll(() => rig.create.calls.length).toBe(1);
   const reply = rig.create.calls[0]!;
   expect(reply.requestKey).toBeTruthy();
   expect(reply.body).toMatchObject({
-    projectId: project.id, channelId: team.id, toAgentIds: [], kind: PostKind.ANSWER, text: 'Yes, keep the order.', needsReply: false,
+    projectId: project.id, channelId: team.id, toAgentIds: [builder.id], kind: PostKind.ANSWER, text: 'Yes, keep the order.', needsReply: false,
     replyToPostId: question.id,
   });
   expect(reply.body.taskId).toBeUndefined();
@@ -273,23 +279,27 @@ messageTest('the owner reads, answers and writes posts on the Message board', as
 
   // A new post with its kind, its recipient, its task and a reply needed.
   const composer = stream.locator('.mb-compose');
+  await expect(composer.getByRole('button', { name: /\(Kind of post\)$/ })).toContainText('Note');
+  await expect(composer.getByRole('button', { name: 'FYI', ...exact })).toHaveCount(0);
   await composer.getByRole('button', { name: /\(Kind of post\)$/ }).click();
-  await page.getByRole('menuitemradio', { name: 'Note', ...exact }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Answer', ...exact })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Request', ...exact }).click();
+  await composer.getByRole('textbox').fill('Draw the cards next, please.');
+  await expect(composer.getByRole('button', { name: 'Post', ...exact })).toBeDisabled();
   await composer.getByRole('button', { name: /\(Recipients\)$/ }).click();
   await page.getByRole('menuitemradio', { name: new RegExp('^' + builder.name) }).click();
   await composer.getByRole('button', { name: /\(Task of the post\)$/ }).click();
   await page.getByRole('menuitemradio', { name: '1.2 Draw the cards', ...exact }).click();
-  await composer.getByRole('button', { name: 'FYI', ...exact }).click();
-  await composer.getByRole('textbox').fill('Draw the cards next, please.');
+
   await composer.getByRole('button', { name: 'Post', ...exact }).click();
   await expect.poll(() => rig.create.calls.length).toBe(2);
   expect(rig.create.calls[1]!.body).toMatchObject({
-    projectId: project.id, channelId: team.id, toAgentIds: [builder.id], kind: PostKind.NOTE, text: 'Draw the cards next, please.',
+    projectId: project.id, channelId: team.id, toAgentIds: [builder.id], kind: PostKind.REQUEST, continuations: [builderBinding], text: 'Draw the cards next, please.',
     needsReply: true, taskId: tasks[1]!.id,
   });
   expect(rig.create.calls[1]!.body.replyToPostId).toBeUndefined();
   rig.create.calls[1]!.reply({ post: post({
-    id: 'mb-p5', channelId: team.id, sequence: 4n, fromOwner: true, kind: PostKind.NOTE, toAgentIds: [builder.id], needsReply: true,
+    id: 'mb-p5', channelId: team.id, sequence: 4n, fromOwner: true, kind: PostKind.REQUEST, toAgentIds: [builder.id], needsReply: true,
     status: PostStatus.OPEN, taskId: tasks[1]!.id, text: 'Draw the cards next, please.', sentAt: timestampFromMs(Date.now()),
   }) });
   const written = page.locator('#post-mb-p5');
@@ -372,10 +382,77 @@ messageTest('a late reply to Mark as answered does not replace the newer post th
   await shown.hover();
   await shown.getByRole('button', { name: 'Mark as answered', ...exact }).click();
   await expect.poll(() => rig.answered.calls.length).toBe(1);
-  // Before the reply arrives, the builder answers its own post, and the watch delivers the answered post.
+  // Before the receipt arrives, the watch delivers the answered post.
   rig.posts.attempts[0]!.send({ change: { case: 'saved', value: { ...blocked, status: PostStatus.ANSWERED } } });
   await expect(shown.locator('.delivery')).toHaveText('Answered');
   rig.answered.calls[0]!.reply({ post: { ...blocked, status: PostStatus.CLOSED_BY_OWNER } });
   await expect(shown.getByRole('button', { name: 'Reopen', ...exact })).toHaveAttribute('aria-busy', 'false');
   await expect(shown.locator('.delivery')).toHaveText('Answered');
+});
+
+messageTest('a nested question accepts a passive note and an explicit answer to the selected post', async ({ page, rig }, info) => {
+  messageTest.skip(info.project.name === 'phone', 'The desktop test checks the request body.');
+  await openMessages(page, rig, 'message-board/' + team.id);
+  const child = { ...question, id: 'mb-child', kind: PostKind.REQUEST, replyToPostId: question.id, sequence: 3n, text: 'Choose a font.' };
+  rig.posts.attempts[0]!.send({ change: { case: 'saved', value: child } });
+  const stream = page.locator('.mb-stream');
+  await stream.getByRole('button', { name: 'Filter by kind', ...exact }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Answer', ...exact })).toBeVisible();
+  await page.getByRole('menuitemradio', { name: 'Request', ...exact }).click();
+  const shown = stream.locator('#post-mb-child');
+  await shown.hover();
+  await shown.getByRole('button', { name: 'Reply in thread', ...exact }).click();
+  const thread = page.locator('.mb-thread');
+  const input = thread.getByRole('textbox');
+  await input.fill('Checking.');
+  await input.press('Enter');
+  await expect.poll(() => rig.create.calls.length).toBe(1);
+  expect(rig.create.calls[0]!.body).toMatchObject({
+    kind: PostKind.NOTE, needsReply: false, actionRequired: false, toAgentIds: [builder.id], replyToPostId: child.id, continuations: [],
+  });
+  rig.create.calls[0]!.reply({ post: post({
+    id: 'mb-passive', channelId: team.id, sequence: 4n, fromOwner: true, kind: PostKind.NOTE, text: 'Checking.', replyToPostId: child.id,
+  }) });
+  await expect(input).toHaveValue('');
+  await thread.getByRole('button', { name: /\(Kind of post\)$/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Answer', ...exact }).click();
+  await input.fill('Use the system font.');
+  await input.press('Enter');
+  await expect.poll(() => rig.create.calls.length).toBe(2);
+  expect(rig.create.calls[1]!.body).toMatchObject({
+    kind: PostKind.ANSWER, needsReply: false, actionRequired: false, toAgentIds: [builder.id], replyToPostId: child.id,
+  });
+  rig.create.calls[1]!.reply({ post: post({
+    id: 'mb-answer', channelId: team.id, sequence: 5n, fromOwner: true, kind: PostKind.ANSWER, text: 'Use the system font.',
+    toAgentIds: [builder.id], replyToPostId: child.id, wakeOutcomes: [{ refusal: ModelRejectionCode.STALE_BINDING }],
+  }) });
+  await expect(thread.locator('#post-mb-answer')).toContainText('Post saved. Studio refused delivery.');
+  await expect(thread.locator('#post-mb-answer')).not.toContainText('FYI');
+});
+
+messageTest('a handoff in a thread addresses one worker without requesting an acknowledgment', async ({ page, rig }) => {
+  await openMessages(page, rig, 'message-board/' + team.id + '?t=' + question.id);
+  const thread = page.locator('.mb-thread');
+  const target = { ...planned, id: 'mb-target', sequence: 3n, authorAgentId: builder.id, replyToPostId: question.id, text: 'Ready to review.' };
+  rig.posts.attempts[0]!.send({ change: { case: 'saved', value: target } });
+  const child = thread.locator('#post-mb-target');
+  await child.hover();
+  await child.getByRole('button', { name: 'Reply in thread', ...exact }).click();
+  await expect(page).toHaveURL(/\?t=mb-target$/);
+  await thread.getByRole('button', { name: /\(Kind of post\)$/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Answer', ...exact })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Handoff', ...exact }).click();
+  await thread.getByRole('textbox').fill('Review the type changes.');
+  await thread.getByRole('button', { name: 'Post', ...exact }).click();
+  await expect.poll(() => rig.create.calls.length).toBe(1);
+  expect(rig.create.calls[0]!.body).toMatchObject({
+    kind: PostKind.HANDOFF, needsReply: false, actionRequired: true, toAgentIds: [builder.id], replyToPostId: target.id, continuations: [builderBinding],
+  });
+  rig.create.calls[0]!.reply({ post: post({
+    id: 'mb-handoff', channelId: team.id, sequence: 4n, fromOwner: true, kind: PostKind.HANDOFF, text: 'Review the type changes.',
+    toAgentIds: [builder.id], replyToPostId: target.id, actionRequired: true,
+  }) });
+  await expect(thread.locator('#post-mb-handoff')).toContainText('Action needed');
+  await thread.getByRole('button', { name: 'View the previous post', ...exact }).click();
+  await expect(page).toHaveURL(/\?t=mb-p2$/);
 });

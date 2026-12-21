@@ -52,33 +52,28 @@ SELECT EXISTS (
 	}
 }
 
-func TestStallWatchRechecksQuestionsAfterWake(t *testing.T) {
+func TestStallWatchRespectsOpenAndRecentlyClosedQuestions(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	var closed time.Time
-	open := false
+	open := true
 	f.service.RegisterRequestHooks(RequestHooks{Waiting: func(_ context.Context, _ *store.Tx, id string, since time.Time) (bool, error) {
 		return id == worker.agent && (open || closed.After(since)), nil
 	}})
 	f.sweepAt(t, now.Add(11*time.Minute))
-	open = true
 	f.sweepAt(t, now.Add(31*time.Minute))
 	open, closed = false, now.Add(32*time.Minute)
 	f.sweepAt(t, now.Add(36*time.Minute))
-	check := func(told bool) {
-		t.Helper()
-		if !storetest.Scalar[bool](t, f.observer, `
-SELECT count(*) = 1 AND bool_and((told_at IS NOT NULL) = $2) FROM agent_stalls WHERE agent_id = $1 AND woken_at IS NOT NULL`,
-			worker.agent, told) {
-			t.Fatalf("Expected a single wake with escalation=%t.", told)
-		}
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_stalls WHERE agent_id=$1", worker.agent); n != 0 {
+		t.Fatal("The wait was counted as silence.")
 	}
-	check(false)
 	f.sweepAt(t, now.Add(43*time.Minute))
 	f.sweepAt(t, now.Add(55*time.Minute))
-	check(true)
+	if !storetest.Scalar[bool](t, f.observer, "SELECT count(*)=1 AND bool_and(woken_at IS NULL AND told_at IS NOT NULL) FROM agent_stalls WHERE agent_id=$1", worker.agent) {
+		t.Fatal("Expected one escalation without probing the worker.")
+	}
 }
 
 func TestQueuedTurnSilenceStartsAtDispatch(t *testing.T) {

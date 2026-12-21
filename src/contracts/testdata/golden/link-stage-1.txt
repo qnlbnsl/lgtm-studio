@@ -364,6 +364,8 @@ message lgtm.link.v1.PostRequest
   9 task_id string optional
   10 continuations lgtm.v1.ModelContinuationBinding repeated
   11 author_continuation lgtm.v1.ModelContinuationBinding
+  12 to_project_id string optional
+  13 action_required bool
 message lgtm.link.v1.PostResult
   1 post_id string
   2 woken_agent_ids string repeated
@@ -388,6 +390,10 @@ message lgtm.link.v1.PostView
   11 sent_at google.protobuf.Timestamp
   12 author_continuation lgtm.v1.ModelContinuationBinding
   13 wake_outcomes lgtm.v1.ModelWakeOutcome repeated
+  14 to_agent_ids string repeated
+  15 to_owner bool
+  16 status lgtm.v1.PostStatus
+  17 action_required bool
 message lgtm.link.v1.WriteEndResultRequest
   1 statements lgtm.link.v1.StatementSpec repeated
   2 remove_numbers uint32 repeated

@@ -91,7 +91,7 @@ func testKeptGovernedAgentWatch(t *testing.T, sameRun bool) {
 		t.Fatal("The saved watch frame lost the active binding.")
 	}
 	if err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-		_, err := restarted.MessageWorker(WithModelContinuation(ctx, saved.ModelSelection.ContinuationBinding), tx, f.connected, f.leadReport.agent, worker.ID, "What is the status?")
+		_, err := restarted.testContinuation(WithModelContinuation(ctx, saved.ModelSelection.ContinuationBinding), tx, f.connected, f.leadReport.agent, worker.ID, "What is the status?")
 		return err
 	}); err != nil {
 		t.Fatalf("The watched continuation must wake the retained worker: %v", err)

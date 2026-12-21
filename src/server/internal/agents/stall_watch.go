@@ -100,13 +100,13 @@ func (s *Service) stallHooks() StallHooks {
 type stallRules struct {
 	on                     bool
 	worker, lead, assigned time.Duration
-	wakeOnce               bool
-	wakeWait               time.Duration
-	replaceAfter           int
-	usageWait              time.Duration
-	usageTries             int
-	crashRestarts          int
-	teamIdle               time.Duration
+
+	wakeWait      time.Duration
+	replaceAfter  int
+	usageWait     time.Duration
+	usageTries    int
+	crashRestarts int
+	teamIdle      time.Duration
 }
 
 // readStallRules reads the settings of the stall watch. A test that shortens Limits.Stall shortens
@@ -123,7 +123,7 @@ func (s *Service) readStallRules(ctx context.Context, q machines.Querier) (stall
 	minutes := func(value uint32) time.Duration { return time.Duration(value) * time.Minute }
 	rules := stallRules{
 		on: watch.GetOn(), worker: minutes(watch.GetWorkerMinutes()), lead: minutes(watch.GetLeadMinutes()),
-		assigned: minutes(watch.GetAssignedMinutes()), wakeOnce: watch.GetWakeOnce(), wakeWait: stallWakeWait,
+		assigned: minutes(watch.GetAssignedMinutes()), wakeWait: stallWakeWait,
 		replaceAfter: int(watch.GetReplaceAfter()), usageWait: minutes(watch.GetUsageWaitMinutes()),
 		usageTries: int(watch.GetUsageTries()), crashRestarts: int(watch.GetCrashRestarts()),
 		teamIdle: minutes(watch.GetTeamIdleMinutes()),
@@ -437,23 +437,10 @@ func (s *Service) newStall(ctx context.Context, tx *store.Tx, machine machines.M
 			return s.replaceWorker(ctx, tx, machine, agent, task, streak+1, checkedAt)
 		}
 	}
-	if !rules.wakeOnce {
-		if err := insertStall(ctx, tx, agent, task, checkedAt, nil); err != nil {
-			return err
-		}
-		return s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt)
-	}
-	text := "You have written nothing for " + spanText(silence) + ". Say what you are doing."
-	_, err = s.deliverProbe(ctx, tx, machine.ID, agent.ID, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
-	if noticeWaits(err) {
-		// The agent cannot receive the wake now. Every such refusal comes before a write, and the
-		// next sweep tries again.
-		return nil
-	}
-	if err != nil {
+	if err := insertStall(ctx, tx, agent, task, checkedAt, nil); err != nil {
 		return err
 	}
-	return insertStall(ctx, tx, agent, task, checkedAt, &checkedAt)
+	return s.tellStall(ctx, tx, machine.ID, agent, kind, silence, checkedAt)
 }
 
 func insertStall(ctx context.Context, tx *store.Tx, agent silentAgent, task *string, checkedAt time.Time, wokenAt *time.Time) error {
@@ -797,7 +784,7 @@ func (s *Service) watchIdleTeams(ctx context.Context, tx *store.Tx, machine mach
 	if rules.teamIdle == 0 {
 		return nil
 	}
-	const eligible = `
+	eligible := `
 FROM teams tm JOIN agents l ON l.id = tm.id
 WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by_agent_id IS NOT NULL
     AND l.start_id IS NOT NULL
@@ -811,6 +798,10 @@ WHERE l.machine_id = $1 AND NOT tm.deleted AND l.state = 'idle' AND l.started_by
             (SELECT max(coalesce(i.turn_opened_at, i.began_at)) FROM thread_items i WHERE i.agent_id = m.id)))
         FROM agents m WHERE (m.id = tm.id OR m.started_by_agent_id = tm.id) AND m.state = 'idle')
         <= $2::timestamptz - $3::bigint * interval '1 microsecond'`
+	if s.WorkerBoard != nil {
+		eligible += ` AND NOT EXISTS (SELECT 1 FROM posts p JOIN agents a ON a.id=p.author_agent_id
+     WHERE (a.id=tm.id OR a.started_by_agent_id=tm.id) AND p.status=2 AND NOT p.purged)`
+	}
 	rows, err := tx.Query(ctx, `
 SELECT tm.id, l.start_id, l.started_by_agent_id, ARRAY(
     SELECT DISTINCT w.machine_id FROM agents w JOIN machines m ON m.id = w.machine_id WHERE w.started_by_agent_id = tm.id
@@ -877,19 +868,4 @@ INSERT INTO team_idle_closes (team_lead_id, start_id, closed_at) VALUES ($1, $2,
 		}
 	}
 	return nil
-}
-
-// spanText writes a time of the stall watch in whole minutes, or in seconds when it is shorter
-// than a minute or not a whole number of minutes, as the notices of the Teams part do.
-func spanText(span time.Duration) string {
-	if span >= time.Minute && span%time.Minute == 0 {
-		if minutes := int64(span / time.Minute); minutes != 1 {
-			return strconv.FormatInt(minutes, 10) + " minutes"
-		}
-		return "1 minute"
-	}
-	if seconds := max(int64(span/time.Second), 1); seconds != 1 {
-		return strconv.FormatInt(seconds, 10) + " seconds"
-	}
-	return "1 second"
 }

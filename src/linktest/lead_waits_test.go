@@ -94,8 +94,10 @@ func TestLeadAnswersItsWaitingWorker(t *testing.T) {
 		t.Fatalf("The lead got %d notices about its waiting builder, want 1.", len(notices))
 	}
 	text := notices[0].GetText()
-	for _, part := range []string{"1 of your workers waits for an answer that you can give.", worker.GetName() + " (builder) asks to change files",
-		"Your level allows you to answer it with answer_worker.", "The request is " + asked.GetId() + "."} {
+	if notices[0].GetPostId() == "" {
+		t.Fatal("The pending permission has no board post.")
+	}
+	for _, part := range []string{"Review permission request " + asked.GetId(), "read_worker for " + worker.GetId(), "answer_worker"} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("The notice %q lacks %q.", text, part)
 		}

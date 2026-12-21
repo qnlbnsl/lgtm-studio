@@ -233,17 +233,46 @@ func executionBrief(ctx context.Context, q querier, id string) (string, error) {
 	return text.String(), rows.Err()
 }
 
-// Activity on the team channel mirrors task events without waking idle
-// workers for routine updates. Explicit requests still use the post tool.
-func (b *Board) importTaskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, kind linkv1.PostKind, text string) error {
+// Team activity stays visible. Need-to-know work stays in a direct channel.
+// Only an actual transition with a next actor enters delivery.
+func (b *Board) taskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, kind linkv1.PostKind, text string) error {
 	p, found, err := readProject(ctx, tx, t.ProjectID)
-	if err != nil || !found || !p.Import {
+	if err != nil || !found {
 		return err
 	}
-	channel, err := teamChannel(ctx, tx, p.ID, teamOf(a))
+	action := kind == linkv1.PostKind_POST_KIND_HANDOFF || kind == linkv1.PostKind_POST_KIND_BLOCKED
+	if !p.Import && !action {
+		return nil
+	}
+	lead, err := sprintTeam(ctx, tx, t.SprintID)
 	if err != nil {
 		return err
 	}
-	_, _, err = b.writePost(ctx, tx, draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cut(t.Title+" — "+text, maxPostBytes)})
+	target, err := ReadAgent(ctx, tx, lead)
+	if err != nil {
+		return err
+	}
+	private, err := b.teamNeedToKnow(ctx, tx, teamOf(a))
+	if err != nil {
+		return err
+	}
+	var channel channelRow
+	if private || lead != teamOf(a) {
+		channel, err = directChannel(ctx, tx, p.ID, a, &target)
+	} else {
+		channel, err = teamChannel(ctx, tx, p.ID, lead)
+	}
+	if err != nil {
+		return err
+	}
+	d := draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cut(t.Title+" — "+text, maxPostBytes), actionRequired: action}
+	if action {
+		d.eventKey, err = taskEventKey(ctx, tx, t.ID)
+		if err != nil {
+			return err
+		}
+		d.toAgents = []string{lead}
+	}
+	_, _, err = b.writePost(ctx, tx, d)
 	return err
 }

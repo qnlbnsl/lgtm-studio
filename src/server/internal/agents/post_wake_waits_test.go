@@ -26,7 +26,7 @@ func TestWakeWaitsForTheAgent(t *testing.T) {
 		var woken bool
 		f.apply(t, target.machine, func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			woken, err = f.service.WakeAgent(ctx, tx, target.machine, target.agent, authorID, postID, text)
+			woken, err = f.service.enqueueWake(ctx, tx, target.machine, target.agent, authorID, postID, text)
 			return err
 		})
 		return woken
@@ -85,7 +85,7 @@ func TestWakeHeldForUsageIsNotReportedAsSent(t *testing.T) {
 	slot := holdAccount(t, f, lead)
 	postID := recordsID(t)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, "", postID, "Please check the demo.")
+		sent, err := f.service.enqueueWake(ctx, tx, lead.machine, lead.agent, "", postID, "Please check the demo.")
 		if sent {
 			t.Fatal("The post reported a wake while the account was held.")
 		}
@@ -125,7 +125,7 @@ func TestRefusedPostDispatchIsNotReportedAsSent(t *testing.T) {
 	// The account is no longer eligible when the queue tries to send the post.
 	storetest.Exec(t, f.observer, "UPDATE sign_ins SET enabled=false")
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, f.connected, lead.ID, f.leadReport.agent, postID, "Check the demo.")
+		sent, err := f.service.enqueueWake(ctx, tx, f.connected, lead.ID, f.leadReport.agent, postID, "Check the demo.")
 		if err != nil {
 			return err
 		}

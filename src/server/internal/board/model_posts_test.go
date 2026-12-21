@@ -43,11 +43,11 @@ func TestGovernedPostValidatesEachRecipientAndKeepsOriginalReplyAuthority(t *tes
 	bind(builder2, "other-assignment")
 	var wakes wakeRecorder
 	wakes.install(f)
-	question, err := f.post(builder1, &linkv1.PostRequest{ToAgentIds: []string{lead, builder2}, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Check this saved boundary.", NeedsReply: true, AuthorContinuation: author, Continuations: []*v1.ModelContinuationBinding{recipient}})
+	question, err := f.post(builder1, &linkv1.PostRequest{ToAgentIds: []string{lead}, Kind: linkv1.PostKind_POST_KIND_QUESTION, Text: "Check this saved boundary.", NeedsReply: true, AuthorContinuation: author, Continuations: []*v1.ModelContinuationBinding{recipient}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(question.WokenAgentIds) != 1 || question.WokenAgentIds[0] != lead || len(question.WakeOutcomes) != 2 {
+	if len(question.WokenAgentIds) != 1 || question.WokenAgentIds[0] != lead || len(question.WakeOutcomes) != 1 {
 		t.Fatalf("The post did not validate each recipient separately: %v", question)
 	}
 	for _, outcome := range question.WakeOutcomes {

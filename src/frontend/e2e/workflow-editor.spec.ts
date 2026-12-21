@@ -15,7 +15,7 @@ workflowTest('Stall watch shows the mock\'s values from the server and saves eac
     ['Wait after a usage limit', 5], ['Try again', 12], ['Restart after a crash', 1], ['Close an idle team', 60]];
   for (const [name, value] of values) await expect(page.getByRole('spinbutton', { name, ...exact })).toHaveValue(String(value));
   await expect(page.getByRole('switch', { name: 'Stall watch', ...exact })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('switch', { name: 'Wake it once first', ...exact })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch', { name: 'Wake it once first', ...exact })).toHaveCount(0);
 
   // A number is saved when the field is left, with every other value as the server sent it.
   const worker = page.getByRole('spinbutton', { name: 'Worker, no output', ...exact });
@@ -34,13 +34,10 @@ workflowTest('Stall watch shows the mock\'s values from the server and saves eac
   await expect(idle).toHaveValue('60');
 
   // Switches save at once, on the revision that the last save made.
-  await page.getByRole('switch', { name: 'Wake it once first', ...exact }).click();
-  await expect.poll(() => stallSaved(site.server).length).toBe(2);
-  expect(stallSaved(site.server)[1]).toMatchObject({ workerMinutes: 15, wakeOnce: false });
-  expect(site.server.callsOf('setServiceSettings')[1]!.body.baseRevision).toBe(8n);
   await page.getByRole('switch', { name: 'Stall watch', ...exact }).click();
-  await expect.poll(() => stallSaved(site.server).length).toBe(3);
-  expect(stallSaved(site.server)[2]).toMatchObject({ on: false });
+  await expect.poll(() => stallSaved(site.server).length).toBe(2);
+  expect(stallSaved(site.server)[1]).toMatchObject({ workerMinutes: 15, on: false, wakeOnce: true });
+  expect(site.server.callsOf('setServiceSettings')[1]!.body.baseRevision).toBe(8n);
   await expect(page.getByRole('switch', { name: 'Stall watch', ...exact })).toHaveAttribute('aria-checked', 'false');
 });
 

@@ -97,6 +97,14 @@ func TestSendMessageTaskReferences(t *testing.T) {
 func TestWakeAgent(t *testing.T) {
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		for _, post := range []string{"", recordsID(t)} {
+			if sent, err := f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, recordsID(t), post, "Bypass"); sent || err != errMessageInvalid {
+				t.Fatal("Agent interrupt accepted without board authorization", err)
+			}
+		}
+		return nil
+	})
 	var woken bool
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 		var err error
@@ -116,7 +124,7 @@ func TestWakeAgent(t *testing.T) {
 	for _, target := range []reportLead{stopped, offline} {
 		f.apply(t, target.machine, func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			woken, err = f.service.WakeAgent(ctx, tx, target.machine, target.agent, lead.agent, "", "A note.")
+			woken, err = f.service.WakeAgent(ctx, tx, target.machine, target.agent, "", "", "An owner request.")
 			return err
 		})
 		if woken {
