@@ -251,7 +251,7 @@ describe('the Architecture page', () => {
     await shown('Draw from the scan alone');
     root.querySelectorAll<HTMLInputElement>('input[name="arch-agent"]')[1]!.click();
     await vi.waitFor(() => expect(button('Start the scan').disabled).toBe(false));
-    expect(text()).toContain('No agent, no tokens');
+    expect(text()).toContain('No agent');
     button('Start the scan').click();
     await vi.waitFor(() => expect(architecture.startArchitectureAnalysis).toHaveBeenCalledTimes(1));
     expect(architecture.startArchitectureAnalysis.mock.calls[0]![0]).toMatchObject({ useAgent: false, refresh: false, harness: '', signInId: '', modelId: '', effortId: '' });

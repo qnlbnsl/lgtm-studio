@@ -1,5 +1,7 @@
 # From adding a repository to the first project
 
+> Replaced in part on 2026-12-20. Adding a repository now starts nothing, there is no skip or basic setup, and the import runs as an import project with a wizard. See [the import wizard plan](2026-12-20-import-wizard/plan.md). This document records the earlier design.
+
 Shared import workflow, 2026-12-18. This proposal applies to new imports across [all 20 cases](2026-12-18-import-questionnaire.md).
 Keep an active import on the workflow, scope and delivery permissions it started with.
 

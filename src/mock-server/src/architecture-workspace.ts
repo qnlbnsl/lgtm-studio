@@ -26,6 +26,7 @@ import { AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKin
 import { ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind } from '@lgtm/api/architecture';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
 import { CheckoutKind, FileEntryKind, FileKind, FileService } from '@lgtm/api/checkouts';
+import { sampleImportScan } from './import-estimate.ts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
@@ -320,7 +321,12 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
       };
     });
     // The repository page reads the saved setup of a checkout for its own panel. The sample has none.
-    router.rpc(FileService.method.repositorySetup, ({ checkout }) => ({ inventory: { branch: 'main', files: filesOf(checkout?.place.value).paths.length } }));
+    router.rpc(FileService.method.repositorySetup, ({ checkout, action, setupOnly }) => {
+      // As on the server, a read that only checks the setup scans no source and carries no counts or estimates.
+      if (action === '' && setupOnly) return { inventory: { branch: 'main' } };
+      const files = filesOf(checkout?.place.value).paths.length;
+      return { inventory: { branch: 'main', files, ...sampleImportScan(files) } };
+    });
     router.rpc(FileService.method.watchFileLabels, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { paths: [] } } };
       await untilAborted(signal);

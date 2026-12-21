@@ -59,9 +59,9 @@ func validChoice(fields ...string) bool {
 //
 // The numbers are a documented rule of thumb, decided on 2026-12-15, and not a measurement. A
 // scan reads between about 400 and 3,000 files in a second, and a cached file costs nothing. The
-// agent reads an overview of the scan and then explores within a budget, so its tokens grow with
-// the number of files and far less with their size: between 40 and 200 tokens for each file on top
-// of a fixed part, with an upper bound, because the agent stops exploring at its budget.
+// agent reads an overview of the scan and then explores within a budget, so its time grows with
+// the number of files, with an upper bound, because the agent stops exploring at its budget. Only
+// time is estimated, never tokens.
 func estimate(reply *linkv1.ArchitectureProbeReply) *lgtmv1.ArchitectureEstimate {
 	files, cached := uint64(reply.GetFiles()), uint64(reply.GetFilesCached())
 	toRead := files - min(cached, files)
@@ -71,9 +71,9 @@ func estimate(reply *linkv1.ArchitectureProbeReply) *lgtmv1.ArchitectureEstimate
 	return &lgtmv1.ArchitectureEstimate{
 		Files: reply.GetFiles(), Bytes: reply.GetBytes(), Revision: reply.GetRevision(), Dirty: reply.GetDirty(),
 		ScanSecondsLow: uint32(min(low, longestScan)), ScanSecondsHigh: uint32(min(max(high, low), longestScan)),
-		AgentTokensLow:  min(40_000+40*files, 400_000),
-		AgentTokensHigh: min(120_000+200*files+reply.GetBytes()/200, 3_000_000),
-		FilesCached:     reply.GetFilesCached(),
+		AgentMinutesLow:  uint32(min(5+files/1000, 30)),
+		AgentMinutesHigh: uint32(min(15+files/200, 120)),
+		FilesCached:      reply.GetFilesCached(),
 	}
 }
 

@@ -1,5 +1,7 @@
 # Bringing an existing project into Studio
 
+> Replaced in part on 2026-12-20. See [the import wizard plan](2026-12-20-import-wizard/plan.md) and [the user interface import](2026-12-20-import-wizard/ui-import.md). This document records the earlier design.
+
 Discussion draft, 2026-12-18.
 
 Start with the [shared import workflow](2026-12-18-import-workflow.md) for the decisions from adding a repository through delivery.

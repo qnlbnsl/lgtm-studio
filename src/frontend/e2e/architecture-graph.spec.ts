@@ -621,7 +621,7 @@ test('a change in the checkout shows the stale strip, and a refresh keeps the gr
   await strip.getByRole('button', { name: 'Refresh', ...exact }).click();
   const form = page.getByRole('form', { name: 'Refresh the graph', ...exact });
   await expect(form).toContainText('A refresh reads only the files that changed, on Workbench.');
-  await expect(form).toContainText('No agent, no tokens');
+  await expect(form).toContainText('No agent');
   expect(site.control.jobs()).toEqual([]);
   await form.getByRole('button', { name: 'Start the refresh', ...exact }).click();
 

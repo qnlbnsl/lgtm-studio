@@ -289,7 +289,7 @@ test('opening and reading start no job: only one repository has a graph, and the
     assert.deepEqual([state.graph, state.job, state.freshness, state.chatId, state.history.length], [undefined, undefined, undefined, '', 0]);
   }
   const estimate = (await api.estimateArchitectureAnalysis({ repositoryId: sample.fresh.id, checkout: checkout(sample.fresh.id) })).estimate!;
-  assert.ok(estimate.files > 500 && estimate.scanSecondsLow < estimate.scanSecondsHigh && estimate.agentTokensLow < estimate.agentTokensHigh && estimate.filesCached === 0);
+  assert.ok(estimate.files > 500 && estimate.scanSecondsLow < estimate.scanSecondsHigh && estimate.agentMinutesLow < estimate.agentMinutesHigh && estimate.filesCached === 0);
   assert.ok((await api.estimateArchitectureAnalysis({ repositoryId: sample.saved.id, checkout: checkout(sample.saved.id) })).estimate!.filesCached > 500);
   const board = (await api.getArchitectureBoard({ graphId: saved.graph!.id })).board!;
   assert.deepEqual([board.cards.length, board.uses.length], [9, 8]);

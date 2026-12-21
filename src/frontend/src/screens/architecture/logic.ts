@@ -114,11 +114,10 @@ export function scanTimeText(estimate: ArchitectureEstimate): string {
   return low === high ? t('architecture.words.seconds', { count: high }) : t('architecture.words.seconds_range', { low, high });
 }
 
-/** How many tokens the agent step is expected to use. */
-export function agentTokensText(estimate: ArchitectureEstimate): string {
-  const low = formatTokens(estimate.agentTokensLow);
-  const high = formatTokens(estimate.agentTokensHigh > estimate.agentTokensLow ? estimate.agentTokensHigh : estimate.agentTokensLow);
-  return low === high ? low : t('architecture.words.range', { low, high });
+/** How long the agent step is expected to take, as one range in minutes. */
+export function agentTimeText(estimate: ArchitectureEstimate): string {
+  const low = estimate.agentMinutesLow, high = Math.max(estimate.agentMinutesHigh, low);
+  return low === high ? t('architecture.words.minutes', { count: high }) : t('architecture.words.minutes_range', { low, high });
 }
 
 /** A commit in the short form that the product shows. */

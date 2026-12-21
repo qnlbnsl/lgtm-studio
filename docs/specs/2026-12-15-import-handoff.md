@@ -1,5 +1,7 @@
 # An import starts with a survey
 
+> Replaced in part on 2026-12-20. The Repository agent no longer turns into an Import agent, and Start importing creates the import project directly. See [the import wizard plan](2026-12-20-import-wizard/plan.md). This document records the earlier design.
+
 Decision on 2026-12-15. The first repository message is editable. The survey checks the selected checkout for saved settings and summarizes remaining work. A valid saved setup can be restored when the owner starts the agent. The repository settings page holds scan details and recovery actions. The command center and the message form have no import panel.
 
 The agent reports its findings first. Its last action should be a single question carrying an ordered list of deliverables. Only the explicit project choice may start an import. The server binds the new project to the question. When the project and its lead arrive, the window that submitted the answer opens Define. Other windows stay where they were.
