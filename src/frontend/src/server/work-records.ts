@@ -527,7 +527,8 @@ function toPost(p: WirePost): Post {
   const outcome = p.status === PostStatus.ANSWERED ? 'answered' : p.status === PostStatus.CLOSED_BY_OWNER ? 'closed' : undefined;
   return {
     id: p.id, channel: p.channelId, from: p.fromOwner ? 'owner' : p.authorAgentId ?? SERVER_AUTHOR,
-    kind: POST_KIND_NAME[p.kind] ?? 'note', action: p.needsReply ? 'needs-reply' : 'fyi', text: p.text,
+    kind: POST_KIND_NAME[p.kind] ?? 'note', action: p.needsReply || outcome || p.status === PostStatus.OPEN ? 'needs-reply' : p.actionRequired ? 'action' : 'fyi', text: p.text,
+    wakeRefused: p.wakeOutcomes.some((outcome) => outcome.refusal !== 0),
     ts: p.sentAt ? timestampMs(p.sentAt) : 0, to: [...p.toAgentIds, ...(p.toOwner ? ['owner'] : [])],
     replyTo: p.replyToPostId ?? null, closed: p.status === PostStatus.CLOSED_BY_OWNER, sequence: Number(p.sequence),
     ...(outcome && { outcome }), ...(p.taskId && { task: p.taskId }),
@@ -587,7 +588,7 @@ function savePost(post: WirePost, mark: number): void {
 
 /** What the owner writes on the Message board. A post names its channel, or the agents of a direct channel. */
 export interface PostDraft {
-  projectId: Id; channelId?: Id | undefined; toAgentIds: Id[]; kind: string; text: string; needsReply: boolean;
+  projectId: Id; channelId?: Id | undefined; toAgentIds: Id[]; kind: string; text: string; needsReply: boolean; actionRequired?: boolean;
   replyToPostId?: Id | undefined; taskId?: Id | undefined;
 }
 
@@ -596,7 +597,7 @@ function storePost(subject: string, draft: PostDraft, replayOriginal = false) {
   const scope = captureSession();
   // A watched binding names the assignment and launch the owner is addressing.
   // Keep it in the retained request body so a retry cannot wake a replacement assignment.
-  const continuations = scope ? draft.toAgentIds.flatMap((id) => {
+  const continuations = scope && (draft.needsReply || draft.actionRequired) ? draft.toAgentIds.flatMap((id) => {
     const binding = retainedAgent(scope, id)?.agent?.modelSelection?.continuationBinding;
     return binding ? [binding] : [];
   }) : [];

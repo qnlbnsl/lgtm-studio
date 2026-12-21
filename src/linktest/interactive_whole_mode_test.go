@@ -26,12 +26,11 @@ import (
 //     interactive mode (rule 7). Its program calls start_worker twice in its first turn, and both
 //     builders start in the ACP mode.
 //  2. Builder A asks to run make check. The owner allows it on the card and keeps a rule of the
-//     project for the command. Builder A then finishes its turn with its answer.
+//     project for the command. Builder A requests review on the board and ends its turn.
 //  3. Meanwhile the owner types a prompt into the lead's terminal page, and submits it after the
-//     notice of builder A reached the keeper. The keeper does not type into the owner's draft
-//     (rule 12). The owner's prompt is a turn of the lead (rule 15), and the notice with builder
-//     A's answer follows in its own turn, with its receipt.
-//  4. Builder B asks to run make check too, and the rule answers it. Builder B's notice reaches the
+//     handoff of builder A reached the keeper. The keeper does not type into the owner's draft
+//     (rule 12). The owner's prompt is a turn of the lead (rule 15), and builder A's handoff follows in its own turn, with its receipt.
+//  4. Builder B asks to run make check too, and the rule answers it. Builder B's handoff reaches the
 //     idle lead in its own turn.
 //  5. The lead changes to the ACP mode and back (rules 2 to 5). An ignored file of its checkout is
 //     kept through both changes, and each start resumes the same session.
@@ -48,7 +47,7 @@ import (
 func TestInteractiveWholeMode(t *testing.T) {
 	const (
 		taskA, taskB     = "x6 builder a task", "x6 builder b task"
-		answerA, answerB = "x6 builder a ran make check", "x6 builder b ran make check"
+		reviewA, reviewB = "Review the checks from builder A.", "Review the checks from builder B."
 		owner            = "x6 the owner's prompt in the terminal"
 		message          = "x6 the owner's message after the changes"
 		ignored          = "x6-cache"
@@ -68,13 +67,15 @@ func TestInteractiveWholeMode(t *testing.T) {
 		case taskA:
 			config.Turns = [][]sprintSevenAction{{
 				stageOneAsk("a-check", stageOneClaudeCommand("toolu_x6_a", "make check")),
-				sevenText(answerA),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "handoff", Arguments: map[string]any{"to_lead": true, "kind": "handoff", "action_required": true, "text": reviewA}}),
+				sevenText("The checks finished."),
 			}}
 		case taskB:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait("b-go"),
 				stageOneAsk("b-check", stageOneClaudeCommand("toolu_x6_b", "make check")),
-				sevenText(answerB),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "handoff", Arguments: map[string]any{"to_lead": true, "kind": "handoff", "action_required": true, "text": reviewB}}),
+				sevenText("The checks finished."),
 			}}
 		}
 		return config
@@ -137,18 +138,18 @@ func TestInteractiveWholeMode(t *testing.T) {
 		t.Fatalf("Builder A's make check received %q, want allow-once from the owner's card.", step.Option)
 	}
 
-	// Step 3, second half: builder A's notice reaches the lead's keeper, which stops at its gate of
+	// Step 3, second half: builder A's handoff reaches the lead's keeper, which stops at its gate of
 	// the editor because the input box holds the owner's draft (rule 12).
-	var noticeANumber uint64
-	f.waitThread(t, lead, "builder A's notice to appear in the lead's thread", func(items []*webv1.ThreadItem) bool {
-		notices := sprintSevenNotices(items, builderA)
-		if len(notices) != 1 {
+	var handoffANumber uint64
+	f.waitThread(t, lead, "builder A's handoff to appear in the lead's thread", func(items []*webv1.ThreadItem) bool {
+		handoffs := sprintSevenNotices(items, builderA)
+		if len(handoffs) != 1 {
 			return false
 		}
-		noticeANumber = notices[0].GetNumber()
+		handoffANumber = handoffs[0].GetNumber()
 		return true
 	})
-	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(number uint64) bool { return number == noticeANumber })
+	interactiveCheckpoint(t, f, "native-prompt-waits-for-editor", lead, func(number uint64) bool { return number == handoffANumber })
 	draftAt := interactiveRequireDraft(t, f.scripts, owner)
 	if prompts := runModePrompts(t, f.scripts); !slices.Equal(prompts, opening) {
 		t.Fatalf("While the owner's draft was in the input box, the lead's program read %q, want only its opening input (rule 12).", prompts)
@@ -156,20 +157,20 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if err := page.write(t, "\r"); err != nil {
 		t.Fatalf("The lead's terminal refused the owner's Return: %v.", err)
 	}
-	var noticeA *webv1.ThreadItem
-	f.waitThread(t, lead, "the owner's turn and the turn of builder A's notice to end with their answers", func(items []*webv1.ThreadItem) bool {
+	var handoffA *webv1.ThreadItem
+	f.waitThread(t, lead, "the owner's turn and the turn of builder A's handoff to end with their answers", func(items []*webv1.ThreadItem) bool {
 		turn := wholeModeOwnerTurn(items, owner)
-		notices := sprintSevenNotices(items, builderA)
-		if turn == 0 || len(notices) != 1 || !wholeModeAnswered(items, turn, "answer to "+owner) {
+		handoffs := sprintSevenNotices(items, builderA)
+		if turn == 0 || len(handoffs) != 1 || !wholeModeAnswered(items, turn, "answer to "+owner) {
 			return false
 		}
-		noticeA = notices[0]
-		return wholeModeAnswered(items, noticeA.GetNumber(), answerA)
+		handoffA = handoffs[0]
+		return wholeModeAnswered(items, handoffA.GetNumber(), reviewA)
 	})
-	if !strings.Contains(noticeA.GetText(), answerA) || noticeA.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
-		t.Fatalf("Builder A's notice is %q with the delivery %v, want builder A's answer in a turn of its own.", noticeA.GetText(), noticeA.GetDelivery())
+	if !strings.Contains(handoffA.GetText(), reviewA) || handoffA.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
+		t.Fatalf("Builder A's handoff is %q with the delivery %v, want builder A's request in a turn of its own.", handoffA.GetText(), handoffA.GetDelivery())
 	}
-	f.log.wait(t, runModeChangeWait, "the lead to be idle after builder A's notice", lead, sprintFiveIdle)
+	f.log.wait(t, runModeChangeWait, "the lead to be idle after builder A's handoff", lead, sprintFiveIdle)
 	if next := interactiveEditor(t, f.scripts)[draftAt]; next != (interactiveEditorEntry{Text: owner, Submitted: true}) {
 		t.Fatalf("The editor's next change after the owner's draft is %+v, want the owner's Return of the draft as it was.", next)
 	}
@@ -185,14 +186,14 @@ func TestInteractiveWholeMode(t *testing.T) {
 	if step := readSprintSevenFile[stageOneStepRecord](t, f.marker(startB, "b-check")); step.Option != "allow-once" {
 		t.Fatalf("Builder B's make check received %q, want allow-once from the rule.", step.Option)
 	}
-	f.waitThread(t, lead, "the turn of builder B's notice to end with its answer", func(items []*webv1.ThreadItem) bool {
-		notices := sprintSevenNotices(items, builderB)
-		return len(notices) == 1 && wholeModeAnswered(items, notices[0].GetNumber(), answerB)
+	f.waitThread(t, lead, "the turn of builder B's handoff to end with its answer", func(items []*webv1.ThreadItem) bool {
+		handoffs := sprintSevenNotices(items, builderB)
+		return len(handoffs) == 1 && wholeModeAnswered(items, handoffs[0].GetNumber(), reviewB)
 	})
-	f.log.wait(t, runModeChangeWait, "the lead to be idle after builder B's notice", lead, sprintFiveIdle)
+	f.log.wait(t, runModeChangeWait, "the lead to be idle after builder B's handoff", lead, sprintFiveIdle)
 	before := runModePrompts(t, f.scripts)
-	if len(before) != 4 || before[1] != owner || !strings.Contains(before[2], answerA) || !strings.Contains(before[3], answerB) {
-		t.Fatalf("The lead's program read %q, want its opening input, the owner's prompt and the two notices once each.", before)
+	if len(before) != 4 || before[1] != owner || !strings.Contains(before[2], reviewA) || !strings.Contains(before[3], reviewB) {
+		t.Fatalf("The lead's program read %q, want its opening input, the owner's prompt and the two handoffs once each.", before)
 	}
 
 	// Step 5: the lead changes to the ACP mode and back, and keeps its ignored file.
@@ -303,7 +304,7 @@ WHERE agent_id = $1 AND kind = 'user'`, builder); got != "began_turn "+map[strin
 	})
 	if got := scalar[string](t, f.db, "SELECT coalesce(string_agg(outcome || ' ' || attempt, ', ' ORDER BY seq), '') FROM link_commands WHERE action = 'prompt'"); len(prompts) != 3 ||
 		got != "done 1, done 1, done 1" {
-		t.Fatalf("The server sent %d prompts to the lead, and its prompts ended as %q, want the two notices and the message, each done in its first attempt.", len(prompts), got)
+		t.Fatalf("The server sent %d prompts to the lead, and its prompts ended as %q, want the two handoffs and the message, each done in its first attempt.", len(prompts), got)
 	}
 	if scalar[bool](t, f.db, "SELECT EXISTS (SELECT FROM agent_waiting_messages)") {
 		t.Fatal("A message still waits at the server.")
@@ -318,8 +319,8 @@ WHERE agent_id = $1 AND kind = 'user'`, builder); got != "began_turn "+map[strin
 		switch item.GetKind() {
 		case webv1.ThreadItemKind_THREAD_ITEM_KIND_USER:
 			label := goalPart(item.GetText())
-			if item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE {
-				label = "notice of " + map[string]string{builderA: "A", builderB: "B"}[item.GetOriginAgentId()]
+			if item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT && item.GetPostId() != "" {
+				label = "handoff of " + map[string]string{builderA: "A", builderB: "B"}[item.GetOriginAgentId()]
 			}
 			labels[item.GetNumber()] = label
 			snapshot = append(snapshot, fmt.Sprintf("%s %v", label, item.GetDelivery()))
@@ -327,20 +328,20 @@ WHERE agent_id = $1 AND kind = 'user'`, builder); got != "began_turn "+map[strin
 			snapshot = append(snapshot, fmt.Sprintf("answer in the turn of %s: %t", labels[item.GetTurn()], wholeModeAnswerOf(items, item, opening[0])))
 		}
 	}
-	// The notice of builder A was stored when builder A finished, before the owner submitted the
+	// The handoff of builder A was stored when builder A finished, before the owner submitted the
 	// prompt that it waited behind, so it keeps that place in the thread, and its answer follows the
 	// answer to the owner's prompt. The keeper reported each delivery that began a turn on its
-	// receipt (rule 5 of "Delivery receipt"): the goal, both notices and the message. The owner's
+	// receipt (rule 5 of "Delivery receipt"): the goal, both handoffs and the message. The owner's
 	// prompt in the terminal is no delivery of the server and keeps "sent". The website shows no
 	// delivery, only a note of a message that did not reach the agent.
 	sent, began := webv1.MessageDelivery_MESSAGE_DELIVERY_SENT.String(), webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN.String()
 	goal := strings.Join(calls, "; ")
 	if want := []string{
 		goal + " " + began, "answer in the turn of " + goal + ": true",
-		"notice of A " + began,
+		"handoff of A " + began,
 		owner + " " + sent, "answer in the turn of " + owner + ": true",
-		"answer in the turn of notice of A: true",
-		"notice of B " + began, "answer in the turn of notice of B: true",
+		"answer in the turn of handoff of A: true",
+		"handoff of B " + began, "answer in the turn of handoff of B: true",
 		message + " " + began, "answer in the turn of " + message + ": true",
 	}; !slices.Equal(snapshot, want) {
 		t.Fatalf("The lead's thread reads\n%s\nwant\n%s", strings.Join(snapshot, "\n"), strings.Join(want, "\n"))

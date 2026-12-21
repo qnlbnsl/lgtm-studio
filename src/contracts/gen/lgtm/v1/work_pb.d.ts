@@ -1335,7 +1335,7 @@ export declare type Post = Message<"lgtm.v1.Post"> & {
   status: PostStatus;
 
   /**
-   * The post that this post answers. Absent without one.
+   * The exact parent of this reply. A link alone does not resolve the parent.
    *
    * @generated from field: optional string reply_to_post_id = 13;
    */
@@ -1382,6 +1382,13 @@ export declare type Post = Message<"lgtm.v1.Post"> & {
    * @generated from field: lgtm.v1.ModelContinuationBinding author_continuation = 19;
    */
   authorContinuation?: ModelContinuationBinding | undefined;
+
+  /**
+   * True for a targeted action that needs no answer.
+   *
+   * @generated from field: bool action_required = 20;
+   */
+  actionRequired: boolean;
 };
 
 /**
@@ -1459,7 +1466,8 @@ export declare type ListPostsResponse = Message<"lgtm.v1.ListPostsResponse"> & {
 export declare const ListPostsResponseSchema: GenMessage<ListPostsResponse>;
 
 /**
- * CreatePostRequest is the owner's post.
+ * CreatePostRequest is the owner's post. Notes and progress are passive.
+ * Only an explicit Answer to an open request addressed to the owner resolves it.
  *
  * @generated from message lgtm.v1.CreatePostRequest
  */
@@ -1507,7 +1515,7 @@ export declare type CreatePostRequest = Message<"lgtm.v1.CreatePostRequest"> & {
   needsReply: boolean;
 
   /**
-   * The post that this post answers. Absent without one.
+   * The exact parent of this reply. A link alone does not resolve the parent.
    *
    * @generated from field: optional string reply_to_post_id = 7;
    */
@@ -1527,6 +1535,13 @@ export declare type CreatePostRequest = Message<"lgtm.v1.CreatePostRequest"> & {
    * @generated from field: repeated lgtm.v1.ModelContinuationBinding continuations = 9;
    */
   continuations: ModelContinuationBinding[];
+
+  /**
+   * A single named agent must act without replying. Channel membership grants no wake.
+   *
+   * @generated from field: bool action_required = 10;
+   */
+  actionRequired: boolean;
 };
 
 /**
@@ -4691,8 +4706,8 @@ export declare const WorkService: GenService<{
     output: typeof ListPostsResponseSchema;
   },
   /**
-   * CreatePost writes a post of the owner. It wakes the agent addressees by the same rule as an
-   * agent's post: only a post that needs a reply wakes them.
+   * CreatePost writes an owner post. One named actor can receive a request or action.
+   * An authorized Answer can return to the author once.
    *
    * @generated from rpc lgtm.v1.WorkService.CreatePost
    */

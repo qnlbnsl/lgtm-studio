@@ -37,9 +37,8 @@ type Limits struct {
 	Sweep time.Duration
 	// Stall is how long a working worker may store no output in a turn before its lead hears of it.
 	Stall time.Duration
-	// WaitFirst is the time from the beginning of a worker's wait to the first notice to its lead,
-	// and WaitRepeat the time between later notices while a worker still waits. Issue 1904.
-	WaitFirst, WaitRepeat time.Duration
+	// WaitFirst is the delay before a permission handoff.
+	WaitFirst time.Duration
 	// Dialog is how long the terminal of an interactive agent must wait at a dialog without a break
 	// before the dialog counts as a wait. Issue 1931.
 	Dialog time.Duration
@@ -70,9 +69,9 @@ type Service struct {
 	// A board also tracks claims that must survive a stopped worker.
 	WorkerBoard interface {
 		RetireCompleted(context.Context, func(context.Context, *store.Tx, string, string, string) error) error
+		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
+		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}
-	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.
-	waitNotices WaitNoticeFunc
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
@@ -227,7 +226,7 @@ func NewService(db *store.Store, sessions *auth.Sessions, registry *machines.Reg
 	configured.Sweep = cmp.Or(configured.Sweep, agentSweepInterval)
 	configured.Stall = cmp.Or(configured.Stall, workerStallAfter)
 	configured.WaitFirst = cmp.Or(configured.WaitFirst, waitNoticeFirst)
-	configured.WaitRepeat = cmp.Or(configured.WaitRepeat, waitNoticeRepeat)
+
 	configured.Dialog = cmp.Or(configured.Dialog, terminalDialogWait)
 	return &Service{
 		store: db, sessions: sessions, registry: registry, commands: commands,

@@ -303,40 +303,34 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		note: "Review " + review.label() + " asked for changes" + grade + "."}); err != nil {
 		return err
 	}
-	// The author may have stopped while the reviewer was working. In that
-	// case no further worker-end notice will carry the request for changes.
-	if p.Import && b.tellLead != nil && (subject.HolderEnded || state == stateBlocked) {
-		open, err := importOpenTasks(ctx, tx, subject.SprintID, holder, 4096)
+	// A stranded claim goes to the current sprint lead, including after takeover.
+	target := holder
+	kind := linkv1.PostKind_POST_KIND_HANDOFF
+	text := "Review " + review.label() + " asks for changes to your task " + subject.label() + ". The task is yours again.\n" + req.GetSummary()
+	if subject.HolderEnded || state == stateBlocked {
+		target, err = sprintTeam(ctx, tx, subject.SprintID)
 		if err != nil {
 			return err
 		}
-		// A reviewer can report from another machine. Queue the notice there
-		// so delivery can take the lock of the current lead's machine.
-		current, err := sprintTeam(ctx, tx, subject.SprintID)
-		if err != nil || current == "" {
-			return err
+		kind = linkv1.PostKind_POST_KIND_BLOCKED
+		text = "Review " + review.label() + " requested changes to task " + subject.label() + ". Recover the claim.\n"
+		if p.Import {
+			open, err := importOpenTasks(ctx, tx, subject.SprintID, holder, 4096)
+			if err != nil {
+				return err
+			}
+			text += open
 		}
-		return b.tellLead(ctx, tx, reviewer.MachineID, current, "Review "+review.label()+" requested changes to task "+subject.label()+".\n"+open)
 	}
-	if state == stateBlocked && b.modelPolicy != nil {
-		return nil
-	}
-	owner, err := ReadAgent(ctx, tx, holder)
-	if err != nil || owner.Ended() || b.tellLead == nil {
-		var refusal *Refusal
-		if errors.As(err, &refusal) {
-			return nil
-		}
+	recipient, err := ReadAgent(ctx, tx, target)
+	if err != nil {
 		return err
 	}
-	text := "Review " + review.label() + " asks for changes to your task " + subject.label() + ", " + subject.Title + "."
-	if state == stateClaimed {
-		text += " The task is yours again."
-	} else {
-		text += " You hold another task, so the task is blocked and stays with you until your lead decides."
+	key, err := taskEventKey(ctx, tx, subject.ID)
+	if err != nil {
+		return err
 	}
-	text += "\n\nThe review's summary:\n"
-	return b.tellLead(ctx, tx, owner.MachineID, owner.ID, cut(text+req.GetSummary(), maxMessageBytes))
+	return b.transition(ctx, tx, p, reviewer, recipient, &subject, key, text, kind)
 }
 
 // maxMessageBytes is the longest message that an agent receives.

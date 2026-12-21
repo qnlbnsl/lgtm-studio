@@ -15,6 +15,9 @@ func (b *Board) waitForReviewBrowser(ctx context.Context, tx *store.Tx, p projec
 	if _, err := tx.Exec(ctx, "DELETE FROM import_reviews WHERE worker_id=$1", worker); err != nil {
 		return err
 	}
+	if err := retireWorker(ctx, tx, worker); err != nil {
+		return err
+	}
 	var attempts int
 	err := tx.QueryRow(ctx, `INSERT INTO import_browser_waits(sprint_id,submission,attempts,waiting)
  VALUES($1,$2,1,1) ON CONFLICT (sprint_id) DO UPDATE SET submission=excluded.submission,waiting=1,
@@ -28,9 +31,7 @@ func (b *Board) waitForReviewBrowser(ctx context.Context, tx *store.Tx, p projec
 			return err
 		}
 	}
-	if attempts == 1 || attempts == 3 {
-		return b.tellProjectLead(ctx, tx, p, "Studio is waiting for its review browser. The submission and repair allowance are intact. Continue other work. Do not retry or request approval. Studio will notify you on recovery.")
-	}
+	// The automatic probe owns recovery. Waiting requires no agent turn.
 	return nil
 }
 

@@ -166,7 +166,7 @@ UPDATE agents SET terminal_state = 5, terminal_dialog_text = $2, terminal_waitin
 // for the owner, under the worker's own identifier. A worker with an open request is shown by the
 // request alone, and a dialog that has not waited for the limit is no wait.
 func TestWorkerDialogShowsInList(t *testing.T) {
-	f, waits, _, workers := waitingFixture(t)
+	f, waits, workers := waitingFixture(t)
 	since := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	storetest.Exec(t, f.observer, `
 UPDATE agents SET terminal_state = 5, terminal_dialog_text = $2, terminal_waiting_since = $3 WHERE id = $1`,
@@ -199,24 +199,13 @@ UPDATE agents SET terminal_state = 5, terminal_dialog_text = $2, terminal_waitin
 	}
 }
 
-// TestWorkerDialogIsToldToTheLead checks the wait notice of decision 3: the sweep passes a worker
-// that waits at a dialog to the lead's notice, on the schedule of the waits.
-func TestWorkerDialogIsToldToTheLead(t *testing.T) {
-	f, _, notices, workers := waitingFixture(t)
+func TestWorkerDialogDoesNotWakeLead(t *testing.T) {
+	f, _, workers := waitingFixture(t)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	f.showDialog(t, workers[1], dialogFirst, now)
-	f.sweepAt(t, now.Add(time.Minute))
-	if got := notices.take(); len(got) != 0 {
-		t.Fatalf("The lead was told after 1 minute: %d notices.", len(got))
-	}
-	f.sweepAt(t, now.Add(2*time.Minute))
-	got := notices.take()
-	if len(got) != 1 || len(got[0].Waiting.Workers) != 1 {
-		t.Fatalf("The sweep passed %d wait notices, want 1 that names the worker at the dialog.", len(got))
-	}
-	if worker := got[0].Waiting.Workers[0]; worker.ID != workers[1].agent || !worker.Wait.Dialog ||
-		!strings.Contains(worker.Wait.Text, "Do you trust the files in this folder?") {
-		t.Fatalf("The notice names %+v, want the worker at its dialog.", worker)
+	f.sweepAt(t, now.Add(3*time.Minute))
+	if f.record(t, f.leadReport.agent).GetState() != webv1.AgentState_AGENT_STATE_IDLE {
+		t.Fatal("An owner dialog woke the lead.")
 	}
 }
 
@@ -310,7 +299,7 @@ func TestDialogTextIsQuotedForTheLead(t *testing.T) {
 // TestIdleWorkerDialogReachesTheLead checks review round 1, finding 5: a living worker without a
 // turn that waits at a shown dialog is listed, read and told to its lead as a working one is.
 func TestIdleWorkerDialogReachesTheLead(t *testing.T) {
-	f, _, notices, workers := waitingFixture(t)
+	f, _, workers := waitingFixture(t)
 	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'idle', active_turn = NULL WHERE id = $1", workers[0].agent)
 	f.showDialog(t, workers[0], dialogFirst, now)
@@ -322,7 +311,7 @@ func TestIdleWorkerDialogReachesTheLead(t *testing.T) {
 		t.Fatalf("read_worker returned %+v, %v, want the dialog.", read.Wait, err)
 	}
 	f.sweepAt(t, now.Add(2*time.Minute))
-	if got := notices.take(); len(got) != 1 || len(got[0].Waiting.Workers) != 1 || got[0].Waiting.Workers[0].ID != workers[0].agent {
-		t.Fatalf("The sweep passed %d wait notices, want 1 that names the idle worker at its dialog.", len(got))
+	if f.record(t, f.leadReport.agent).GetState() != webv1.AgentState_AGENT_STATE_IDLE {
+		t.Fatal("An owner dialog woke the lead.")
 	}
 }

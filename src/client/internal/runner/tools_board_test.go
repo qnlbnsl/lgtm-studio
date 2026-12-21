@@ -18,7 +18,7 @@ import (
 
 // The tools of a set, in the order of the tool server's list (item s1-loop-A-C1).
 var (
-	wantLeadToolsBeforeMockups = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
+	wantLeadToolsBeforeMockups = []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
@@ -330,7 +330,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 	for _, name := range wantRepositoryTools {
 		want := true
 		switch name {
-		case "start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
+		case "start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 			"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 			"post", "write_end_result", "move_project", "start_review_round", "close_review_round":
 			want = false
@@ -545,8 +545,8 @@ func TestBoardToolResults(t *testing.T) {
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadPosts{ReadPosts: &linkv1.ReadPostsResult{Posts: []*linkv1.PostView{{
 			PostId: "p-1", ChannelName: "Team of Project lead", AuthorName: "Owner", FromOwner: true, Kind: linkv1.PostKind_POST_KIND_ANSWER,
 			Text: "Use lex.go.", SentAt: timestamppb.New(sent)}}, More: true}}},
-			`{"more":true,"posts":[{"author_name":"Owner","channel_name":"Team of Project lead","from_owner":true,"kind":"answer",` +
-				`"needs_reply":false,"post_id":"p-1","sent_at":"2026-12-01T10:30:00Z","text":"Use lex.go.","wake_outcomes":[]}]}`},
+			`{"more":true,"posts":[{"action_required":false,"author_name":"Owner","channel_name":"Team of Project lead","from_owner":true,"kind":"answer",` +
+				`"needs_reply":false,"post_id":"p-1","sent_at":"2026-12-01T10:30:00Z","status":"unspecified","text":"Use lex.go.","to_agent_ids":[],"to_owner":false,"wake_outcomes":[]}]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
 			`{"more":false,"tasks":[]}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{

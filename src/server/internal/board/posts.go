@@ -23,13 +23,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 )
 
-// The posts of a project's Message board.
-//
-// A post belongs to one channel. It has an author, its addressees, a kind, a text, and whether it
-// needs a reply. Only a post that needs a reply wakes its agent addressees, because every wake
-// costs a full turn. A reply from an addressee answers the post that it replies to, and wakes the
-// agent that asked. A post that needs no reply is stored, and its addressees read it with
-// read_posts.
+// A channel controls visibility. Only routePost chooses who must act.
+// The post, the winning answer and any dispatch share a transaction.
 
 // The limits of posts, as the contract states them.
 const (
@@ -52,8 +47,8 @@ const (
 // ownerName is the name of the owner as an agent reads it on a post.
 const ownerName = "Owner"
 
-// WakeFunc delivers a post to an agent as a message, in the caller's write, which holds the lock of
-// the agent's machine. A working agent receives it in its turn, and an idle agent begins a turn
+// WakeFunc delivers a post to an agent as a message, in the caller's write.
+// The recipient can be on another machine. A working agent receives it in its turn, and an idle agent begins a turn
 // with it. authorAgentID is empty when the owner wrote the post. WakeAgent reports
 // true only if it queued a prompt or steer command in this write. A deferred or
 // refused wake leaves the post available through read_posts.
@@ -76,27 +71,29 @@ func (b *Board) wakeFunc() WakeFunc {
 
 // postRow is a post as the Message board's rules read it.
 type postRow struct {
-	ID         string
-	ProjectID  string
-	ChannelID  string
-	Sequence   int64
-	Author     *string
-	Kind       int32
-	Text       string
-	Purged     bool
-	ToAgents   []string
-	ToOwner    bool
-	NeedsReply bool
-	Status     int32
-	ReplyTo    *string
-	TaskID     *string
-	SentAt     time.Time
-	AnsweredAt *time.Time
+	ID             string
+	ProjectID      string
+	ChannelID      string
+	Sequence       int64
+	Author         *string
+	Kind           int32
+	Text           string
+	Purged         bool
+	ToAgents       []string
+	ToOwner        bool
+	NeedsReply     bool
+	ActionRequired bool
+	EventKey       *string
+	Status         int32
+	ReplyTo        *string
+	TaskID         *string
+	SentAt         time.Time
+	AnsweredAt     *time.Time
 }
 
 const postColumns = `
 SELECT p.id, p.project_id, p.channel_id, p.sequence, p.author_agent_id, p.kind, p.text, p.to_agent_ids, p.to_owner,
-    p.needs_reply, p.status, p.reply_to_post_id, p.task_id, p.sent_at, p.answered_at, p.purged`
+    p.needs_reply, p.status, p.reply_to_post_id, p.task_id, p.sent_at, p.answered_at, p.purged, p.action_required,p.event_key`
 
 const postSelect = postColumns + `
 FROM posts p JOIN projects project ON project.id = p.project_id AND NOT project.deleted`
@@ -104,7 +101,7 @@ FROM posts p JOIN projects project ON project.id = p.project_id AND NOT project.
 func scanPostRow(row pgx.Row, extra ...any) (postRow, error) {
 	var p postRow
 	err := row.Scan(append([]any{&p.ID, &p.ProjectID, &p.ChannelID, &p.Sequence, &p.Author, &p.Kind, &p.Text,
-		&p.ToAgents, &p.ToOwner, &p.NeedsReply, &p.Status, &p.ReplyTo, &p.TaskID, &p.SentAt, &p.AnsweredAt, &p.Purged}, extra...)...)
+		&p.ToAgents, &p.ToOwner, &p.NeedsReply, &p.Status, &p.ReplyTo, &p.TaskID, &p.SentAt, &p.AnsweredAt, &p.Purged, &p.ActionRequired, &p.EventKey}, extra...)...)
 	return p, err
 }
 
@@ -130,18 +127,21 @@ func (p postRow) addressedTo(agentID string) bool {
 
 // draft is a post whose channel and addressees are settled, before it is stored.
 type draft struct {
-	continuations []*webv1.ModelContinuationBinding
-	authorBinding *webv1.ModelContinuationBinding
-	project       project
-	channel       channelRow
-	author        *Agent // Absent for the owner.
-	toAgents      []string
-	toOwner       bool
-	kind          int32
-	text          string
-	needsReply    bool
-	replyTo       *postRow
-	task          *taskRow
+	continuations  []*webv1.ModelContinuationBinding
+	authorBinding  *webv1.ModelContinuationBinding
+	project        project
+	channel        channelRow
+	author         *Agent // Absent for the owner.
+	toAgents       []string
+	toOwner        bool
+	kind           int32
+	text           string
+	needsReply     bool
+	actionRequired bool
+	implicit       bool
+	eventKey       string
+	replyTo        *postRow
+	task           *taskRow
 }
 
 var (
@@ -153,6 +153,55 @@ var (
 	errPostOpen      = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TOO_MANY_OPEN_POSTS,
 		"You have 16 open posts that need a reply. Wait for an answer before you ask again.")
 )
+
+// routePost normalizes legacy flags on passive kinds. An answer is never
+// itself a request. A follow-up question has a separate open lifetime.
+func (d *draft) routePost() error {
+	switch linkv1.PostKind(d.kind) {
+	case linkv1.PostKind_POST_KIND_QUESTION:
+		if d.actionRequired || !d.needsReply {
+			return invalid("Use needs_reply for a question. Use a Note for information.")
+		}
+	case linkv1.PostKind_POST_KIND_REQUEST, linkv1.PostKind_POST_KIND_HANDOFF, linkv1.PostKind_POST_KIND_BLOCKED:
+	case linkv1.PostKind_POST_KIND_ANSWER:
+		if d.replyTo == nil {
+			return invalid("Link the Answer to the exact request with reply_to_post_id.")
+		}
+		d.needsReply, d.actionRequired = false, false
+	default:
+		d.needsReply, d.actionRequired = false, false
+	}
+	if d.actionRequired || d.needsReply {
+		agent := len(d.toAgents) == 1 && !d.toOwner
+		owner := len(d.toAgents) == 0 && d.toOwner && !d.actionRequired
+		if d.implicit || (!agent && !owner) || d.actionRequired && d.needsReply {
+			return invalid("Name one recipient for an action or a reply. Use a Note for a channel update.")
+		}
+	}
+	return nil
+}
+
+func (p postRow) openRequest() bool {
+	if p.Purged || p.Status != postOpen || !p.NeedsReply {
+		return false
+	}
+	switch linkv1.PostKind(p.Kind) {
+	case linkv1.PostKind_POST_KIND_QUESTION, linkv1.PostKind_POST_KIND_REQUEST, linkv1.PostKind_POST_KIND_BLOCKED, linkv1.PostKind_POST_KIND_HANDOFF:
+		return true
+	}
+	return false
+}
+
+func (d draft) answers(author string) bool {
+	r := d.replyTo
+	if d.kind != int32(linkv1.PostKind_POST_KIND_ANSWER) || r == nil || !r.openRequest() || !r.addressedTo(author) || d.implicit {
+		return false
+	}
+	if r.Author == nil {
+		return d.toOwner && len(d.toAgents) == 0
+	}
+	return !d.toOwner && len(d.toAgents) == 1 && d.toAgents[0] == *r.Author
+}
 
 func unreachable(sentence string) error {
 	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_POST_UNREACHABLE, sentence)
@@ -198,6 +247,19 @@ func addAgent(list []string, id string) []string {
 // for a post to the team or to several addressees; otherwise the direct channel of the caller and
 // its one addressee. A reply that names no addressee is for the author of the post that it answers.
 func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.PostRequest) (*linkv1.PostResult, error) {
+	return b.post(ctx, tx, callerID, req, false)
+}
+
+// AssignmentPost ties the queued handoff to this exact claim. A later
+// release and reassignment must invalidate the earlier delivery.
+func (b *Board) AssignmentPost(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.PostRequest) (*linkv1.PostResult, error) {
+	if req.Kind != linkv1.PostKind_POST_KIND_HANDOFF || !req.ActionRequired || len(req.ToAgentIds) != 1 || req.ToTeam || req.ToLead || req.ToOwner || req.ToProjectId != nil || req.ReplyToPostId != nil {
+		return nil, errPostAddressed
+	}
+	return b.post(ctx, tx, callerID, req, true)
+}
+
+func (b *Board) post(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.PostRequest, assignment bool) (*linkv1.PostResult, error) {
 	if b.modelPolicy != nil {
 		if err := modelpolicy.Lock(ctx, tx); err != nil {
 			return nil, err
@@ -214,13 +276,53 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if !found {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, "The agent's project was not found.")
 	}
+	if caller.isChat() {
+		return nil, errPostAddressed
+	}
+	if caller.Role == "lead" && req.ToProjectId == nil && req.ReplyToPostId != nil {
+		r, ok, err := readPost(ctx, tx, "", req.GetReplyToPostId())
+		if err != nil {
+			return nil, err
+		}
+		if ok && r.ProjectID != p.ID {
+			channel, found, err := readChannel(ctx, tx, r.ProjectID, r.ChannelID)
+			if err != nil {
+				return nil, err
+			}
+			if !found || !canRead(channel, caller) {
+				return nil, errPostReplyTo
+			}
+			req = proto.CloneOf(req)
+			req.ToProjectId = &r.ProjectID
+		}
+	}
+	if req.ToProjectId != nil {
+		return b.projectPost(ctx, tx, caller, p, req)
+	}
+	if caller.Role == "lead" && caller.LeadID != "" && req.ToLead && !req.ToOwner && !req.ToTeam && len(req.ToAgentIds) == 0 {
+		parent, err := ReadAgent(ctx, tx, caller.LeadID)
+		if err != nil {
+			return nil, err
+		}
+		return b.directPost(ctx, tx, p, caller, parent, req)
+	}
 	task, err := checkPostFields(ctx, tx, p.ID, int32(req.GetKind()), req.GetText(), req.GetToAgentIds(), req.TaskId)
 	if err != nil {
 		return nil, err
 	}
 	team := teamOf(caller)
 	d := draft{project: p, author: &caller, toOwner: req.GetToOwner(), kind: int32(req.GetKind()), text: req.GetText(),
-		needsReply: req.GetNeedsReply(), task: task, continuations: req.Continuations, authorBinding: req.AuthorContinuation}
+		needsReply: req.GetNeedsReply(), actionRequired: req.GetActionRequired(), task: task, continuations: req.Continuations, authorBinding: req.AuthorContinuation}
+
+	if assignment {
+		if task == nil || task.State != stateClaimed || deref(task.Holder) != req.ToAgentIds[0] || !caller.IsLead() {
+			return nil, errPostAddressed
+		}
+		d.eventKey, err = taskEventKey(ctx, tx, task.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	// The named addressees must belong to the caller's team.
 	named := slices.Clone(req.GetToAgentIds())
@@ -308,7 +410,11 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if err != nil {
 		return nil, err
 	}
-	if req.GetToTeam() {
+	if req.GetToTeam() && d.channel.Kind != channelTeam {
+		return nil, errPostReplyTo
+	}
+	if req.GetToTeam() && len(d.toAgents) == 0 && !d.toOwner {
+		d.implicit = true
 		// A post to the team is for every living agent of the channel but its author.
 		rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE id = ANY($1) AND state NOT IN ('stopped', 'failed') ORDER BY id",
 			members)
@@ -338,6 +444,9 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 			d.toAgents = []string{*author}
 		}
 	}
+	if private && d.channel.Kind != channelDirect {
+		return nil, errNeedToKnow
+	}
 	if private {
 		// A reply that names no addressee is for the author of the post that it answers, who must
 		// be the worker's lead or its paired worker as well.
@@ -348,7 +457,15 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if len(d.toAgents) == 0 && !d.toOwner {
 		return nil, errPostAddressed
 	}
-	if p.Import && caller.ID != p.LeadID && d.toOwner && (d.needsReply || req.GetKind() == linkv1.PostKind_POST_KIND_QUESTION) {
+	return b.submit(ctx, tx, d, saved)
+}
+
+func (b *Board) submit(ctx context.Context, tx *store.Tx, d draft, saved bool) (*linkv1.PostResult, error) {
+	if err := d.routePost(); err != nil {
+		return nil, err
+	}
+	caller := d.author
+	if d.project.Import && caller.ID != d.project.LeadID && d.toOwner && (d.needsReply || d.kind == int32(linkv1.PostKind_POST_KIND_QUESTION)) {
 		return nil, invalid("Only the import lead asks the owner. Send the question to your lead with to_lead and needs_reply.")
 	}
 	if d.needsReply {
@@ -380,13 +497,29 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	return result, nil
 }
 
-// writePost stores a post whose channel and addressees are settled, answers the post that it
-// replies to when its author is an addressee of that post, and wakes the agents that the post
-// wakes. It returns the post's identifier and the agents that it woke.
+// writePost saves the post and its delivery decision in one transaction.
+// Only the first eligible Answer can acquire the return delivery.
 func (b *Board) writePost(ctx context.Context, tx *store.Tx, d draft) (string, []string, error) {
 	authorID := ownerReader
 	if d.author != nil {
 		authorID = d.author.ID
+	}
+	if err := d.routePost(); err != nil {
+		return "", nil, err
+	}
+	if b.modelPolicy != nil && (d.actionRequired || d.needsReply || d.kind == int32(linkv1.PostKind_POST_KIND_ANSWER)) {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return "", nil, err
+		}
+	}
+	if (d.needsReply || d.actionRequired) && len(d.toAgents) == 1 {
+		recipient, err := ReadAgent(ctx, tx, d.toAgents[0])
+		if err != nil {
+			return "", nil, err
+		}
+		if recipient.Role == "explorer" || recipient.isChat() {
+			return "", nil, unreachable("This recipient cannot use the message board. Contact its lead.")
+		}
 	}
 	if d.channel.Archived {
 		return "", nil, invalid("The channel is archived.")
@@ -417,31 +550,46 @@ WHERE id = $1 RETURNING last_sequence`, d.channel.ID).Scan(&sequence); err != ni
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO posts (id, project_id, channel_id, sequence, author_agent_id, kind, text, to_agent_ids, to_owner,
-    needs_reply, status, reply_to_post_id, task_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    needs_reply, status, reply_to_post_id, task_id, action_required, event_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15, ''))`,
 		id, d.project.ID, d.channel.ID, sequence, author, d.kind, d.text, nonNil(d.toAgents), d.toOwner,
-		d.needsReply, status, replyTo, taskID); err != nil {
+		d.needsReply, status, replyTo, taskID, d.actionRequired, d.eventKey); err != nil {
 		return "", nil, err
 	}
 
-	if b.modelPolicy != nil && d.author != nil {
+	if b.modelPolicy != nil && d.author != nil && d.needsReply {
 		if err := b.modelPolicy.SavePostAuthor(ctx, tx, id, authorID, d.authorBinding); err != nil {
 			return "", nil, err
 		}
 	}
-	// A post can request a reply, answer an open request, or both. Only the
-	// first answer wakes the asker. Model policy validates those recipients
-	// below, without adding turns for acknowledgements or later comments.
 	wake := []string{}
-	if d.needsReply {
-		wake = append(wake, d.toAgents...)
+	if d.needsReply || d.actionRequired {
+		wake = d.toAgents
 	}
-	answered := d.replyTo != nil && d.replyTo.Status == postOpen && d.replyTo.addressedTo(authorID)
-	if answered {
-		if _, err := tx.Exec(ctx, "UPDATE posts SET status = 3, answered_at = transaction_timestamp() WHERE id = $1",
-			d.replyTo.ID); err != nil {
+	answered := false
+	eligible := d.answers(authorID)
+	if eligible && b.modelPolicy != nil && d.author != nil {
+		// A replacement assignment must not answer a previous assignment's request.
+		out, err := b.modelPolicy.StoredWake(ctx, tx, d.replyTo.ID, authorID)
+		if err != nil {
 			return "", nil, err
 		}
+		current, err := b.modelPolicy.Binding(ctx, tx, authorID)
+		if err != nil && !errors.Is(err, modelpolicy.ErrAssignment) {
+			return "", nil, err
+		}
+		eligible = out.Refusal == 0 && current != nil && proto.Equal(current, out.Binding)
+	}
+	if eligible {
+		// An agent and the owner can be on different machine locks. Only the
+		// transaction changing the open row owns the return delivery.
+		tag, err := tx.Exec(ctx, "UPDATE posts SET status = 3, answered_at = transaction_timestamp(), answered_by=$2 WHERE id = $1 AND status=2 AND NOT purged", d.replyTo.ID, id)
+		if err != nil {
+			return "", nil, err
+		}
+		answered = tag.RowsAffected() == 1
+	}
+	if answered {
 		if err := recordPost(tx, d.project.ID, d.replyTo.ID); err != nil {
 			return "", nil, err
 		}
@@ -486,7 +634,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			continue
 		}
 		text := wakeText(id, authorName, d, answered && d.replyTo.Author != nil && *d.replyTo.Author == agentID)
-		ok, err := deliver(ctx, tx, d.project.MachineID, agentID, authorID, id, text)
+		source := d.project.MachineID
+		if d.author != nil {
+			source = d.author.MachineID
+		}
+		ok, err := deliver(ctx, tx, source, agentID, authorID, id, text)
 		if err != nil {
 			return "", nil, err
 		}
@@ -501,7 +653,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 // When an agent omits all recipient bindings, Post resolves each addressee
 // once under the policy lock. Delivery retries use the stored decision.
 func (d draft) wakeBinding(ctx context.Context, tx *store.Tx, policy *modelpolicy.Service, agentID string) (*webv1.ModelContinuationBinding, error) {
-	if d.replyTo != nil && d.replyTo.Author != nil && *d.replyTo.Author == agentID {
+	if d.kind == int32(linkv1.PostKind_POST_KIND_ANSWER) && d.replyTo != nil && d.replyTo.Author != nil && *d.replyTo.Author == agentID {
 		return policy.PostAuthor(ctx, tx, d.replyTo.ID)
 	}
 	if d.author != nil && len(d.continuations) == 0 {
@@ -558,7 +710,7 @@ func wakeText(postID, authorName string, d draft, answersYours bool) string {
 // The Agents part uses them to identify a wake carried by an automatic restart.
 func PostWakeTextParts(postID, text string) (prefix, body, reply string) {
 	return "Post " + postID + " from ", ":\n\n" + text,
-		"\n\nThe post needs your reply: use the tool post with reply_to_post_id " + postID + "."
+		"\n\nThe post needs your reply: use the tool post with kind answer and reply_to_post_id " + postID + "."
 }
 
 // recordPost records a change of a post for WatchPosts.
@@ -566,9 +718,9 @@ func recordPost(tx *store.Tx, projectID, postID string) error {
 	return tx.RecordOnce(store.ChangeRef{Topic: topicPosts, Scope: projectID, Key: postID, Change: store.Saved})
 }
 
-// ReadPosts is the tool read_posts: the posts of the caller's channels that others wrote, oldest
+// ReadPosts is the tool read_posts: visible posts in the caller's channels, oldest
 // first, until the next would pass 60 kibibytes, and whether more exist. Without include_read it
-// returns the posts that the caller has not read. With include_read it returns the newest posts,
+// returns the posts that the caller has not read. With include_read it includes the caller's own posts,
 // read or not. It marks the returned posts read: the caller's read mark of a channel moves to the
 // newest returned post of the channel, when no older unread post of the channel was left out.
 func (b *Board) ReadPosts(ctx context.Context, tx *store.Tx, callerID string, req *linkv1.ReadPostsRequest) (*linkv1.ReadPostsResult, error) {
@@ -592,7 +744,8 @@ FROM posts p
 JOIN channels c ON c.id = p.channel_id
 LEFT JOIN channel_reads r ON r.channel_id = p.channel_id AND r.reader = $2
 LEFT JOIN agents a ON a.id = p.author_agent_id
-WHERE c.project_id = $1 AND `+readableChannels+` AND p.author_agent_id IS DISTINCT FROM $2
+WHERE ((c.project_id = $1 AND `+readableChannels+`) OR (c.kind=2 AND $2 IN (c.member_a,c.member_b)
+ AND EXISTS(SELECT 1 FROM projects pr WHERE pr.id=c.project_id AND NOT pr.deleted))) AND ($4 OR p.author_agent_id IS DISTINCT FROM $2)
     AND ($4 OR p.sequence > coalesce(r.sequence, 0))
 ORDER BY `+order+` LIMIT $5`, caller.ProjectID, caller.ID, teamOf(caller), req.GetIncludeRead(), limit+1)
 	if err != nil {
@@ -619,7 +772,7 @@ ORDER BY `+order+` LIMIT $5`, caller.ProjectID, caller.ID, teamOf(caller), req.G
 		view := &linkv1.PostView{
 			PostId: r.post.ID, ChannelName: r.channel, AuthorAgentId: r.post.Author, AuthorName: r.author,
 			FromOwner: r.post.Author == nil, Kind: linkv1.PostKind(r.post.Kind), Text: r.post.Text,
-			NeedsReply: r.post.NeedsReply, ReplyToPostId: r.post.ReplyTo, TaskId: r.post.TaskID,
+			NeedsReply: r.post.openRequest(), Status: webv1.PostStatus(r.post.Status), ToAgentIds: r.post.ToAgents, ToOwner: r.post.ToOwner, ActionRequired: r.post.ActionRequired, ReplyToPostId: r.post.ReplyTo, TaskId: r.post.TaskID,
 			SentAt: timestamppb.New(r.post.SentAt),
 		}
 		if view.FromOwner {
@@ -701,11 +854,16 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 	if !found {
 		return "", ownerError{codeNotFound, "The project was not found."}
 	}
+	if b.modelPolicy != nil {
+		if err := modelpolicy.Lock(ctx, tx); err != nil {
+			return "", err
+		}
+	}
 	task, err := checkPostFields(ctx, tx, p.ID, int32(req.GetKind()), req.GetText(), req.GetToAgentIds(), req.TaskId)
 	if err != nil {
 		return "", ownerRefusal(err)
 	}
-	d := draft{project: p, kind: int32(req.GetKind()), text: req.GetText(), needsReply: req.GetNeedsReply(), task: task, continuations: req.Continuations}
+	d := draft{project: p, kind: int32(req.GetKind()), text: req.GetText(), needsReply: req.GetNeedsReply(), actionRequired: req.GetActionRequired(), task: task, continuations: req.Continuations}
 	var named []Agent
 	for _, id := range req.GetToAgentIds() {
 		agent, err := ReadAgent(ctx, tx, id)
@@ -788,11 +946,15 @@ func (b *Board) ownerCreatePost(ctx context.Context, tx *store.Tx, req *webv1.Cr
 		if d.replyTo != nil && d.replyTo.Author != nil {
 			d.toAgents = []string{*d.replyTo.Author}
 		} else {
+			d.implicit = true
 			d.toAgents = members
 		}
 	}
 	if len(d.toAgents) == 0 {
 		return "", ownerError{codeInvalidArgument, "A post needs an addressee."}
+	}
+	if err := d.routePost(); err != nil {
+		return "", ownerRefusal(err)
 	}
 	if newChannel {
 		if err := saveChannel(ctx, tx, d.channel); err != nil {
@@ -819,7 +981,7 @@ func (b *Board) ownerSetPostAnswered(ctx context.Context, tx *store.Tx, postID s
 		return "", ownerError{codeNotFound, "The project was not found."}
 	}
 	var status int32
-	if err := tx.QueryRow(ctx, "SELECT status FROM posts WHERE id = $1", post.ID).Scan(&status); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT status FROM posts WHERE id = $1 FOR UPDATE", post.ID).Scan(&status); err != nil {
 		return "", err
 	}
 	var set string
@@ -850,7 +1012,7 @@ func (p postRow) record() *webv1.Post {
 	post := &webv1.Post{
 		Id: p.ID, ProjectId: p.ProjectID, ChannelId: p.ChannelID, Sequence: uint64(p.Sequence),
 		AuthorAgentId: p.Author, FromOwner: p.Author == nil, Kind: webv1.PostKind(p.Kind), Text: p.Text, Purged: p.Purged,
-		ToAgentIds: p.ToAgents, ToOwner: p.ToOwner, NeedsReply: p.NeedsReply, Status: webv1.PostStatus(p.Status),
+		ToAgentIds: p.ToAgents, ToOwner: p.ToOwner, NeedsReply: p.NeedsReply, ActionRequired: p.ActionRequired, Status: webv1.PostStatus(p.Status),
 		ReplyToPostId: p.ReplyTo, TaskId: p.TaskID, SentAt: timestamppb.New(p.SentAt),
 	}
 	if p.AnsweredAt != nil {
@@ -1002,6 +1164,11 @@ func (s *Service) CreatePost(ctx context.Context, req *connect.Request[webv1.Cre
 	post, err := readRecord(ctx, s, id, loadPost)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.board.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return s.board.fillPostModels(ctx, tx, []*webv1.Post{post})
+	}); err != nil {
+		return nil, writeError(err)
 	}
 	return connect.NewResponse(&webv1.CreatePostResponse{Post: post}), nil
 }

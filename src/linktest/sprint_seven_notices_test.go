@@ -17,8 +17,8 @@ import (
 // The stall case shortens the server's stall of 10 minutes through the field WorkerStall of
 // app.Limits, and its sweep through AgentSweep. No case waits for a limit of the product.
 func TestSprintSevenNotices(t *testing.T) {
-	t.Run("SteersWorkingLead", parallel(testSprintSevenNoticeSteers))
-	t.Run("BeginsTurnOfIdleLead", parallel(testSprintSevenNoticeBeginsTurn))
+	t.Run("BoardSteersWorkingLead", parallel(testSprintSevenNoticeSteers))
+	t.Run("CompletionLeavesIdleLeadAlone", parallel(testSprintSevenNoticeBeginsTurn))
 	t.Run("Stall", parallel(testSprintSevenStall))
 	t.Run("StopWorker", parallel(testSprintSevenStopWorker))
 }
@@ -38,7 +38,7 @@ func (f *sprintSevenFixture) notices(t *testing.T, lead, worker, what string) []
 	return sprintSevenNotices(items, worker)
 }
 
-// T3. A worker finishes while the lead works: the notice steers the lead's turn.
+// The handoff steers the lead once. The subsequent final stays in history.
 func testSprintSevenNoticeSteers(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
@@ -50,7 +50,9 @@ func testSprintSevenNoticeSteers(t *testing.T) {
 				sevenMark("called"), sevenSteered(1), sevenEcho("heard: "),
 			}}
 		case 1:
-			config.Turns = [][]sprintSevenAction{{sevenWait("go"), sevenText(sprintSevenAnswer)}}
+			config.Turns = [][]sprintSevenAction{{sevenWait("go"), sevenCall(sprintSevenCall{Tool: "post", Result: "handoff", Arguments: map[string]any{
+				"to_lead": true, "kind": "handoff", "text": "Schedule independent review.", "action_required": true,
+			}}), sevenText(sprintSevenAnswer)}}
 		}
 		return config
 	}
@@ -61,7 +63,8 @@ func testSprintSevenNoticeSteers(t *testing.T) {
 	workerStart, _ := f.startAgentOf(t, worker.GetId())
 	f.release(t, workerStart, "go")
 
-	f.notices(t, lead, worker.GetId(), "the notice of the finished worker")
+	f.idle(t, worker.GetId())
+	f.notices(t, lead, worker.GetId(), "the handoff")
 	// A notice is stored as sent. It shows as steered only after the runner reports
 	// MessageDelivered, so its delivery is read once the lead's turn has ended.
 	f.idle(t, lead)
@@ -69,17 +72,16 @@ func testSprintSevenNoticeSteers(t *testing.T) {
 	if len(notices) != 1 || notices[0].GetTurn() != 1 || notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED {
 		t.Fatal("The notice of the finished worker did not steer the working lead's turn.")
 	}
-	if !strings.Contains(notices[0].GetText(), sprintSevenAnswer) {
-		t.Fatal("The notice of the finished worker did not hold the worker's answer.")
+	if notices[0].GetPostId() == "" || !strings.Contains(notices[0].GetText(), "Schedule independent review.") || strings.Contains(notices[0].GetText(), sprintSevenAnswer) {
+		t.Fatal("The handoff lost its post or echoed a final.")
 	}
 	steers := sprintSixCalls(f.journal(t, leadStart), "_session/steering")
-	if len(steers) != 1 || !strings.Contains(steers[0].text(t), sprintSevenAnswer) {
-		t.Fatal("The notice did not reach the lead's stand-in once through the steering method.")
+	if len(steers) != 1 || !strings.Contains(steers[0].text(t), "Schedule independent review.") {
+		t.Fatal("A single handoff must steer once.")
 	}
 }
 
-// T3. A worker finishes while the lead is idle: the notice begins a turn. read_worker returns the
-// same last answer.
+// Check history on demand without a completion prompt.
 func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
@@ -102,34 +104,14 @@ func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 	worker := f.worker(t, lead)
 	f.writeArguments(t, leadStart, "read-arguments", map[string]any{"worker_id": worker.GetId()})
 	f.idle(t, lead)
-	// A notice to an idle lead is stored as sent, and reads as begun once the machine's receipt says
-	// that the lead took it as the prompt of its own turn (Delivery receipt, rule 5, merged with wt/x6
-	// on 2026-12-05). The relay holds the lead's next report of a delivery, which is that receipt.
-	receipt := f.holds.hold(t, lead, "message_delivered")
 	workerStart, _ := f.startAgentOf(t, worker.GetId())
 	f.release(t, workerStart, "go")
-
-	held, ok := lifecycleReceived(f.allLegs(), receipt.wait(t))
-	notices := sprintSevenNotices(f.thread(t, lead), worker.GetId())
-	if !ok || len(notices) != 1 || held.turn != notices[0].GetNumber() ||
-		held.delivery != linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN {
-		t.Fatal("The relay did not hold the receipt of the one notice of the finished worker.")
+	f.idle(t, worker.GetId())
+	if len(sprintSevenNotices(f.thread(t, lead), worker.GetId())) != 0 || len(sprintSixCalls(f.journal(t, leadStart), "session/prompt")) != 1 {
+		t.Fatal("The builder's final began a parent turn.")
 	}
-	notice := notices[0]
-	if notice.GetTurn() != notice.GetNumber() || notice.GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT {
-		t.Fatal("While its receipt was held, the notice of the finished worker did not read as sent in its own turn.")
-	}
-	if !strings.Contains(notice.GetText(), sprintSevenAnswer) {
-		t.Fatal("The notice of the finished worker did not hold the worker's answer.")
-	}
-	receipt.open()
-	begun := f.waitThread(t, lead, "the notice to read as begun on its receipt", func(items []*webv1.ThreadItem) bool {
-		notices := sprintSevenNotices(items, worker.GetId())
-		return len(notices) > 0 && notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_SENT
-	})
-	if notices := sprintSevenNotices(begun, worker.GetId()); len(notices) != 1 || notices[0].GetNumber() != notice.GetNumber() ||
-		notices[0].GetTurn() != notice.GetNumber() || notices[0].GetDelivery() != webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN {
-		t.Fatal("The notice of the finished worker did not begin a turn of the idle lead.")
+	if _, err := f.message(t, lead, "Read the last answer."); err != nil {
+		t.Fatal(err)
 	}
 	read := f.record(t, leadStart, "read")
 	requireSprintSevenGiven(t, read)
@@ -137,12 +119,8 @@ func testSprintSevenNoticeBeginsTurn(t *testing.T) {
 		t.Fatalf("read_worker did not return the worker's last answer: %s %s", read.Result, read.Error)
 	}
 	f.idle(t, lead)
-	prompts := sprintSixCalls(f.journal(t, leadStart), "session/prompt")
-	if len(prompts) != 2 || strings.Contains(prompts[0].text(t), sprintSevenAnswer) || !strings.Contains(prompts[1].text(t), sprintSevenAnswer) {
-		t.Fatal("The notice was not written to the idle lead once, as the prompt of its next turn.")
-	}
-	if notices := sprintSevenNotices(f.thread(t, lead), worker.GetId()); len(notices) != 1 {
-		t.Fatalf("The idle lead's thread holds %d notices of the finished worker, want one.", len(notices))
+	if len(sprintSixCalls(f.journal(t, leadStart), "session/prompt")) != 2 {
+		t.Fatal("Only the owner should have started a second turn.")
 	}
 }
 
@@ -189,7 +167,7 @@ func testSprintSevenStall(t *testing.T) {
 	}
 }
 
-// T4. A worker that is stopped with stop_worker gets the notice that it stopped.
+// The stop receipt needs no acknowledgement turn.
 func testSprintSevenStopWorker(t *testing.T) {
 	f := newSprintSevenFixture(t, lifecycleOptions{})
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
@@ -224,5 +202,7 @@ func testSprintSevenStopWorker(t *testing.T) {
 	f.log.wait(t, sprintSixWait, "the worker to stop", worker.GetId(), func(agent *webv1.Agent) bool {
 		return agent.GetState() == webv1.AgentState_AGENT_STATE_STOPPED
 	})
-	f.notices(t, lead, worker.GetId(), "the notice that the worker stopped")
+	if len(sprintSevenNotices(f.thread(t, lead), worker.GetId())) != 0 {
+		t.Fatal("An intentional stop woke the lead.")
+	}
 }

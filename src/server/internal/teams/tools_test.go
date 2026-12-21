@@ -2,7 +2,7 @@ package teams_test
 
 import (
 	"context"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -14,7 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -55,7 +55,7 @@ func (f *fakeWorkers) StartWorker(_ context.Context, _ *store.Tx, _ string, requ
 	return agents.StartedWorker{ID: testWorker, Name: "Builder 1"}, nil
 }
 
-func (f *fakeWorkers) MessageWorker(_ context.Context, _ *store.Tx, _, _, _, text string) (agents.DeliveredMessage, error) {
+func (f *fakeWorkers) DeliverAssignment(_ context.Context, _ *store.Tx, _, _, _, _, text string) (agents.DeliveredMessage, error) {
 	if f.messageErr != nil {
 		return agents.DeliveredMessage{}, f.messageErr
 	}
@@ -223,23 +223,9 @@ func TestToolResults(t *testing.T) {
 	}
 
 	steered, err := f.call(t, toolCall(testStart, callID(1), &linkv1.MessageWorkerRequest{WorkerId: testWorker, Text: "Also add tests."}))
-	if err != nil || steered.GetMessageWorker().GetDelivery() != linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED ||
-		steered.GetMessageWorker().GetTurn() != 5 || len(workers.messages) != 1 {
-		t.Fatalf("message_worker to a working worker returned %v, %v; want steered into turn 5.", steered, err)
+	if err != nil || steered.GetRefusal() == nil || len(workers.messages) != 0 {
+		t.Fatalf("Legacy message bypassed the board: %v, %v", steered, err)
 	}
-	workers.delivered = agents.DeliveredMessage{Turn: 11, Item: 11}
-	began, err := f.call(t, toolCall(testStart, callID(2), &linkv1.MessageWorkerRequest{WorkerId: testWorker, Text: "Next step."}))
-	if err != nil || began.GetMessageWorker().GetDelivery() != linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN ||
-		began.GetMessageWorker().GetTurn() != 11 {
-		t.Fatalf("message_worker to an idle worker returned %v, %v; want a new turn 11.", began, err)
-	}
-
-	workers.messageErr = modelpolicy.ErrAssignment
-	blocked, err := f.call(t, toolCall(testStart, callID(90), &linkv1.MessageWorkerRequest{WorkerId: testWorker, Text: "Continue."}))
-	if text := blocked.GetRefusal().GetSentence(); err != nil || !strings.Contains(text, "read_worker") || strings.Contains(text, "Start a newly resolved worker") {
-		t.Fatalf("A message refusal must prompt a status check: %v, %v", blocked, err)
-	}
-	workers.messageErr = nil
 
 	read, err := f.call(t, toolCall(testStart, callID(3), &linkv1.ReadWorkerRequest{WorkerId: testWorker}))
 	result := read.GetReadWorker()

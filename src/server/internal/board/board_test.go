@@ -53,6 +53,10 @@ func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
 	}
+	return fixtureOn(t, db, migrations...)
+}
+
+func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *fixture {
 	t.Cleanup(db.Close)
 	f := &fixture{t: t, db: db}
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
@@ -106,6 +110,10 @@ INSERT INTO agents VALUES
 	f.board.SetLeadMessages(func(_ context.Context, _ *store.Tx, machineID, leadID, text string) error {
 		f.told = append(f.told, leadID+": "+text)
 		return nil
+	})
+	f.board.SetWake(func(_ context.Context, _ *store.Tx, _, agent, _, _, text string) (bool, error) {
+		f.told = append(f.told, agent+": "+text)
+		return true, nil
 	})
 	// Each project enters the first project phase of its workflow in the write that creates it.
 	f.steps = map[string]string{}

@@ -17,7 +17,7 @@ type ImportModels interface {
 }
 
 type ImportNotices interface {
-	SendNotice(context.Context, *store.Tx, string, string, string, string) error
+	ArchitectureReady(context.Context, *store.Tx, string) error
 }
 
 func importHead(ctx context.Context, q querier, job string) (string, error) {
@@ -151,7 +151,7 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 			return err
 		}
 		if next != "working" && phase == "define" && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
-			return s.importNotices.SendNotice(ctx, tx, machine, lead, lead, "Architecture discovery: "+detail+" Continue the other assignments. Do not repeat this analysis.")
+			return s.importNotices.ArchitectureReady(ctx, tx, project)
 		}
 		return nil
 	}

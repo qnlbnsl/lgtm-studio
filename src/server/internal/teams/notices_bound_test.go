@@ -3,10 +3,8 @@ package teams
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
@@ -16,12 +14,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// The review of the Board and Teams parts found that the notice of a finished turn grew with every
-// task that the worker finished in the turn. A notice above the bytes of a message failed the report
-// of the turn, and the machine's event stream stopped at it. The notice of a turn in which a worker
-// finished 110 tasks with the longest titles still fits a message, names as many tasks as fit, counts
-// the rest, names the task that the worker holds, and keeps the worker's answer whole.
-func TestNoticeOfManyFinishedTasksFitsAMessage(t *testing.T) {
+// A long turn retains task history without forwarding a final.
+func TestFinishedTasksRemainSilentAndExplorerHandsOffOnce(t *testing.T) {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_bound"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -41,6 +35,7 @@ func TestNoticeOfManyFinishedTasksFitsAMessage(t *testing.T) {
 		})
 	}
 	exec("The stand-in tables could not be made", `
+CREATE TABLE import_discovery(worker_id text,state text,project_id text);
 CREATE TABLE repository_folders (id text PRIMARY KEY, machine_id text NOT NULL, resolved_path text NOT NULL);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     folder_id text NOT NULL, deleted boolean NOT NULL DEFAULT false, import_request_id text);
@@ -95,11 +90,10 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		return nil
 	})
 
-	// In turn 1 the worker finishes 110 tasks, one call each, claims the next one, and answers with
-	// more than the bytes of an answer that a notice carries.
+	// In turn 1 the worker finishes 110 tasks, one call each, claims the next one, and gives a long final.
 	exec("Turn 1 could not begin", "INSERT INTO thread_items VALUES ('builder-1', 1, 1, 'user', transaction_timestamp())")
-	write("The worker could not work", func(ctx context.Context, tx *store.Tx) error {
-		for _, id := range taskIDs[:finished] {
+	for _, id := range taskIDs[:finished] {
+		write("The worker could not work", func(ctx context.Context, tx *store.Tx) error {
 			if _, err := work.ClaimTask(ctx, tx, "builder-1", &linkv1.ClaimTaskRequest{TaskId: &id}); err != nil {
 				return err
 			}
@@ -108,7 +102,10 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 			}); err != nil {
 				return err
 			}
-		}
+			return nil
+		})
+	}
+	write("The worker could not claim", func(ctx context.Context, tx *store.Tx) error {
 		_, err := work.ClaimTask(ctx, tx, "builder-1", &linkv1.ClaimTaskRequest{TaskId: &taskIDs[finished]})
 		return err
 	})
@@ -116,33 +113,38 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 INSERT INTO thread_items VALUES ('builder-1', 2, 1, 'agent', transaction_timestamp(), repeat('a', 5000));
 UPDATE agents SET last_answer_turn = 1 WHERE id = 'builder-1'`)
 
-	sender := &fakeSender{}
-	notices := &Notices{sender: sender, stall: sender}
+	notices := &Notices{importBoard: work}
+	work.SetWake(func(context.Context, *store.Tx, string, string, string, string, string) (bool, error) {
+		t.Fatal("Turn completion woke a lead")
+		return false, nil
+	})
 	write("The notice of the turn failed", func(ctx context.Context, tx *store.Tx) error {
 		return notices.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerTurnEnded, MachineID: "m1",
 			WorkerID: "builder-1", LeadID: "lead-1", Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
 	})
-	if len(sender.sent) != 1 {
-		t.Fatalf("The lead received %d notices, want 1.", len(sender.sent))
+
+	// The explorer has no tools. It must hand off the saved report exactly
+	// once, including when a second observer replays the completion.
+	exec("The discovery could not be started", `
+INSERT INTO agents (id,project_id,machine_id,name,role,started_by_agent_id,harness,state,last_answer_turn)
+VALUES ('explorer','p1','m1','Explorer','explorer','lead-1','claude','working',1);
+INSERT INTO import_discovery VALUES ('explorer','working','p1');
+INSERT INTO thread_items VALUES ('explorer',1,1,'agent',transaction_timestamp(),'Private report body')`)
+	wakes := 0
+	work.SetWake(func(ctx context.Context, tx *store.Tx, machine, recipient, author, post, text string) (bool, error) {
+		wakes++
+		ok, err := board.PendingDelivery(ctx, tx, post, recipient)
+		if err != nil || !ok || machine != "m1" || recipient != "lead-1" || author != "explorer" || strings.Contains(text, "Private report body") || !strings.Contains(text, "read_worker") {
+			t.Fatalf("Unexpected discovery delivery %q, %q, %q, %q, %v", machine, recipient, author, text, err)
+		}
+		return true, nil
+	})
+	for range 2 {
+		write("Explorer completion", func(ctx context.Context, tx *store.Tx) error {
+			return notices.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: agents.WorkerTurnEnded, MachineID: "m1", WorkerID: "explorer", LeadID: "lead-1", Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED})
+		})
 	}
-	text := sender.sent[0].text
-	if len(text) > noticeBytes || !utf8.ValidString(text) {
-		t.Fatalf("The notice holds %d bytes, more than the %d bytes of a message.", len(text), noticeBytes)
-	}
-	if want := "Builder 1 (builder) finished its turn. Its answer is cut after 4 kibibytes.\nIt finished task 1.1, Task 001 "; !strings.HasPrefix(text, want) {
-		t.Errorf("The notice begins %q, want %q.", text[:min(len(text), 160)], want)
-	}
-	named := strings.Count(text, "It finished task ")
-	if named == 0 || named >= finished {
-		t.Fatalf("The notice names %d finished tasks, want some but fewer than %d.", named, finished)
-	}
-	if count := "\nIt finished " + strconv.Itoa(finished-named) + " more tasks in this turn, which this notice does not name.\n"; !strings.Contains(text, count) {
-		t.Errorf("The notice lacks the line %q that counts the tasks it does not name.", count)
-	}
-	if held := "\nIt still holds task 1." + strconv.Itoa(finished+1) + ", Task " + strconv.Itoa(finished+1) + " "; !strings.Contains(text, held) {
-		t.Errorf("The notice lacks the task that the worker holds, %q.", held)
-	}
-	if !strings.HasSuffix(text, ", unfinished.\n\n"+strings.Repeat("a", noticeAnswerBytes)) {
-		t.Error("The worker's answer does not follow the task lines whole.")
+	if wakes != 1 {
+		t.Fatalf("Got %d handoffs", wakes)
 	}
 }

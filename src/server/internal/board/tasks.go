@@ -847,7 +847,7 @@ func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Age
 	if err := addEvent(ctx, tx, task.ID, e); err != nil {
 		return err
 	}
-	return b.importTaskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
+	return b.taskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
 }
 
 // ClaimTask is the worker's tool claim_task. Without a named task, it takes the oldest ready task
@@ -1119,7 +1119,7 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 			return "", err
 		}
 		b.WriteString(preview)
-		b.WriteString("Import board task. Work only on the assigned assets and acceptance checks. Use local fixtures, no product changes or test suites. Report blockers to your team lead via post. Finish with finish_task and evidence. Leave shared records and integration to the team lead.\n")
+		b.WriteString("Import board task. Work only on the assigned assets and acceptance checks. Use local fixtures, no product changes or test suites. Use finish_task with evidence for a completion, blocker or handoff. Studio routes the result once. Do not repeat it in a post. Leave shared records and integration to the team lead.\n")
 	}
 	b.WriteString("Your task is " + task.label() + ": " + task.Title + "\n")
 	b.WriteString("Sprint " + strconv.Itoa(task.SprintNumber) + ": " + task.SprintName + "\n")
@@ -1254,6 +1254,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
 		state = stateDone
 	case linkv1.TaskOutcome_TASK_OUTCOME_BLOCKED:
+		if task.State == stateBlocked {
+			return nil, invalid("This task is already blocked. Post a Note to add context.")
+		}
 		state = stateBlocked
 	case linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF:
 		state = stateQueued
@@ -1378,7 +1381,30 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 			return nil, err
 		}
 	}
-	if err := b.importTaskPost(ctx, tx, task, worker, kind, req.GetSummary()); err != nil {
+	// A changes verdict already returned the task to its author (or
+	// escalated the blocked claim). Only the next actor gets a handoff.
+	detail := req.GetSummary()
+	switch state {
+	case stateReview:
+		detail = "Assign the queued independent review. " + detail
+	case stateQueued:
+		detail = "Reassign this task. " + detail
+	case stateBlocked:
+		detail = "Resolve this blocked task. " + detail
+	case stateDone:
+		if task.SubjectID != nil && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
+			break
+		}
+		ready, err := nextTaskAction(ctx, tx, task)
+		if err != nil {
+			return nil, err
+		}
+		if ready {
+			kind = linkv1.PostKind_POST_KIND_HANDOFF
+			detail = "Check the newly ready work or advance the sprint. " + detail
+		}
+	}
+	if err := b.taskPost(ctx, tx, task, worker, kind, detail); err != nil {
 		return nil, err
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil

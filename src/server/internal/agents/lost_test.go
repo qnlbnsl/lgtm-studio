@@ -23,7 +23,7 @@ func TestRunChangedLostAgents(t *testing.T) {
 	changes := 0
 	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
 		changes++
-		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: ended")
+		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.LeadID, "notice: ended")
 	})
 
 	startWorker := func() reportLead {
@@ -129,8 +129,8 @@ func TestRunChangedLostAgents(t *testing.T) {
 SELECT EXISTS (SELECT FROM thread_items n JOIN thread_items c ON c.agent_id = n.agent_id
     WHERE n.agent_id = $1 AND n.origin = 'notice' AND n.origin_agent_id = $2 AND n.start_id = $3
         AND n.delivery IS DISTINCT FROM 'not_delivered'
-        AND c.text = $4 AND c.start_id = $3 AND c.number < n.number)`, lead.agent, worker.agent, resumed.start, carryOnMessage) {
-		t.Fatal("The resumed lead did not hear of its lost worker after the carry-on message.")
+        AND c.text = $4 AND c.start_id = $3 AND c.number < n.number)`, lead.agent, lead.agent, resumed.start, carryOnMessage) {
+		t.Fatal("The resumed lead missed its pending system notice after the carry-on message.")
 	}
 }
 

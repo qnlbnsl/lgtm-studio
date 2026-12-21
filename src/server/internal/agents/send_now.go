@@ -49,15 +49,16 @@ UPDATE agent_waiting_messages SET usage_held = true WHERE agent_id = $1 AND star
 	}
 	var item int64
 	var text, machineID, origin string
+	var post *string
 	var references []string
 	var repeat bool
 	err := tx.QueryRow(ctx, `
-SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0, t.origin
+SELECT w.item, t.text, a.machine_id, t.message_references, w.sends > 0, t.origin,t.post_id
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 JOIN agents a ON a.id = w.agent_id
 WHERE w.agent_id = $1 AND w.start_id = $2 AND w.item <> $3 AND NOT w.dispatched AND a.handoff_mode IS NULL
-ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat, &origin)
+ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startID, ended, sendNowReference).Scan(&item, &text, &machineID, &references, &repeat, &origin, &post)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -65,7 +66,19 @@ ORDER BY ($4 = ANY(t.message_references)) DESC, w.item LIMIT 1`, agentID, startI
 		return false, err
 	}
 
-	if s.modelPolicy != nil && origin != "owner" {
+	if s.WorkerBoard != nil {
+		ok, err := pendingItem(ctx, tx, agentID, uint64(item))
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			if _, _, err := settleWaitingMessage(ctx, tx, agentID, startID, item, "not_delivered", false); err != nil {
+				return false, err
+			}
+			return s.releaseWaiting(ctx, tx, agentID, startID, ended, usageDecided)
+		}
+	}
+	if s.modelPolicy != nil && (origin != "owner" || post != nil) {
 		binding, err := s.modelPolicy.MessageBinding(ctx, tx, agentID, uint64(item))
 		if err == nil {
 			_, err = s.modelPolicy.ValidateContinuation(ctx, tx, binding)

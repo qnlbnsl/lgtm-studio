@@ -142,7 +142,7 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 	})
 	if modelpolicy.Refusal(err) {
 		sentence := err.Error()
-		if req.GetMessageWorker() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
+		if req.GetAssignTask() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
 			sentence = "The worker's assignment could not be verified. Use read_worker to check its state and current assignment. Do not stop or replace a live worker because of this refusal."
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil
@@ -392,7 +392,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			if e != nil {
 				return e
 			}
-			if _, e = p.workers.MessageWorker(agents.WithModelContinuation(ctx, binding), child, machineID, leadID, started.ID, task); e != nil {
+			if _, e = p.workers.DeliverAssignment(agents.WithModelContinuation(ctx, binding), child, machineID, leadID, started.ID, request.GetTaskId(), task); e != nil {
 				return e
 			}
 			label = proto.String(assigned.Label)
@@ -433,6 +433,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 				return nil, err
 			}
 		}
+		if work := p.work(); work != nil && !started.Continuing && started.StartID != "" {
+			if err := work.Opening(ctx, tx, leadID, started.ID, request.GetTaskId(), request.GetTask()); err != nil {
+				return nil, err
+			}
+		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 			WorkerId: started.ID, Name: started.Name, Branch: started.Branch,
 			ModelId: started.ModelID, EffortId: started.EffortID, Harness: started.Harness, TaskLabel: label,
@@ -440,18 +445,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}}}, nil
 
 	case *linkv1.CallToolRequest_MessageWorker:
-		request := tool.MessageWorker
-		delivered, err := p.workers.MessageWorker(agents.WithModelContinuation(ctx, request.Continuation), tx, machineID, leadID, request.GetWorkerId(), request.GetText())
-		if err != nil {
-			return nil, err
-		}
-		delivery := linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_STEERED
-		if delivered.Turn == delivered.Item {
-			delivery = linkv1.MessageWorkerDelivery_MESSAGE_WORKER_DELIVERY_BEGAN_TURN
-		}
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_MessageWorker{MessageWorker: &linkv1.MessageWorkerResult{
-			Delivery: delivery, Turn: delivered.Turn, ContinuationValidation: delivered.Validation,
-		}}}, nil
+		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Use post with to_agent_ids for a worker. Check read_worker for status."}
 
 	case *linkv1.CallToolRequest_ReadWorker:
 		worker, err := p.workers.ReadWorker(ctx, tx, leadID, tool.ReadWorker.GetWorkerId())
@@ -1087,7 +1081,7 @@ func (p *Part) assignTask(ctx context.Context, tx *store.Tx, work *board.Board, 
 	if err != nil {
 		return nil, err
 	}
-	delivered, err := p.workers.MessageWorker(agents.WithModelContinuation(ctx, binding), tx, machineID, leadID, req.GetWorkerId(), brief)
+	delivered, err := p.workers.DeliverAssignment(agents.WithModelContinuation(ctx, binding), tx, machineID, leadID, req.GetWorkerId(), req.GetTaskId(), brief)
 	if err != nil {
 		return nil, err
 	}

@@ -6132,3 +6132,18 @@ Single node local mode already uses loopback, and the remote modes use HTTPS.
 Checked with the unit tests of `src/desktop/loopback.mjs` and `src/desktop/connect.mjs`, with `src/desktop/acceptance/loopback.mjs` in the pinned Electron on Linux, and with a case in `src/desktop/launch.test.mjs` that starts the whole desktop with a configured website.
 A review found that a dropped server connection left the page's stream open and that a new loopback port at each launch reset the website's saved settings; both are fixed and tested.
 On both paths, a call to a project lead on a real stack over plain HTTP reached Listening through the loopback address, with Chromium's fake microphone.
+
+## 2514. Routine child turns started new parent turns without a board request
+
+Found on 2026-12-20 in an import. State: Fixed on the messaging branch, pending owner review.
+
+A child ending a turn could interrupt its lead even when the child had nothing to say.
+The notification could copy the child's final response.
+A linked Note could also wake an author and resolve a question.
+Direct message tools and deferred deliveries used different rules from the board.
+
+The owner decided on 2026-12-20 that all agent communication must use the Studio message board.
+The server now saves the recipient and delivery decision with the post.
+A turn ending retains the report without sending it to a parent.
+Only an addressed Answer can settle an open request through a reply.
+The [routing rules and regression checks](specs/2026-12-20-central-agent-messaging.md) cover both storage engines and the client connection.

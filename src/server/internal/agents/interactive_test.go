@@ -111,7 +111,7 @@ func TestRunModeChangeToACP(t *testing.T) {
 	f, client, native, start := newChangedInteractiveAgent(t)
 	postID := recordsID(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", postID, "The post reaches the program.")
+		sent, err := f.service.enqueueWake(ctx, tx, native.machine, native.agent, "", postID, "The post reaches the program.")
 		if !sent || err != nil {
 			t.Fatalf("The post to an idle interactive agent waited: sent = %t, err = %v", sent, err)
 		}

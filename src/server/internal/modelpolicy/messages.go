@@ -56,9 +56,10 @@ func (s *Service) saveWake(ctx context.Context, tx *store.Tx, post, agent string
 			out.Validation = v
 		}
 	}
-	return out, s.storeWake(ctx, tx, post, agent, out)
+	return out, storeWake(ctx, tx, post, agent, out)
 }
-func (s *Service) storeWake(ctx context.Context, tx *store.Tx, post, agent string, out *v1.ModelWakeOutcome) error {
+
+func storeWake(ctx context.Context, tx *store.Tx, post, agent string, out *v1.ModelWakeOutcome) error {
 	data, err := proto.Marshal(out)
 	if err != nil {
 		return err
@@ -155,4 +156,23 @@ func (s *Service) PostAuthor(ctx context.Context, q Querier, post string) (*v1.M
 	b := &v1.ModelContinuationBinding{}
 	err = proto.Unmarshal(data, b)
 	return b, err
+}
+
+// RefuseWake records a terminal delivery failure without starting another
+// conversation. Ungoverned installations have no model decision to change.
+func RefuseWake(ctx context.Context, tx *store.Tx, post, agent string) error {
+	var data []byte
+	err := tx.QueryRow(ctx, "SELECT outcome FROM model_policy_wakes WHERE post_id=$1 AND agent_id=$2", post, agent).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out := &v1.ModelWakeOutcome{}
+	if err = proto.Unmarshal(data, out); err != nil || out.Refusal != 0 {
+		return err
+	}
+	out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_MODEL_UNAVAILABLE
+	return storeWake(ctx, tx, post, agent, out)
 }

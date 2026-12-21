@@ -345,6 +345,10 @@ func openObserver(t *testing.T, server *servertest.Server) *pgx.Conn {
 		Path:     "/" + env["LGTM_POSTGRES_DATABASE"],
 		RawQuery: "sslmode=disable",
 	}
+	if host := env["LGTM_POSTGRES_HOST"]; strings.HasPrefix(host, "/") {
+		dsn.Host = ""
+		dsn.RawQuery += "&host=" + url.QueryEscape(host) + "&port=" + env["LGTM_POSTGRES_PORT"]
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	db, err := pgx.Connect(ctx, dsn.String())

@@ -68,7 +68,7 @@ func TestTeamLeadCredentialRenewal(t *testing.T) {
 				return
 			}
 			err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-				_, err := f.service.MessageWorker(WithModelContinuation(ctx, binding), tx, f.connected, f.leadReport.agent, worker.ID, "Continue the import.")
+				_, err := f.service.testContinuation(WithModelContinuation(ctx, binding), tx, f.connected, f.leadReport.agent, worker.ID, "Continue the import.")
 				return err
 			})
 			if scenario != "message" {

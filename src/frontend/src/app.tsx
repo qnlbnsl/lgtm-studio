@@ -683,7 +683,7 @@ function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePa
 function BoardView({ s, project, route }: { s: State; project: Project; route: Route }) {
   const post = route.parts[3] === 'post' ? s.posts.find((p) => p.id === route.parts[4]) : null;
   useEffect(() => {
-    if (post) { go(`/p/${project.id}/message-board/${post.channel}?t=${post.replyTo || post.id}`); setTimeout(() => document.getElementById('post-' + post.id)?.scrollIntoView({ block: 'center' }), 80); }
+    if (post) { go(`/p/${project.id}/message-board/${post.channel}?t=${post.id}`); setTimeout(() => document.getElementById('post-' + post.id)?.scrollIntoView({ block: 'center' }), 80); }
   }, [post?.id]);
   return <div class="ag-view">
     <StatusNav s={s} project={project} current="messages" />

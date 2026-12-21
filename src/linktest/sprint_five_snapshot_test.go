@@ -87,7 +87,7 @@ func TestSprintFiveSnapshotWithoutPostgresTools(t *testing.T) {
 	}
 	t.Setenv("PATH", toolDir)
 
-	const databaseEndpointQuery = `SELECT current_database() || '@' || host(inet_server_addr()) || ':' || inet_server_port()::text`
+	const databaseEndpointQuery = `SELECT current_database() || '@' || coalesce(host(inet_server_addr()), current_setting('unix_socket_directories')) || ':' || current_setting('port')`
 	db := openObserver(t, server)
 	databaseEndpoint := scalar[string](t, db, databaseEndpointQuery)
 	execute(t, db, "CREATE TABLE public.snapshot_fixture_saved (value integer NOT NULL)")

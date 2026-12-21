@@ -360,23 +360,9 @@ func TestDeliverMessageOrigins(t *testing.T) {
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	worker := recordsID(t)
-	var delivered DeliveredMessage
-	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-		var err error
-		delivered, err = f.service.DeliverMessage(ctx, tx, lead.machine, lead.agent,
-			MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE, AgentID: worker}, "Builder 1 finished its turn.")
-		return err
-	})
-	if delivered != (DeliveredMessage{Turn: 2, Item: 2}) {
-		t.Errorf("DeliverMessage to the idle lead returned %+v, want turn 2 at item 2.", delivered)
-	}
-	f.requireMessage(t, lead, 2, 2, "notice", "sent")
-	if !storetest.Scalar[bool](t, f.observer, `
-SELECT origin_agent_id = $2 AND start_id = $3 FROM thread_items WHERE agent_id = $1 AND number = 2`, lead.agent, worker, lead.start) {
-		t.Error("The notice did not keep the worker it is about and the start it was sent to.")
-	}
-
 	for _, origin := range []MessageOrigin{
+		{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: worker},
+		{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE, AgentID: worker},
 		{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_UNSPECIFIED},
 		{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT},
 		{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER, AgentID: worker},
@@ -511,13 +497,13 @@ func (d *steerCommandsDouble) steersOf(lead reportLead) []recordedSteer {
 	return found
 }
 
-func TestUndeliveredDirectMessageNotifiesSenderOnce(t *testing.T) {
+func TestUndeliveredMessageDoesNotWakeSender(t *testing.T) {
 	f := newSteerFixture(t)
 	recipient := f.idleLead(t, f.connected)
 	sender := f.idleLead(t, f.connected)
 	f.send(t, recipient, "Begin.", 2, 2)
 	f.apply(t, recipient.machine, func(ctx context.Context, tx *store.Tx) error {
-		_, err := f.service.DeliverMessage(ctx, tx, recipient.machine, recipient.agent, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: sender.agent}, "Check the page.")
+		_, err := f.service.deliverStored(ctx, tx, recipient.machine, recipient.agent, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: sender.agent}, "Check the page.", true)
 		if err != nil {
 			return err
 		}
@@ -528,7 +514,7 @@ func TestUndeliveredDirectMessageNotifiesSenderOnce(t *testing.T) {
 		}
 		return nil
 	})
-	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND worker_id=$2", sender.agent, recipient.agent); n != 1 {
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND worker_id=$2", sender.agent, recipient.agent); n != 0 {
 		t.Fatalf("got %d notices", n)
 	}
 }

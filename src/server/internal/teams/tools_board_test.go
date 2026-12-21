@@ -206,7 +206,7 @@ func TestBoardTools(t *testing.T) {
 		t.Fatalf("post returned %v, want a post.", posted)
 	}
 	posts := mustCall(testLead, &linkv1.ReadPostsRequest{}).GetReadPosts().GetPosts()
-	if len(posts) != 1 || posts[0].GetText() != "Which parser style?" || posts[0].GetAuthorAgentId() != testWorker {
+	if len(posts) != 2 || !posts[0].ActionRequired || posts[0].GetTaskId() != added[0].GetTaskId() || posts[1].GetText() != "Which parser style?" || posts[1].GetAuthorAgentId() != testWorker {
 		t.Fatalf("read_posts of the lead returned %v, want the worker's question.", posts)
 	}
 

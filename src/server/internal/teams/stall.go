@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -71,7 +72,10 @@ func (n *Notices) StallWatched(ctx context.Context, tx *store.Tx, event agents.S
 	if text == "" {
 		return nil
 	}
-	return n.sender.SendNotice(ctx, tx, event.MachineID, event.LeadID, event.AgentID, text)
+	if n.importBoard == nil || event.Kind == agents.StallTeamClosed {
+		return nil
+	}
+	return n.importBoard.WorkerEvent(ctx, tx, event.AgentID, event.LeadID, event.TaskID, "", text, linkv1.PostKind_POST_KIND_BLOCKED)
 }
 
 // taskRef reads the label and title of a task.

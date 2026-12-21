@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // teamBranchPattern is the branch that the server chooses for a team lead.
@@ -16,7 +16,7 @@ var teamBranchPattern = regexp.MustCompile(`^lgtm/team-1-[0-9a-z]{6}$`)
 
 // The check LB4 of sprint B without the browser: the project lead starts a team lead for a sprint,
 // the team lead runs its own builder from its own commit, a team lead cannot start a team lead, the
-// notices go up one level each, and WatchTeams shows both teams. The Team page belongs to the
+// completed turns stay in their own threads, and WatchTeams shows both teams. The Team page belongs to the
 // website item s1-loop-B-W2.
 //
 // The case starts a server, a client, a project lead, a team lead and a builder, so it takes longer
@@ -45,8 +45,13 @@ func TestPartThreeBTeamLead(t *testing.T) {
 					"builder", "Build the lexer of team 1.", nil)}),
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "nested", ArgumentsFile: "nested-arguments"}),
 				sevenWait("builder-done"),
-				sevenText("the team lead ran its builder"),
 			}}
+			for i := range 41 {
+				config.Turns[0] = append(config.Turns[0], sevenCall(sprintSevenCall{Tool: "post", Result: "progress-" + strconv.Itoa(i), Arguments: map[string]any{
+					"to_team": true, "kind": "note", "text": "Team progress " + strconv.Itoa(i),
+				}}))
+			}
+			config.Turns[0] = append(config.Turns[0], sevenText("the team lead ran its builder"))
 		case 2:
 			config.Turns = [][]sprintSevenAction{{{Where: "builder-where"}, sevenText("the builder saw its worktree")}}
 		}
@@ -99,29 +104,36 @@ func TestPartThreeBTeamLead(t *testing.T) {
 			return request.GetStartWorker().GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 		})
 
-	// LB4. The builder's notice reaches the team lead, and the team lead's notice reaches the project
-	// lead.
-	f.noticeWith(t, teamLead, builder, "the notice of the builder's turn in the team lead's thread", "finished its turn")
+	// Both workers have finished. Neither completion creates a message or deferred wake.
+	f.idle(t, builder)
 	f.release(t, teamStart, "builder-done")
-	f.noticeWith(t, lead, teamLead, "the notice of the team lead's turn in the project lead's thread", "finished its turn")
-	if slices.ContainsFunc(f.thread(t, lead), func(item *webv1.ThreadItem) bool {
-		return item.GetOrigin() == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE && item.GetOriginAgentId() == builder
-	}) {
-		t.Fatal("The builder's notice reached the project lead, not only its team lead.")
+	f.idle(t, teamLead)
+	f.idle(t, lead)
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM posts WHERE author_agent_id=$1 AND text LIKE 'Team progress %' AND NOT needs_reply AND NOT action_required", teamLead); n != 41 {
+		t.Fatalf("Recorded %d of 41 team updates.", n)
+	}
+	if n := scalar[int](t, f.db, "SELECT count(*) FROM posts WHERE project_id=$1 AND event_key LIKE 'launch/%'", project); n != 2 {
+		t.Fatalf("Recorded %d of the two launch assignments.", n)
+	}
+	for _, pair := range [][2]string{{teamLead, builder}, {lead, teamLead}, {lead, builder}} {
+		if scalar[bool](t, f.db, `SELECT EXISTS(SELECT 1 FROM thread_items WHERE agent_id=$1 AND origin_agent_id=$2)
+   OR EXISTS(SELECT 1 FROM agent_waiting_notices WHERE lead_id=$1 AND worker_id=$2)`, pair[0], pair[1]) {
+			t.Fatal("A child completion interrupted its parent.")
+		}
 	}
 
-	// LB4. WatchTeams shows the project lead's team and Team 1 with its lead, branch and sprint. The
-	// sprint and the builder belong to Team 1.
+	// LB4. WatchTeams shows the project lead's team and the Parser team with its lead, branch and sprint. The
+	// sprint and the builder belong to the Parser team.
 	teams := f.teams(t, project)
 	if len(teams) != 2 || teams[0].GetLeadAgentId() != lead || teams[0].GetName() == "" ||
-		teams[1].GetName() != "Team 1" || teams[1].GetLeadAgentId() != teamLead || teams[1].GetBranch() != start.GetWorktreeBranch() ||
+		teams[1].GetName() != "Parser" || teams[1].GetLeadAgentId() != teamLead || teams[1].GetBranch() != start.GetWorktreeBranch() ||
 		!slices.Contains(teams[1].GetSprintIds(), sprintID) {
-		t.Fatalf("WatchTeams showed %v, want the project lead's team and Team 1 with its lead, branch and sprint.", teams)
+		t.Fatalf("WatchTeams showed %v, want the project lead's team and the Parser team with its lead, branch and sprint.", teams)
 	}
 	if sprint := f.sprint(t, project, sprintID); sprint.GetTeamId() != teams[1].GetId() {
-		t.Fatal("WatchSprints did not show the sprint in Team 1.")
+		t.Fatal("WatchSprints did not show the sprint in the Parser team.")
 	}
 	if agent := f.log.latest(builder); agent.GetTeamId() != teams[1].GetId() {
-		t.Fatal("The watch of agents did not show the builder in Team 1.")
+		t.Fatal("The watch of agents did not show the builder in the Parser team.")
 	}
 }

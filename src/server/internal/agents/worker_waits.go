@@ -16,18 +16,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// The waits of workers, issue 1904, first part. A worker with an open request waits for an
-// answer. A lead reads the wait in list_workers and read_worker, and hears of its waiting workers
-// together, in one notice, on a schedule.
-
-// The times of the wait notices. They stand in one place, so that a later setting can replace them.
-const (
-	// waitNoticeFirst is the time between the beginning of the oldest open wait of a lead's
-	// workers and the first notice to the lead. A wait answered sooner sends nothing.
-	waitNoticeFirst = 2 * time.Minute
-	// waitNoticeRepeat is the time between two notices to a lead while any of its workers waits.
-	waitNoticeRepeat = 15 * time.Minute
-)
+// Workers expose waits on demand. Only an unresolved permission that
+// the lead can answer gets a delayed board handoff.
+const waitNoticeFirst = 2 * time.Minute
 
 // waitTextBytes is the most bytes of a wait's short text.
 const waitTextBytes = 256
@@ -229,16 +220,6 @@ func waitText(text string) string {
 	return strings.TrimSpace(line)
 }
 
-// waitNoticeDue reports whether a lead whose workers wait gets a notice at now. first is when the
-// oldest open wait began, and told is the time of the lead's last notice in this run of waits, or
-// nil before the first one.
-func waitNoticeDue(first time.Time, told *time.Time, now time.Time, limits Limits) bool {
-	if told == nil {
-		return !now.Before(first.Add(limits.WaitFirst))
-	}
-	return !now.Before(told.Add(limits.WaitRepeat))
-}
-
 // waitingWorkerRows are the living workers of living leads, which may wait: a working worker for a
 // request, and any living worker at a dialog of its program (issue 1931). machineID limits them to
 // the leads of one machine, or is empty for every machine.
@@ -280,7 +261,7 @@ func (s *Service) waitingWorkers(ctx context.Context, q machines.Querier, machin
 	byLead, leadMachines := map[string][]WaitingWorker{}, map[string]string{}
 	for _, candidate := range candidates {
 		wait, ok := leadWait(waits[candidate.ID])
-		if !ok {
+		if !ok || wait.Dialog || wait.ID == "" {
 			continue
 		}
 		byLead[candidate.LeadID] = append(byLead[candidate.LeadID], WaitingWorker{
@@ -291,22 +272,12 @@ func (s *Service) waitingWorkers(ctx context.Context, q machines.Querier, machin
 	return byLead, leadMachines, nil
 }
 
-// waitMachines returns the machines of leads whose workers wait, and of leads that were told of a
-// wait, so that the sweep tells them or ends their run of waits.
 func (s *Service) waitMachines(ctx context.Context, q machines.Querier) ([]string, error) {
 	_, leadMachines, err := s.waitingWorkers(ctx, q, "")
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `
-SELECT DISTINCT l.machine_id FROM lead_wait_notices n JOIN agents l ON l.id = n.lead_id ORDER BY l.machine_id`)
-	if err != nil {
-		return nil, err
-	}
-	told, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
+	var told []string
 	for _, machine := range leadMachines {
 		told = append(told, machine)
 	}
@@ -314,88 +285,25 @@ SELECT DISTINCT l.machine_id FROM lead_wait_notices n JOIN agents l ON l.id = n.
 	return slices.Compact(told), nil
 }
 
-// watchWaits tells each lead of the machine of its waiting workers together, on the schedule of
-// waitNoticeDue. Only a request that the lead may answer counts. A lead whose workers no longer
-// wait for such a request ends its run of waits, and gets no notice.
-// The caller's write holds the machine's lock.
 func (s *Service) watchWaits(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time) error {
+	if s.WorkerBoard == nil {
+		return nil
+	}
 	byLead, _, err := s.waitingWorkers(ctx, tx, machineID)
 	if err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `
-SELECT n.lead_id, n.told_at FROM lead_wait_notices n JOIN agents l ON l.id = n.lead_id
-WHERE l.machine_id = $1 ORDER BY n.lead_id`, machineID)
-	if err != nil {
-		return err
-	}
-	type toldLead struct {
-		LeadID string
-		ToldAt time.Time
-	}
-	toldRows, err := pgx.CollectRows(rows, pgx.RowToStructByPos[toldLead])
-	if err != nil {
-		return err
-	}
-	told := map[string]time.Time{}
-	for _, row := range toldRows {
-		told[row.LeadID] = row.ToldAt
-		if len(byLead[row.LeadID]) == 0 {
-			if _, err := tx.Exec(ctx, "DELETE FROM lead_wait_notices WHERE lead_id = $1", row.LeadID); err != nil {
+	for lead, workers := range byLead {
+		for _, worker := range workers {
+			wait := worker.Wait
+			if checkedAt.Before(wait.AskedAt.Add(s.limits.WaitFirst)) {
+				continue
+			}
+			text := "Review permission request " + wait.ID + " with read_worker for " + worker.ID + " and decide with answer_worker."
+			if err := s.WorkerBoard.WorkerEvent(ctx, tx, worker.ID, lead, "", "permission/"+wait.ID, text, linkv1.PostKind_POST_KIND_BLOCKED); err != nil {
 				return err
 			}
 		}
 	}
-	leads := make([]string, 0, len(byLead))
-	for lead := range byLead {
-		leads = append(leads, lead)
-	}
-	slices.Sort(leads)
-	for _, lead := range leads {
-		waiting := byLead[lead]
-		first := waiting[0].Wait.AskedAt
-		for _, worker := range waiting[1:] {
-			if worker.Wait.AskedAt.Before(first) {
-				first = worker.Wait.AskedAt
-			}
-		}
-		var last *time.Time
-		if at, ok := told[lead]; ok {
-			last = &at
-		}
-		if !waitNoticeDue(first, last, checkedAt, s.limits) {
-			continue
-		}
-		delivered, err := s.tellWaits(ctx, tx, machineID, lead, waiting)
-		if err != nil {
-			return err
-		}
-		if !delivered {
-			continue
-		}
-		if _, err := tx.Exec(ctx, `
-INSERT INTO lead_wait_notices (lead_id, told_at) VALUES ($1, $2)
-ON CONFLICT (lead_id) DO UPDATE SET told_at = EXCLUDED.told_at`, lead, checkedAt); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-// tellWaits delivers the wait notice of a lead, which the Teams part composes, and reports whether
-// the lead received it. A wait notice never enters the queue of waiting notices, because the waits
-// that it names may change before the lead can receive it: when the lead cannot receive it now,
-// nothing is stored, and the next sweep makes a new one from the waits as they are then. The queue
-// of other notices is left as it is. Review findings 4 and 6 of issue 1904.
-func (s *Service) tellWaits(ctx context.Context, tx *store.Tx, machineID, lead string, waiting []WaitingWorker) (bool, error) {
-	if s.waitNotices == nil {
-		return true, nil
-	}
-	text, err := s.waitNotices(ctx, tx, WorkerChange{
-		Kind: WorkerWaiting, MachineID: machineID, WorkerID: waiting[0].ID, LeadID: lead, Waiting: &WaitingWorkers{Workers: waiting},
-	})
-	if err != nil || text == "" {
-		return err == nil, err
-	}
-	return s.deliverNoticeNow(ctx, tx, machineID, waitingNotice{LeadID: lead, WorkerID: waiting[0].ID, Origin: "notice", Text: text})
 }

@@ -116,11 +116,15 @@ func testImportInventory(t *testing.T, scenario string) {
 		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
 		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
 		if scenario == "outage" {
+			before := len(f.told)
 			if _, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=1"); err != nil {
 				return err
 			}
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
 				return err
+			}
+			if len(f.told) != before {
+				t.Fatal("browser outage woke the lead")
 			}
 			if _, err := PrepareImportReview(ctx, tx, lead, builder1); err == nil {
 				t.Fatal("started another reviewer during outage")
@@ -184,8 +188,14 @@ func testImportInventory(t *testing.T, scenario string) {
 		return
 	}
 	for i := 0; i < 3; i++ {
-		if err := b.resumeBrowserReview(t.Context(), func(context.Context) bool { return true }); err != nil {
-			t.Fatal(err)
+		before := len(f.told)
+		for range 2 {
+			if err := b.resumeBrowserReview(t.Context(), func(context.Context) bool { return true }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], lead+": ") {
+			t.Fatal("expected one reviewer retry after recovery", f.told[before:])
 		}
 		f.write("resume the original review", func(ctx context.Context, tx *store.Tx) error {
 			r, err := PrepareImportReview(ctx, tx, lead, builder1)

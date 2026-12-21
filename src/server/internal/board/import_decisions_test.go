@@ -94,8 +94,16 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 					if scenario == "malformed" {
 						finding = "missing verdict"
 					}
+					before := len(f.told)
 					if ok, err := b.ApplyImportReview(ctx, tx, builder2, finding); !ok || err != nil {
 						t.Fatal(ok, err)
+					}
+					target := builder1
+					if i == rounds-1 || scenario == "malformed" {
+						target = lead
+					}
+					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], target+": ") {
+						t.Fatal("wrong review recipient", i, f.told[before:])
 					}
 				}
 				if err = submit(); err == nil || !strings.Contains(err.Error(), importPaused) {
@@ -111,11 +119,15 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 					if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "execute"}); err == nil {
 						t.Fatal("agent authorized its own retry")
 					}
+					before := len(f.told)
 					if _, err := b.ownerMoveSprint(ctx, tx, first, "execute", false); err != nil {
 						return err
 					}
 					if _, err := b.ownerMoveSprint(ctx, tx, first, "execute", false); err == nil {
 						t.Fatal("replayed decision")
+					}
+					if len(f.told) != before+1 || !strings.HasPrefix(f.told[before], builder1+": ") {
+						t.Fatal("expected one owner-authorized retry on the active team", f.told[before:])
 					}
 					if err = submit(); err != nil {
 						return err

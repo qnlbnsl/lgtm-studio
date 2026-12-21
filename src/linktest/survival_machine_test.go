@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -30,8 +29,8 @@ import (
 //     session, with its worktree kept. The lead receives no notice of the
 //     worker's failure, and no agent carries lost_at.
 //   - SignedOut (V7): the stand-in is described as signed out. The automatic resume is refused, the
-//     agents are failed with "machine restarted" and carry lost_at, and the lead's notice of its
-//     worker waits for the lead's resume, as in sprint 9.
+//     agents are failed with "machine restarted" and carry lost_at, and the failure remains on
+//     the board, as in sprint 9.
 func TestSurvivalMachineRestart(t *testing.T) {
 	t.Run("Resumed", parallel(func(t *testing.T) { testSurvivalMachineRestart(t, true) }))
 	t.Run("SignedOut", parallel(func(t *testing.T) { testSurvivalMachineRestart(t, false) }))
@@ -69,14 +68,11 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 		return sprintFiveIdle(agent) && agent.ActiveTurn == nil
 	})
 	worktree := f.worktreeOf(t, worker).GetWorktreePath()
-	// The worker's turn end reaches the working lead as a notice. The message is held only after it.
-	steered := func(item *webv1.ThreadItem) bool {
-		return item.GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED
-	}
-	f.waitThread(t, lead, "the notice of the worker's turn steered into the lead's turn", func(items []*webv1.ThreadItem) bool {
-		return slices.ContainsFunc(sprintSevenNotices(items, worker), steered)
-	})
+	// Worker completion does not steer the lead before the owner's message.
 	notices := len(sprintSevenNotices(f.thread(t, lead), worker))
+	if notices != 0 {
+		t.Fatal("The worker's normal completion issued a message.")
+	}
 	f.release(t, leadStart, "hold-steer")
 	if _, err := f.message(t, lead, message); err != nil {
 		t.Fatalf("The message to the working lead was refused (%s).", connect.CodeOf(err))
@@ -134,8 +130,7 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 			t.Fatal("An agent was resumed while signed out, or lost the time of its loss.")
 		}
 	}
-	// The lead's notice of its worker's refused resume waits for the lead's own resume. A waiting
-	// notice is not in the thread until it is delivered.
+	// A refusal is a durable board event, even when the lead is unavailable.
 	if len(sprintSevenNotices(f.thread(t, lead), worker)) != notices {
 		t.Fatal("The lead's thread gained a notice of its worker before the lead's resume.")
 	}
@@ -146,11 +141,8 @@ func testSurvivalMachineRestart(t *testing.T, signedIn bool) {
 	if _, err := f.resume(t, lead, nil); err != nil {
 		t.Fatalf("The owner's resume of the lead was refused (%s).", connect.CodeOf(err))
 	}
-	f.waitThread(t, lead, "the waiting notice of the worker delivered after the lead's resume", func(items []*webv1.ThreadItem) bool {
-		heard := sprintSevenNotices(items, worker)
-		return len(heard) == notices+1 && (heard[notices].GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED ||
-			heard[notices].GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN)
-	})
+	f.idle(t, lead)
+	f.requireRefusedRecovery(t, lead, worker)
 }
 
 // testSurvivalResumedByItself checks V6 after the restart of the machine.
