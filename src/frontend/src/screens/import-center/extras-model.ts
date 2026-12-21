@@ -25,10 +25,7 @@ const cellOf = (estimates: ImportPartEstimate[], part: ImportPart, component: Ar
   const found = estimates.find(e => e.part === part && e.component === component.name);
   if (component.countsPartial) return { absent: 'partial' };
   if (found) return { estimate: { level: toLevel(found.complexity), low: found.minutesLow, high: found.minutesHigh, count: found.count } };
-  // Component libraries can have reusable views without a single route.
-  const library = /(^|\/)(ui|ui-kit|design-system|components)$/i.test(component.name)
-    || component.examples.some(path => /\.(tsx|jsx|vue|svelte)$/i.test(path) && !/\.(test|spec)\./i.test(path));
-  const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || library;
+  const available = part === ImportPart.TESTS ? component.tests > 0 : component.screens > 0 || component.hasInterfaceComponents;
   return { absent: available ? 'unknown' : 'none' };
 };
 
@@ -93,5 +90,5 @@ export function combine(items: Item[]): Combined | null {
 export function duration(low: number, high: number): string {
   if (high <= 90) return `${low}–${high} min`;
   const hours = (minutes: number) => String(Math.round(minutes / 6) / 10).replace(/\.0$/, '');
-  return `${hours(low)}–${hours(high)} h`;
+  return hours(low) === hours(high) ? `${low}–${high} min` : `${hours(low)}–${hours(high)} h`;
 }

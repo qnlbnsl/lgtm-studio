@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { create } from '@bufbuild/protobuf';
 import { ArchitectureComponentSchema, ImportPart, ImportPartEstimateSchema } from '@lgtm/api/checkouts';
-import { combine, componentsOf, eligible, estimateOf, itemsOf, keyOf } from '../src/screens/import-center/extras-model';
+import { combine, componentsOf, duration, eligible, estimateOf, itemsOf, keyOf } from '../src/screens/import-center/extras-model';
 
 test('Only the chosen product and one copy of its shared kit can enter Extras', () => {
   const web = create(ArchitectureComponentSchema, { name: 'apps/web', tests: 5, countsPartial: true });
-  const kit = create(ArchitectureComponentSchema, { name: 'packages/ui', examples: ['packages/ui/Button.tsx'] });
+  const kit = create(ArchitectureComponentSchema, { name: 'packages/widgets', examples: ['a.ts', 'b.ts', 'c.ts', 'd.ts'], hasInterfaceComponents: true });
   const service = create(ArchitectureComponentSchema, { name: 'services/api', tests: 4 });
   const rows = componentsOf([web, service, kit, kit], [], {
     paths: new Set([web.name, kit.name]), shared: new Set([kit.name]), pending: false,
@@ -25,6 +25,7 @@ test('A short suite keeps its bounds and a partial count suppresses the whole es
     create(ArchitectureComponentSchema, { name: 'a', tests: 1 }),
     create(ArchitectureComponentSchema, { name: 'b', tests: 1, countsPartial: true }),
   ], [create(ImportPartEstimateSchema, { component: 'a', part: ImportPart.TESTS, count: 1, minutesLow: 1, minutesHigh: 2 })]);
+  expect(duration(95, 96)).toBe('95–96 min');
   const picked = new Set(['a:tests']);
   expect(combine(itemsOf(rows, picked))).toMatchObject({ low: 1, high: 2 });
   picked.add('b:tests');

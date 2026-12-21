@@ -391,6 +391,15 @@ func (b *Board) agreeEndResult(ctx context.Context, tx *store.Tx, req *webv1.Agr
 	if err != nil {
 		return err
 	}
+	if p.Import && stage.PhaseID == "define" {
+		var pending bool
+		if err := tx.QueryRow(ctx, `SELECT import_start_commit IS NOT NULL AND import_extras='' FROM projects WHERE id=$1 FOR UPDATE`, p.ID).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return ownerError{code: codeFailedPrecondition, sentence: "The import is waiting for the Extras decision."}
+		}
+	}
 	var current int
 	if err := tx.QueryRow(ctx, "SELECT end_result_revision FROM project_stages WHERE project_id = $1", p.ID).Scan(&current); err != nil {
 		return err

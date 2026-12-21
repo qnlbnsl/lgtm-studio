@@ -1299,6 +1299,8 @@ message AddonFolderReply {
 message RepositoryScan {
   // Omit source discovery and test definitions for the entry check.
   bool setup_only = 1;
+  // Scan the committed tree of the import source, independently of the index and working files.
+  bool import_snapshot = 2;
 }
 
 // CommitSetup is limited to the versioned Studio document.

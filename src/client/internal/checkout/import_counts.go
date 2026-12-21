@@ -98,7 +98,7 @@ func screenCandidate(file string, isTest bool) bool {
 
 // countTestsAndScreens fills the counts of every component. A component whose candidate files were
 // not all read has partial counts, and it gets no estimate for tests or screens.
-func (c *Checkout) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string) {
+func (source scanSource) countTestsAndScreens(ctx context.Context, inv *web.RepositoryInventory, groups map[string]*web.ArchitectureComponent, files []string, sources map[string]string) {
 	queues := map[string][]string{}
 	var order []string
 	for _, file := range files {
@@ -129,17 +129,14 @@ func (c *Checkout) countTestsAndScreens(ctx context.Context, inv *web.Repository
 			file := queue[round]
 			// Every attempt counts against both limits, and a read never goes past what is left of the budget.
 			read++
-			cost := int64(1 << 10)
-			if info, err := c.root.Lstat(file); err == nil {
-				cost = min(info.Size(), countFileBytes)
-			}
+			cost := min(source.size(file), int64(countFileBytes))
 			if cost > int64(budget) {
 				g.CountsPartial = true
 				budget = 0
 				continue
 			}
 			budget -= int(cost)
-			b := c.sampleSource(file, min(countFileBytes, cost))
+			b := source.sample(file, min(countFileBytes, cost))
 			if b == nil {
 				g.CountsPartial = true
 				continue

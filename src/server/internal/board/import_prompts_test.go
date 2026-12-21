@@ -36,6 +36,12 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			}
 		}
 		checkPolicy(first.Text)
+		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err == nil || !strings.Contains(err.Error(), "Extras") {
+			t.Fatal("premature approval", err)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1'`); err != nil {
+			return err
+		}
 		for _, tc := range []struct{ choice, run, want string }{
 			{"discover", "", "Document commands without a run"},
 			{"configure", "", "Save settings without a run"},

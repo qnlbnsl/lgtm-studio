@@ -31,6 +31,13 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
 		t.Fatal("cross-project lookup allowed")
 	}
+	if !slices.Contains(importing.names(), "ask_owner") || !slices.Contains(importing.names(), "run_tests") {
+		t.Fatal("missing import lead tool")
+	}
+	req, refusal = toolRequest("ask_owner", json.RawMessage(`{"question":"Which product is active?","import_choice":"products","options":[{"label":"Site","description":"The active product.","component_paths":["apps/web"]}],"active_products":["Site"]}`))
+	if refusal != "" || len(req.GetAskOwner().GetOptions()) != 1 || !slices.Equal(req.GetAskOwner().Options[0].ComponentPaths, []string{"apps/web"}) {
+		t.Fatal(req, refusal)
+	}
 	req, refusal = toolRequest("run_tests", json.RawMessage(`{"scope":"all","suites":["frontend"]}`))
 	if refusal != "" || !slices.Equal(req.GetRunTests().GetSuites(), []string{"frontend"}) {
 		t.Fatal(req, refusal)

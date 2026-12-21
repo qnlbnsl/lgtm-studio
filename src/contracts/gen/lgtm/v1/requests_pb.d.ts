@@ -11,6 +11,7 @@ import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { ImportExtras } from "./projects_pb.js";
+import type { RepositoryInventory } from "./checkouts_pb.js";
 
 /**
  * Describes the file lgtm/v1/requests.proto.
@@ -1341,6 +1342,67 @@ export declare type FinishImportExtrasResponse = Message<"lgtm.v1.FinishImportEx
 export declare const FinishImportExtrasResponseSchema: GenMessage<FinishImportExtrasResponse>;
 
 /**
+ * The direct import whose inventory the owner needs.
+ *
+ * @generated from message lgtm.v1.GetImportExtrasInventoryRequest
+ */
+export declare type GetImportExtrasInventoryRequest = Message<"lgtm.v1.GetImportExtrasInventoryRequest"> & {
+  /**
+   * The import project identifier.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportExtrasInventoryRequest.
+ * Use `create(GetImportExtrasInventoryRequestSchema)` to create a new message.
+ */
+export declare const GetImportExtrasInventoryRequestSchema: GenMessage<GetImportExtrasInventoryRequest>;
+
+/**
+ * Only the components of the confirmed products are returned.
+ *
+ * @generated from message lgtm.v1.GetImportExtrasInventoryResponse
+ */
+export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImportExtrasInventoryResponse"> & {
+  /**
+   * Absent until the owner confirms Products, including a single product.
+   *
+   * @generated from field: lgtm.v1.RepositoryInventory inventory = 1;
+   */
+  inventory?: RepositoryInventory | undefined;
+
+  /**
+   * The confirmed component paths, including shared dependencies once each.
+   *
+   * @generated from field: repeated string component_paths = 2;
+   */
+  componentPaths: string[];
+
+  /**
+   * Paths used by several products in the original checklist.
+   *
+   * @generated from field: repeated string shared_paths = 3;
+   */
+  sharedPaths: string[];
+
+  /**
+   * True while product discovery or its confirmation is outstanding.
+   *
+   * @generated from field: bool products_pending = 4;
+   */
+  productsPending: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportExtrasInventoryResponse.
+ * Use `create(GetImportExtrasInventoryResponseSchema)` to create a new message.
+ */
+export declare const GetImportExtrasInventoryResponseSchema: GenMessage<GetImportExtrasInventoryResponse>;
+
+/**
  * LeadGrantKind names one grant of a project's lead. Stage 2, part 9, sprint I.
  *
  * @generated from enum lgtm.v1.LeadGrantKind
@@ -1703,6 +1765,16 @@ export declare const RequestService: GenService<{
     methodKind: "unary";
     input: typeof AnswerRequestRequestSchema;
     output: typeof AnswerRequestResponseSchema;
+  },
+  /**
+   * Returns the recorded starting scan and durable product resolution for the Extras step.
+   *
+   * @generated from rpc lgtm.v1.RequestService.GetImportExtrasInventory
+   */
+  getImportExtrasInventory: {
+    methodKind: "unary";
+    input: typeof GetImportExtrasInventoryRequestSchema;
+    output: typeof GetImportExtrasInventoryResponseSchema;
   },
   /**
    * Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.

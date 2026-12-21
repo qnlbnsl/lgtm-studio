@@ -1,5 +1,6 @@
 rpc lgtm.v1.RequestService.WatchRequests lgtm.v1.WatchRequestsRequest stream lgtm.v1.WatchRequestsResponse
 rpc lgtm.v1.RequestService.AnswerRequest lgtm.v1.AnswerRequestRequest lgtm.v1.AnswerRequestResponse
+rpc lgtm.v1.RequestService.GetImportExtrasInventory lgtm.v1.GetImportExtrasInventoryRequest lgtm.v1.GetImportExtrasInventoryResponse
 rpc lgtm.v1.RequestService.FinishImportExtras lgtm.v1.FinishImportExtrasRequest lgtm.v1.FinishImportExtrasResponse
 rpc lgtm.v1.RequestService.WatchPermissionSettings lgtm.v1.WatchPermissionSettingsRequest stream lgtm.v1.WatchPermissionSettingsResponse
 rpc lgtm.v1.RequestService.SetPermissionSettings lgtm.v1.SetPermissionSettingsRequest lgtm.v1.SetPermissionSettingsResponse
@@ -195,3 +196,10 @@ message lgtm.v1.FinishImportExtrasResponse
   1 extras lgtm.v1.ImportExtras
   2 tests_as_you_go bool
   3 screens_as_you_go bool
+message lgtm.v1.GetImportExtrasInventoryRequest
+  1 project_id string
+message lgtm.v1.GetImportExtrasInventoryResponse
+  1 inventory lgtm.v1.RepositoryInventory
+  2 component_paths string repeated
+  3 shared_paths string repeated
+  4 products_pending bool

@@ -212,6 +212,11 @@ export async function deleteProject(projectId: string): Promise<void> {
   await change('delete:' + projectId, (scope, options) => scope.clients.projects.deleteProject({ projectId }, options));
 }
 
+/** The server resolves the recorded folder and starting revision from the project. */
+export function importExtrasInventory(projectId: string) {
+  return read((scope, options) => scope.clients.requests.getImportExtrasInventory({ projectId }, options));
+}
+
 /** A retry of an identical Finish reuses its request key. */
 export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>, testsAsYouGo: boolean, screensAsYouGo: boolean) {
   const decision = { projectId, extras, testsAsYouGo, screensAsYouGo };

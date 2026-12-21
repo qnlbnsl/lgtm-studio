@@ -33,6 +33,15 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if extras != "" && req.ImportChoice != "environment" {
 		return askInvalid("The owner confirmed Extras. Reuse read_import_extras for tests, coverage, design and previews. Ask a separate question only for a new decision.")
 	}
+	if req.ImportChoice != "products" {
+		product, err := resolvedProducts(ctx, tx, project)
+		if err != nil {
+			return err
+		}
+		if product == nil {
+			return askInvalid("Record products first, even for one product. Wait for confirmation before other import choices.")
+		}
+	}
 	if parts != "" && req.ImportChoice != "products" {
 		selected := strings.Split(parts, ",")
 		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
@@ -78,10 +87,13 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	form.ImportChoice = req.ImportChoice
 	switch req.ImportChoice {
 	case "products", "previews":
-		if len(req.Options) < 2 {
-			return askInvalid("Give at least two distinct options with a short reason for each. Omit the question for a single product.")
+		if len(req.Options) == 0 || req.ImportChoice == "previews" && len(req.Options) < 2 {
+			return askInvalid("Give each product an option, including a single product. Previews require two distinct options.")
 		}
 		q.Multiple = req.ImportChoice == "products"
+		if q.Multiple {
+			q.OwnText = false
+		}
 		q.Header = "Which products should Studio import?"
 		if !q.Multiple {
 			if req.Multiple {
@@ -91,6 +103,9 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 		}
 		labels := map[string]bool{}
 		for _, option := range req.Options {
+			if req.ImportChoice == "products" && len(option.ComponentPaths) == 0 {
+				return askInvalid("Each product needs its tracked component_paths, including shared dependencies.")
+			}
 			if len(option.ComponentPaths) > 32 || req.ImportChoice != "products" && len(option.ComponentPaths) > 0 {
 				return askInvalid("Only product options can list up to 32 component paths.")
 			}

@@ -5077,8 +5077,10 @@ type ArchitectureComponent struct {
 	// True when the scan could not read every test file or screen candidate of the component. Its counts are then
 	// a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
 	CountsPartial bool `protobuf:"varint,8,opt,name=counts_partial,json=countsPartial,proto3" json:"counts_partial,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// At least one tracked, non-test view file supplies interface components, even without routes.
+	HasInterfaceComponents bool `protobuf:"varint,9,opt,name=has_interface_components,json=hasInterfaceComponents,proto3" json:"has_interface_components,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *ArchitectureComponent) Reset() {
@@ -5163,6 +5165,13 @@ func (x *ArchitectureComponent) GetScreens() uint32 {
 func (x *ArchitectureComponent) GetCountsPartial() bool {
 	if x != nil {
 		return x.CountsPartial
+	}
+	return false
+}
+
+func (x *ArchitectureComponent) GetHasInterfaceComponents() bool {
+	if x != nil {
+		return x.HasInterfaceComponents
 	}
 	return false
 }
@@ -6234,7 +6243,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xee\x01\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\xa8\x02\n" +
 	"\x15ArchitectureComponent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6243,7 +6252,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\fdependencies\x18\x05 \x03(\tR\fdependencies\x12\x14\n" +
 	"\x05tests\x18\x06 \x01(\rR\x05tests\x12\x18\n" +
 	"\ascreens\x18\a \x01(\rR\ascreens\x12%\n" +
-	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\"\xf0\x01\n" +
+	"\x0ecounts_partial\x18\b \x01(\bR\rcountsPartial\x128\n" +
+	"\x18has_interface_components\x18\t \x01(\bR\x16hasInterfaceComponents\"\xf0\x01\n" +
 	"\x12ImportPartEstimate\x12'\n" +
 	"\x04part\x18\x01 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +

@@ -4,3 +4,5 @@ ALTER TABLE projects ADD COLUMN import_tests_as_you_go boolean NOT NULL DEFAULT 
 ALTER TABLE projects ADD COLUMN import_screens_as_you_go boolean NOT NULL DEFAULT false;
 -- An empty value means Finish has not committed a path, cells and baseline suite keys yet.
 ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
+-- The starting scan of the recorded folder, before the owner selects any extras.
+ALTER TABLE projects ADD COLUMN import_extras_inventory TEXT NOT NULL DEFAULT '';

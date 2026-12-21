@@ -4,13 +4,12 @@ import { update } from '../../lib';
 import { finishImportExtras } from '../../server/settings';
 import { t } from '../../texts';
 import type { Project, State } from '../../types';
-import { isServerRequest } from '../../thread';
 import { ImportPart } from '@lgtm/api/checkouts';
 import { ImportExtras_Path } from '@lgtm/api/projects';
 import type { ProductScope } from './extras-model';
 
-/** The recorded Products checklist, never its suggestions. An open question blocks Finish. */
-export function productScope(s: State, project: Project): ProductScope | undefined {
+/** Sample mode keeps its Products checklist in local requests. */
+export function sampleProductScope(s: State, project: Project): ProductScope | undefined {
   const questions = s.requests.filter(r => r.project === project.id && r.kind === 'question' && r.importChoice === 'products');
   if (questions.some(r => r.status === 'open')) return { pending: true, paths: new Set(), shared: new Set() };
   const request = questions.filter(r => r.status === 'answered').sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -23,15 +22,9 @@ export function productScope(s: State, project: Project): ProductScope | undefin
       if (selected) paths.add(path);
     }
   };
-  if (isServerRequest(request)) {
-    const { body, answer } = request.record;
-    const selected = answer?.answer.case === 'answers' ? answer.answer.value.answers[0]?.options : undefined;
-    if (body.case === 'question') body.value.questions[0]?.options.forEach((o, i) => add(o.componentPaths, !!selected?.includes(i)));
-  } else {
-    const selected = request.answer?.split(', ');
-    if (!request.options?.length) return;
-    request.options.forEach(o => add(o.paths ?? [], !!selected?.includes(o.label)));
-  }
+  const selected = request.answer?.split(', ');
+  if (!request.options?.length) return;
+  request.options.forEach(o => add(o.paths ?? [], !!selected?.includes(o.label)));
   return { paths, shared, pending: false };
 }
 

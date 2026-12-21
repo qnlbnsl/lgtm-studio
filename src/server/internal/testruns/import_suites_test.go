@@ -14,14 +14,19 @@ func TestSelectedSuites(t *testing.T) {
 		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_TESTS},
 		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_INTERFACE, Selected: true},
 	}}
-	e.Suites = SelectedSuites([]Suite{
-		{Key: "frontend", Paths: []string{"apps/web/**"}},
-		{Key: "service", Paths: []string{"services/api/**"}},
-		{Key: "other", Paths: []string{"apps/web-admin/**"}},
-		{Key: "both", Paths: []string{"apps/web/**", "services/api/**"}},
-		{Key: "unmapped"},
-		{Key: "global", Paths: []string{"**/*.go"}},
-	}, e.Cells)
+	d, err := ParseDefinition(`{"suites":[
+      {"key":"frontend","kind":"go","paths":["services/api/**"],"go":{"packages":["./apps/web/...","./apps/web/cmd"]}},
+      {"key":"service","kind":"go","paths":["apps/web/**"],"go":{"packages":["./services/api/..."]}},
+      {"key":"global","kind":"go","paths":["apps/web/**"],"go":{"packages":["./..."]}},
+      {"key":"default","kind":"go","paths":["apps/web/**"]},
+      {"key":"mixed","kind":"go","go":{"packages":["./apps/web","./services/api"]}},
+      {"key":"whole","kind":"command","paths":["apps/web/**"],"command":{"whole":"make test"}},
+      {"key":"browser","kind":"playwright","paths":["apps/web/**"]}
+    ]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Suites = SelectedSuites(d.Suites, e.Cells)
 	if !slices.Equal(e.Suites, []string{"frontend"}) {
 		t.Fatal(e.Suites)
 	}
@@ -34,7 +39,21 @@ func TestSelectedSuites(t *testing.T) {
 			t.Fatal("scope expanded", bad)
 		}
 	}
-	if !matchingBaseline(string(raw), []string{"frontend"}) || matchingBaseline("{}", nil) {
+	if !matchingBaseline(string(raw), []string{"frontend"}) || matchingBaseline("{}", nil) || matchingBaseline("", nil) {
 		t.Fatal("filter mismatch")
+	}
+}
+
+func TestSelectedPackageBoundaries(t *testing.T) {
+	paths := map[string]bool{"apps": true, "apps/web": true, "apps/web/admin": false, "Root": true}
+	for _, pattern := range []string{"./...", "./apps/...", "./apps/excluded", "./apps/web/...", "./apps/web/admin", "./apps/web-admin/...", "apps/web", "./apps/web/../../api", "./apps/web/.../x", "./apps/web/..", "./apps/web/../other", "./apps/web/./other"} {
+		if selectedPackage(pattern, paths) {
+			t.Error("unbounded package", pattern)
+		}
+	}
+	for _, pattern := range []string{".", "./apps/web", "./apps/web/cmd/..."} {
+		if !selectedPackage(pattern, paths) {
+			t.Error("bounded package", pattern)
+		}
 	}
 }

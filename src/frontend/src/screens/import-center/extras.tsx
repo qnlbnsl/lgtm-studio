@@ -2,43 +2,62 @@
 // The design is docs/specs/2026-12-20-import-wizard/ (mockups c.png, c-empty.png and c-go.png). The three paths are
 // exclusive and the step opens on Choose now. Whether paths can be mixed, and which one the step opens on, are open
 // questions of the owner, so both are kept easy to change: the mode is one value, and `INITIAL_MODE` sets the opening.
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { StepProps } from './index';
 import { Icon, cx } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtras_Path } from '@lgtm/api/projects';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { useInventory } from '../repository-import';
-import { filesOffered } from '../../server/checkouts';
+import { importExtrasInventory } from '../../server/settings';
 import {
   CAPS, combine, componentsOf, eligible, estimateOf, itemsOf, keyOf, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { sampleExtras } from './extras-sample';
-import { productScope, storeChoice } from './extras-answers';
+import { sampleProductScope, storeChoice } from './extras-answers';
 import { CAP_ICON, CellPanel, Complexity, GoPanel, Time, absentText, capName, countText } from './extras-parts';
 import '../../css/import-extras.css';
 
 type Mode = 'now' | 'go';
 const INITIAL_MODE: Mode = 'now';
 
-/** The components of the repository with their estimates: the scan on the server, or a sample repository. */
-function useExtras({ s, project }: StepProps): { components: ExtrasComponent[]; offered: boolean; loading: boolean } {
-  const repo = s.repos.find(r => r.id === project.repo);
-  const folder = (repo?.folderRecords?.find(f => f.clientId === project.machine) ?? repo?.folderRecords?.[0])?.id ?? '';
-  const inventory = useInventory(s.server.agentMode ? folder : '');
-  const real = inventory.data?.inventory;
-  const scope = productScope(s, project);
-  const components = useMemo(() => s.server.agentMode
-    ? real ? componentsOf(real.components, real.estimates, scope) : []
-    : scope ? sampleExtras.filter(c => scope.paths.has(c.path)).map(c => ({ ...c, shared: scope.shared.has(c.path) }))
-      : sampleExtras, [s.server.agentMode, real, scope]);
-  return { components, offered: !s.server.agentMode || filesOffered(), loading: !!scope?.pending || !!s.server.agentMode && inventory.loading };
+type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: ExtrasComponent[] };
+
+/** Live request changes trigger a refresh, but never decide which paths are in scope. */
+function useExtras({ s, project }: StepProps) {
+  const [attempt, retry] = useState(0);
+  const remote = s.server.agentMode;
+  const products = s.requests.find(r => r.project === project.id && r.importChoice === 'products');
+  const key = useMemo(() => ({ id: project.id, remote }), [project.id, remote, products?.id, products?.status, attempt]);
+  const [response, setResponse] = useState<{ key: typeof key; scan: Scan }>();
+  useEffect(() => {
+    if (!key.remote) return;
+    let current = true;
+    const publish = (status: Scan['status'], components: ExtrasComponent[] = []) => {
+      if (current) setResponse({ key, scan: { status, components } });
+    };
+    importExtrasInventory(key.id).then(result => {
+      if (result.productsPending) return publish('pending');
+      if (!result.inventory) return publish('failed');
+      publish('ready', componentsOf(result.inventory.components, result.inventory.estimates, {
+        paths: new Set(result.componentPaths), shared: new Set(result.sharedPaths), pending: false,
+      }));
+    }).catch(() => publish('failed'));
+    return () => { current = false; };
+  }, [key]);
+  if (remote) {
+    const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [] };
+    return { ...scan, refresh: () => retry(n => n + 1) };
+  }
+  const scope = sampleProductScope(s, project);
+  const components = scope ? sampleExtras.filter(c => scope.paths.has(c.path)).map(c => ({ ...c, shared: scope.shared.has(c.path) })) : sampleExtras;
+  return { components, status: scope?.pending ? 'pending' as const : 'ready' as const, refresh: undefined };
 }
 
 export function ExtrasStep(props: StepProps) {
   const { s, project, next } = props;
   const repoName = s.repos.find(r => r.id === project.repo)?.name ?? '';
-  const { components, offered, loading } = useExtras(props);
+  const { components, status, refresh } = useExtras(props);
+  const unavailable = status !== 'ready';
   const saved = project.importExtras;
   const [mode, setMode] = useState<Mode>(saved?.path === ImportExtras_Path.AS_YOU_GO ? 'go' : INITIAL_MODE);
   const [selected, setSelected] = useState<ReadonlySet<string> | undefined>();
@@ -54,7 +73,7 @@ export function ExtrasStep(props: StepProps) {
     : selected ?? everything;
   const items = itemsOf(components, chosen);
   const total = combine(items);
-  const hasGrid = offered && components.length > 0;
+  const hasGrid = components.length > 0;
   const toggle = (key: string) => {
     const copy = new Set(chosen);
     if (!copy.delete(key)) copy.add(key);
@@ -62,6 +81,7 @@ export function ExtrasStep(props: StepProps) {
   };
 
   const finish = async (path: ImportExtras_Path) => {
+    if (unavailable || busy || saved) return;
     setBusy(true); setFailed(false);
     const go = path === ImportExtras_Path.AS_YOU_GO;
     const picked = path === ImportExtras_Path.CHOOSE_NOW ? chosen : new Set<string>();
@@ -93,7 +113,11 @@ export function ExtrasStep(props: StepProps) {
         </div>
       </div>
 
-      {mode === 'now' && (hasGrid
+      {unavailable && <div class="ex-note" role={status === 'failed' ? 'alert' : 'status'}>
+        <p>{t(status === 'failed' ? 'import_center.extras.scan_failed' : status === 'pending' ? 'import_center.extras.products_pending' : 'import_center.extras.scanning')}</p>
+        {refresh && status !== 'loading' && <button type="button" class="btn" onClick={refresh}>{t('import_center.extras.retry')}</button>}
+      </div>}
+      {!unavailable && mode === 'now' && (hasGrid
         ? <>
           <div class="ex-table" role="table" aria-label={t('import_center.extras.grid')}>
             <div class="ex-tr ex-th" role="row">
@@ -133,9 +157,9 @@ export function ExtrasStep(props: StepProps) {
             </> : <p class="ex-muted">{t(items.length ? 'import_center.extras.unknown' : 'import_center.extras.empty')}</p>}
           </div>
         </>
-        : <p class="ex-note">{loading ? t('import_center.extras.scanning') : t('import_center.extras.no_estimates')}</p>)}
+        : <p class="ex-note">{t('import_center.extras.no_estimates')}</p>)}
 
-      {mode === 'go' && <div class="ex-go">
+      {!unavailable && mode === 'go' && <div class="ex-go">
         {CAPS.map(cap => <div key={cap} class={cx('ex-go-row', { on: goOn[cap], focus: goFocus === cap && !!focus })}>
           <button type="button" role="switch" disabled={busy || !!saved} aria-checked={goOn[cap]} class="ex-switch" aria-label={capName(cap)}
             onClick={() => setGoOn({ ...goOn, [cap]: !goOn[cap] })}><i /></button>
@@ -151,7 +175,7 @@ export function ExtrasStep(props: StepProps) {
 
     <aside class="ex-side" aria-label={t('import_center.extras.panel')}>
       <div class="ex-side-body">
-        {mode === 'now'
+        {unavailable ? null : mode === 'now'
           ? shownComponent && shown ? <CellPanel component={shownComponent} cap={shown.cap} on={chosen.has(shown.key)} repo={repoName} />
             : <p class="ex-note">{t('import_center.extras.no_estimates')}</p>
           : <GoPanel cap={goFocus} on={goOn[goFocus]} repo={repoName} components={goNames(goFocus)} />}
@@ -160,7 +184,7 @@ export function ExtrasStep(props: StepProps) {
             {t(chosen.has(shown.key) ? 'import_center.extras.remove' : 'import_center.extras.add')}</button>)}
       </div>
       <footer class="ex-foot">
-        {mode === 'now'
+        {unavailable ? null : mode === 'now'
           ? <div class="ex-foot-sum"><b>{saved?.path === ImportExtras_Path.SKIP ? t('import_center.extras.skipped') : t('import_center.extras.selected', { count: items.length })}</b>
             {total && <><Complexity level={total.level} /><Time low={total.low} high={total.high} /></>}</div>
           : <div class="ex-foot-sum"><b>{t('import_center.extras.nothing_up_front')}</b></div>}
@@ -169,11 +193,11 @@ export function ExtrasStep(props: StepProps) {
           {saved ? <button type="button" class="btn primary" onClick={next}>{t('import_center.extras.progress')}</button>
             : <>
               {mode === 'now'
-                ? <button type="button" class="btn primary" disabled={busy || loading || !items.length} onClick={() => finish(ImportExtras_Path.CHOOSE_NOW)}>
+                ? <button type="button" class="btn primary" disabled={busy || unavailable || !items.length} onClick={() => finish(ImportExtras_Path.CHOOSE_NOW)}>
                   {items.length ? t('import_center.extras.start_now', { count: items.length }) : t('import_center.extras.nothing_selected')}</button>
-                : <button type="button" class="btn primary" disabled={busy || loading || !(goOn.tests || goOn.ui)} onClick={() => finish(ImportExtras_Path.AS_YOU_GO)}>
+                : <button type="button" class="btn primary" disabled={busy || unavailable || !(goOn.tests || goOn.ui)} onClick={() => finish(ImportExtras_Path.AS_YOU_GO)}>
                   {goOn.tests || goOn.ui ? t('import_center.extras.start_go') : t('import_center.extras.nothing_on')}</button>}
-              <button type="button" class="btn ghost ex-skip" disabled={busy || loading} onClick={() => finish(ImportExtras_Path.SKIP)}>{t('import_center.extras.skip')}</button>
+              <button type="button" class="btn ghost ex-skip" disabled={busy || unavailable} onClick={() => finish(ImportExtras_Path.SKIP)}>{t('import_center.extras.skip')}</button>
             </>}
         </div>
       </footer>

@@ -142,8 +142,15 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		return nil, errNotWaiting
 	}
 
-	if err := checkProductCells(ctx, tx, id, e); err != nil {
+	inventory, err := readExtrasInventory(ctx, tx, id)
+	if err != nil {
 		return nil, err
+	}
+	if inventory.ProductsPending || inventory.Inventory == nil {
+		return nil, errNotWaiting
+	}
+	if !matchesInventory(inventory.Inventory, e.Cells) {
+		return nil, errNotOffered
 	}
 	allowed := strings.Split(parts, ",")
 	hasTests := len(selectedPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
@@ -190,7 +197,7 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 
 	if a := extrasAnswer(kind, e); a != nil {
 		answer := &web.AnswerRequestRequest{RequestId: request, Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{a}}}}
-		if _, err := s.answerInWrite(ctx, tx, answer); err != nil {
+		if _, err := s.answerInWrite(ctx, tx, answer, id); err != nil {
 			return nil, err
 		}
 	} else if kind == "" && s.notifyExtras != nil {
@@ -244,43 +251,6 @@ func extrasAnswer(kind string, e *web.ImportExtras) *web.QuestionAnswer {
 			text = "The product runs with sample data for the selected components only. Any different strategy requires a separate owner decision."
 		}
 		return &web.QuestionAnswer{Text: &text}
-	}
-	return nil
-}
-
-// A stale watch must not reintroduce an excluded product. The import choice
-// remains authoritative even if the website's closed-request window has moved on.
-func checkProductCells(ctx context.Context, tx *store.Tx, project string, e *web.ImportExtras) error {
-	var id string
-	err := tx.QueryRow(ctx, `SELECT request_id FROM import_choices WHERE project_id=$1 AND kind='products'`, project).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	record, found, err := readOne(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	questions := record.GetQuestion().GetQuestions()
-	answers := record.GetAnswer().GetAnswers().GetAnswers()
-	if !found || record.GetProjectId() != project || len(questions) != 1 || len(answers) != 1 {
-		return errNotWaiting
-	}
-	allowed := map[string]bool{}
-	for _, i := range answers[0].Options {
-		if int(i) >= len(questions[0].Options) {
-			return errNotOffered
-		}
-		for _, path := range questions[0].Options[i].ComponentPaths {
-			allowed[path] = true
-		}
-	}
-	for _, cell := range e.Cells {
-		if !allowed[cell.Component] {
-			return errNotOffered
-		}
 	}
 	return nil
 }

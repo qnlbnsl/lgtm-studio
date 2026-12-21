@@ -9,12 +9,18 @@ import (
 )
 
 func TestImportScopeChoices(t *testing.T) {
+	products := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site.", ComponentPaths: []string{"legacy"}}, {Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}}}
 	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
 	makeForm := func(r *linkv1.AskOwnerRequest) *linkv1.QuestionAsked {
 		return &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Choose", Options: r.Options, OwnText: true}}}
 	}
+	single := &linkv1.AskOwnerRequest{ImportChoice: "products", Options: products[:1]}
+	form := makeForm(single)
+	if err := shapeImportForm(single, form); err != nil || form.Questions[0].OwnText {
+		t.Fatal("single product confirmation", err)
+	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site"}},
 		{ImportChoice: "coverage"},
 		{ImportChoice: "environment"}, {ImportChoice: "testing"},
 		{ImportChoice: "design_source"},
@@ -55,10 +61,10 @@ func TestImportScopeChoices(t *testing.T) {
 		}
 	}
 	for _, r := range []*linkv1.AskOwnerRequest{
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Unknown"}},
-		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site", "Site"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Unknown"}},
+		{ImportChoice: "products", Options: products, ActiveProducts: []string{"Site", "Site"}},
 		{ImportChoice: "products", Options: options[:1]},
-		{ImportChoice: "products", Options: []*linkv1.QuestionOption{options[0], options[0]}},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{products[0], products[0]}},
 		{ImportChoice: "previews", Options: options, Multiple: true},
 		{ImportChoice: "coverage", Options: options},
 		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},

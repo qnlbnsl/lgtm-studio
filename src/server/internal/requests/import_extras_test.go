@@ -63,9 +63,10 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	lead := f.agent(t, "", levelAsk)
 	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
 	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
-	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head' WHERE id=$1`, f.project)
-	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
-	delivery := errors.New("delivery failed")
+	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',import_extras_inventory='{"head":"head"}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `CREATE TABLE test_definitions(repository_id text PRIMARY KEY,definition text,sha256 bytea)`)
+	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id,test_definition) VALUES($1,'{"suites":[{"key":"web","kind":"go","go":{"packages":["./apps/web/..."]}}]}')`, f.project)
+	var delivery error
 	var sent int
 	f.service.SetAgentMessages(func(context.Context, *store.Tx, string, string, string, string) error {
 		if delivery == nil {
@@ -75,10 +76,6 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	})
 	ask := func(kind string) (string, error) {
 		return f.askOwner(t, lead, &link.AskOwnerRequest{ImportChoice: kind, Question: "What should this import include?"})
-	}
-	id, err := ask("coverage")
-	if err != nil {
-		t.Fatal(err)
 	}
 	msg := &web.FinishImportExtrasRequest{ProjectId: f.project, Extras: &web.ImportExtras{Path: web.ImportExtras_PATH_SKIP}}
 	finish := func() error {
@@ -90,6 +87,34 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 			return err
 		})
 	}
+	if err := finish(); err == nil {
+		t.Fatal("accepted Extras before product discovery")
+	}
+	if _, err := ask("coverage"); err == nil {
+		t.Fatal("asked about scope before products")
+	}
+	product, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which product is active?", ImportChoice: "products", Options: []*link.QuestionOption{{Label: "Site", Description: "Current build.", ComponentPaths: []string{"apps/web"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(); err == nil {
+		t.Fatal("accepted Extras before product confirmation")
+	}
+	choose := func() *web.AnswerRequestRequest {
+		return &web.AnswerRequestRequest{Answer: &web.AnswerRequestRequest_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}
+	}
+	f.answer(t, "products", product, choose())
+	sent = 0
+	id, err := ask("testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range uint32(3) {
+		standalone := choose()
+		standalone.GetAnswers().Answers[0].Options[0] = i
+		f.requireRefused(t, id, standalone, errNotOffered)
+	}
+	delivery = errors.New("delivery failed")
 	if err := finish(); err == nil {
 		t.Fatal("lost delivery error")
 	}
@@ -110,5 +135,33 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 	msg.Extras.Path = web.ImportExtras_PATH_CHOOSE_NOW
 	if err := finish(); err == nil {
 		t.Fatal("a conflicting retry changed the decision")
+	}
+}
+
+func TestExtrasInventoryRequiresEveryCell(t *testing.T) {
+	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{{Name: "packages/widgets", HasInterfaceComponents: true}}}
+	cell := &web.ImportExtraChoice{Component: "packages/widgets", Part: web.ImportPart_IMPORT_PART_INTERFACE}
+	if matchesInventory(inv, nil) || !matchesInventory(inv, []*web.ImportExtraChoice{cell}) {
+		t.Fatal("lost the excluded component library")
+	}
+	cell.Component = "apps/other"
+	if matchesInventory(inv, []*web.ImportExtraChoice{cell}) {
+		t.Fatal("accepted a different product")
+	}
+}
+
+func TestConfirmedPaths(t *testing.T) {
+	options := []*web.QuestionOption{
+		{ComponentPaths: []string{"apps/web", "packages/widgets"}},
+		{ComponentPaths: []string{"apps/old", "packages/widgets"}},
+	}
+	r := &web.Request{Body: &web.Request_Question{Question: &web.QuestionAsked{ImportChoice: "products", Questions: []*web.Question{{Options: options}}}}}
+	if confirmedPaths(r) != nil {
+		t.Fatal("unanswered products were treated as resolved")
+	}
+	r.Answer = &web.RequestAnswer{Answer: &web.RequestAnswer_Answers{Answers: &web.QuestionAnswers{Answers: []*web.QuestionAnswer{{Options: []uint32{0}}}}}}
+	got := confirmedPaths(r)
+	if got == nil || strings.Join(got.ComponentPaths, ",") != "apps/web,packages/widgets" || strings.Join(got.SharedPaths, ",") != "packages/widgets" {
+		t.Fatal(got)
 	}
 }

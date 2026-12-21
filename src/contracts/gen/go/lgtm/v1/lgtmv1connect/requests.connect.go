@@ -42,6 +42,9 @@ const (
 	// RequestServiceAnswerRequestProcedure is the fully-qualified name of the RequestService's
 	// AnswerRequest RPC.
 	RequestServiceAnswerRequestProcedure = "/lgtm.v1.RequestService/AnswerRequest"
+	// RequestServiceGetImportExtrasInventoryProcedure is the fully-qualified name of the
+	// RequestService's GetImportExtrasInventory RPC.
+	RequestServiceGetImportExtrasInventoryProcedure = "/lgtm.v1.RequestService/GetImportExtrasInventory"
 	// RequestServiceFinishImportExtrasProcedure is the fully-qualified name of the RequestService's
 	// FinishImportExtras RPC.
 	RequestServiceFinishImportExtrasProcedure = "/lgtm.v1.RequestService/FinishImportExtras"
@@ -72,6 +75,8 @@ type RequestServiceClient interface {
 	// on a Mode, Sandbox or question request returns `invalid_argument` with
 	// "The answer is not one the request offers."
 	AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error)
+	// Returns the recorded starting scan and durable product resolution for the Extras step.
+	GetImportExtrasInventory(context.Context, *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error)
 	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
 	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
@@ -109,6 +114,12 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(requestServiceMethods.ByName("AnswerRequest")),
 			connect.WithClientOptions(opts...),
 		),
+		getImportExtrasInventory: connect.NewClient[v1.GetImportExtrasInventoryRequest, v1.GetImportExtrasInventoryResponse](
+			httpClient,
+			baseURL+RequestServiceGetImportExtrasInventoryProcedure,
+			connect.WithSchema(requestServiceMethods.ByName("GetImportExtrasInventory")),
+			connect.WithClientOptions(opts...),
+		),
 		finishImportExtras: connect.NewClient[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse](
 			httpClient,
 			baseURL+RequestServiceFinishImportExtrasProcedure,
@@ -144,13 +155,14 @@ func NewRequestServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // requestServiceClient implements RequestServiceClient.
 type requestServiceClient struct {
-	watchRequests           *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
-	answerRequest           *connect.Client[v1.AnswerRequestRequest, v1.AnswerRequestResponse]
-	finishImportExtras      *connect.Client[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse]
-	watchPermissionSettings *connect.Client[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse]
-	setPermissionSettings   *connect.Client[v1.SetPermissionSettingsRequest, v1.SetPermissionSettingsResponse]
-	watchRules              *connect.Client[v1.WatchRulesRequest, v1.WatchRulesResponse]
-	removeRule              *connect.Client[v1.RemoveRuleRequest, v1.RemoveRuleResponse]
+	watchRequests            *connect.Client[v1.WatchRequestsRequest, v1.WatchRequestsResponse]
+	answerRequest            *connect.Client[v1.AnswerRequestRequest, v1.AnswerRequestResponse]
+	getImportExtrasInventory *connect.Client[v1.GetImportExtrasInventoryRequest, v1.GetImportExtrasInventoryResponse]
+	finishImportExtras       *connect.Client[v1.FinishImportExtrasRequest, v1.FinishImportExtrasResponse]
+	watchPermissionSettings  *connect.Client[v1.WatchPermissionSettingsRequest, v1.WatchPermissionSettingsResponse]
+	setPermissionSettings    *connect.Client[v1.SetPermissionSettingsRequest, v1.SetPermissionSettingsResponse]
+	watchRules               *connect.Client[v1.WatchRulesRequest, v1.WatchRulesResponse]
+	removeRule               *connect.Client[v1.RemoveRuleRequest, v1.RemoveRuleResponse]
 }
 
 // WatchRequests calls lgtm.v1.RequestService.WatchRequests.
@@ -161,6 +173,11 @@ func (c *requestServiceClient) WatchRequests(ctx context.Context, req *connect.R
 // AnswerRequest calls lgtm.v1.RequestService.AnswerRequest.
 func (c *requestServiceClient) AnswerRequest(ctx context.Context, req *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error) {
 	return c.answerRequest.CallUnary(ctx, req)
+}
+
+// GetImportExtrasInventory calls lgtm.v1.RequestService.GetImportExtrasInventory.
+func (c *requestServiceClient) GetImportExtrasInventory(ctx context.Context, req *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error) {
+	return c.getImportExtrasInventory.CallUnary(ctx, req)
 }
 
 // FinishImportExtras calls lgtm.v1.RequestService.FinishImportExtras.
@@ -201,6 +218,8 @@ type RequestServiceHandler interface {
 	// on a Mode, Sandbox or question request returns `invalid_argument` with
 	// "The answer is not one the request offers."
 	AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error)
+	// Returns the recorded starting scan and durable product resolution for the Extras step.
+	GetImportExtrasInventory(context.Context, *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error)
 	// Requires Lgtm-Request-Key. Records one decision and settles any matching open choice atomically.
 	FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error)
 	// WatchPermissionSettings sends the permission settings, then each change.
@@ -232,6 +251,12 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 		RequestServiceAnswerRequestProcedure,
 		svc.AnswerRequest,
 		connect.WithSchema(requestServiceMethods.ByName("AnswerRequest")),
+		connect.WithHandlerOptions(opts...),
+	)
+	requestServiceGetImportExtrasInventoryHandler := connect.NewUnaryHandler(
+		RequestServiceGetImportExtrasInventoryProcedure,
+		svc.GetImportExtrasInventory,
+		connect.WithSchema(requestServiceMethods.ByName("GetImportExtrasInventory")),
 		connect.WithHandlerOptions(opts...),
 	)
 	requestServiceFinishImportExtrasHandler := connect.NewUnaryHandler(
@@ -270,6 +295,8 @@ func NewRequestServiceHandler(svc RequestServiceHandler, opts ...connect.Handler
 			requestServiceWatchRequestsHandler.ServeHTTP(w, r)
 		case RequestServiceAnswerRequestProcedure:
 			requestServiceAnswerRequestHandler.ServeHTTP(w, r)
+		case RequestServiceGetImportExtrasInventoryProcedure:
+			requestServiceGetImportExtrasInventoryHandler.ServeHTTP(w, r)
 		case RequestServiceFinishImportExtrasProcedure:
 			requestServiceFinishImportExtrasHandler.ServeHTTP(w, r)
 		case RequestServiceWatchPermissionSettingsProcedure:
@@ -295,6 +322,10 @@ func (UnimplementedRequestServiceHandler) WatchRequests(context.Context, *connec
 
 func (UnimplementedRequestServiceHandler) AnswerRequest(context.Context, *connect.Request[v1.AnswerRequestRequest]) (*connect.Response[v1.AnswerRequestResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.AnswerRequest is not implemented"))
+}
+
+func (UnimplementedRequestServiceHandler) GetImportExtrasInventory(context.Context, *connect.Request[v1.GetImportExtrasInventoryRequest]) (*connect.Response[v1.GetImportExtrasInventoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RequestService.GetImportExtrasInventory is not implemented"))
 }
 
 func (UnimplementedRequestServiceHandler) FinishImportExtras(context.Context, *connect.Request[v1.FinishImportExtrasRequest]) (*connect.Response[v1.FinishImportExtrasResponse], error) {
