@@ -274,12 +274,12 @@ func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, 
 }
 
 // Both the first fast-forward and an owner retry confirm the exact checkout
-// and commit. A separately saved setup must keep its own provenance.
+// and commit.
 func (b *Board) finishLocalImport(ctx context.Context, tx *store.Tx, p project, head string) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
 SELECT repository_id,folder_id,'ready',$2 FROM projects WHERE id=$1
 ON CONFLICT(repository_id) DO UPDATE SET state='ready',folder_id=excluded.folder_id,commit_id=excluded.commit_id
-WHERE repository_imports.commit_id='' AND repository_imports.basic_base=''`, p.ID, head); err != nil {
+WHERE repository_imports.commit_id=''`, p.ID, head); err != nil {
 		return err
 	}
 	return b.promoteSettings(ctx, tx, p.ID)
