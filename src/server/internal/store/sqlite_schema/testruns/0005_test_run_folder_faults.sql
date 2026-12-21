@@ -16,9 +16,10 @@ CREATE TABLE test_proposals (
     decision TEXT CHECK (decision IN ('approved', 'rejected')),
     decided_at TEXT,
     CONSTRAINT test_proposals_decided_together CHECK ((decision IS NULL) = (decided_at IS NULL)),
-    CONSTRAINT test_proposals_error_rejected CHECK (error IS NULL OR decision IS DISTINCT FROM 'approved'),
-    UNIQUE (repository_id, sha256)
+    CONSTRAINT test_proposals_error_rejected CHECK (error IS NULL OR decision IS DISTINCT FROM 'approved')
 ) STRICT;
+CREATE UNIQUE INDEX test_proposals_pending ON test_proposals (repository_id, sha256) WHERE decision IS NULL;
+CREATE INDEX test_proposals_history ON test_proposals (repository_id, sha256) WHERE decision IS NOT NULL;
 
 CREATE TABLE test_budgets (
     repository_id TEXT NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,

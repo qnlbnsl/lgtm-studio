@@ -9,9 +9,8 @@ CREATE TABLE test_definitions (
     approved_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
--- A file of a source that differs from the approved definition, once for each digest. A file that
--- is not valid keeps its error, and the owner can only reject it. A decided proposal stays, so that
--- the same file does not come back.
+-- A source file is proposed once per digest. A later As you go addition can reproduce an
+-- earlier approval after the owner removed a suite. Keep each decision and one open review.
 CREATE TABLE test_proposals (
     id text PRIMARY KEY,
     repository_id text NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -23,9 +22,10 @@ CREATE TABLE test_proposals (
     decision text CHECK (decision IN ('approved', 'rejected')),
     decided_at timestamptz,
     CONSTRAINT test_proposals_decided_together CHECK ((decision IS NULL) = (decided_at IS NULL)),
-    CONSTRAINT test_proposals_error_rejected CHECK (error IS NULL OR decision IS DISTINCT FROM 'approved'),
-    UNIQUE (repository_id, sha256)
+    CONSTRAINT test_proposals_error_rejected CHECK (error IS NULL OR decision IS DISTINCT FROM 'approved')
 );
+CREATE UNIQUE INDEX test_proposals_pending ON test_proposals (repository_id, sha256) WHERE decision IS NULL;
+CREATE INDEX test_proposals_history ON test_proposals (repository_id, sha256) WHERE decision IS NOT NULL;
 CREATE INDEX test_proposals_open ON test_proposals (repository_id, seen_at) WHERE decision IS NULL;
 
 -- The budgets of each suite, which only an owner session sets. A suite without a row has a test
