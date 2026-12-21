@@ -68,9 +68,20 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if _, why := toolRequest("read_import_extras", json.RawMessage(`{"project_id":"other"}`)); why == "" {
 		t.Fatal("cross-project lookup allowed")
 	}
+	cells := []*web.ImportExtraChoice{
+		{Component: "web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Component: "web", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "kit", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_SKIP},
+	}
 	for _, staged := range []bool{false, true} {
-		reply := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{TestingCandidate: staged}}}
-		if got := toolResultText(t, reply); !strings.Contains(got, fmt.Sprintf(`"testing_candidate":%t`, staged)) {
+		reply := &link.CallToolResponse{Result: &link.CallToolResponse_ReadImportExtras{ReadImportExtras: &link.ReadImportExtrasResult{TestingCandidate: staged, Extras: &web.ImportExtras{Cells: cells}}}}
+		got := toolResultText(t, reply)
+		for _, value := range []string{"now", "as_you_go", "skip"} {
+			if !strings.Contains(got, `"timing":"`+value+`"`) {
+				t.Fatal(got)
+			}
+		}
+		if !strings.Contains(got, fmt.Sprintf(`"testing_candidate":%t`, staged)) {
 			t.Fatal("Missing testing candidate", got)
 		}
 	}
@@ -206,4 +217,35 @@ func TestImportTeamWorkerPolicy(t *testing.T) {
 		return
 	}
 	t.Fatal("Missing start_worker")
+}
+
+func TestImportInventoryMoveOutput(t *testing.T) {
+	for _, importing := range []bool{true, false} {
+		scope := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: importing, TeamLead: true})
+		found := false
+		for _, def := range scope.definitions() {
+			if def["name"] != "move_sprint" {
+				continue
+			}
+			found = true
+			properties := def["inputSchema"].(map[string]any)["properties"].(map[string]any)
+			output := properties["output"].(map[string]any)
+			if importing {
+				if output["maxLength"] != 8192 || !strings.Contains(output["description"].(string), "Screen path: #1") {
+					t.Fatal(output)
+				}
+			} else if output["maxLength"] != 4096 {
+				t.Fatal(output)
+			}
+		}
+		if !found {
+			t.Fatal("missing move_sprint")
+		}
+	}
+	text := strings.Repeat("a", 8192)
+	args, _ := json.Marshal(map[string]string{"sprint_id": "s", "to_phase_id": "decompose", "output": text})
+	move, refusal := toolRequest("move_sprint", args)
+	if refusal != "" || move.GetMoveSprint().GetOutput() != text {
+		t.Fatal("inventory did not reach the board intact", refusal)
+	}
 }

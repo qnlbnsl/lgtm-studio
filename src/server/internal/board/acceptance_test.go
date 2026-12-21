@@ -50,6 +50,52 @@ func TestTaskNeedsAllAssignedChecks(t *testing.T) {
 	}
 }
 
+func TestSQLiteImportDrawingTargets(t *testing.T) {
+	const original = "- [design:app.fig] The original opens unchanged."
+	const edit = "- [design-edit:app.fig] The drawing includes the new states."
+	for _, draft := range []struct{ old, next string }{
+		{"- [design:*] The source is recorded.", edit},
+		{original, edit}, {edit, original},
+	} {
+		if got := preserveRegistration(draft.old, draft.next); got != draft.next {
+			t.Fatalf("Expected only the revised drawing target, got %s", got)
+		}
+	}
+	if got := preserveRegistration(edit, "The drawing includes all states."); !strings.Contains(got, "[design-edit:app.fig]") {
+		t.Fatal("A prose refinement dropped the planned edit", got)
+	}
+	f := personalWorkflow(t)
+	f.write("verify drawing targets", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE design_file_revisions(repository_id text, revision int, record bytea, design_path text)"); err != nil {
+			return err
+		}
+		for i, file := range []string{"other.fig", "app.fig"} {
+			raw, err := proto.Marshal(&linkv1.RecordDesignRequest{File: file})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',$1,$2,$3)", i+1, raw, file); err != nil {
+				return err
+			}
+			for _, goal := range []string{original, edit} {
+				checks := acceptance.Checks("s", goal, "")
+				problem, err := validateImportRecords(ctx, tx, "p1", checks)
+				if err != nil || (problem == "") != (file == "app.fig") {
+					t.Fatalf("%s with %s: %q %v", goal, file, problem, err)
+				}
+				var brief strings.Builder
+				if _, err := snapshotWithEvidence(ctx, tx, "p1", "", checks, "", &brief); err != nil {
+					return err
+				}
+				if strings.Contains(brief.String(), "other.fig") || strings.Contains(brief.String(), "app.fig") != (file == "app.fig") {
+					t.Fatalf("Wrong drawing in the review for %s: %s", goal, brief.String())
+				}
+			}
+		}
+		return nil
+	})
+}
+
 func TestImportIndependentInventory(t *testing.T) {
 	checks := acceptance.Checks("sprint/37", strings.Repeat("- An agreed screen\n", 37), "")
 	one := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Observed the expected state"}],"findings":[]}`, checks[0].Id)

@@ -864,7 +864,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  str("Omit. A legacy model must match the exact owner grant."),
 			"effort_id": str("Omit. A legacy effort must match the exact owner grant."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. A .fig or wildcard design target requires OpenPencil save permission, unavailable with ask_before_every_change. If blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. Under ask_before_every_change, [design:path] registration and inspection can proceed. Only [design-edit:path] requires OpenPencil save permission at team launch. If an edit is blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
@@ -903,10 +903,10 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
-		toolSchema{"finish_import", object("Only after the owner explicitly ends the import, even with work outstanding. Wait for pending publication. This final call archives the lead. Studio reconciles selected parts and returns complete or partial.", map[string]any{
+		toolSchema{"finish_import", object("Only after the owner explicitly ends the import, even with work outstanding. Wait for pending publication. This final call archives the lead. Studio reconciles Now cells, architecture and delivery and returns complete or partial.", map[string]any{
 			"session_report": str("A compact account of results, decisions, blockers and outstanding work for a fresh conversation. No secrets. At most 4096 bytes."),
 		}, "session_report")},
-		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. If preview_failure is present, pause the affected interface work and report its reason. Continue independent work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Only selected cells authorize up-front work. On resume, remaining lists unfinished work, changed paths and the base revision to inspect. On refresh, complete any reported merge conflict in the import worktree without asking the owner for Git work. Wait for any pending map, reconcile the guide, then call move_project to delivery even for a map-only refresh. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
+		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. If preview_failure is present, pause the affected interface work and report its reason. Continue independent work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Read timing on each entry in extras.cells. Only 'now' selects work for this import. With 'as_you_go', defer test proposals until first use and capture the original screen before its first edit. 'skip' excludes the cell. On resume, remaining lists unfinished work, changed paths and the base revision to inspect. On refresh, complete any reported merge conflict in the import worktree without asking the owner for Git work. Wait for any pending map, reconcile the guide, then call move_project to delivery even for a map-only refresh. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
 			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
 			map[string]any{"commit": str("The full baseline commit assigned by Studio for this session.")}, "commit")})
@@ -1338,7 +1338,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 				"The owner's saves of it in the editor reach your checkout."),
 		}, "commit", "screens")},
 		{"record_ui_inventory", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Declare only assigned components and routes before capture. Ask other teams for checked master keys to use as instances. Each batch covers up to 128 states. Include all states for each named component or route because the declaration replaces its state list. Repeating a batch returns the existing keys and nodes.", map[string]any{
-			"cell":       str("The selected interface component path from Extras."),
+			"cell":       str("The exact interface component path marked Now in Extras."),
 			"components": list(128, record(map[string]any{"source_path": str("Repository-relative source file."), "name": str("Export or component name."), "states": uiStates}, "source_path", "name", "states"), "Source components."),
 			"screens":    list(128, record(map[string]any{"route": str("Root-relative final route."), "source_path": str("The router or file-based page at the original import commit."), "states": uiStates}, "route", "source_path", "states"), "Screen routes.")}, "cell")},
 		{"capture_ui_page", object("The Import lead owns the shared interface drawing in the Import lead's checkout. Team leads can request captures for their own declared states. Capture one inventoried state in a running sample preview. Draw components before screens. The result gives the drawing path, node, instance identifiers and whether an editor change was preserved or a missing node was recreated. After a master is recreated, remove links on its old instances with add_ui_flow remove=true, recapture the screens and restore their flows. used_fallback means the registered original was kept and Studio used design.fig.", map[string]any{"key": uiKey, "preview_id": str("The running managed preview identifier."), "script": uiScript}, "key", "preview_id", "script")},
@@ -1370,7 +1370,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"rev": map[string]any{"type": "integer", "minimum": 1,
 				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
 		}, "comment_id", "text")},
-		{"record_design", object("Record or import the repository's OpenPencil file from a commit. Only the Import lead registers the shared interface drawing, before sprints targeting it move to verify. Team leads may register separate files. During import this binds the current revision to your worktree for openpencil, even before sample pages exist. To import an existing .fig archive, "+
+		{"record_design", object("Record or import the repository's OpenPencil file from a commit. Registration leaves the file unchanged and works with Ask before every change. Only the Import lead registers the shared interface drawing, before sprints targeting it move to verify. Team leads may register separate files. During import this binds the current revision to your worktree for openpencil, even before sample pages exist. To import an existing .fig archive, "+
 			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
@@ -1381,7 +1381,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
 		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. During import use the worktree that registered the current drawing. "+
-			"OpenPencil can inspect .pen originals but saves only .fig drawings. Saving requires permission to edit without a prompt. With Ask before every change, pause edits for an owner decision. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
+			"With Ask before every change, inspect .fig and .pen files without base_sha256. Pause blocked edits for an owner decision. OpenPencil saves only .fig files and checks permission to edit without a prompt on every save. Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
 			"Commit and record the saved design to publish a new revision.", map[string]any{
 			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},
 				"description": "The operation to perform on OpenPencil's tool list or a native tool."},
@@ -1510,6 +1510,13 @@ func (s toolScope) definitions() []map[string]any {
 	list := []map[string]any{}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); slices.Contains(names, name) {
+			if s.importLead && name == "move_sprint" {
+				schema := definition["inputSchema"].(map[string]any)
+				properties := schema["properties"].(map[string]any)
+				output := properties["output"].(map[string]any)
+				output["maxLength"] = 8192
+				output["description"] = "Import inventory allows 8,192 bytes. Other moves allow 4,096 bytes. List each screen once on Screens: and map every screen to its exact selected interface paths. Use one line per applicable path. Screen path: * = apps/web covers the whole list. Screen path: #1,#3 = packages/buttons shares the first and third screens. IDs also work in place of positions."
+			}
 			if s.importLead && name == "ask_owner" {
 				schema := definition["inputSchema"].(map[string]any)
 				properties := schema["properties"].(map[string]any)
@@ -1626,7 +1633,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"Returns the phase and the lane of the board.", map[string]any{
 			"sprint_id":   sprint,
 			"to_phase_id": text(64, "The identifier of the phase to enter."),
-			"output":      text(4096, "What the sprint's work in the phase it leaves produced. For import inventory with selected interface paths, list each screen once on Screens: and map every screen to its exact paths. Use one line per applicable path, for example Screen path: home, settings = apps/web and a separate Screen path: home = packages/buttons for a shared page."),
+			"output":      text(4096, "What the sprint's work in the phase it leaves produced. At most 4,096 bytes."),
 			"output_url":  text(2048, "An https link to that output."),
 			"users_cannot_see": flag("True when you state that no person using the product would notice the change of " +
 				"this fix sprint. A fix sprint needs it to move from hand-over to done without the owner."),
@@ -1711,7 +1718,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"statements": list(128, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"text"},
 				"properties": map[string]any{
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
-					"text":      text(2048, "The statement's text."),
+					"text":      text(2048, "The statement's text. For imports, begin a check with [design:path] for registration and inspection of an unchanged original or [design-edit:path] for any drawing creation or edit. Both require registration."),
 					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
 					"proposed": flag("Set true for new scope suggested by the agent. Omit routine workflow steps entirely. Studio creates the import settings file automatically. False or absent means the owner requested it. " +
 						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),

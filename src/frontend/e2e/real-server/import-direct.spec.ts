@@ -18,7 +18,7 @@ test('the repository opens an independent import project from the Start importin
   await expect(page).toHaveURL(/#\/p\/[^/]+\/center(?:\/discover)?$/);
   const steps = page.getByRole('list', { name: 'Import steps' });
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
-  await page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Requirements\b/ }).click();
+  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
   await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('The guide describes the repository');
@@ -52,6 +52,8 @@ test('the repository opens an independent import project from the Start importin
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
   const architecture = discovery.getByRole('link', { name: 'Architecture', ...exact });
   await expect(architecture).toBeVisible();
+  const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+  await lead.click();
   const dock = page.locator('[data-waiting-dock]');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await expect(dock.getByRole('checkbox', { name: /Legacy app/ })).not.toBeChecked();
@@ -60,6 +62,7 @@ test('the repository opens an independent import project from the Start importin
   await expect(discovery.getByRole('heading', { name: /map of .* is incomplete/ })).toBeVisible();
   await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   await page.reload();
+  await lead.click();
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await dock.getByRole('checkbox', { name: /Legacy app/ }).check();
@@ -68,6 +71,7 @@ test('the repository opens an independent import project from the Start importin
   await expect(dock).toHaveCount(0);
   await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
   await page.reload();
+  await lead.click();
   await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
   await expect(dock).toHaveCount(0);
 });

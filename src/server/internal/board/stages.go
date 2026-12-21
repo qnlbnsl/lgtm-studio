@@ -252,8 +252,11 @@ type output struct {
 }
 
 // checkOutput returns a refusal when an agent's output of a move breaks its rule.
-func checkOutput(text string, link *string) error {
-	if !validText(text, maxOutputBytes) {
+func checkOutput(text string, link *string, limit int) error {
+	if !validText(text, limit) {
+		if limit == maxInventoryBytes {
+			return invalid("The import inventory allows 8,192 bytes. Use #1,#2 for screen positions or * for all screens on a Screen path: line.")
+		}
 		return invalid("A move's output must be text of at most 4,096 bytes.")
 	}
 	if link != nil && !validOutputURL(*link) {
@@ -273,7 +276,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	if caller.ID != p.LeadID {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead moves the project.")
 	}
-	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
+	if err := checkOutput(req.GetOutput(), req.OutputUrl, maxOutputBytes); err != nil {
 		return nil, err
 	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)

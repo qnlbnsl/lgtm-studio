@@ -159,7 +159,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 		session.Remaining.Architecture = true
 		session.Remaining.Cells = nil
 		for _, cell := range extras.GetCells() {
-			if cell.Selected {
+			if cell.Timing == webv1.ImportExtraChoice_TIMING_NOW {
 				session.Remaining.Cells = append(session.Remaining.Cells, cell)
 			}
 		}
@@ -235,7 +235,7 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]b
 				left.Architecture = true
 			}
 			for _, cell := range extras.GetCells() {
-				if !cell.Selected || !importpaths.OwnsDirectory(cell.Component, path.Dir(file)) {
+				if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW || !importpaths.OwnsDirectory(cell.Component, path.Dir(file)) {
 					continue
 				}
 				// A nested component owns its files even when the owner skipped it.

@@ -49,7 +49,7 @@ func matchesCell(p *web.ImportProgressPart, cell *web.ImportExtraChoice) bool {
 func remainingCells(extras *web.ImportExtras, progress *web.GetImportProgressResponse) []*web.ImportExtraChoice {
 	var left []*web.ImportExtraChoice
 	for _, cell := range extras.GetCells() {
-		if !cell.Selected {
+		if cell.Timing != web.ImportExtraChoice_TIMING_NOW {
 			continue
 		}
 		done := false
@@ -105,7 +105,7 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 		return "", 0, err
 	}
 	progress := new(web.GetImportProgressResponse)
-	if extras != nil && len(extras.Cells) > 0 {
+	if slices.ContainsFunc(extras.GetCells(), func(cell *web.ImportExtraChoice) bool { return cell.Timing == web.ImportExtraChoice_TIMING_NOW }) {
 		if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
 			return "", 0, err
 		}

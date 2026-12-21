@@ -68,9 +68,9 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
  ALTER TABLE agents ADD COLUMN branch text;
  ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN resume_mark text;
- UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
- {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
- {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","selected":true}]}' WHERE id='p1'`); err != nil {
+ UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {
 				return err
 			}
 		}
@@ -345,7 +345,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 		checkOwners := func() {
 			t.Helper()
 			extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
-				{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: true},
+				{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW},
 			}}
 			var progress webv1.GetImportProgressResponse
 			if err := screenMeasures(ctx, tx, "p1", extras, &progress); err != nil {
@@ -547,15 +547,15 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 	for i := range 65 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
 	}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted 65 distinct screens")
 	}
 	items[64] = items[0]
-	if err := checkImportCapacity(items); err != nil {
+	if err := checkImportCapacity(items, inventoryBudget{}); err != nil {
 		t.Fatal("counted shared screen twice", err)
 	}
 	items[0] = statementRow{Text: "- [screens:65] Combined."}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted impossible combined count")
 	}
 }
@@ -610,7 +610,7 @@ func TestSQLiteImportStandaloneComponents(t *testing.T) {
 
 func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Board, id string, r ImportReview, check *acceptance.Check) error {
 	t.Helper()
-	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "kit", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Selected: true}}}
+	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "kit", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
 	progress := func(want uint32, stale bool) {
 		t.Helper()
 		var out webv1.GetImportProgressResponse

@@ -228,7 +228,7 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			f := newFixture(t)
 			c := f.open(t, f.worktree)
-			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"}
+			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md", "design/button.html", "design/button.tsx"}
 			for _, p := range files {
 				write(t, filepath.Join(f.worktree, p), "original")
 			}
@@ -238,7 +238,8 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			head := run(t, f.worktree, "rev-parse", "HEAD")
 			assets := []byte(`{"version":1,"design":{"file":"design/model.fig","source_paths":["design/source.md"]},"mockups":{
 				"screens":[{"id":"first","name":"First","kind":1,"path":"design/first.html","states":[{"name":"Open","path":"design/state.html"}]},{"id":"second","name":"Second","kind":1,"path":"design/second.html"}],
-				"components":[{"id":"form","name":"Form","screen_ids":["first"],"source_path":"design/component.ts"}],
+				"components":[{"id":"form","name":"Form","screen_ids":["first"],"source_path":"design/component.ts"},
+					{"id":"button","name":"Button","screen_ids":["first","second"],"source_path":"design/button.tsx","demo_path":"design/button.html"}],
 				"fields":[{"entity":"item","name":"title","screen_ids":["first","second"],"match":1}]
 			}}`)
 			_, err := c.CommitSetup(t.Context(), &link.CommitSetup{Head: head, Summary: "Imported", ImportBranch: "lead", RequireGuide: true, Design: "design/model.fig", Screens: files[:2], AssetPaths: files, AssetIndex: assets})
@@ -259,8 +260,14 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 				if inv.Design != "" || index.Design != nil || !slices.Equal(inv.Screens, files[:2]) || len(index.Mockups.GetScreens()) != 2 {
 					t.Fatalf("changed design hid unchanged screens: %v", inv)
 				}
-			} else if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Components) != 0 || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
+				return
+			}
+			if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
 				t.Fatalf("stale preview or lost design: %v", inv)
+			}
+			components := index.Mockups.Components
+			if len(components) != 1 || components[0].Id != "button" || !slices.Equal(components[0].ScreenIds, []string{"second"}) {
+				t.Fatalf("expected only Button on Second, got %v", components)
 			}
 		})
 	}
@@ -272,13 +279,17 @@ func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		changed []string
+		linked  bool
 		want    []*link.MockComponentRecord
 	}{
-		{"changed demo", []string{"button.html"}, []*link.MockComponentRecord{input}},
-		{"changed source", []string{"input.tsx"}, []*link.MockComponentRecord{button}},
-		{"changed drawing", []string{"kit.fig"}, []*link.MockComponentRecord{button, input}},
-		{"last screen", []string{"home.html"}, []*link.MockComponentRecord{button, input}},
-		{"all stale", []string{"button.html", "input.tsx"}, nil},
+		{"changed demo", []string{"button.html"}, false, []*link.MockComponentRecord{input}},
+		{"changed source", []string{"input.tsx"}, false, []*link.MockComponentRecord{button}},
+		{"changed drawing", []string{"kit.fig"}, false, []*link.MockComponentRecord{button, input}},
+		{"last screen", []string{"home.html"}, true, []*link.MockComponentRecord{button, input}},
+		{"only surviving demo", []string{"home.html", "input.tsx"}, true, []*link.MockComponentRecord{button}},
+		{"changed linked demo", []string{"button.html"}, true, []*link.MockComponentRecord{input}},
+		{"changed linked source", []string{"button.tsx"}, true, []*link.MockComponentRecord{input}},
+		{"all stale", []string{"button.html", "input.tsx"}, false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -287,16 +298,19 @@ func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
 				AssetPaths: []string{"button.html", "button.tsx", "input.html", "input.tsx"}}
 			mock := &link.RecordMocksRequest{Components: []*link.MockComponentRecord{button, input}}
 			index := portableAssets{Version: 1, Mockups: mock}
-			switch tc.changed[0] {
-			case "kit.fig":
+			if slices.Contains(tc.changed, "kit.fig") {
 				req.Design, mock.DesignFile = "kit.fig", "kit.fig"
 				index.Design = &link.RecordDesignRequest{File: req.Design}
 				req.AssetPaths = append(req.AssetPaths, req.Design)
-			case "home.html":
+			}
+			if tc.linked {
 				req.Screens = []string{"home.html"}
 				req.AssetPaths = append(req.AssetPaths, req.Screens...)
 				mock.Screens = []*link.MockScreenRecord{{Id: "home", Name: "Home", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "home.html"}}
+				mock.Components[0] = proto.CloneOf(button)
+				mock.Components[0].ScreenIds = []string{"home"}
 				mock.Components = append(mock.Components, &link.MockComponentRecord{Id: "menu", Name: "Menu", ScreenIds: []string{"home"}})
+				mock.Fields = []*link.MockFieldRecord{{Entity: "item", Name: "title", Match: link.FieldMatch_FIELD_MATCH_MATCHES, ScreenIds: []string{"home"}}}
 			}
 			for _, file := range append(slices.Clone(req.AssetPaths), guideFile) {
 				write(t, filepath.Join(f.worktree, file), "original")

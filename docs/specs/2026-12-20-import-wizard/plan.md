@@ -39,7 +39,7 @@ The owner decided these on 2026-12-20.
   All other tabs of a project stay.
 - The Repository agent can do anything to a project that the owner can, such as messaging its lead.
   It cannot create another import project.
-- The Extras step offers three paths:
+- The original three paths for Extras were superseded by the per-cell decision on 2026-12-21.
   - **Choose now** shows the grid of components against Tests and User interface, with a side panel for each cell.
   - **As you go** imports nothing up front.
     A test is indexed the first time an agent runs it, and a screen is recorded before an agent first changes it.
@@ -104,14 +104,22 @@ The owner decided these on 2026-12-21. Where they differ from the decisions abov
 - The three choices mix per cell.
   Each cell of components against extras is set to Now, As you go or Skip on its own.
   For example, tests can be imported now for two components and skipped for two others, while the interface of one component is imported now and another's as you go.
-- The screen for this is redesigned.
-  Four variants from Mobbin references are under review with the owner.
+- Only Now cells count toward progress and completion in this import.
+  As you go defers test proposals until first use and captures each screen before its first edit.
+  Skip leaves the cell out of both workflows.
 
 ### The Deliverables tab
 
 - The Deliverables tab stays beside the Import center.
 - On an import project, the Command center is shown as the Import center, and Deliverables is not filled in.
   Import has its own narrow set of deliverables for the selected parts.
+
+### Which Extras screen shows the per-cell choice
+
+The owner chose variant C on 2026-12-21.
+Each row has a column for Now, As you go and Skip.
+The owner can group rows by component or by extra.
+The mockup is [mockups/extras-mix.html](mockups/extras-mix.html).
 
 ## What exists on `dev` that the build extends
 
@@ -208,7 +216,7 @@ This unit touches the website and does not depend on the import.
 - Build the grid, the side panel for each cell, the As you go path and the Skip extras button, following the mockups.
 - A User interface cell means copying that component's screens or parts into the design file, as [the user interface import](ui-import.md) describes.
 - The grid's selection answers the existing questions about tests, design and previews.
-- As you go is stored as a setting of the import project.
+- The import project stores the timing of each cell.
 
 **Unit 8. Import as you go.**
 This unit is the least defined, so it starts with a short design inside the unit.
@@ -289,6 +297,4 @@ In the multi-node modes, the Start importing panel names the machine that holds 
 
 ## Questions that are still open
 
-- Whether the owner can mix paths on the Extras step, such as some extras now and the rest as you go.
-- Which path the Extras step opens on.
-- Whether the Deliverables tab stays beside the Import center or folds into it.
+- Which timing the Extras step initially shows for each cell.

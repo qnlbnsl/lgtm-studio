@@ -60,7 +60,7 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 	}
 	out.LeftOut = left
 	selected := slices.ContainsFunc(extras.GetCells(), func(c *webv1.ImportExtraChoice) bool {
-		return c.Selected && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
+		return c.Timing == webv1.ImportExtraChoice_TIMING_NOW && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
 	})
 	// Skipping the environment defers every selected interface cell, including
 	// drawings that a previous import already saved in the repository.
@@ -73,12 +73,53 @@ func importProgressFor(ctx context.Context, q querier, project string, extras *w
 		if err := uiMeasures(ctx, q, project, extras, out, file, digest); err != nil {
 			return err
 		}
+		if err := drawingAssignments(ctx, q, project, out); err != nil {
+			return err
+		}
 	} else if selected {
 		if err := screenMeasures(ctx, q, project, extras, out); err != nil {
 			return err
 		}
 	}
 	return importTests(ctx, q, project, extras, out)
+}
+
+// Drawing states count once across teams. A guide or registration-only
+// assignment still needs its own board row, even if its title names a screen.
+func drawingAssignments(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
+	rows, err := q.Query(ctx, `SELECT s.id,s.goal,
+ coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),'')
+ FROM sprints s WHERE s.project_id=$1 ORDER BY s.number`, project)
+	if err != nil {
+		return err
+	}
+	type assignment struct{ ID, Goal, Inventory string }
+	sprints, err := pgx.CollectRows(rows, pgx.RowToStructByPos[assignment])
+	if err != nil {
+		return err
+	}
+	empty := true
+	for _, sp := range sprints {
+		checks := acceptance.Checks("sprint/"+sp.ID, sp.Goal, "")
+		selected, known := screenInventory(checks, sp.Inventory)
+		if !selected {
+			continue
+		}
+		ids, err := assignedScreens(ctx, q, project, sp.ID, sp.Inventory, checks)
+		if err != nil {
+			return err
+		}
+		if !known || len(ids) > 0 {
+			empty = false
+		} else if _, standalone := acceptance.ComponentChecks(checks); !standalone {
+			out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.ID)
+		}
+	}
+	if empty && len(out.EmptyScreenSprintIds) > 0 && out.ScreensRecorded.Total == 0 {
+		out.ScreensRecorded.TotalKnown = true
+		out.ScreensVerified.TotalKnown = true
+	}
+	return nil
 }
 
 func measure(count, total int, known bool) *webv1.ImportMeasure {
@@ -125,15 +166,29 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
+// Unknown ownership stays pending until the inventory identifies the source.
+// A known deferred or skipped source cannot contribute to the import totals.
+func importInterfaceOwner(extras *webv1.ImportExtras, owner string) bool {
+	if extras == nil || owner == "" {
+		return true
+	}
+	return slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
+		return c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && c.Component == owner && c.Timing == webv1.ImportExtraChoice_TIMING_NOW
+	})
+}
+
 // Before inventory, and for projects without an Extras grid, use source
 // directories only. The sample page is a fallback when no source is linked.
 func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, []string) {
+	filter := func(owners []string) []string {
+		return slices.DeleteFunc(owners, func(owner string) bool { return !importInterfaceOwner(extras, owner) })
+	}
 	if len(assigned) > 0 {
-		return "", assigned
+		return "", filter(slices.Clone(assigned))
 	}
 	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 	if len(dirs) == 1 {
-		return dirs[0], []string{progressComponent(extras, kind, dirs[0])}
+		return dirs[0], filter([]string{progressComponent(extras, kind, dirs[0])})
 	}
 	var owners []string
 	for _, dir := range dirs {
@@ -145,7 +200,7 @@ func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, 
 	if len(owners) == 0 {
 		return "", []string{""}
 	}
-	return "", owners
+	return "", filter(owners)
 }
 
 func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
@@ -232,6 +287,12 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		if selected {
 			hasScreens = true
 			complete = complete && known
+			// A guide or registration-only review has its own board status.
+			// A standalone demo can still need verification in the same sprint.
+			if known && len(ids) == 0 && !standalone {
+				out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.id)
+				continue
+			}
 		}
 		var passed, demos map[string]bool
 		// An incomplete verdict or hold releases the worker but keeps the
@@ -275,17 +336,21 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			continue
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
-		if len(ids) == 0 {
+		if !known && len(ids) == 0 {
 			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id, Capability: kind, AcceptanceStale: stale,
-				ScreensRecorded: measure(0, 0, known), ScreensVerified: measure(0, 0, known)})
+				ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)})
 		}
 		paths, err := inventoryScreenPaths(sp.inventory)
 		if err != nil {
 			return err
 		}
 		for _, id := range slices.Sorted(maps.Keys(ids)) {
-			inventory[id] = true
 			dirs, ok := recorded[id]
+			dir, owners := screenOwners(extras, dirs, paths[id])
+			if len(owners) == 0 {
+				continue
+			}
+			inventory[id] = true
 			if ok {
 				saved[id] = true
 			}
@@ -294,7 +359,6 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 			if !ok || !passed[id] {
 				missing[id] = true
 			}
-			dir, owners := screenOwners(extras, dirs, paths[id])
 			for _, owner := range owners {
 				part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: owner, AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
 					ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
@@ -376,7 +440,7 @@ func importLeftOut(ctx context.Context, q querier, project string, extras *webv1
 	// environment decision comes later and applies to every selected preview.
 	if setup == "skip" {
 		for _, cell := range extras.GetCells() {
-			if cell.Selected && cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
+			if cell.Timing == webv1.ImportExtraChoice_TIMING_NOW && cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
 				left = append(left, &webv1.ImportLeftOut{Kind: "interface", Label: cell.Component, Answer: "Skip previews"})
 			}
 		}

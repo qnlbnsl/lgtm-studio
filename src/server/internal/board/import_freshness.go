@@ -63,7 +63,7 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 	scope.WriteString(exclusions)
 	for _, c := range checks {
 		fmt.Fprintf(&scope, "\x00%s", c.Id)
-		if file := acceptance.Tag(c, "design"); file != "" && !slices.Contains(designs, file) {
+		if file := designTarget(c); file != "" && !slices.Contains(designs, file) {
 			designs = append(designs, file)
 		}
 		mockups = mockups || acceptance.Tag(c, "components") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
@@ -168,7 +168,7 @@ func reviewUIInventory(ctx context.Context, q querier, project, sprint string) (
 		return "", err
 	}
 	if !slices.ContainsFunc(extras.GetCells(), func(c *webv1.ImportExtraChoice) bool {
-		return c.Selected && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
+		return c.Timing == webv1.ImportExtraChoice_TIMING_NOW && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
 	}) {
 		return "", nil
 	}
@@ -186,6 +186,9 @@ func reviewUIInventory(ctx context.Context, q querier, project, sprint string) (
 		var cell, source, name, route, state string
 		if err := rows.Scan(&cell, &source, &name, &route, &state); err != nil {
 			return "", err
+		}
+		if !importInterfaceOwner(extras, cell) {
+			continue
 		}
 		fmt.Fprintf(&out, "\n%q %q %q %q %q", cell, source, name, route, state)
 	}
@@ -236,7 +239,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 			return r.ID, problem, nil
 		}
 		for _, c := range checks {
-			if acceptance.Tag(c, "design") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "components") != "" {
+			if designTarget(c) != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "components") != "" {
 				interfaceSprint = r.ID
 			}
 			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {

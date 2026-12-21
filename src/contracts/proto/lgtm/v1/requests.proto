@@ -524,26 +524,18 @@ enum RequestAction {
   REQUEST_ACTION_PERSONAL_FILE = 8;
 }
 
-// The path, switches and complete set of offered cells.
+// The owner's choices for the complete set of offered cells.
 message FinishImportExtrasRequest {
   // The direct import project.
   string project_id = 1;
-  // The path and individual component choices.
+  // The individual component choices.
   ImportExtras extras = 2;
-  // Whether to register tests on first use.
-  bool tests_as_you_go = 3;
-  // Whether to capture screens before the first change.
-  bool screens_as_you_go = 4;
 }
 
 // The committed decision, including the selected suites.
 message FinishImportExtrasResponse {
-  // The path and individual component choices.
+  // The individual component choices.
   ImportExtras extras = 1;
-  // Whether to register tests on first use.
-  bool tests_as_you_go = 2;
-  // Whether to capture screens before the first change.
-  bool screens_as_you_go = 3;
 }
 
 // The direct import whose inventory the owner needs.

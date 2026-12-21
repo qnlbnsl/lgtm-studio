@@ -34,7 +34,7 @@ func Scope(ctx context.Context, q interface {
 		return r, err
 	}
 	for _, cell := range extras.Cells {
-		if cell.Selected && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
+		if cell.Timing == web.ImportExtraChoice_TIMING_NOW && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
 			if err := q.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM import_options
             WHERE project_id=$1 AND setup_policy IN ('prepare','manual','skip'))`, project).Scan(&r.EnvironmentPending); err != nil {
 				return r, err

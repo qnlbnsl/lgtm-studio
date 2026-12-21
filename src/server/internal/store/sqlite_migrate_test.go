@@ -436,7 +436,7 @@ func TestSQLiteImportKindUpgrade(t *testing.T) {
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('projects') WHERE name='import_source_agent_id'")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('repository_imports') WHERE name='proposal_id'")
 	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM pragma_table_info('import_discovery') WHERE name='single_product'")
-	sqliteSchemaCheck(t, db, "5", "SELECT count(*) FROM pragma_table_info('projects') WHERE name IN ('import_tests_as_you_go','import_screens_as_you_go','import_extras','import_extras_inventory','import_scope_ready')")
+	sqliteSchemaCheck(t, db, "3", "SELECT count(*) FROM pragma_table_info('projects') WHERE name IN ('import_extras','import_extras_inventory','import_scope_ready')")
 	sqliteSchemaCheck(t, db, "work,import,import", "SELECT group_concat(kind) FROM (SELECT kind FROM projects ORDER BY id)")
 	sqliteSchemaCheck(t, db, "p2", "SELECT id FROM projects WHERE archived")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")

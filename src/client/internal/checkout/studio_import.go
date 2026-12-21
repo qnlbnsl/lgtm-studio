@@ -340,11 +340,17 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 	return inv, nil
 }
 
+const (
+	scanPathBudget       = 8 << 20
+	dependencyFileLimit  = 6000
+	dependencyByteBudget = 32 << 20
+)
+
 func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory, error) {
-	return c.scanRepository(ctx, false)
+	return c.scanRepository(ctx, false, scanPathBudget)
 }
 
-func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.RepositoryInventory, error) {
+func (c *Checkout) scanRepository(ctx context.Context, committed bool, remaining int) (*web.RepositoryInventory, error) {
 	source := scanSource{checkout: c}
 	inv, err := c.SetupInventory(ctx)
 	if err != nil {
@@ -354,34 +360,27 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 		inv.TestMarkers, _ = testsource.ImportMarkers(ctx, c.git, c.Path, inv.Head)
 	}
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
-	const limit = 8 << 20
-	var paths []byte
-	if committed {
-		paths, err = source.committedPaths(ctx, inv.Head, limit)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var code int
-		paths, code, err = gitRun(ctx, c.git, c.Path, nil, limit, "ls-files", "-z", "--cached")
-		if err != nil || code != 0 {
-			return nil, gitFailed()
-		}
-	}
-	cut := ""
-	if len(paths) >= limit {
-		inv.Partial = true
-		paths = paths[:max(0, bytes.LastIndexByte(paths, 0))]
-		// Tracked paths are sorted, so only the component of the last path can have lost files.
-		cut = importpaths.Group(string(paths[bytes.LastIndexByte(paths, 0)+1:]))
-	}
+	firstOmitted := map[string]string{}
 	groups := map[string]*web.ArchitectureComponent{}
 	sources := map[string]string{}
 	var files []string
-	for _, file := range strings.Split(string(paths), "\x00") {
-		if file == "" || !assetName(file) {
-			continue
+	// Only retained paths and their terminators spend the path budget.
+	// Keep checking the tail for groups with omitted files. Root files,
+	// for example, can appear on either side of a large directory.
+	err = source.indexPaths(ctx, inv.Head, committed, func(file string) bool {
+		if !assetName(file) {
+			return false
 		}
+		if len(file)+1 > remaining {
+			remaining = 0
+			inv.Partial = true
+			if g := groups[importpaths.Group(file)]; g != nil && !g.CountsPartial && importSourceFile(file) {
+				g.CountsPartial = true
+				firstOmitted[g.Name] = file
+			}
+			return false
+		}
+		remaining -= len(file) + 1
 		if file == setupPath || file == ".lgtm/build-loop.json" || file == ".lgtm/tests.json" || file == "AGENTS.md" {
 			inv.Settings = append(inv.Settings, file)
 		}
@@ -392,14 +391,14 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 			inv.Mockups = append(inv.Mockups, file)
 		}
 		if !importSourceFile(file) {
-			continue
+			return file == "go.mod"
 		}
 		group := importpaths.Group(file)
 		g := groups[group]
 		if g == nil {
 			if len(groups) >= 80 || len(group) > 100 {
 				inv.Partial = true
-				continue
+				return false
 			}
 			g = &web.ArchitectureComponent{Name: group}
 			groups[group] = g
@@ -416,6 +415,10 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 		sources[file] = group
 		sources[strings.TrimSuffix(file, path.Ext(file))] = group
 		sources[path.Dir(file)] = group
+		return true
+	})
+	if err != nil {
+		return nil, err
 	}
 	var module string
 	if b := source.sample("go.mod", 16384); b != nil {
@@ -424,17 +427,14 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 			module = fields[1] + "/"
 		}
 	}
-	if g := groups[cut]; g != nil {
-		g.CountsPartial = true
-	}
 	folders := productFolders(inv, files, sources)
 	source.countTestsAndScreens(ctx, inv, groups, files, sources, folders)
-	budget := 32 << 20
+	budget := dependencyByteBudget
 	for i, file := range files {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if i >= 6000 || budget <= 0 {
+		if i >= dependencyFileLimit || budget <= 0 {
 			inv.Partial = true
 			break
 		}
@@ -482,7 +482,9 @@ func (c *Checkout) scanRepository(ctx context.Context, committed bool) (*web.Rep
 			continue
 		}
 		folder := folders[name]
-		folder.CountsPartial = folder.CountsPartial || group == cut
+		// A folder's entries are contiguous. Only folders containing the
+		// first omitted source can straddle the path limit.
+		folder.CountsPartial = folder.CountsPartial || strings.HasPrefix(firstOmitted[group], name+"/")
 		g.Subpaths = append(g.Subpaths, folder)
 		if proto.Size(inv) > 58<<10 {
 			g.Subpaths = g.Subpaths[:len(g.Subpaths)-1]

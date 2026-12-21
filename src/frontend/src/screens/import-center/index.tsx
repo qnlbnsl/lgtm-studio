@@ -52,7 +52,7 @@ function productsDecision(s: State, project: Project) {
 // The Import step opens only after the owner has approved the confirmed scope.
 function scopeSettled(s: State, project: Project): boolean {
   // Sample mode has no lead or approval watch. Finish advances its local wizard.
-  if (!s.server.agentMode && project.importExtras?.path) return true;
+  if (!s.server.agentMode && project.importExtras) return true;
   const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }
@@ -69,7 +69,7 @@ export function reachedStep(s: State, project: Project): StepId {
   const decision = productsDecision(s, project);
   // The lead asks about products as soon as their scout reports; the other scouts can still run.
   if (decision === 'pending') return 'products';
-  if (decision === 'answered' || project.importExtras?.path) return 'extras';
+  if (decision === 'answered' || project.importExtras) return 'extras';
   if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
   if (skipsProducts(s, project)) return 'extras';
   return 'discover';

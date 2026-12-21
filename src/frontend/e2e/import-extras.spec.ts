@@ -1,8 +1,7 @@
 import { expect, type Page } from '@playwright/test';
+import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test } from './support/repository-server';
 
-// The Extras step of the Import center (unit 7 of the import wizard), in sample mode. The step offers three exclusive
-// paths: Choose now, As you go, and Skip extras. Each cell shows elapsed time and complexity, never tokens or an allowance.
 const exact = { exact: true };
 
 async function openExtras(page: Page, origin: string) {
@@ -25,81 +24,91 @@ async function expectImport(page: Page) {
 test.describe('Extras step', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop only.'); });
 
-  test('Choose now shows the grid, with time and complexity and no token or allowance text', async ({ page, website }) => {
+  test('mixed choices and elapsed estimates fit a 1280 px laptop', async ({ page, website }) => {
     const web = await serveWebsite(website);
     try {
+      await page.setViewportSize({ width: 1280, height: 800 });
       await openExtras(page, web.origin);
-      await expect(page.getByRole('radio', { name: 'Choose now', ...exact })).toHaveAttribute('aria-checked', 'true');
       const grid = page.getByRole('table', { name: 'Extras for each component' });
-      await expect(grid).toContainText('Frontend');
+      const tabs = page.locator('.tabrow').filter({ has: page.locator('.ic-steps') });
+      for (const region of [tabs, grid, page.locator('.ic-body')]) {
+        await expect(region).toBeVisible();
+        expect(await region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await expect(page.locator('.ex-done li')).toHaveText(['Architecture map', 'Repository guide', /Workspace on .+/, 'Web app, Server, and Client']);
+      await expect(page.locator('.ex-foot .ex-chip')).toHaveText(['Now 3', 'As you go 1', 'Skip 2']);
+      await checkImportLayout(page, test.info(), 'extras');
       await expect(grid).toContainText('No screens');
-      await expect(grid.getByRole('checkbox')).toHaveCount(6);
-      await expect(page.getByText(/\d+–\d+ (min|h)/).first()).toBeVisible();
-      await expect(page.locator('.ex')).not.toContainText(/token|allowance|%/i);
-      await expect(page.getByRole('button', { name: 'Import 6 extras and start work', ...exact })).toBeEnabled();
-      await page.getByRole('checkbox', { name: 'Tests of Frontend', ...exact }).uncheck();
-      await expect(page.getByRole('button', { name: 'Import 5 extras and start work', ...exact })).toBeVisible();
-      await page.locator('.ex-cell-body').first().click();
-      await expect(page.getByRole('complementary', { name: 'Details of an extra' })).toContainText('Not selected');
+      await expect(grid.getByRole('radio')).toHaveCount(18);
+      await expect(grid.locator('input:checked')).toHaveCount(6);
+      await expect(grid.getByRole('radio', { name: 'Now for Tests of apps/web', ...exact })).toBeChecked();
+      await expect(grid.getByRole('radio', { name: 'As you go for User interface of apps/web', ...exact })).toBeChecked();
+      await expect(grid.getByRole('radio', { name: 'Skip for Tests of packages/ui', ...exact })).toBeChecked();
+      await expect(grid.locator('.ex-time')).toHaveCount(6);
+      await expect(page.locator('.ex')).not.toContainText(/token|allowance|remaining|%/i);
+      await expect(page.getByRole('button', { name: 'Import 3 now and start work', ...exact })).toBeEnabled();
     } finally { await web.stop(); }
   });
 
-  test('The panel describes prerequisites and a saved partial decision survives a return', async ({ page, website }) => {
+  test('the detail panel and grid share one choice and the saved mix survives a return', async ({ page, website }) => {
     const web = await serveWebsite(website);
     try {
       await openExtras(page, web.origin);
       const panel = page.getByRole('complementary', { name: 'Details of an extra' });
-      await page.getByRole('row').filter({ hasText: 'Frontend' }).locator('.ex-cell-body').last().click();
+      const grid = page.getByRole('table');
+      await grid.getByRole('button', { name: 'User interface of apps/web', ...exact }).click();
       await expect(panel).toContainText('OpenPencil');
       await expect(panel).toContainText('test account');
       await expect(panel).toContainText('sample data');
-      await page.getByRole('row').filter({ hasText: 'API server' }).locator('.ex-cell-body').click();
+      await panel.getByRole('radio', { name: /^Now/ }).check();
+      await expect(grid.getByRole('radio', { name: 'Now for User interface of apps/web' })).toBeChecked();
+      const service = grid.getByRole('radio', { name: 'As you go for Tests of services/api' });
+      await service.check();
       await expect(panel).toContainText('test database');
-      const service = page.getByRole('checkbox', { name: 'Tests of API server', ...exact });
-      await service.uncheck();
-      await page.getByRole('button', { name: 'Import 5 extras and start work', ...exact }).click();
+      await expect(panel.getByRole('radio', { name: /^As you go/ })).toBeChecked();
+      await page.getByRole('button', { name: 'Import 3 now and start work', ...exact }).click();
       await expectImport(page);
+      await expect(page.locator('.ip-decision')).toHaveText('Now 3 · As you go 1 · Skip 2');
       await page.locator('.ic-steps').getByRole('button', { name: /Extras/ }).click();
-      await expect(service).not.toBeChecked();
+      await expect(service).toBeChecked();
       await expect(service).toBeDisabled();
-      await expect(page.getByRole('checkbox', { name: 'Tests of Frontend', ...exact })).toBeChecked();
+      await expect(grid.getByRole('radio', { name: 'Now for User interface of apps/web' })).toBeChecked();
+      await expect(grid.getByRole('button', { name: 'Now for every extra' })).toBeDisabled();
     } finally { await web.stop(); }
   });
 
-  test('An empty selection disables the start button', async ({ page, website }) => {
+  test('column and group actions affect only available rows and survive regrouping', async ({ page, website }) => {
     const web = await serveWebsite(website);
     try {
       await openExtras(page, web.origin);
-      for (const box of await page.getByRole('table').getByRole('checkbox').all()) await box.uncheck();
-      await expect(page.getByRole('button', { name: 'Nothing selected', ...exact })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Skip extras', ...exact })).toBeEnabled();
+      const grid = page.getByRole('table');
+      const set = (name: string) => grid.getByRole('button', { name, ...exact });
+      await expect(set('Now for apps/web')).toHaveAttribute('aria-pressed', 'mixed');
+      await set('Skip for every extra').click();
+      await set('As you go for apps/web').click();
+      await expect(set('As you go for apps/web')).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: 'By extra', ...exact }).click();
+      await expect(set('As you go for Tests')).toHaveAttribute('aria-pressed', 'mixed');
+      await set('Now for User interface').click();
+      await expect(grid.getByRole('radio', { name: /^Now for/, checked: true })).toHaveCount(2);
+      await page.getByRole('button', { name: 'By component', ...exact }).click();
+      await expect(grid.getByRole('radio', { name: 'As you go for Tests of apps/web' })).toBeChecked();
+      await expect(grid.getByRole('radio', { name: 'Skip for Tests of services/api' })).toBeChecked();
+      await expect(grid.getByRole('radio')).toHaveCount(18);
     } finally { await web.stop(); }
   });
 
-  test('As you go hides the grid and starts with nothing up front', async ({ page, website }) => {
-    const web = await serveWebsite(website);
-    try {
-      await openExtras(page, web.origin);
-      await page.getByRole('radio', { name: 'As you go', ...exact }).click();
-      await expect(page.getByRole('table')).toHaveCount(0);
-      await expect(page.getByRole('switch')).toHaveCount(2);
-      await expect(page.locator('.ex-go')).toContainText('2–6 min per suite');
-      await expect(page.locator('.ex-go')).toContainText('3–6 min per screen');
-      await page.getByRole('switch', { name: 'Tests', ...exact }).click();
-      await page.getByRole('switch', { name: 'User interface', ...exact }).click();
-      await expect(page.getByRole('button', { name: 'Nothing turned on', ...exact })).toBeDisabled();
-      await page.getByRole('switch', { name: 'Tests', ...exact }).click();
-      await page.getByRole('button', { name: 'Start work and import as you go', ...exact }).click();
-      await expectImport(page);
-    } finally { await web.stop(); }
-  });
-
-  test('Skip extras leaves the step', async ({ page, website }) => {
-    const web = await serveWebsite(website);
-    try {
-      await openExtras(page, web.origin);
-      await page.getByRole('button', { name: 'Skip extras', ...exact }).click();
-      await expectImport(page);
-    } finally { await web.stop(); }
-  });
+  for (const skip of [false, true]) {
+    test(skip ? 'Skip all changes the draft before Finish' : 'As you go starts with nothing up front', async ({ page, website }) => {
+      const web = await serveWebsite(website);
+      try {
+        await openExtras(page, web.origin);
+        await page.getByRole('button', { name: skip ? 'Skip all extras' : 'As you go for every extra', ...exact }).click();
+        await expect(page.locator('.ex-foot')).toContainText('Nothing up front');
+        await page.getByRole('button', { name: skip ? 'Start work without extras' : 'Start work and import as you go', ...exact }).click();
+        await expectImport(page);
+        await expect(page.locator('.ip-decision')).toHaveText(skip ? 'Now 0 · As you go 0 · Skip 6' : 'Now 0 · As you go 6 · Skip 0');
+      } finally { await web.stop(); }
+    });
+  }
 });

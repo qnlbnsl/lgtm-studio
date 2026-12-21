@@ -125,7 +125,7 @@ CREATE TABLE import_options(project_id text,parts text);
 CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
-INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_SKIP"}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
+INSERT INTO projects VALUES('p','lead','head',false,false,'{}','import','{"head":"head","components":[{"name":"clients","subpaths":[{"name":"clients/web","tests":2},{"name":"clients/mobile","tests":1}]}]}');
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 			return err
@@ -184,7 +184,7 @@ CREATE TABLE import_options(project_id text,parts text,setup_policy text);
 CREATE TABLE import_discovery(project_id text,part text,single_product boolean,detail text);
 CREATE TABLE import_choices(project_id text,kind text,request_id text);
 CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
-INSERT INTO projects VALUES('p','lead','head',false,false,'{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}');
+INSERT INTO projects VALUES('p','lead','head',false,false,'{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}');
 INSERT INTO project_stages VALUES('p','define');
 INSERT INTO import_options VALUES('p','interface','');
 INSERT INTO import_discovery VALUES('p','products',true,''),('p','dependencies',false,'')`); err != nil {

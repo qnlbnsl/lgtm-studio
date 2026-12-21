@@ -5,7 +5,7 @@ import { finishImportExtras } from '../../server/settings';
 import { t } from '../../texts';
 import type { Project, State } from '../../types';
 import { ImportPart } from '@lgtm/api/checkouts';
-import { ImportExtras_Path } from '@lgtm/api/projects';
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { ProductScope } from './extras-model';
 
 /** Sample mode keeps its Products checklist in local requests. */
@@ -30,17 +30,21 @@ export function sampleProductScope(s: State, project: Project): ProductScope | u
 
 export type Decision = NonNullable<Project['importExtras']>;
 
-export async function storeChoice(s: State, project: Project, extras: Decision, tests: boolean, screens: boolean): Promise<boolean> {
+export async function storeChoice(s: State, project: Project, extras: Decision): Promise<boolean> {
   if (s.server.agentMode) {
     try {
-      const result = await finishImportExtras(project.id, extras, tests, screens);
-      return result.extras?.path === extras.path && result.testsAsYouGo === tests && result.screensAsYouGo === screens;
+      const result = await finishImportExtras(project.id, extras);
+      const cells = result.extras?.cells;
+      return cells?.length === extras.cells.length && cells.every((cell, i) => {
+        const sent = extras.cells[i];
+        return cell.component === sent.component && cell.part === sent.part && cell.timing === sent.timing;
+      });
     } catch { return false; }
   }
   if (project.importExtras) return false;
-  const selected = (part: ImportPart) => extras.cells.filter(c => c.part === part && c.selected).map(c => c.component);
+  const selected = (part: ImportPart) => extras.cells.filter(c => c.part === part && c.timing === Timing.NOW).map(c => c.component);
   const ui = selected(ImportPart.INTERFACE);
-  const run = extras.path === ImportExtras_Path.CHOOSE_NOW && selected(ImportPart.TESTS).length > 0;
+  const run = selected(ImportPart.TESTS).length > 0;
   for (const r of s.requests.filter(r => r.project === project.id && r.status === 'open' && r.kind === 'question')) {
     switch (r.importChoice) {
       case 'testing': act.answerRequest(r.id, run ? 'on' : 'off'); break;
@@ -51,7 +55,7 @@ export async function storeChoice(s: State, project: Project, extras: Decision, 
   }
   update(st => {
     const p = st.projects.find(x => x.id === project.id);
-    if (p) { p.importTestsAsYouGo = tests; p.importScreensAsYouGo = screens; p.importExtras = extras; }
+    if (p) p.importExtras = extras;
   });
   return true;
 }

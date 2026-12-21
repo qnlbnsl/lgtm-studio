@@ -42,20 +42,20 @@ func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
 			}
 			f := newFixtureFromStore(t, db)
 			cells := []*web.ImportExtraChoice{
-				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_TESTS, Selected: true},
-				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_INTERFACE},
+				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
+				{Component: tc.component, Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 			}
 			if keys := SelectedSuites(def.Suites, cells); !slices.Equal(keys, []string{tc.key}) {
 				t.Fatalf("Finish selected %v", keys)
 			}
-			cells[0].Selected = false
-			raw, err := protojson.Marshal(&web.ImportExtras{Path: web.ImportExtras_PATH_AS_YOU_GO, Cells: cells})
+			cells[0].Timing = web.ImportExtraChoice_TIMING_AS_YOU_GO
+			raw, err := protojson.Marshal(&web.ImportExtras{Cells: cells})
 			if err != nil {
 				t.Fatal(err)
 			}
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras,import_tests_as_you_go,import_screens_as_you_go)
- VALUES ('import',$1,'folder',$2,'lead','Import','Import','import','topic','main',$3,true,true)`, f.repository, f.agentMachine, string(raw)); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras)
+ VALUES ('import',$1,'folder',$2,'lead','Import','Import','import','topic','main',$3)`, f.repository, f.agentMachine, string(raw)); err != nil {
 					return err
 				}
 				text := candidate

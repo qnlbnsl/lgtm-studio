@@ -21,6 +21,7 @@ export interface ProgressInput extends Scope {
 export interface ProgressItem {
   id: string; state: ItemState; title: string;
   done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
+  sharedSuites?: string[];
   reason?: 'stale' | 'pending' | 'interrupted' | 'deferred' | 'documentation' | 'documented';
   stage?: string; detail?: string; who?: string; route?: string; request?: boolean; requests?: RequestInput[];
   part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
@@ -31,7 +32,7 @@ export interface Overall {
   pct?: number; done: number; total: number; deliverablesDone: number; deliverables: number; agents: number;
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
-export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number }
+export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number; suite?: string }
 export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
@@ -70,7 +71,14 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       const total = screens.totalKnown && components.totalKnown ? screens.total + components.total : undefined;
       primary = { id: 'interface_verified', count, total, pct: total ? percent(count, total) : undefined };
     }
-    if (primary) {
+    if (row.sharedSuites) {
+      // The suite's unmapped executions cannot supply a per-package percentage.
+      for (const [suite, counts] of row.sharedSuites) {
+        if (counts.mapped !== undefined) item.measures.push({ id: 'tests_mapped', count: counts.mapped, suite });
+        if (counts.run !== undefined) item.measures.push({ id: 'tests_run', count: counts.run, suite });
+        if (counts.mapped === undefined && counts.run === undefined) (item.sharedSuites ??= []).push(suite);
+      }
+    } else if (primary) {
       item.primary = primary.id;
       item.done = primary.count;
       item.total = primary.total;
@@ -94,7 +102,7 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.state = 'unresolved';
       item.reason = 'stale';
       item.stage = undefined;
-    } else if (row.pending || (finished && !primary)) {
+    } else if (row.pending || (finished && !primary && !row.sharedSuites)) {
       item.state = blocked ? 'blocked' : 'unresolved';
       item.reason = 'pending';
       item.total = item.pct = undefined;

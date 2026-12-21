@@ -30,7 +30,7 @@ func uiOwner(extras *web.ImportExtras, source string) string {
 			}
 		}
 	}
-	if !match.GetSelected() {
+	if match.GetTiming() != web.ImportExtraChoice_TIMING_NOW {
 		return ""
 	}
 	return match.Component
@@ -39,7 +39,7 @@ func uiOwner(extras *web.ImportExtras, source string) string {
 func uiInventory(extras *web.ImportExtras, req *link.RecordUiInventoryRequest) []*link.UiItem {
 	selected := false
 	for _, cell := range extras.GetCells() {
-		if cell.Part == web.ImportPart_IMPORT_PART_INTERFACE && cell.Selected && cell.Component == req.Cell {
+		if cell.Part == web.ImportPart_IMPORT_PART_INTERFACE && cell.Timing == web.ImportExtraChoice_TIMING_NOW && cell.Component == req.Cell {
 			selected = true
 		}
 	}

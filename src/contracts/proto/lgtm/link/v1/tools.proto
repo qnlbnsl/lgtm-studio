@@ -973,7 +973,8 @@ message MoveSprintRequest {
   string sprint_id = 1;
   // The phase to enter, at most 64 bytes.
   string to_phase_id = 2;
-  // The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+  // The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+  // Other phases allow 4,096 bytes. It may be empty.
   string output = 3;
   // An https link that goes with the output, at most 2,048 bytes. Absent without one.
   optional string output_url = 4;
@@ -2452,14 +2453,10 @@ message RepairCheckoutResult {
 // The active import lead reads only its own project.
 message ReadImportExtrasRequest {}
 
-// The decision and first-touch switches for this project.
+// The per-cell decisions for this project.
 message ReadImportExtrasResult {
   // Absent while the owner is deciding.
   lgtm.v1.ImportExtras extras = 1;
-  // Whether to register tests on first use.
-  bool tests_as_you_go = 2;
-  // Whether to capture screens before the first change.
-  bool screens_as_you_go = 3;
   // The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
   // Options use exact component names or their distinct subpath names.
   lgtm.v1.RepositoryInventory inventory = 4;

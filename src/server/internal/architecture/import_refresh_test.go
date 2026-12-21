@@ -30,7 +30,9 @@ func TestImportRefreshSQLite(t *testing.T) {
  CREATE TABLE architecture_graphs(repository_id text,job_id text,seq int,scan blob);
  INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
  INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit,import_extras)
- VALUES ('p','repo','folder','machine','lead','Import','Goal','import','topic','main','base','{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}');
+ VALUES ('p','repo','folder','machine','lead','Import','Goal','import','topic','main','base','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+ {"component":"web/later","part":"IMPORT_PART_INTERFACE","timing":2},
+ {"component":"web/skip","part":"IMPORT_PART_INTERFACE","timing":3}]}');
  INSERT INTO import_discovery(project_id,part,state,job_id) VALUES ('p','architecture','mapped','job');
  INSERT INTO studio_history(repository_id,commit_id,delivery_base) VALUES ('repo','studio','base')`); err != nil {
 			return err
@@ -64,6 +66,15 @@ func TestImportRefreshSQLite(t *testing.T) {
 			if err := tx.QueryRow(ctx, "SELECT import_status,import_checked_commit FROM projects").Scan(&got, &cursor); err != nil {
 				return err
 			}
+			if tc.want == webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
+				if err := tx.QueryRow(ctx, "SELECT import_session FROM projects").Scan(&data); err != nil {
+					return err
+				}
+				session := new(link.ImportSession)
+				if err := proto.Unmarshal(data, session); err != nil || len(session.GetRemaining().GetCells()) != 1 || session.Remaining.Cells[0].Timing != webv1.ImportExtraChoice_TIMING_NOW {
+					t.Fatal(session, err)
+				}
+			}
 			if webv1.ImportStatus(got) != tc.want || cursor != tc.cursor {
 				t.Fatal(tc, got, cursor)
 			}
@@ -78,7 +89,7 @@ func TestImportRefreshSQLite(t *testing.T) {
 			}
 			probe := &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{
 
-				{Hash: "external", Paths: []string{"web2/other.ts", "web/new.ts", "api/main.go"}}}}
+				{Hash: "external", Paths: []string{"web2/other.ts", "web/new.ts", "web/later/new.ts", "web/skip/new.ts", "api/main.go"}}}}
 			if err = s.applyImportCommits(ctx, tx, w, request, probe); err != nil {
 				return err
 			}

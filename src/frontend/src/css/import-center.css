@@ -28,3 +28,17 @@
   line-height: 1.6;
 }
 .ic-preview-failures > svg { color: var(--color-warn); }
+
+/* The steps share one row with the project links on both laptop sizes. */
+.ic-nav + .mc-cols:not(.solo) { grid-template-columns: min(var(--talk-w, 432px), calc(100% - 360px)) minmax(0, 1fr); }
+.tabrow.ic-nav { align-items: stretch; flex-wrap: wrap; gap: 0; padding-inline: 10px; }
+.ic-nav .tab { padding-inline: 8px; min-height: var(--tabrow); }
+.ic-nav .ic-steps { margin-left: auto; min-height: var(--tabrow); }
+@media (max-width: 1400px) {
+  .tabrow.ic-nav { padding-inline: 6px; font-size: var(--text-sm); }
+  .ic-nav .tab { padding-inline: 5px; }
+  .ic-nav .tab-start { margin-right: 4px; padding-inline: 6px; }
+  .ic-steps, .ic-steps li { gap: 2px; }
+  .ic-steps button { gap: 4px; padding: 0 6px 0 3px; }
+  .ic-sep { width: 6px; }
+}

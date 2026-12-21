@@ -74,7 +74,7 @@ func selectedUI(extras *web.ImportExtras, cell, source string) bool {
 		return cell != "" && uiOwner(extras, source) == cell
 	}
 	for _, c := range extras.GetCells() {
-		if c.Part == web.ImportPart_IMPORT_PART_INTERFACE && c.Selected && c.Component == cell {
+		if c.Part == web.ImportPart_IMPORT_PART_INTERFACE && c.Timing == web.ImportExtraChoice_TIMING_NOW && c.Component == cell {
 			return true
 		}
 	}

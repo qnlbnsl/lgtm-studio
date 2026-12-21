@@ -29,8 +29,12 @@ func TestSQLiteAsYouGoSuites(t *testing.T) {
 func stageDeferredTests(t *testing.T, f *fixture, candidate *string, markers ...string) {
 	t.Helper()
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras,import_tests_as_you_go)
- VALUES ('import',$1,'folder',$2,'lead','Import','Import','import','topic','main','{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS"},{"component":"Root","part":"IMPORT_PART_TESTS"}]}',true)`, f.repository, f.agentMachine); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_extras)
+ VALUES ('import',$1,'folder',$2,'lead','Import','Import','import','topic','main','{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_AS_YOU_GO"},
+  {"component":"Root","part":"IMPORT_PART_TESTS","timing":"TIMING_AS_YOU_GO"},
+  {"component":"apps/other","part":"IMPORT_PART_TESTS","timing":"TIMING_SKIP"},
+  {"component":"apps/web2","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"},
+  {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}')`, f.repository, f.agentMachine); err != nil {
 			return err
 		}
 		return StageImport(ctx, tx, "import", candidate, markers, nil, "")
@@ -39,7 +43,7 @@ func stageDeferredTests(t *testing.T, f *fixture, candidate *string, markers ...
 
 func checkDeferredSuites(t *testing.T, f *fixture) {
 	var proposal string
-	candidate := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]}},{"key":"other","kind":"go","go":{"packages":["./apps/other/..."]}},{"key":"lint","kind":"command","paths":["apps/web/scripts/**"],"command":{"whole":"make lint"}}]}`
+	candidate := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]}},{"key":"other","kind":"go","go":{"packages":["./apps/other/..."]}},{"key":"now","kind":"go","go":{"packages":["./apps/web2/..."]}},{"key":"lint","kind":"command","paths":["apps/web/scripts/**"],"command":{"whole":"make lint"}}]}`
 	stageDeferredTests(t, f, &candidate)
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		for _, file := range []string{"apps/web2/page.go", "apps/other/page.go", "apps/web/../other/page.go", "apps/web/page.go", "apps/web/page.go"} {

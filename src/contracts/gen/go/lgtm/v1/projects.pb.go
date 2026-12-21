@@ -671,56 +671,56 @@ func (GithubAs) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{9}
 }
 
-type ImportExtras_Path int32
+type ImportExtraChoice_Timing int32
 
 const (
-	ImportExtras_PATH_UNSPECIFIED ImportExtras_Path = 0
-	ImportExtras_PATH_CHOOSE_NOW  ImportExtras_Path = 1
-	ImportExtras_PATH_AS_YOU_GO   ImportExtras_Path = 2
-	ImportExtras_PATH_SKIP        ImportExtras_Path = 3
+	ImportExtraChoice_TIMING_UNSPECIFIED ImportExtraChoice_Timing = 0
+	ImportExtraChoice_TIMING_NOW         ImportExtraChoice_Timing = 1
+	ImportExtraChoice_TIMING_AS_YOU_GO   ImportExtraChoice_Timing = 2
+	ImportExtraChoice_TIMING_SKIP        ImportExtraChoice_Timing = 3
 )
 
-// Enum value maps for ImportExtras_Path.
+// Enum value maps for ImportExtraChoice_Timing.
 var (
-	ImportExtras_Path_name = map[int32]string{
-		0: "PATH_UNSPECIFIED",
-		1: "PATH_CHOOSE_NOW",
-		2: "PATH_AS_YOU_GO",
-		3: "PATH_SKIP",
+	ImportExtraChoice_Timing_name = map[int32]string{
+		0: "TIMING_UNSPECIFIED",
+		1: "TIMING_NOW",
+		2: "TIMING_AS_YOU_GO",
+		3: "TIMING_SKIP",
 	}
-	ImportExtras_Path_value = map[string]int32{
-		"PATH_UNSPECIFIED": 0,
-		"PATH_CHOOSE_NOW":  1,
-		"PATH_AS_YOU_GO":   2,
-		"PATH_SKIP":        3,
+	ImportExtraChoice_Timing_value = map[string]int32{
+		"TIMING_UNSPECIFIED": 0,
+		"TIMING_NOW":         1,
+		"TIMING_AS_YOU_GO":   2,
+		"TIMING_SKIP":        3,
 	}
 )
 
-func (x ImportExtras_Path) Enum() *ImportExtras_Path {
-	p := new(ImportExtras_Path)
+func (x ImportExtraChoice_Timing) Enum() *ImportExtraChoice_Timing {
+	p := new(ImportExtraChoice_Timing)
 	*p = x
 	return p
 }
 
-func (x ImportExtras_Path) String() string {
+func (x ImportExtraChoice_Timing) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (ImportExtras_Path) Descriptor() protoreflect.EnumDescriptor {
+func (ImportExtraChoice_Timing) Descriptor() protoreflect.EnumDescriptor {
 	return file_lgtm_v1_projects_proto_enumTypes[10].Descriptor()
 }
 
-func (ImportExtras_Path) Type() protoreflect.EnumType {
+func (ImportExtraChoice_Timing) Type() protoreflect.EnumType {
 	return &file_lgtm_v1_projects_proto_enumTypes[10]
 }
 
-func (x ImportExtras_Path) Number() protoreflect.EnumNumber {
+func (x ImportExtraChoice_Timing) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use ImportExtras_Path.Descriptor instead.
-func (ImportExtras_Path) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{56, 0}
+// Deprecated: Use ImportExtraChoice_Timing.Descriptor instead.
+func (ImportExtraChoice_Timing) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{57, 0}
 }
 
 // WatchRepositoriesRequest asks for the entire repository collection and its changes.
@@ -4678,13 +4678,7 @@ type ProjectSettings struct {
 	LeadMayStart *LeadGrant `protobuf:"bytes,13,opt,name=lead_may_start,json=leadMayStart,proto3" json:"lead_may_start,omitempty"`
 	// The local model-policy revision. Legacy writes that omit model overrides preserve them.
 	ModelOverridesRevision uint64 `protobuf:"varint,14,opt,name=model_overrides_revision,json=modelOverridesRevision,proto3" json:"model_overrides_revision,omitempty"`
-	// The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
-	// the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
-	// Only an import project can hold true in either field.
-	ImportTestsAsYouGo   bool `protobuf:"varint,15,opt,name=import_tests_as_you_go,json=importTestsAsYouGo,proto3" json:"import_tests_as_you_go,omitempty"`
-	ImportScreensAsYouGo bool `protobuf:"varint,16,opt,name=import_screens_as_you_go,json=importScreensAsYouGo,proto3" json:"import_screens_as_you_go,omitempty"`
-	// Absent until Finish commits the decision, even when the owner skips every cell.
-	// Only FinishImportExtras writes the decision and the two switches.
+	// Only FinishImportExtras writes the decision. An empty grid is still a decision.
 	ImportExtras  *ImportExtras `protobuf:"bytes,17,opt,name=import_extras,json=importExtras,proto3" json:"import_extras,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4811,20 +4805,6 @@ func (x *ProjectSettings) GetModelOverridesRevision() uint64 {
 	return 0
 }
 
-func (x *ProjectSettings) GetImportTestsAsYouGo() bool {
-	if x != nil {
-		return x.ImportTestsAsYouGo
-	}
-	return false
-}
-
-func (x *ProjectSettings) GetImportScreensAsYouGo() bool {
-	if x != nil {
-		return x.ImportScreensAsYouGo
-	}
-	return false
-}
-
 func (x *ProjectSettings) GetImportExtras() *ImportExtras {
 	if x != nil {
 		return x.ImportExtras
@@ -4834,8 +4814,7 @@ func (x *ProjectSettings) GetImportExtras() *ImportExtras {
 
 type ImportExtras struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Path  ImportExtras_Path      `protobuf:"varint,1,opt,name=path,proto3,enum=lgtm.v1.ImportExtras_Path" json:"path,omitempty"`
-	// Includes unselected cells so progress can group deferred work by component.
+	// One choice for every offered component and part, including skipped cells.
 	Cells []*ImportExtraChoice `protobuf:"bytes,2,rep,name=cells,proto3" json:"cells,omitempty"`
 	// Server-resolved suite keys. Empty means no baseline is authorized.
 	Suites        []string `protobuf:"bytes,3,rep,name=suites,proto3" json:"suites,omitempty"`
@@ -4873,13 +4852,6 @@ func (*ImportExtras) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_projects_proto_rawDescGZIP(), []int{56}
 }
 
-func (x *ImportExtras) GetPath() ImportExtras_Path {
-	if x != nil {
-		return x.Path
-	}
-	return ImportExtras_PATH_UNSPECIFIED
-}
-
 func (x *ImportExtras) GetCells() []*ImportExtraChoice {
 	if x != nil {
 		return x.Cells
@@ -4901,8 +4873,8 @@ type ImportExtraChoice struct {
 	Component string `protobuf:"bytes,1,opt,name=component,proto3" json:"component,omitempty"`
 	// Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
 	Part ImportPart `protobuf:"varint,2,opt,name=part,proto3,enum=lgtm.v1.ImportPart" json:"part,omitempty"`
-	// Whether the owner chose to import the cell up front.
-	Selected      bool `protobuf:"varint,3,opt,name=selected,proto3" json:"selected,omitempty"`
+	// Only Now authorizes work in this import.
+	Timing        ImportExtraChoice_Timing `protobuf:"varint,3,opt,name=timing,proto3,enum=lgtm.v1.ImportExtraChoice_Timing" json:"timing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4951,11 +4923,11 @@ func (x *ImportExtraChoice) GetPart() ImportPart {
 	return ImportPart_IMPORT_PART_UNSPECIFIED
 }
 
-func (x *ImportExtraChoice) GetSelected() bool {
+func (x *ImportExtraChoice) GetTiming() ImportExtraChoice_Timing {
 	if x != nil {
-		return x.Selected
+		return x.Timing
 	}
-	return false
+	return ImportExtraChoice_TIMING_UNSPECIFIED
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
@@ -5785,7 +5757,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.lgtm.v1.ProjectSettingsR\bsettings\"H\n" +
 	"\x1aSetProjectSettingsResponse\x12*\n" +
-	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\xbf\a\n" +
+	"\aproject\x18\x01 \x01(\v2\x10.lgtm.v1.ProjectR\aproject\"\xd3\x06\n" +
 	"\x0fProjectSettings\x12&\n" +
 	"\fagent_review\x18\x01 \x01(\bH\x00R\vagentReview\x88\x01\x01\x12$\n" +
 	"\vfull_rounds\x18\x02 \x01(\rH\x01R\n" +
@@ -5801,9 +5773,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14new_agents_client_id\x18\v \x01(\tH\aR\x11newAgentsClientId\x88\x01\x01\x126\n" +
 	"\rlead_may_plan\x18\f \x01(\v2\x12.lgtm.v1.LeadGrantR\vleadMayPlan\x128\n" +
 	"\x0elead_may_start\x18\r \x01(\v2\x12.lgtm.v1.LeadGrantR\fleadMayStart\x128\n" +
-	"\x18model_overrides_revision\x18\x0e \x01(\x04R\x16modelOverridesRevision\x122\n" +
-	"\x16import_tests_as_you_go\x18\x0f \x01(\bR\x12importTestsAsYouGo\x126\n" +
-	"\x18import_screens_as_you_go\x18\x10 \x01(\bR\x14importScreensAsYouGo\x12:\n" +
+	"\x18model_overrides_revision\x18\x0e \x01(\x04R\x16modelOverridesRevision\x12:\n" +
 	"\rimport_extras\x18\x11 \x01(\v2\x15.lgtm.v1.ImportExtrasR\fimportExtrasB\x0f\n" +
 	"\r_agent_reviewB\x0e\n" +
 	"\f_full_roundsB\x0f\n" +
@@ -5813,20 +5783,20 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"_github_asB\x0f\n" +
 	"\r_check_actionB\x12\n" +
 	"\x10_full_run_actionB\x17\n" +
-	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"\xde\x01\n" +
-	"\fImportExtras\x12.\n" +
-	"\x04path\x18\x01 \x01(\x0e2\x1a.lgtm.v1.ImportExtras.PathR\x04path\x120\n" +
+	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"X\n" +
+	"\fImportExtras\x120\n" +
 	"\x05cells\x18\x02 \x03(\v2\x1a.lgtm.v1.ImportExtraChoiceR\x05cells\x12\x16\n" +
-	"\x06suites\x18\x03 \x03(\tR\x06suites\"T\n" +
-	"\x04Path\x12\x14\n" +
-	"\x10PATH_UNSPECIFIED\x10\x00\x12\x13\n" +
-	"\x0fPATH_CHOOSE_NOW\x10\x01\x12\x12\n" +
-	"\x0ePATH_AS_YOU_GO\x10\x02\x12\r\n" +
-	"\tPATH_SKIP\x10\x03\"v\n" +
+	"\x06suites\x18\x03 \x03(\tR\x06suites\"\xee\x01\n" +
 	"\x11ImportExtraChoice\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12'\n" +
-	"\x04part\x18\x02 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x12\x1a\n" +
-	"\bselected\x18\x03 \x01(\bR\bselected\"Z\n" +
+	"\x04part\x18\x02 \x01(\x0e2\x13.lgtm.v1.ImportPartR\x04part\x129\n" +
+	"\x06timing\x18\x03 \x01(\x0e2!.lgtm.v1.ImportExtraChoice.TimingR\x06timing\"W\n" +
+	"\x06Timing\x12\x16\n" +
+	"\x12TIMING_UNSPECIFIED\x10\x00\x12\x0e\n" +
+	"\n" +
+	"TIMING_NOW\x10\x01\x12\x14\n" +
+	"\x10TIMING_AS_YOU_GO\x10\x02\x12\x0f\n" +
+	"\vTIMING_SKIP\x10\x03\"Z\n" +
 	"\tLeadGrant\x123\n" +
 	"\asetting\x18\x01 \x01(\x0e2\x19.lgtm.v1.LeadGrantSettingR\asetting\x12\x18\n" +
 	"\agranted\x18\x02 \x01(\bR\agranted\"\xab\x01\n" +
@@ -5969,7 +5939,7 @@ var file_lgtm_v1_projects_proto_goTypes = []any{
 	(FolderScanRefusal)(0),             // 7: lgtm.v1.FolderScanRefusal
 	(LeadGrantSetting)(0),              // 8: lgtm.v1.LeadGrantSetting
 	(GithubAs)(0),                      // 9: lgtm.v1.GithubAs
-	(ImportExtras_Path)(0),             // 10: lgtm.v1.ImportExtras.Path
+	(ImportExtraChoice_Timing)(0),      // 10: lgtm.v1.ImportExtraChoice.Timing
 	(*WatchRepositoriesRequest)(nil),   // 11: lgtm.v1.WatchRepositoriesRequest
 	(*WatchRepositoriesResponse)(nil),  // 12: lgtm.v1.WatchRepositoriesResponse
 	(*RepositoryList)(nil),             // 13: lgtm.v1.RepositoryList
@@ -6107,9 +6077,9 @@ var file_lgtm_v1_projects_proto_depIdxs = []int32{
 	69, // 59: lgtm.v1.ProjectSettings.lead_may_plan:type_name -> lgtm.v1.LeadGrant
 	69, // 60: lgtm.v1.ProjectSettings.lead_may_start:type_name -> lgtm.v1.LeadGrant
 	67, // 61: lgtm.v1.ProjectSettings.import_extras:type_name -> lgtm.v1.ImportExtras
-	10, // 62: lgtm.v1.ImportExtras.path:type_name -> lgtm.v1.ImportExtras.Path
-	68, // 63: lgtm.v1.ImportExtras.cells:type_name -> lgtm.v1.ImportExtraChoice
-	83, // 64: lgtm.v1.ImportExtraChoice.part:type_name -> lgtm.v1.ImportPart
+	68, // 62: lgtm.v1.ImportExtras.cells:type_name -> lgtm.v1.ImportExtraChoice
+	83, // 63: lgtm.v1.ImportExtraChoice.part:type_name -> lgtm.v1.ImportPart
+	10, // 64: lgtm.v1.ImportExtraChoice.timing:type_name -> lgtm.v1.ImportExtraChoice.Timing
 	8,  // 65: lgtm.v1.LeadGrant.setting:type_name -> lgtm.v1.LeadGrantSetting
 	77, // 66: lgtm.v1.SessionBackupSummary.saved_at:type_name -> google.protobuf.Timestamp
 	71, // 67: lgtm.v1.ListSessionBackupsResponse.backups:type_name -> lgtm.v1.SessionBackupSummary

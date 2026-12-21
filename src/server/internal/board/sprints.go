@@ -472,7 +472,11 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if !found {
 		return nil, errSprintUnkown
 	}
-	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
+	limit := maxOutputBytes
+	if p.Import && sprint.PhaseID == "inventory" && req.GetToPhaseId() == "decompose" {
+		limit = maxInventoryBytes
+	}
+	if err := checkOutput(req.GetOutput(), req.OutputUrl, limit); err != nil {
 		return nil, err
 	}
 	w, err := workflow.Kept(ctx, tx, sprint.Workflow)

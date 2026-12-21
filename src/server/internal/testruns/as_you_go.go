@@ -24,7 +24,7 @@ func RegisterTaskSuites(ctx context.Context, tx *store.Tx, project string, files
 		return nil
 	}
 	scope, err := importscope.ForWork(ctx, tx, project)
-	if err != nil || !scope.Tests {
+	if err != nil || !scope.Has(web.ImportPart_IMPORT_PART_TESTS) {
 		return err
 	}
 	candidate, _, err := pinnedDefinition(ctx, tx, scope.Import)
@@ -50,7 +50,7 @@ func pinnedDefinition(ctx context.Context, tx *store.Tx, id string) (string, boo
 // scoped proposal instead. A changed checkout file still gets normal review.
 func deferredRun(ctx context.Context, tx *store.Tx, project string, req *link.RunTestsRequest) (bool, string, error) {
 	scope, err := importscope.ForWork(ctx, tx, project)
-	if err != nil || !scope.Tests {
+	if err != nil || !scope.Has(web.ImportPart_IMPORT_PART_TESTS) {
 		return false, "", err
 	}
 	text, preset, err := pinnedDefinition(ctx, tx, scope.Import)

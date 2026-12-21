@@ -35,7 +35,7 @@ func uiMeasures(ctx context.Context, q querier, project string, extras *web.Impo
 	const kind = web.ImportPart_IMPORT_PART_INTERFACE
 	owners := map[string]bool{}
 	for _, cell := range extras.GetCells() {
-		if cell.Part == kind && cell.Selected {
+		if cell.Part == kind && cell.Timing == web.ImportExtraChoice_TIMING_NOW {
 			owners[cell.Component] = true
 		}
 	}
@@ -114,7 +114,7 @@ func uiDeliveryGap(ctx context.Context, q querier, project string) (string, erro
 	}
 	missing := map[string]bool{}
 	for _, cell := range extras.GetCells() {
-		if cell.Selected && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
+		if cell.Timing == web.ImportExtraChoice_TIMING_NOW && cell.Part == web.ImportPart_IMPORT_PART_INTERFACE {
 			missing[cell.Component] = true
 		}
 	}

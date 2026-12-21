@@ -4921,8 +4921,10 @@ type ImportProgressPart struct {
 	ComponentsRecorded *ImportMeasure `protobuf:"bytes,15,opt,name=components_recorded,json=componentsRecorded,proto3" json:"components_recorded,omitempty"`
 	// Standalone components whose demo passed browser verification.
 	ComponentsVerified *ImportMeasure `protobuf:"bytes,16,opt,name=components_verified,json=componentsVerified,proto3" json:"components_verified,omitempty"`
+	// Selected package paths sharing one suite count that cannot be split by file.
+	SharedComponents []string `protobuf:"bytes,17,rep,name=shared_components,json=sharedComponents,proto3" json:"shared_components,omitempty"`
 	// A shared suite counts once and supplies evidence for each of these components.
-	SuiteComponents []string `protobuf:"bytes,17,rep,name=suite_components,json=suiteComponents,proto3" json:"suite_components,omitempty"`
+	SuiteComponents []string `protobuf:"bytes,18,rep,name=suite_components,json=suiteComponents,proto3" json:"suite_components,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -5069,6 +5071,13 @@ func (x *ImportProgressPart) GetComponentsVerified() *ImportMeasure {
 	return nil
 }
 
+func (x *ImportProgressPart) GetSharedComponents() []string {
+	if x != nil {
+		return x.SharedComponents
+	}
+	return nil
+}
+
 func (x *ImportProgressPart) GetSuiteComponents() []string {
 	if x != nil {
 		return x.SuiteComponents
@@ -5095,8 +5104,10 @@ type GetImportProgressResponse struct {
 	ComponentsRecorded *ImportMeasure `protobuf:"bytes,7,opt,name=components_recorded,json=componentsRecorded,proto3" json:"components_recorded,omitempty"`
 	// Components verified by all assignments that own them.
 	ComponentsVerified *ImportMeasure `protobuf:"bytes,8,opt,name=components_verified,json=componentsVerified,proto3" json:"components_verified,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// These assignments have no screens to verify. Their board status stands on its own.
+	EmptyScreenSprintIds []string `protobuf:"bytes,9,rep,name=empty_screen_sprint_ids,json=emptyScreenSprintIds,proto3" json:"empty_screen_sprint_ids,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *GetImportProgressResponse) Reset() {
@@ -5181,6 +5192,13 @@ func (x *GetImportProgressResponse) GetComponentsRecorded() *ImportMeasure {
 func (x *GetImportProgressResponse) GetComponentsVerified() *ImportMeasure {
 	if x != nil {
 		return x.ComponentsVerified
+	}
+	return nil
+}
+
+func (x *GetImportProgressResponse) GetEmptyScreenSprintIds() []string {
+	if x != nil {
+		return x.EmptyScreenSprintIds
 	}
 	return nil
 }
@@ -8748,7 +8766,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\rImportLeftOut\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
-	"\x06answer\x18\x03 \x01(\tR\x06answer\"\x9d\b\n" +
+	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xca\b\n" +
 	"\x12ImportProgressPart\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
 	"\x05suite\x18\x02 \x01(\tR\x05suite\x12\x1c\n" +
@@ -8768,15 +8786,16 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x10acceptance_stale\x18\r \x01(\bR\x0facceptanceStale\x12!\n" +
 	"\fcomponent_id\x18\x0e \x01(\tR\vcomponentId\x12G\n" +
 	"\x13components_recorded\x18\x0f \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsRecorded\x12G\n" +
-	"\x13components_verified\x18\x10 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\x12)\n" +
-	"\x10suite_components\x18\x11 \x03(\tR\x0fsuiteComponents\"\xc1\x01\n" +
+	"\x13components_verified\x18\x10 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\x12+\n" +
+	"\x11shared_components\x18\x11 \x03(\tR\x10sharedComponents\x12)\n" +
+	"\x10suite_components\x18\x12 \x03(\tR\x0fsuiteComponents\"\xc1\x01\n" +
 	"\fTestingStage\x12\x1d\n" +
 	"\x19TESTING_STAGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TESTING_STAGE_CONFIGURE\x10\x01\x12\x1a\n" +
 	"\x16TESTING_STAGE_BASELINE\x10\x02\x12\x1a\n" +
 	"\x16TESTING_STAGE_DEFERRED\x10\x03\x12\x1f\n" +
 	"\x1bTESTING_STAGE_DOCUMENTATION\x10\x04\x12\x1c\n" +
-	"\x18TESTING_STAGE_DOCUMENTED\x10\x05\"\x89\x04\n" +
+	"\x18TESTING_STAGE_DOCUMENTED\x10\x05\"\xc0\x04\n" +
 	"\x19GetImportProgressResponse\x12A\n" +
 	"\x10screens_recorded\x18\x01 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensRecorded\x12A\n" +
 	"\x10screens_verified\x18\x02 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x0fscreensVerified\x129\n" +
@@ -8785,7 +8804,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bleft_out\x18\x05 \x03(\v2\x16.lgtm.v1.ImportLeftOutR\aleftOut\x121\n" +
 	"\x05parts\x18\x06 \x03(\v2\x1b.lgtm.v1.ImportProgressPartR\x05parts\x12G\n" +
 	"\x13components_recorded\x18\a \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsRecorded\x12G\n" +
-	"\x13components_verified\x18\b \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\"3\n" +
+	"\x13components_verified\x18\b \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\x125\n" +
+	"\x17empty_screen_sprint_ids\x18\t \x03(\tR\x14emptyScreenSprintIds\"3\n" +
 	"\x12GetWorkflowRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"\xd7\x01\n" +

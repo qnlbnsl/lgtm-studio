@@ -17,6 +17,10 @@ test('Products confirmation unlocks the inventory and only Extras settles testin
     } } },
   ]] });
   await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  // Keep the conversation on one step when its answer unlocks Extras.
+  await page.getByRole('list', { name: 'Import steps' }).getByRole('button', { name: /Discover/ }).click();
+  const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+  await lead.click();
   const dock = page.locator('[data-waiting-dock]');
   await expect(dock.getByRole('checkbox', { name: /Site/ })).toBeChecked();
   const projectId = /\/p\/([^/?#]+)/.exec(page.url())![1];
@@ -39,6 +43,7 @@ test('Products confirmation unlocks the inventory and only Extras settles testin
   expect(saved.componentPaths).toEqual(['site']);
   expect(saved.inventory.head).toBeTruthy();
   await page.reload();
+  await lead.click();
   await expect(link).toBeVisible();
   expect(await inventory()).toEqual(saved);
 });

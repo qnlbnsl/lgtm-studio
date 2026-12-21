@@ -122,8 +122,9 @@ func checkUIRecords(t *testing.T, db *store.Store) {
 
 func TestUIInventoryKeys(t *testing.T) {
 	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
-		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web", Selected: true},
-		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/skip"},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web", Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/skip", Timing: web.ImportExtraChoice_TIMING_SKIP},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/later", Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
 	}}
 	c := &link.UiComponent{SourcePath: "web/button.ts", Name: "Button", States: []string{"Default", "Disabled"}}
 	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{SourcePath: "web/router.ts", Route: "/home", States: []string{"Default"}}}}
@@ -135,7 +136,7 @@ func TestUIInventoryKeys(t *testing.T) {
 	if again := uiInventory(extras, req); len(again) != 2 || again[0].Key != got[1].Key {
 		t.Fatal("unstable keys", again)
 	}
-	for _, source := range []string{"web/skip/Button.ts", "web/../button.ts", "web2/button.ts", "/web/button.ts"} {
+	for _, source := range []string{"web/skip/Button.ts", "web/later/Button.ts", "web/../button.ts", "web2/button.ts", "/web/button.ts"} {
 		c.SourcePath = source
 		if uiInventory(extras, req) != nil {
 			t.Fatal("accepted out of scope", source)

@@ -30,7 +30,7 @@ func TestImportStatusSQLite(t *testing.T) {
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
  ALTER TABLE import_discovery ADD COLUMN job_id text DEFAULT '';
  UPDATE agents SET state='working';
- UPDATE projects SET import_extras='{"path":"PATH_SKIP"}' WHERE id='p1';
+ UPDATE projects SET import_extras='{}' WHERE id='p1';
  INSERT INTO import_discovery(project_id,part,state) VALUES('p1','architecture','mapped');
  UPDATE project_stages SET phase_id='import',end_result_agreed=true WHERE project_id='p1'`); err != nil {
 			return err
@@ -76,6 +76,12 @@ func TestImportStatusSQLite(t *testing.T) {
 			return err
 		}
 		if _, err = tx.Exec(ctx, "UPDATE project_stages SET phase_id='handover' WHERE project_id='p1'"); err != nil {
+			return err
+		}
+		// Neither a deferred interface nor skipped tests require import evidence.
+		if _, err = tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[
+ {"component":"web","part":"IMPORT_PART_INTERFACE","timing":2},
+ {"component":"web","part":"IMPORT_PART_TESTS","timing":3}]}' WHERE id='p1'`); err != nil {
 			return err
 		}
 		report.SessionReport = "All results were verified."
@@ -158,7 +164,12 @@ func TestImportStatusSQLite(t *testing.T) {
 func TestImportRemainingCells(t *testing.T) {
 	const ui = web.ImportPart_IMPORT_PART_INTERFACE
 	const tests = web.ImportPart_IMPORT_PART_TESTS
-	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "web", Part: ui, Selected: true}, {Component: "web", Part: tests, Selected: true}, {Component: "other", Part: ui}}}
+	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+		{Component: "web", Part: ui, Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Component: "web", Part: tests, Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Component: "other", Part: ui, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "other", Part: tests, Timing: web.ImportExtraChoice_TIMING_SKIP},
+	}}
 	screen := &web.ImportProgressPart{Component: "web", Capability: ui, ScreensVerified: measure(1, 1, true)}
 	suite := &web.ImportProgressPart{Component: "web", Capability: tests, TestingStage: web.ImportProgressPart_TESTING_STAGE_BASELINE, RunState: web.TestRunState_TEST_RUN_STATE_FAILED, TestsRun: measure(2, 2, true)}
 	progress := &web.GetImportProgressResponse{Parts: []*web.ImportProgressPart{screen, suite}}
@@ -206,7 +217,7 @@ func TestRefreshSharedSuiteSQLite(t *testing.T) {
 			return err
 		}
 		const tests = web.ImportPart_IMPORT_PART_TESTS
-		extras := &web.ImportExtras{Path: web.ImportExtras_PATH_CHOOSE_NOW, Cells: []*web.ImportExtraChoice{{Component: "api", Part: tests, Selected: true}, {Component: "web", Part: tests, Selected: true}}, Suites: []string{"shared"}}
+		extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "api", Part: tests, Timing: web.ImportExtraChoice_TIMING_NOW}, {Component: "web", Part: tests, Timing: web.ImportExtraChoice_TIMING_NOW}}, Suites: []string{"shared"}}
 		left := &link.ImportRemainder{Revision: "new", Cells: extras.Cells[1:]}
 		if err := resumeRemaining(ctx, tx, "p1", left, extras); err != nil {
 			return err

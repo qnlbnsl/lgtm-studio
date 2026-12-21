@@ -23,7 +23,7 @@ func testPNG(n uint8) []byte {
 	return b.Bytes()
 }
 func checkUIRules(t *testing.T, ctx context.Context, tx *store.Tx) error {
-	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "web", Selected: true, Part: web.ImportPart_IMPORT_PART_INTERFACE}}}
+	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{{Component: "web", Timing: web.ImportExtraChoice_TIMING_NOW, Part: web.ImportPart_IMPORT_PART_INTERFACE}}}
 	j := &uiJob{Key: "s", Path: "design.fig", Kind: "screen", Capture: uiCapture{Spec: []byte("{}")}}
 	if _, err := saveUIDrawing(ctx, tx, "r", j, uiDrawing{Node: "1:3", Snapshot: "first"}); err != nil {
 		return err
@@ -141,7 +141,7 @@ func checkUINoisyPages(t *testing.T, ctx context.Context, tx *store.Tx) error {
 	}
 	extras := &web.ImportExtras{}
 	for _, cell := range []string{"web", "lib"} {
-		extras.Cells = append(extras.Cells, &web.ImportExtraChoice{Component: cell, Part: web.ImportPart_IMPORT_PART_INTERFACE, Selected: true})
+		extras.Cells = append(extras.Cells, &web.ImportExtraChoice{Component: cell, Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_NOW})
 	}
 	hash, _, _, _ := regions[0].evidence()
 	reply, err := decideUI(ctx, tx, "r", "p", extras, &pb.DecideUiRegionRequest{EvidenceHash: hash, Verdict: pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE, Reason: "Harmless sample data"})

@@ -119,7 +119,7 @@ func checkReadImportExtras(t *testing.T, db *store.Store) {
 		}
 	}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"path":"PATH_AS_YOU_GO","cells":[{"component":"clients/web","part":"IMPORT_PART_TESTS"}]}',import_tests_as_you_go=true WHERE id='project'`)
+		_, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[{"component":"clients/web","part":"IMPORT_PART_TESTS","timing":"TIMING_AS_YOU_GO"}]}' WHERE id='project'`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func checkReadImportExtras(t *testing.T, db *store.Store) {
 	req.CallId = "read-confirmed"
 	reply, err = f.call(t, req)
 	got = reply.GetReadImportExtras()
-	if err != nil || !got.GetTestsAsYouGo() || got.GetExtras().GetPath() != web.ImportExtras_PATH_AS_YOU_GO || len(got.Extras.Cells) != 1 {
+	if err != nil || len(got.GetExtras().GetCells()) != 1 || got.Extras.Cells[0].Timing != web.ImportExtraChoice_TIMING_AS_YOU_GO {
 		t.Fatal(reply, err)
 	}
 	req.RunId = "stale"

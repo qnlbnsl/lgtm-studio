@@ -5,6 +5,7 @@
 // - A project with the products question open reaches Products, and one with the Extras questions open reaches Extras.
 // - The step is in the address, so a reload and a deep link keep it, a reached step reopens, and a later one does not open.
 import { expect, type Page } from '@playwright/test';
+import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
@@ -49,9 +50,32 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(center + '/extras');
     await expect(page.locator('.ex-table')).toContainText('Frontend');
     await expect(page.locator('.ex-table')).not.toContainText('API server');
-    await page.getByRole('button', { name: 'Skip extras', ...exact }).click();
+    await page.getByRole('button', { name: 'Skip all extras', ...exact }).click();
+    await page.getByRole('button', { name: 'Start work without extras', ...exact }).click();
     await expect(page).toHaveURL(center + '/import');
     await expect(step(page, 'Import')).toHaveAttribute('aria-current', 'step');
+  });
+
+  wizard('the Import lead toggle preserves the Extras draft and Deliverables stays empty', async ({ page, web }, info) => {
+    wizard.skip(info.project.name !== 'desktop', 'The Import center is designed for the laptop.');
+    await sample(page, web, '/p/importlgtm/center');
+    const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+    const choice = page.getByRole('radio', { name: 'Skip for Tests of apps/web', ...exact });
+    await choice.check();
+    await lead.click();
+    await expect(page.locator('.mc-talk')).toBeVisible();
+    await lead.click();
+    await expect(page.locator('.mc-talk')).toHaveCount(0);
+    await expect(choice).toBeChecked();
+    const views = page.getByRole('navigation', { name: 'Project views', ...exact });
+    await views.getByRole('link', { name: 'Deliverables', ...exact }).click();
+    await expect(views.getByRole('link', { name: 'Deliverables' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.view-body [data-main]')).toBeEmpty();
+    await views.getByRole('link', { name: 'Map', ...exact }).click();
+    await expect(page).toHaveURL(/importlgtm\/design\/architecture$/);
+    await expect(views.getByRole('link', { name: 'Map' })).toHaveAttribute('aria-current', 'page');
+    await views.getByRole('link', { name: 'Import center', ...exact }).click();
+    await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
   });
 
   wizard('Discover shows the header, the live map area and the discovery list while the scouts read', async ({ page, web }) => {
@@ -72,7 +96,7 @@ wizard.describe('Import center', () => {
     await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '3']);
     await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
     await expect(page.locator('.dc-product')).toHaveText(['Billing API', 'Invoice worker']);
-    await shoot(page, 'discover-running');
+    if (test.info().project.name === 'desktop') await checkImportLayout(page, test.info(), 'discover');
     await parts.getByRole('link', { name: 'Products', ...exact }).click();
     await expect(page).toHaveURL(/conversation\/importbilling-s1/);
     await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();

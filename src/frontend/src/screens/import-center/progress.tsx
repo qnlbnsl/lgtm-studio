@@ -2,6 +2,7 @@
 //
 // It groups the work of the import into Needs you, Running, Done and Not in this import.
 // Each percentage sits beside the work it measures, and a part that the server does not offer is left out.
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import type { StepProps } from './index';
 import { t } from '../../texts';
 import { Icon, href } from '../../lib';
@@ -15,13 +16,17 @@ const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'ci
 const b = (c: unknown) => <b>{c as string}</b>;
 
 export function ProgressStep({ s, project, blockedSprints }: StepProps & { blockedSprints: string[] }) {
-  const { groups, overall, loading, decision } = buildProgress(progressInputOf(s, project, useServerProgress(s, project)), blockedSprints);
+  const input = progressInputOf(s, project, useServerProgress(s, project));
+  const { groups, overall, loading, decision } = buildProgress(input, blockedSprints);
+  const count = (timing: Timing) => input.cells.filter(c => c.timing === timing).length;
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
-    {decision && <div class="ip-decision">{t(decision.path === 'now' ? 'import_center.progress.path.now'
-      : decision.path === 'skip' ? 'import_center.progress.path.skip'
-      : decision.tests && decision.screens ? 'import_center.progress.path.both'
-      : decision.tests ? 'import_center.progress.path.tests' : 'import_center.progress.path.screens')}</div>}
     {overall && <OverallCard o={overall} />}
+    {(decision || s.server.agentMode) && <div class="ip-scope">
+      {decision && <div class="ip-decision">{t('import_center.progress.choices', {
+        now: count(Timing.NOW), later: count(Timing.AS_YOU_GO), skip: count(Timing.SKIP),
+      })}</div>}
+      {s.server.agentMode && <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>}
+    </div>}
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
     {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}
     {groups.map((g) => <Group key={g.id} g={g} />)}
@@ -75,10 +80,13 @@ function Measure({ x }: { x: ProgressItem }) {
   }
   if (x.request && x.who) return <>{t('import_center.progress.measure.asked_by', { who: x.who })}{x.stage && ' ' + t('import_center.progress.measure.sprint', { sprint: x.stage })}</>;
   if (x.capability) return <>
-    {x.measures?.length ? x.measures.map(m => <span class="ip-count" key={m.id} data-measure={m.id}>
+    {x.measures?.map(m => <span class="ip-count" key={m.id + ':' + (m.suite ?? '')} data-measure={m.id}>
+      {m.suite && <>{t('import_center.progress.measure.shared', { suite: m.suite })} </>}
       {measureName(m.id)} <b>{m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : m.count}</b>
       {m.pct !== undefined && ` (${m.pct}%)`}
-    </span>) : !x.reason && t('import_center.progress.measure.pending')}
+    </span>)}
+    {x.sharedSuites?.map(suite => <span class="ip-count" key={suite}>{t('import_center.progress.measure.shared', { suite })}</span>)}
+    {!x.measures?.length && !x.sharedSuites && !x.reason && t('import_center.progress.measure.pending')}
     {x.reason && t(`import_center.progress.measure.${x.reason}`)}
     {x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
   </>;

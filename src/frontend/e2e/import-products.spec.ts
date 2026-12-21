@@ -13,6 +13,7 @@ import { Code, ConnectError, createClient, createRouterTransport } from '@connec
 import { architectureSample, architectureWorkspace } from '../../mock-server/src/architecture-workspace';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
+import { checkImportLayout } from './support/import-layout';
 import { serveWebsite, test as siteTest } from './support/repository-server';
 import { productsOf, skipsProducts } from '../src/screens/import-center/products-logic';
 import type { Project, Request, State } from '../src/types';
@@ -82,7 +83,7 @@ async function open(page: import('@playwright/test').Page, website: Parameters<t
     try {
       const allowed = new Set([web.origin, server.origin]);
       await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
-      await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); localStorage.setItem('lgtm-mock:panelOpen', 'false'); }, server.origin);
+      await page.addInitScript((origin) => { localStorage.setItem('lgtm:server', origin); }, server.origin);
       await page.goto(web.origin + '/#/p/' + project.id + '/center');
       await page.getByRole('button', { name: /Products$/ }).click();
       await use({ workspace, refresh: () => workspace.control.saveSample(repo.id), step: page.getByRole('region', { name: 'Products' }), answer });
@@ -329,7 +330,7 @@ siteTest('sample mode keeps the products, the answer and the map on the sample p
   test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
   const web = await serveWebsite(website);
   try {
-    await page.addInitScript(() => { localStorage.setItem('lgtm-mock:panelOpen', 'false'); sessionStorage.setItem('lgtm:welcome-passed', '1'); });
+    await page.addInitScript(() => { sessionStorage.setItem('lgtm:welcome-passed', '1'); });
     await page.goto(web.origin + '/#/p/importatlas/center');
     await page.getByRole('button', { name: 'Use sample data' }).click();
     await page.getByRole('button', { name: /Products$/ }).click();
@@ -338,6 +339,7 @@ siteTest('sample mode keeps the products, the answer and the map on the sample p
     await expect(step.getByRole('checkbox')).toHaveCount(3);
     await expect(step.getByRole('region', { name: 'Map of the repository' })).toBeVisible();
     await expect(step.locator('.icp-role')).toHaveCount(5);
+    await checkImportLayout(page, info, 'products');
     await expect(step.getByText('Example apps', { exact: true })).toBeVisible();
     await step.getByText('SDK samples', { exact: true }).click();
     await step.getByRole('button', { name: /Continue with/ }).click();
@@ -359,7 +361,7 @@ for (const ownText of ['', 'Public examples only.']) {
     test.skip(info.project.name !== 'desktop', 'The Import center is built for the laptop.');
     const web = await serveWebsite(website);
     try {
-      await page.addInitScript(() => { localStorage.setItem('lgtm-mock:panelOpen', 'false'); sessionStorage.setItem('lgtm:welcome-passed', '1'); });
+      await page.addInitScript(() => { sessionStorage.setItem('lgtm:welcome-passed', '1'); });
       await page.goto(web.origin + '/#/p/importatlas/questions/q-import-products');
       await page.getByRole('button', { name: 'Use sample data' }).click();
       const doc = page.locator('article.qd');

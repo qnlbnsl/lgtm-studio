@@ -321,7 +321,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 					return nil, err
 				}
 				for _, cell := range extras.GetCells() {
-					if !cell.Selected || cell.Part != webv1.ImportPart_IMPORT_PART_INTERFACE {
+					if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW || cell.Part != webv1.ImportPart_IMPORT_PART_INTERFACE {
 						continue
 					}
 					path, _, err := sharedUIPath(ctx, tx, caller)

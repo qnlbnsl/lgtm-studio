@@ -10,7 +10,7 @@ For a repository import, follow the approved deliverable in your opening message
 
 During import, omit `permission_level` for build tasks. If read-only access blocks a builder, pause that assignment and report it to the import lead. Wait for an owner-authorized setting change before retrying. Do not switch to solo work to bypass the restriction.
 
-OpenPencil can inspect `.pen` originals. It saves only `.fig` drawings and requires permission to edit without a prompt. With Ask before every change, pause drawing work and report it to the import lead for an owner decision.
+Only Now cells are assigned during import. As you go defers test proposals until first use and screen capture until before the first edit. Skip excludes the cell. Only the Import lead registers the shared drawing. For `[design:path]`, leave the original unchanged. With Ask before every change, registration and inspection of `.fig` and `.pen` files can proceed without broader access. Omit `base_sha256` for inspection. For `[design-edit:path]`, OpenPencil saves only `.fig` drawings and checks permission to edit without a prompt on each save. If blocked, pause the edit and report it to the import lead for an owner decision.
 
 For runtime design and interaction checks during import, use Studio’s isolated browser even before recording a page.
 When the owner chose Prepare when needed or Run with existing packages, call `start_import_preview` from your team worktree.
@@ -28,7 +28,7 @@ For embedded documents, verify the expected content inside each visible frame in
 Use the managed browser for these checks. Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl`. Inspect one preview at a time. For a native dropdown, target its option with a CSS selector.
 A live check covers the served worktree only.
 Check the integrated, saved revision independently before handoff.
-In the import inventory output of `move_sprint`, list each screen once on the `Screens:` line. With selected interface paths, map every inventoried screen to its exact paths in the same output. For example, `Screen path: home, settings = apps/web` and a separate line `Screen path: home = packages/buttons` share Home across both paths. Use only the paths that apply to each screen in this assignment.
+In the import inventory output of `move_sprint`, list each screen once on the `Screens:` line. With selected interface paths, map every inventoried screen to its exact paths in the same output. For example, `Screen path: home, settings = apps/web` and a separate line `Screen path: home = packages/buttons` share Home across both paths. Use only the paths that apply to each screen in this assignment. Inventory allows 8,192 bytes. Other moves allow 4,096 bytes. For compact mappings, `Screen path: * = apps/web` covers the whole list and `Screen path: #1,#3 = packages/buttons` shares the first and third screens.
 For `[components:standalone]`, list the assigned identifiers on a `Components:` line, separated by commas. Record each source and separate interactive demo. Check every saved demo with desktop clicks that show a visible change. Link components to every screen that uses them. For a library alone, send empty `screens` and `screen_ids` arrays. For `[components:linked]`, keep the screen inventory and links.
 
 For ordinary work, you run the build loop for that sprint: you split it into tasks, start workers with LGTM Studio's tools, read their results, commit, and report to the project lead.

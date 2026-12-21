@@ -1,8 +1,9 @@
-// The pieces of the Extras step that only draw: the complexity bar and the side panel of a cell or of an As you go row.
+// The pieces of the Extras step that only draw: the complexity bar and the side panel of a cell.
 import type { ComponentChildren } from 'preact';
+import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 import { Icon } from '../../lib';
 import { t } from '../../texts';
-import { CAPS, duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
+import { duration, eligible, estimateOf, type Cap, type Estimate, type ExtrasComponent, type Level } from './extras-model';
 
 export const CAP_ICON: Record<Cap, string> = { tests: 'test-tube-diagonal', ui: 'palette' };
 export const capName = (cap: Cap): string => cap === 'tests' ? t('import_center.extras.cap_tests') : t('import_center.extras.cap_ui');
@@ -41,8 +42,17 @@ function Head({ icon, title, sub, path }: PanelHead) {
   </>;
 }
 
+export const options = [Timing.NOW, Timing.AS_YOU_GO, Timing.SKIP] as const;
+export const timingName = (value: Timing) => t(value === Timing.NOW ? 'import_center.extras.now'
+  : value === Timing.AS_YOU_GO ? 'import_center.extras.as_you_go' : 'import_center.extras.skip');
+export const timingClass = (value: Timing) => value === Timing.NOW ? 'ex-now' : value === Timing.AS_YOU_GO ? 'ex-later' : 'ex-skip';
+export const timingIcon = (value: Timing) => value === Timing.NOW ? 'download' : value === Timing.AS_YOU_GO ? 'refresh-cw' : 'x';
+export const firstUse = (cap: Cap) => t(cap === 'tests' ? 'import_center.extras.go_tests_cost' : 'import_center.extras.go_ui_cost');
+
 /** The panel of a cell: what the extra does for one component. */
-export function CellPanel({ component, cap, on, repo }: { component: ExtrasComponent; cap: Cap; on: boolean; repo: string }) {
+export function CellPanel({ component, cap, timing, repo, locked, choose }: {
+  component: ExtrasComponent; cap: Cap; timing: Timing; repo: string; locked: boolean; choose: (value: Timing) => void;
+}) {
   const head = <Head icon={component.shared ? 'layers' : 'component'} title={component.name} sub={capName(cap)} path={component.path} />;
   const estimate = estimateOf(component[cap]);
   if (!eligible(component[cap])) {
@@ -52,10 +62,19 @@ export function CellPanel({ component, cap, on, repo }: { component: ExtrasCompo
   const tests = cap === 'tests';
   const values = { component: component.name, count: estimate?.count ?? 0, repo };
   return <div class="ex-detail">{head}
-    <div class="ex-row">
-      {on ? <span class="ex-tag accent"><Icon name="check" size={12} />{t('import_center.extras.in_import')}</span> : <span class="ex-tag outline">{t('import_center.extras.not_selected')}</span>}
-      {component.shared && <span class="ex-tag info"><Icon name="layers" size={11} />{t('import_center.extras.shared')}</span>}
+    <div class="ex-options" role="radiogroup" aria-label={t('import_center.extras.pick', { component: component.name, kind: capName(cap) })}>
+      {options.map(value => <label key={value} class={timingClass(value)}>
+        <input type="radio" name="extra-panel" checked={timing === value} disabled={locked} onChange={() => choose(value)} />
+        <Icon name={timingIcon(value)} size={14} /><b>{timingName(value)}</b>
+        <span class="ex-muted">{value === Timing.NOW
+          ? estimate ? t('import_center.extras.elapsed', { duration: duration(estimate.low, estimate.high) }) : t('import_center.extras.unknown')
+          : value === Timing.AS_YOU_GO ? firstUse(cap) : t('import_center.extras.skip_detail')}</span>
+      </label>)}
     </div>
+    {component.shared && <div><span class="ex-tag info"><Icon name="layers" size={11} />{t('import_center.extras.shared')}</span></div>}
+    {timing === Timing.AS_YOU_GO && <Section icon="refresh-cw" title={timingName(timing)}>
+      <p>{t(tests ? 'import_center.extras.go_tests_when' : 'import_center.extras.go_ui_when')}</p>
+    </Section>}
     {estimate ? <div class="ex-est"><Complexity level={estimate.level} /><Time low={estimate.low} high={estimate.high} /><span class="ex-muted">{countText(cap, estimate)}</span></div>
       : <p>{t('import_center.extras.unknown')}</p>}
     {tests && component.database && <p>{t('import_center.extras.database')}</p>}
@@ -75,24 +94,3 @@ export function CellPanel({ component, cap, on, repo }: { component: ExtrasCompo
 export function absentText(cap: Cap, why: 'none' | 'partial' | 'unknown'): string {
   return why === 'unknown' ? t('import_center.extras.unknown') : why === 'partial' ? t('import_center.extras.absent_partial') : cap === 'tests' ? t('import_center.extras.absent_tests') : t('import_center.extras.absent_ui');
 }
-
-/** The panel of an As you go row: how the extra is added when an agent needs it. */
-export function GoPanel({ cap, on, repo, components }: { cap: Cap; on: boolean; repo: string; components: string[] }) {
-  const tests = cap === 'tests';
-  return <div class="ex-detail">
-    <Head icon={CAP_ICON[cap]} title={capName(cap)} sub={t('import_center.extras.go_name')} />
-    <div class="ex-row">{on ? <span class="ex-tag accent"><Icon name="check" size={12} />{t('import_center.extras.on')}</span> : <span class="ex-tag outline">{t('import_center.extras.off')}</span>}</div>
-    <div class="ex-est"><Icon name="timer" size={12} />{t(tests ? 'import_center.extras.go_tests_cost' : 'import_center.extras.go_ui_cost')}</div>
-    <Section icon="route" title={t('import_center.extras.go_how')}>
-      <ol class="ex-steps">{tests
-        ? <><li>{t('import_center.extras.go_tests_1')}</li><li>{t('import_center.extras.go_tests_2')}</li><li>{t('import_center.extras.go_tests_3')}</li></>
-        : <><li>{t('import_center.extras.go_ui_1')}</li><li>{t('import_center.extras.go_ui_2')}</li><li>{t('import_center.extras.go_ui_3')}</li></>}</ol>
-    </Section>
-    <Section icon="git-pull-request" title={t('import_center.extras.repo_changes', { repo })}><p>{t('import_center.extras.go_repo')}</p></Section>
-    <Section icon="shield-check" title={t('import_center.extras.go_gain')}><p>{tests ? t('import_center.extras.go_tests_gain') : t('import_center.extras.go_ui_gain')}</p></Section>
-    <Section icon="clock" title={t('import_center.extras.go_compared')}><p>{tests ? t('import_center.extras.go_tests_compared') : t('import_center.extras.go_ui_compared')}</p></Section>
-    {components.length > 0 && <Section icon="layers" title={t('import_center.extras.go_where')}><p>{components.join(', ')}</p></Section>}
-  </div>;
-}
-
-export { CAPS };

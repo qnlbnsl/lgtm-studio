@@ -1,8 +1,11 @@
 package checkout
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"io"
+	"os/exec"
 	"path"
 	"strconv"
 	"strings"
@@ -13,7 +16,7 @@ import (
 // ImportSnapshot reads the same commit as the candidate test definition. A
 // staged rename or an edit during the scan cannot change the selected blobs.
 func (c *Checkout) ImportSnapshot(ctx context.Context) (*web.RepositoryInventory, error) {
-	return c.scanRepository(ctx, true)
+	return c.scanRepository(ctx, true, scanPathBudget)
 }
 
 type scanSource struct {
@@ -47,70 +50,104 @@ func importSourceFile(file string) bool {
 		!strings.Contains("/"+file, "/vendor/") && !strings.Contains("/"+file, "/node_modules/") && !strings.Contains(file, "/gen/") && !strings.Contains(file, ".min.")
 }
 
-// List regular files only. Fetch bounded source blobs in a single batch.
-// Missing samples use the same partial-count path as oversized working files.
-func (s *scanSource) committedPaths(ctx context.Context, head string, limit int) ([]byte, error) {
-	if !validObjectName(head) {
-		return nil, gitFailed()
+// Stream whole NUL-terminated records and check Git's exit even after the
+// inventory fills. A path longer than the reader cannot pass assetName.
+func (c *Checkout) scanGitRecords(ctx context.Context, visit func([]byte) error, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.git, append(append([]string{}, gitSafety...), args...)...)
+	cmd.Dir, cmd.Env = c.Path, gitEnvironment()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return gitFailed()
 	}
+	reader := bufio.NewReader(stdout)
+	for {
+		record, err := reader.ReadSlice(0)
+		if err == io.EOF && len(record) == 0 {
+			break
+		}
+		if err == bufio.ErrBufferFull {
+			for err == bufio.ErrBufferFull {
+				_, err = reader.ReadSlice(0)
+			}
+			if err == nil {
+				continue
+			}
+		}
+		if err != nil || visit(record[:len(record)-1]) != nil {
+			cancel()
+			_ = cmd.Wait()
+			return gitFailed()
+		}
+	}
+	if cmd.Wait() != nil || ctx.Err() != nil {
+		return gitFailed()
+	}
+	return nil
+}
+
+// The index callback returns true for paths that need a content sample.
+// Missing blobs use the same partial-count path as oversized working files.
+func (s *scanSource) indexPaths(ctx context.Context, head string, committed bool, index func(string) bool) error {
 	c := s.checkout
-	tree, code, err := gitRun(ctx, c.git, c.Path, nil, limit, "--no-replace-objects", "ls-tree", "-rlz", head)
-	if err != nil || code != 0 {
-		return nil, gitFailed()
+	if !committed {
+		return c.scanGitRecords(ctx, func(record []byte) error {
+			index(string(record))
+			return nil
+		}, "ls-files", "-z", "--cached")
 	}
-	if len(tree) > limit {
-		return nil, gitFailed()
+	if !validObjectName(head) {
+		return gitFailed()
 	}
-	var paths, input bytes.Buffer
+	var input bytes.Buffer
 	type blob struct {
 		name, oid string
 		size      int
 	}
 	var batch []blob
-	budget := 32<<20 + countByteBudget
+	const batchBytes = dependencyByteBudget + countByteBudget
+	budget := batchBytes
 	s.blobs = make(map[string][]byte)
-	for record := range strings.SplitSeq(string(tree), "\x00") {
-		if record == "" {
-			continue
-		}
-		meta, name, ok := strings.Cut(record, "\t")
-		fields := strings.Fields(meta)
+	err := c.scanGitRecords(ctx, func(record []byte) error {
+		meta, raw, ok := bytes.Cut(record, []byte{'\t'})
+		fields := strings.Fields(string(meta))
 		if !ok || len(fields) != 4 {
-			return nil, gitFailed()
+			return gitFailed()
 		}
-		if fields[0] != "100644" && fields[0] != "100755" || !assetName(name) {
-			continue
+		if fields[0] != "100644" && fields[0] != "100755" {
+			return nil
 		}
-		paths.WriteString(name)
-		paths.WriteByte(0)
-		if name != "go.mod" && !importSourceFile(name) {
-			continue
+		name := string(raw)
+		if !index(name) {
+			return nil
 		}
 		n, err := strconv.Atoi(fields[3])
 		if err != nil || n < 0 || !validObjectName(fields[2]) {
-			return nil, gitFailed()
+			return gitFailed()
 		}
-		if n > countFileBytes || n > budget || len(batch) >= 6000+countFileLimit {
-			continue
+		if n > countFileBytes || n > budget || len(batch) >= dependencyFileLimit+countFileLimit {
+			return nil
 		}
 		budget -= n
 		batch = append(batch, blob{name, fields[2], n})
 		input.WriteString(fields[2] + "\n")
+		return nil
+	}, "--no-replace-objects", "ls-tree", "-rlz", head)
+	if err != nil || len(batch) == 0 {
+		return err
 	}
-	if len(batch) == 0 {
-		return paths.Bytes(), nil
-	}
-	data, code, err := gitRun(ctx, c.git, c.Path, input.Bytes(), (32<<20)+countByteBudget+len(batch)*100, "--no-replace-objects", "cat-file", "--batch")
+	data, code, err := gitRun(ctx, c.git, c.Path, input.Bytes(), batchBytes+len(batch)*100, "--no-replace-objects", "cat-file", "--batch")
 	if err != nil || code != 0 {
-		return nil, gitFailed()
+		return gitFailed()
 	}
 	for _, file := range batch {
 		header, rest, ok := bytes.Cut(data, []byte{'\n'})
 		if !ok || string(header) != file.oid+" blob "+strconv.Itoa(file.size) || len(rest) <= file.size || rest[file.size] != '\n' {
-			return nil, gitFailed()
+			return gitFailed()
 		}
 		s.blobs[file.name] = rest[:file.size]
 		data = rest[file.size+1:]
 	}
-	return paths.Bytes(), nil
+	return nil
 }

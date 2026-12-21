@@ -207,7 +207,7 @@ func TestSQLiteUIDeferredTools(t *testing.T) {
 	exec("INSERT INTO link_machines VALUES ($1,$2)", uiMachineID, uiRun)
 	exec("INSERT INTO link_connections VALUES ($1,'stream')", uiMachineID)
 	exec(`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id,import_extras)
- VALUES ('p','r','f',$1,$2,'Project','Import','work','import','main','request','{"path":"PATH_CHOOSE_NOW","cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","selected":true}]}')`, uiMachineID, uiLead)
+ VALUES ('p','r','f',$1,$2,'Project','Import','work','import','main','request','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}')`, uiMachineID, uiLead)
 	exec("UPDATE projects SET import_start_commit=$1", strings.Repeat("c", 40))
 	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
 	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")

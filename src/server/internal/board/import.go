@@ -53,13 +53,29 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 func registrationTargets(text string) []string {
 	var tags []string
 	for _, check := range acceptance.Checks("draft", text, "") {
-		for _, kind := range []string{"design", "screens", "screen", "components"} {
+		for _, kind := range []string{"design", "design-edit", "screens", "screen", "components"} {
 			if target := acceptance.Tag(check, kind); target != "" {
 				tags = append(tags, "["+kind+":"+target+"]")
 			}
 		}
 	}
 	return tags
+}
+
+// Both kinds of drawing work require evidence for the registered file.
+func designTarget(check *acceptance.Check) string {
+	if file := acceptance.Tag(check, "design-edit"); file != "" {
+		return file
+	}
+	return acceptance.Tag(check, "design")
+}
+
+func designPath(tag string) string {
+	kind, file, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+	if kind == "design" || kind == "design-edit" {
+		return file
+	}
+	return ""
 }
 
 func preserveRegistration(old, updated string) string {
@@ -76,15 +92,21 @@ func preserveRegistration(old, updated string) string {
 		if slices.Contains(replacements, tag) {
 			continue
 		}
-		// A concrete file or screen inventory supersedes the default.
+		// During Define the lead can explicitly change whether the same
+		// file needs edits. Prose alone must retain the existing target.
+		file := designPath(tag)
 		if slices.ContainsFunc(replacements, func(newTag string) bool {
-			return tag == "[design:*]" && strings.HasPrefix(newTag, "[design:") ||
-				tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
+			if next := designPath(newTag); next != "" {
+				return file == "*" || file == next
+			}
+			return tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
 		}) {
 			continue
 		}
 		outcome := "Studio lists the agreed screens with realistic sample data."
 		switch {
+		case strings.HasPrefix(tag, "[design-edit:"):
+			outcome = "Studio lists the drawing with the agreed changes."
 		case strings.HasPrefix(tag, "[design:"):
 			outcome = "Studio lists the agreed design source."
 		case tag == "[components:standalone]":
@@ -160,8 +182,12 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 	if err != nil {
 		return "", err
 	}
-	if err := checkImportCapacity(items); err != nil {
-		return "", importProblem(capacityProblem)
+	budget, err := projectInventoryBudget(ctx, tx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	if err := checkImportCapacity(items, budget); err != nil {
+		return "", importProblem(err.Error())
 	}
 	var numbers []int
 	for n, item := range items {
@@ -478,22 +504,37 @@ const capacityProblem = "A combined mockup record holds at most 64 screens, 128 
 
 // Each count describes the final combined record. Named screens from
 // different assignments all have to survive the last registration.
-func checkImportCapacity(items map[int]statementRow) error {
+func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) error {
 	names := map[string]bool{}
 	for _, item := range items {
 		if item.Exclusion || item.Removed || item.Dropped {
 			continue
 		}
+		required := map[string]bool{}
+		count := 0
 		for _, tag := range registrationTargets(item.Text) {
 			key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
 			switch key {
 			case "screen":
+				if !inventoryScreenID.MatchString(value) {
+					return invalid(screenIDProblem)
+				}
 				names[value] = true
+				required[value] = true
 			case "screens":
-				if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 64 {
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 1 || n > 64 {
 					return invalid(capacityProblem)
 				}
+				count = max(count, n)
+			case "components":
+				if value != "standalone" {
+					count = max(count, 1)
+				}
 			}
+		}
+		if budget.screenBytes(required, max(count, len(required))) > maxInventoryBytes {
+			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. A smaller selection fits.")
 		}
 	}
 	if len(names) > 64 {
