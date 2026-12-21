@@ -609,6 +609,8 @@ message Project {
   string import_github_repository = 26;
   // The latest decision for each scope question, even after it leaves WatchRequests.
   repeated ImportScopeChoice import_choices = 27;
+  // The lead has settled discovery and every scope choice, including any deliberate omissions.
+  bool import_scope_ready = 28;
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.

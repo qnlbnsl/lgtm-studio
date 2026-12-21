@@ -436,6 +436,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 				}
 				j.filesDone, j.filesTotal = int64(status.GetFilesDone()), int64(status.GetFilesTotal())
 				j.filesReused = int64(status.GetFilesReused())
+				j.keepPreview(status)
 				j.activity = stepActivity(status)
 				if revision := status.GetRevision(); revision != "" {
 					j.revision = clip(revision, 64)
@@ -457,6 +458,7 @@ func (s *Service) stepScan(ctx context.Context, job jobRow) error {
 					j.filesDone, j.filesTotal = total, total
 				}
 				j.filesReused = int64(status.GetFilesReused())
+				j.keepPreview(status)
 				j.resultBytes = int64(min(status.GetResultBytes(), 1<<62))
 				j.resultSHA = status.GetResultSha256()
 				if revision := status.GetRevision(); revision != "" {

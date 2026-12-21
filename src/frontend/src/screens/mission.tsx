@@ -566,6 +566,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   ]).filter(([n]) => n > 0);
   const importing = project.kind === 'import';
   const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
+  const waitingForScope = importing && !agreed && (!phase || phase === 'define') && !project.importScopeReady;
   const delivering = work.workBusy('project:' + project.id);
   const merge = importing ? projectRecord(project.id)?.merge : undefined;
   const pull = merge?.delivery?.method.case === 'github' ? merge.delivery.method.value : undefined;
@@ -654,7 +655,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </div>
     {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
       <span class="mc-foot-say" aria-live="polite">
-        {remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
+        {waitingForScope ? 'Discovery and scope decisions are still pending.' : remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
           <Icon name="arrow-up" size={14} />{tx('board.end_result.remaining', { count: remaining })}
         </button>
           : proposals.length > 0 ? tx('board.end_result.summary', { accept: accept.length, drop: drop.length })
@@ -668,7 +669,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <a class="btn" href={href(`/p/${project.id}/board`)}>{tx('mission.end_result.open_the_board')}</a>
       </>}
       {(!agreed || proposals.length > 0) &&
-        <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
+        <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining || waitingForScope} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
           <Icon name="check" size={13} />
           {agreed ? tx('board.end_result.save') : importing ? 'Approve requirements and start import' : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
         </button>}

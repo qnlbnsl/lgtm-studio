@@ -1668,9 +1668,10 @@ func boardToolDefinitions(str func(string) map[string]any,
 					"owner_work":        text(512, "The ongoing work this would create for the owner, or none, in at most 512 bytes."),
 					"can_defer":         flag("True if the change could be added later, false if it is needed now."),
 				}}, "The statements to add or change."),
-			"remove_numbers": list(128, statementNumber, "The numbers of the statements to remove."),
-			"next_steps":     text(4096, "The next steps. Absent leaves them unchanged."),
-			"screens_change": flag("True when the agreed end result changes screens, false when it does not."),
+			"remove_numbers":     list(128, statementNumber, "The numbers of the statements to remove."),
+			"next_steps":         text(4096, "The next steps. Absent leaves them unchanged."),
+			"import_scope_ready": flag("Direct import lead only. Confirm the final Define draft after discovery ends and all applicable choices are answered. Omitting Products confirms no product selection is needed. Confirm again after edits or new questions."),
+			"screens_change":     flag("True when the agreed end result changes screens, false when it does not."),
 		})},
 		{"move_project", object("Move your project to another of its phases, by a move of its workflow that is yours to "+
 			"make. A move whose gate is not met is refused. Returns the phase.", map[string]any{

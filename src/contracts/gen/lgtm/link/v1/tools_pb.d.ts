@@ -3775,6 +3775,13 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
    * @generated from field: optional bool screens_change = 4;
    */
   screensChange?: boolean | undefined;
+
+  /**
+   * The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+   *
+   * @generated from field: bool import_scope_ready = 5;
+   */
+  importScopeReady: boolean;
 };
 
 /**

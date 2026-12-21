@@ -1149,7 +1149,9 @@ type ArchitectureScanStatus struct {
 	ResultBytes  uint64 `protobuf:"varint,8,opt,name=result_bytes,json=resultBytes,proto3" json:"result_bytes,omitempty"`
 	ResultSha256 []byte `protobuf:"bytes,9,opt,name=result_sha256,json=resultSha256,proto3" json:"result_sha256,omitempty"`
 	// The commit that the scan read.
-	Revision      string `protobuf:"bytes,10,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision string `protobuf:"bytes,10,opt,name=revision,proto3" json:"revision,omitempty"`
+	// A bounded preview of the current job. The compressed result remains authoritative.
+	Preview       *v1.ArchitecturePreview `protobuf:"bytes,11,opt,name=preview,proto3" json:"preview,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1252,6 +1254,13 @@ func (x *ArchitectureScanStatus) GetRevision() string {
 		return x.Revision
 	}
 	return ""
+}
+
+func (x *ArchitectureScanStatus) GetPreview() *v1.ArchitecturePreview {
+	if x != nil {
+		return x.Preview
+	}
+	return nil
 }
 
 // ArchitectureScan is the result of a scan. The client sends it as one message in the binary
@@ -3673,7 +3682,7 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x16\n" +
 	"\x06length\x18\x03 \x01(\x04R\x06length\"*\n" +
 	"\x14ArchitectureScanPart\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\xdb\x02\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\x93\x03\n" +
 	"\x16ArchitectureScanStatus\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x129\n" +
 	"\x05state\x18\x02 \x01(\x0e2#.lgtm.link.v1.ArchitectureScanStateR\x05state\x12\x12\n" +
@@ -3687,7 +3696,8 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\fresult_bytes\x18\b \x01(\x04R\vresultBytes\x12#\n" +
 	"\rresult_sha256\x18\t \x01(\fR\fresultSha256\x12\x1a\n" +
 	"\brevision\x18\n" +
-	" \x01(\tR\brevision\"\xf5\b\n" +
+	" \x01(\tR\brevision\x126\n" +
+	"\apreview\x18\v \x01(\v2\x1c.lgtm.v1.ArchitecturePreviewR\apreview\"\xf5\b\n" +
 	"\x10ArchitectureScan\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\tR\brevision\x12\x16\n" +
@@ -3981,11 +3991,12 @@ var file_lgtm_link_v1_architecture_proto_goTypes = []any{
 	(*ArchitectureChangeNote)(nil),         // 37: lgtm.link.v1.ArchitectureChangeNote
 	(*ArchitectureToolResult)(nil),         // 38: lgtm.link.v1.ArchitectureToolResult
 	(*ArchitectureSourceGrant)(nil),        // 39: lgtm.link.v1.ArchitectureSourceGrant
-	(*timestamppb.Timestamp)(nil),          // 40: google.protobuf.Timestamp
-	(*v1.ArchitectureAnswerItem)(nil),      // 41: lgtm.v1.ArchitectureAnswerItem
-	(*v1.ArchitecturePlan)(nil),            // 42: lgtm.v1.ArchitecturePlan
-	(*v1.ArchitectureReviewDraft)(nil),     // 43: lgtm.v1.ArchitectureReviewDraft
-	(*v1.ArchitecturePlanDescription)(nil), // 44: lgtm.v1.ArchitecturePlanDescription
+	(*v1.ArchitecturePreview)(nil),         // 40: lgtm.v1.ArchitecturePreview
+	(*timestamppb.Timestamp)(nil),          // 41: google.protobuf.Timestamp
+	(*v1.ArchitectureAnswerItem)(nil),      // 42: lgtm.v1.ArchitectureAnswerItem
+	(*v1.ArchitecturePlan)(nil),            // 43: lgtm.v1.ArchitecturePlan
+	(*v1.ArchitectureReviewDraft)(nil),     // 44: lgtm.v1.ArchitectureReviewDraft
+	(*v1.ArchitecturePlanDescription)(nil), // 45: lgtm.v1.ArchitecturePlanDescription
 }
 var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	6,  // 0: lgtm.link.v1.ArchitectureCall.probe:type_name -> lgtm.link.v1.ArchitectureProbe
@@ -4000,43 +4011,44 @@ var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	14, // 9: lgtm.link.v1.ArchitectureCallReply.cancel:type_name -> lgtm.link.v1.ArchitectureScanStatus
 	8,  // 10: lgtm.link.v1.ArchitectureScanStart.limits:type_name -> lgtm.link.v1.ArchitectureLimits
 	0,  // 11: lgtm.link.v1.ArchitectureScanStatus.state:type_name -> lgtm.link.v1.ArchitectureScanState
-	40, // 12: lgtm.link.v1.ArchitectureScan.scanned_at:type_name -> google.protobuf.Timestamp
-	18, // 13: lgtm.link.v1.ArchitectureScan.files:type_name -> lgtm.link.v1.ArchitectureScanFile
-	22, // 14: lgtm.link.v1.ArchitectureScan.packages:type_name -> lgtm.link.v1.ArchitectureScanPackage
-	23, // 15: lgtm.link.v1.ArchitectureScan.processes:type_name -> lgtm.link.v1.ArchitectureScanProcess
-	24, // 16: lgtm.link.v1.ArchitectureScan.endpoints:type_name -> lgtm.link.v1.ArchitectureScanEndpoint
-	25, // 17: lgtm.link.v1.ArchitectureScan.remote_calls:type_name -> lgtm.link.v1.ArchitectureScanRemoteCall
-	26, // 18: lgtm.link.v1.ArchitectureScan.stores:type_name -> lgtm.link.v1.ArchitectureScanStore
-	28, // 19: lgtm.link.v1.ArchitectureScan.externals:type_name -> lgtm.link.v1.ArchitectureScanExternal
-	29, // 20: lgtm.link.v1.ArchitectureScan.entry_points:type_name -> lgtm.link.v1.ArchitectureScanEntryPoint
-	30, // 21: lgtm.link.v1.ArchitectureScan.screens:type_name -> lgtm.link.v1.ArchitectureScanScreen
-	31, // 22: lgtm.link.v1.ArchitectureScan.gaps:type_name -> lgtm.link.v1.ArchitectureScanGap
-	16, // 23: lgtm.link.v1.ArchitectureScan.commits:type_name -> lgtm.link.v1.ArchitectureScanCommit
-	17, // 24: lgtm.link.v1.ArchitectureScanCommit.lines:type_name -> lgtm.link.v1.ArchitectureScanLines
-	1,  // 25: lgtm.link.v1.ArchitectureScanFile.category:type_name -> lgtm.link.v1.ArchitectureFileCategory
-	19, // 26: lgtm.link.v1.ArchitectureScanFile.symbols:type_name -> lgtm.link.v1.ArchitectureScanSymbol
-	20, // 27: lgtm.link.v1.ArchitectureScanFile.imports:type_name -> lgtm.link.v1.ArchitectureScanImport
-	21, // 28: lgtm.link.v1.ArchitectureScanFile.references:type_name -> lgtm.link.v1.ArchitectureScanReference
-	2,  // 29: lgtm.link.v1.ArchitectureScanEndpoint.kind:type_name -> lgtm.link.v1.ArchitectureEndpointKind
-	2,  // 30: lgtm.link.v1.ArchitectureScanRemoteCall.kind:type_name -> lgtm.link.v1.ArchitectureEndpointKind
-	27, // 31: lgtm.link.v1.ArchitectureScanStore.accesses:type_name -> lgtm.link.v1.ArchitectureScanAccess
-	27, // 32: lgtm.link.v1.ArchitectureScanExternal.uses:type_name -> lgtm.link.v1.ArchitectureScanAccess
-	3,  // 33: lgtm.link.v1.ArchitectureLookup.kind:type_name -> lgtm.link.v1.ArchitectureLookupKind
-	41, // 34: lgtm.link.v1.ArchitectureAnswerDraft.items:type_name -> lgtm.v1.ArchitectureAnswerItem
-	32, // 35: lgtm.link.v1.ArchitectureToolRequest.lookup:type_name -> lgtm.link.v1.ArchitectureLookup
-	33, // 36: lgtm.link.v1.ArchitectureToolRequest.read_source:type_name -> lgtm.link.v1.ArchitectureSourceRead
-	42, // 37: lgtm.link.v1.ArchitectureToolRequest.submit_plan:type_name -> lgtm.v1.ArchitecturePlan
-	34, // 38: lgtm.link.v1.ArchitectureToolRequest.answer:type_name -> lgtm.link.v1.ArchitectureAnswerDraft
-	36, // 39: lgtm.link.v1.ArchitectureToolRequest.describe:type_name -> lgtm.link.v1.ArchitectureDescriptionBatch
-	43, // 40: lgtm.link.v1.ArchitectureToolRequest.submit_review:type_name -> lgtm.v1.ArchitectureReviewDraft
-	44, // 41: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
-	37, // 42: lgtm.link.v1.ArchitectureDescriptionBatch.notes:type_name -> lgtm.link.v1.ArchitectureChangeNote
-	39, // 43: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	40, // 12: lgtm.link.v1.ArchitectureScanStatus.preview:type_name -> lgtm.v1.ArchitecturePreview
+	41, // 13: lgtm.link.v1.ArchitectureScan.scanned_at:type_name -> google.protobuf.Timestamp
+	18, // 14: lgtm.link.v1.ArchitectureScan.files:type_name -> lgtm.link.v1.ArchitectureScanFile
+	22, // 15: lgtm.link.v1.ArchitectureScan.packages:type_name -> lgtm.link.v1.ArchitectureScanPackage
+	23, // 16: lgtm.link.v1.ArchitectureScan.processes:type_name -> lgtm.link.v1.ArchitectureScanProcess
+	24, // 17: lgtm.link.v1.ArchitectureScan.endpoints:type_name -> lgtm.link.v1.ArchitectureScanEndpoint
+	25, // 18: lgtm.link.v1.ArchitectureScan.remote_calls:type_name -> lgtm.link.v1.ArchitectureScanRemoteCall
+	26, // 19: lgtm.link.v1.ArchitectureScan.stores:type_name -> lgtm.link.v1.ArchitectureScanStore
+	28, // 20: lgtm.link.v1.ArchitectureScan.externals:type_name -> lgtm.link.v1.ArchitectureScanExternal
+	29, // 21: lgtm.link.v1.ArchitectureScan.entry_points:type_name -> lgtm.link.v1.ArchitectureScanEntryPoint
+	30, // 22: lgtm.link.v1.ArchitectureScan.screens:type_name -> lgtm.link.v1.ArchitectureScanScreen
+	31, // 23: lgtm.link.v1.ArchitectureScan.gaps:type_name -> lgtm.link.v1.ArchitectureScanGap
+	16, // 24: lgtm.link.v1.ArchitectureScan.commits:type_name -> lgtm.link.v1.ArchitectureScanCommit
+	17, // 25: lgtm.link.v1.ArchitectureScanCommit.lines:type_name -> lgtm.link.v1.ArchitectureScanLines
+	1,  // 26: lgtm.link.v1.ArchitectureScanFile.category:type_name -> lgtm.link.v1.ArchitectureFileCategory
+	19, // 27: lgtm.link.v1.ArchitectureScanFile.symbols:type_name -> lgtm.link.v1.ArchitectureScanSymbol
+	20, // 28: lgtm.link.v1.ArchitectureScanFile.imports:type_name -> lgtm.link.v1.ArchitectureScanImport
+	21, // 29: lgtm.link.v1.ArchitectureScanFile.references:type_name -> lgtm.link.v1.ArchitectureScanReference
+	2,  // 30: lgtm.link.v1.ArchitectureScanEndpoint.kind:type_name -> lgtm.link.v1.ArchitectureEndpointKind
+	2,  // 31: lgtm.link.v1.ArchitectureScanRemoteCall.kind:type_name -> lgtm.link.v1.ArchitectureEndpointKind
+	27, // 32: lgtm.link.v1.ArchitectureScanStore.accesses:type_name -> lgtm.link.v1.ArchitectureScanAccess
+	27, // 33: lgtm.link.v1.ArchitectureScanExternal.uses:type_name -> lgtm.link.v1.ArchitectureScanAccess
+	3,  // 34: lgtm.link.v1.ArchitectureLookup.kind:type_name -> lgtm.link.v1.ArchitectureLookupKind
+	42, // 35: lgtm.link.v1.ArchitectureAnswerDraft.items:type_name -> lgtm.v1.ArchitectureAnswerItem
+	32, // 36: lgtm.link.v1.ArchitectureToolRequest.lookup:type_name -> lgtm.link.v1.ArchitectureLookup
+	33, // 37: lgtm.link.v1.ArchitectureToolRequest.read_source:type_name -> lgtm.link.v1.ArchitectureSourceRead
+	43, // 38: lgtm.link.v1.ArchitectureToolRequest.submit_plan:type_name -> lgtm.v1.ArchitecturePlan
+	34, // 39: lgtm.link.v1.ArchitectureToolRequest.answer:type_name -> lgtm.link.v1.ArchitectureAnswerDraft
+	36, // 40: lgtm.link.v1.ArchitectureToolRequest.describe:type_name -> lgtm.link.v1.ArchitectureDescriptionBatch
+	44, // 41: lgtm.link.v1.ArchitectureToolRequest.submit_review:type_name -> lgtm.v1.ArchitectureReviewDraft
+	45, // 42: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
+	37, // 43: lgtm.link.v1.ArchitectureDescriptionBatch.notes:type_name -> lgtm.link.v1.ArchitectureChangeNote
+	39, // 44: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_architecture_proto_init() }

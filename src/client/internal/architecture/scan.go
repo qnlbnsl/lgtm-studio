@@ -17,6 +17,7 @@ import (
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -95,6 +96,7 @@ type Progress struct {
 	Step string
 	// Done and Total count the files that the scan reads. Reused counts those from the cache.
 	Done, Total, Reused uint32
+	Preview             *web.ArchitecturePreview
 }
 
 // Options configure one scan.
@@ -280,9 +282,10 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 	}
 	order = kept
 
+	var preview scanPreview
 	var done, reused atomic.Uint32
 	report := func() {
-		progress(Progress{Step: StepReading, Done: done.Load(), Total: uint32(len(order)), Reused: reused.Load()})
+		progress(Progress{Step: StepReading, Done: done.Load(), Preview: preview.snapshot(), Total: uint32(len(order)), Reused: reused.Load()})
 	}
 	report()
 	workers := min(maxWorkers, max(runtime.GOMAXPROCS(0), 1), max(len(order), 1))
@@ -304,7 +307,10 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 				} else {
 					readFile(handle, open, file, bounds.fileBytes)
 				}
-				if count := done.Add(1); count%64 == 0 {
+				if opts.Progress != nil {
+					preview.parsed(file)
+				}
+				if count := done.Add(1); count <= 12 || count%64 == 0 {
 					report()
 				}
 			}
@@ -321,7 +327,7 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 	}
 	timedOut := timed.Err() != nil
 
-	progress(Progress{Step: StepLinking, Done: done.Load(), Total: uint32(len(order)), Reused: reused.Load()})
+	progress(Progress{Step: StepLinking, Preview: preview.snapshot(), Done: done.Load(), Total: uint32(len(order)), Reused: reused.Load()})
 	link := &joiner{files: files, inv: inv, root: handle, open: open, bounds: bounds, timedOut: timedOut}
 	scan := link.join(ctx)
 	if ctx.Err() != nil {

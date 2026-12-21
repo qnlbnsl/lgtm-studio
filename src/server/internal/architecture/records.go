@@ -180,6 +180,7 @@ type jobRow struct {
 	useAgent, refresh                    bool
 	harness, signInID, modelID, effortID string
 	filesDone, filesTotal, filesReused   int64
+	preview                              []byte
 	activity                             string
 	startedAt, updatedAt                 time.Time
 	finishedAt                           *time.Time
@@ -282,7 +283,7 @@ const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, mach
     plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
     describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
     refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request, review, review_blueprint_id,
-    notes_done, notes_required, note_rounds`
+    notes_done, notes_required, note_rounds, preview`
 
 // keptScanTest is true for a job whose scan a retry can reuse: its own copy, or that of the graph
 // that holds the same scan, while that graph still keeps it.
@@ -303,7 +304,7 @@ func scanJob(row pgx.Row) (jobRow, error) {
 		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
 		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
 		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change, &j.review, &j.reviewBlueprintID,
-		&j.notesDone, &j.notesNeeded, &j.noteRounds)
+		&j.notesDone, &j.notesNeeded, &j.noteRounds, &j.preview)
 	if err != nil {
 		return jobRow{}, err
 	}
@@ -371,6 +372,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
 
 // saveJob stores every field of a job that changes after its start, except its scan and its plan.
 func saveJob(ctx context.Context, tx *store.Tx, j jobRow) error {
+	if !j.running() || j.graphID != "" {
+		j.preview = nil
+	}
 	_, err := tx.Exec(ctx, `
 UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_total = $5, files_reused = $6, activity = $7,
     updated_at = $8, finished_at = $9, tokens = $10, cost_micros = $11, priced = $12, cost_open = $13, failure = $14,
@@ -381,7 +385,7 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
     describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43,
     scan_graph_id = $44, notes_done = $45, notes_required = $46,
-    note_rounds = $47
+    note_rounds = $47, preview = $48
 WHERE id = $1`,
 		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
@@ -390,7 +394,7 @@ WHERE id = $1`,
 		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
 		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
 		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry, int32(j.turnOutcome),
-		j.toolsRefused, j.refusedTool, j.scanGraphID, j.notesDone, j.notesNeeded, j.noteRounds)
+		j.toolsRefused, j.refusedTool, j.scanGraphID, j.notesDone, j.notesNeeded, j.noteRounds, blobArg(j.preview))
 	return err
 }
 
@@ -423,6 +427,12 @@ func jobView(j jobRow) *lgtmv1.ArchitectureJob {
 	}
 	if j.running() {
 		view.Stage = j.stage
+		if j.graphID == "" && len(j.preview) > 0 {
+			preview := new(lgtmv1.ArchitecturePreview)
+			if proto.Unmarshal(j.preview, preview) == nil {
+				view.Preview = preview
+			}
+		}
 	}
 	if j.finishedAt != nil {
 		view.FinishedAt = timestamppb.New(*j.finishedAt)
@@ -690,12 +700,17 @@ UPDATE architecture_graphs SET scan = (SELECT scan FROM architecture_graphs WHER
 	return err
 }
 
-// pruneGraphs keeps the scans of the newest keptScans graphs that have one, and the newest graph
-// with keptHistory earlier ones.
-func pruneGraphs(ctx context.Context, tx *store.Tx, repositoryID string) error {
+// A discovery assignment keeps its board for the full history window.
+// A redraw moves the scan to the newer graph with the same job identifier.
+func (s *Service) pruneGraphs(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	keepImports := ""
+	if s.importModels != nil {
+		keepImports = ` AND NOT EXISTS (SELECT 1 FROM import_discovery d
+           WHERE d.part='architecture' AND d.job_id<>'' AND d.job_id=architecture_graphs.job_id)`
+	}
 	if _, err := tx.Exec(ctx, `
 UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS NOT NULL AND seq NOT IN (
-    SELECT seq FROM architecture_graphs WHERE repository_id = $1 AND scan IS NOT NULL ORDER BY seq DESC LIMIT $2)`,
+    SELECT seq FROM architecture_graphs WHERE repository_id = $1 AND scan IS NOT NULL ORDER BY seq DESC LIMIT $2)`+keepImports,
 		repositoryID, int64(keptScans)); err != nil {
 		return err
 	}

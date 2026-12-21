@@ -86,6 +86,17 @@ func takeInventory(ctx context.Context, dir string, root *os.Root, open opener) 
 		}
 		return nil, ErrNotCheckout
 	}
+	// Git searches parent folders. A subfolder is a valid scan root when it
+	// contains tracked paths. An empty index is valid at the checkout root.
+	if len(listed) == 0 {
+		prefix, err := gitOutput(ctx, dir, "rev-parse", "--show-prefix")
+		if err != nil {
+			return nil, err
+		}
+		if len(bytes.TrimSpace(prefix)) != 0 {
+			return nil, ErrNotCheckout
+		}
+	}
 	inv := &inventory{}
 	if out, err := gitOutput(ctx, dir, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
 		inv.Revision = strings.TrimSpace(string(out))

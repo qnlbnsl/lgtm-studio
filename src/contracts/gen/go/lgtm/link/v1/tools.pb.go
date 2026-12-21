@@ -8465,8 +8465,10 @@ type WriteEndResultRequest struct {
 	NextSteps *string `protobuf:"bytes,3,opt,name=next_steps,json=nextSteps,proto3,oneof" json:"next_steps,omitempty"`
 	// The answer to "Screens change?" for the agreed end result. Send this field alone.
 	ScreensChange *bool `protobuf:"varint,4,opt,name=screens_change,json=screensChange,proto3,oneof" json:"screens_change,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+	ImportScopeReady bool `protobuf:"varint,5,opt,name=import_scope_ready,json=importScopeReady,proto3" json:"import_scope_ready,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *WriteEndResultRequest) Reset() {
@@ -8523,6 +8525,13 @@ func (x *WriteEndResultRequest) GetNextSteps() string {
 func (x *WriteEndResultRequest) GetScreensChange() bool {
 	if x != nil && x.ScreensChange != nil {
 		return *x.ScreensChange
+	}
+	return false
+}
+
+func (x *WriteEndResultRequest) GetImportScopeReady() bool {
+	if x != nil {
+		return x.ImportScopeReady
 	}
 	return false
 }
@@ -14213,7 +14222,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x10_author_agent_idB\x13\n" +
 	"\x11_reply_to_post_idB\n" +
 	"\n" +
-	"\b_task_id\"\xed\x01\n" +
+	"\b_task_id\"\x9b\x02\n" +
 	"\x15WriteEndResultRequest\x12;\n" +
 	"\n" +
 	"statements\x18\x01 \x03(\v2\x1b.lgtm.link.v1.StatementSpecR\n" +
@@ -14221,7 +14230,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x0eremove_numbers\x18\x02 \x03(\rR\rremoveNumbers\x12\"\n" +
 	"\n" +
 	"next_steps\x18\x03 \x01(\tH\x00R\tnextSteps\x88\x01\x01\x12*\n" +
-	"\x0escreens_change\x18\x04 \x01(\bH\x01R\rscreensChange\x88\x01\x01B\r\n" +
+	"\x0escreens_change\x18\x04 \x01(\bH\x01R\rscreensChange\x88\x01\x01\x12,\n" +
+	"\x12import_scope_ready\x18\x05 \x01(\bR\x10importScopeReadyB\r\n" +
 	"\v_next_stepsB\x11\n" +
 	"\x0f_screens_change\"\x81\x02\n" +
 	"\rStatementSpec\x12\x1b\n" +

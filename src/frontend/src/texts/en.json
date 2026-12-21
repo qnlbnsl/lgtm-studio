@@ -2420,6 +2420,7 @@
   "import_center.discover.counting": "Counting files",
   "import_center.discover.found": "Found so far",
   "import_center.discover.entries": "Entry points",
+  "import_center.discover.visible_entries": "Visible entry points",
   "import_center.discover.packages": "Packages",
   "import_center.discover.assignments": "Discovery assignments",
   "import_center.discover.stopped": "Discovery stopped for {name}",

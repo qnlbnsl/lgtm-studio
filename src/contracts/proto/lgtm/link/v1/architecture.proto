@@ -166,6 +166,8 @@ message ArchitectureScanStatus {
   bytes result_sha256 = 9;
   // The commit that the scan read.
   string revision = 10;
+  // A bounded preview of the current job. The compressed result remains authoritative.
+  lgtm.v1.ArchitecturePreview preview = 11;
 }
 
 // ArchitectureScan is the result of a scan. The client sends it as one message in the binary

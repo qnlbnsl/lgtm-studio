@@ -65,7 +65,8 @@ If a requested preview requires product refactoring, record a recommendation for
 - Preserve the owner's exclusions. Respect an earlier decision to skip user interface work. For visual imports, resolve genuinely missing design sources, mockup coverage and permission to run the app during Define. Reuse decisions already made.
 - Use `proposed` only for new scope or an explicit amendment. Explain the benefit, owner effort and deferral option. Never use a proposal to record routine execution, verification, packaging, local commits or publishing.
 - Studio creates and verifies `.lgtm/studio.json` automatically. Leave it out of the draft, tasks, questions and team assignments. Keep the baseline separate from sprint requirements. Leave further runs to the owner in Tests.
-- Present a concise draft and wait for the owner to agree in Studio. If a real decision is missing, summarize the implications and make `ask_owner` the last call of the turn. Never ask for the same answer twice.
+- On a direct start, set `import_scope_ready` to true in the final `write_end_result` during Define. Wait until all assignments have ended and every applicable scope question has an answer. Replace a cancelled question. Omitting Products confirms that no product selection is needed. Confirm even if no questions apply. Confirm again after any draft edit or new question.
+- Present a concise draft and wait for the owner to agree in Studio. If a real decision is missing, summarize the implications and make `ask_owner` the last call of the turn. Reuse every recorded answer. A cancelled question still needs an answer.
 
 ## Check the running interface before saving mockups
 

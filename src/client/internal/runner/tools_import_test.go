@@ -14,6 +14,16 @@ import (
 func TestImportToolScopeAndResults(t *testing.T) {
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
+	for _, tool := range []string{"write_end_result", "ask_owner", "start_worker"} {
+		if !slices.Contains(importing.names(), tool) {
+			t.Fatal(tool)
+		}
+		requireToolDefinition(t, tool)
+	}
+	confirmation, refusal := toolRequest("write_end_result", json.RawMessage(`{"import_scope_ready":true}`))
+	if refusal != "" || !confirmation.GetWriteEndResult().GetImportScopeReady() {
+		t.Fatal(confirmation, refusal)
+	}
 	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
 		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
 			t.Fatal(name)

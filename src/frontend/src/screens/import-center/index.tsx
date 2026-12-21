@@ -39,18 +39,17 @@ function productsDecision(s: State, project: Project) {
   return saved || forms.length ? 'pending' : 'absent';
 }
 
-// Only leaving Define confirms that the lead has finished asking scope questions.
+// The Import step opens only after the owner has approved the confirmed scope.
 function scopeSettled(s: State, project: Project): boolean {
   const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }
 
-/** A single product has no question. A missing or interrupted report alone proves nothing. */
+/** The lead confirms the omission of Products with the final scope, independently of the scout report. */
 export function skipsProducts(s: State, project: Project): boolean {
   if (productsDecision(s, project) !== 'absent') return false;
   if (scopeSettled(s, project)) return true;
-  return !discoveryRunning(project) && !discoveryStopped(s, project) && !!project.importDiscovery?.some(p =>
-    p.part === 'products' && (p.state === 'reported' || p.state === 'reused'));
+  return !!project.importScopeReady && !discoveryRunning(project) && !discoveryStopped(s, project);
 }
 
 export function reachedStep(s: State, project: Project): StepId {
@@ -78,7 +77,11 @@ export function importNavigation(s: State, project: Project, requested: string |
   const scope = captureSession();
   const ready = !s.server.agentMode || ((!workOffered() || stageLoaded(project.id))
     && (!requestsOffered() || !!scope && requestRecordsReady(scope)));
-  const replacement = ready && requested && requested !== shown ? stepPath(project, shown) : undefined;
+  // A completed report and the lead's selection question are separate writes.
+  // Keep a Products deep link while the decision is still unknown.
+  const awaitingProducts = requested === 'products' && reached === 'discover' && !discoveryStopped(s, project)
+    && !discoveryRunning(project) && productsDecision(s, project) === 'absent' && !skipped;
+  const replacement = ready && !awaitingProducts && requested && requested !== shown ? stepPath(project, shown) : undefined;
   return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
 }
 

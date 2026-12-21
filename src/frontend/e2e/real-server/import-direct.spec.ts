@@ -24,6 +24,8 @@ test('the repository opens an independent import project after skipping setup', 
   await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await page.getByRole('link', { name: 'Requirements', ...exact }).click();
   await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
+  await expect(page.getByRole('button', { name: 'Approve requirements and start import', ...exact })).toBeDisabled();
+  await expect(page.getByText('Discovery and scope decisions are still pending.', exact)).toBeVisible();
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
   await page.getByRole('link', { name: 'Import center', ...exact }).click();

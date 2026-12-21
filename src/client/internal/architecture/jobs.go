@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -52,7 +54,7 @@ func (j *job) snapshot() *linkv1.ArchitectureScanStatus {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return &linkv1.ArchitectureScanStatus{
-		JobId: j.status.JobId, State: j.status.State, Step: j.status.Step, FilesDone: j.status.FilesDone,
+		JobId: j.status.JobId, Preview: proto.CloneOf(j.status.Preview), State: j.status.State, Step: j.status.Step, FilesDone: j.status.FilesDone,
 		FilesTotal: j.status.FilesTotal, FilesReused: j.status.FilesReused, Error: j.status.Error,
 		ResultBytes: j.status.ResultBytes, ResultSha256: j.status.ResultSha256, Revision: j.status.Revision,
 	}
@@ -290,7 +292,8 @@ func (m *Manager) run(ctx context.Context, running *job, request *linkv1.Archite
 		Limits: request.GetLimits(), StateDir: m.stateDir, IgnoreCache: !request.GetUseCache(), Screen: m.Screen, Since: request.GetSinceRevision(),
 		Progress: func(p Progress) {
 			running.mu.Lock()
-			if running.status.State == linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING {
+			if running.status.State == linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING && p.Done >= running.status.FilesDone {
+				running.status.Preview = p.Preview
 				running.status.Step, running.status.FilesDone, running.status.FilesTotal, running.status.FilesReused = p.Step, p.Done, p.Total, p.Reused
 			}
 			running.mu.Unlock()
@@ -304,8 +307,12 @@ func (m *Manager) run(ctx context.Context, running *job, request *linkv1.Archite
 		finish(linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, failureSentence(err))
 		return
 	}
+	linked := linkedPreview(scan)
 	running.mu.Lock()
 	if running.status.State == linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING {
+		if linked != nil {
+			running.status.Preview = linked
+		}
 		running.status.Step = StepPacking
 	}
 	done, total, reused := running.status.FilesDone, running.status.FilesTotal, running.status.FilesReused

@@ -213,6 +213,10 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		}
 	}
 	if question.ImportChoice != "" {
+		// A newly discovered decision invalidates any earlier final draft.
+		if _, err = tx.Exec(ctx, "UPDATE projects SET import_scope_ready=false WHERE id=$1", projectID); err != nil {
+			return nil, err
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,$2,$3)
         ON CONFLICT(project_id,kind) DO UPDATE SET request_id=excluded.request_id`, projectID, question.ImportChoice, id); err != nil {
 			return nil, err

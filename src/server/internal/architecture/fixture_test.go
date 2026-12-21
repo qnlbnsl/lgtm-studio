@@ -102,6 +102,7 @@ type fakeHub struct {
 	// answers RUNNING before it is done.
 	next     *linkv1.ArchitectureScan
 	progress int
+	preview  *lgtmv1.ArchitecturePreview
 	// hold keeps every scan running.
 	hold bool
 	// forget answers UNKNOWN to every poll and read, as a client does after a restart.
@@ -159,7 +160,7 @@ func (h *fakeHub) count(action string) int {
 }
 
 func (h *fakeHub) status(jobID string, scan *clientScan) *linkv1.ArchitectureScanStatus {
-	status := &linkv1.ArchitectureScanStatus{JobId: jobID, Revision: h.next.GetRevision()}
+	status := &linkv1.ArchitectureScanStatus{JobId: jobID, Revision: h.next.GetRevision(), Preview: h.preview}
 	switch {
 	case h.scanError != "":
 		status.State, status.Error = linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, h.scanError
