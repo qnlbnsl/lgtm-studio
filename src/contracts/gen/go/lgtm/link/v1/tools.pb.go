@@ -6273,7 +6273,8 @@ type MoveSprintRequest struct {
 	SprintId string `protobuf:"bytes,1,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
 	// The phase to enter, at most 64 bytes.
 	ToPhaseId string `protobuf:"bytes,2,opt,name=to_phase_id,json=toPhaseId,proto3" json:"to_phase_id,omitempty"`
-	// The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+	// The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+	// Other phases allow 4,096 bytes. It may be empty.
 	Output string `protobuf:"bytes,3,opt,name=output,proto3" json:"output,omitempty"`
 	// An https link that goes with the output, at most 2,048 bytes. Absent without one.
 	OutputUrl *string `protobuf:"bytes,4,opt,name=output_url,json=outputUrl,proto3,oneof" json:"output_url,omitempty"`

@@ -2449,7 +2449,8 @@ export declare type MoveSprintRequest = Message<"lgtm.link.v1.MoveSprintRequest"
   toPhaseId: string;
 
   /**
-   * The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+   * The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+   * Other phases allow 4,096 bytes. It may be empty.
    *
    * @generated from field: string output = 3;
    */

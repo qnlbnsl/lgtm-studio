@@ -236,7 +236,7 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 			if err != nil {
 				return "", err
 			}
-			head.WriteString("Follow the current phase. Use move_sprint in order: inventory to decompose to execute to collect to verify. Do not skip ahead. A reviewer checks any Solo: justification. Resume unfinished tasks under their original task_id. For a repair after integration, use add_tasks and complete an independent review of the repair task. Never switch to solo work to bypass review. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, 8192) + "\n")
+			head.WriteString("Follow the current phase. Use move_sprint in order: inventory to decompose to execute to collect to verify. Do not skip ahead. A reviewer checks any Solo: justification. Resume unfinished tasks under their original task_id. For a repair after integration, use add_tasks and complete an independent review of the repair task. Never switch to solo work to bypass review. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, maxInventoryBytes+maxOutputBytes+80) + "\n")
 		}
 		preview, err := importPreviewInstructions(ctx, q, sprint.ProjectID)
 		if err != nil {

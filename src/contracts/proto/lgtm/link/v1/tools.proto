@@ -943,7 +943,8 @@ message MoveSprintRequest {
   string sprint_id = 1;
   // The phase to enter, at most 64 bytes.
   string to_phase_id = 2;
-  // The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+  // The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+  // Other phases allow 4,096 bytes. It may be empty.
   string output = 3;
   // An https link that goes with the output, at most 2,048 bytes. Absent without one.
   optional string output_url = 4;
