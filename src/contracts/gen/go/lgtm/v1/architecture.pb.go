@@ -4389,8 +4389,10 @@ type ArchitectureBoard struct {
 	MoreUsedBy uint32 `protobuf:"varint,9,opt,name=more_used_by,json=moreUsedBy,proto3" json:"more_used_by,omitempty"`
 	MoreUses   uint32 `protobuf:"varint,10,opt,name=more_uses,json=moreUses,proto3" json:"more_uses,omitempty"`
 	// The page of cards that the board shows, from zero, and the number of pages.
-	Page          uint32 `protobuf:"varint,11,opt,name=page,proto3" json:"page,omitempty"`
-	Pages         uint32 `protobuf:"varint,12,opt,name=pages,proto3" json:"pages,omitempty"`
+	Page  uint32 `protobuf:"varint,11,opt,name=page,proto3" json:"page,omitempty"`
+	Pages uint32 `protobuf:"varint,12,opt,name=pages,proto3" json:"pages,omitempty"`
+	// One placement per requested component path, in request order.
+	Components    []*ArchitectureComponentPlacement `protobuf:"bytes,13,rep,name=components,proto3" json:"components,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4507,6 +4509,13 @@ func (x *ArchitectureBoard) GetPages() uint32 {
 		return x.Pages
 	}
 	return 0
+}
+
+func (x *ArchitectureBoard) GetComponents() []*ArchitectureComponentPlacement {
+	if x != nil {
+		return x.Components
+	}
+	return nil
 }
 
 type GetArchitectureGraphRequest struct {
@@ -5971,9 +5980,11 @@ type GetArchitectureBoardRequest struct {
 	// connections among them, such as the items of an answer or the steps behind a screen. item_id
 	// and page are then ignored. At most 48 items; references that the graph does not hold are
 	// left out.
-	ItemIds       []string `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ItemIds []string `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	// Up to 256 repository-relative files or folders, each at most 1,024 bytes.
+	ComponentPaths []string `protobuf:"bytes,7,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetArchitectureBoardRequest) Reset() {
@@ -6044,6 +6055,13 @@ func (x *GetArchitectureBoardRequest) GetHiddenStatuses() []ArchitectureStatus {
 func (x *GetArchitectureBoardRequest) GetItemIds() []string {
 	if x != nil {
 		return x.ItemIds
+	}
+	return nil
+}
+
+func (x *GetArchitectureBoardRequest) GetComponentPaths() []string {
+	if x != nil {
+		return x.ComponentPaths
 	}
 	return nil
 }
@@ -8501,6 +8519,61 @@ func (x *GetArchitectureSystemResponse) GetSystem() *ArchitectureSystem {
 	return nil
 }
 
+// A component includes every tracked file at or below its path.
+type ArchitectureComponentPlacement struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every enclosing area, plus the files and folders on this board that hold those files.
+	ItemIds []string `protobuf:"bytes,1,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	// The nearest area of the first matching file, when available.
+	AreaLabel     string `protobuf:"bytes,2,opt,name=area_label,json=areaLabel,proto3" json:"area_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureComponentPlacement) Reset() {
+	*x = ArchitectureComponentPlacement{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[89]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureComponentPlacement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureComponentPlacement) ProtoMessage() {}
+
+func (x *ArchitectureComponentPlacement) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[89]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureComponentPlacement.ProtoReflect.Descriptor instead.
+func (*ArchitectureComponentPlacement) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *ArchitectureComponentPlacement) GetItemIds() []string {
+	if x != nil {
+		return x.ItemIds
+	}
+	return nil
+}
+
+func (x *ArchitectureComponentPlacement) GetAreaLabel() string {
+	if x != nil {
+		return x.AreaLabel
+	}
+	return ""
+}
+
 var File_lgtm_v1_architecture_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_architecture_proto_rawDesc = "" +
@@ -8816,7 +8889,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x11ArchitectureCrumb\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x121\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\"\xea\x03\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\"\xb3\x04\n" +
 	"\x11ArchitectureBoard\x12\x19\n" +
 	"\bgraph_id\x18\x01 \x01(\tR\agraphId\x12/\n" +
 	"\x05focus\x18\x02 \x01(\v2\x19.lgtm.v1.ArchitectureCardR\x05focus\x12<\n" +
@@ -8832,7 +8905,10 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\tmore_uses\x18\n" +
 	" \x01(\rR\bmoreUses\x12\x12\n" +
 	"\x04page\x18\v \x01(\rR\x04page\x12\x14\n" +
-	"\x05pages\x18\f \x01(\rR\x05pages\"]\n" +
+	"\x05pages\x18\f \x01(\rR\x05pages\x12G\n" +
+	"\n" +
+	"components\x18\r \x03(\v2'.lgtm.v1.ArchitectureComponentPlacementR\n" +
+	"components\"]\n" +
 	"\x1bGetArchitectureGraphRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x19\n" +
 	"\bgraph_id\x18\x02 \x01(\tR\agraphId\"\x89\x01\n" +
@@ -8952,14 +9028,15 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\n" +
 	"entry_path\x18\x04 \x01(\tR\tentryPath\"P\n" +
 	"\x1cGetArchitectureGraphResponse\x120\n" +
-	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\x88\x02\n" +
+	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\xb1\x02\n" +
 	"\x1bGetArchitectureBoardRequest\x12\x19\n" +
 	"\bgraph_id\x18\x01 \x01(\tR\agraphId\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04page\x18\x03 \x01(\rR\x04page\x12@\n" +
 	"\fhidden_kinds\x18\x04 \x03(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\vhiddenKinds\x12D\n" +
 	"\x0fhidden_statuses\x18\x05 \x03(\x0e2\x1b.lgtm.v1.ArchitectureStatusR\x0ehiddenStatuses\x12\x19\n" +
-	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\"P\n" +
+	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\x12'\n" +
+	"\x0fcomponent_paths\x18\a \x03(\tR\x0ecomponentPaths\"P\n" +
 	"\x1cGetArchitectureBoardResponse\x120\n" +
 	"\x05board\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureBoardR\x05board\"P\n" +
 	"\x1aGetArchitectureItemRequest\x12\x19\n" +
@@ -9144,7 +9221,11 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05parts\x18\x01 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemPartR\x05parts\x125\n" +
 	"\x05links\x18\x02 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemLinkR\x05links\"T\n" +
 	"\x1dGetArchitectureSystemResponse\x123\n" +
-	"\x06system\x18\x01 \x01(\v2\x1b.lgtm.v1.ArchitectureSystemR\x06system*\xd1\x01\n" +
+	"\x06system\x18\x01 \x01(\v2\x1b.lgtm.v1.ArchitectureSystemR\x06system\"Z\n" +
+	"\x1eArchitectureComponentPlacement\x12\x19\n" +
+	"\bitem_ids\x18\x01 \x03(\tR\aitemIds\x12\x1d\n" +
+	"\n" +
+	"area_label\x18\x02 \x01(\tR\tareaLabel*\xd1\x01\n" +
 	"\x14ArchitectureJobState\x12&\n" +
 	"\"ARCHITECTURE_JOB_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eARCHITECTURE_JOB_STATE_RUNNING\x10\x01\x12$\n" +
@@ -9285,7 +9366,7 @@ func file_lgtm_v1_architecture_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_architecture_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
-var file_lgtm_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
+var file_lgtm_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
 var file_lgtm_v1_architecture_proto_goTypes = []any{
 	(ArchitectureJobState)(0),                    // 0: lgtm.v1.ArchitectureJobState
 	(ArchitectureJobStage)(0),                    // 1: lgtm.v1.ArchitectureJobStage
@@ -9388,30 +9469,31 @@ var file_lgtm_v1_architecture_proto_goTypes = []any{
 	(*ArchitectureSystemLink)(nil),               // 98: lgtm.v1.ArchitectureSystemLink
 	(*ArchitectureSystem)(nil),                   // 99: lgtm.v1.ArchitectureSystem
 	(*GetArchitectureSystemResponse)(nil),        // 100: lgtm.v1.GetArchitectureSystemResponse
-	(*CheckoutRef)(nil),                          // 101: lgtm.v1.CheckoutRef
-	(*timestamppb.Timestamp)(nil),                // 102: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                         // 103: lgtm.v1.FeedPosition
+	(*ArchitectureComponentPlacement)(nil),       // 101: lgtm.v1.ArchitectureComponentPlacement
+	(*CheckoutRef)(nil),                          // 102: lgtm.v1.CheckoutRef
+	(*timestamppb.Timestamp)(nil),                // 103: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                         // 104: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	0,   // 0: lgtm.v1.ArchitectureJob.state:type_name -> lgtm.v1.ArchitectureJobState
 	1,   // 1: lgtm.v1.ArchitectureJob.stage:type_name -> lgtm.v1.ArchitectureJobStage
-	101, // 2: lgtm.v1.ArchitectureJob.checkout:type_name -> lgtm.v1.CheckoutRef
-	102, // 3: lgtm.v1.ArchitectureJob.started_at:type_name -> google.protobuf.Timestamp
-	102, // 4: lgtm.v1.ArchitectureJob.updated_at:type_name -> google.protobuf.Timestamp
-	102, // 5: lgtm.v1.ArchitectureJob.finished_at:type_name -> google.protobuf.Timestamp
+	102, // 2: lgtm.v1.ArchitectureJob.checkout:type_name -> lgtm.v1.CheckoutRef
+	103, // 3: lgtm.v1.ArchitectureJob.started_at:type_name -> google.protobuf.Timestamp
+	103, // 4: lgtm.v1.ArchitectureJob.updated_at:type_name -> google.protobuf.Timestamp
+	103, // 5: lgtm.v1.ArchitectureJob.finished_at:type_name -> google.protobuf.Timestamp
 	3,   // 6: lgtm.v1.ArchitectureJob.failure:type_name -> lgtm.v1.ArchitectureFailureKind
 	2,   // 7: lgtm.v1.ArchitectureJob.analysis:type_name -> lgtm.v1.ArchitectureAnalysis
 	14,  // 8: lgtm.v1.ArchitectureCoverage.categories:type_name -> lgtm.v1.ArchitectureCategoryCount
 	15,  // 9: lgtm.v1.ArchitectureCoverage.gaps:type_name -> lgtm.v1.ArchitectureGap
 	17,  // 10: lgtm.v1.ArchitectureCoverage.unassigned_folders:type_name -> lgtm.v1.ArchitectureFolderCount
-	102, // 11: lgtm.v1.ArchitectureGraphInfo.created_at:type_name -> google.protobuf.Timestamp
+	103, // 11: lgtm.v1.ArchitectureGraphInfo.created_at:type_name -> google.protobuf.Timestamp
 	13,  // 12: lgtm.v1.ArchitectureGraphInfo.counts:type_name -> lgtm.v1.ArchitectureCounts
 	16,  // 13: lgtm.v1.ArchitectureGraphInfo.coverage:type_name -> lgtm.v1.ArchitectureCoverage
-	101, // 14: lgtm.v1.ArchitectureGraphInfo.checkout:type_name -> lgtm.v1.CheckoutRef
+	102, // 14: lgtm.v1.ArchitectureGraphInfo.checkout:type_name -> lgtm.v1.CheckoutRef
 	2,   // 15: lgtm.v1.ArchitectureGraphInfo.analysis:type_name -> lgtm.v1.ArchitectureAnalysis
-	102, // 16: lgtm.v1.ArchitectureFreshness.checked_at:type_name -> google.protobuf.Timestamp
+	103, // 16: lgtm.v1.ArchitectureFreshness.checked_at:type_name -> google.protobuf.Timestamp
 	20,  // 17: lgtm.v1.ArchitectureAnswer.items:type_name -> lgtm.v1.ArchitectureAnswerItem
-	102, // 18: lgtm.v1.ArchitectureAnswer.created_at:type_name -> google.protobuf.Timestamp
+	103, // 18: lgtm.v1.ArchitectureAnswer.created_at:type_name -> google.protobuf.Timestamp
 	18,  // 19: lgtm.v1.ArchitectureState.graph:type_name -> lgtm.v1.ArchitectureGraphInfo
 	12,  // 20: lgtm.v1.ArchitectureState.job:type_name -> lgtm.v1.ArchitectureJob
 	19,  // 21: lgtm.v1.ArchitectureState.freshness:type_name -> lgtm.v1.ArchitectureFreshness
@@ -9423,19 +9505,19 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	9,   // 27: lgtm.v1.ArchitectureReviewFinding.kind:type_name -> lgtm.v1.ArchitectureReviewFindingKind
 	24,  // 28: lgtm.v1.ArchitectureReviewDraft.findings:type_name -> lgtm.v1.ArchitectureReviewFinding
 	24,  // 29: lgtm.v1.ArchitectureReview.findings:type_name -> lgtm.v1.ArchitectureReviewFinding
-	102, // 30: lgtm.v1.ArchitectureReview.created_at:type_name -> google.protobuf.Timestamp
-	101, // 31: lgtm.v1.StartArchitectureReviewRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	103, // 30: lgtm.v1.ArchitectureReview.created_at:type_name -> google.protobuf.Timestamp
+	102, // 31: lgtm.v1.StartArchitectureReviewRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	12,  // 32: lgtm.v1.StartArchitectureReviewResponse.job:type_name -> lgtm.v1.ArchitectureJob
-	101, // 33: lgtm.v1.StartArchitectureBlueprintRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	102, // 33: lgtm.v1.StartArchitectureBlueprintRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	12,  // 34: lgtm.v1.StartArchitectureBlueprintResponse.job:type_name -> lgtm.v1.ArchitectureJob
 	23,  // 35: lgtm.v1.UndoArchitectureBlueprintResponse.blueprint:type_name -> lgtm.v1.ArchitectureBlueprint
 	22,  // 36: lgtm.v1.ArchitectureStateList.states:type_name -> lgtm.v1.ArchitectureState
 	36,  // 37: lgtm.v1.WatchArchitectureResponse.all:type_name -> lgtm.v1.ArchitectureStateList
 	22,  // 38: lgtm.v1.WatchArchitectureResponse.saved:type_name -> lgtm.v1.ArchitectureState
-	103, // 39: lgtm.v1.WatchArchitectureResponse.position:type_name -> lgtm.v1.FeedPosition
-	101, // 40: lgtm.v1.EstimateArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	104, // 39: lgtm.v1.WatchArchitectureResponse.position:type_name -> lgtm.v1.FeedPosition
+	102, // 40: lgtm.v1.EstimateArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	39,  // 41: lgtm.v1.EstimateArchitectureAnalysisResponse.estimate:type_name -> lgtm.v1.ArchitectureEstimate
-	101, // 42: lgtm.v1.StartArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	102, // 42: lgtm.v1.StartArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	12,  // 43: lgtm.v1.StartArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
 	12,  // 44: lgtm.v1.CancelArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
 	4,   // 45: lgtm.v1.ArchitectureCard.kind:type_name -> lgtm.v1.ArchitectureItemKind
@@ -9451,121 +9533,122 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	45,  // 55: lgtm.v1.ArchitectureBoard.used_by:type_name -> lgtm.v1.ArchitectureCard
 	45,  // 56: lgtm.v1.ArchitectureBoard.uses:type_name -> lgtm.v1.ArchitectureCard
 	47,  // 57: lgtm.v1.ArchitectureBoard.links:type_name -> lgtm.v1.ArchitectureLink
-	8,   // 58: lgtm.v1.ArchitectureFlowStep.basis:type_name -> lgtm.v1.ArchitectureBasis
-	7,   // 59: lgtm.v1.ArchitectureFlowStep.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	51,  // 60: lgtm.v1.ArchitectureFlowStep.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	53,  // 61: lgtm.v1.ArchitectureFlow.steps:type_name -> lgtm.v1.ArchitectureFlowStep
-	54,  // 62: lgtm.v1.ArchitectureScreen.walkthrough:type_name -> lgtm.v1.ArchitectureFlow
-	51,  // 63: lgtm.v1.ArchitectureFinding.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	10,  // 64: lgtm.v1.ArchitectureCorrection.kind:type_name -> lgtm.v1.ArchitectureCorrectionKind
-	6,   // 65: lgtm.v1.ArchitectureCorrection.status:type_name -> lgtm.v1.ArchitectureStatus
-	7,   // 66: lgtm.v1.ArchitectureCorrection.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	102, // 67: lgtm.v1.ArchitectureCorrection.created_at:type_name -> google.protobuf.Timestamp
-	61,  // 68: lgtm.v1.ArchitectureCorrection.steps:type_name -> lgtm.v1.ArchitectureSavedStep
-	18,  // 69: lgtm.v1.ArchitectureGraph.info:type_name -> lgtm.v1.ArchitectureGraphInfo
-	52,  // 70: lgtm.v1.ArchitectureGraph.tour:type_name -> lgtm.v1.ArchitectureTourStop
-	54,  // 71: lgtm.v1.ArchitectureGraph.flows:type_name -> lgtm.v1.ArchitectureFlow
-	55,  // 72: lgtm.v1.ArchitectureGraph.entry_points:type_name -> lgtm.v1.ArchitectureEntryPoint
-	56,  // 73: lgtm.v1.ArchitectureGraph.screens:type_name -> lgtm.v1.ArchitectureScreen
-	57,  // 74: lgtm.v1.ArchitectureGraph.findings:type_name -> lgtm.v1.ArchitectureFinding
-	58,  // 75: lgtm.v1.ArchitectureGraph.recent_changes:type_name -> lgtm.v1.ArchitectureChange
-	60,  // 76: lgtm.v1.ArchitectureGraph.corrections:type_name -> lgtm.v1.ArchitectureCorrection
-	64,  // 77: lgtm.v1.ArchitectureGraph.processes:type_name -> lgtm.v1.ArchitectureProcess
-	63,  // 78: lgtm.v1.ArchitectureGraph.checks:type_name -> lgtm.v1.ArchitectureHealthCheck
-	59,  // 79: lgtm.v1.ArchitectureGraph.recent_work:type_name -> lgtm.v1.ArchitectureWork
-	62,  // 80: lgtm.v1.GetArchitectureGraphResponse.graph:type_name -> lgtm.v1.ArchitectureGraph
-	7,   // 81: lgtm.v1.GetArchitectureBoardRequest.hidden_kinds:type_name -> lgtm.v1.ArchitectureLinkKind
-	6,   // 82: lgtm.v1.GetArchitectureBoardRequest.hidden_statuses:type_name -> lgtm.v1.ArchitectureStatus
-	49,  // 83: lgtm.v1.GetArchitectureBoardResponse.board:type_name -> lgtm.v1.ArchitectureBoard
-	45,  // 84: lgtm.v1.ArchitectureNeighbor.card:type_name -> lgtm.v1.ArchitectureCard
-	46,  // 85: lgtm.v1.ArchitectureNeighbor.parts:type_name -> lgtm.v1.ArchitectureLinkPart
-	8,   // 86: lgtm.v1.ArchitectureNeighbor.basis:type_name -> lgtm.v1.ArchitectureBasis
-	45,  // 87: lgtm.v1.ArchitectureItem.card:type_name -> lgtm.v1.ArchitectureCard
-	48,  // 88: lgtm.v1.ArchitectureItem.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
-	51,  // 89: lgtm.v1.ArchitectureItem.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	69,  // 90: lgtm.v1.ArchitectureItem.used_by:type_name -> lgtm.v1.ArchitectureNeighbor
-	69,  // 91: lgtm.v1.ArchitectureItem.uses:type_name -> lgtm.v1.ArchitectureNeighbor
-	45,  // 92: lgtm.v1.ArchitectureItem.endpoints:type_name -> lgtm.v1.ArchitectureCard
-	45,  // 93: lgtm.v1.ArchitectureItem.symbols:type_name -> lgtm.v1.ArchitectureCard
-	57,  // 94: lgtm.v1.ArchitectureItem.findings:type_name -> lgtm.v1.ArchitectureFinding
-	60,  // 95: lgtm.v1.ArchitectureItem.corrections:type_name -> lgtm.v1.ArchitectureCorrection
-	70,  // 96: lgtm.v1.GetArchitectureItemResponse.item:type_name -> lgtm.v1.ArchitectureItem
-	45,  // 97: lgtm.v1.ArchitectureConnection.from:type_name -> lgtm.v1.ArchitectureCard
-	45,  // 98: lgtm.v1.ArchitectureConnection.to:type_name -> lgtm.v1.ArchitectureCard
-	7,   // 99: lgtm.v1.ArchitectureConnection.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	8,   // 100: lgtm.v1.ArchitectureConnection.basis:type_name -> lgtm.v1.ArchitectureBasis
-	51,  // 101: lgtm.v1.ArchitectureConnection.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	73,  // 102: lgtm.v1.GetArchitectureConnectionResponse.connections:type_name -> lgtm.v1.ArchitectureConnection
-	45,  // 103: lgtm.v1.GetArchitectureConnectionResponse.from:type_name -> lgtm.v1.ArchitectureCard
-	45,  // 104: lgtm.v1.GetArchitectureConnectionResponse.to:type_name -> lgtm.v1.ArchitectureCard
-	4,   // 105: lgtm.v1.SearchArchitectureRequest.kinds:type_name -> lgtm.v1.ArchitectureItemKind
-	45,  // 106: lgtm.v1.ArchitectureHit.card:type_name -> lgtm.v1.ArchitectureCard
-	48,  // 107: lgtm.v1.ArchitectureHit.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
-	76,  // 108: lgtm.v1.SearchArchitectureResponse.hits:type_name -> lgtm.v1.ArchitectureHit
-	54,  // 109: lgtm.v1.TraceArchitecturePathResponse.flow:type_name -> lgtm.v1.ArchitectureFlow
-	60,  // 110: lgtm.v1.SaveArchitectureCorrectionRequest.correction:type_name -> lgtm.v1.ArchitectureCorrection
-	60,  // 111: lgtm.v1.SaveArchitectureCorrectionResponse.correction:type_name -> lgtm.v1.ArchitectureCorrection
-	11,  // 112: lgtm.v1.ExportArchitectureRequest.format:type_name -> lgtm.v1.ArchitectureExportFormat
-	86,  // 113: lgtm.v1.ExportArchitectureRequest.contents:type_name -> lgtm.v1.ArchitectureExportContents
-	5,   // 114: lgtm.v1.ArchitecturePlanArea.kind:type_name -> lgtm.v1.ArchitectureAreaKind
-	6,   // 115: lgtm.v1.ArchitecturePlanArea.status:type_name -> lgtm.v1.ArchitectureStatus
-	7,   // 116: lgtm.v1.ArchitecturePlanLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	91,  // 117: lgtm.v1.ArchitecturePlanFlow.steps:type_name -> lgtm.v1.ArchitecturePlanStep
-	89,  // 118: lgtm.v1.ArchitecturePlan.areas:type_name -> lgtm.v1.ArchitecturePlanArea
-	90,  // 119: lgtm.v1.ArchitecturePlan.links:type_name -> lgtm.v1.ArchitecturePlanLink
-	92,  // 120: lgtm.v1.ArchitecturePlan.flows:type_name -> lgtm.v1.ArchitecturePlanFlow
-	91,  // 121: lgtm.v1.ArchitecturePlan.tour:type_name -> lgtm.v1.ArchitecturePlanStep
-	93,  // 122: lgtm.v1.ArchitecturePlan.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
-	49,  // 123: lgtm.v1.ArchitectureSystemPart.board:type_name -> lgtm.v1.ArchitectureBoard
-	8,   // 124: lgtm.v1.ArchitectureSystemLink.basis:type_name -> lgtm.v1.ArchitectureBasis
-	97,  // 125: lgtm.v1.ArchitectureSystemLink.calls:type_name -> lgtm.v1.ArchitectureSystemCall
-	7,   // 126: lgtm.v1.ArchitectureSystemLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	96,  // 127: lgtm.v1.ArchitectureSystem.parts:type_name -> lgtm.v1.ArchitectureSystemPart
-	98,  // 128: lgtm.v1.ArchitectureSystem.links:type_name -> lgtm.v1.ArchitectureSystemLink
-	99,  // 129: lgtm.v1.GetArchitectureSystemResponse.system:type_name -> lgtm.v1.ArchitectureSystem
-	35,  // 130: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
-	38,  // 131: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
-	41,  // 132: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
-	43,  // 133: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
-	50,  // 134: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
-	66,  // 135: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
-	68,  // 136: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
-	72,  // 137: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
-	75,  // 138: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
-	78,  // 139: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
-	80,  // 140: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
-	82,  // 141: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
-	84,  // 142: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
-	87,  // 143: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
-	33,  // 144: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:input_type -> lgtm.v1.SetArchitectureMapForAgentsRequest
-	95,  // 145: lgtm.v1.ArchitectureService.GetArchitectureSystem:input_type -> lgtm.v1.GetArchitectureSystemRequest
-	29,  // 146: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
-	31,  // 147: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
-	27,  // 148: lgtm.v1.ArchitectureService.StartArchitectureReview:input_type -> lgtm.v1.StartArchitectureReviewRequest
-	37,  // 149: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
-	40,  // 150: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
-	42,  // 151: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
-	44,  // 152: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
-	65,  // 153: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
-	67,  // 154: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
-	71,  // 155: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
-	74,  // 156: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
-	77,  // 157: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
-	79,  // 158: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
-	81,  // 159: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
-	83,  // 160: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
-	85,  // 161: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
-	88,  // 162: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
-	34,  // 163: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:output_type -> lgtm.v1.SetArchitectureMapForAgentsResponse
-	100, // 164: lgtm.v1.ArchitectureService.GetArchitectureSystem:output_type -> lgtm.v1.GetArchitectureSystemResponse
-	30,  // 165: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
-	32,  // 166: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
-	28,  // 167: lgtm.v1.ArchitectureService.StartArchitectureReview:output_type -> lgtm.v1.StartArchitectureReviewResponse
-	149, // [149:168] is the sub-list for method output_type
-	130, // [130:149] is the sub-list for method input_type
-	130, // [130:130] is the sub-list for extension type_name
-	130, // [130:130] is the sub-list for extension extendee
-	0,   // [0:130] is the sub-list for field type_name
+	101, // 58: lgtm.v1.ArchitectureBoard.components:type_name -> lgtm.v1.ArchitectureComponentPlacement
+	8,   // 59: lgtm.v1.ArchitectureFlowStep.basis:type_name -> lgtm.v1.ArchitectureBasis
+	7,   // 60: lgtm.v1.ArchitectureFlowStep.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	51,  // 61: lgtm.v1.ArchitectureFlowStep.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	53,  // 62: lgtm.v1.ArchitectureFlow.steps:type_name -> lgtm.v1.ArchitectureFlowStep
+	54,  // 63: lgtm.v1.ArchitectureScreen.walkthrough:type_name -> lgtm.v1.ArchitectureFlow
+	51,  // 64: lgtm.v1.ArchitectureFinding.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	10,  // 65: lgtm.v1.ArchitectureCorrection.kind:type_name -> lgtm.v1.ArchitectureCorrectionKind
+	6,   // 66: lgtm.v1.ArchitectureCorrection.status:type_name -> lgtm.v1.ArchitectureStatus
+	7,   // 67: lgtm.v1.ArchitectureCorrection.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	103, // 68: lgtm.v1.ArchitectureCorrection.created_at:type_name -> google.protobuf.Timestamp
+	61,  // 69: lgtm.v1.ArchitectureCorrection.steps:type_name -> lgtm.v1.ArchitectureSavedStep
+	18,  // 70: lgtm.v1.ArchitectureGraph.info:type_name -> lgtm.v1.ArchitectureGraphInfo
+	52,  // 71: lgtm.v1.ArchitectureGraph.tour:type_name -> lgtm.v1.ArchitectureTourStop
+	54,  // 72: lgtm.v1.ArchitectureGraph.flows:type_name -> lgtm.v1.ArchitectureFlow
+	55,  // 73: lgtm.v1.ArchitectureGraph.entry_points:type_name -> lgtm.v1.ArchitectureEntryPoint
+	56,  // 74: lgtm.v1.ArchitectureGraph.screens:type_name -> lgtm.v1.ArchitectureScreen
+	57,  // 75: lgtm.v1.ArchitectureGraph.findings:type_name -> lgtm.v1.ArchitectureFinding
+	58,  // 76: lgtm.v1.ArchitectureGraph.recent_changes:type_name -> lgtm.v1.ArchitectureChange
+	60,  // 77: lgtm.v1.ArchitectureGraph.corrections:type_name -> lgtm.v1.ArchitectureCorrection
+	64,  // 78: lgtm.v1.ArchitectureGraph.processes:type_name -> lgtm.v1.ArchitectureProcess
+	63,  // 79: lgtm.v1.ArchitectureGraph.checks:type_name -> lgtm.v1.ArchitectureHealthCheck
+	59,  // 80: lgtm.v1.ArchitectureGraph.recent_work:type_name -> lgtm.v1.ArchitectureWork
+	62,  // 81: lgtm.v1.GetArchitectureGraphResponse.graph:type_name -> lgtm.v1.ArchitectureGraph
+	7,   // 82: lgtm.v1.GetArchitectureBoardRequest.hidden_kinds:type_name -> lgtm.v1.ArchitectureLinkKind
+	6,   // 83: lgtm.v1.GetArchitectureBoardRequest.hidden_statuses:type_name -> lgtm.v1.ArchitectureStatus
+	49,  // 84: lgtm.v1.GetArchitectureBoardResponse.board:type_name -> lgtm.v1.ArchitectureBoard
+	45,  // 85: lgtm.v1.ArchitectureNeighbor.card:type_name -> lgtm.v1.ArchitectureCard
+	46,  // 86: lgtm.v1.ArchitectureNeighbor.parts:type_name -> lgtm.v1.ArchitectureLinkPart
+	8,   // 87: lgtm.v1.ArchitectureNeighbor.basis:type_name -> lgtm.v1.ArchitectureBasis
+	45,  // 88: lgtm.v1.ArchitectureItem.card:type_name -> lgtm.v1.ArchitectureCard
+	48,  // 89: lgtm.v1.ArchitectureItem.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
+	51,  // 90: lgtm.v1.ArchitectureItem.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	69,  // 91: lgtm.v1.ArchitectureItem.used_by:type_name -> lgtm.v1.ArchitectureNeighbor
+	69,  // 92: lgtm.v1.ArchitectureItem.uses:type_name -> lgtm.v1.ArchitectureNeighbor
+	45,  // 93: lgtm.v1.ArchitectureItem.endpoints:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 94: lgtm.v1.ArchitectureItem.symbols:type_name -> lgtm.v1.ArchitectureCard
+	57,  // 95: lgtm.v1.ArchitectureItem.findings:type_name -> lgtm.v1.ArchitectureFinding
+	60,  // 96: lgtm.v1.ArchitectureItem.corrections:type_name -> lgtm.v1.ArchitectureCorrection
+	70,  // 97: lgtm.v1.GetArchitectureItemResponse.item:type_name -> lgtm.v1.ArchitectureItem
+	45,  // 98: lgtm.v1.ArchitectureConnection.from:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 99: lgtm.v1.ArchitectureConnection.to:type_name -> lgtm.v1.ArchitectureCard
+	7,   // 100: lgtm.v1.ArchitectureConnection.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	8,   // 101: lgtm.v1.ArchitectureConnection.basis:type_name -> lgtm.v1.ArchitectureBasis
+	51,  // 102: lgtm.v1.ArchitectureConnection.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	73,  // 103: lgtm.v1.GetArchitectureConnectionResponse.connections:type_name -> lgtm.v1.ArchitectureConnection
+	45,  // 104: lgtm.v1.GetArchitectureConnectionResponse.from:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 105: lgtm.v1.GetArchitectureConnectionResponse.to:type_name -> lgtm.v1.ArchitectureCard
+	4,   // 106: lgtm.v1.SearchArchitectureRequest.kinds:type_name -> lgtm.v1.ArchitectureItemKind
+	45,  // 107: lgtm.v1.ArchitectureHit.card:type_name -> lgtm.v1.ArchitectureCard
+	48,  // 108: lgtm.v1.ArchitectureHit.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
+	76,  // 109: lgtm.v1.SearchArchitectureResponse.hits:type_name -> lgtm.v1.ArchitectureHit
+	54,  // 110: lgtm.v1.TraceArchitecturePathResponse.flow:type_name -> lgtm.v1.ArchitectureFlow
+	60,  // 111: lgtm.v1.SaveArchitectureCorrectionRequest.correction:type_name -> lgtm.v1.ArchitectureCorrection
+	60,  // 112: lgtm.v1.SaveArchitectureCorrectionResponse.correction:type_name -> lgtm.v1.ArchitectureCorrection
+	11,  // 113: lgtm.v1.ExportArchitectureRequest.format:type_name -> lgtm.v1.ArchitectureExportFormat
+	86,  // 114: lgtm.v1.ExportArchitectureRequest.contents:type_name -> lgtm.v1.ArchitectureExportContents
+	5,   // 115: lgtm.v1.ArchitecturePlanArea.kind:type_name -> lgtm.v1.ArchitectureAreaKind
+	6,   // 116: lgtm.v1.ArchitecturePlanArea.status:type_name -> lgtm.v1.ArchitectureStatus
+	7,   // 117: lgtm.v1.ArchitecturePlanLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	91,  // 118: lgtm.v1.ArchitecturePlanFlow.steps:type_name -> lgtm.v1.ArchitecturePlanStep
+	89,  // 119: lgtm.v1.ArchitecturePlan.areas:type_name -> lgtm.v1.ArchitecturePlanArea
+	90,  // 120: lgtm.v1.ArchitecturePlan.links:type_name -> lgtm.v1.ArchitecturePlanLink
+	92,  // 121: lgtm.v1.ArchitecturePlan.flows:type_name -> lgtm.v1.ArchitecturePlanFlow
+	91,  // 122: lgtm.v1.ArchitecturePlan.tour:type_name -> lgtm.v1.ArchitecturePlanStep
+	93,  // 123: lgtm.v1.ArchitecturePlan.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
+	49,  // 124: lgtm.v1.ArchitectureSystemPart.board:type_name -> lgtm.v1.ArchitectureBoard
+	8,   // 125: lgtm.v1.ArchitectureSystemLink.basis:type_name -> lgtm.v1.ArchitectureBasis
+	97,  // 126: lgtm.v1.ArchitectureSystemLink.calls:type_name -> lgtm.v1.ArchitectureSystemCall
+	7,   // 127: lgtm.v1.ArchitectureSystemLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	96,  // 128: lgtm.v1.ArchitectureSystem.parts:type_name -> lgtm.v1.ArchitectureSystemPart
+	98,  // 129: lgtm.v1.ArchitectureSystem.links:type_name -> lgtm.v1.ArchitectureSystemLink
+	99,  // 130: lgtm.v1.GetArchitectureSystemResponse.system:type_name -> lgtm.v1.ArchitectureSystem
+	35,  // 131: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
+	38,  // 132: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
+	41,  // 133: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
+	43,  // 134: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
+	50,  // 135: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
+	66,  // 136: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
+	68,  // 137: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
+	72,  // 138: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
+	75,  // 139: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
+	78,  // 140: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
+	80,  // 141: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
+	82,  // 142: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
+	84,  // 143: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
+	87,  // 144: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
+	33,  // 145: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:input_type -> lgtm.v1.SetArchitectureMapForAgentsRequest
+	95,  // 146: lgtm.v1.ArchitectureService.GetArchitectureSystem:input_type -> lgtm.v1.GetArchitectureSystemRequest
+	29,  // 147: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
+	31,  // 148: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
+	27,  // 149: lgtm.v1.ArchitectureService.StartArchitectureReview:input_type -> lgtm.v1.StartArchitectureReviewRequest
+	37,  // 150: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
+	40,  // 151: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
+	42,  // 152: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
+	44,  // 153: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
+	65,  // 154: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
+	67,  // 155: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
+	71,  // 156: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
+	74,  // 157: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
+	77,  // 158: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
+	79,  // 159: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
+	81,  // 160: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
+	83,  // 161: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
+	85,  // 162: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
+	88,  // 163: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
+	34,  // 164: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:output_type -> lgtm.v1.SetArchitectureMapForAgentsResponse
+	100, // 165: lgtm.v1.ArchitectureService.GetArchitectureSystem:output_type -> lgtm.v1.GetArchitectureSystemResponse
+	30,  // 166: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
+	32,  // 167: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
+	28,  // 168: lgtm.v1.ArchitectureService.StartArchitectureReview:output_type -> lgtm.v1.StartArchitectureReviewResponse
+	150, // [150:169] is the sub-list for method output_type
+	131, // [131:150] is the sub-list for method input_type
+	131, // [131:131] is the sub-list for extension type_name
+	131, // [131:131] is the sub-list for extension extendee
+	0,   // [0:131] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_architecture_proto_init() }
@@ -9586,7 +9669,7 @@ func file_lgtm_v1_architecture_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_architecture_proto_rawDesc), len(file_lgtm_v1_architecture_proto_rawDesc)),
 			NumEnums:      12,
-			NumMessages:   89,
+			NumMessages:   90,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -830,6 +830,8 @@ message ArchitectureBoard {
   // The page of cards that the board shows, from zero, and the number of pages.
   uint32 page = 11;
   uint32 pages = 12;
+  // One placement per requested component path, in request order.
+  repeated ArchitectureComponentPlacement components = 13;
 }
 
 message GetArchitectureGraphRequest {
@@ -1117,6 +1119,8 @@ message GetArchitectureBoardRequest {
   // and page are then ignored. At most 48 items; references that the graph does not hold are
   // left out.
   repeated string item_ids = 6;
+  // Up to 256 repository-relative files or folders, each at most 1,024 bytes.
+  repeated string component_paths = 7;
 }
 
 message GetArchitectureBoardResponse {
@@ -1481,4 +1485,12 @@ message ArchitectureSystem {
 
 message GetArchitectureSystemResponse {
   ArchitectureSystem system = 1;
+}
+
+// A component includes every tracked file at or below its path.
+message ArchitectureComponentPlacement {
+  // Every enclosing area, plus the files and folders on this board that hold those files.
+  repeated string item_ids = 1;
+  // The nearest area of the first matching file, when available.
+  string area_label = 2;
 }

@@ -79,6 +79,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("No statement of the end result has that number.")
 	}
 	for _, option := range req.GetOptions() {
+		if req.ImportChoice != "products" && len(option.GetComponentPaths()) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
 		if strings.TrimSpace(option.GetLabel()) == "" || !cleanText(option.GetLabel(), maxAskOptionLabelBytes) ||
 			!cleanText(option.GetDescription(), maxAskOptionDescription) {
 			return askInvalid("An option needs a nonblank label of at most 256 bytes and a description of at most 1,024 bytes.")

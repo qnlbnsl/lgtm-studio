@@ -86,7 +86,7 @@ export interface Project {
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
@@ -159,6 +159,8 @@ export interface Request {
   importRetry?: boolean;
   /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
   importChoice?: string;
+  /** Selected sample options, independent of the displayed answer. */
+  answerOptionIds?: string[];
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

@@ -1244,3 +1244,49 @@ func TestBuildNeedsAScanAndSurvivesABrokenPlan(t *testing.T) {
 		t.Errorf("the faults of the plan are not reported: %v", g.Info().GetCoverage().GetGaps())
 	}
 }
+
+func TestComponentsReachEveryAreaBeyondSearchLimits(t *testing.T) {
+	scan := crowdScan(65, 0)
+	// Plan patterns are limited to 512 bytes. A short folder pattern can
+	// still claim a file at the full 1,024-byte component path limit.
+	long := "big/z/" + strings.Repeat(strings.Repeat("x", 199)+"/", 5) + "long-components.go"
+	if len(long) != 1024 {
+		t.Fatalf("fixture length = %d", len(long))
+	}
+	scan.Files = append(scan.Files, scanFile(long, catCode, "go", "", 10))
+	plan := &lgtmv1.ArchitecturePlan{Areas: []*lgtmv1.ArchitecturePlanArea{
+		{Id: "big", Label: "Main", Paths: []string{"big/**"}},
+		{Id: "last", Label: "Last", Parent: "big", Paths: []string{"big/z/**"}},
+	}}
+	g, err := Build(Input{Scan: scan, Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := g.Components(board(t, g, ""), []string{"big", long, "bi", "big/file"})
+	for _, p := range got[:2] {
+		if !has(p.ItemIds, "a:big") || !has(p.ItemIds, "a:last") {
+			t.Fatalf("Missing area: %v", p)
+		}
+	}
+	if got[1].AreaLabel != "Last" || len(got[2].ItemIds) != 0 || len(got[3].ItemIds) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestComponentFollowsMovedFileAndLeavesOldFolderUnmarked(t *testing.T) {
+	path := "server/catalog/prices/price01.go"
+	g := shopGraph(t, &lgtmv1.ArchitectureCorrection{Id: "move", Kind: correctMove, ItemId: "f:" + path, ToItemId: "a:server.orders"})
+	old := board(t, g, "a:server.catalog")
+	folder := "d:server/catalog/prices"
+	if !has(ids(old.Cards), folder) {
+		t.Fatal("missing split folder")
+	}
+	got := g.Components(old, []string{path, "server/catalog/prices"})
+	if has(got[0].ItemIds, folder) || has(got[0].ItemIds, "a:server.catalog") || !has(got[0].ItemIds, "a:server.orders") ||
+		got[0].AreaLabel != "Order handling" || !has(got[1].ItemIds, folder) {
+		t.Fatal(got)
+	}
+	if !has(g.Components(board(t, g, "a:server.orders"), []string{path})[0].ItemIds, "f:"+path) {
+		t.Fatal("missing file")
+	}
+}

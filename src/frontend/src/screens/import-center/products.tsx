@@ -2,15 +2,14 @@
 //
 // The cards are the options of the Import lead's products question. Choosing answers that question, so the lead's
 // workflow does not change. In sample mode the question is a sample request of the project, and the answer stays on it.
-// A repository with one product is recorded as a question with that one option, and `skipsProducts` tells the shell to
-// leave this step out once the owner answered it.
-import { useMemo, useState } from 'preact/hooks';
+// The shell skips this step when the lead records a single product on the discovery assignment.
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { StepProps } from './index';
 import { Icon } from '../../lib';
 import * as act from '../../actions';
 import { questionFeedback } from '../../answer-feedback';
 import { t } from '../../texts';
-import { chosenParts, countedBy, productsOf, sampleAnswer, sharing, skipsProducts, type Product } from './products-logic';
+import { chosenParts, countedBy, productsOf, productsRequest, sampleAnswer, sharing, skipsProducts, type Product, type ProductsView } from './products-logic';
 import { ProductsMap, useProductsGraph, type Placed } from './products-map';
 import '../../css/import-products.css';
 
@@ -52,44 +51,53 @@ function ProductCard({ products, product, index, chosen, held, placed, locked, t
 
 export function ProductsStep({ s, project, next }: StepProps) {
   const view = productsOf(s, project);
-  // A pick belongs to the request that it was made on. Another request, or a closed one, shows its own record.
-  const [draft, setDraft] = useState<{ id: string; picks: Set<number> } | null>(null);
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const products = view?.products ?? [];
-  const chosen = useMemo(() => !view ? new Set<number>() : !view.open ? new Set(view.recorded)
-    : draft?.id === view.request.id ? draft.picks : new Set(view.suggested), [view, draft]);
-  const held = useMemo(() => sharing(products), [products]);
-  const repo = s.repos.find((r) => r.id === project.repo);
-  const parts = useMemo(() => chosenParts(products, chosen), [products, [...chosen].join()]);
-  const graph = useProductsGraph(project.repo, useMemo(() => [...new Set(products.flatMap((p) => p.paths))], [products]), !s.server.agentMode);
-  const sharedAll = [...held.values()].filter((n) => n > 1).length;
   if (!view) return <section class="ic-products icp" aria-label={t('import_center.products.title')}>
     <h2>{t('import_center.products.title')}</h2>
     <p class="muted" role="status">{t('import_center.products.waiting')}</p>
   </section>;
-  const feedback = questionFeedback(view.request, true);
+  return <ProductQuestion key={view.request.id} s={s} project={project} next={next} view={view} />;
+}
+
+// Remount for each request so neither picks nor submission feedback can cross questions.
+function ProductQuestion({ s, project, next, view }: StepProps & { view: ProductsView }) {
+  const { products, request } = view;
+  const [draft, setDraft] = useState<Set<number> | null>(null);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const chosen = view.open ? draft ?? new Set(view.suggested) : new Set(view.recorded);
+  const held = sharing(products);
+  const repo = s.repos.find((r) => r.id === project.repo);
+  const parts = chosenParts(products, chosen);
+  const graph = useProductsGraph(project.repo, [...held.keys()], !s.server.agentMode);
+  const sharedAll = [...held.values()].filter((n) => n > 1).length;
+  const feedback = questionFeedback(request, true);
+  const settled = !view.open || feedback.submitted;
   const locked = !view.open || feedback.locked || sending;
   const toggle = (i: number) => {
     const now = new Set(chosen);
     if (!now.delete(i)) now.add(i);
-    setDraft({ id: view.request.id, picks: now });
+    setDraft(now);
   };
   const go = async () => {
-    if (!view.open) { next(); return; }
+    if (settled) { next(); return; }
+    if (locked || !chosen.size) return;
     setSending(true); setFailed(false);
     let ok: boolean;
     if (s.server.agentMode) {
       const sent = act.answerQuestions(view.request.id, [{ options: [...chosen].sort((a, b) => a - b) }]);
       ok = sent ? await sent.catch(() => false) : false;
     } else {
-      act.answerRequest(view.request.id, null, sampleAnswer(products, chosen));
+      const ids = request.options?.filter((_, i) => chosen.has(i)).map((option) => option.id);
+      act.answerRequest(request.id, null, sampleAnswer(products, chosen), ids);
       ok = true;
     }
+    if (!mounted.current || productsRequest(s, project)?.id !== request.id) return;
     setSending(false);
     if (ok) next(); else setFailed(true);
   };
-  const waiting = view.open && chosen.size === 0;
+  const waiting = sending || (!settled && (feedback.locked || chosen.size === 0));
   return <section class="ic-products icp" aria-label={t('import_center.products.title')}>
     <div class="icp-left">
       <div class="icp-scroll">
@@ -106,11 +114,11 @@ export function ProductsStep({ s, project, next }: StepProps) {
       <footer class="icp-foot">
         <span class="muted icp-sum">{t('import_center.products.selected', { chosen: chosen.size, total: products.length, parts: parts.paths.length, shared: parts.shared })}</span>
         {feedback.feedback ?? (failed && <span class="icp-error" role="alert">{t('import_center.products.not_sent')}</span>)}
-        <button type="button" class="btn primary" disabled={waiting || sending || !!feedback.pending} onClick={go}>
+        <button type="button" class="btn primary" disabled={waiting} onClick={go}>
           {t('import_center.products.continue', { count: chosen.size })}<Icon name="arrow-right" size={14} />
         </button>
       </footer>
     </div>
-    <ProductsMap graph={graph} paths={parts.paths} />
+    <ProductsMap key={graph.board?.graphId} graph={graph} paths={parts.paths} />
   </section>;
 }

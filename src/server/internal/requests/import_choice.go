@@ -30,7 +30,15 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err != nil {
 		return err
 	}
-	if parts != "" && req.ImportChoice != "products" {
+	if req.ImportChoice == "products" {
+		var single bool
+		if err := tx.QueryRow(ctx, "SELECT single_product FROM import_discovery WHERE project_id=$1 AND part='products'", project).Scan(&single); err != nil {
+			return err
+		}
+		if single {
+			return askInvalid("The lead already recorded a single product. Continue without a Products question.")
+		}
+	} else if parts != "" {
 		selected := strings.Split(parts, ",")
 		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
 		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
@@ -85,6 +93,11 @@ func shapeComponentPaths(choice string, option *linkv1.QuestionOption) error {
 			strings.ContainsAny(clean, "\\:") || !cleanText(clean, maxAskOptionDescription) {
 			return askInvalid("A component path is a tracked path relative to the repository root, with / between folders.")
 		}
+		for part := range strings.SplitSeq(clean, "/") {
+			if strings.EqualFold(part, ".git") {
+				return askInvalid("A component path must be outside the repository metadata directory.")
+			}
+		}
 		if seen[clean] {
 			return askInvalid("List each component path of a product once.")
 		}
@@ -105,12 +118,10 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 	form.ImportChoice = req.ImportChoice
 	switch req.ImportChoice {
 	case "products", "previews":
-		least := 2
-		if req.ImportChoice == "products" {
-			// One product is asked as one option, so the owner confirms it and the website can skip nothing it does not know.
-			least = 1
-		}
-		if len(req.Options) < least {
+		if len(req.Options) < 2 {
+			if req.ImportChoice == "products" {
+				return askInvalid("Give at least two products with reasons and component_paths. For a single product use set_read_up with single_product true.")
+			}
 			return askInvalid("Give at least two distinct options with a short reason for each.")
 		}
 		q.Multiple = req.ImportChoice == "products"

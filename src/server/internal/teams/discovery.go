@@ -88,3 +88,28 @@ func discoveryChanged(ctx context.Context, tx *store.Tx, change agents.WorkerCha
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
 }
+
+// Serialize the lead's determination with importForm on the same project and stage.
+// A later read-up without the flag cannot erase a settled decision.
+func recordSingleProduct(ctx context.Context, tx *store.Tx, agent, machine string) error {
+	var project string
+	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages ps ON ps.project_id=p.id
+        WHERE p.lead_agent_id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL
+        AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define'
+        FOR UPDATE`, agent, machine).Scan(&project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return discoveryRefusal("Only the direct import lead can record a single product during Define.")
+	}
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE import_discovery SET single_product=true WHERE project_id=$1 AND part='products'
+        AND NOT EXISTS (SELECT 1 FROM import_choices WHERE project_id=$1 AND kind='products')`, project)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return discoveryRefusal("A single product requires the Products assignment without an existing Products question.")
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved})
+}

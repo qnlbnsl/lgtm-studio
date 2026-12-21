@@ -79,6 +79,29 @@ func labels(cards []*lgtmv1.ArchitectureCard) string {
 	return strings.Join(out, " | ")
 }
 
+func TestBoardResolvesProductComponents(t *testing.T) {
+	f := newRealFixture(t)
+	job := f.succeed(false)
+	read := func(paths ...string) (*connect.Response[lgtmv1.GetArchitectureBoardResponse], error) {
+		return f.svc.GetArchitectureBoard(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureBoardRequest{
+			GraphId: job.graphID, ComponentPaths: paths,
+		}))
+	}
+	reply, err := read("web/src", "web/src/main.tsx", strings.Repeat("x", 1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reply.Msg.Board.Components
+	if len(got) != 3 || len(got[0].ItemIds) == 0 || len(got[1].ItemIds) == 0 || len(got[2].ItemIds) != 0 {
+		t.Fatal(got)
+	}
+	for _, paths := range [][]string{{strings.Repeat("x", 1025)}, {"../other"}, make([]string, 257)} {
+		if _, err := read(paths...); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("invalid component paths: %v", err)
+		}
+	}
+}
+
 func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
 	f := newRealFixture(t)
 	job := f.succeed(false)

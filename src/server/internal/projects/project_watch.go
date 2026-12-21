@@ -140,13 +140,13 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
     coalesce((SELECT repository FROM import_github_delivery WHERE project_id=$1),'')`, p.Id).Scan(&p.LocalImportBase, &p.ImportGithubRepository); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
+	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id,single_product FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
 	if err != nil {
 		return err
 	}
 	p.ImportDiscovery, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.ImportDiscoveryPart, error) {
 		part := new(webv1.ImportDiscoveryPart)
-		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId)
+		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId, &part.SingleProduct)
 	})
 	return err
 }

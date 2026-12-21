@@ -236,7 +236,7 @@ function setLevelOnServer(agentId: Id, mode: string): Promise<boolean> | undefin
 }
 
 // ---- requests ------------------------------------------------------------------
-export function answerRequest(requestId: Id, optionId: string | null, text?: string): unknown {
+export function answerRequest(requestId: Id, optionId: string | null, text?: string, sampleOptionIds?: readonly string[]): unknown {
   if (S().server.agentMode) return answerOnServer(requestId, (record) => readAnswer(record, optionId, text));
   if (live.on && S().worktrees?.some((w) => w.review?.id === requestId)) return liveGit.answerReview(requestId, optionId!);
   if (live.on) return chat.answerRequest(requestId, optionId, text);
@@ -253,6 +253,7 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
   else engine.call('resume', { agentId: r.agent });
   update((st) => {
     r.status = 'answered'; r.answer = answer; r.answeredAt = Date.now();
+    if (r.importChoice === 'products') r.answerOptionIds = sampleOptionIds ? [...sampleOptionIds] : opt ? [opt.id] : [];
     const task = r.task && byId(st.tasks, r.task);
     if (task && task.state === 'blocked') {
       task.state = 'active'; task.blockedBy = null;

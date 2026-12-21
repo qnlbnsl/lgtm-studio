@@ -48,8 +48,8 @@ export interface BoardViewProps {
   markedLinks?: ReadonlySet<string>;
   /** The number of findings of a current design review on each planned card of a blueprint, by card identifier. */
   reviewed?: ReadonlyMap<string, number>;
-  /** True to draw every card and arrow without a mark quietly. It has no effect when nothing is marked. */
-  dimUnmarked?: boolean;
+  /** True dims unmarked cards when marks exist. An explicit selection can also be empty. */
+  dimUnmarked?: boolean | 'always';
   /** False to leave out the marks of recent changes and their notes. True by default. */
   highlights?: boolean;
   /** True to show the note of a change in place of a card's summary, as the Recent work board does. */
@@ -75,7 +75,7 @@ export interface BoardViewProps {
   /** The up button, or Escape or Backspace while nothing is selected, asks for the parent board. */
   onUp(): void;
   /** A click on an arrow, or Enter on it, asks for the evidence of that arrow. */
-  onLink(from: string, to: string): void;
+  onLink?(from: string, to: string): void;
   /** The pager asks for another page of cards, from zero. */
   onPage(page: number): void;
   /** A breadcrumb asks for the board of that item. */

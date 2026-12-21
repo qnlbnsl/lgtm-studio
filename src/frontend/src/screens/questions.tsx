@@ -48,9 +48,9 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const multi = !isA && !!r.multi;
   const rec = isA ? null : opts.find((o) => o.primary) || null; const recText = isA ? null : r.recShort || r.recommendation || null;
   const title = r.brief || r.title; const why = r.whyText || r.why;
-  const picked = done && !off && !isA ? opts.find((o) => o.label === r.answer) || null : null;
+  const picked = done && !off && !isA ? opts.filter((o) => r.answerOptionIds ? r.answerOptionIds.includes(o.id) : o.label === r.answer) : [];
   // An answer that is none of the listed ones is the owner's own words, or the agent's recommendation in its words.
-  const typed = done && !off && !picked && !isA ? r.answer : null;
+  const typed = done && !off && !isA && (!picked.length || picked.map((o) => o.label).join(', ') !== r.answer) ? r.answer : null;
   const choices: Choice[] = isA ? [] : [
     ...(rec ? [{ id: rec.id, label: rec.label, note: r.recWhy || rec.note, rec: true }]
       : recText && !(done && typed === recText) ? [{ id: REC, label: recText, note: r.recWhy, rec: true }] : []),
@@ -63,12 +63,13 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     if (!ready) return;
     const only = pick.length === 1 ? pick[0]! : null;
     if (only && only !== OWN && only !== REC) return act.answerRequest(r.id, only);
-    act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '));
+    act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '),
+      pick.filter((id) => id !== OWN && id !== REC));
   };
   const when = done && r.answeredAt != null ? answeredWhen(r.answeredAt, now) : null;
   const mine = <span class="qd-mine"><Icon name="check" size={13} />{t('questions.question_doc.answer')}</span>;
   const kind = multi ? 'checkbox' : 'radio';
-  const row = (c: Choice) => { const struck = c.rec && declined && !done; const isMine = picked?.id === c.id;
+  const row = (c: Choice) => { const struck = c.rec && declined && !done; const isMine = picked.some((option) => option.id === c.id);
     return <li key={c.id} class={cx(struck && 'declined', done && !isMine && 'off')}>
       <label class="qd-opt">
         <input type={kind} name={'qd-' + r.id} checked={done ? isMine : pick.includes(c.id)} disabled={done || struck} onChange={() => toggle(c.id)} />

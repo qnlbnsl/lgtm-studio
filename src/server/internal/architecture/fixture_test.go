@@ -682,6 +682,14 @@ func (r *fakeReader) Connection(from, to string, _ uint32) (*lgtmv1.GetArchitect
 	return &lgtmv1.GetArchitectureConnectionResponse{From: r.card(fromID), To: r.card(toID), Total: 1}, nil
 }
 
+func (r *fakeReader) Components(board *lgtmv1.ArchitectureBoard, paths []string) []*lgtmv1.ArchitectureComponentPlacement {
+	g, err := graph.Build(r.in)
+	if err != nil {
+		return nil
+	}
+	return g.Components(board, paths)
+}
+
 func (r *fakeReader) Search(query string, _ []lgtmv1.ArchitectureItemKind) *lgtmv1.SearchArchitectureResponse {
 	response := &lgtmv1.SearchArchitectureResponse{}
 	for _, file := range r.in.Scan.GetFiles() {

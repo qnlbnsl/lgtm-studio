@@ -4,6 +4,7 @@ CREATE TABLE import_discovery (
     state text NOT NULL DEFAULT 'pending',
     worker_id text NOT NULL DEFAULT '',
     detail text NOT NULL DEFAULT '',
+    single_product boolean NOT NULL DEFAULT false,
     job_id text NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, part)
 );

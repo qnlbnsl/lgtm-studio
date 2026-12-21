@@ -860,6 +860,13 @@ export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart">
    * @generated from field: string job_id = 5;
    */
   jobId: string;
+
+  /**
+   * Only on products. The lead confirmed one product without an owner question.
+   *
+   * @generated from field: bool single_product = 6;
+   */
+  singleProduct: boolean;
 };
 
 /**

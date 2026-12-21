@@ -4,11 +4,9 @@
 // The Import lead asks the question with `ask_owner` and `import_choice: products`. Each option is one product, with a
 // short label, a reason and the tracked paths of its components. The lead leaves retired and example products unchecked
 // through `active_products`, which the question reports as its suggested options.
-// A repository with one product is recorded as a question with that one option. The step is left out once the owner
-// answered it, because that question is the lead's own statement that the repository holds one product.
+// When discovery establishes exactly one product, the lead records that on the project's Products assignment.
 // In sample mode the same question is a sample request of the project, and an answer is kept on that request.
 import type { Project, Request, State } from '../../types';
-import { isServerRequest } from '../../thread';
 import type { ServerRequest } from '../../server/requests';
 
 /** One product that the Import lead offers. */
@@ -38,8 +36,13 @@ export interface ProductsView {
   open: boolean;
 }
 
-const asked = (r: Request): boolean => r.kind === 'question' && (isServerRequest(r)
-  ? r.record.body.case === 'question' && r.record.body.value.importChoice === 'products' : r.importChoice === 'products');
+// Read the wire choice directly when the request comes from the server.
+const recordOf = (request: Request) => (request as Partial<ServerRequest>).record;
+function asked(request: Request): boolean {
+  if (request.kind !== 'question') return false;
+  const body = recordOf(request)?.body;
+  return body ? body.case === 'question' && body.value.importChoice === 'products' : request.importChoice === 'products';
+}
 
 /** The products question of a project: the open one, else the newest that the owner answered. */
 export function productsRequest(s: State, project: Project): Request | undefined {
@@ -47,12 +50,12 @@ export function productsRequest(s: State, project: Project): Request | undefined
   return all.find((r) => r.status === 'open') ?? all.filter((r) => r.status === 'answered').sort((a, b) => b.createdAt - a.createdAt)[0];
 }
 
-function ofServer(request: ServerRequest): ProductsView | null {
-  const body = request.record.body;
+function ofServer(request: Request, record: ServerRequest['record']): ProductsView | null {
+  const body = record.body;
   const question = body.case === 'question' ? body.value.questions[0] : undefined;
   if (body.case !== 'question' || !question) return null;
   const open = request.status === 'open';
-  const answer = request.record.answer?.answer;
+  const answer = record.answer?.answer;
   const given = answer?.case === 'answers' ? answer.value.answers[0] : undefined;
   return {
     request, open, header: question.header, suggested: [...body.value.suggestedOptions],
@@ -65,11 +68,11 @@ function ofSample(request: Request): ProductsView {
   const options = request.options ?? [];
   const open = request.status === 'open';
   const text = open ? '' : request.answer ?? '';
-  const named = new Set(text.split(', '));
+  const selected = new Set(request.answerOptionIds);
   return {
     request, open, header: request.title, suggested: options.flatMap((o, i) => o.primary ? [i] : []),
     products: options.map((o): Product => ({ label: o.label, reason: o.note ?? '', paths: o.paths ?? [] })),
-    recorded: open ? [] : options.flatMap((o, i) => named.has(o.label) ? [i] : []), text,
+    recorded: open ? [] : options.flatMap((o, i) => selected.has(o.id) ? [i] : []), text,
   };
 }
 
@@ -77,13 +80,14 @@ function ofSample(request: Request): ProductsView {
 export function productsOf(s: State, project: Project): ProductsView | null {
   const request = productsRequest(s, project);
   if (!request) return null;
-  return isServerRequest(request) ? ofServer(request) : ofSample(request);
+  const record = recordOf(request);
+  return record ? ofServer(request, record) : ofSample(request);
 }
 
-/** Whether the step is left out: the lead recorded one product, and the owner confirmed it. */
+/** Only the lead's explicit determination settles Products without an owner question. */
 export function skipsProducts(s: State, project: Project): boolean {
-  const view = productsOf(s, project);
-  return !!view && !view.open && view.products.length === 1;
+  return !!project.importDiscovery?.some((part) => part.part === 'products' && part.singleProduct)
+    && !productsRequest(s, project);
 }
 
 /** The answer text of a sample answer, which names the chosen products. */

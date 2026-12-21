@@ -6253,6 +6253,13 @@ export declare type SetReadUpRequest = Message<"lgtm.link.v1.SetReadUpRequest"> 
    * @generated from field: string text = 1;
    */
   text: string;
+
+  /**
+   * Only the direct import lead in Define may record that the repository has exactly one product.
+   *
+   * @generated from field: bool single_product = 2;
+   */
+  singleProduct: boolean;
 };
 
 /**

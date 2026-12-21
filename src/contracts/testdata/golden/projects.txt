@@ -101,6 +101,7 @@ message lgtm.v1.ImportDiscoveryPart
   3 worker_id string
   4 detail string
   5 job_id string
+  6 single_product bool
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -126,6 +127,7 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
+  reserved 19-19
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
