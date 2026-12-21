@@ -2,7 +2,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
-import { CheckoutKind, FileKind, FileService, GitService } from '@lgtm/api/checkouts';
+import { CheckoutKind, FileKind, FileService, GitService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { MockupService } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
@@ -81,6 +81,12 @@ function fixture() {
       await untilAbort(signal);
     });
     router.rpc(FileService.method.listCheckouts, () => ({ checkouts }));
+    router.rpc(FileService.method.repositorySetup, ({ checkout, action }) => {
+      if (action || checkout?.place.value !== folder.id) throw new ConnectError('Expected a scan of the live repository.', Code.InvalidArgument);
+      const summary = 'Live repository guide.';
+      return { state: 'ready', commit: oldHash, summary,
+        inventory: { head: oldHash, branch: repository.mainBranch, setupRead: RepositorySetupRead.VALID, summary } };
+    });
     router.rpc(FileService.method.listFolder, () => ({ entries: [] }));
     router.rpc(FileService.method.readFile, ({ checkout, path }) => {
       if (checkout?.place.value !== worker.id || path !== 'src/has space.ts') throw new ConnectError('Wrong file or checkout.', Code.NotFound);
