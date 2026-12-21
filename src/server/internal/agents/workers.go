@@ -1125,19 +1125,17 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 		if effective == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 			return unset, errImportReadOnly
 		}
-		// Only leads have the drawing tool. Check the approved deliverable
-		// before creating its team, leaving unrelated work available on Ask.
+		// Only a planned edit needs a save. Registration and inspection of
+		// the same file can proceed under Ask.
 		if request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD && request.AssignmentSprintID != "" && !CanSaveDrawing(effective) {
 			var goal string
 			if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", request.AssignmentSprintID).Scan(&goal); err != nil {
 				return unset, err
 			}
 			for _, check := range acceptance.Checks(request.AssignmentSprintID, goal, "") {
-				// OpenPencil can register and inspect .pen originals but only saves .fig.
-				file := acceptance.Tag(check, "design")
-				if file == "*" || strings.HasSuffix(strings.ToLower(file), ".fig") {
+				if acceptance.Tag(check, "design-edit") != "" {
 					return unset, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
-						"OpenPencil cannot save with Ask before every change. The import lead must ask the owner about the blocked drawing. Retry without permission_level only when both the lead and worker settings allow edits without a prompt.")
+						"OpenPencil cannot save the planned edit with Ask before every change. The import lead must ask the owner about the blocked edit. Retry without permission_level only when both the lead and worker settings allow edits without a prompt.")
 				}
 			}
 		}

@@ -53,13 +53,29 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 func registrationTargets(text string) []string {
 	var tags []string
 	for _, check := range acceptance.Checks("draft", text, "") {
-		for _, kind := range []string{"design", "screens", "screen", "components"} {
+		for _, kind := range []string{"design", "design-edit", "screens", "screen", "components"} {
 			if target := acceptance.Tag(check, kind); target != "" {
 				tags = append(tags, "["+kind+":"+target+"]")
 			}
 		}
 	}
 	return tags
+}
+
+// Both kinds of drawing work require evidence for the registered file.
+func designTarget(check *acceptance.Check) string {
+	if file := acceptance.Tag(check, "design-edit"); file != "" {
+		return file
+	}
+	return acceptance.Tag(check, "design")
+}
+
+func designPath(tag string) string {
+	kind, file, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+	if kind == "design" || kind == "design-edit" {
+		return file
+	}
+	return ""
 }
 
 func preserveRegistration(old, updated string) string {
@@ -76,15 +92,21 @@ func preserveRegistration(old, updated string) string {
 		if slices.Contains(replacements, tag) {
 			continue
 		}
-		// A concrete file or screen inventory supersedes the default.
+		// During Define the lead can explicitly change whether the same
+		// file needs edits. Prose alone must retain the existing target.
+		file := designPath(tag)
 		if slices.ContainsFunc(replacements, func(newTag string) bool {
-			return tag == "[design:*]" && strings.HasPrefix(newTag, "[design:") ||
-				tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
+			if next := designPath(newTag); next != "" {
+				return file == "*" || file == next
+			}
+			return tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
 		}) {
 			continue
 		}
 		outcome := "Studio lists the agreed screens with realistic sample data."
 		switch {
+		case strings.HasPrefix(tag, "[design-edit:"):
+			outcome = "Studio lists the drawing with the agreed changes."
 		case strings.HasPrefix(tag, "[design:"):
 			outcome = "Studio lists the agreed design source."
 		case tag == "[components:standalone]":

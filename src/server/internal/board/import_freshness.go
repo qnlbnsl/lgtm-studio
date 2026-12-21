@@ -61,7 +61,7 @@ func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string
 	scope.WriteString(exclusions)
 	for _, c := range checks {
 		fmt.Fprintf(&scope, "\x00%s", c.Id)
-		design = design || acceptance.Tag(c, "design") != ""
+		design = design || designTarget(c) != ""
 		mockups = mockups || acceptance.Tag(c, "components") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
 	}
 	for _, record := range []struct {

@@ -94,8 +94,8 @@ INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES
 INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target)
 VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main');
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
-VALUES ('lead','import','machine','Lead','codex',3,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
- ('team','import','machine','Team','codex',3,'working',false,'team-start','run',1,1,1,1,1,'team_lead','lead','Draw','team','/checkout');
+VALUES ('lead','import','machine','Lead','codex',2,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
+ ('team','import','machine','Team','codex',2,'working',false,'team-start','run',1,1,1,1,1,'team_lead','lead','Draw','team','/checkout');
 INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
 VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,transaction_timestamp(),1,'user','Draw.');`); err != nil {
 			return err
@@ -125,8 +125,14 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		}
 		read := call("team", "")
 		base := read.GetOpenpencil().GetSha256()
-		if base == "" {
-			t.Fatal("No drawing before sample pages", read)
+		if base == "" || read.GetOpenpencil().GetSaved() || string(machine.data) != "original" {
+			t.Fatal("Expected inspection of the unchanged drawing under Ask before sample pages", read)
+		}
+		if got := call("team", base); !strings.Contains(got.GetRefusal().GetSentence(), "owner") || string(machine.data) != "original" {
+			t.Fatal("Registration under Ask allowed an edit", got)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET permission_level=3 WHERE project_id='import'"); err != nil {
+			return err
 		}
 		for _, agent := range []string{"team", "lead"} {
 			if _, err := tx.Exec(ctx, "UPDATE agents SET requested_level=2,level_command_id='lower' WHERE id=$1", agent); err != nil {

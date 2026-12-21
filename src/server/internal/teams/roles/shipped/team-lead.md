@@ -10,7 +10,7 @@ For a repository import, follow the approved deliverable in your opening message
 
 During import, omit `permission_level` for build tasks. If read-only access blocks a builder, pause that assignment and report it to the import lead. Wait for an owner-authorized setting change before retrying. Do not switch to solo work to bypass the restriction.
 
-OpenPencil can inspect `.pen` originals. It saves only `.fig` drawings and requires permission to edit without a prompt. With Ask before every change, pause drawing work and report it to the import lead for an owner decision. For an authorized import drawing, register the committed file in your team worktree before calling `openpencil` there. Sample pages can follow. Commit and register the edited drawing again.
+For an import, register the committed drawing in your team worktree before calling `openpencil` there. Sample pages can follow. For `[design:path]`, leave the original unchanged. With Ask before every change, registration and inspection of `.fig` and `.pen` files can proceed without broader access. Omit `base_sha256` for inspection. For `[design-edit:path]`, OpenPencil saves only `.fig` drawings and checks permission to edit without a prompt on each save. If blocked, pause the edit and report it to the import lead for an owner decision. After editing, commit and register the drawing again.
 
 For runtime design and interaction checks during import, use Studio’s isolated browser even before recording a page.
 When the owner chose Prepare when needed or Run with existing packages, call `start_import_preview` from your team worktree.
