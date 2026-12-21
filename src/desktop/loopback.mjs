@@ -112,6 +112,24 @@ export function openLoopback(target) {
     shown: origin => real.get(origin) ?? origin,
     /** True for an address at one of this window's loopback origins. */
     owns: address => { try { return real.has(new URL(address).origin); } catch { return false; } },
+    /** Sends a session's other requests for the server's host to its loopback ports. */
+    route(session) {
+      session.webRequest.onBeforeRequest({ urls: ['http://*/*'] }, (details, answer) => {
+        void local(details.url).then(redirectURL => answer(redirectURL ? { redirectURL } : {}), () => answer({}));
+      });
+    },
+    // A redirected frame would count as cross-site and lose its same-site cookie, so the frame
+    // itself navigates to the loopback address.
+    frames(contents) {
+      contents.on('will-frame-navigate', event => {
+        let to;
+        try { to = new URL(event.url); } catch { return; }
+        if (event.isMainFrame || to.protocol !== 'http:' || to.hostname !== target.hostname) return;
+        event.preventDefault();
+        const frame = event.frame;
+        void local(event.url).then(address => address && frame?.executeJavaScript(`location.replace(${JSON.stringify(address)})`)).catch(() => {});
+      });
+    },
     close() {
       closed = true;
       for (const end of [...tunnels]) end();

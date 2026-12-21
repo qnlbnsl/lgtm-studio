@@ -4,6 +4,8 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   if (process.argv.includes('--studio-personal') && location.hostname === '127.0.0.1') contextBridge.exposeInMainWorld('studioConnect', {
     open(address) { return ipcRenderer.invoke('studio:connect', address); },
   });
+  const server = process.argv.find(argument => argument.startsWith('--studio-server='))?.slice(16);
+  if (server) contextBridge.exposeInMainWorld('studioServer', { host: server });
   contextBridge.exposeInMainWorld('studioDebug', {
     command(action, value) {
       if (['status', 'enable', 'disable', 'show', 'hide', 'connect', 'disconnect'].includes(action)) {

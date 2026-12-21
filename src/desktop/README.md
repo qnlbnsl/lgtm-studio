@@ -158,13 +158,14 @@ If you signed out of Personal, use “Sign in to local Studio” in the desktop 
 Connecting the website does not enroll the laptop as a worker.
 Use Machines to add a worker.
 
-Voice works in Connect mode over HTTPS and over plain HTTP.
+Voice works over HTTPS and over plain HTTP, in Connect mode and with a configured website.
 A server over HTTPS needs a certificate this computer trusts.
 Chromium offers the microphone only to a secure page, and a plain HTTP network address is not one.
 The desktop therefore opens such a server from a loopback address on this computer.
 Each port of the server's host gets a loopback port of its own, so preview frames stay on the same site as the website and keep their cookies.
 The server still receives its own address, and the window title, the sidebar and the microphone prompt name the server.
-The loopback ports close with the connected window.
+The loopback ports close with the connected window, or with the app for a configured website.
+An enrolled client still joins the server at the server's own address.
 This applies to a server on the local network in multi node local mode.
 A hosted server uses HTTPS and opens at its own address.
 Keep the connected window in focus when you start the call and approve the microphone prompt.

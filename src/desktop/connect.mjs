@@ -22,7 +22,6 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
     if (remote && !remote.isDestroyed()) { remote.focus(); return true; }
     opening = true;
     let page = target, bridge;
-    const needsFrame = url => { try { const to = new URL(url); return to.protocol === 'http:' && to.hostname === target.hostname; } catch { return false; } };
     const matches = url => { try { return new URL(url).origin === page.origin; } catch { return false; } };
     const isolated = session.fromPartition('studio-connect-' + randomUUID(), { cache: false });
     const attachMicrophone = limitPermissions(isolated, () => remote, matches, dialog, false, macMedia,
@@ -41,9 +40,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         bridge = openLoopback(target);
         page = new URL(await bridge.local(target.href));
         // The server names its own host in what it hands the page. Those requests go to its loopback ports.
-        isolated.webRequest.onBeforeRequest({ urls: ['http://*/*'] }, (details, answer) => {
-          void bridge.local(details.url).then(redirectURL => answer(redirectURL ? { redirectURL } : {}), () => answer({}));
-        });
+        bridge.route(isolated);
       }
       window = new BrowserWindow({
         title: 'LGTM Studio · ' + target.origin, width: 1440, height: 900, show: false,
@@ -56,14 +53,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
       const guard = contents => contents.on('page-title-updated', event => event.preventDefault());
       guard(child);
       attachBrowser(window, matches, target, bridge?.owns);
-      // A redirected frame would count as cross-site and lose its same-site cookie, so the frame
-      // itself navigates to the loopback address.
-      if (bridge) child.on('will-frame-navigate', event => {
-        if (event.isMainFrame || !needsFrame(event.url)) return;
-        event.preventDefault();
-        const frame = event.frame;
-        void bridge.local(event.url).then(address => address && frame?.executeJavaScript(`location.replace(${JSON.stringify(address)})`)).catch(() => {});
-      });
+      bridge?.frames(child);
       guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => guard(popup.webContents) });
       window.once('closed', () => {
         if (remote === window) {
