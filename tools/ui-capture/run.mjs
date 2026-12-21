@@ -8,8 +8,9 @@ import { toJsx, componentSetJsx } from './lib/jsx.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('../../node_modules/@playwright/test');
 const here = dirname(fileURLToPath(import.meta.url));
-const out = join(here, 'out');
+const out = join(here, process.env.UIC_OUT || 'out');
 const BASE = process.env.UIC_BASE || 'https://127.0.0.1:4192/';
+const names = {};
 const t0 = Date.now();
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -21,7 +22,7 @@ const lib = {
   // Every button and text field on a screen is an instance of the component of that name.
   standardInstances: [
     { selector: 'button.btn', of: 'Button', variant: (el) => ({ Kind: el.classList.contains('primary') ? 'Primary' : 'Default', Size: el.classList.contains('lg') ? 'Large' : 'Default', State: el.disabled ? 'Disabled' : 'Enabled' }), text: (el) => ({ Label: el.textContent.trim() }) },
-    { selector: 'input.input', of: 'TextField', variant: (el) => ({ Size: el.classList.contains('lg') ? 'Large' : 'Default', State: el.classList.contains('lg') ? 'Focused' : 'Enabled' }), text: (el) => ({ Value: el.value || el.placeholder || '' }) },
+    { selector: 'input.input', of: 'TextField', variant: (el) => ({ Size: el.classList.contains('lg') ? 'Large' : 'Default', State: el.classList.contains('lg') ? 'Focused' : (!el.value && el.placeholder ? 'Placeholder' : 'Enabled'), Font: el.classList.contains('mono') ? 'Mono' : 'Sans' }), text: (el) => ({ Value: el.value || el.placeholder || '' }) },
   ],
 };
 for (const f of process.argv.slice(2)) { const m = await import(join(here, f)); m.components(lib); }
@@ -44,6 +45,8 @@ const sets = new Map();
 for (const c of comps) {
   await go(c.route);
   const loc = page.locator(c.selector).nth(c.nth || 0);
+  // States are forced before the shot and the capture, as a user would cause them.
+  if (c.force === 'hover') await loc.hover(); else if (c.force === 'focus') await loc.focus();
   const id = `component/${slug(c.name)}/${slug(Object.values(c.variant).join('-'))}`;
   const shot = `browser/c-${slug(c.name)}-${slug(Object.values(c.variant).join('-'))}.png`;
   await loc.screenshot({ path: join(out, shot) });
@@ -98,6 +101,7 @@ for (const s of scrs) {
       document.querySelectorAll(sel).forEach((el) => { const r = el.getBoundingClientRect(); if (r.width && r.height) window.uiCapture.markInstance(el, of, v(el), t(el)); });
     }, [inst.selector, inst.of, inst.variant.toString(), inst.text.toString()]);
   }
+  for (const [sel, nm] of Object.entries(s.names || {})) await page.evaluate(([a, b]) => document.querySelectorAll(a).forEach((e) => e.setAttribute('data-name', b)), [sel, nm]);
   const id = `screen/${slug(s.name)}`;
   const shot = `browser/s-${slug(s.name)}.png`;
   await page.screenshot({ path: join(out, shot) });
@@ -107,10 +111,10 @@ for (const s of scrs) {
   const walkR = (n) => { if (n.raster) rasters.push(n); (n.children || []).forEach(walkR); };
   walkR(spec);
   for (const n of rasters) {
-    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.dataset.uicV = e.style.visibility; e.style.visibility = 'hidden'; }); }, n.raster);
+    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.dataset.uicV = e.style.visibility; e.style.visibility = 'hidden'; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.dataset.uicC = h.style.color; h.style.color = 'transparent'; }, n.raster);
     const file = `browser/r-${n.raster}.png`;
     await page.locator(`[data-uic="${n.raster}"]`).screenshot({ path: join(out, file) });
-    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.style.visibility = e.dataset.uicV; }); }, n.raster);
+    await page.evaluate((u) => { document.querySelectorAll('[data-uic="' + u + '"] > *').forEach((e) => { e.style.visibility = e.dataset.uicV; }); const h = document.querySelector('[data-uic="' + u + '"]'); h.style.color = h.dataset.uicC; }, n.raster);
     n.rasterFile = file; n.name = n.name + ' ' + n.raster;
   }
   screenSpecs.push({ id, spec, rasters, shot, route: s.route, name: s.name, x: sx });

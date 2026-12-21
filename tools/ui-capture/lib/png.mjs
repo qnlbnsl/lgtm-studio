@@ -71,3 +71,39 @@ export function compare(A, B, threshold = 0.1) {
   }
   return { ratio: changed / (w * h), loudRatio: loud / (w * h), changed, total: w * h, size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
 }
+
+/**
+ * Anti-aliasing tolerant comparison. A pixel is clearly different when its colour distance is large and no pixel in the
+ * other image's 3 by 3 neighbourhood is close to it, so one-pixel edge shimmer is ignored.
+ * With `align`, the second image is also tried shifted by up to one whole pixel, and the best shift counts.
+ */
+export function compareTolerant(A, B, { align = false, hi = 0.2, lo = 0.08 } = {}) {
+  const w = Math.min(A.w, B.w), h = Math.min(A.h, B.h);
+  const px = (I, x, y) => { const i = (y * I.w + x) * 4, a = I.data[i + 3] / 255; return [255 + (I.data[i] - 255) * a, 255 + (I.data[i + 1] - 255) * a, 255 + (I.data[i + 2] - 255) * a]; };
+  const dist = (a, b) => { const r = a[0] - b[0], g = a[1] - b[1], bl = a[2] - b[2];
+    const y = 0.29889531 * r + 0.58662247 * g + 0.11448223 * bl, i = 0.59597799 * r - 0.2741761 * g - 0.32180189 * bl, q = 0.21147017 * r - 0.52261711 * g + 0.31114694 * bl;
+    return (0.5053 * y * y + 0.299 * i * i + 0.1957 * q * q) / 35215; };
+  const HI = hi * hi, LO = lo * lo;
+  const near = (I, x, y, c) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= I.w || Y >= I.h) continue; if (dist(px(I, X, Y), c) <= LO) return true; } return false; };
+  const run = (sx, sy) => {
+    let clear = 0, total = 0; const mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const bx = x + sx, by = y + sy; if (bx < 0 || by < 0 || bx >= B.w || by >= B.h) continue;
+      total++;
+      const a = px(A, x, y), b = px(B, bx, by);
+      if (dist(a, b) <= HI) continue;
+      if (near(B, bx, by, a) || near(A, x, y, b)) continue;
+      clear++; mask[y * w + x] = 1;
+    }
+    return { clear, total, mask, sx, sy };
+  };
+  let best = run(0, 0);
+  if (align) for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const r = run(sx, sy); if (r.clear < best.clear) best = r; }
+  const diff = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w, y = (i / w) | 0, a = px(A, x, y), g = 255 - (255 - (a[0] + a[1] + a[2]) / 3) * 0.25;
+    if (best.mask[i]) { diff[i * 4] = 255; diff[i * 4 + 1] = 0; diff[i * 4 + 2] = 60; } else { diff[i * 4] = diff[i * 4 + 1] = diff[i * 4 + 2] = g; }
+    diff[i * 4 + 3] = 255;
+  }
+  return { ratio: best.clear / Math.max(1, best.total), changed: best.clear, total: best.total, shift: [best.sx, best.sy], size: [A.w, A.h, B.w, B.h], diff: { w, h, data: diff } };
+}

@@ -50,6 +50,14 @@
 
   // ---- helpers -------------------------------------------------------------------------
   const abs = (r) => ({ ax: r.left + scrollX, ay: r.top + scrollY, w: r.width, h: r.height });
+  // OpenType features as the browser computed them: 'tnum' 1, 'liga' 0 ... and font-variant-ligatures: none.
+  function features(cs) {
+    const f = {};
+    const raw = cs.fontFeatureSettings;
+    if (raw && raw !== 'normal') for (const m of raw.matchAll(/"([^"]{4})"\s*(\d+|on|off)?/g)) f[m[1]] = !(m[2] === '0' || m[2] === 'off');
+    if (cs.fontVariantLigatures === 'none') { f.liga = false; f.calt = false; }
+    return Object.keys(f).length ? f : null;
+  }
   function nameOf(el) {
     const cls = [...el.classList].slice(0, 2).join('.');
     return el.getAttribute('data-name') || el.id || (el.tagName.toLowerCase() + (cls ? '.' + cls : ''));
@@ -108,7 +116,7 @@
       font: families[0], families, size, weight: parseInt(cs.fontWeight, 10) || 400, italic: cs.fontStyle === 'italic',
       lh: R(lh), ls: cs.letterSpacing === 'normal' ? 0 : R(parseFloat(cs.letterSpacing)),
       color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
-      deco: deco && deco !== 'none' ? deco : null,
+      deco: deco && deco !== 'none' ? deco : null, features: features(cs),
     }];
   }
 
@@ -137,7 +145,7 @@
     return [{
       t: 'text', name: text || 'value', text, prop: 'Value',
       ax: r.left + pl + scrollX, ay: top + scrollY, w, h, lines: 1, font: families[0], families, size,
-      weight: parseInt(cs.fontWeight, 10) || 400, italic: false, lh: R(lh), ls: 0, color: color(col) || '#000000', align: 'left', deco: null,
+      weight: parseInt(cs.fontWeight, 10) || 400, italic: false, lh: R(lh), ls: 0, color: color(col) || '#000000', align: 'left', deco: null, features: features(cs),
     }];
   }
 
@@ -161,7 +169,14 @@
     }
     clone.setAttribute('width', R(r.width)); clone.setAttribute('height', R(r.height));
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity };
+    // A turned icon (an expanded chevron) is turned by the svg or by a small ancestor.
+    let rot = 0;
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      if (e !== el && e.getBoundingClientRect().width > 48) break;
+      const t = getComputedStyle(e).transform;
+      if (t && t !== 'none') { const m = new DOMMatrixReadOnly(t); rot += Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI); }
+    }
+    return { t: 'svg', name: el.getAttribute('aria-label') || 'icon', ...abs(r), markup: clone.outerHTML, opacity: +cs.opacity, rotate: rot };
   }
 
   // ---- layout fitting ------------------------------------------------------------------
@@ -220,11 +235,14 @@
     const bi = cs.backgroundImage !== 'none';
     const bw = { t: parseFloat(cs.borderTopWidth), r: parseFloat(cs.borderRightWidth), b: parseFloat(cs.borderBottomWidth), l: parseFloat(cs.borderLeftWidth) };
     const bc = { t: color(cs.borderTopColor), r: color(cs.borderRightColor), b: color(cs.borderBottomColor), l: color(cs.borderLeftColor) };
-    const hasB = cs.borderTopStyle !== 'none' && (bw.t || bw.r || bw.b || bw.l) && (bc.t || bc.r || bc.b || bc.l);
+    const vis = (side, k) => cs['border' + side + 'Style'] !== 'none' && bw[k] > 0 && bc[k];
+    for (const [side, k] of [['Top', 't'], ['Right', 'r'], ['Bottom', 'b'], ['Left', 'l']]) if (!vis(side, k)) bw[k] = 0;
+    const hasB = bw.t || bw.r || bw.b || bw.l;
+    const bcol = bc.t || bc.r || bc.b || bc.l;
     const radius = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => Math.min(parseFloat(cs['border' + c + 'Radius']) || 0, Math.min(r.width, r.height) / 2));
     return {
       bg, rasterBg: bi, shadow: shadows(cs.boxShadow), radius: radius.some((v) => v) ? radius.map(R) : null,
-      border: hasB ? { w: bw, color: bc.t || bc.r || bc.b || bc.l } : null,
+      border: hasB ? { w: bw, color: (bw.t && bc.t) || (bw.r && bc.r) || (bw.b && bc.b) || (bw.l && bc.l) || bcol } : null,
     };
   }
 
@@ -314,6 +332,7 @@
   window.uiCapture = {
     /** Freeze everything that changes without the user: animations, transitions, the caret. */
     freeze() {
+      this.frozen = true;
       const st = document.createElement('style');
       st.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}';
       document.head.appendChild(st);

@@ -3,15 +3,18 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as op from './lib/opcli.mjs';
-import { decode, encode, compare } from './lib/png.mjs';
-const out = join(dirname(fileURLToPath(import.meta.url)), 'out');
+import { decode, encode, compareTolerant } from './lib/png.mjs';
+import { existsSync } from 'node:fs';
+const out = join(dirname(fileURLToPath(import.meta.url)), process.env.UIC_OUT || 'out');
 const t0 = Date.now();
 const tr = JSON.parse(readFileSync(join(out, 'tracking.json'), 'utf8'));
 const tree = op.tool('get_page_tree', {}, tr.doc);
 const all = []; (function f(n) { all.push(n); (n.children || []).forEach(f); })({ children: tree.children });
 const variantName = (v) => Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', ');
 mkdirSync(join(out, 'op'), { recursive: true }); mkdirSync(join(out, 'diff'), { recursive: true });
-const THRESHOLD = 0.02; // an item is "checked" when under 2 percent of its pixels differ
+const LIMIT = { component: 0.01, screen: 0.005 }; // the owner's rule: clearly different share, at most 1 percent of a component and 0.5 percent of a screen
+const fixlogFile = join(out, 'fixlog.json');
+const fixlog = existsSync(fixlogFile) ? JSON.parse(readFileSync(fixlogFile, 'utf8')) : {};
 for (const it of tr.items) {
   try {
     let node;
@@ -19,7 +22,7 @@ for (const it of tr.items) {
       const set = all.find((n) => n.type === 'COMPONENT_SET' && n.name === it.name);
       node = all.find((n) => n.name === it.checkName);
     } else node = all.find((n) => n.type === 'FRAME' && n.name === it.name && (n.w === 1280));
-    it.nodeId = node.id; it.status = 'drawn';
+    it.nodeId = node.id;
     const png = op.exportPng(tr.doc, node.id, 1);
     const file = `op/${it.id.replace(/\//g, '-')}.png`;
     writeFileSync(join(out, file), png);
@@ -34,13 +37,18 @@ for (const it of tr.items) {
     // The browser crops a fractionally placed element to whole pixels; compare only the area both images cover.
     const cropTo = (I, w, h) => { if (I.w === w && I.h === h) return I; const d = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y++) I.data.copy(d, y * w * 4, y * I.w * 4, (y * I.w + w) * 4); return { w, h, data: d }; };
     const mw = Math.min(A.w, B.w), mh = Math.min(A.h, B.h);
-    const res = compare(cropTo(A, mw, mh), cropTo(B, mw, mh));
+    const res = compareTolerant(cropTo(A, mw, mh), cropTo(B, mw, mh), { align: it.kind === 'component' });
     const dfile = `diff/${it.id.replace(/\//g, '-')}.png`;
     writeFileSync(join(out, dfile), encode(res.diff));
-    Object.assign(it, { diffRatio: +res.ratio.toFixed(4), loudRatio: +res.loudRatio.toFixed(4), sizes: res.size, opImage: file, diffImage: dfile });
-    it.status = res.ratio <= THRESHOLD ? 'checked' : 'failed';
+    Object.assign(it, { diffRatio: +res.ratio.toFixed(5), shift: res.shift, sizes: res.size, opImage: file, diffImage: dfile });
+    // The fix log is written by hand between runs: { "<id>": { rounds: [{ found, fixed }], override: "reason" } }.
+    const log = fixlog[it.id] || { rounds: [] };
+    const metrics = (log.metrics = log.metrics || []);
+    it.rounds = log.rounds; it.firstRatio = it.firstRatio ?? metrics[0] ?? it.diffRatio;
+    it.status = res.ratio <= LIMIT[it.kind] ? 'pass' : (log.rounds.length >= 3 && log.override ? 'override' : (log.rounds.length >= 3 ? 'fail' : 'not passed'));
+    if (log.override) it.override = log.override;
   } catch (e) { it.status = 'failed'; it.error = String(e.message).slice(0, 200); }
-  console.log(it.id.padEnd(40), it.status.padEnd(8), 'diff', it.diffRatio, 'loud', it.loudRatio, 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
+  console.log(it.id.padEnd(40), it.status.padEnd(10), 'clear', it.diffRatio, 'shift', JSON.stringify(it.shift), 'sizes', JSON.stringify(it.sizes), 'nodes', it.nodes, it.error || '');
 }
 tr.checkMs = Date.now() - t0;
 writeFileSync(join(out, 'tracking.json'), JSON.stringify(tr, null, 2));

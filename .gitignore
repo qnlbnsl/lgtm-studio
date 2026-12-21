@@ -38,3 +38,4 @@ docs/sessions/
 
 # Temporary desktop debug helper builds.
 src/desktop/.debug-bin/
+tools/ui-capture/out-live/
