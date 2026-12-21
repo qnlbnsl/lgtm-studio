@@ -129,6 +129,8 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 				mock.Commit = head
 				if err != nil || !proto.Equal(saved.record, mock) || saved.checkout != "/"+repo {
 					t.Errorf("restored mockups: %v, %v", saved.record, err)
+				} else if page := framePage(&web.OpenMockFrameRequest{RepositoryId: repo, ComponentId: "button"}, saved.record); page != "button.html" {
+					t.Errorf("restored Button preview resolved to %q", page)
 				}
 				if design != nil {
 					drawing, err := selectDesign(ctx, tx, repo)

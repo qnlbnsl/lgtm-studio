@@ -163,7 +163,12 @@ func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[stri
 			return len(*ids) == 0
 		}
 		m.Components = slices.DeleteFunc(m.Components, func(c *link.MockComponentRecord) bool {
-			return c == nil || stale[c.SourcePath] || stale[c.DemoPath] || strip(&c.ScreenIds)
+			if c == nil || stale[c.SourcePath] || stale[c.DemoPath] {
+				return true
+			}
+			// A fresh demo can still open after its last screen changes.
+			lostLastScreen := strip(&c.ScreenIds)
+			return lostLastScreen && c.DemoPath == ""
 		})
 		m.Fields = slices.DeleteFunc(m.Fields, func(f *link.MockFieldRecord) bool { return f == nil || strip(&f.ScreenIds) })
 		if len(m.Screens) == 0 && len(m.Components) == 0 {
