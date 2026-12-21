@@ -176,6 +176,12 @@ insertAfter(clipboard, "import { uniq } from 'es-toolkit'",
   "import { remapCopiedPrototypeLinks } from '@open-pencil/scene-graph'")
 replace(clipboard, '  position: Vector\n): SceneNode | null {',
   '  position: Vector,\n  prototypeIds?: Map<string, string>\n): SceneNode | null {')
+replace(clipboard, '    return ctx.graph.createInstance(node.id, parentId, { name: node.name, ...position })',
+  `    const instance = ctx.graph.createInstance(node.id, parentId, { name: node.name, ...position })
+    if (instance && !prototypeIds) {
+      remapCopiedPrototypeLinks(ctx.graph, new Map([[node.id, instance.id]]))
+    }
+    return instance`)
 replace(clipboard, '  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position })',
   '  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position }, prototypeIds)')
 insertAfter(clipboard, '    const newRootIds: string[] = []', '    const prototypeIds = new Map<string, string>()')

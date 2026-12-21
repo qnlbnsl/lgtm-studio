@@ -198,7 +198,8 @@ function twoScreens(name) {
 // image's command line, even when this script runs from the mounted work directory.
 const fromEditor = createRequire(cli)
 const { createEditor } = await import(fromEditor.resolve('@open-pencil/core'))
-const { exportFigFile, parseFigFile } = await import(fromEditor.resolve('@open-pencil/core/io/formats/fig'))
+const { exportFigFile, parseFigFile, populateAllFigPages } =
+  await import(fromEditor.resolve('@open-pencil/core/io/formats/fig'))
 const {
   listPrototypeLinks, setPrototypeLink, removePrototypeLinks, setFlowStart, prototypeSourceOwner
 } = await import(fromEditor.resolve('@open-pencil/scene-graph'))
@@ -461,6 +462,149 @@ for (const mode of ['snapshot', 'duplicate', 'system']) {
   const links = listPrototypeLinks(saved, layer(saved, clone.name).id)
   check('all fifty links survive reopen', links.length === 50 &&
     links.every((link) => link.destinationId === layer(saved, 'Destination').id))
+  editor.dispose()
+}
+
+// Round 3, finding 1. The copied instance brings its component into the snapshot, but
+// same-document paste reuses that component and its existing children.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const page = editor.state.currentPageId
+  const component = graph.createNode('COMPONENT', page, { name: 'Menu' })
+  const child = frame(editor, 'Menu item', component.id)
+  const instance = graph.createInstance(component.id, page)
+  const source = frame(editor, 'Open menu')
+  setPrototypeLink(graph, source.id, { destinationId: component.id, navigation: 'OVERLAY' })
+  setPrototypeLink(graph, source.id, { destinationId: child.id, navigation: 'OVERLAY', trigger: 'ON_HOVER' })
+  const { snapshot } = await copy(editor, source, instance)
+  await editor.pasteSnapshot(snapshot)
+  const pasted = selected(editor).find((node) => node.type === 'FRAME')
+  graph.updateNode(pasted.id, { name: 'Pasted opener' })
+  function followsMenu(doc, opener, menu) {
+    const links = listPrototypeLinks(doc, opener.id)
+    return links.length === 2 && links[0].destinationId === menu.id &&
+      links[1].destinationId === doc.getChildren(menu.id)[0].id
+  }
+  check('snapshot paste follows the reused component and child', followsMenu(graph, pasted, component))
+  check('reusing a dependency leaves the original links intact', followsMenu(graph, source, component))
+  const saved = await reopen(graph)
+  const menus = [...saved.nodes.values()].filter((node) => node.type === 'COMPONENT')
+  check('links to both retained records survive reopening',
+    menus.length === 1 && followsMenu(saved, layer(saved, 'Pasted opener'), menus[0]))
+  editor.dispose()
+}
+
+// Round 3, finding 2. The nested instance has no independent record, but its assigned
+// slot content does. The outer instance writes the assignment through an override.
+{
+  const editor = pair()
+  const { graph } = editor
+  const page = editor.state.currentPageId
+  const inner = graph.createNode('COMPONENT', page, {
+    name: 'Inner',
+    componentPropertyDefinitions: [{ id: 'inner:slot', name: 'Body', type: 'SLOT', defaultValue: '' }]
+  })
+  graph.createNode('FRAME', inner.id, {
+    name: 'Body', componentPropertyReferences: [{ propertyId: 'inner:slot', field: 'SLOT_CONTENT' }]
+  })
+  const outer = graph.createNode('COMPONENT', page, { name: 'Outer' })
+  graph.createInstance(inner.id, outer.id)
+  const placed = graph.createInstance(outer.id, page)
+  const [nested] = graph.getChildren(placed.id)
+  const [slot] = graph.getChildren(nested.id)
+  const source = layer(graph, 'Source')
+  const { snapshot } = await copy(editor, source)
+  editor.select([slot.id])
+  await editor.pasteSnapshot(snapshot)
+  const [pasted] = selected(editor)
+  check('the nested slot keeps a pasted link', pasted.parentId === slot.id &&
+    firstLink(graph, pasted)?.destinationId === layer(graph, 'Target').id)
+  refused('the generated inner instance still has no record',
+    () => setPrototypeLink(graph, nested.id, { destinationId: source.id }))
+  setPrototypeLink(graph, pasted.id, { destinationId: source.id })
+  const saved = await reopen(graph)
+  const roots = saved.getChildren(saved.getPages()[0].id)
+  const savedOuter = roots.find((node) => node.type === 'INSTANCE')
+  const [link] = listPrototypeLinks(saved, savedOuter.id)
+  check('the edited nested slot link is visible after reopen',
+    link?.destinationId === roots.find((node) => node.name === 'Source').id)
+  check('the saved nested slot link can be removed', !!link && removePrototypeLinks(saved, link.nodeId) === 1)
+  editor.dispose()
+}
+
+// Round 3, finding 3. Capture on page one while page two is pending. Paste on both
+// sides of population. Another open copy of the same bytes has identical record IDs.
+{
+  const initial = createEditor()
+  const source = frame(initial, 'First page')
+  const target = frame(initial, 'Second page', initial.graph.addPage('Next').id)
+  setPrototypeLink(initial.graph, source.id, { destinationId: target.id })
+  const bytes = await exportFigFile(initial.graph)
+  initial.dispose()
+  const graph = await parseFigFile(bytes.slice().buffer, { populate: 'first-page' })
+  const editor = createEditor({ graph })
+  const original = layer(graph, 'First page')
+  check('the second page is pending at capture', firstLink(graph, original)?.destinationMissing)
+  const payload = await copy(editor, original)
+  async function pasteInto(receiver, format) {
+    receiver.select([])
+    if (format === 'snapshot') await receiver.pasteSnapshot(payload.snapshot)
+    else await receiver.pasteFromHTML(payload.html)
+    return selected(receiver)[0]
+  }
+  const names = []
+  for (const phase of ['before', 'after']) {
+    if (phase === 'after') populateAllFigPages(graph)
+    for (const format of ['snapshot', 'system']) {
+      const pasted = await pasteInto(editor, format)
+      const name = `${format} ${phase} page load`
+      graph.updateNode(pasted.id, { name })
+      names.push(name)
+    }
+  }
+  for (const doc of [graph, await reopen(graph)]) {
+    const destination = layer(doc, 'Second page')
+    for (const name of names) {
+      check(`${name} resolves ${doc === graph ? 'in memory' : 'after reopen'}`,
+        firstLink(doc, layer(doc, name))?.destinationId === destination.id)
+    }
+  }
+  const other = createEditor({ graph: await parseFigFile(bytes.slice().buffer, { populate: 'all' }) })
+  for (const format of ['snapshot', 'system']) {
+    const pasted = await pasteInto(other, format)
+    check(`${format} cannot bind a pending reference to another document's record`,
+      firstLink(other.graph, pasted)?.destinationMissing)
+  }
+  other.dispose()
+  editor.dispose()
+}
+
+// Round 3, finding 4. A duplicated main component becomes an instance. Its outgoing
+// action must override the inherited target before the duplicate enters history.
+{
+  const editor = createEditor()
+  const { graph } = editor
+  const component = graph.createNode('COMPONENT', editor.state.currentPageId, { name: 'Trigger' })
+  const target = frame(editor, 'Original target')
+  const originalId = setPrototypeLink(graph, component.id, { destinationId: target.id })
+  editor.select([component.id, target.id])
+  editor.duplicateSelected()
+  const instance = selected(editor).find((node) => node.type === 'INSTANCE')
+  const copy = selected(editor).find((node) => node.type === 'FRAME')
+  const link = firstLink(graph, instance)
+  check('duplicate as instance creates a fresh action to the copied frame',
+    link?.destinationId === copy.id && link.id !== originalId)
+  editor.undo.undo()
+  editor.undo.redo()
+  check('redo restores the remapped instance action', firstLink(graph, instance)?.destinationId === copy.id)
+  graph.updateNode(copy.id, { name: 'Copied target' })
+  const saved = await reopen(graph)
+  const roots = saved.getChildren(saved.getPages()[0].id)
+  check('reopening preserves the copied instance target',
+    firstLink(saved, roots.find((node) => node.type === 'INSTANCE'))?.destinationId === layer(saved, 'Copied target').id)
+  check('the main component still opens the original target',
+    firstLink(saved, roots.find((node) => node.type === 'COMPONENT'))?.destinationId === layer(saved, 'Original target').id)
   editor.dispose()
 }
 

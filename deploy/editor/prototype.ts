@@ -174,12 +174,11 @@ function writeRaw(graph: SceneGraph, node: SceneNode, field: string, value: unkn
 /** Only layers with a record of their own can carry a link or be its destination. */
 function hasPrototypeRecord(graph: SceneGraph, node: SceneNode): boolean {
   let parent = node.parentId ? graph.getNode(node.parentId) : undefined
-  let ownedContent = false
   while (parent) {
-    if (parent.type === 'INSTANCE') {
-      if (!ownedContent) return false
-      ownedContent = false
-    } else if (ownsSlotContent(graph, parent)) ownedContent = true
+    // The nearest boundary decides. A nested instance's slot assignment writes its own
+    // content records even when the instance itself is addressed by an override path.
+    if (parent.type === 'INSTANCE') return false
+    if (ownsSlotContent(graph, parent)) return true
     parent = parent.parentId ? graph.getNode(parent.parentId) : undefined
   }
   return true
@@ -514,10 +513,18 @@ export function mapPrototypeActions(
   })
 }
 
+type Destination = string | Guid
+
+function reference(destination: Destination | null): RawAction {
+  return typeof destination === 'string'
+    ? { [LOCAL_TARGET]: destination }
+    : { transitionNodeID: destination ?? { sessionID: UNSET, localID: UNSET } }
+}
+
 /** Every reference is resolved in the source document before a copy enters another namespace. */
 function copyInteractions(
   interactions: RawInteraction[],
-  target: (action: RawAction) => string | Guid | null,
+  target: (action: RawAction) => RawAction,
   freshIds: boolean
 ): RawInteraction[] {
   return interactions.map((item) => ({
@@ -525,11 +532,8 @@ function copyInteractions(
     ...(freshIds ? { id: guidOf(generateId()) ?? item.id } : {}),
     actions: mapPrototypeActions(item.actions, (action) => {
       if (!action[LOCAL_TARGET] && !action.transitionNodeID) return action
-      const destination = target(action)
       const { [LOCAL_TARGET]: _local, transitionNodeID: _record, ...rest } = action
-      return typeof destination === 'string'
-        ? { ...rest, [LOCAL_TARGET]: destination }
-        : { ...rest, transitionNodeID: destination ?? { sessionID: UNSET, localID: UNSET } }
+      return { ...rest, ...target(action) }
     })
   }))
 }
@@ -540,47 +544,60 @@ export function remapCopiedPrototypeLinks(
   mappedIds: ReadonlyMap<string, string>,
   snapshot = false
 ): void {
-  for (const copyId of mappedIds.values()) {
+  for (const [originalId, copyId] of mappedIds) {
     const copy = graph.getNode(copyId)
-    if (!copy || !rawInteractions(copy).length) continue
+    if (!copy) continue
+    // Duplicate creates a bare instance for a main component. Make its inherited actions
+    // explicit now, while the full selection map is available and before undo captures it.
+    const original = !snapshot && copy.type === 'INSTANCE' && copy.componentId === originalId
+      ? graph.getNode(originalId)
+      : undefined
+    const actions = original?.type === 'COMPONENT'
+      ? structuredClone(rawInteractions(original))
+      : rawInteractions(copy)
+    if (!actions.length) continue
     const interactions = hasPrototypeRecord(graph, copy)
-      ? copyInteractions(rawInteractions(copy), (action) => {
+      ? copyInteractions(actions, (action) => {
           if (snapshot) {
             const local = action[LOCAL_TARGET]
-            return local ? mappedIds.get(local) ?? null : clipboardTarget(graph, action)
+            const mapped = local ? mappedIds.get(local) : undefined
+            return reference(mapped ?? clipboardTarget(graph, action))
           }
           const destination = prototypeDestination(graph, action)
-          return destination ? mappedIds.get(destination.id) ?? destination.id : action.transitionNodeID ?? null
+          return reference(destination
+            ? mappedIds.get(destination.id) ?? destination.id
+            : action.transitionNodeID ?? null)
         }, true)
       : undefined
     writeRaw(graph, copy, 'prototypeInteractions', interactions)
   }
 }
 
-// A clipboard fragment cannot serialize a layer outside the selection. Give each such layer
-// a private GUID that only this document can resolve. A different document sees a missing link.
+// A private clipboard GUID can refer to a live layer or to a record on an unloaded page.
+// Only the originating graph can recover either identity, even across identical file GUIDs.
 const clipboardReferences = new WeakMap<SceneGraph, {
-  byLayer: Map<string, Guid>
-  byGuid: Map<string, string>
+  byDestination: Map<string, Guid>
+  byGuid: Map<string, Destination>
 }>()
 
-function clipboardGuid(graph: SceneGraph, id: string): Guid {
+function clipboardGuid(graph: SceneGraph, destination: Destination): Guid {
   let refs = clipboardReferences.get(graph)
   if (!refs) {
-    refs = { byLayer: new Map(), byGuid: new Map() }
+    refs = { byDestination: new Map(), byGuid: new Map() }
     clipboardReferences.set(graph, refs)
   }
-  const existing = refs.byLayer.get(id)
+  const id = typeof destination === 'string' ? `layer:${destination}` : `record:${spell(destination)}`
+  const existing = refs.byDestination.get(id)
   if (existing) return existing
   let key = generateId()
   while (prototypeSourceOwner(graph, key) || graph.getNode(key)) key = generateId()
   const guid = guidOf(key)!
-  refs.byLayer.set(id, guid)
-  refs.byGuid.set(key, id)
+  refs.byDestination.set(id, guid)
+  refs.byGuid.set(key, destination)
   return guid
 }
 
-function clipboardTarget(graph: SceneGraph, action: RawAction): string | null {
+function clipboardTarget(graph: SceneGraph, action: RawAction): Destination | null {
   const key = spell(action.transitionNodeID)
   return key ? clipboardReferences.get(graph)?.byGuid.get(key) ?? null : null
 }
@@ -596,8 +613,18 @@ export function capturePrototypeLinks(graph: SceneGraph, copies: SceneNode[]): v
     } else if (rawInteractions(copy).length) {
       raw.prototypeInteractions = copyInteractions(rawInteractions(copy), (action) => {
         const node = prototypeDestination(graph, action)
-        if (!node) return null
-        return included.has(node.id) ? node.id : clipboardGuid(graph, node.id)
+        if (!node) {
+          const record = action.transitionNodeID
+          return reference(!action[LOCAL_TARGET] && record && spell(record)
+            ? clipboardGuid(graph, record)
+            : null)
+        }
+        // A component and its children may be in the snapshot but reused during paste.
+        // Prefer a real copy. The private reference also names the retained original.
+        return {
+          transitionNodeID: clipboardGuid(graph, node.id),
+          ...(included.has(node.id) ? { [LOCAL_TARGET]: node.id } : {})
+        }
       }, false)
     }
   }
@@ -621,7 +648,7 @@ export function transferPrototypeLinks(
   } else if (rawInteractions(node).length) {
     raw.prototypeInteractions = copyInteractions(rawInteractions(node), (action) => {
       const destination = prototypeDestination(source, action)
-      return destination ? ids.get(destination.id) ?? null : clipboardTarget(target, action)
+      return reference(destination ? ids.get(destination.id) ?? null : clipboardTarget(target, action))
     }, true)
   }
 }
