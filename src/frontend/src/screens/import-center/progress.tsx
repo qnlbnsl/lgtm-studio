@@ -15,11 +15,15 @@ const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'ci
 const b = (c: unknown) => <b>{c as string}</b>;
 
 export function ProgressStep({ s, project }: StepProps) {
-  const { groups, overall, loading } = buildProgress(progressInputOf(s, project, useServerProgress(s, project)));
+  const { groups, overall, loading, decision } = buildProgress(progressInputOf(s, project, useServerProgress(s, project)));
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
+    {decision && <div class="ip-decision">{t(decision.path === 'now' ? 'import_center.progress.path.now'
+      : decision.path === 'skip' ? 'import_center.progress.path.skip'
+      : decision.tests && decision.screens ? 'import_center.progress.path.both'
+      : decision.tests ? 'import_center.progress.path.tests' : 'import_center.progress.path.screens')}</div>}
     {overall && <OverallCard o={overall} />}
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
-    {!loading && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}
+    {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}
     {groups.map((g) => <Group key={g.id} g={g} />)}
   </section>;
 }
@@ -72,7 +76,8 @@ function Measure({ x }: { x: ProgressItem }) {
     {x.measures?.length ? x.measures.map(m => <span class="ip-count" key={m.id} data-measure={m.id}>
       {measureName(m.id)} <b>{m.total !== undefined ? t('import_center.progress.measures.of', { count: m.count, total: m.total }) : m.count}</b>
       {m.pct !== undefined && ` (${m.pct}%)`}
-    </span>) : t('import_center.progress.measure.pending')}
+    </span>) : !x.reason && t('import_center.progress.measure.pending')}
+    {x.reason && t(`import_center.progress.measure.${x.reason}`)}
     {x.stage && x.state !== 'done' && ' ' + t('import_center.progress.measure.stage', { stage: x.stage })}
   </>;
   const counted = x.total !== undefined;

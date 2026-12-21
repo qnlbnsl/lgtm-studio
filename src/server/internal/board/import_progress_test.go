@@ -148,7 +148,7 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
  UPDATE projects SET import_start_commit='start' WHERE id='p1';
  INSERT INTO import_options(project_id,testing,run_id,test_definition)
  VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
- CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb);
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text DEFAULT 'running');
  INSERT INTO test_runs SELECT id,'p1','r1',test_definition,'start',false,2,'check','','{}' FROM import_options CROSS JOIN (VALUES ('selected'),('other')) AS runs(id);
  CREATE TABLE test_legs(run_id text,suite_key text,os text);
  INSERT INTO test_legs VALUES ('selected','unit','linux'),('other','unit','linux');
@@ -171,8 +171,11 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 				}
 			}
 			var out webv1.GetImportProgressResponse
-			if err := importTests(ctx, tx, "p1", &out); err != nil {
+			if err := importTests(ctx, tx, "p1", nil, &out); err != nil {
 				return err
+			}
+			if tc.want > 0 && (out.Parts[0].TestingStage != "baseline" || out.Parts[0].RunState != "running") {
+				t.Fatal("lost baseline status", &out)
 			}
 			if out.TestsRun.GetCount() != tc.want || out.TestsRun.GetTotalKnown() || (tc.sql == "" && len(out.Parts) != 0) {
 				t.Fatal(tc.sql, &out)
@@ -180,4 +183,78 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// The full definition and its resolved map can contain more suites than
+// Finish authorized. Neither a shared path nor an unindexed peer expands it.
+func TestProgressSavedSuiteScope(t *testing.T) {
+	f := newFixture(t)
+	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','baseline','run','{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text);
+ INSERT INTO test_runs SELECT 'run','p1','r1',test_definition,'start',false,2,'check','','{"excluded":{"web/check":["Other"]}}','passed' FROM import_options;
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('run','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('run','unit','linux','Smoke',1),('run','excluded','linux','Other',1)`); err != nil {
+			return err
+		}
+		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Selected: true}}, Suites: []string{"unit"}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		out := read()
+		if len(out.Parts) != 1 || out.Parts[0].Component != "web" || out.Parts[0].RunState != "passed" || out.TestsMapped.Count != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+			t.Fatal(out)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM test_legs"); err != nil {
+			return err
+		}
+		if out = read(); out.TestsRun.Count != 0 {
+			t.Fatal("result without leg", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='configure'"); err != nil {
+			return err
+		}
+		if out = read(); out.Parts[0].TestingStage != "configure" || out.TestsRun != nil {
+			t.Fatal(out)
+		}
+		extras.Suites = nil
+		if out = read(); len(out.Parts) > 0 || out.TestsMapped != nil {
+			t.Fatal("confirmed empty authorization", out)
+		}
+		return nil
+	})
+}
+
+func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Suites: []string{"unit"}}
+	d.Suites = authorizedSuites(d.Suites, extras)
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}}, nil)
+	if len(out.Parts) != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+	extras.Suites = nil
+	if len(authorizedSuites(d.Suites, extras)) != 0 {
+		t.Fatal("empty decision authorized a suite")
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -21,17 +22,17 @@ type importResult struct {
 
 // Only the owner's baseline may supply results or a resolved file map. A
 // configured definition can supply mappings without authorizing a run.
-func importTests(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	var text, run string
-	var baseline bool
+func importTests(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
+	var text, run, stage, state string
 	var files map[string]map[string][]string
-	err := q.QueryRow(ctx, `SELECT o.test_definition,o.testing='baseline' AND NOT o.baseline_deferred,
+	err := q.QueryRow(ctx, `SELECT o.test_definition,CASE WHEN o.testing='baseline' AND o.baseline_deferred THEN 'deferred' ELSE o.testing END,
+ coalesce(r.state,''),
  coalesce(r.id,''), CASE WHEN r.selection_error='' THEN r.test_files END
  FROM import_options o JOIN projects p ON p.id=o.project_id
  LEFT JOIN test_runs r ON r.id=o.run_id AND r.project_id=p.id AND r.repository_id=p.repository_id
  AND r.definition=o.test_definition AND r.commit=p.import_start_commit AND NOT r.with_changes
  AND r.scope=$2 AND r.class='check' AND o.testing='baseline' AND NOT o.baseline_deferred
- WHERE p.id=$1 AND o.testing IN ('configure','baseline')`, project, int32(linkv1.TestScope_TEST_SCOPE_ALL)).Scan(&text, &baseline, &run, &files)
+ WHERE p.id=$1 AND o.testing IN ('configure','baseline')`, project, int32(linkv1.TestScope_TEST_SCOPE_ALL)).Scan(&text, &stage, &state, &run, &files)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -41,6 +42,14 @@ func importTests(ctx context.Context, q querier, project string, out *webv1.GetI
 	def, err := testdefinition.Parse(text)
 	if err != nil {
 		return nil
+	}
+	// The run stores the full definition. Only Finish's saved suite keys
+	// authorize a baseline, even when several suites share a directory.
+	if extras != nil {
+		def.Suites = authorizedSuites(def.Suites, extras)
+		if len(def.Suites) == 0 {
+			return nil
+		}
 	}
 	var results []importResult
 	if run != "" {
@@ -77,8 +86,43 @@ func importTests(ctx context.Context, q querier, project string, out *webv1.GetI
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	testMeasures(out, def, baseline, files, results, assignments)
+	testMeasures(out, def, stage == "baseline", files, results, assignments)
+	const kind = webv1.ImportPart_IMPORT_PART_TESTS
+	for _, part := range out.Parts {
+		if part.TestsMapped == nil {
+			continue
+		}
+		part.Capability = kind
+		part.TestingStage = stage
+		part.RunState = state
+		part.Component = progressComponent(extras, kind, part.Directory)
+		if part.Component != "" {
+			continue
+		}
+		// Before a file map exists, the suite's declared paths can still
+		// identify one component. Never choose between multiple owners.
+		for _, suite := range def.Suites {
+			if suite.Key != part.Suite {
+				continue
+			}
+			for _, pattern := range suite.Paths {
+				owner := progressComponent(extras, kind, strings.TrimPrefix(pattern, "./"))
+				if owner == "" || part.Component != "" && owner != part.Component {
+					part.Component = ""
+					break
+				}
+				part.Component = owner
+			}
+		}
+	}
 	return nil
+}
+
+func authorizedSuites(suites []testdefinition.Suite, extras *webv1.ImportExtras) []testdefinition.Suite {
+	if extras.Path != webv1.ImportExtras_PATH_CHOOSE_NOW || len(extras.Suites) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(suites, func(s testdefinition.Suite) bool { return !slices.Contains(extras.Suites, s.Key) })
 }
 
 // One test means a suite and item, attempted on at least one of the suite's

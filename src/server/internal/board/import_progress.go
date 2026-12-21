@@ -17,6 +17,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -49,13 +50,22 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	if err != nil {
 		return err
 	}
+	extras, err := projects.ImportExtras(ctx, q, project)
+	if err != nil {
+		return err
+	}
+	if extras != nil {
+		left = slices.DeleteFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind != "product" })
+	}
 	out.LeftOut = left
-	if !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" }) {
-		if err := screenMeasures(ctx, q, project, out); err != nil {
+	if (extras == nil || slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
+		return c.Selected && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
+	})) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" }) {
+		if err := screenMeasures(ctx, q, project, extras, out); err != nil {
 			return err
 		}
 	}
-	return importTests(ctx, q, project, out)
+	return importTests(ctx, q, project, extras, out)
 }
 
 func measure(count, total int, known bool) *webv1.ImportMeasure {
@@ -82,10 +92,26 @@ func screenInventory(checks []*acceptance.Check, text string) (selected, complet
 	return selected, false
 }
 
-func screenMeasures(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
+// Match repository paths on directory boundaries. A nested unchecked component
+// still owns its files. Its parent must not receive credit for them.
+func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir string) string {
+	var owner string
+	for _, cell := range extras.GetCells() {
+		if cell.Part != kind {
+			continue
+		}
+		key := cell.Component
+		if (dir == key || strings.HasPrefix(dir, key+"/") || (key == "Root" && dir == ".")) && len(key) > len(owner) {
+			owner = key
+		}
+	}
+	return owner
+}
+
+func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
 	// ApplyImportReview accepts only the latest collect output. Once it deletes
 	// the reviewer binding, that output and accepted_sha256 identify the pass.
-	rows, err := q.Query(ctx, `SELECT s.id,s.goal,
+	rows, err := q.Query(ctx, `SELECT s.id,s.goal,s.phase_id,
  coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='inventory' AND NOT by_owner ORDER BY number DESC LIMIT 1),''),
  coalesce((SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect'),0),
  CASE WHEN s.phase_id='done' THEN s.accepted_sha256
@@ -95,13 +121,13 @@ func screenMeasures(ctx context.Context, q querier, project string, out *webv1.G
 		return err
 	}
 	type assignment struct {
-		id, goal, inventory string
-		submission          int
-		scope               []byte
+		id, goal, phase, inventory string
+		submission                 int
+		scope                      []byte
 	}
 	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (assignment, error) {
 		var a assignment
-		return a, row.Scan(&a.id, &a.goal, &a.inventory, &a.submission, &a.scope)
+		return a, row.Scan(&a.id, &a.goal, &a.phase, &a.inventory, &a.submission, &a.scope)
 	})
 	if err != nil {
 		return err
@@ -138,7 +164,7 @@ func screenMeasures(ctx context.Context, q querier, project string, out *webv1.G
 		}
 		recorded[page.Id] = dir
 	}
-	inventory, saved, verified := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	inventory, saved, missing := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	complete := true
 	var exclusions string
 	var readExclusions bool
@@ -154,7 +180,18 @@ func screenMeasures(ctx context.Context, q querier, project string, out *webv1.G
 			return err
 		}
 		var passed map[string]bool
-		if len(sp.scope) > 0 && sp.submission > 0 {
+		// An incomplete verdict or hold releases the worker but keeps the
+		// submission. Only observations keyed to today's scope can be reused.
+		retained := false
+		if sp.phase == "verify" && sp.submission > 0 && len(sp.scope) == 0 {
+			history, err := verificationHistory(ctx, q, sp.id, sp.submission)
+			if err != nil {
+				return err
+			}
+			retained = len(history) > 0 && strings.HasPrefix(history[0], IncompleteReview)
+		}
+		stale := sp.phase == "done"
+		if (retained || len(sp.scope) > 0) && sp.submission > 0 {
 			if !readExclusions {
 				exclusions, err = importExclusions(ctx, q, project)
 				if err != nil {
@@ -166,39 +203,44 @@ func screenMeasures(ctx context.Context, q querier, project string, out *webv1.G
 			if err != nil {
 				return err
 			}
-			if bytes.Equal(current[:], sp.scope) {
-				result, err := browserCheck(ctx, q, project, sp.id, sp.submission, sp.scope, checks)
+			if retained || bytes.Equal(current[:], sp.scope) {
+				result, err := browserCheck(ctx, q, project, sp.id, sp.submission, current[:], checks)
 				if err != nil {
 					return err
 				}
 				if !result.repair {
 					passed = result.screens
+					stale = stale && result.gap != ""
 				}
 			}
 		}
+		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		if len(ids) == 0 {
-			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id,
+			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id, Capability: kind, AcceptanceStale: stale,
 				ScreensRecorded: measure(0, 0, known), ScreensVerified: measure(0, 0, known)})
 		}
 		for _, id := range slices.Sorted(maps.Keys(ids)) {
 			inventory[id] = true
 			dir, ok := recorded[id]
-			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir,
+			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: progressComponent(extras, kind, dir), AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
 				ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
 			if ok {
 				saved[id] = true
 				part.ScreensRecorded.Count = 1
 				if passed[id] {
-					verified[id] = true
 					part.ScreensVerified.Count = 1
 				}
+			}
+			// All assignments that own this screen must have checked it.
+			if !ok || !passed[id] {
+				missing[id] = true
 			}
 			out.Parts = append(out.Parts, part)
 		}
 	}
 	known := complete && len(out.Parts) > 0
 	out.ScreensRecorded = measure(len(saved), len(inventory), known)
-	out.ScreensVerified = measure(len(verified), len(inventory), known)
+	out.ScreensVerified = measure(len(inventory)-len(missing), len(inventory), known)
 	return nil
 }
 

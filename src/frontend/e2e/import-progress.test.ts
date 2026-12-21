@@ -1,3 +1,7 @@
+import { create } from '@bufbuild/protobuf';
+import { ImportPart } from '@lgtm/api/checkouts';
+import { ImportExtras_Path, ProjectSettingsSchema } from '@lgtm/api/projects';
+import { decisionOf } from '../src/screens/import-center/progress-decision';
 import { expect, test } from '@playwright/test';
 import { buildProgress, type ProgressInput } from '../src/screens/import-center/progress-model';
 import { pollProgress } from '../src/screens/import-center/progress-poll';
@@ -102,4 +106,54 @@ test('a shared screen uses its linked source directory once and requires both re
   });
   expect(projected.overall).toMatchObject({ done: 0, total: 1, pct: 0 });
   expect(projected.groups[0].items[0].title).toBe('Web');
+});
+
+test('all three saved Extras paths support empty grids and use the two independent switches', () => {
+  for (const [path, id] of [[ImportExtras_Path.CHOOSE_NOW, 'now'], [ImportExtras_Path.AS_YOU_GO, 'go'], [ImportExtras_Path.SKIP, 'skip']] as const) {
+    const settings = create(ProjectSettingsSchema, { importTestsAsYouGo: path === ImportExtras_Path.AS_YOU_GO, importExtras: { path } });
+    const noCells = buildProgress({ ...empty, leftOut: SAMPLE_PROGRESS.leftOut, ...decisionOf(settings) });
+    expect(noCells.decision?.path).toBe(id);
+    expect(noCells.groups[0].items.map(x => x.title)).toEqual(['iOS app']);
+    const sample = create(ProjectSettingsSchema, { importTestsAsYouGo: settings.importTestsAsYouGo,
+      importExtras: { path, cells: [ImportPart.TESTS, ImportPart.INTERFACE].map(part => ({ component: 'web', part, selected: false })) } });
+    const scope = decisionOf(sample);
+    expect(scope.cells.map(c => c.asYouGo)).toEqual([id === 'go', false]);
+  }
+});
+
+test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {
+  const m = { count: 1, totalKnown: true, total: 1 };
+  const selected = ['apps/web', 'apps/phone'];
+  const sprints = [...selected, 'Sign-in'].map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } }));
+  const projected = buildProgress({ ...empty, sprints,
+    cells: selected.map(component => ({ component, kind: 'interface', selected: true })),
+    parts: sprints.map((s, i) => ({ sprintId: s.id, suite: '', directory: '', component: selected[i], screensRecorded: m, screensVerified: m })),
+  });
+  expect(projected.overall).toMatchObject({ deliverables: 3, deliverablesDone: 2 });
+  expect(projected.overall?.pct).toBeUndefined();
+  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'pending' });
+  const testSprint = buildProgress({ ...empty, sprints: [{ ...sprints[0], name: 'Tests · Server' }] });
+  expect(testSprint.overall?.pct).toBeUndefined();
+  expect(testSprint.overall?.deliverablesDone).toBe(0);
+});
+
+test('a standalone test row follows the authorized stage and run status independently of coverage', () => {
+  const mapped = { count: 20, totalKnown: false, total: 0 };
+  const common = { sprintId: '', directory: '', suite: 'web', testsMapped: mapped };
+  const projected = (testingStage: string, runState: string, testsRun?: typeof mapped) =>
+    buildProgress({ ...empty, parts: [{ ...common, testingStage, runState, testsRun }] }).groups[0].items[0];
+  expect(projected('configure', '')).toMatchObject({ state: 'done' });
+  expect(projected('baseline', 'passed', mapped)).toMatchObject({ state: 'done' });
+  expect(projected('baseline', 'failed', { count: 12, totalKnown: true, total: 20 })).toMatchObject({ state: 'done', pct: 60 });
+  expect(projected('baseline', 'running', { count: 20, totalKnown: true, total: 20 })).toMatchObject({ state: 'run', pct: 100 });
+  expect(projected('baseline', 'stopped', mapped).state).toBe('unresolved');
+});
+
+test('a stale accepted screen leaves Done until its current evidence passes', () => {
+  const measured = { count: 1, totalKnown: true, total: 1 };
+  const result = buildProgress({ ...empty, sprints: [{ id: 's', name: 'Web', phaseId: 'done', stage: 'Verified' }],
+    parts: [{ sprintId: 's', suite: '', directory: '', screensRecorded: measured, screensVerified: { ...measured, count: 0 }, acceptanceStale: true }] });
+  expect(result.groups.map(g => g.id)).toEqual(['unresolved']);
+  expect(result.groups[0].items[0]).toMatchObject({ reason: 'stale', pct: 0 });
+  expect(result.overall?.deliverablesDone).toBe(0);
 });

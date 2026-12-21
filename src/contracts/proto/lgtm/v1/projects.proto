@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
@@ -1142,6 +1143,38 @@ message ProjectSettings {
   LeadGrant lead_may_start = 13;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 14;
+  // The owner chose "As you go" in the Extras step of the Import center on 2026-12-20. The import then adds
+  // the tests, or the screens, when an agent first runs or changes them, and imports none of them up front.
+  // Only an import project can hold true in either field.
+  bool import_tests_as_you_go = 15;
+  bool import_screens_as_you_go = 16;
+  // Absent until Finish commits the decision, even when the owner skips every cell.
+  // Only FinishImportExtras writes the decision and the two switches.
+  ImportExtras import_extras = 17;
+}
+
+message ImportExtras {
+  enum Path {
+    PATH_UNSPECIFIED = 0;
+    PATH_CHOOSE_NOW = 1;
+    PATH_AS_YOU_GO = 2;
+    PATH_SKIP = 3;
+  }
+  Path path = 1;
+  // Includes unselected cells so progress can group deferred work by component.
+  repeated ImportExtraChoice cells = 2;
+  // Server-resolved suite keys. Empty means no baseline is authorized.
+  repeated string suites = 3;
+}
+
+// ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+message ImportExtraChoice {
+  // The component, as the architecture map names it.
+  string component = 1;
+  // Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+  ImportPart part = 2;
+  // Whether the owner chose to import the cell up front.
+  bool selected = 3;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted

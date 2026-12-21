@@ -10,6 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
+import type { ImportPart } from "./checkouts_pb.js";
 import type { AgentRole } from "./agents_pb.js";
 
 /**
@@ -2113,6 +2114,41 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: string screen_id = 8;
    */
   screenId: string;
+
+  /**
+   * The capability of this assignment, even before the first count.
+   *
+   * @generated from field: lgtm.v1.ImportPart capability = 9;
+   */
+  capability: ImportPart;
+
+  /**
+   * The exact saved component path when its ownership is known.
+   *
+   * @generated from field: string component = 10;
+   */
+  component: string;
+
+  /**
+   * The authorized testing stage, configure, baseline or deferred.
+   *
+   * @generated from field: string testing_stage = 11;
+   */
+  testingStage: string;
+
+  /**
+   * The linked run state, independent of how many items have run.
+   *
+   * @generated from field: string run_state = 12;
+   */
+  runState: string;
+
+  /**
+   * True if a completed screen assignment needs a fresh review.
+   *
+   * @generated from field: bool acceptance_stale = 13;
+   */
+  acceptanceStale: boolean;
 };
 
 /**

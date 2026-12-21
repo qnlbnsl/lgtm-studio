@@ -1,6 +1,6 @@
 // The Import dashboard is derived from the board, discovery and the selected
 // capabilities. Unknown denominators never become zero percent.
-import { scopeWork, type Capability, type Estimate, type Scope, type Work } from './progress-scope.ts';
+import { scopeWork, type Capability, type Decision, type Estimate, type Scope, type Work } from './progress-scope.ts';
 
 export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
@@ -21,6 +21,7 @@ export interface ProgressInput extends Scope {
 export interface ProgressItem {
   id: string; state: ItemState; title: string;
   done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
+  reason?: 'stale' | 'pending' | 'interrupted' | 'deferred';
   stage?: string; detail?: string; who?: string; route?: string; request?: boolean; requests?: RequestInput[];
   part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
   leftKind?: string; answer?: string; component?: boolean; asYouGo?: boolean;
@@ -31,7 +32,7 @@ export interface Overall {
   basis: 'tasks' | 'estimated' | 'selected' | 'mixed' | 'empty';
 }
 export interface MeasureRow { id: MeasureId; count: number; total?: number; pct?: number }
-export interface ProgressModel { groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
+export interface ProgressModel { decision?: Decision; groups: ProgressGroup[]; overall: Overall | null; loading: boolean }
 
 const OK = new Set(['reported', 'reused', 'mapped']);
 const BAD = new Set(['failed', 'interrupted', 'blocked']);
@@ -62,7 +63,24 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.done = primary.count;
       item.total = primary.total;
       item.pct = primary.pct;
-      if (!row.sprintIds && primary.count > 0) item.state = primary.pct === 100 ? 'done' : 'run';
+    }
+    if (!row.sprintIds && row.kind === 'tests') {
+      if (row.testingStage === 'configure') item.state = 'done';
+      if (row.testingStage === 'deferred') { item.state = 'done'; item.reason = 'deferred'; }
+      if (row.testingStage === 'baseline') {
+        if (row.runState === 'running') item.state = 'run';
+        else if (row.runState === 'passed' || row.runState === 'failed') item.state = 'done';
+        else if (row.runState && row.runState !== 'queued') { item.state = 'unresolved'; item.reason = 'interrupted'; }
+      }
+    }
+    if (row.stale || (finished && row.kind === 'interface' && primary?.total !== undefined && primary.count < primary.total)) {
+      item.state = 'unresolved';
+      item.reason = 'stale';
+      item.stage = undefined;
+    } else if (row.pending || (finished && !primary)) {
+      item.state = blocked ? 'blocked' : 'unresolved';
+      item.reason = 'pending';
+      item.total = item.pct = undefined;
     }
   } else if (row.counts && row.counts.total > 0) {
     item.done = row.counts.done;
@@ -82,7 +100,7 @@ function summary(items: ProgressItem[], agents: number): Overall | null {
   const basis = estimated ? 'estimated' : !hasCapability ? 'tasks' : items.every(x => x.capability) ? 'selected' : 'mixed';
   const result: Overall = { basis, done, total, agents, deliverables: items.length, deliverablesDone: items.filter(x => x.state === 'done').length };
   if (items.every(x => x.total === 0)) result.basis = 'empty';
-  if (!total || items.some(x => x.capability && x.total === undefined)) return result;
+  if (!total || items.some(x => x.capability && (x.total === undefined || x.reason === 'stale' && x.done === x.total))) return result;
   if (estimated) {
     // The midpoint weights work by estimated elapsed minutes. It does not
     // predict a finish time for concurrent assignments.
@@ -109,7 +127,7 @@ export function buildProgress(input: ProgressInput): ProgressModel {
     const asks = input.requests.filter(r => row.phaseId !== 'done' && r.sprintId && row.sprintIds?.includes(r.sprintId) && !attached.has(r.id));
     asks.forEach(r => attached.add(r.id));
     const item = deliverable(row, asks);
-    (item.state === 'done' ? done : item.state === 'blocked' ? needs : running).push(item);
+    (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
     return item;
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
@@ -119,5 +137,5 @@ export function buildProgress(input: ProgressInput): ProgressModel {
   const left: ProgressItem[] = leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer, component: x.component, asYouGo: x.asYouGo }));
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
     .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
-  return { groups, overall: summary(items, input.agentsWorking), loading: !input.loaded };
+  return { ...(input.decision && { decision: input.decision }), groups, overall: summary(items, input.agentsWorking), loading: !input.loaded };
 }

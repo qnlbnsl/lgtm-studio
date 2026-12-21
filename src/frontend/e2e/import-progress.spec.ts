@@ -1,3 +1,7 @@
+import { create } from '@bufbuild/protobuf';
+import { ImportPart } from '@lgtm/api/checkouts';
+import { ImportExtras_Path } from '@lgtm/api/projects';
+import { ImportProgressPartSchema } from '@lgtm/api/work';
 import { expect } from '@playwright/test';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -7,9 +11,12 @@ import { serveWebsite, test } from './support/repository-server';
 const PROJECT = 'importlgtm';
 
 // Unit 5 owns reachedStep(). Remove this annotation when its shell lands.
-test('the Import step lists what needs the owner and what is done, and hides what the data does not offer', async ({ page, website }, info) => {
+test.beforeEach(async ({}, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is designed for a laptop.');
   test.fixme(true, 'The unit 5 shell must land before the desktop stepper can reach Import.');
+});
+
+test('the Import step lists questions and discovery without inventing measurements', async ({ page, website }, info) => {
   const web = await serveWebsite(website);
   try {
     await page.goto(web.origin + `/?sample=1#/p/${PROJECT}/center/discover`);
@@ -41,6 +48,45 @@ test('the Import step lists what needs the owner and what is done, and hides wha
     await expect(step).not.toContainText('%');
     await expect(step).not.toContainText(/tokens?\b/i);
     await page.screenshot({ path: info.outputPath('import-progress.png') });
+  } finally {
+    await web.stop();
+  }
+});
+
+test('the desktop stepper opens a measured import with saved Extras and a deferred component', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    await page.goto(web.origin + `/?sample=1#/p/${PROJECT}/center/discover`);
+    await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
+    const open = page.getByRole('list', { name: 'Import steps', exact: true }).getByRole('button', { name: /Import$/ });
+    // The sample has already reached Import. Only its saved decision and
+    // measurements vary between fixtures. Navigation goes through the shell.
+    await expect(open).toBeEnabled();
+    await page.evaluate(({ project, extras, parts }) => {
+      const sample = window.lgtm.store.state.projects.find(p => p.id === project)!;
+      sample.importExtras = extras;
+      sample.sampleImportParts = parts;
+    }, {
+      project: PROJECT,
+      extras: { path: ImportExtras_Path.CHOOSE_NOW, suites: ['web'], cells: [
+        { component: 'apps/frontend', part: ImportPart.TESTS, selected: true },
+        { component: 'client', part: ImportPart.TESTS, selected: false },
+      ] },
+      parts: [create(ImportProgressPartSchema, {
+        capability: ImportPart.TESTS, component: 'apps/frontend', suite: 'web', directory: 'apps/frontend/tests',
+        testingStage: 'baseline', runState: 'running',
+        testsMapped: { count: 20 }, testsRun: { count: 12, total: 20, totalKnown: true },
+      })],
+    });
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+    const running = step.getByRole('list', { name: 'Running', exact: true });
+    await expect(running).toContainText('Test suites · Frontend');
+    await expect(running.locator('[data-measure="tests_mapped"]')).toContainText('20');
+    await expect(running.locator('[data-measure="tests_run"]')).toContainText('12 of 20 (60%)');
+    await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
+    await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
   } finally {
     await web.stop();
   }

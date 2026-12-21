@@ -288,6 +288,11 @@ message lgtm.v1.ImportProgressPart
   6 tests_mapped lgtm.v1.ImportMeasure
   7 tests_run lgtm.v1.ImportMeasure
   8 screen_id string
+  9 capability lgtm.v1.ImportPart
+  10 component string
+  11 testing_stage string
+  12 run_state string
+  13 acceptance_stale bool
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure
