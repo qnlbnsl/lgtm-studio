@@ -12,7 +12,7 @@ window.X = (function () {
       upkeep: 'Each change waits for its checks. The index is refreshed as coverage changes.',
       later: 'Agents still run any test you ask for. <span class="mono">/import</span> adds the index and workflows later.' },
     ui: { t: 'User interface', i: 'palette',
-      creates: 'Design references for the selected screens, their states and components.',
+      creates: 'The design file in OpenPencil: components, every selected screen and state, and the flows between them.',
       during: 'Agents compare new work with that baseline and flag differences nobody asked for.',
       upkeep: 'Interactive previews take longer to prepare and are refreshed after an intended design change.',
       later: 'Screens can be imported one area at a time, such as only sign-in and what it depends on.' },

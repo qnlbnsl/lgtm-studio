@@ -5,7 +5,8 @@
 This plan turns the import wizard design into work units.
 The design is [the brief](brief.md) together with [the mockups](mockups/index.html).
 Where this plan and the brief disagree, this plan is newer and wins.
-The import process itself is not settled yet, and a later decision may change units 5 to 8.
+The user interface part of the import is described in [its own design](ui-import.md).
+It replaces the old screen recording, and it changes the meaning of units 7 and 8.
 
 ## How the work reaches the base branch
 
@@ -16,6 +17,7 @@ The team branch merges into `dev` through one pull request, which waits for the 
 After that merge, the owner's stack is reloaded and the acceptance check below runs.
 
 Each unit has one builder and one reviewer from the other model vendor.
+On 2026-12-20 the builders are Claude Sonnet 5.5 agents, and the reviewers run on Codex.
 No separate plan document or plan review is written per unit, following the owner's decision of 2026-11-30.
 Units in the same wave own separate files, so they can run side by side.
 
@@ -53,6 +55,11 @@ The owner decided these on 2026-12-20.
 - The old import path, where the Repository agent turns into an Import agent, is removed.
   Each unit removes the old code its new code replaces.
   A separate agent handles the wider removal of old code.
+- The user interface import fills the design file in OpenPencil with components, every screen and state, and the flows between them.
+  It also makes previews work, meaning the product running with sample data.
+  A capture program makes the copy, and agents direct it with short page scripts.
+  See [the user interface import](ui-import.md).
+- Flows become real prototype links, added to OpenPencil.
 - Screens are designed for a laptop only.
 
 The brief asked for a share of the weekly allowance, for `/import`, and for flagging every change on return.
@@ -111,14 +118,14 @@ This unit touches the contract and the server.
 
 - The scan reply gains an elapsed-time range and a complexity score for each part of the import.
 - A part's estimate multiplies a count from the scan by a fixed rate.
-- The first rates come from Studio's records of one repository, read on 2026-12-20:
+- The first rates come from Studio's records of one repository and from the capture test runs, all on 2026-12-20:
 
 | Part | Rough rate |
 |---|---|
 | Discovery | about 2 minutes per 1,000 files |
 | Repository guide | about 80 minutes |
 | Tests | about 3 minutes of machine time per 100 tests |
-| Screens | about 40 minutes per screen |
+| Screens | about 3 to 8 minutes per screen with the capture program |
 
 - The builder first checks which counts the scan already reports.
   A count the scan lacks is added to the scan.
@@ -151,6 +158,7 @@ This unit touches the website and does not depend on the import.
 **Unit 7. The Extras step.**
 
 - Build the grid, the side panel for each cell, the As you go path and the Skip extras button, following the mockups.
+- A User interface cell means copying that component's screens or parts into the design file, as [the user interface import](ui-import.md) describes.
 - The grid's selection answers the existing questions about tests, design and previews.
 - As you go is stored as a setting of the import project.
 
@@ -158,7 +166,7 @@ This unit touches the website and does not depend on the import.
 This unit is the least defined, so it starts with a short design inside the unit.
 
 - When a task runs a test that the index does not hold, the test is registered through the existing `register_tests`.
-- When a task is about to change a screen that has no record, the screen is recorded first.
+- When a task is about to change a screen that is not in the design file, the capture program copies it in first.
 - Both additions land in that task's own pull request.
 - The import project keeps the count of what was added.
 
@@ -167,6 +175,29 @@ This unit is the least defined, so it starts with a short design inside the unit
 - Group the work into Needs you, Running, Done and Not in this import.
 - Build the groups from the discovery parts and the open requests.
 - Pair each percentage with the work it measures, using the existing staging of test and mockup imports.
+
+### Units that run beside the waves
+
+**Unit 10. Prototype links in OpenPencil.**
+
+- OpenPencil 0.17 stores prototype interactions in its file format, but nothing creates, reads or shows them.
+- The unit models them, adds tools to create, remove and list links, and shows a link in the editor.
+- It is built as patches applied when Studio builds the editor image, like the existing patches.
+- It started on 2026-12-20, beside wave 1.
+
+**Unit 11. The capture library and the checks.**
+
+- The capture program and the check script move from the test run into Studio.
+- The client runs the capture against the preview, and the server writes the design file.
+- New tables hold components, screens, flows and check results, keyed by stable source keys.
+- The check runs the four comparators and the review entries that [the user interface import](ui-import.md) describes.
+- It starts when the test run's fourth round reports.
+
+**Unit 12. Reliable previews.**
+
+- Every capture needs the product running with sample data, and past imports failed there.
+- The unit starts from Studio's records of past preview launches and observations, and makes a failed preview report its reason plainly.
+- It comes before unit 11 in a real import.
 
 ## How each unit is checked
 
@@ -186,19 +217,30 @@ Discovery, the scan and as-you-go recording run on the client that holds the rep
 The server stores the import project, the estimates and the records in every mode.
 In the multi-node modes, the Start importing panel names the machine that holds the repository.
 
+## Status on 2026-12-20
+
+- Wave 1, units 1 to 4, started on 2026-12-20, each on its own branch from `feat/import-wizard`.
+- Unit 10 started on the same day.
+- The capture test run is on the branch `spike/ui-capture`, and it is not merged.
+  - Round 1 copied Studio's sign-in and settings pages into a design file in 38 seconds, with text kept as text and working components and instances.
+  - Round 2 copied the live Command center of Studio's own repository, and every item passed.
+    It confirmed the fixes for missing borders, rotated icons, doubled text, instance fonts and ligatures.
+  - Round 3 copied two screens of a product with a heavy user interface, launched from its mockups with test data.
+    The remaining differences came from the design tool's copy of a font.
+  - A flat limit of 0.5 percent changed pixels passed screens with real defects, which led to the several comparators in [the user interface import](ui-import.md).
+  - Round 4 adds those comparators, truncated text, the product's own fonts, and a flow of three screens.
+
 ## Risks
 
 - Unit 8 is the least known, and it may need more than one unit.
-- Recording screens cost about 230 agents for 32 screens in the one measured import.
-  Both the screen estimates and As you go depend on that cost, so the import process may need its own fix first.
+- Text widths depend on the exact font build, so the capture loads each product's own font files into the design tool.
+- The comparators flag many regions on text, and most of those are noise.
+  Their limits are calibrated on captures they have not seen, and only a disagreement reaches an agent.
 - The removal of old code in units 1 and 2 may collide with the separate removal work.
   Whichever agent touches a file first owns it.
 
 ## Questions that are still open
 
-- Which vendor builds and which reviews.
-  The decision of 2026-12-06 gave building and reviewing to Codex, and it may have changed.
-- Whether the work runs in Herdr workers or inside Studio itself.
 - Whether the owner can mix paths on the Extras step, such as some extras now and the rest as you go.
 - Which path the Extras step opens on.
 - Whether the Deliverables tab stays beside the Import center or folds into it.

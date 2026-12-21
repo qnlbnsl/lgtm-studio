@@ -15,14 +15,15 @@ window.D = (function () {
       later: `Agents still run ${m('pnpm test')} when asked, which runs all 214 tests in about 3 minutes. A regression shows at review instead of during the task.`,
       conf: `High. Measured on 31 imports that used Vitest.` },
     'web:ui': {
-      how: [`Builder 2 starts the website from a worktree on Workstation with sample data.`,
-            `It opens each of the 38 screens and records its states, such as empty, loaded, loading and error.`,
-            `6 screens sit behind sign-in. Studio asks you once for a test account.`,
-            `The Reviewer checks each record against the code and the UI kit, and asks where they disagree.`],
-      repo: `One pull request adds a record for each screen: its states, screenshots and the components it uses. No source file changes.`,
-      gain: `When an agent changes Checkout, the Reviewer compares the result with the recorded states and flags differences the task did not ask for.`,
-      upkeep: `Interactive previews take longer to prepare than screenshots. A pull request that changes a screen on purpose updates its record.`,
-      later: `Agents still build and change screens, with nothing recorded to compare against. You can import one area later, such as only sign-in and what it depends on.`,
+      how: [`Studio starts a preview of the website on Workstation with sample data.`,
+            `A capture program copies each of the 38 screens and its states into the design file in OpenPencil, built from the UI kit's components.`,
+            `An agent writes a short script per page that names the components and states. It links the screens into flows.`,
+            `Four comparators check each component and screen against the browser. An agent decides only where they disagree.`,
+            `6 screens sit behind sign-in. Studio asks you once for a test account.`],
+      repo: `One pull request adds the design file and the preview settings. No source file changes.`,
+      gain: `Design work starts in OpenPencil from the real screens. A mockup built from an approved design is compared with its frames automatically.`,
+      upkeep: `A pull request that changes a screen on purpose updates its frames in place. Edits made in OpenPencil since the last import are kept.`,
+      later: `Agents still build and change screens, with no design to start from or compare against. You can import one area later, such as only sign-in and what it depends on.`,
       conf: `Low. 6 screens sit behind sign-in and were not reached, so their states are guessed from the routes.` },
     'api:tests': {
       how: [`Studio starts a disposable PostgreSQL 16 on Workstation from ${m('compose.yaml')}.`,
@@ -42,14 +43,15 @@ window.D = (function () {
       later: `The website tests still cover the UI kit indirectly, through the screens.`,
       conf: `High. A small, fast suite.` },
     'ui:ui': {
-      how: [`Builder 2 renders each of the 46 components in its variants from the UI kit's own stories.`,
-            `The Reviewer checks that each record matches the component's code.`],
-      repo: `One pull request adds a record for each component: its variants and a screenshot of each.`,
-      gain: `Screen records refer to these components, so a change to a component shows on every screen that uses it.`,
-      upkeep: `A pull request that changes a component on purpose updates its record.`,
-      later: `Screen records still show the components, but only in the states those screens use.`,
+      how: [`An agent lists the 46 components from the UI kit's source.`,
+            `The capture program draws each one as an OpenPencil component, with a variant for each state it can force, such as hover, focus and disabled.`,
+            `The comparators check each variant against the browser's render.`],
+      repo: `The design file gains a component library. No source file changes.`,
+      gain: `The screens in the design file are built from these components, so a change to a component shows on every screen that uses it.`,
+      upkeep: `A pull request that changes a component on purpose updates the component in place.`,
+      later: `Screens are still drawn, but their parts are plain frames instead of components.`,
       conf: `Medium. 9 components have no stories, so their variants are read from their props.`,
-      shared: `The website's screens use these components. With both selected, the components are recorded once.` },
+      shared: `The website's screens use these components. With both selected, the components are drawn once.` },
     'sdk:tests': {
       how: [`Builder 1 runs the 88 tests once with coverage on.`,
             `It maps each test to the exported function it covers.`],
@@ -76,9 +78,9 @@ window.D = (function () {
       how: ['Builder 1 runs the 3 tests once with coverage on.', 'It updates their entries in the index.'],
       repo: 'One pull request updates 3 entries in the test index.' },
     'ui:ui': { s: 1, t: [10, 15], u: [1, 2], what: 'TextField changed outside Studio', commits: ['5be07d1'],
-      affects: 'The recorded TextField has no error icon, and the code now draws one. Sign in, Checkout and Settings use it, so the Reviewer would flag the icon on those screens as an unasked change.',
-      how: ['Builder 2 records TextField again in its 6 variants.', 'The Reviewer checks the 3 screen records that use it and updates their states.'],
-      repo: 'One pull request updates the TextField record and 3 screen records.' },
+      affects: 'The TextField component has no error icon, and the code now draws one. Sign in, Checkout and Settings use it, so the Reviewer would flag the icon on those screens as an unasked change.',
+      how: ['The capture program draws TextField again in its 6 variants and updates the component in place.', 'The 3 screens that use it are compared again.'],
+      repo: 'One pull request updates the TextField component in the design file.' },
   };
   const NEW = { id: 'notify', t: 'Notify service', p: 'services/notify', i: 'megaphone', isNew: true, commits: ['c3d4e18'],
     tests: { s: 1, t: [10, 20], u: [1, 2], what: '24 Go tests', conf: 'high' }, ui: null, noui: 'No screens' };
@@ -95,11 +97,11 @@ window.D = (function () {
   const KEPT = {
     'web:tests': { when: '12 Dec', by: 'Pull request 212, Checkout retry fix, yesterday', note: 'added 3 tests to the index' },
     'api:tests': { when: '12 Dec', by: 'Pull request 207, Billing export, 3 days ago', note: 'moved 2 tests' },
-    'ui:ui': { when: '12 Dec', by: 'Pull request 212, Checkout retry fix, yesterday', note: 'updated the TextField record' },
-    'web:ui': { when: '12 Dec', part: [34, 38], by: 'Pull request 212, Checkout retry fix, yesterday', note: 'updated the Checkout records',
+    'ui:ui': { when: '12 Dec', by: 'Pull request 212, Checkout retry fix, yesterday', note: 'updated the TextField component' },
+    'web:ui': { when: '12 Dec', part: [34, 38], by: 'Pull request 212, Checkout retry fix, yesterday', note: 'updated the Checkout screens',
       rest: { what: '4 sign-in screens, 12 states', t: [25, 40], u: [2, 4], s: 2,
         list: ['Sign in · 3 states', 'Sign up · 4 states', 'Reset password · 3 states', 'Two-step code · 2 states'],
-        deps: `With what they depend on: AuthForm, TextField and Button, already recorded, and the ${m('/v1/sessions')} endpoint.` } },
+        deps: `With what they depend on: AuthForm, TextField and Button, already in the design file, and the ${m('/v1/sessions')} endpoint.` } },
   };
 
   const sec = (icon, title, body) => `<section class="d-sec"><h4>${ic(icon, 13)}${title}</h4>${body}</section>`;
@@ -113,7 +115,7 @@ window.D = (function () {
     const d = DETAIL[c.id + ':' + k];
     if (kept && !kept.part) return `<div class="d">${head}
       <div class="row"><span class="tag ok">${ic('circle-check', 12)}Imported ${kept.when}</span><span class="tag">${ic('refresh-cw', 11)}Current</span></div>
-      ${sec('git-pull-request', 'Kept current by your work', `<p>Every pull request from a project updates the records of the files it changes. Nothing is imported twice.</p>
+      ${sec('git-pull-request', 'Kept current by your work', `<p>Every pull request from a project updates the design file and test index for the files it changes. Nothing is imported twice.</p>
         <p class="muted">Last update: ${kept.by}, which ${kept.note}.</p>`)}
       ${sec('shield-check', 'What it does now', `<p>${d.gain}</p>`)}
       ${sec('wrench', 'Upkeep', `<p>${d.upkeep}</p>`)}</div>`;
@@ -121,8 +123,8 @@ window.D = (function () {
       <div class="row"><span class="tag ok">${ic('circle-check', 12)}${kept.part[0]} of ${kept.part[1]} screens imported</span><span class="tag">${ic('refresh-cw', 11)}Current</span></div>
       <div class="d-est">${cx(r.s)}<span>${ic('timer', 12)}<b>${dur(r.t)}</b></span></div>
       ${sec('list-checks', 'Not imported yet', `<ul class="d-list">${r.list.map(x => `<li>${ic('monitor', 13)}${x}</li>`).join('')}</ul><p class="muted">${r.deps}</p>`)}
-      ${sec('route', 'How Studio imports them', `<ol class="d-steps"><li>Builder 2 signs in with the test account you give once.</li><li>It records the 4 screens and their 12 states.</li><li>The Reviewer checks them against the code and the 3 recorded components.</li></ol>`)}
-      ${sec('git-pull-request', 'What changes in orbit-notes', `<p>One pull request adds 4 screen records. The 34 screens already recorded stay as they are.</p>`)}
+      ${sec('route', 'How Studio imports them', `<ol class="d-steps"><li>The preview signs in with the test account you give once.</li><li>The capture program copies the 4 screens and their 12 states into the design file, from the 3 components already there.</li><li>The comparators check them against the browser.</li></ol>`)}
+      ${sec('git-pull-request', 'What changes in orbit-notes', `<p>One pull request adds 4 screens to the design file. The 34 screens already there stay as they are.</p>`)}
       ${sec('git-pull-request', 'Kept current by your work', `<p class="muted">Last update to the 34: ${kept.by}, which ${kept.note}.</p>`)}
       <button class="btn ${on ? '' : 'primary'} d-btn">${on ? `${ic('minus', 14)}Remove from this import` : `${ic('plus', 14)}Import the 4 sign-in screens`}</button></div>`; }
     return `<div class="d">${head}

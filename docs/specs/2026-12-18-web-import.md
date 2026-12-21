@@ -1,5 +1,7 @@
 # Importing an existing web application
 
+> Replaced in part on 2026-12-20. The user interface part of an import now copies the running product into the design file in OpenPencil. See [the user interface import](2026-12-20-import-wizard/ui-import.md). This document records the earlier design.
+
 Design discussion, 2026-12-18. Case 01 of the [import questionnaire](2026-12-18-import-questionnaire.md).
 
 Use the [shared import workflow](2026-12-18-import-workflow.md) for the setup check, basic setup, parallel assignments, recovery and delivery.

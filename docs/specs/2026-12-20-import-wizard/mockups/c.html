@@ -114,7 +114,7 @@ let mode = location.hash.includes('go') ? 'go' : 'now';
 const GO = {
   tests: { t: 'Tests', i: 'test-tube-diagonal', when: 'When an agent runs or asks for a test, Studio maps it to the files it covers and adds it to the workflows.',
     comps: ['Frontend', 'API server', 'UI kit', 'SDK'], per: 'per suite, the first time', cost: ['2–6 min', '0.2–0.6%'] },
-  ui: { t: 'User interface', i: 'palette', when: 'When an agent changes a screen or a component, Studio records it before the change, so the review compares against the screen as it was.',
+  ui: { t: 'User interface', i: 'palette', when: 'When an agent changes a screen or a component, Studio copies it into the design file before the change, so the result is compared with the screen as it was.',
     comps: ['Frontend', 'UI kit'], per: 'per screen, the first time', cost: ['3–6 min', '0.3–0.5%'] },
 };
 const goOn = { tests: true, ui: true };
@@ -123,11 +123,11 @@ const goDetail = (k) => { const g = GO[k]; return `<div class="d"><div class="d-
   <div class="row">${goOn[k] ? `<span class="tag accent">${ic('check', 12)}On</span>` : `<span class="tag outline">Off</span>`}</div>
   <div class="d-est"><span>${ic('timer', 12)}<b>${g.cost[0]}</b></span><span>${g.per}</span></div>
   <section class="d-sec"><h4>${ic('route', 13)}How it works</h4><ol class="d-steps">${k === 'ui'
-    ? '<li>A task touches a screen or component that has no record.</li><li>Before changing it, the builder records its current states.</li><li>The Reviewer compares the result with that record.</li>'
+    ? '<li>A task touches a screen or component that is not in the design file.</li><li>Before changing it, the capture program copies its current states into the design file.</li><li>The comparators check the result against those frames.</li>'
     : '<li>A task runs a test, or you ask for one, that is not in the index.</li><li>Studio runs it once with coverage on and maps it to the files it covers.</li><li>From then on, changes to those files run it.</li>'}</ol></section>
-  <section class="d-sec"><h4>${ic('git-pull-request', 13)}What changes in orbit-notes</h4><p>Each record lands in the pull request of the work that touched it. There is no separate import pull request.</p></section>
+  <section class="d-sec"><h4>${ic('git-pull-request', 13)}What changes in orbit-notes</h4><p>Each addition lands in the pull request of the work that touched it. There is no separate import pull request.</p></section>
   <section class="d-sec"><h4>${ic('shield-check', 13)}What you get</h4><p>${k === 'ui' ? 'The screens you actually work on get a baseline, starting with the first change.' : 'The tests near your work run on every change to their files, starting with the first time they run.'}</p></section>
-  <section class="d-sec"><h4>${ic('clock', 13)}Compared with importing now</h4><p>${k === 'ui' ? 'Screens nobody touches stay unrecorded, so a change that reaches them through a shared component is not compared.' : 'Tests nobody runs stay out of the index, so a change elsewhere does not run them.'} The cost is spread over the tasks instead of paid up front.</p></section>
+  <section class="d-sec"><h4>${ic('clock', 13)}Compared with importing now</h4><p>${k === 'ui' ? 'Screens nobody touches stay out of the design file, so a change that reaches them through a shared component is not compared.' : 'Tests nobody runs stay out of the index, so a change elsewhere does not run them.'} The cost is spread over the tasks instead of paid up front.</p></section>
   <section class="d-sec"><h4>${ic('layers', 13)}Where it applies</h4><p>${g.comps.join(', ')}.</p></section>
   <button class="btn ${goOn[k] ? '' : 'primary'} d-btn" id="gobtn">${goOn[k] ? `${ic('minus', 14)}Turn off` : `${ic('plus', 14)}Turn on`}</button></div>`; };
 const skip = `<div class="foot-row"><button class="btn ghost sm">Skip extras</button></div>`;
