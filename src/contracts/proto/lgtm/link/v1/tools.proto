@@ -1676,12 +1676,15 @@ message StartProjectResult {
   lgtm.v1.ModelResolution model_resolution = 7;
 }
 
-// ListProjectsRequest asks for the repository's work and import projects that are not archived.
-message ListProjectsRequest {}
+// ListProjectsRequest asks for the repository's work and import projects.
+message ListProjectsRequest {
+  // Include archived projects alongside active ones. Deleted projects are always excluded.
+  bool include_archived = 1;
+}
 
 // ListProjectsResult lists the repository's work and import projects.
 message ListProjectsResult {
-  // Each work or import project of the repository that is not archived.
+  // Each matching work or import project of the repository.
   repeated ProjectSummary projects = 1;
 }
 
@@ -1699,6 +1702,8 @@ message ProjectSummary {
   ProjectMergeState merge_state = 5;
   // True when the caller started the project.
   bool started_by_caller = 6;
+  // True when the project is archived.
+  bool archived = 7;
 }
 
 // ReadProjectRequest names one work or import project of the caller's repository.

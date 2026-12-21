@@ -1355,8 +1355,10 @@ type StartAgent struct {
 	ImportWorker bool `protobuf:"varint,95,opt,name=import_worker,json=importWorker,proto3" json:"import_worker,omitempty"`
 	// On resume only, verify the saved checkout against its original repository before launch.
 	CheckoutRecovery *CheckoutRecovery `protobuf:"bytes,96,opt,name=checkout_recovery,json=checkoutRecovery,proto3" json:"checkout_recovery,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// A previously started import lead may reopen its recorded branch at a descendant of the selected commit.
+	RecoverImportBranch bool `protobuf:"varint,97,opt,name=recover_import_branch,json=recoverImportBranch,proto3" json:"recover_import_branch,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1653,6 +1655,13 @@ func (x *StartAgent) GetCheckoutRecovery() *CheckoutRecovery {
 		return x.CheckoutRecovery
 	}
 	return nil
+}
+
+func (x *StartAgent) GetRecoverImportBranch() bool {
+	if x != nil {
+		return x.RecoverImportBranch
+	}
+	return false
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4583,7 +4592,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xf4\x0e\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xa8\x0f\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4629,7 +4638,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\tmap_tools\x18] \x01(\bR\bmapTools\x12\x1b\n" +
 	"\tteam_lead\x18^ \x01(\bR\bteamLead\x12#\n" +
 	"\rimport_worker\x18_ \x01(\bR\fimportWorker\x12K\n" +
-	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecoveryB\x0f\n" +
+	"\x11checkout_recovery\x18` \x01(\v2\x1e.lgtm.link.v1.CheckoutRecoveryR\x10checkoutRecovery\x122\n" +
+	"\x15recover_import_branch\x18a \x01(\bR\x13recoverImportBranchB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

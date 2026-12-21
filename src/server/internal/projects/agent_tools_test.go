@@ -144,7 +144,7 @@ FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND a.id
 		var read projects.AgentProject
 		var foreign, own error
 		if err := agentToolCall(t, f, func(ctx context.Context, tx *store.Tx) (err error) {
-			if list, err = projects.AgentProjects(ctx, tx, repo); err != nil {
+			if list, err = projects.AgentProjects(ctx, tx, repo, false); err != nil {
 				return err
 			}
 			if read, err = projects.AgentProjectOf(ctx, tx, repo, started.ProjectID); err != nil {
@@ -189,7 +189,7 @@ INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1,
 		}
 		var list []projects.AgentProject
 		if err := agentToolCall(t, f, func(ctx context.Context, tx *store.Tx) (err error) {
-			list, err = projects.AgentProjects(ctx, tx, repo)
+			list, err = projects.AgentProjects(ctx, tx, repo, false)
 			return err
 		}); err != nil || len(list) != 1 || list[0].ID != owners.GetProjectId() {
 			t.Fatalf("An archived project must leave the list, got %+v and %v.", list, err)

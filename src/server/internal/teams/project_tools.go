@@ -54,7 +54,7 @@ var (
 // *agents.WorkerRefusal.
 type Repositories interface {
 	StartProject(ctx context.Context, tx *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error)
-	ListProjects(ctx context.Context, tx *store.Tx, repositoryID string) ([]projects.AgentProject, error)
+	ListProjects(ctx context.Context, tx *store.Tx, repositoryID string, includeArchived bool) ([]projects.AgentProject, error)
 	ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error)
 	StopProject(ctx context.Context, tx *store.Tx, projectID string) error
 	MergeProject(ctx context.Context, tx *store.Tx, repositoryID, projectID, message string) (linkv1.MergeProjectOutcome, error)
@@ -173,7 +173,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartProject{StartProject: result}}, nil
 
 	case *linkv1.CallToolRequest_ListProjects:
-		list, err := repositories.ListProjects(ctx, tx, repositoryID)
+		list, err := repositories.ListProjects(ctx, tx, repositoryID, tool.ListProjects.GetIncludeArchived())
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +181,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		for _, project := range list {
 			result.Projects = append(result.Projects, &linkv1.ProjectSummary{
 				ProjectId: project.ID, Name: project.Name, LeadState: storedWorkerState(project.LeadState),
-				Branch: project.Branch, MergeState: projectMergeState(project.Merge),
+				Branch: project.Branch, MergeState: projectMergeState(project.Merge), Archived: project.Archived,
 				StartedByCaller: project.StartedBy != nil && *project.StartedBy == caller.id,
 			})
 		}
@@ -451,8 +451,8 @@ func (r serviceRepositories) StartProject(ctx context.Context, tx *store.Tx, sta
 	return r.projects.StartAgentProject(ctx, tx, start)
 }
 
-func (r serviceRepositories) ListProjects(ctx context.Context, tx *store.Tx, repositoryID string) ([]projects.AgentProject, error) {
-	return projects.AgentProjects(ctx, tx, repositoryID)
+func (r serviceRepositories) ListProjects(ctx context.Context, tx *store.Tx, repositoryID string, includeArchived bool) ([]projects.AgentProject, error) {
+	return projects.AgentProjects(ctx, tx, repositoryID, includeArchived)
 }
 
 func (r serviceRepositories) ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error) {

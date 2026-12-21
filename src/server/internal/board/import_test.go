@@ -9,6 +9,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -76,13 +77,16 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
-	for _, scenario := range []string{"local", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal"} {
+	for _, scenario := range []string{"local", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal", "personal-fast-forward", "personal-retry-local"} {
 		t.Run(scenario, func(t *testing.T) {
 			delivery := scenario
 			var f *fixture
-			if delivery == "personal" {
+			if strings.HasPrefix(delivery, "personal") {
 				f = personalWorkflow(t)
-				delivery = "local"
+				delivery = strings.TrimPrefix(delivery, "personal-")
+				if delivery == "personal" {
+					delivery = "local"
+				}
 			} else {
 				f = newFixture(t)
 			}
@@ -101,8 +105,9 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  CREATE TABLE thread_items(agent_id text,text text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
- CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text);
- INSERT INTO repository_imports VALUES('r1','importing');
+ ALTER TABLE projects ADD COLUMN folder_id text DEFAULT 'original';
+ CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,folder_id text,commit_id text DEFAULT '',basic_base text DEFAULT '');
+ INSERT INTO repository_imports(repository_id,state,folder_id) VALUES('r1','importing','original');
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
  UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
 				if err != nil {
@@ -375,6 +380,10 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						t.Fatal("expected exactly one automatic delivery attempt")
 					}
 					if delivery == "retry-local" {
+						var commit string
+						if err := tx.QueryRow(ctx, "SELECT commit_id FROM repository_imports WHERE repository_id='r1'").Scan(&commit); err != nil || commit != "" {
+							t.Fatal("Unmerged setup was marked saved", commit, err)
+						}
 						head = strings.Repeat("b", 40)
 						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err == nil || attempts != 1 {
 							t.Fatal("changed branch passed review")
@@ -387,6 +396,10 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					current, _, err := readStage(ctx, tx, "p1")
 					if err != nil || current.PhaseID != "handover" || published {
 						t.Fatalf("failed local completion %v %v", current, err)
+					}
+					var folder, commit string
+					if err := tx.QueryRow(ctx, "SELECT folder_id,commit_id FROM repository_imports WHERE repository_id='r1' AND state='ready'").Scan(&folder, &commit); err != nil || folder != "original" || commit != head {
+						t.Fatal("Local handover lost the verified setup", folder, commit, err)
 					}
 					return nil
 				}
@@ -430,6 +443,20 @@ func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
 	for _, s := range []string{"all good", `{"pass":true}`, `{"pass":true,"evidence":"yes","findings":[]}`, `{"pass":true,"required":1,"passed":1,"findings":["missing"],"evidence":"oops"}`, `{"pass":true,"required":1,"passed":1,"findings":[],"evidence":"checked","unchecked":4}`} {
 		if pass, _, _ := reviewVerdict(acceptance.Checks("s", "Check all", ""), s); pass {
 			t.Errorf("accepted %q", s)
+		}
+	}
+}
+
+func TestImportRegistrationStatements(t *testing.T) {
+	for _, tc := range []struct{ item, tag, seed, outcome string }{
+		{importscope.Design, "[design:*]", "The design record includes", "Studio lists the agreed design source."},
+		{importscope.Screens, "[screens:1]", "The inventory covers", "Studio lists the agreed screens with realistic sample data."},
+		{importscope.Screens, "[components:linked]", "Each component follows", "Each component links to its source, interactive demo and screens."},
+	} {
+		seeded := importStatement(tc.item)
+		revised := preserveRegistration(seeded, "The app reflects the agreed design.")
+		if strings.HasPrefix(seeded, "Record ") || !strings.Contains(seeded, tc.tag+" "+tc.seed) || !strings.Contains(revised, tc.tag+" "+tc.outcome) {
+			t.Fatalf("Missing acceptance outcome for %s: %s / %s", tc.tag, seeded, revised)
 		}
 	}
 }

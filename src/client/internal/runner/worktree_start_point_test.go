@@ -260,6 +260,45 @@ func TestImportReplacementKeepsArchivedCheckout(t *testing.T) {
 	}
 }
 
+func TestImportWorktreeResumesAdvancedBranch(t *testing.T) {
+	for _, branch := range []string{"lgtm-studio-import", "lgtm-studio-import-0190a000-0000-7000-8000-000000000001"} {
+		f := newWorktreeFixture(t)
+		req := f.request(branch)
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+		initial, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if initial == nil {
+			t.Fatal(reason)
+		}
+		initial.Dir.Close()
+		f.run(t, initial.Path, "commit", "--allow-empty", "-m", "Guide")
+		tip := f.run(t, initial.Path, "rev-parse", "HEAD")
+		if !removeWorktree(f.workspace, req.AgentId, initial.Path) {
+			t.Fatal("worktree retained")
+		}
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("first launch accepted an advanced branch")
+		}
+		req.RecoverImportBranch = true
+		resumed, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if resumed == nil {
+			t.Fatal(reason)
+		}
+		resumed.Dir.Close()
+		if f.run(t, resumed.Path, "rev-parse", "HEAD") != tip {
+			t.Fatal("lost the guide commit")
+		}
+		if !removeWorktree(f.workspace, req.AgentId, resumed.Path) {
+			t.Fatal("worktree retained")
+		}
+		f.run(t, f.lead, "branch", "-f", branch, f.first)
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("resumed an unrelated branch")
+		}
+	}
+}
+
 func TestImportWorktreePinsExistingBranch(t *testing.T) {
 	f := newWorktreeFixture(t)
 	const branch = "lgtm-studio-import"

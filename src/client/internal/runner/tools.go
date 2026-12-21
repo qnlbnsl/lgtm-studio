@@ -1427,7 +1427,7 @@ func (s toolScope) names() []string {
 			return s.teamLead
 		case "record_mocks", "reply_on_mockup":
 			return s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
-		case "ask_owner", "run_tests":
+		case "ask_owner", "run_tests", "read_test_run":
 			return s.importWorker || (s.importLead && s.teamLead)
 		case browserTabTool:
 			return s.importLead || s.importWorker
@@ -1477,6 +1477,15 @@ func (s toolScope) definitions() []map[string]any {
 	list := []map[string]any{}
 	for _, definition := range toolDefinitions() {
 		if name, _ := definition["name"].(string); slices.Contains(names, name) {
+			if s.repositoryChat && name == "post" {
+				definition["description"] = "Post to one active project lead in this repository with to_project_id. A question with needs_reply opens a request. Check wake_outcomes for refusals."
+				schema := definition["inputSchema"].(map[string]any)
+				properties := schema["properties"].(map[string]any)
+				for _, key := range []string{"to_agent_ids", "to_team", "to_lead", "to_owner"} {
+					delete(properties, key)
+				}
+				schema["required"] = append(schema["required"].([]string), "to_project_id")
+			}
 			list = append(list, definition)
 		}
 	}
@@ -1740,8 +1749,10 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"merge_target": text(255, "The branch that the project merges into. Absent for the repository's main branch."),
 			"plan_goal_id": str("A line of the plan that the project carries. Absent without one."),
 		}, "goal")},
-		{"list_projects", object("List each work or import project of your repository that is not archived, with its identifier, name, "+
-			"the lead's state, its branch, the state of its merge, and whether you started it.", map[string]any{})},
+		{"list_projects", object("List work and import projects of your repository with their identifiers, names, archive status, "+
+			"lead states, branches, merge states and whether you started them. By default only active projects appear.", map[string]any{
+			"include_archived": map[string]any{"type": "boolean", "description": "Include archived projects to find a project to restore or delete."},
+		})},
 		{"read_project", object("Read a work or import project: the lead's state, active turn and failure, the branch, the folder of its "+
 			"worktree, the merge target, the state of its merge with its commit or its conflicted files, the lead's last answer, "+
 			"and each worker.", project, "project_id")},

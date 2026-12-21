@@ -81,6 +81,13 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 		if err != nil {
 			return err
 		}
+		read := &link.ReadTestRunRequest{RunId: result.RunId}
+		if _, err := f.part.ReadTestRun(ctx, tx, worker, read); err == nil {
+			t.Fatal("An import worker read the baseline")
+		}
+		if _, err := f.part.ReadTestRun(ctx, tx, f.agent, read); err != nil {
+			t.Fatalf("The import lead could not read its baseline: %v", err)
+		}
 		var failed string
 		if err := tx.QueryRow(ctx, "SELECT failed_baseline_commit FROM import_options WHERE project_id=$1", f.project).Scan(&failed); err != nil || failed != "" {
 			t.Fatal("Successful retry retained failure", failed, err)

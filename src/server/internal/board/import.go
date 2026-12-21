@@ -75,9 +75,26 @@ func preserveRegistration(old, updated string) string {
 		}) {
 			continue
 		}
-		updated += "\n- " + tag + " Verify this registration in Studio."
+		outcome := "Studio lists the agreed screens with realistic sample data."
+		switch {
+		case strings.HasPrefix(tag, "[design:"):
+			outcome = "Studio lists the agreed design source."
+		case strings.HasPrefix(tag, "[components:"):
+			outcome = "Each component links to its source, interactive demo and screens."
+		}
+		updated += "\n- " + tag + " " + outcome
 	}
 	return updated
+}
+
+func importStatement(item string) string {
+	switch item {
+	case importscope.Design:
+		return "Studio records the design sources.\n- [design:*] The design record includes the existing file and its supporting sources."
+	case importscope.Screens:
+		return "The mockups use realistic sample data.\n- [screens:1] The inventory covers the actual screens and states. Each agreed sample page opens in Studio with realistic data.\n- [components:linked] Each component follows the approved strategy and links to its source, interactive demo and screens. The controls work with sample data."
+	}
+	return item
 }
 
 // The approved proposal is a draft. A separate owner action agrees the exact
@@ -91,12 +108,7 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 		return err
 	}
 	for n, item := range items {
-		switch item {
-		case importscope.Design:
-			item += ".\n- [design:*] Record the existing design file and supporting sources in Studio."
-		case importscope.Screens:
-			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data.\n- [components:linked] Use the approved component strategy with sample data. Link each component to its source, interactive demo and screens. Verify the controls in the recorded pages."
-		}
+		item = importStatement(item)
 		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
 		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {
 			return err
@@ -261,6 +273,18 @@ func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, 
 	b.deliverLocal = deliver
 }
 
+// Both the first fast-forward and an owner retry confirm the exact checkout
+// and commit. A separately saved setup must keep its own provenance.
+func (b *Board) finishLocalImport(ctx context.Context, tx *store.Tx, p project, head string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
+SELECT repository_id,folder_id,'ready',$2 FROM projects WHERE id=$1
+ON CONFLICT(repository_id) DO UPDATE SET state='ready',folder_id=excluded.folder_id,commit_id=excluded.commit_id
+WHERE repository_imports.commit_id='' AND repository_imports.basic_base=''`, p.ID, head); err != nil {
+		return err
+	}
+	return b.promoteSettings(ctx, tx, p.ID)
+}
+
 func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	var local bool
 	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_local_delivery WHERE project_id=$1)", id).Scan(&local)
@@ -310,7 +334,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		if local && b.deliverLocal != nil {
 			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
 			if err == nil && out.localMerged {
-				err = b.promoteSettings(ctx, tx, p.ID)
+				err = b.finishLocalImport(ctx, tx, p, head)
 			}
 			if err != nil {
 				return err
@@ -353,7 +377,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
 		}
 		out.text = "Merged the verified local import at " + head
-		return b.promoteSettings(ctx, tx, p.ID)
+		return b.finishLocalImport(ctx, tx, p, head)
 	}
 	if next == "publishing" {
 		if b.publishImport == nil {

@@ -1,10 +1,13 @@
 package roles_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"strings"
 	"testing"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
@@ -12,7 +15,7 @@ import (
 )
 
 // Stage 1, part 5: the repository agent composes the shipped file of the role "repository". It
-// lists its ten tools and the five worker tools, carries its rules, and is stored for a resume.
+// lists its project and worker tools, carries its rules, and is stored for a resume.
 func TestRepositoryRole(t *testing.T) {
 	library := roles.Library{}
 	got, err := library.Compose(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent")
@@ -70,6 +73,31 @@ func TestRepositoryRole(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatalf("The repository agent's instructions could not be stored: %v", err)
+	}
+}
+
+func TestRepositoryChatInstructions(t *testing.T) {
+	l := roles.Library{}
+	for _, chat := range []string{"", "chat"} {
+		start := &linkv1.StartAgent{ChatId: chat, ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+		got, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent", "project", "claude", start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(got.Text))
+		if !bytes.Equal(start.InstructionsSha256, sum[:]) {
+			t.Fatal("Role hash does not match instructions")
+		}
+		for _, tool := range []string{"list_projects", "include_archived", "restore_project", "delete_project", "to_project_id"} {
+			if !strings.Contains(got.Text, "`"+tool+"`") {
+				t.Errorf("Missing %s", tool)
+			}
+		}
+		for _, tool := range []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker", "to_agent_ids", "to_team"} {
+			if strings.Contains(got.Text, "`"+tool+"`") != (chat == "") {
+				t.Errorf("Wrong worker instruction for chat %q: %s", chat, tool)
+			}
+		}
 	}
 }
 

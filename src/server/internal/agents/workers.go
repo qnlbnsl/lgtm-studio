@@ -1406,11 +1406,14 @@ type resumedFolder struct {
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
 	var role, projectID string
+	var recoverImport bool
 	var startedBy, task, branch, worktree, leadBranch, leadWorktree, startPoint *string
 	var roots []string
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
-       a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
+       a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path,
+       p.import_start_commit IS NOT NULL AND a.id = p.lead_agent_id AND a.branch IS NOT NULL AND a.branch = p.branch
+           AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL)
 FROM agents a
 JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
@@ -1419,7 +1422,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &recoverImport); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
@@ -1465,6 +1468,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		// Other projects start from the merge target when the branch is absent.
 		if role == "lead" && startPoint != nil && *startPoint != "" {
 			start.WorktreeStartPoint = proto.String(*startPoint)
+			start.RecoverImportBranch = start.ImportLead && recoverImport
 		}
 		return folder, nil
 	}

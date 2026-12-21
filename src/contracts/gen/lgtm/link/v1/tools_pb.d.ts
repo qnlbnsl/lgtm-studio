@@ -4367,11 +4367,17 @@ export declare type StartProjectResult = Message<"lgtm.link.v1.StartProjectResul
 export declare const StartProjectResultSchema: GenMessage<StartProjectResult>;
 
 /**
- * ListProjectsRequest asks for the repository's work and import projects that are not archived.
+ * ListProjectsRequest asks for the repository's work and import projects.
  *
  * @generated from message lgtm.link.v1.ListProjectsRequest
  */
 export declare type ListProjectsRequest = Message<"lgtm.link.v1.ListProjectsRequest"> & {
+  /**
+   * Include archived projects alongside active ones. Deleted projects are always excluded.
+   *
+   * @generated from field: bool include_archived = 1;
+   */
+  includeArchived: boolean;
 };
 
 /**
@@ -4387,7 +4393,7 @@ export declare const ListProjectsRequestSchema: GenMessage<ListProjectsRequest>;
  */
 export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResult"> & {
   /**
-   * Each work or import project of the repository that is not archived.
+   * Each matching work or import project of the repository.
    *
    * @generated from field: repeated lgtm.link.v1.ProjectSummary projects = 1;
    */
@@ -4447,6 +4453,13 @@ export declare type ProjectSummary = Message<"lgtm.link.v1.ProjectSummary"> & {
    * @generated from field: bool started_by_caller = 6;
    */
   startedByCaller: boolean;
+
+  /**
+   * True when the project is archived.
+   *
+   * @generated from field: bool archived = 7;
+   */
+  archived: boolean;
 };
 
 /**
