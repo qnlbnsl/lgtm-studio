@@ -78,18 +78,21 @@ sampleTest('an agent\'s context turns amber at one share in the message box, on 
   await expect(cell, 'The team\'s table does not warn below the share of the message box.').not.toHaveClass(/warn-text/);
 });
 
-sampleTest('an account\'s usage turns amber at the share of the server\'s warning on every meter', async ({ page, web }) => {
+sampleTest('the Command center of a project shows its tokens, and an account\'s usage turns amber at the share of the server\'s warning on the Harnesses page', async ({ page, web }) => {
   await openSample(page, web, '/p/console/center');
+  const usage = page.getByRole('region', { name: 'Usage by project', ...exact });
+  const setTokens = (m: number) => sample(page, 'for (const a of s.agents) a.tokens = a.project === "console" && a.id === "console-lead" ? arg.m : 0;', { m });
+
+  // Filtered, the widget counts the project alone.
+  await setTokens(3);
+  await expect(usage).toContainText('3.0M');
+  await expect(usage.getByRole('link', { name: 'Agent console', ...exact })).toBeVisible();
+  await expect(usage.getByRole('link', { name: 'Standing permission rules', ...exact })).toHaveCount(0);
+  await setTokens(0.5);
+  await expect(usage).toContainText('500k');
+
   const setUsage = (pct: number) => sample(page, 'for (const x of s.subscriptions) { if (x.usage) x.usage.pct = arg.pct; if (x.window) x.window.pct = arg.pct; }', { pct });
-  const widget = page.locator('.meter').filter({ hasText: '%' }).locator('.num').first();
-
-  await setUsage(85);
-  await expect(widget).toHaveText('85%');
-  await expect(widget, 'The Command center does not warn at 85 percent.').not.toHaveClass(/warn-text/);
   await setUsage(90);
-  await expect(widget).toHaveText('90%');
-  await expect(widget).toHaveClass(/warn-text/);
-
   await navigate(page, '/harnesses');
   const meter = page.locator('.c-use .svc-meter .progress i').first();
   await expect(meter).toBeAttached();

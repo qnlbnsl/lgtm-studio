@@ -45,7 +45,7 @@ import { DesignTab, ServerDesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
-import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
+import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
 import { ImportCenter, isImportProject } from './screens/import-center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
@@ -815,6 +815,8 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
   </div>;
 }
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
+  // Closing the filter of the command center lasts until the owner leaves the project.
+  useEffect(() => () => resetFilter(), [project.id]);
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
@@ -1060,6 +1062,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
         <TalkToggle s={s} home={home} locked={false} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
         {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
+        {current === 'center' && <div class="tab-end not-phone"><ProjectWidgets s={s} project={project} /></div>}
       </nav>}>
         {body}
       </RealProjectShell>
@@ -1079,7 +1082,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
           {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
-            {current === 'center' && !s.server.agentMode && !isImportProject(project) && <ProjectWidgets s={s} />}
+            {current === 'center' && !isImportProject(project) && <ProjectWidgets s={s} project={project} />}
             <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
               <Icon name="panel-right" size={15} />
             </button>} />

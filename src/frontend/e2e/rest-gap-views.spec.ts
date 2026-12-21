@@ -193,7 +193,7 @@ check('the design flow displays only the selected recorded state', async ({ page
 check('the two Command centers show project checks, usage, recent commits and the weekly rollup', async ({ page, live }) => {
   await page.goto(`${live.origin}/#${root}/center`);
   await expect(page.getByRole('region', { name: 'Checks', ...exact })).toContainText('Failed · 2 failures of 6');
-  await expect(page.getByRole('region', { name: 'Usage', ...exact })).toContainText('12K');
+  await expect(page.getByRole('region', { name: 'Usage by project', ...exact })).toContainText('12K');
   await page.getByRole('region', { name: 'Recent commits', ...exact }).getByRole('link', { name: /Project live commit/ }).click();
   await expect(page.getByRole('heading', { name: 'Project live commit', ...exact })).toBeVisible();
 
