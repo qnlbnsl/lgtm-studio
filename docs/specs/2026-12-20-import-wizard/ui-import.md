@@ -66,6 +66,34 @@ The owner decided on 2026-12-20 that a program makes the copy of the rendered pr
    A failure goes to an agent, which fixes the copy or overrides the result with a stored reason.
    Lists, random data and changing local data are expected reasons for an override.
 
+## How the checks are divided
+
+Comparison research handed over on 2026-12-20 adds these rules to the check script.
+
+- Components and screens each get three separate checks.
+  - **Coverage and placement** compares the independent component inventory with the saved nodes, and the listed routes with the saved screens.
+  - **Visual fidelity** compares the renders.
+  - **Interaction** checks that states and flows behave as recorded.
+- Component defaults and per-screen overrides are stored separately.
+  An explicit empty string is kept as a value, and is not treated as missing.
+- The saved master component and a fresh instance of it are checked before any screen that overrides it.
+- Visual fidelity uses two measures side by side.
+  - The pass rule counts clearly different pixels, with a tolerance for anti-aliasing.
+  - A local comparison of contrast, structure and colour in small patches finds thin defects that the pass rule misses, such as a missing border line, a rotated icon or a recoloured button.
+    On 2026-12-20 it found 12 of 12 planted defects on two screens, with no flags on four harmless changes.
+    The pass rule passed all 12 of those defects.
+- The local comparison groups neighbouring flags into regions and names the element each region belongs to.
+  Known capture artefacts, such as a one-pixel bounds mismatch or a focus ring, are normalised explicitly before comparing.
+- Its raw flags do not block an import and do not start an agent.
+  Its limits are calibrated on captures it has not seen, including a product with a heavy user interface.
+
+## How a repeated import updates the design file
+
+- Every captured item has a stable key taken from its source, such as the component's file and name or the screen's route and state.
+- Studio's database maps each key to its node identifier in the design file.
+- A repeated import updates matched nodes in place, rather than drawing new ones.
+- A snapshot of the last import is kept, so edits made in OpenPencil since then are detected and preserved.
+
 ## What OpenPencil offers and what it lacks
 
 These capabilities were read from the editor image Studio runs, OpenPencil 0.17.0-beta.2, on 2026-12-20.
