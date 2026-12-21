@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 )
 
 // Components walks the corrected ancestry of every matching file. Two folders
@@ -31,6 +32,7 @@ func (g *Graph) Components(board *lgtmv1.ArchitectureBoard, paths []string) []*l
 			continue
 		}
 		path := g.n[file].path
+		group := importpaths.Group(path)
 		for {
 			for _, i := range wanted[path] {
 				for x := file; x > 0; x = g.parent[x] {
@@ -48,11 +50,15 @@ func (g *Graph) Components(board *lgtmv1.ArchitectureBoard, paths []string) []*l
 					}
 				}
 			}
-			cut := strings.LastIndexByte(path, '/')
-			if cut < 0 {
+			// A nested scanner group never contributes to the direct files above it.
+			if path == group {
 				break
 			}
-			path = path[:cut]
+			if cut := strings.LastIndexByte(path, '/'); cut >= 0 {
+				path = path[:cut]
+			} else {
+				path = group
+			}
 		}
 	}
 	return out

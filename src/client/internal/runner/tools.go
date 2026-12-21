@@ -859,7 +859,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
 			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. edit_without_asking covers file edits only and can prompt for commands."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. Import team leads and builders need write access. If blocked, the import lead requests an owner decision. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
@@ -1192,7 +1192,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"label":       text(256, "The option's label."),
 			"description": text(1024, "What the option means. Absent for none."),
 			"component_paths": map[string]any{"type": "array", "items": text(1024, "An exact component or subpath name from read_import_extras."), "maxItems": 32,
-				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Use distinct subpaths for siblings. Never mix a parent and its child. Include each shared dependency in every product that uses it. Omit for other questions."},
+				"description": "Required only for products. Give one to 32 tracked repository-relative component paths from read_import_extras. Use the names in inventory.components or in each component’s subpaths. Root means top-level files. Separate inventory components such as src and src/web are independent. Within one component, use distinct subpaths and never combine a folder with its descendant. Include each shared dependency in every product that uses it. Omit for other questions."},
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
@@ -1344,7 +1344,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"rev": map[string]any{"type": "integer", "minimum": 1,
 				"description": "The revision of the comment's screen that made the change. Not for a comment on the whole design."},
 		}, "comment_id", "text")},
-		{"record_design", object("Record or import the repository's OpenPencil file from a commit. To import an existing .fig archive, "+
+		{"record_design", object("Record or import the repository's OpenPencil file from a commit. During import this binds the current revision to your worktree for openpencil, even before sample pages exist. To import an existing .fig archive, "+
 			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
 			"The call returns the revision.", map[string]any{
 			"commit":       commit,
@@ -1354,7 +1354,7 @@ func mockupToolDefinitions(str func(string) map[string]any,
 			"components":   list(128, designComponent, "The components and variants of the design."),
 			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
-		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. "+
+		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. During import use the worktree that registered the current drawing. "+
 			"Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
 			"Commit and record the saved design to publish a new revision.", map[string]any{
 			"operation": map[string]any{"type": "string", "enum": []string{"list", "describe", "call"},

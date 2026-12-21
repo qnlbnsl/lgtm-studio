@@ -4,7 +4,10 @@ import { h, render } from 'preact';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyState } from '../src/data';
 import { ExtrasStep } from '../src/screens/import-center/extras';
+import { DiscoverStep } from '../src/screens/import-center/discover';
+import { ProductsStep } from '../src/screens/import-center/products';
 import { ProductsMap, useProductsGraph } from '../src/screens/import-center/products-map';
+import { cardHoldsPath } from '../src/screens/import-center/products-paths';
 import * as architecture from '../src/server/architecture';
 import * as sync from '../src/server/sync';
 import type { Project, State } from '../src/types';
@@ -13,6 +16,16 @@ const root = document.createElement('div');
 afterEach(() => {
   render(null, root);
   vi.restoreAllMocks();
+});
+
+it('keeps direct and nested products separate in the scan preview', () => {
+  expect(cardHoldsPath('main.go', 'Root', true)).toBe(true);
+  expect(cardHoldsPath('src', 'Root')).toBe(false);
+  expect(cardHoldsPath('src/main.go', 'src')).toBe(true);
+  expect(cardHoldsPath('src/web/App.tsx', 'src')).toBe(false);
+  expect(cardHoldsPath('src/main.go', 'src/web')).toBe(false);
+  expect(cardHoldsPath('src/web/pages/App.tsx', 'src/web')).toBe(true);
+  expect(cardHoldsPath('clients/web/App.tsx', 'clients')).toBe(true);
 });
 
 it('shows only the assigned preview and historical map, even while a newer scan is current', async () => {
@@ -63,4 +76,33 @@ it('only announces basic completion in Extras once the map and scouts are finish
   project.importDiscovery![0]!.state = 'failed';
   show();
   expect(root.textContent).not.toContain('Basic import complete');
+});
+
+it('a tests-only update follows its scouts and never waits for an unrequested map', () => {
+  const s = emptyState() as State;
+  s.server.agentMode = true;
+  const project = { id: 'p', name: 'Shop', repo: 'r', importDiscovery: [
+    { part: 'products', state: 'reported' }, { part: 'dependencies', state: 'reused' }, { part: 'tests', state: 'working' },
+  ] } as Project;
+  s.requests.push({ id: 'q', project: 'p', kind: 'question', importChoice: 'products', status: 'open',
+    options: [{ id: 'web', label: 'Web', paths: ['apps/web'] }] } as State['requests'][number]);
+  const props = { s, project, next: () => {} };
+  render(h(ProductsStep, props), root);
+  expect(root.textContent).toContain('Web');
+  expect(root.querySelector('.icp-map')).toBeNull();
+  render(h(DiscoverStep, { ...props, settled: false, skipped: false }), root);
+  expect(root.textContent).toContain('Test suites');
+  expect(root.textContent).not.toMatch(/map/i);
+  expect(root.querySelector('.dc-map')).toBeNull();
+  const show = () => render(h(ExtrasStep, { ...props, settled: false }), root);
+  show();
+  expect(root.textContent).toContain('Discovery is still running');
+  project.importDiscovery![2]!.state = 'reported';
+  show();
+  expect(root.textContent).toContain('Discovery complete');
+  expect(root.textContent).not.toMatch(/map/i);
+  project.importDiscovery![2]!.state = 'failed';
+  show();
+  expect(root.textContent).not.toContain('Discovery complete');
+  expect(root.textContent).not.toMatch(/map/i);
 });

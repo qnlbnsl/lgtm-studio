@@ -150,7 +150,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	usedPreset := !found
 	var scoped bool
 	var proposal string
-	if !importing && projectKind == "work" && source.Definition != nil {
+	if !importing && projectKind == "work" {
 		scoped, proposal, err = deferredRun(ctx, tx, projectID, req)
 		if err != nil {
 			return nil, err
@@ -162,7 +162,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 			return nil, err
 		}
 	}
-	differs := scoped && effective.Text != source.GetDefinition()
+	differs := scoped && source.Definition != nil && effective.Text != source.GetDefinition()
 	if !importing && !scoped && source.Definition != nil {
 		proposalRunID := runID
 		if !found {

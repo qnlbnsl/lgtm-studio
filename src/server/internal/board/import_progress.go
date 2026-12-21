@@ -46,21 +46,22 @@ func (s *Service) GetImportProgress(ctx context.Context, req *connect.Request[we
 }
 
 func importProgress(ctx context.Context, q querier, project string, out *webv1.GetImportProgressResponse) error {
-	left, err := importLeftOut(ctx, q, project)
-	if err != nil {
-		return err
-	}
 	extras, err := projects.ImportExtras(ctx, q, project)
 	if err != nil {
 		return err
 	}
-	if extras != nil {
-		left = slices.DeleteFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind != "product" })
+	left, err := importLeftOut(ctx, q, project, extras)
+	if err != nil {
+		return err
 	}
 	out.LeftOut = left
-	if (extras == nil || slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
+	selected := slices.ContainsFunc(extras.GetCells(), func(c *webv1.ImportExtraChoice) bool {
 		return c.Selected && c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE
-	})) && !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" }) {
+	})
+	if extras == nil {
+		selected = !slices.ContainsFunc(left, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
+	}
+	if selected {
 		if err := screenMeasures(ctx, q, project, extras, out); err != nil {
 			return err
 		}
@@ -112,6 +113,50 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
+// A page can compose sources from several folders. Resolve their owners
+// before comparing them. A sample page is never evidence against a source.
+func screenOwner(extras *webv1.ImportExtras, dirs []string, id, goal string, checks []*acceptance.Check) (directory, component string) {
+	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
+	if len(dirs) == 0 {
+		return "", ""
+	}
+	if len(dirs) == 1 {
+		return dirs[0], progressComponent(extras, kind, dirs[0])
+	}
+	owners := map[string]bool{}
+	for _, dir := range dirs {
+		owners[progressComponent(extras, kind, dir)] = true
+	}
+	if len(owners) == 1 {
+		for owner := range owners {
+			return owner, owner
+		}
+	}
+	// For shared pages prefer the exact path on the named check, then
+	// the assignment as a whole. Never guess from a display name.
+	explicit := func(text string) string {
+		var match string
+		for _, word := range strings.Fields(text) {
+			key := strings.Trim(word, "`.,:;()[]'\"")
+			if key != "" && owners[key] {
+				if match != "" && match != key {
+					return ""
+				}
+				match = key
+			}
+		}
+		return match
+	}
+	for _, check := range checks {
+		if acceptance.Tag(check, "screen") == id {
+			if owner := explicit(check.ExpectedResult); owner != "" {
+				return "", owner
+			}
+		}
+	}
+	return "", explicit(goal)
+}
+
 func screenMeasures(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
 	// ApplyImportReview accepts only the latest collect output. Once it deletes
 	// the reviewer binding, that output and accepted_sha256 identify the pass.
@@ -145,33 +190,31 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 	if err == nil && proto.Unmarshal(raw, &record) != nil {
 		record.Reset()
 	}
-	// A combined mockup may cover several components. Use a linked source
-	// directory only when it is unambiguous. The mockup page is the fallback.
-	sources := map[string]string{}
+	sources := map[string][]string{}
 	componentSources := map[string]string{}
 	for _, component := range record.Components {
 		if component.SourcePath == "" {
 			continue
 		}
+		dir := path.Dir(component.SourcePath)
 		if component.DemoPath != "" && component.DemoPath != component.SourcePath {
-			componentSources[component.Id] = path.Dir(component.SourcePath)
+			componentSources[component.Id] = dir
 		}
 		for _, id := range component.ScreenIds {
-			dir := path.Dir(component.SourcePath)
-			if old, ok := sources[id]; ok && old != dir {
-				dir = ""
+			if !slices.Contains(sources[id], dir) {
+				sources[id] = append(sources[id], dir)
 			}
-			sources[id] = dir
 		}
 	}
-	recorded := map[string]string{}
+	recorded := map[string][]string{}
 	for _, page := range record.Screens {
-		dir := sources[page.Id]
-		if dir == "" && page.Path != "" {
-			dir = path.Dir(page.Path)
+		dirs := sources[page.Id]
+		if len(dirs) == 0 && page.Path != "" {
+			dirs = []string{path.Dir(page.Path)}
 		}
-		recorded[page.Id] = dir
+		recorded[page.Id] = dirs
 	}
+	deferred := slices.ContainsFunc(out.LeftOut, func(x *webv1.ImportLeftOut) bool { return x.Kind == "interface" })
 	inventory, saved, missing := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	complete, hasScreens := true, false
 	components := newComponentProgress()
@@ -184,13 +227,20 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		if !selected && !standalone {
 			continue
 		}
-		if selected {
-			hasScreens = true
-			complete = complete && known
-		}
 		ids, err := assignedScreens(ctx, q, project, sp.id, sp.inventory, checks)
 		if err != nil {
 			return err
+		}
+		// An explicit "Screens: none" on the guide or a static substitute
+		// does not create a runtime assignment after Skip previews.
+		if deferred && !standalone && len(ids) == 0 {
+			if targeted, _ := screenInventory(checks, ""); !targeted {
+				continue
+			}
+		}
+		if selected {
+			hasScreens = true
+			complete = complete && known
 		}
 		var passed, demos map[string]bool
 		// An incomplete verdict or hold releases the worker but keeps the
@@ -240,8 +290,9 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		}
 		for _, id := range slices.Sorted(maps.Keys(ids)) {
 			inventory[id] = true
-			dir, ok := recorded[id]
-			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: progressComponent(extras, kind, dir), AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
+			dirs, ok := recorded[id]
+			dir, owner := screenOwner(extras, dirs, id, sp.goal, checks)
+			part := &webv1.ImportProgressPart{SprintId: sp.id, ScreenId: id, Directory: dir, Capability: kind, Component: owner, AcceptanceStale: stale || (sp.phase == "done" && (!ok || !passed[id])),
 				ScreensRecorded: measure(0, 1, known), ScreensVerified: measure(0, 1, known)}
 			if ok {
 				saved[id] = true
@@ -270,7 +321,7 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 // importLeftOut reads what the owner's answers left out of the import: the products that the owner
 // unchecked, test settings kept to discovery, and an interface that the owner skipped. It reads the
 // durable request records, so it still answers after the request feed has dropped the closed requests.
-func importLeftOut(ctx context.Context, q querier, project string) ([]*webv1.ImportLeftOut, error) {
+func importLeftOut(ctx context.Context, q querier, project string, extras *webv1.ImportExtras) ([]*webv1.ImportLeftOut, error) {
 	var left []*webv1.ImportLeftOut
 	rows, err := q.Query(ctx, `SELECT c.kind,r.body,r.answer FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
  WHERE c.project_id=$1 AND c.kind IN ('products','coverage') AND NOT r.open AND r.outcome=$2 AND r.answer IS NOT NULL ORDER BY c.kind`,
@@ -308,17 +359,29 @@ func importLeftOut(ctx context.Context, q querier, project string) ([]*webv1.Imp
 				}
 			}
 		case "coverage":
-			if slices.Contains(picked, skipInterfaceOption) && len(options) > skipInterfaceOption {
+			if extras == nil && slices.Contains(picked, skipInterfaceOption) && len(options) > skipInterfaceOption {
 				left = append(left, &webv1.ImportLeftOut{Kind: "interface", Label: "interface", Answer: options[skipInterfaceOption].Label})
 			}
 		}
 	}
-	var testing string
-	err = q.QueryRow(ctx, "SELECT coalesce((SELECT testing FROM import_options WHERE project_id=$1),'')", project).Scan(&testing)
+	var testing, setup string
+	err = q.QueryRow(ctx, "SELECT testing,setup_policy FROM import_options WHERE project_id=$1", project).Scan(&testing, &setup)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return left, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if testing == "discover" {
+	// Finish supersedes the earlier coverage and testing answers. The durable
+	// environment decision comes later and applies to every selected preview.
+	if setup == "skip" {
+		for _, cell := range extras.GetCells() {
+			if cell.Selected && cell.Part == webv1.ImportPart_IMPORT_PART_INTERFACE {
+				left = append(left, &webv1.ImportLeftOut{Kind: "interface", Label: cell.Component, Answer: "Skip previews"})
+			}
+		}
+	}
+	if extras == nil && testing == "discover" {
 		left = append(left, &webv1.ImportLeftOut{Kind: "tests", Label: "tests", Answer: "Discover only"})
 	}
 	return left, nil

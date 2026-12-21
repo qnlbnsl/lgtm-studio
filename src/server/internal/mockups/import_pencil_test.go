@@ -1,0 +1,155 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+)
+
+func TestImportOpenPencil(t *testing.T) {
+	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), Migrations()))
+}
+
+func TestSQLiteImportOpenPencil(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "import.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkImportOpenPencil(t, db)
+}
+
+type importPencilMachine struct{ guardedDesignMachine }
+
+func (m *importPencilMachine) Call(ctx context.Context, machine string, req machinecalls.Request) (machinecalls.Result, error) {
+	if lookup := req.Call.GetResolveObjects(); lookup != nil {
+		if machine != "machine" || req.Call.CheckoutPath != "/main" || lookup.Commit != strings.Repeat("a", 40) || len(lookup.Paths) != 1 || lookup.Paths[0] != "design/archive.fig" {
+			m.t.Fatalf("The committed drawing lookup changed: %v", req.Call)
+		}
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_ResolveObjects{ResolveObjects: &link.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}}}, nil
+	}
+	if read := req.Call.GetReadFile(); read != nil {
+		if machine != "machine" || req.Call.CheckoutPath != "/checkout" || read.Commit != nil || read.Path != "design/archive.fig" {
+			m.t.Fatalf("Read outside the team's worktree: %v", req.Call)
+		}
+		digest := sha256.Sum256(m.data)
+		return machinecalls.Result{Data: m.data, Reply: &link.CallReply{Result: &link.CallReply_ReadFile{ReadFile: &link.FileInfo{Size: uint64(len(m.data)), Sha256: digest[:]}}}}, nil
+	}
+	return m.guardedDesignMachine.Call(ctx, machine, req)
+}
+
+// Exercise the native adapter without a listening socket.
+func (m *importPencilMachine) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	if err := r.ParseMultipartForm(4096); err != nil {
+		return nil, err
+	}
+	file, _, err := r.FormFile("document")
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if data, err := io.ReadAll(file); err != nil || !bytes.Equal(data, m.data) {
+		m.t.Fatalf("Unexpected drawing %q, %v", data, err)
+	}
+	w := httptest.NewRecorder()
+	form := multipart.NewWriter(w)
+	w.Header().Set("Content-Type", form.FormDataContentType())
+	_ = form.WriteField("result", "{}")
+	if strings.Contains(r.FormValue("request"), `"canSave":true`) {
+		part, _ := form.CreateFormFile("document", "document.fig")
+		_, _ = part.Write([]byte("edited"))
+	}
+	_ = form.Close()
+	return w.Result(), nil
+}
+
+func checkImportOpenPencil(t *testing.T, db *store.Store) {
+	machine := &importPencilMachine{guardedDesignMachine{t: t, data: []byte("original")}}
+	previous := pencilHTTP
+	pencilHTTP = &http.Client{Transport: machine}
+	t.Cleanup(func() { pencilHTTP = previous })
+	s := New(Options{Machines: machine, EditorToolsURL: "http://editor"})
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES ('folder','repo','machine','/main');
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target)
+VALUES ('import','repo','folder','machine','lead','Import','Goal','import','import','main');
+INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task,branch,worktree_path)
+VALUES ('lead','import','machine','Lead','codex',3,'working',true,'start','run',1,1,1,1,1,'lead',NULL,NULL,'import','/import'),
+ ('team','import','machine','Team','codex',3,'working',false,'team-start','run',1,1,1,1,1,'team_lead','lead','Draw','team','/checkout');
+INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
+VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,transaction_timestamp(),1,'user','Draw.');`); err != nil {
+			return err
+		}
+		register := func(agent string) {
+			t.Helper()
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_RecordDesign{RecordDesign: &link.RecordDesignRequest{Commit: strings.Repeat("a", 40), File: "design/archive.fig"}}})
+			if err != nil || reply.GetRecordDesign() == nil {
+				t.Fatal(reply, err)
+			}
+		}
+		call := func(agent, base string) *link.CallToolResponse {
+			t.Helper()
+			tool := "list_pages"
+			if base != "" {
+				tool = "create_page"
+			}
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: agent, CallId: "call", Tool: &link.CallToolRequest_Openpencil{Openpencil: &link.OpenPencilRequest{Operation: "call", Tool: tool, BaseSha256: base}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply
+		}
+		register("team")
+		if got := call("lead", ""); got.GetRefusal() == nil {
+			t.Fatal("Other checkout inherited the drawing", got)
+		}
+		read := call("team", "")
+		base := read.GetOpenpencil().GetSha256()
+		if base == "" {
+			t.Fatal("No drawing before sample pages", read)
+		}
+		edit := call("team", base)
+		if !edit.GetOpenpencil().GetSaved() || string(machine.data) != "edited" {
+			t.Fatal("Edit failed", edit)
+		}
+		if got := call("team", base); got.GetRefusal().GetSentence() != errPencilChanged.Error() {
+			t.Fatal("Stale edit", got)
+		}
+		// A repository registration supersedes the team's binding even
+		// though it does not replace the project's checkout row.
+		if err := s.ImportAssets(ctx, tx, "repo", "machine", "/main", strings.Repeat("a", 40), "design/archive.fig", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := call("team", ""); got.GetRefusal() == nil {
+			t.Fatal("Superseded revision still available", got)
+		}
+		register("lead")
+		if got := call("team", ""); got.GetRefusal() == nil {
+			t.Fatal("Superseded drawing still available", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Import tooling failed: %#v", err)
+	}
+}

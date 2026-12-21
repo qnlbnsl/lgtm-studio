@@ -66,7 +66,7 @@ func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
 	})
 	var left []*webv1.ImportLeftOut
 	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
-		left, err = importLeftOut(ctx, tx, "p1")
+		left, err = importLeftOut(ctx, tx, "p1", nil)
 		return
 	}); err != nil {
 		t.Fatal(err)
@@ -305,4 +305,80 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestProgressSkipPreviews(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) { testProgressSkipPreviews(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressSkipPreviews(t, newFixture(t)) })
+}
+
+func testProgressSkipPreviews(t *testing.T, f *fixture) {
+	guide := f.plan(lead, "Repository guide")
+	f.write("read the agreed scope after guide completion", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN agent_review boolean;
+ ALTER TABLE projects ADD COLUMN full_rounds integer;
+ ALTER TABLE projects ADD COLUMN stuck_points integer;
+ ALTER TABLE projects ADD COLUMN auto_merge_fix boolean DEFAULT true;
+ ALTER TABLE projects ADD COLUMN remove_credits boolean;
+ ALTER TABLE projects ADD COLUMN github_as smallint;
+ ALTER TABLE projects ADD COLUMN check_action text;
+ ALTER TABLE projects ADD COLUMN full_run_action text;
+ ALTER TABLE projects ADD COLUMN nightly_full_run boolean DEFAULT true;
+ ALTER TABLE projects ADD COLUMN import_tests_as_you_go boolean DEFAULT false;
+ ALTER TABLE projects ADD COLUMN import_screens_as_you_go boolean DEFAULT false;
+ CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
+ UPDATE projects SET import_extras='{"path":"PATH_CHOOSE_NOW","cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","selected":true},
+ {"component":"apps/admin","part":"IMPORT_PART_INTERFACE","selected":false}]}' WHERE id='p1';
+ INSERT INTO import_options(project_id,setup_policy) VALUES ('p1','skip')`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", guide.SprintId, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'inventory','Screens: none',false)", guide.SprintId); err != nil {
+			return err
+		}
+		var out webv1.GetImportProgressResponse
+		if err := importProgress(ctx, tx, "p1", &out); err != nil {
+			return err
+		}
+		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 {
+			t.Fatal("lost deferred preview", &out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'"); err != nil {
+			return err
+		}
+		out.Reset()
+		if err := importProgress(ctx, tx, "p1", &out); err != nil {
+			return err
+		}
+		if len(out.LeftOut) != 0 {
+			t.Fatal("manual preparation deferred a selected preview", &out)
+		}
+		return nil
+	})
+}
+
+func TestProgressSharedPageAssignment(t *testing.T) {
+	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
+	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+		{Component: "apps/web", Part: kind, Selected: true},
+		{Component: "packages/buttons", Part: kind, Selected: true},
+		{Component: "apps/web/other", Part: kind},
+	}}
+	dirs := []string{"apps/web/header", "packages/buttons/src"}
+	goal := "- [screen:home] The page in apps/web works.\n- [screen:library] The demos in packages/buttons work."
+	checks := acceptance.Checks("s", goal, "")
+	for id, want := range map[string]string{"home": "apps/web", "library": "packages/buttons", "unspecified": ""} {
+		if dir, owner := screenOwner(extras, dirs, id, goal, checks); dir != "" || owner != want {
+			t.Errorf("screen %s got directory %q and owner %q, want %q", id, dir, owner, want)
+		}
+	}
+	if _, owner := screenOwner(extras, []string{"apps/web/other/src"}, "home", goal, checks); owner != "apps/web/other" {
+		t.Fatal("unchecked subfolder credited to parent", owner)
+	}
 }

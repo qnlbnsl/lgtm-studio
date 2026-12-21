@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importpaths"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 )
 
@@ -21,21 +22,20 @@ func SelectedSuites(suites []Suite, cells []*web.ImportExtraChoice) []string {
 	}
 	var keys []string
 	for _, suite := range suites {
-		if suite.Kind != "go" || len(suite.GoPackages) == 0 {
-			continue
-		}
-		bounded := true
-		for _, pattern := range suite.GoPackages {
-			if !selectedPackage(pattern, paths) {
-				bounded = false
-				break
-			}
-		}
-		if bounded {
+		if suite.Kind == "go" && selectedPackages(suite.GoPackages, paths) {
 			keys = append(keys, suite.Key)
 		}
 	}
 	return keys
+}
+
+func selectedPackages(patterns []string, paths map[string]bool) bool {
+	for _, pattern := range patterns {
+		if !selectedPackage(pattern, paths) {
+			return false
+		}
+	}
+	return len(patterns) > 0
 }
 
 func selectedPackage(pattern string, paths map[string]bool) bool {
@@ -47,22 +47,16 @@ func selectedPackage(pattern string, paths map[string]bool) bool {
 	if !local || !fs.ValidPath(dir) || dir == "." || strings.Contains(dir, "...") || strings.ContainsAny(dir, `\:*?[]`) {
 		return false
 	}
-	// Match checkout.groupName even when an excluded product has no cells.
-	// Files directly under apps, for example, do not own apps/web.
-	top, _, nested := strings.Cut(dir, "/")
-	grouped := slices.Contains([]string{"src", "packages", "apps", "libs", "services", "crates", "cmd", "internal"}, top)
-	if recursive && grouped && !nested {
+	// A recursive pattern crosses group boundaries even if other products have no cells.
+	if recursive && importpaths.DirectOnly(dir) {
 		return false
 	}
 	owner := ""
 	for component, selected := range paths {
-		if component == "Root" || nested && component == top && grouped {
-			continue
-		}
 		if recursive && !selected && strings.HasPrefix(component, dir+"/") {
 			return false
 		}
-		if (component == dir || strings.HasPrefix(dir, component+"/")) && len(component) > len(owner) {
+		if importpaths.OwnsDirectory(component, dir) && len(component) > len(owner) {
 			owner = component
 		}
 	}

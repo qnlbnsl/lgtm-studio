@@ -20,6 +20,7 @@ export interface Scope {
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
   pending?: boolean; stale?: boolean; testingStage?: string; runState?: string;
+  repeated?: MeasureInput;
   measures?: Partial<Record<MeasureId, MeasureInput>>;
 }
 
@@ -54,11 +55,12 @@ const namedPart = (s: SprintInput): Capability | undefined => {
   if (/\b(screens?|interface|ui|mockups?)\b/i.test(s.name)) return 'interface';
 };
 
-/** A saved grid replaces the two coarse exclusions. An absent cell was never offered. */
+/** A saved grid replaces the coarse exclusions. Preview permission follows the grid. */
 export function scopeWork(sprints: SprintInput[], scope: Scope) {
   const { cells, estimates, parts, decision } = scope;
   const saved = !!decision || cells.length > 0;
   const leftOut = scope.leftOut.filter(x => !saved || x.kind === 'product');
+  const deferred = new Map(scope.leftOut.filter(x => x.kind === 'interface').map(x => [x.label, x.answer]));
   const work = new Map<string, Work>();
   const accounted = new Set<string>();
   for (const kind of ['interface', 'tests'] as const) {
@@ -74,7 +76,13 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
     const ofKind = parts.filter(p => p.kind ? p.kind === kind : kind === 'tests' ? !!p.testsMapped : interfacePart(p));
     const documentation = new Map(ofKind.filter(p => kind === 'tests' && p.component && !p.suite &&
       (p.testingStage === 'documentation' || p.testingStage === 'documented')).map(p => [p.component, p.testingStage]));
-    const assets = new Map<string, { row: Work; part: Part }>();
+    const assets = new Map<string, { rows: Work[]; part: Part }>();
+    // A named assignment can establish ownership for another review of
+    // the same page whose combined inventory has no path of its own.
+    const assigned = new Map<string, string>();
+    for (const part of ofKind) {
+      if (part.screenId && part.component && !excluded(part.component) && !assigned.has(part.screenId)) assigned.set(part.screenId, part.component);
+    }
     const attach = (row: Work, sp: SprintInput) => {
       if (row.sprintIds?.includes(sp.id)) return;
       accounted.add(sp.id);
@@ -101,15 +109,16 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       return row;
     };
     for (const c of grid) {
-      if (c.selected) ensure(c.component).testingStage = documentation.get(c.component);
-      else leftOut.push({ kind, label: label(c.component), answer: '', component: true, asYouGo: c.asYouGo });
+      const answer = kind === 'interface' && c.selected ? deferred.get(c.component) : undefined;
+      if (c.selected && !answer) ensure(c.component).testingStage = documentation.get(c.component);
+      else leftOut.push({ kind, label: label(c.component), answer: answer ?? '', component: true, asYouGo: c.asYouGo });
     }
     for (const part of ofKind) {
       if (documentation.has(part.component)) continue;
       const sp = sprints.find(s => s.id === part.sprintId);
       // A confirmed decision uses exact component paths. A title or suite
       // name cannot turn an unknown owner into a completed selected cell.
-      const exact = part.component || ownerOf(part.directory);
+      const exact = part.component || ownerOf(part.directory) || (part.screenId ? assigned.get(part.screenId) : undefined);
       const component = saved ? exact : exact ?? matches(part.suite) ?? (sp && matches(sp.name)) ?? unique(paths);
       if (skipped || excluded(component) || (kind === 'tests' && decision && !decision.suites.includes(part.suite))) {
         if (sp) accounted.add(sp.id);
@@ -122,30 +131,39 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       }
       const asset = part.screenId ? 'screen:' + part.screenId : part.componentId && 'component:' + part.componentId;
       const previous = asset && assets.get(asset);
+      const row = previous && !component ? previous.rows[0]! : ensure(component, sp, part.suite || part.sprintId);
+      if (part.acceptanceStale) row.stale = true;
       if (previous) {
         // Shared inventories can require the same asset to pass two checks.
         // It has one unit of weight and needs evidence for both assignments.
-        if (sp) attach(previous.row, sp);
-        if (part.acceptanceStale) previous.row.stale = true;
+        if (sp) attach(row, sp);
+        if (!previous.rows.includes(row)) previous.rows.push(row);
         const measures = part.componentId ? ['componentsRecorded', 'componentsVerified'] as const : ['screensRecorded', 'screensVerified'] as const;
         for (const key of measures) {
           const a = previous.part[key]!, b = part[key]!;
           previous.part[key] = { count: Math.min(a.count, b.count), total: 1, totalKnown: a.totalKnown && b.totalKnown };
         }
       } else {
-        const row = ensure(component, sp, part.suite || part.sprintId);
-        if (part.acceptanceStale) row.stale = true;
         if (part.testingStage) {
           row.testingStage = part.testingStage;
           row.runState = part.runState;
         }
-        if (asset) assets.set(asset, { row, part: { ...part } });
+        if (asset) assets.set(asset, { rows: [row], part: { ...part } });
         else add(row, part);
       }
     }
-    for (const { row, part } of assets.values()) add(row, part);
+    for (const { rows, part } of assets.values()) {
+      for (const [index, row] of rows.entries()) {
+        add(row, part);
+        const verified = part.componentsVerified ?? part.screensVerified;
+        if (index > 0 && verified) row.repeated = merge(row.repeated, verified);
+      }
+    }
     for (const sp of candidates) {
       if (accounted.has(sp.id)) continue;
+      // A separately approved design or guide keeps its own task counts.
+      // Only actual screen assignments can add measures after Skip previews.
+      if (saved && deferred.size && (kind === 'interface' || !grid.some(c => c.selected))) continue;
       const component = matches(sp.name) ?? unique(paths);
       // The guide has its own assignment and counts. Never absorb it into
       // a documentation row merely because the sprint title mentions tests.

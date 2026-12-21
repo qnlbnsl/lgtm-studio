@@ -39,7 +39,11 @@ const STATE_TEXTS = {
   failed: 'import_center.discover.state.failed', blocked: 'import_center.discover.state.blocked', mapped: 'import_center.discover.state.mapped',
 } as const;
 const partName = (part: string): string => part in PART_TEXTS ? t(PART_TEXTS[part as keyof typeof PART_TEXTS]) : part;
-const stateName = (state: string): string => state in STATE_TEXTS ? t(STATE_TEXTS[state as keyof typeof STATE_TEXTS]) : state;
+function stateName({ part, state }: Part): string {
+  if (part !== 'architecture' && state === 'reused') return t('import_center.discover.report_reused');
+  if (part !== 'architecture' && state === 'partial') return t('import_center.discover.report_partial');
+  return state in STATE_TEXTS ? t(STATE_TEXTS[state as keyof typeof STATE_TEXTS]) : state;
+}
 
 export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: StepProps & { nextStep?: StepId; settled: boolean; skipped: boolean }) {
   const parts: Part[] = [...(project.importDiscovery ?? [])].sort((a, b) => DISCOVERY_PARTS.indexOf(a.part as never) - DISCOVERY_PARTS.indexOf(b.part as never));
@@ -47,14 +51,15 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const name = s.repos.find(r => r.id === project.repo)?.name ?? project.name;
   const single = skipped && parts.some(p => p.part === 'products' && ['reported', 'reused'].includes(p.state));
   const map = useDiscoveryMap(s, project, name, architecture?.jobId ?? '', single);
-  const { job } = map;
+  const job = architecture && map.job;
   const stopped = !settled && discoveryStopped(s, project);
   const failed = job && jobEndedBadly(job) ? failureText(job) : '';
-  const incomplete = failed || (architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || stateName(architecture.state) : '');
+  const incomplete = failed || (architecture && UNCERTAIN.has(architecture.state) ? architecture.detail || stateName(architecture) : '');
   const running = !settled && !stopped && !incomplete && discoveryRunning(project);
   const mapped = map.available && !running && !stopped && !incomplete && (architecture?.state === 'mapped' || architecture?.state === 'reused');
   const title = stopped ? 'import_center.discover.stopped' : incomplete ? 'import_center.discover.incomplete'
-    : running ? 'import_center.discover.running' : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
+    : running ? (architecture ? 'import_center.discover.running' : 'import_center.discover.reading')
+    : mapped ? 'import_center.discover.done' : 'import_center.discover.ended';
   const machine = machineOf(s, project.machine)?.name ?? project.machine;
   const sub = stopped ? t('import_center.discover.lead_stopped') : incomplete ||
     (mapped ? t('import_center.discover.done_sub') : t('import_center.discover.sub', { machine, branch: project.branch }));
@@ -76,9 +81,9 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
         </div>
       </div>}
     </header>
-    <DiscoveryMap map={map} />
+    {architecture && <DiscoveryMap map={map} />}
     <aside class="dc-panel">
-      <section class="dc-sec">
+      {architecture && <section class="dc-sec">
         <h3>{t('import_center.discover.found')}</h3>
         <div class="dc-found">
           {([[t('import_center.step.products'), map.products.length], [t(map.available ? 'import_center.discover.entries' : 'import_center.discover.visible_entries'), map.entries],
@@ -86,7 +91,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
             <b class="num">{value}</b><span>{label}</span>
           </div>)}
         </div>
-      </section>
+      </section>}
       <section class="dc-sec">
         <h3>{t('import_center.discover.parts')}</h3>
         {map.products.length ? map.products.map(label => <div class="dc-product" key={label}><Icon name="package" size={15} />{label}</div>)
@@ -110,7 +115,7 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
             const path = part.part === 'architecture' ? map.path() : part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : '';
             return <li key={part.part} class="dc-part" data-state={part.state}>
               {path ? <a href={href(path)}>{partName(part.part)}</a> : <span>{partName(part.part)}</span>}
-              <span class={cx('dc-tag', STATE_TONE[part.state])}>{stateName(part.state)}</span>
+              <span class={cx('dc-tag', STATE_TONE[part.state])}>{stateName(part)}</span>
               {part.detail && <small>{part.detail}</small>}
             </li>;
           })}

@@ -1245,6 +1245,24 @@ func TestBuildNeedsAScanAndSurvivesABrokenPlan(t *testing.T) {
 	}
 }
 
+func TestProductMapSeparatesDirectAndNestedGroups(t *testing.T) {
+	scan := crowdScan(0, 0)
+	scan.Files = append(scan.Files, scanFile("src/main.go", catCode, "go", "", 10), scanFile("src/web/app.go", catCode, "go", "", 10))
+	plan := &lgtmv1.ArchitecturePlan{Areas: []*lgtmv1.ArchitecturePlanArea{
+		{Id: "cli", Label: "Command", Paths: []string{"src/main.go"}},
+		{Id: "web", Label: "Website", Paths: []string{"src/web/**"}},
+	}}
+	g, err := Build(Input{Scan: scan, Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := g.Components(board(t, g, ""), []string{"src", "src/web"})
+	if !has(got[0].ItemIds, "a:cli") || has(got[0].ItemIds, "a:web") ||
+		!has(got[1].ItemIds, "a:web") || has(got[1].ItemIds, "a:cli") {
+		t.Fatal(got)
+	}
+}
+
 func TestComponentsReachEveryAreaBeyondSearchLimits(t *testing.T) {
 	scan := crowdScan(65, 0)
 	// Plan patterns are limited to 512 bytes. A short folder pattern can

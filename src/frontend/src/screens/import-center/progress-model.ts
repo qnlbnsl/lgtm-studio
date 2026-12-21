@@ -102,9 +102,18 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
   return item;
 }
 
-function summary(items: ProgressItem[], agents: number): Overall | null {
+function summary(items: (ProgressItem & { repeated?: MeasureInput })[], agents: number): Overall | null {
   if (!items.length) return null;
-  const counted = items.filter(x => x.total);
+  // Each component displays its full inventory. Only the first assignment
+  // contributes a shared screen to the overall counts and elapsed estimate.
+  const counted = items.map(item => {
+    if (!item.repeated || !item.total) return item;
+    const total = item.total - item.repeated.total;
+    const done = item.done! - item.repeated.count;
+    const scale = total / item.total;
+    const estimate = item.estimate && { ...item.estimate, low: item.estimate.low * scale, high: item.estimate.high * scale };
+    return { ...item, done, total, estimate };
+  }).filter(x => x.total);
   const done = counted.reduce((n,x) => n + x.done!, 0);
   const total = counted.reduce((n,x) => n + x.total!, 0);
   const estimated = counted.length > 0 && counted.every(x => x.estimate);
@@ -140,7 +149,7 @@ export function buildProgress(input: ProgressInput): ProgressModel {
     asks.forEach(r => attached.add(r.id));
     const item = deliverable(row, asks);
     (item.state === 'done' ? done : item.state === 'blocked' ? needs : item.state === 'unresolved' ? unresolved : running).push(item);
-    return item;
+    return { ...item, repeated: row.repeated };
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {

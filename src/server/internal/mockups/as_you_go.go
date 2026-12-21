@@ -1,9 +1,13 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -16,6 +20,18 @@ func originalEntry(req *link.ReadDesignRecordRequest) string {
 		return "screen:" + req.GetScreenId()
 	}
 	return "component:" + req.GetComponentId()
+}
+
+// Acquire overlapping source keys in the same order when two projects
+// capture the same page with their components listed in a different order.
+func originalMappings(d importscope.Deferred, record *link.RecordMocksRequest, entry, state string) []importscope.Original {
+	mappings := slices.DeleteFunc(d.Originals(record), func(o importscope.Original) bool {
+		return o.Entry != entry || o.State != state
+	})
+	slices.SortFunc(mappings, func(a, b importscope.Original) int {
+		return strings.Compare(a.Source, b.Source)
+	})
+	return slices.Compact(mappings)
 }
 
 // The isolated browser finishes outside the tool transaction. Only a lead's
@@ -37,22 +53,28 @@ func saveOriginal(ctx context.Context, db *store.Store, key previewAttempt, t ta
 			return err
 		}
 		entry := originalEntry(req)
-		var sources []string
-		for _, o := range d.Originals(record) {
-			if o.Entry == entry && o.State == req.GetState() {
-				sources = append(sources, o.Source)
+		imageID := sha256.Sum256(image)
+		added := false
+		for _, o := range originalMappings(d, record, entry, req.GetState()) {
+			// Both paths can exceed the database's index key limit. The first
+			// capture for this exact mapping survives later edits and commits.
+			mapping := sha256.Sum256([]byte(o.Entry + "\x00" + o.State + "\x00" + o.Page + "\x00" + o.Source))
+			tag, err := tx.Exec(ctx, `INSERT INTO import_screen_sources
+ (import_id,mapping_sha256,entry,state_name,page_path,source_path,source_commit,image_sha256)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (import_id,mapping_sha256) DO NOTHING`,
+				d.Import, mapping[:], o.Entry, o.State, o.Page, o.Source, record.Commit, imageID[:])
+			if err != nil {
+				return err
 			}
+			added = added || tag.RowsAffected() > 0
 		}
-		if len(sources) == 0 {
+		if !added {
 			return nil
 		}
-		paths, err := json.Marshal(sources)
-		if err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `INSERT INTO import_screen_captures(import_id,source_paths,entry,state_name,source_commit,jpeg)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, d.Import, string(paths), entry, req.GetState(), record.Commit, image)
-		if err != nil || tag.RowsAffected() == 0 {
+		// The deferred foreign key lets a repeat preview finish without
+		// storing an unused image. All new sources share this one capture.
+		if _, err := tx.Exec(ctx, `INSERT INTO import_screen_captures(import_id,image_sha256,jpeg)
+ VALUES($1,$2,$3) ON CONFLICT (import_id,image_sha256) DO NOTHING`, d.Import, imageID[:], image); err != nil {
 			return err
 		}
 		return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: d.Import, Change: store.Saved})
@@ -72,17 +94,59 @@ func readOriginal(ctx context.Context, q querier, t target, req *link.ReadDesign
 	if !d.Screens {
 		return toolRefusal(errMissingPath)
 	}
-	var image []byte
-	var paths, commit string
-	err = q.QueryRow(ctx, `SELECT source_paths,source_commit,jpeg FROM import_screen_captures
- WHERE import_id=$1 AND entry=$2 AND state_name=$3`, d.Import, originalEntry(req), req.GetState()).Scan(&paths, &commit, &image)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return toolRefusal(errMissingPath)
+	entry, state := originalEntry(req), req.GetState()
+	current, err := selectMock(ctx, q, t.key(), "", 0)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
 	}
+	wanted := originalMappings(d, current.record, entry, state)
+
+	// Without a local mapping a later project sees the first original.
+	// With one, prefer the newest source added to this page, so a reused
+	// screen name cannot hide the image that admitted the new source.
+	query := `SELECT page_path,source_path,source_commit,image_sha256
+ FROM import_screen_sources WHERE import_id=$1 AND entry=$2 AND state_name=$3 ORDER BY position`
+	if len(wanted) > 0 {
+		query += " DESC"
+	}
+	rows, err := q.Query(ctx, query, d.Import, entry, state)
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(map[string]any{"source_paths": json.RawMessage(paths), "commit": commit})
+	defer rows.Close()
+	var imageID []byte
+	var commit, page string
+	var paths []string
+	for rows.Next() {
+		o := importscope.Original{Entry: entry, State: state}
+		var sourceCommit string
+		var id []byte
+		if err := rows.Scan(&o.Page, &o.Source, &sourceCommit, &id); err != nil {
+			return nil, err
+		}
+		if len(wanted) > 0 && !slices.Contains(wanted, o) {
+			continue
+		}
+		if imageID == nil {
+			imageID, commit, page = id, sourceCommit, o.Page
+		}
+		// Equal image bytes can be verified at different commits. Only
+		// report source paths that belong to the returned commit and page.
+		if sourceCommit == commit && o.Page == page && bytes.Equal(imageID, id) {
+			paths = append(paths, o.Source)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if imageID == nil {
+		return toolRefusal(errMissingPath)
+	}
+	var image []byte
+	if err := q.QueryRow(ctx, "SELECT jpeg FROM import_screen_captures WHERE import_id=$1 AND image_sha256=$2", d.Import, imageID).Scan(&image); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(map[string]any{"source_paths": paths, "commit": commit})
 	if err != nil {
 		return nil, err
 	}

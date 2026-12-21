@@ -403,6 +403,11 @@ ON CONFLICT (repository_id) DO UPDATE SET definition = EXCLUDED.definition, sha2
 UPDATE test_proposals SET decision = $2, decided_at = clock_timestamp() WHERE id = $1`, id, outcome); err != nil {
 			return nil, err
 		}
+		if approve {
+			if err := refreshAdditions(ctx, tx, repositoryID, definition, id); err != nil {
+				return nil, err
+			}
+		}
 		rows, err := tx.Query(ctx, `DELETE FROM test_agent_waits WHERE proposal_id=$1 RETURNING agent_id`, id)
 		if err != nil {
 			return nil, err
