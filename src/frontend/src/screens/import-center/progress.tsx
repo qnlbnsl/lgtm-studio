@@ -4,9 +4,9 @@
 // Each percentage sits beside the work it measures, and a part that the server does not offer is left out.
 import type { StepProps } from './index';
 import { t } from '../../texts';
-import { Icon, href, live } from '../../lib';
-import { buildProgress, progressInputOf, type Overall, type ProgressInput, type ProgressItem, type ProgressGroup } from './progress-model';
-import { SAMPLE_PROGRESS } from './progress-sample';
+import { Icon, href } from '../../lib';
+import { buildProgress, type Overall, type ProgressItem, type ProgressGroup } from './progress-model';
+import { progressInputOf } from './progress-input';
 import '../../css/import-progress.css';
 
 const GROUP_ICON = { needs: 'triangle-alert', running: 'loader-circle', done: 'circle-check', left: 'circle-dot' } as const;
@@ -14,10 +14,7 @@ const ITEM_ICON = { blocked: 'triangle-alert', run: 'loader-circle', queued: 'ci
 const b = (c: unknown) => <b>{c as string}</b>;
 
 export function ProgressStep({ s, project }: StepProps) {
-  const real = progressInputOf(s, project);
-  const empty = !real.discovery.length && !real.sprints.length && !real.requests.length && !real.leftOut.length;
-  const input: ProgressInput = empty && !live.on ? SAMPLE_PROGRESS : real;
-  const { groups, overall } = buildProgress(input);
+  const { groups, overall } = buildProgress(progressInputOf(s, project));
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {overall && <OverallCard o={overall} />}
     {groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}

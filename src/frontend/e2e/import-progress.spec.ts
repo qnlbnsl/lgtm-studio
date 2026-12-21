@@ -1,39 +1,36 @@
 import { expect } from '@playwright/test';
 import { serveWebsite, test } from './support/repository-server';
 
-// The Import step of the Import center, in sample mode. The sample project is the one the sample data marks as an import.
-const PROJECT = 'console';
+// The Import step of the Import center, in sample mode, on the sample import project of this repository.
+// The stepper opens only steps that the import has reached, so the spec lifts that lock on the Import step.
+const PROJECT = 'importlgtm';
 
-test('the Import step groups the work and pairs each percentage with the work it measures', async ({ page, website }, info) => {
+test('the Import step lists what needs the owner and what is done, and hides what the data does not offer', async ({ page, website }, info) => {
   test.skip(info.project.name !== 'desktop', 'The Import center is designed for a laptop.');
   const web = await serveWebsite(website);
   try {
     await page.goto(web.origin + `/?sample=1#/p/${PROJECT}/center`);
     await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
+    const stepper = page.getByRole('list', { name: 'Import steps', exact: true });
+    await stepper.getByRole('button', { name: /Import$/ }).evaluate((button: HTMLButtonElement) => { button.disabled = false; button.click(); });
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step).toBeVisible();
 
-    for (const name of ['Needs you', 'Running', 'Done', 'Not in this import'])
-      await expect(step.getByRole('list', { name, exact: true })).toBeVisible();
+    // The open questions of the project are the items that need the owner, and each opens its request.
+    const needs = step.getByRole('list', { name: 'Needs you', exact: true });
+    await expect(needs.getByRole('listitem')).toHaveCount(2);
+    await expect(needs.getByRole('listitem').first()).toContainText('Blocked');
+    await expect(needs.getByRole('link', { name: 'Open the request' }).first()).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/questions/q-import-`));
 
-    // A percentage always sits in the sentence that names its work.
-    const frontend = step.locator('[data-item="sprint:sp-fe-ui"]');
-    await expect(frontend).toContainText('12 of 38 tasks done');
-    await expect(frontend.locator('.measure')).toContainText('(32%)');
-    await expect(step.getByRole('group', { name: 'Import progress' })).toContainText('tasks done');
+    // The discovery parts that reported are done, and a group without items is not drawn.
+    const done = step.getByRole('list', { name: 'Done', exact: true });
+    await expect(done.getByRole('listitem')).toHaveCount(5);
+    await expect(done.getByRole('link', { name: 'Products' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/conversation/`));
+    await expect(step.getByRole('list', { name: 'Running', exact: true })).toHaveCount(0);
+    await expect(step.getByRole('list', { name: 'Not in this import', exact: true })).toHaveCount(0);
 
-    // Work that is not counted has no percentage.
-    const kit = step.locator('[data-item="sprint:sp-sdk-tests"]');
-    await expect(kit.locator('.measure')).toContainText('not counted');
-    await expect(kit).not.toContainText('%');
-    await expect(step.locator('[data-group="left"]')).not.toContainText('%');
-
-    // An item in Needs you opens the request it belongs to.
-    const blocked = step.locator('[data-item="sprint:sp-api-tests"]');
-    await expect(blocked).toContainText('Blocked');
-    await expect(blocked.getByRole('link', { name: 'Open the request' })).toHaveAttribute('href', /req=rq-db/);
-
-    // No token counts, and no share of an allowance.
+    // A part has no count, so no percentage appears, and there are no token counts.
+    await expect(step).not.toContainText('%');
     await expect(step).not.toContainText(/tokens?\b/i);
     await page.screenshot({ path: info.outputPath('import-progress.png') });
   } finally {
