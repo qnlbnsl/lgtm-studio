@@ -2,12 +2,14 @@ package mockups
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -16,7 +18,7 @@ import (
 )
 
 func TestOriginalScreen(t *testing.T) {
-	checkOriginalScreen(t, migrated.NewStore(t, "original_screen", projects.Migrations(), agents.Migrations(), Migrations()))
+	checkOriginalScreen(t, migrated.NewStore(t, "original_screen", projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations()))
 }
 func TestSQLiteOriginalScreen(t *testing.T) {
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "screen.db"))
@@ -24,7 +26,7 @@ func TestSQLiteOriginalScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), Migrations()); err != nil {
+	if err := db.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	checkOriginalScreen(t, db)
@@ -33,6 +35,7 @@ func checkOriginalScreen(t *testing.T, db *store.Store) {
 	ctx := t.Context()
 	const file = "apps/web/Inbox.tsx"
 	record := &link.RecordMocksRequest{Commit: strings.Repeat("a", 40), Screens: []*link.MockScreenRecord{{Id: "inbox", Name: "Inbox", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "mock/inbox.html"}}, Components: []*link.MockComponentRecord{{Id: "panel", Name: "Panel", SourcePath: file, ScreenIds: []string{"inbox"}}}}
+	record.Screens[0].States = []*link.MockStateRecord{{Name: "empty", Path: "mock/empty.html"}}
 	raw, err := proto.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +48,7 @@ VALUES ('work','repo','folder','machine','lead','Work','Goal','work','topic','ma
  ('next','repo','folder','machine','another','Next','Goal','work','next','main'),
  ('import','repo','folder','machine','importer','Import','Goal','import','import','main');
 UPDATE projects SET import_screens_as_you_go=true,import_extras='{"path":"PATH_AS_YOU_GO","cells":[{"component":"apps/web","part":"IMPORT_PART_INTERFACE"}]}' WHERE id='import';
-INSERT INTO import_discovery(project_id,part,screen_paths) VALUES('import','architecture','["apps/web/Inbox.tsx","apps/web-old/Inbox.tsx"]');
+INSERT INTO import_discovery(project_id,part,screen_paths) VALUES('import','architecture','["apps/web/Inbox.tsx","apps/web/Toolbar.tsx","apps/web-old/Inbox.tsx"]');
 INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision)
 VALUES ('lead','work','machine','Lead','codex',1,'working',true,'start','run',1,1,1,1,1);
 INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
@@ -106,17 +109,114 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Work.');`); err != nil {
 	}
 	check("work", true)
 	save(key, []byte("original"))
+	check("work", true)
+	req.State = proto.String("empty")
+	save(key, []byte("empty"))
+	req.State = nil
 	check("work", false)
 	save(key, []byte("replacement"))
 	check("next", false)
-	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		reply, err := readOriginal(ctx, tx, target{projectID: "next", repositoryID: "repo"}, &link.ReadDesignRecordRequest{Kind: "original", ScreenId: req.ScreenId})
-		if err != nil {
+	read := func(project, wantImage, wantFile, wantCommit string) {
+		t.Helper()
+		if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			reply, err := readOriginal(ctx, tx, target{projectID: project, repositoryID: "repo"}, &link.ReadDesignRecordRequest{Kind: "original", ScreenId: req.ScreenId, State: req.State})
+			if err != nil {
+				return err
+			}
+			got := reply.GetReadDesignRecord()
+			if string(got.GetScreenshotJpeg()) != wantImage || !strings.Contains(got.GetFragment(), wantFile) || !strings.Contains(got.GetFragment(), wantCommit) {
+				t.Fatal("lost original", reply)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstCommit := record.Commit
+	read("next", "original", file, firstCommit)
+
+	// The second project adds a toolbar. Its empty state looks identical.
+	// Its worker must be able to claim the file once both previews succeed.
+	const added = "apps/web/Toolbar.tsx"
+	work.projectID = "next"
+	key = previewAttempt{"another", 1, 1}
+	record.Commit = strings.Repeat("b", 40)
+	record.Components = append(record.Components, &link.MockComponentRecord{Id: "toolbar", Name: "Toolbar", SourcePath: added, ScreenIds: []string{"inbox"}})
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,holds_folder,start_id,run_id,active_turn,last_turn,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
+VALUES ('another','next','machine','Lead','codex',1,'working',true,'start2','run2',1,1,1,1,1,'lead',NULL,NULL),
+       ('builder','next','machine','Builder','codex',3,'idle',false,'start3','run3',NULL,1,1,1,1,'builder','another','Edit toolbar');
+INSERT INTO thread_items(agent_id,number,turn,began_at,revision,kind,text)
+VALUES ('another',1,1,transaction_timestamp(),1,'user','Work.'), ('builder',1,1,transaction_timestamp(),1,'user','Build.');`); err != nil {
 			return err
 		}
-		got := reply.GetReadDesignRecord()
-		if string(got.GetScreenshotJpeg()) != "original" || !strings.Contains(got.GetFragment(), file) {
-			t.Fatal("lost original", reply)
+		if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('s','next','repo',1,'Toolbar','Edit the toolbar.',1,'build',1,1,$1,'',$2)`, []string{}, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO tasks(id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner)
+ VALUES ('edit','next','s',1,'Toolbar','Edit it.',1,$1,$2,'',1,'queued',false)`, []string{added}, []string{}); err != nil {
+			return err
+		}
+		_, err := saveMocks(ctx, tx, caller{target: work, place: place{"machine", "checkout", "another"}}, record, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b := board.New(db, nil, nil)
+	b.SetTaskExtras(nil, importscope.BeforeEdit)
+	claim := func(want string) {
+		t.Helper()
+		if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			_, err := b.ClaimTask(ctx, tx, "builder", &link.ClaimTaskRequest{TaskId: proto.String("edit")})
+			if want == "" {
+				return err
+			}
+			var refusal *board.Refusal
+			if !errors.As(err, &refusal) || !strings.Contains(err.Error(), added) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected claim blocked on %q, got %v", want, err)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim(`state ""`)
+	save(key, []byte("with toolbar"))
+	claim(`state "empty"`)
+	req.State = proto.String("empty")
+	save(key, []byte("empty"))
+	claim("")
+	read("next", "empty", added, record.Commit)
+	read("work", "empty", file, firstCommit)
+	req.State = nil
+	save(key, []byte("after edit"))
+	read("next", "with toolbar", added, record.Commit)
+	read("work", "original", file, firstCommit)
+
+	// A different page under the same name needs its own capture, even
+	// when it maps the same product files.
+	record.Screens[0].Path = "mock/other.html"
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := saveMocks(ctx, tx, caller{target: work, place: place{"machine", "checkout", "another"}}, record, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	key.revision++
+	check("next", true)
+	save(key, []byte("other page"))
+	check("next", false)
+	read("next", "other page", added, record.Commit)
+	read("work", "original", file, firstCommit)
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var images int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM import_screen_captures WHERE import_id='import'").Scan(&images); err != nil {
+			return err
+		}
+		if images != 4 {
+			t.Fatalf("got %d images, want three pages and one shared empty state", images)
 		}
 		return nil
 	}); err != nil {

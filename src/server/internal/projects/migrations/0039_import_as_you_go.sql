@@ -20,12 +20,26 @@ CREATE TABLE import_suite_registrations (
     proposal_id text NOT NULL,
     PRIMARY KEY (import_id, suite_key)
 );
+
+-- A new source can share the original image or introduce a different one under the same screen name.
 CREATE TABLE import_screen_captures (
     import_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_paths text NOT NULL,
+    image_sha256 bytea NOT NULL,
+    jpeg bytea NOT NULL,
+    PRIMARY KEY (import_id, image_sha256)
+);
+CREATE TABLE import_screen_sources (
+    position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    import_id text NOT NULL,
+    mapping_sha256 bytea NOT NULL,
     entry text NOT NULL,
     state_name text NOT NULL,
+    page_path text NOT NULL,
+    source_path text NOT NULL,
     source_commit text NOT NULL,
-    jpeg bytea NOT NULL,
-    PRIMARY KEY (import_id, entry, state_name)
+    image_sha256 bytea NOT NULL,
+    UNIQUE (import_id, mapping_sha256),
+    FOREIGN KEY (import_id, image_sha256) REFERENCES import_screen_captures(import_id, image_sha256)
+        ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+CREATE INDEX import_screen_sources_entry ON import_screen_sources(import_id, entry, position);
