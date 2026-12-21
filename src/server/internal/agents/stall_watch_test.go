@@ -106,10 +106,7 @@ SELECT EXISTS (SELECT FROM agent_stop_intents i JOIN agents a ON a.id = i.agent_
     WHERE i.agent_id = $1 AND i.owner_requested_by IS NOT NULL)`, agentID)
 }
 
-// TestStallWatchWakesThenTellsLead covers rule "One wake comes first": a silent worker gets one
-// message from LGTM Studio, and its lead hears of it ten minutes later while it stays silent. With
-// the stall watch off, neither happens.
-func TestStallWatchWakesThenTellsLead(t *testing.T) {
+func TestStallWatchReportsOnceWithoutProbing(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		t.Run(map[bool]string{true: "On", false: "Off"}[on], func(t *testing.T) {
 			f := newWorkersFixture(t, 4)
@@ -119,7 +116,7 @@ func TestStallWatchWakesThenTellsLead(t *testing.T) {
 				if change.Kind != WorkerStalled {
 					return nil
 				}
-				return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: stalled")
+				return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.LeadID, "notice: stalled")
 			})
 			worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
 			wakes := func() int64 {
@@ -129,7 +126,7 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'lgtm_studio'
 			}
 			notices := func() int64 {
 				return storetest.Scalar[int64](t, f.observer, `
-SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND origin_agent_id = $2`, lead.agent, worker.agent)
+SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND origin_agent_id = $2`, lead.agent, lead.agent)
 			}
 			now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 
@@ -145,19 +142,11 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND 
 				}
 				return
 			}
-			if wakes() != 1 || notices() != 0 {
-				t.Fatalf("The stalled worker got %d wakes and its lead %d notices, want one wake first.", wakes(), notices())
-			}
-			f.sweepAt(t, now.Add(16*time.Minute))
-			if wakes() != 1 || notices() != 0 {
-				t.Fatal("The lead heard of the stall before ten minutes after the wake passed.")
-			}
-			f.sweepAt(t, now.Add(22*time.Minute))
-			if notices() != 1 {
-				t.Fatalf("The lead got %d notices ten minutes after the wake, want 1.", notices())
+			if wakes() != 0 || notices() != 1 {
+				t.Fatal("The stall should reach only the lead.")
 			}
 			f.sweepAt(t, now.Add(45*time.Minute))
-			if wakes() != 1 || notices() != 1 {
+			if wakes() != 0 || notices() != 1 {
 				t.Fatal("The worker was woken again or its lead told twice in one turn.")
 			}
 		})
@@ -171,8 +160,8 @@ func TestStallWatchSkipsATerminalDialog(t *testing.T) {
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
-	wakes := func() int64 {
-		return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_stalls WHERE agent_id = $1 AND woken_at IS NOT NULL", worker.agent)
+	stalls := func() int64 {
+		return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_stalls WHERE agent_id = $1 AND told_at IS NOT NULL AND woken_at IS NULL", worker.agent)
 	}
 	report := func(state linkv1.AgentTerminalState) {
 		t.Helper()
@@ -185,13 +174,13 @@ func TestStallWatchSkipsATerminalDialog(t *testing.T) {
 	report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WAITING)
 	f.sweepAt(t, now.Add(11*time.Minute))
 	f.sweepAt(t, now.Add(45*time.Minute))
-	if wakes() != 0 {
+	if stalls() != 0 {
 		t.Fatal("The sweep called an agent stalled while its program waited in a dialog.")
 	}
 	report(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_WORKING)
 	f.sweepAt(t, now.Add(46*time.Minute))
-	if wakes() != 1 {
-		t.Fatalf("The silent agent got %d wakes after its dialog closed, want 1.", wakes())
+	if stalls() != 1 {
+		t.Fatalf("The silent agent got %d stalls after its dialog closed, want 1.", stalls())
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -52,9 +53,8 @@ func sprintNineLost(agent *webv1.Agent) bool {
 // turn of a lead with two workers. After the restart all three are failed with "client restarted"
 // and carry lost_at,
 // and the clean worktrees are removed in the recovery. Before the resume the lead's session
-// receives nothing. After "Resume", the lead's session receives the carry-on message, and then one
-// notice for each worker, in order, and no notice is marked as not delivered. Once the lead and
-// both workers are resumed, no agent of the project carries lost_at.
+// receives nothing. After the owner resumes it, a new launch cannot inherit the old
+// assignment's pending interruptions. Lost workers stay visible on the board.
 func testSprintNineLostAgents(t *testing.T) {
 	const goal = "sprint nine lost agents goal"
 	tasks := []string{"sprint nine first lost builder task", "sprint nine second lost builder task"}
@@ -134,18 +134,6 @@ func testSprintNineLostAgents(t *testing.T) {
 		t.Fatal("The resumed lead stayed failed.")
 	}
 	resumed := f.nextStart(t, lead, 1)
-	delivered := func(item *webv1.ThreadItem) bool {
-		return item.GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_STEERED ||
-			item.GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN
-	}
-	f.waitThread(t, lead, "a delivered notice of each lost worker", func(items []*webv1.ThreadItem) bool {
-		for _, worker := range workers {
-			if !slices.ContainsFunc(sprintSevenNotices(items, worker), delivered) {
-				return false
-			}
-		}
-		return true
-	})
 	f.idle(t, lead)
 	items := f.thread(t, lead)
 	carry := sprintSixItem(items, func(item *webv1.ThreadItem) bool { return item.GetNumber() == reply.GetTurn() })
@@ -153,33 +141,12 @@ func testSprintNineLostAgents(t *testing.T) {
 		carry.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO || carry.GetText() == "" {
 		t.Fatal("The resume did not begin with the carry-on message of LGTM Studio.")
 	}
-	var notices []*webv1.ThreadItem
 	for _, worker := range workers {
-		heard := sprintSevenNotices(items, worker)
-		if len(heard) != 1 {
-			t.Fatalf("The lead's thread holds %d notices of a lost worker, want one.", len(heard))
-		}
-		if heard[0].GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_NOT_DELIVERED || heard[0].GetNumber() < carry.GetNumber() {
-			t.Fatal("A notice of a lost worker was marked as not delivered, or came before the carry-on message.")
-		}
-		notices = append(notices, heard[0])
+		f.requireRefusedRecovery(t, lead, worker)
 	}
-	slices.SortFunc(notices, func(a, b *webv1.ThreadItem) int { return int(a.GetNumber()) - int(b.GetNumber()) })
-
-	var received []string
-	for _, frame := range f.journal(t, resumed) {
-		if frame.Method == "session/prompt" || frame.Method == "_session/steering" {
-			received = append(received, frame.text(t))
-		}
-	}
-	want := []*webv1.ThreadItem{carry, notices[0], notices[1]}
-	if len(received) != len(want) {
-		t.Fatalf("The resumed lead's session received %d messages, want the carry-on message and one notice for each worker.", len(received))
-	}
-	for index, item := range want {
-		if !strings.Contains(received[index], strings.TrimSpace(item.GetText())) {
-			t.Fatalf("Message %d of the resumed lead's session is not the carry-on message followed by the notices in their order.", index+1)
-		}
+	journal := f.journal(t, resumed)
+	if prompts := sprintSixCalls(journal, "session/prompt"); len(prompts) != 1 || !strings.Contains(prompts[0].text(t), carry.GetText()) || len(sprintSixCalls(journal, "_session/steering")) != 0 {
+		t.Fatal("The resumed lead received more than its opening request.")
 	}
 
 	// The server's half of N5: the project's lost agents leave the bell's data only when each was
@@ -377,5 +344,22 @@ func testSprintNineSupervisorKilled(t *testing.T) {
 	})
 	if !named {
 		t.Fatalf("The next client exited without a line that names the agent, the start and the group that still runs. Its output: %s", output)
+	}
+}
+
+// The failure belongs to the original recipient, even after that recipient has
+// been relaunched. The saved outcome makes the refusal visible on the board.
+func (f *sprintNineFixture) requireRefusedRecovery(t *testing.T, lead, worker string) {
+	t.Helper()
+	if n := len(sprintSevenNotices(f.thread(t, lead), worker)); n != 0 {
+		t.Fatalf("The relaunched lead received %d stale messages.", n)
+	}
+	const query = ` FROM posts p JOIN model_policy_wakes w ON w.post_id=p.id WHERE w.agent_id=$1 AND p.author_agent_id=$2 AND p.action_required AND p.event_key LIKE 'recovery/%'`
+	if n := scalar[int](t, f.db, "SELECT count(*)"+query, lead, worker); n != 1 {
+		t.Fatalf("Got %d recovery posts for the lost worker, want one.", n)
+	}
+	var receipt webv1.ModelWakeOutcome
+	if err := proto.Unmarshal(scalar[[]byte](t, f.db, "SELECT w.outcome"+query, lead, worker), &receipt); err != nil || receipt.GetRefusal() == 0 {
+		t.Fatalf("Missing the delivery refusal for the lost worker (%v).", err)
 	}
 }

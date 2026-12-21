@@ -64,6 +64,24 @@ func (b *Board) PurgePost(ctx context.Context, tx *store.Tx, postID string) (str
 	if err := purgePostWakes(ctx, tx, project.MachineID, post.ID, post.Text, purgedPostText); err != nil {
 		return "", err
 	}
+	rows, err := tx.Query(ctx, "SELECT DISTINCT machine_id FROM agents WHERE id=ANY($1) AND machine_id<>$2 ORDER BY machine_id", post.ToAgents, project.MachineID)
+	if err != nil {
+		return "", err
+	}
+	machines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", err
+	}
+	for _, machine := range machines {
+		if b.registry != nil {
+			if _, err := b.registry.TryLock(ctx, tx, machine); err != nil {
+				return "", err
+			}
+		}
+		if err := purgePostWakes(ctx, tx, machine, post.ID, post.Text, purgedPostText); err != nil {
+			return "", err
+		}
+	}
 	if err := purgePostReceipts(ctx, tx, project.ID, post.ID); err != nil {
 		return "", err
 	}
@@ -83,7 +101,8 @@ func purgePostReceipts(ctx context.Context, tx *store.Tx, projectID, postID stri
 	rows, err := tx.Query(ctx, `
 SELECT r.agent_id, r.start_id, r.call_id, r.reply
 FROM tool_call_receipts r JOIN agents a ON a.id = r.agent_id
-WHERE a.project_id = $1 AND position(convert_to($2, 'UTF8') in r.reply) > 0`, projectID, postID)
+WHERE (a.project_id = $1 OR EXISTS(SELECT 1 FROM channels c JOIN posts p ON p.channel_id=c.id
+ WHERE p.id=$2 AND c.kind=2 AND a.id IN (c.member_a,c.member_b))) AND position(convert_to($2, 'UTF8') in r.reply) > 0`, projectID, postID)
 	if err != nil {
 		return err
 	}

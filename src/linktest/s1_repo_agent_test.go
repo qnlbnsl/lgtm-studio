@@ -10,16 +10,14 @@ import (
 )
 
 // P3 of stage 1, part 5. A stand-in repository agent calls start_project. The project's lead starts
-// with the goal, the merge target and the registry's choice for a lead. The lead finishes a turn, and
-// the repository agent receives the notice with the answer. read_project, message_project and
-// stop_project act on the lead. A project lead's own list_workers holds no project, and a project
-// lead's call of start_project is refused.
+// with its goal, merge target and selected model. Completed work is available on demand.
+// One explicit board question and its Answer are the only inter-agent messages.
 func TestS1RepoAgentCoordinates(t *testing.T) {
 	const agentGoal = "Coordinate the work on this repository"
 	const projectGoal = "Draft the onboarding checklist"
 	const target = "integration"
 	const answer = "the project lead drafted the checklist"
-	const message = "Add a line about the welcome email"
+	const message = "Does the checklist include a welcome email?"
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	targetHead := s1RepoCommitOn(t, f.checkout, target, "integration.txt", "the integration branch\n")
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
@@ -33,7 +31,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 				nineCall(sprintSevenCall{Tool: "read_project", Result: "read-project", ArgumentsFile: "read-arguments"}),
 				nineCall(sprintSevenCall{Tool: "list_projects", Result: "list-projects"}),
 				nineCall(sprintSevenCall{Tool: "list_workers", Result: "list-workers"}),
-				nineCall(sprintSevenCall{Tool: "message_project", Result: "message-project", ArgumentsFile: "message-arguments"}),
+				nineCall(sprintSevenCall{Tool: "post", Result: "message-project", ArgumentsFile: "message-arguments"}),
 				nineCall(sprintSevenCall{Tool: "stop_project", Result: "stop-project", ArgumentsFile: "stop-arguments"}),
 				nineText("the repository agent coordinated its project"),
 			}}
@@ -43,6 +41,9 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 				nineCall(sprintSevenCall{Tool: "start_project", Result: "lead-start-project", Arguments: map[string]any{
 					"goal": "A project that a project lead may not start", "work_area": "backend"}}),
 				nineText(answer),
+			}, {
+				nineCall(sprintSevenCall{Tool: "post", Result: "reply", ArgumentsFile: "answer-arguments"}),
+				nineText("Closing the checklist."),
 			}}
 		}
 		return nil
@@ -80,15 +81,18 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 	if workers, _ := f.fields(t, leadStart, "lead-list-workers")["workers"].([]any); len(workers) != 0 {
 		t.Fatalf("The project lead's list_workers returned %v, want no project.", workers)
 	}
-	if kind := f.refusal(t, leadStart, lead, "lead-start-project", func(request *linkv1.CallToolRequest) bool {
-		return request.GetStartProject() != nil
-	}); kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT {
-		t.Fatalf("A project lead's start_project was refused with %s, want NOT_A_REPOSITORY_AGENT.", kind)
+	if reply := f.record(t, leadStart, "lead-start-project"); !reply.refused() {
+		t.Fatal("The project lead could start another project.")
 	}
-
-	// The lead finishes its turn, and the repository agent hears of it with the answer.
-	f.notice(t, agent, lead, "the notice of the lead's finished turn", projectID, answer)
-
+	for _, call := range f.relay.sideCalls() {
+		if req, ok := call.request.(*linkv1.CallToolRequest); ok && req.GetAgentId() == lead && req.GetStartProject() != nil {
+			t.Fatal("The project lead reached the repository-only start_project tool.")
+		}
+	}
+	f.idle(t, lead)
+	if len(sprintSevenNotices(f.thread(t, agent), lead)) != 0 {
+		t.Fatal("Project completion interrupted the repository agent.")
+	}
 	f.writeArguments(t, agentStart, "read-arguments", map[string]any{"project_id": projectID})
 	read := f.fields(t, agentStart, "read-project")
 	if s1RepoText(read, "branch") != branch || s1RepoText(read, "merge_target") != target ||
@@ -113,7 +117,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 		t.Fatal("The repository agent's list_workers returned the project's lead.")
 	}
 
-	// message_project begins a turn of the lead, whose answer reaches the repository agent.
+	// A board question begins one turn of the project lead.
 	bindings, _ := read["model_bindings"].([]any)
 	var continuation map[string]any
 	for _, entry := range bindings {
@@ -125,13 +129,30 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 	if continuation == nil {
 		t.Fatal("read_project did not return the lead's continuation binding.")
 	}
-	f.writeArguments(t, agentStart, "message-arguments", map[string]any{"project_id": projectID, "text": message, "continuation": continuation})
-	f.fields(t, agentStart, "message-project")
-	f.notice(t, agent, lead, "the notice of the lead's answer to the message", projectID, sprintSixAnswer+message)
-
+	f.writeArguments(t, agentStart, "message-arguments", map[string]any{"to_project_id": projectID, "kind": "question", "needs_reply": true, "text": message, "continuations": []any{continuation}})
+	result := f.fields(t, agentStart, "message-project")
+	post := s1RepoText(result, "post_id")
+	woken, _ := result["woken_agent_ids"].([]any)
+	if post == "" || !slices.Equal(woken, []any{lead}) {
+		t.Fatalf("The question did not reach the project lead alone: %v", result)
+	}
+	f.waitThread(t, lead, "the project question", func(items []*webv1.ThreadItem) bool {
+		return slices.ContainsFunc(items, func(item *webv1.ThreadItem) bool {
+			return item.GetPostId() == post && item.GetOriginAgentId() == agent && item.GetDelivery() == webv1.MessageDelivery_MESSAGE_DELIVERY_BEGAN_TURN && strings.Contains(item.GetText(), message)
+		})
+	})
+	f.writeArguments(t, leadStart, "answer-arguments", map[string]any{"reply_to_post_id": post, "kind": "answer", "text": "The first item includes the welcome email."})
+	reply := f.fields(t, leadStart, "reply")
+	replyID := s1RepoText(reply, "post_id")
+	if replyID == "" || !scalar[bool](t, f.db, "SELECT EXISTS(SELECT 1 FROM posts WHERE id=$1 AND answered_by=$2 AND project_id=$3)", post, replyID, projectID) {
+		t.Fatalf("The repository question did not record the Answer: %v", reply)
+	}
+	f.idle(t, lead)
 	// stop_project stops the lead.
 	f.writeArguments(t, agentStart, "stop-arguments", map[string]any{"project_id": projectID})
 	f.fields(t, agentStart, "stop-project")
 	f.log.wait(t, sprintSixWait, "the project's lead to stop", lead, lifecycleStopped)
-	f.notice(t, agent, lead, "the notice of the lead's stop", projectID, "stopped.")
+	if got := sprintSevenNotices(f.thread(t, agent), lead); len(got) != 1 || got[0].GetPostId() != replyID {
+		t.Fatal("Only the explicit Answer should reach the repository agent.")
+	}
 }

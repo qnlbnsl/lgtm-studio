@@ -141,6 +141,13 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 		}
 		return ready("claude", claudeAccount) && (!reviewer || ready("codex", reviewerID))
 	})
+	// A connection can report the account before the scan it started has
+	// finished describing the other harnesses. Keep the signed-in inventory
+	// stable between the preview and the keyed save.
+	observer := openObserver(t, server)
+	waitFor(t, sprintSixWait, "the model inventory used by the fixture", func() bool {
+		return scalar[bool](t, observer, `SELECT NOT EXISTS(SELECT 1 FROM link_commands WHERE machine_id=$1 AND action IN ('scan_harnesses','describe_harness') AND outcome IS NULL)`, machine)
+	})
 	server.KeepModelDefaults(t, newPairedID())
 	return claudeAccount
 }

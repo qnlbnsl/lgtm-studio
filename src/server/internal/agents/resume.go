@@ -160,6 +160,7 @@ type carriedMessage struct {
 	Origin            string
 	OriginAgentID     *string
 	AnsweredRequestID *string
+	PostID            *string
 	References        []string
 	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
 	Sent bool
@@ -872,7 +873,7 @@ func prepareRestartQueue(ctx context.Context, tx *store.Tx, agentID string, cras
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id, t.message_references,
+SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id,t.post_id, t.message_references,
     w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
 FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
@@ -887,7 +888,7 @@ WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.ite
 	// Rebind only after clearing the dead writer's dispatch. Retain the
 	// send count so the next prompt warns about possible earlier delivery.
 	if i := slices.IndexFunc(waiting, func(m carriedMessage) bool {
-		return crash || m.AnsweredRequestID != nil || slices.ContainsFunc(m.References, func(ref string) bool {
+		return crash || m.PostID != nil || m.Origin == "agent" || m.Origin == "notice" || m.AnsweredRequestID != nil || slices.ContainsFunc(m.References, func(ref string) bool {
 			return strings.HasPrefix(ref, attachmentReferencePrefix)
 		})
 	}); i >= 0 {
@@ -1116,6 +1117,10 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT part FROM import_discovery WHERE project_id=$1 AND worker_id=$2), '')", projectID, agentID).Scan(&part); err != nil {
 			return roles.Instructions{}, nil, err
 		}
+	}
+	if part != "" {
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
+		start.MapTools = false
 	}
 	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part)
 }

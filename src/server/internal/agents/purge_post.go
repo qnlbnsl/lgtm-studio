@@ -31,6 +31,7 @@ type wakeCommand struct {
 // lock, which also covers wake delivery, transfers out of the waiting queues, and agent restart.
 func purgePostWakes(ctx context.Context, tx *store.Tx, machineID, postID, original, replacement string) error {
 	prefix, body, reply := board.PostWakeTextParts(postID, original)
+	legacy := strings.Replace(reply, "kind answer and ", "", 1)
 
 	// An automatic resume can resend a wake without its post identifier. The generated wake
 	// still names the post and carries its full body at the end, before the optional reply line.
@@ -39,9 +40,9 @@ SELECT i.agent_id, i.number, i.text
 FROM thread_items i JOIN agents a ON a.id = i.agent_id
 WHERE a.machine_id = $1 AND i.kind = 'user' AND (
     i.post_id = $2 OR (i.post_id IS NULL AND starts_with(i.text, $3)
-      AND (right(i.text, length($4)) = $4 OR right(i.text, length($4 || $5)) = $4 || $5))
+      AND (right(i.text, length($4)) = $4 OR right(i.text, length($4 || $5)) = $4 || $5 OR right(i.text,length($4||$6))=$4||$6))
 )
-ORDER BY i.agent_id, i.number`, machineID, postID, prefix, body, reply)
+ORDER BY i.agent_id, i.number`, machineID, postID, prefix, body, reply, legacy)
 	if err != nil {
 		return err
 	}
@@ -76,8 +77,8 @@ UPDATE thread_items SET text = $3, revision = $4 WHERE agent_id = $1 AND number 
 UPDATE agent_waiting_notices SET text = $6
 WHERE machine_id = $1 AND (
     post_id = $2 OR (post_id IS NULL AND starts_with(text, $3)
-      AND (right(text, length($4)) = $4 OR right(text, length($4 || $5)) = $4 || $5))
-)`, machineID, postID, prefix, body, reply, replacement); err != nil {
+      AND (right(text, length($4)) = $4 OR right(text, length($4 || $5)) = $4 || $5 OR right(text,length($4||$7))=$4||$7))
+)`, machineID, postID, prefix, body, reply, replacement, legacy); err != nil {
 		return err
 	}
 

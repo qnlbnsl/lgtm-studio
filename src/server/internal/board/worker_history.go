@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -27,7 +27,7 @@ func RepairWorker(ctx context.Context, tx *store.Tx, task string) (string, error
    AND e.at > (SELECT max(f.at) FROM task_events f WHERE f.task_id=p.id))
  AND NOT EXISTS (SELECT 1 FROM previous older WHERE older.number<p.number AND older.worker=p.worker AND older.verdict=$2)`,
 		task, int32(linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES),
-		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED),int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED)).Scan(&worker)
+		int32(webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED), int32(webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED)).Scan(&worker)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -54,6 +54,8 @@ func (b *Board) RetireCompleted(ctx context.Context, stop func(context.Context, 
  AND NOT EXISTS (SELECT FROM tasks t WHERE t.holder_agent_id=a.id)
  AND NOT EXISTS (SELECT FROM import_reviews v WHERE v.worker_id=a.id)
  AND NOT EXISTS (SELECT FROM agent_waiting_messages m WHERE m.agent_id=a.id)
+ AND NOT EXISTS (SELECT FROM agent_waiting_notices n WHERE n.lead_id=a.id)
+ AND NOT EXISTS (SELECT FROM posts p WHERE p.author_agent_id=a.id AND p.status=2 AND NOT p.purged)
  AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id)`
 	if err := b.db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		rows, err := q.Query(ctx, "SELECT a.machine_id,a.started_by_agent_id,a.id"+eligible+" ORDER BY a.id LIMIT 32")

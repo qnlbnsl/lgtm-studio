@@ -36,7 +36,7 @@ const partThreeAAgreed = "agreed"
 // partThreeALeadTools are the tools of a lead in sprint A: the five of sprint 7 and ten of the
 // board.
 var partThreeALeadTools = []string{
-	"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+	"start_worker", "read_worker", "stop_worker", "list_workers",
 	"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 	"list_tasks", "read_task", "post", "read_posts",
 }
@@ -278,7 +278,7 @@ func partThreeALabel(tasks []*webv1.Task, label string) *webv1.Task {
 func (f *partThreeAFixture) noticeWith(t *testing.T, lead, origin, what string, parts ...string) *webv1.ThreadItem {
 	t.Helper()
 	match := func(item *webv1.ThreadItem) bool {
-		if item.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE || item.GetOriginAgentId() != origin {
+		if item.GetOriginAgentId() != origin || (lead == origin && item.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE) || (lead != origin && (item.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT || item.GetPostId() == "")) {
 			return false
 		}
 		for _, part := range parts {

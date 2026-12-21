@@ -41,7 +41,7 @@ func TestShippedInstructions(t *testing.T) {
 		seen[got.SHA256] = true
 	}
 	lead, _ := library.Compose(webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, "Project lead")
-	for _, tool := range []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers"} {
+	for _, tool := range []string{"start_worker", "read_worker", "stop_worker", "list_workers"} {
 		if !strings.Contains(lead.Text, "`"+tool+"`") {
 			t.Errorf("The lead's instructions do not list the tool %s.", tool)
 		}

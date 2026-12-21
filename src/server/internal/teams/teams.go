@@ -36,7 +36,7 @@ func Migrations() store.Migrations {
 type Workers interface {
 	CheckCaller(ctx context.Context, tx *store.Tx, machineID, agentID string) error
 	StartWorker(ctx context.Context, tx *store.Tx, machineID string, request agents.WorkerStart) (agents.StartedWorker, error)
-	MessageWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) (agents.DeliveredMessage, error)
+	DeliverAssignment(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, taskID, text string) (agents.DeliveredMessage, error)
 	ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error)
 	LastAnswer(ctx context.Context, tx *store.Tx, workerID string, limit int) (string, bool, error)
 	StopWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID string) error
@@ -80,8 +80,8 @@ func (a agentWorkers) StartWorker(ctx context.Context, tx *store.Tx, machineID s
 	return a.service.StartWorker(ctx, tx, machineID, request)
 }
 
-func (a agentWorkers) MessageWorker(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) (agents.DeliveredMessage, error) {
-	return a.service.MessageWorker(ctx, tx, machineID, leadID, workerID, text)
+func (a agentWorkers) DeliverAssignment(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, taskID, text string) (agents.DeliveredMessage, error) {
+	return a.service.DeliverAssignment(ctx, tx, machineID, leadID, workerID, taskID, text)
 }
 
 func (a agentWorkers) ReadWorker(ctx context.Context, tx *store.Tx, leadID, workerID string) (agents.Worker, error) {

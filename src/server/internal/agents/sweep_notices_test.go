@@ -19,7 +19,7 @@ func TestWorkerNotices(t *testing.T) {
 	lead := f.leadReport
 	f.service.RegisterWorkerChanges(func(ctx context.Context, tx *store.Tx, change WorkerChange) error {
 		text := map[WorkerChangeKind]string{WorkerTurnEnded: "turn ended", WorkerEnded: "ended", WorkerStalled: "stalled"}[change.Kind]
-		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.WorkerID, "notice: "+text)
+		return f.service.SendNotice(ctx, tx, change.MachineID, change.LeadID, change.LeadID, "notice: "+text)
 	})
 
 	started, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: workerTestTask, Harness: "claude"})
@@ -34,7 +34,7 @@ func TestWorkerNotices(t *testing.T) {
 
 	notices := func() int64 {
 		return storetest.Scalar[int64](t, f.observer, `
-SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND origin_agent_id = $2`, lead.agent, worker.agent)
+SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND origin_agent_id = $2`, lead.agent, lead.agent)
 	}
 	waiting := func() int64 {
 		return storetest.Scalar[int64](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id = $1", lead.agent)

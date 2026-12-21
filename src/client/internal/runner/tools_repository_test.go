@@ -18,7 +18,7 @@ import (
 
 // The tools of the agent of a repository, in the order of the tool server's list (item
 // s1-repo-C3).
-var wantProjectTools = []string{"start_project", "list_projects", "read_project", "message_project", "stop_project",
+var wantProjectTools = []string{"start_project", "list_projects", "read_project", "stop_project",
 	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
@@ -138,11 +138,11 @@ func TestRepositoryToolSchemas(t *testing.T) {
 	request := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor()
 	required := map[string][]string{
 		"start_project": {"goal"}, "list_projects": nil, "read_project": {"project_id"},
-		"message_project": {"project_id", "text"}, "stop_project": {"project_id"}, "merge_project": {"project_id"},
+		"stop_project": {"project_id"}, "merge_project": {"project_id"},
 		"archive_project": {"project_id"}, "list_plan": nil, "set_plan_goal": {"title"}, "remove_plan_goal": {"goal_id"},
 		"propose_promotion": {"goal"}, "set_read_up": {"text"},
 	}
-	limits := map[string]int{"start_project.goal": 32768, "message_project.text": 32768, "merge_project.message": 4096,
+	limits := map[string]int{"start_project.goal": 32768, "merge_project.message": 4096,
 		"set_plan_goal.title": 256, "set_plan_goal.note": 512, "propose_promotion.goal": 32768, "set_read_up.text": 16384}
 	found := 0
 	for _, definition := range toolDefinitions() {

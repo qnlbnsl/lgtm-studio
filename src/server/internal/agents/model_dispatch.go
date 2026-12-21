@@ -6,6 +6,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -13,10 +14,13 @@ import (
 
 // CheckCommandModel runs under the outbox's machine lock immediately before transport.
 func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command) (bool, error) {
-	if s.modelPolicy == nil {
+	if s.modelPolicy == nil && s.WorkerBoard == nil {
 		return true, nil
 	}
 	if start := command.GetStartAgent(); start != nil {
+		if s.modelPolicy == nil {
+			return true, nil
+		}
 		if start.OwnerAccountRevision != 0 {
 			return checkOwnerLaunch(ctx, tx, machine, command.Id, start)
 		}
@@ -34,7 +38,7 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 	if p := command.GetSteer(); p != nil {
 		agent, start, item = p.AgentId, p.StartId, p.Item
 	}
-	if c := command.GetSetChoices(); c != nil {
+	if c := command.GetSetChoices(); c != nil && s.modelPolicy != nil {
 		selection, err := s.modelPolicy.Selection(ctx, tx, c.AgentId, "")
 		if err != nil {
 			return false, err
@@ -42,6 +46,15 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		return selection == nil, nil
 	}
 	if agent == "" {
+		return true, nil
+	}
+	if s.WorkerBoard != nil {
+		ok, err := pendingItem(ctx, tx, agent, item)
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	if s.modelPolicy == nil {
 		return true, nil
 	}
 	selection, err := s.modelPolicy.Selection(ctx, tx, agent, start)
@@ -60,7 +73,7 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 	var owner bool
 	if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND start_id=$2 AND number=$3
-    AND kind='user' AND origin='owner')`, agent, start, item).Scan(&owner); err != nil {
+    AND kind='user' AND origin='owner' AND post_id IS NULL)`, agent, start, item).Scan(&owner); err != nil {
 		return false, err
 	}
 	if owner {
@@ -114,4 +127,20 @@ func checkOwnerLaunch(ctx context.Context, tx *store.Tx, machine, command string
 	}
 	description, err := readOwnerHarnessDescription(ctx, tx, machine, start.Harness, start.GetSignInId())
 	return err == nil && supportsLeadSelection(start.Harness, description, start.GetModelId(), start.GetEffortId()) && selection.LevelsOf(description).Offers(webv1.PermissionLevel(start.PermissionLevel)), err
+}
+
+// Never replay a passive post, a superseded question or an old direct
+// interrupt through the steer fallback, usage queue or command outbox.
+func pendingItem(ctx context.Context, tx *store.Tx, agent string, item uint64) (bool, error) {
+	var post *string
+	var legacy bool
+	err := tx.QueryRow(ctx, `SELECT post_id,coalesce(origin='agent' OR (origin='notice' AND origin_agent_id<>agent_id),false)
+ FROM thread_items WHERE agent_id=$1 AND number=$2`, agent, item).Scan(&post, &legacy)
+	if err != nil {
+		return false, err
+	}
+	if post == nil {
+		return !legacy, nil
+	}
+	return board.PendingDelivery(ctx, tx, *post, agent)
 }

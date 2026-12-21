@@ -9,6 +9,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -22,7 +23,7 @@ import (
 
 func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	f := newWorkersFixture(t, 16)
-	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), board.Migrations()); err != nil {
 		t.Fatalf("The model policy schema could not be installed: %v", err)
 	}
 	f.selectionDescription(t, "codex", map[string][]string{"gpt-6.1-sol": {"medium", "high"}}, "gpt-6.1-sol")
@@ -67,10 +68,25 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 		binding, err = p.Binding(ctx, tx, worker.ID)
 		return err
 	})
-	deliver := func(b *v1.ModelContinuationBinding) error {
+	work := board.New(f.db, f.registry, nil)
+	work.SetModelPolicy(p)
+	f.service.WorkerBoard = work
+	work.SetWake(f.service.WakeAgent)
+	var postID string
+	deliver := func(binding *v1.ModelContinuationBinding) error {
 		return f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-			_, err := f.service.MessageWorker(WithModelContinuation(ctx, b), tx, f.connected, f.leadReport.agent, worker.ID, "Keep the assignment's existing boundary.")
-			return err
+			result, err := work.Post(ctx, tx, f.leadReport.agent, &linkv1.PostRequest{
+				Kind: linkv1.PostKind_POST_KIND_REQUEST, ActionRequired: true, ToAgentIds: []string{worker.ID},
+				Continuations: []*v1.ModelContinuationBinding{binding}, Text: "Keep the assignment's existing boundary.",
+			})
+			if err != nil {
+				return err
+			}
+			if len(result.WakeOutcomes) != 1 || result.WakeOutcomes[0].Refusal != 0 {
+				return modelpolicy.ErrAssignment
+			}
+			postID = result.PostId
+			return nil
 		})
 	}
 	if !errors.Is(deliver(nil), modelpolicy.ErrAssignment) {
@@ -108,21 +124,7 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// The post stand-in supplies the Board projection while this test drives the real agent queue.
-	// The queued wake must retain its refusal when the placement changes before release.
-	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE posts(id text PRIMARY KEY,project_id text)`); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO posts VALUES('queued-post',$1)`, f.leadReport.project); err != nil {
-			return err
-		}
-		if _, err := p.SaveWake(ctx, tx, "queued-post", worker.ID, binding); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE thread_items SET post_id='queued-post' WHERE agent_id=$1 AND number=(SELECT max(item) FROM agent_waiting_messages WHERE agent_id=$1)`, worker.ID)
-		return err
-	})
+	// The queued board wake must retain its refusal when placement changes before release.
 	credentialRevision++
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: started.ObservedSelection})
@@ -131,7 +133,7 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 		t.Fatalf("stale wake left %d queued messages", n)
 	}
 	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
-		outcomes, err := p.WakeOutcomes(ctx, tx, "queued-post")
+		outcomes, err := p.WakeOutcomes(ctx, tx, postID)
 		if err != nil {
 			return err
 		}

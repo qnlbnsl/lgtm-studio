@@ -22,7 +22,7 @@ import (
 func TestWithheldInteractivePromptWaitsAgain(t *testing.T) {
 	f, _, native, _ := newChangedInteractiveAgent(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", recordsID(t), "The server's prompt.")
+		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", "", "The server's prompt.")
 		if !sent || err != nil {
 			t.Fatalf("The prompt to the idle interactive agent waited: sent = %t, err = %v", sent, err)
 		}
@@ -102,7 +102,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 func TestWithheldInteractivePromptStopsAfterTheRepeatLimit(t *testing.T) {
 	f, _, native, _ := newChangedInteractiveAgent(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
-		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", recordsID(t), "The server's prompt.")
+		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", "", "The server's prompt.")
 		if !sent || err != nil {
 			t.Fatalf("The prompt to the idle interactive agent waited: sent = %t, err = %v", sent, err)
 		}

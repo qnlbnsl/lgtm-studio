@@ -156,12 +156,13 @@ workerTest('workers appear under their lead and in the command center and answer
   rig.resume.calls[0]!.reply({ turn: 5n });
 });
 
-workerTest('the lead conversation shows compact worker notices and opens an answer', async ({ page, rig }) => {
+workerTest('the lead can still read archived notices, and new board deliveries link to their posts', async ({ page, rig }) => {
   await openProject(page, rig, 'end-result');
   const toggle = page.getByRole('button', { name: /^(Show|Hide) the conversation with the project lead$/i });
   await expect(toggle).toBeVisible();
   if (await toggle.getAttribute('aria-pressed') === 'false') await toggle.click();
   await expect.poll(() => rig.thread.calls.map(({ body }) => body.agentId)).toEqual([lead.id]);
+  // These are historical thread items from before board-only delivery.
   const completed = 'Builder 1 finished its turn.';
   const stopped = 'Reviewer 1 stopped.';
   const asked = 'Should the file view show hidden files?';

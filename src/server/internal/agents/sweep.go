@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -221,14 +222,12 @@ func (s *Service) WorkerStall() time.Duration {
 	return s.limits.Stall
 }
 
-// SendNotice stores a notice about a worker as a message to its lead, in the caller's write, which
-// holds the lock of the machine. The lead receives it at once when it is working or idle, its
-// machine is connected, and it belongs to the run of the machine's current stream. Otherwise the
-// notice waits, and the server sends it once the lead can receive it: after its start, after a
-// turn, after a resume, after the machine connects, after the inventory adopts the lead into the
-// new run of a restarted client, or at the next sweep. Notices to one lead leave in the order
-// they were stored.
+// SendNotice is for a Studio operation on the recipient's own process.
+// Cross-agent events require a post and a saved delivery decision.
 func (s *Service) SendNotice(ctx context.Context, tx *store.Tx, machineID, leadID, workerID, text string) error {
+	if workerID != leadID {
+		return errMessageInvalid
+	}
 	if !validMessageText(text) || !leadReportID.MatchString(leadID) || !leadReportID.MatchString(workerID) {
 		return errMessageInvalid
 	}
@@ -384,7 +383,7 @@ ORDER BY n.id`, machineID, leadID)
 			blocked[notice.LeadID] = true
 			continue
 		}
-		result, err := s.deliverNotice(ctx, tx, machineID, notice, true)
+		result, err := s.deliverNotice(ctx, tx, machineID, notice)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			// Keep the board event pending without holding up an owner answer,
 			// which has independent authority to open a turn.
@@ -418,14 +417,23 @@ const (
 
 // deliverNotice tries one notice. Only a stored notice may join the queue
 // that waits for the account to reset.
-func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (noticeResult, error) {
+func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (noticeResult, error) {
+	if notice.PostID == "" && (notice.Origin == "agent" || notice.Origin == "notice" && notice.WorkerID != notice.LeadID) {
+		return noticeRetired, nil
+	}
+	if s.WorkerBoard != nil && notice.PostID != "" {
+		ok, err := board.PendingDelivery(ctx, tx, notice.PostID, notice.LeadID)
+		if err != nil || !ok {
+			return noticeRetired, err
+		}
+	}
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID, answeredRequestID: notice.AnsweredRequestID}
 	// An answer has the owner's authority, just like SendMessage. Posts and
 	// worker notices still need their own continuation checks.
 	// Board notifications are stored with the lead as both sender and recipient.
 	// A temporarily unavailable assignment must not consume a workflow transition.
 	// The next sweep still validates the current assignment before dispatch.
-	durable := queue && notice.PostID == "" && notice.WorkerID != "" && notice.WorkerID == notice.LeadID
+	durable := notice.PostID == "" && notice.WorkerID != "" && notice.WorkerID == notice.LeadID
 	if s.modelPolicy != nil && notice.AnsweredRequestID == "" {
 		if notice.PostID != "" {
 			out, err := s.modelPolicy.ValidateWake(ctx, tx, notice.PostID, notice.LeadID)
@@ -451,7 +459,7 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		}
 	}
 
-	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, queue)
+	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, true)
 	switch {
 	case noticeWaits(err):
 		return noticePending, nil
@@ -479,37 +487,6 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		return noticeRetired, nil
 	}
 	return noticeSent, nil
-}
-
-// deliverNoticeNow delivers a notice that is not stored in the queue of waiting notices, and
-// reports whether it is done. It is not delivered while a stored notice of the lead still waits,
-// so that the notices reach the lead in order, while the lead belongs to an older run of the
-// machine, or while the machine is not held. It never joins the queue of an account's reset,
-// where its text would wait and grow stale: a lead whose account is out of usage cannot receive it
-// now, and the caller makes a new notice later. Issues 1904 and 134.
-func (s *Service) deliverNoticeNow(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice) (bool, error) {
-	var waits bool
-	err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
-    SELECT FROM agents a
-    JOIN link_runs r ON r.machine_id = $2 AND r.run_id = a.run_id
-    JOIN link_machines m ON m.machine_id = $2
-    WHERE a.id = $1 AND a.run_id IS DISTINCT FROM m.admitted_run_id)`, notice.LeadID, machineID).Scan(&waits)
-	if err != nil || waits {
-		return false, err
-	}
-	machine, err := s.registry.Get(ctx, tx, machineID)
-	if errors.Is(err, machines.ErrNoMachine) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if held, err := s.actionMachineHeld(ctx, tx, machine); err != nil || !held {
-		return false, err
-	}
-	result, err := s.deliverNotice(ctx, tx, machineID, notice, false)
-	return result != noticePending, err
 }
 
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these

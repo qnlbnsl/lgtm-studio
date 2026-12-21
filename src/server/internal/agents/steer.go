@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -59,6 +60,9 @@ type DeliveredMessage struct {
 // While the agent's queue of an account's reset is not empty, or its account is out of usage, the
 // message joins that queue in the order of its arrival instead (issue 134).
 func (s *Service) DeliverMessage(ctx context.Context, tx *store.Tx, machineID, agentID string, origin MessageOrigin, text string) (DeliveredMessage, error) {
+	if origin.Kind == webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT || origin.Kind == webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE {
+		return DeliveredMessage{}, errMessageInvalid
+	}
 	return s.deliverStored(ctx, tx, machineID, agentID, origin, text, true)
 }
 
@@ -104,7 +108,7 @@ func validDeliveredText(text string) bool {
 // may not waits with errUsageHeld.
 func (s *Service) deliverMessageWith(ctx context.Context, tx *store.Tx, machineID string, lead actionLead, origin MessageOrigin, text string, files []*linkv1.MessageAttachment, sendNow, queue bool) (DeliveredMessage, error) {
 	var validation *webv1.ModelContinuationValidation
-	governed := s.modelPolicy != nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER
+	governed := s.modelPolicy != nil && (origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_OWNER || origin.Binding != nil)
 	if governed && origin.Binding == nil && origin.Kind != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT {
 		selection, err := s.modelPolicy.Selection(ctx, tx, lead.agentID, "")
 		if err != nil {
@@ -470,7 +474,7 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 		return 0, false, err
 	}
 	if delivery == "not_delivered" {
-		if err := notifyUndelivered(ctx, tx, agentID, item); err != nil {
+		if err := recordUndeliveredPost(ctx, tx, agentID, item); err != nil {
 			return 0, false, err
 		}
 	}
@@ -502,21 +506,26 @@ RETURNING revision`, agentID, item, startID, delivery).Scan(&revision)
 		return err
 	}
 	if delivery == "not_delivered" {
-		if err := notifyUndelivered(ctx, tx, agentID, item); err != nil {
+		if err := recordUndeliveredPost(ctx, tx, agentID, item); err != nil {
 			return err
 		}
 	}
 	return recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
 
-// Queue only an explicit agent message's failed delivery. A notice cannot
-// itself create another notice. The destination's sweep owns its machine lock.
-func notifyUndelivered(ctx context.Context, tx *store.Tx, agent string, item int64) error {
-	_, err := tx.Exec(ctx, `INSERT INTO agent_waiting_notices(machine_id,lead_id,worker_id,text)
- SELECT a.machine_id,a.id,t.agent_id,$3 FROM thread_items t JOIN agents a ON a.id=t.origin_agent_id
- WHERE t.agent_id=$1 AND t.number=$2 AND t.origin='agent' AND t.delivery='not_delivered'
- AND a.id<>t.agent_id`, agent, item, "Your direct message to agent "+agent+" was not delivered. Check its status before resending.")
-	return err
+// Delivery failures remain visible on the thread and in the post's wake
+// outcome. A delivery receipt is never another message to the sender.
+func recordUndeliveredPost(ctx context.Context, tx *store.Tx, agent string, item int64) error {
+	var post *string
+	if err := tx.QueryRow(ctx, "SELECT post_id FROM thread_items WHERE agent_id=$1 AND number=$2", agent, item).Scan(&post); err != nil || post == nil {
+		return err
+	}
+	// An Answer can retire a pending question before transport. This
+	// is expected cancellation, not a model availability failure.
+	if active, err := board.PendingDelivery(ctx, tx, *post, agent); err != nil || !active {
+		return err
+	}
+	return modelpolicy.RefuseWake(ctx, tx, *post, agent)
 }
 
 // settleSteeredPrompt settles a message whose prompt the server sent to an interactive agent and

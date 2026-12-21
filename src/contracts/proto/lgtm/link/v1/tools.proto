@@ -12,7 +12,7 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, message_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
 // agent of the repository, and that a project a call names is a work project of the same
 // repository. The project tools act on every work project of the repository. The tools that read
@@ -46,6 +46,7 @@ import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
 import "lgtm/v1/browser.proto";
+import "lgtm/v1/work.proto";
 import "lgtm/v1/model_defaults.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -451,7 +452,7 @@ message StartWorkerResult {
   lgtm.v1.ModelResolution model_resolution = 9;
 }
 
-// MessageWorkerRequest sends a message to one of the caller's workers.
+// MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
 message MessageWorkerRequest {
   // The identifier of the worker.
   string worker_id = 1;
@@ -1236,7 +1237,8 @@ message FinishTaskResult {
   TaskState state = 1;
 }
 
-// PostRequest writes a post. Only a post that needs a reply wakes its agent addressees.
+// PostRequest writes a post. Name one actor for work or a question. Team updates are passive.
+// Only an addressed Answer linked to the exact open request resolves it.
 message PostRequest {
   // The agents the post is for, at most 16.
   repeated string to_agent_ids = 1;
@@ -1252,7 +1254,7 @@ message PostRequest {
   string text = 6;
   // True when the post needs a reply.
   bool needs_reply = 7;
-  // The post that this post answers. Absent without one.
+  // The exact parent of this reply. A link alone does not resolve the parent.
   optional string reply_to_post_id = 8;
   // The task that the post names. Absent without one.
   optional string task_id = 9;
@@ -1260,6 +1262,10 @@ message PostRequest {
   repeated lgtm.v1.ModelContinuationBinding continuations = 10;
   // The saved author binding for later reply wakes.
   lgtm.v1.ModelContinuationBinding author_continuation = 11;
+  // A repository agent can address a work project lead on this machine.
+  optional string to_project_id = 12;
+  // Request one action without a reply. Only a targeted request, blocker or handoff qualifies.
+  bool action_required = 13;
 }
 
 // PostResult names the post and the agents it woke.
@@ -1274,7 +1280,7 @@ message PostResult {
 
 // ReadPostsRequest reads the posts for the caller, oldest first, and marks them read.
 message ReadPostsRequest {
-  // True includes posts that the caller already read.
+  // True includes read posts and the caller's own history.
   bool include_read = 1;
   // The number of posts, from 1 to 32. Zero means 32.
   uint32 limit = 2;
@@ -1304,9 +1310,9 @@ message PostView {
   PostKind kind = 6;
   // The text of the post.
   string text = 7;
-  // True when the post needs a reply.
+  // True while the request still needs a reply.
   bool needs_reply = 8;
-  // The post that this post answers. Absent without one.
+  // The exact parent of this reply. A link alone does not resolve the parent.
   optional string reply_to_post_id = 9;
   // The task that the post names. Absent without one.
   optional string task_id = 10;
@@ -1316,6 +1322,14 @@ message PostView {
   lgtm.v1.ModelContinuationBinding author_continuation = 12;
   // Each recipient has its own authority and refusal, at most 16. A subject task grants no wake authority.
   repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
+  // The named recipients, independent of who may read the channel.
+  repeated string to_agent_ids = 14;
+  // True if the owner is addressed.
+  bool to_owner = 15;
+  // The current state of the request.
+  lgtm.v1.PostStatus status = 16;
+  // True for work that requires no answer.
+  bool action_required = 17;
 }
 
 // WriteEndResultRequest edits a draft or records the screen decision of an agreed end result.
@@ -1716,7 +1730,7 @@ message ReadProjectResult {
   repeated WorkerSummary workers = 13;
 }
 
-// MessageProjectRequest sends a message to a project's lead.
+// MessageProjectRequest is retained for old receipts. Use PostRequest with to_project_id.
 message MessageProjectRequest {
   // The identifier of the project.
   string project_id = 1;

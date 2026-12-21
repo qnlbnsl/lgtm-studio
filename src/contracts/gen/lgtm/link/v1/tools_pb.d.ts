@@ -12,7 +12,7 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, message_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
 // agent of the repository, and that a project a call names is a work project of the same
 // repository. The project tools act on every work project of the repository. The tools that read
@@ -46,6 +46,7 @@ import type { ModelCapability, ModelContinuationBinding, ModelContinuationValida
 import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
+import type { PostStatus } from "../../v1/work_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 
@@ -1501,7 +1502,7 @@ export declare type StartWorkerResult = Message<"lgtm.link.v1.StartWorkerResult"
 export declare const StartWorkerResultSchema: GenMessage<StartWorkerResult>;
 
 /**
- * MessageWorkerRequest sends a message to one of the caller's workers.
+ * MessageWorkerRequest is retained for old receipts. New calls must use PostRequest.
  *
  * @generated from message lgtm.link.v1.MessageWorkerRequest
  */
@@ -3415,7 +3416,8 @@ export declare type FinishTaskResult = Message<"lgtm.link.v1.FinishTaskResult"> 
 export declare const FinishTaskResultSchema: GenMessage<FinishTaskResult>;
 
 /**
- * PostRequest writes a post. Only a post that needs a reply wakes its agent addressees.
+ * PostRequest writes a post. Name one actor for work or a question. Team updates are passive.
+ * Only an addressed Answer linked to the exact open request resolves it.
  *
  * @generated from message lgtm.link.v1.PostRequest
  */
@@ -3470,7 +3472,7 @@ export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
   needsReply: boolean;
 
   /**
-   * The post that this post answers. Absent without one.
+   * The exact parent of this reply. A link alone does not resolve the parent.
    *
    * @generated from field: optional string reply_to_post_id = 8;
    */
@@ -3496,6 +3498,20 @@ export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
    * @generated from field: lgtm.v1.ModelContinuationBinding author_continuation = 11;
    */
   authorContinuation?: ModelContinuationBinding | undefined;
+
+  /**
+   * A repository agent can address a work project lead on this machine.
+   *
+   * @generated from field: optional string to_project_id = 12;
+   */
+  toProjectId?: string | undefined;
+
+  /**
+   * Request one action without a reply. Only a targeted request, blocker or handoff qualifies.
+   *
+   * @generated from field: bool action_required = 13;
+   */
+  actionRequired: boolean;
 };
 
 /**
@@ -3545,7 +3561,7 @@ export declare const PostResultSchema: GenMessage<PostResult>;
  */
 export declare type ReadPostsRequest = Message<"lgtm.link.v1.ReadPostsRequest"> & {
   /**
-   * True includes posts that the caller already read.
+   * True includes read posts and the caller's own history.
    *
    * @generated from field: bool include_read = 1;
    */
@@ -3648,14 +3664,14 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
   text: string;
 
   /**
-   * True when the post needs a reply.
+   * True while the request still needs a reply.
    *
    * @generated from field: bool needs_reply = 8;
    */
   needsReply: boolean;
 
   /**
-   * The post that this post answers. Absent without one.
+   * The exact parent of this reply. A link alone does not resolve the parent.
    *
    * @generated from field: optional string reply_to_post_id = 9;
    */
@@ -3688,6 +3704,34 @@ export declare type PostView = Message<"lgtm.link.v1.PostView"> & {
    * @generated from field: repeated lgtm.v1.ModelWakeOutcome wake_outcomes = 13;
    */
   wakeOutcomes: ModelWakeOutcome[];
+
+  /**
+   * The named recipients, independent of who may read the channel.
+   *
+   * @generated from field: repeated string to_agent_ids = 14;
+   */
+  toAgentIds: string[];
+
+  /**
+   * True if the owner is addressed.
+   *
+   * @generated from field: bool to_owner = 15;
+   */
+  toOwner: boolean;
+
+  /**
+   * The current state of the request.
+   *
+   * @generated from field: lgtm.v1.PostStatus status = 16;
+   */
+  status: PostStatus;
+
+  /**
+   * True for work that requires no answer.
+   *
+   * @generated from field: bool action_required = 17;
+   */
+  actionRequired: boolean;
 };
 
 /**
@@ -4505,7 +4549,7 @@ export declare type ReadProjectResult = Message<"lgtm.link.v1.ReadProjectResult"
 export declare const ReadProjectResultSchema: GenMessage<ReadProjectResult>;
 
 /**
- * MessageProjectRequest sends a message to a project's lead.
+ * MessageProjectRequest is retained for old receipts. Use PostRequest with to_project_id.
  *
  * @generated from message lgtm.link.v1.MessageProjectRequest
  */

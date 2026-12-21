@@ -69,7 +69,7 @@ func TestThreadItemReferences(t *testing.T) {
 	// The lead now works, so the post steers its turn and is stored as the next item.
 	const postID = "0193b6f2-7c55-7d3a-9a51-6f1d5e2c4a10"
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-		woken, err := f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, "", postID, "A question for you.")
+		woken, err := f.service.enqueueWake(ctx, tx, lead.machine, lead.agent, "", postID, "A question for you.")
 		if err == nil && !woken {
 			t.Error("The working lead was not woken by the post.")
 		}

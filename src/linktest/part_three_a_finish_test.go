@@ -79,9 +79,7 @@ func TestPartThreeAFinish(t *testing.T) {
 		t.Fatal("The first builder's start was not the second start, so the plan of the starts does not hold.")
 	}
 
-	// The builder finishes task 1.1 as complete with a commit. The task is done, and the lead's
-	// notice of that turn names the task and the outcome, and the task 1.2 that the builder still
-	// holds.
+	// Finishing one task without a review or a newly unlocked dependency is passive.
 	f.writeArguments(t, builderStart, "finish", map[string]any{"task_id": ids["1.1"], "outcome": "complete",
 		"summary": "The lexer reads every token.", "commit": commit, "files_changed": []string{"lexer.go"}})
 	if state := partThreeAText(f.succeeded(t, builderStart, "finished"), "state"); state != "done" {
@@ -90,8 +88,10 @@ func TestPartThreeAFinish(t *testing.T) {
 	if label := partThreeAText(f.succeeded(t, builderStart, "claimed"), "task", "task", "label"); label != "1.2" {
 		t.Fatalf("The builder's claim_task took task %q, want the oldest ready task 1.2.", label)
 	}
-	f.noticeWith(t, lead, builder, "the notice of the builder's finished turn",
-		"It finished task 1.1, Lexer: complete.", "It still holds task 1.2, Parser, unfinished.")
+	f.idle(t, builder)
+	if len(sprintSevenNotices(f.thread(t, lead), builder)) != 0 {
+		t.Fatal("The builder's completion issued an unsolicited message.")
+	}
 	lexer := partThreeALabel(f.tasks(t, project), "1.1")
 	if lexer.GetState() != webv1.TaskState_TASK_STATE_DONE || lexer.GetOutcome() != webv1.TaskOutcome_TASK_OUTCOME_COMPLETE ||
 		lexer.GetCommit() != commit || lexer.GetSummary() != "The lexer reads every token." ||
@@ -111,6 +111,10 @@ func TestPartThreeAFinish(t *testing.T) {
 		t.Fatalf("finish_task as handoff returned the state %q, want queued.", state)
 	}
 	f.succeeded(t, builderStart, "claimed-printer")
+	handoff := f.noticeWith(t, lead, builder, "the handoff to the lead", handoffNote)
+	if handoff.GetPostId() == "" || scalar[int](t, f.db, "SELECT count(*) FROM posts WHERE id=$1 AND task_id=$2 AND action_required", handoff.GetPostId(), ids["1.2"]) != 1 {
+		t.Fatal("The handoff did not use the parser's board post.")
+	}
 	parser := partThreeALabel(f.tasks(t, project), "1.2")
 	if parser.GetState() != webv1.TaskState_TASK_STATE_QUEUED || parser.HolderAgentId != nil || parser.GetHandoffNote() != handoffNote {
 		t.Fatal("WatchTasks did not show task 1.2 queued without a holder, with the handoff's note.")

@@ -1,6 +1,7 @@
 package roles
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 func TestShippedInstructionsListTheBoardTools(t *testing.T) {
 	library := Library{}
 	leadTools := []string{
-		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
+		"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts",
 	}
@@ -86,6 +87,31 @@ func TestShippedLeadsNameTheReviewRoundTools(t *testing.T) {
 		} {
 			if !strings.Contains(rounds, rule) {
 				t.Errorf("The review rounds of %v lack %q.", role, rule)
+			}
+		}
+	}
+}
+
+func TestAllShippedMessagingRules(t *testing.T) {
+	entries, err := os.ReadDir("shipped")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		raw, err := os.ReadFile("shipped/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		if strings.Contains(text, "message_worker") || strings.Contains(text, "message_project") {
+			t.Errorf("%s offers a retired tool", entry.Name())
+		}
+		if !strings.Contains(text, "`post`") {
+			continue
+		}
+		for _, rule := range []string{"needs_reply", "action_required", "reply_to_post_id", "answer", "passive", "Never repeat a handoff"} {
+			if !strings.Contains(text, rule) {
+				t.Errorf("%s is missing %q", entry.Name(), rule)
 			}
 		}
 	}

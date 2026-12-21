@@ -3384,7 +3384,7 @@ type Post struct {
 	NeedsReply bool `protobuf:"varint,11,opt,name=needs_reply,json=needsReply,proto3" json:"needs_reply,omitempty"`
 	// Whether the post waits for a reply.
 	Status PostStatus `protobuf:"varint,12,opt,name=status,proto3,enum=lgtm.v1.PostStatus" json:"status,omitempty"`
-	// The post that this post answers. Absent without one.
+	// The exact parent of this reply. A link alone does not resolve the parent.
 	ReplyToPostId *string `protobuf:"bytes,13,opt,name=reply_to_post_id,json=replyToPostId,proto3,oneof" json:"reply_to_post_id,omitempty"`
 	// The task that the post names. Absent without one.
 	TaskId *string `protobuf:"bytes,14,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
@@ -3398,8 +3398,10 @@ type Post struct {
 	WakeOutcomes []*ModelWakeOutcome `protobuf:"bytes,18,rep,name=wake_outcomes,json=wakeOutcomes,proto3" json:"wake_outcomes,omitempty"`
 	// The original author binding retained for automatic reply wakes.
 	AuthorContinuation *ModelContinuationBinding `protobuf:"bytes,19,opt,name=author_continuation,json=authorContinuation,proto3" json:"author_continuation,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// True for a targeted action that needs no answer.
+	ActionRequired bool `protobuf:"varint,20,opt,name=action_required,json=actionRequired,proto3" json:"action_required,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Post) Reset() {
@@ -3565,6 +3567,13 @@ func (x *Post) GetAuthorContinuation() *ModelContinuationBinding {
 	return nil
 }
 
+func (x *Post) GetActionRequired() bool {
+	if x != nil {
+		return x.ActionRequired
+	}
+	return false
+}
+
 // ListPostsRequest asks for older posts of a channel.
 type ListPostsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3693,7 +3702,8 @@ func (x *ListPostsResponse) GetHasOlderPosts() bool {
 	return false
 }
 
-// CreatePostRequest is the owner's post.
+// CreatePostRequest is the owner's post. Notes and progress are passive.
+// Only an explicit Answer to an open request addressed to the owner resolves it.
 type CreatePostRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project of the post.
@@ -3708,15 +3718,17 @@ type CreatePostRequest struct {
 	Text string `protobuf:"bytes,5,opt,name=text,proto3" json:"text,omitempty"`
 	// True when the post needs a reply.
 	NeedsReply bool `protobuf:"varint,6,opt,name=needs_reply,json=needsReply,proto3" json:"needs_reply,omitempty"`
-	// The post that this post answers. Absent without one.
+	// The exact parent of this reply. A link alone does not resolve the parent.
 	ReplyToPostId *string `protobuf:"bytes,7,opt,name=reply_to_post_id,json=replyToPostId,proto3,oneof" json:"reply_to_post_id,omitempty"`
 	// The task that the post names. Absent without one.
 	TaskId *string `protobuf:"bytes,8,opt,name=task_id,json=taskId,proto3,oneof" json:"task_id,omitempty"`
 	// The exact watched assignment and launch for each recipient, at most 16.
 	// A missing or stale binding preserves the post and refuses that recipient's wake.
 	Continuations []*ModelContinuationBinding `protobuf:"bytes,9,rep,name=continuations,proto3" json:"continuations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// A single named agent must act without replying. Channel membership grants no wake.
+	ActionRequired bool `protobuf:"varint,10,opt,name=action_required,json=actionRequired,proto3" json:"action_required,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CreatePostRequest) Reset() {
@@ -3810,6 +3822,13 @@ func (x *CreatePostRequest) GetContinuations() []*ModelContinuationBinding {
 		return x.Continuations
 	}
 	return nil
+}
+
+func (x *CreatePostRequest) GetActionRequired() bool {
+	if x != nil {
+		return x.ActionRequired
+	}
+	return false
 }
 
 // CreatePostResponse returns the stored post.
@@ -8060,7 +8079,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"/\n" +
 	"\bPostList\x12#\n" +
-	"\x05posts\x18\x01 \x03(\v2\r.lgtm.v1.PostR\x05posts\"\xb6\x06\n" +
+	"\x05posts\x18\x01 \x03(\v2\r.lgtm.v1.PostR\x05posts\"\xdf\x06\n" +
 	"\x04Post\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -8087,7 +8106,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"answeredAt\x88\x01\x01\x12\x16\n" +
 	"\x06purged\x18\x11 \x01(\bR\x06purged\x12>\n" +
 	"\rwake_outcomes\x18\x12 \x03(\v2\x19.lgtm.v1.ModelWakeOutcomeR\fwakeOutcomes\x12R\n" +
-	"\x13author_continuation\x18\x13 \x01(\v2!.lgtm.v1.ModelContinuationBindingR\x12authorContinuationB\x12\n" +
+	"\x13author_continuation\x18\x13 \x01(\v2!.lgtm.v1.ModelContinuationBindingR\x12authorContinuation\x12'\n" +
+	"\x0faction_required\x18\x14 \x01(\bR\x0eactionRequiredB\x12\n" +
 	"\x10_author_agent_idB\x13\n" +
 	"\x11_reply_to_post_idB\n" +
 	"\n" +
@@ -8102,7 +8122,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x05limit\x18\x04 \x01(\rR\x05limit\"`\n" +
 	"\x11ListPostsResponse\x12#\n" +
 	"\x05posts\x18\x01 \x03(\v2\r.lgtm.v1.PostR\x05posts\x12&\n" +
-	"\x0fhas_older_posts\x18\x02 \x01(\bR\rhasOlderPosts\"\x99\x03\n" +
+	"\x0fhas_older_posts\x18\x02 \x01(\bR\rhasOlderPosts\"\xc2\x03\n" +
 	"\x11CreatePostRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\"\n" +
@@ -8116,7 +8136,9 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"needsReply\x12,\n" +
 	"\x10reply_to_post_id\x18\a \x01(\tH\x01R\rreplyToPostId\x88\x01\x01\x12\x1c\n" +
 	"\atask_id\x18\b \x01(\tH\x02R\x06taskId\x88\x01\x01\x12G\n" +
-	"\rcontinuations\x18\t \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rcontinuationsB\r\n" +
+	"\rcontinuations\x18\t \x03(\v2!.lgtm.v1.ModelContinuationBindingR\rcontinuations\x12'\n" +
+	"\x0faction_required\x18\n" +
+	" \x01(\bR\x0eactionRequiredB\r\n" +
 	"\v_channel_idB\x13\n" +
 	"\x11_reply_to_post_idB\n" +
 	"\n" +

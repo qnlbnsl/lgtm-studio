@@ -42,8 +42,8 @@ service WorkService {
   // ListPosts returns older posts of a channel, at most 200 at a time. It reads only.
   rpc ListPosts(ListPostsRequest) returns (ListPostsResponse);
 
-  // CreatePost writes a post of the owner. It wakes the agent addressees by the same rule as an
-  // agent's post: only a post that needs a reply wakes them.
+  // CreatePost writes an owner post. One named actor can receive a request or action.
+  // An authorized Answer can return to the author once.
   rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
 
   // SetPostAnswered marks a post answered, or reopens a post that the owner closed.
@@ -530,7 +530,7 @@ message Post {
   bool needs_reply = 11;
   // Whether the post waits for a reply.
   PostStatus status = 12;
-  // The post that this post answers. Absent without one.
+  // The exact parent of this reply. A link alone does not resolve the parent.
   optional string reply_to_post_id = 13;
   // The task that the post names. Absent without one.
   optional string task_id = 14;
@@ -544,6 +544,8 @@ message Post {
   repeated ModelWakeOutcome wake_outcomes = 18;
   // The original author binding retained for automatic reply wakes.
   ModelContinuationBinding author_continuation = 19;
+  // True for a targeted action that needs no answer.
+  bool action_required = 20;
 }
 
 // PostStatus is whether a post waits for a reply.
@@ -579,7 +581,8 @@ message ListPostsResponse {
   bool has_older_posts = 2;
 }
 
-// CreatePostRequest is the owner's post.
+// CreatePostRequest is the owner's post. Notes and progress are passive.
+// Only an explicit Answer to an open request addressed to the owner resolves it.
 message CreatePostRequest {
   // The project of the post.
   string project_id = 1;
@@ -593,13 +596,15 @@ message CreatePostRequest {
   string text = 5;
   // True when the post needs a reply.
   bool needs_reply = 6;
-  // The post that this post answers. Absent without one.
+  // The exact parent of this reply. A link alone does not resolve the parent.
   optional string reply_to_post_id = 7;
   // The task that the post names. Absent without one.
   optional string task_id = 8;
   // The exact watched assignment and launch for each recipient, at most 16.
   // A missing or stale binding preserves the post and refuses that recipient's wake.
   repeated ModelContinuationBinding continuations = 9;
+  // A single named agent must act without replying. Channel membership grants no wake.
+  bool action_required = 10;
 }
 
 // CreatePostResponse returns the stored post.

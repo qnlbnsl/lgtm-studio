@@ -31,7 +31,7 @@ import (
 //     built them.
 //   - A lead's model and effort from the selection registry are those of the role "lead" with the
 //     complexity medium for Claude Code, Opus and medium. The fixture's harness offers them.
-//   - A notice reaches the repository agent's thread as an item whose origin is a notice and whose
+//   - An actionable post reaches the repository agent's thread as a linked message whose
 //     origin agent is the project's lead, whether it steers a running turn or begins one.
 
 const (
@@ -254,7 +254,7 @@ func (f *s1RepoFixture) refusal(t *testing.T, startID, agentID, name string, mat
 func (f *s1RepoFixture) notice(t *testing.T, agentID, origin, what string, parts ...string) string {
 	t.Helper()
 	match := func(item *webv1.ThreadItem) bool {
-		if item.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_NOTICE || item.GetOriginAgentId() != origin {
+		if item.GetOrigin() != webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT || item.GetOriginAgentId() != origin || item.GetPostId() == "" {
 			return false
 		}
 		for _, part := range parts {

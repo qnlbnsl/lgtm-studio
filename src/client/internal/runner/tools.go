@@ -858,7 +858,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
 		}, "role")},
-		{"message_worker", object("Send a message to one of your workers. It steers a running turn or begins a turn.", map[string]any{
+		{"message_worker", object("Retired. Use post with to_agent_ids.", map[string]any{
 			"worker_id": worker["worker_id"],
 			"text":      map[string]any{"type": "string", "maxLength": 32768, "description": "The message."},
 		}, "worker_id", "text")},
@@ -933,6 +933,9 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	}
 	list := make([]map[string]any, 0, len(tools))
 	for _, tool := range tools {
+		if !includeDeprecated && (tool.name == "message_worker" || tool.name == "message_project") {
+			continue
+		}
 		definition := map[string]any{"name": tool.name}
 		for key, value := range tool.schema {
 			definition[key] = value
@@ -1101,7 +1104,7 @@ const proposeModelsTool = "propose_models"
 // project and plan tools. Project chats have read-only board tools. Import checks use the managed preview.
 var (
 	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", "submit_session_report", browserTabTool}
-	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
+	leadAndRepositoryToolNames = []string{"start_worker", "read_worker", "stop_worker", "list_workers",
 		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
@@ -1109,7 +1112,7 @@ var (
 		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
 	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
-		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
+		"stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
 		"remove_plan_goal", "propose_promotion", "set_read_up", "record_design")
 )
 
@@ -1632,22 +1635,21 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"findings": list(48, finding, "For a review task of a review round: your findings, at most 48. Each names the "+
 				"statement of your brief that it concerns."),
 		}, "task_id", "outcome", "summary")},
-		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Set needs_reply "+
-			"only when you need an answer. This wakes the recipients. The first reply from a recipient wakes the asker. "+
-			"Leave needs_reply off for acknowledgements and updates. After a question to the owner, end your turn: the owner's "+
-			"reply begins your next turn. Returns the post's identifier and the agents that it woke.", map[string]any{
-			"to_agent_ids": list(16, path, "The agents that the post is for."),
-			"to_lead":      flag("True for your lead."),
-			"to_team":      flag("True for your team's channel."),
-			"to_owner":     flag("True for the owner."),
+		{"post", object("Use the Studio message board for all agent communication. Name one actor. A question with needs_reply opens a request. Only the addressee's first linked answer resolves it and wakes the author. Use note for passive team progress. Never repeat an automatic handoff. Check wake_outcomes for refusals.", map[string]any{
+			"action_required": flag("One targeted request, blocker or handoff requires work without an answer. Do not combine with needs_reply."),
+			"to_project_id":   str("Repository agent only. Name one work project on your machine."),
+			"to_agent_ids":    list(16, path, "The agents that the post is for."),
+			"to_lead":         flag("True for your lead."),
+			"to_team":         flag("True for your team's channel."),
+			"to_owner":        flag("True for the owner."),
 			"kind": words("The kind of the post.", "note", "question", "request", "handoff", "blocked", "done",
 				"decision", "answer"),
 			"text":             text(8192, "The post's text."),
 			"needs_reply":      flag("True when the post needs a reply. You may hold at most 16 such open posts."),
-			"reply_to_post_id": str("The post that this post answers."),
+			"reply_to_post_id": str("The exact parent post. Use kind answer to resolve it. A new question is separate."),
 			"task_id":          str("A task that the post is about."),
 		}, "kind", "text")},
-		{"read_posts", object("Read the posts for you, oldest first, and mark them read. more says that more posts exist.", map[string]any{
+		{"read_posts", object("Read visible posts on demand. Check status, to_agent_ids and to_owner before acting. Only your own assignments require action.", map[string]any{
 			"include_read": flag("True to include posts that you already read."),
 			"limit":        whole(1, 32, "How many posts to read. Absent for 32."),
 		})},
@@ -1741,7 +1743,7 @@ func projectToolDefinitions(str func(string) map[string]any,
 		{"read_project", object("Read a work project: the lead's state, active turn and failure, the branch, the folder of its "+
 			"worktree, the merge target, the state of its merge with its commit or its conflicted files, the lead's last answer, "+
 			"and each worker.", project, "project_id")},
-		{"message_project", object("Send a message to a project's lead. It steers the lead's running turn or begins a turn.", map[string]any{
+		{"message_project", object("Retired. Use post with to_project_id.", map[string]any{
 			"project_id": project["project_id"],
 			"text":       text(32768, "The message."),
 		}, "project_id", "text")},

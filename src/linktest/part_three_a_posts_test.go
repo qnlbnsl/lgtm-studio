@@ -44,7 +44,9 @@ func TestPartThreeAPosts(t *testing.T) {
 					"builder", "Ask your lead where the grammar is.", nil)}),
 				sevenWait("asked"),
 				sevenCall(sprintSevenCall{Tool: "read_posts", Result: "read-question", Arguments: map[string]any{}}),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "ack", ArgumentsFile: "acknowledge"}),
 				sevenCall(sprintSevenCall{Tool: "post", Result: "replied", ArgumentsFile: "reply"}),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "later", ArgumentsFile: "later-reply"}),
 				sevenWait("noted"),
 				sevenCall(sprintSevenCall{Tool: "read_posts", Result: "read-note", Arguments: map[string]any{}}),
 				sevenCall(sprintSevenCall{Tool: "read_posts", Result: "read-again", Arguments: map[string]any{}}),
@@ -102,9 +104,24 @@ func TestPartThreeAPosts(t *testing.T) {
 
 	// The lead's reply answers the question and begins the idle builder's next turn.
 	f.idle(t, builder)
+	f.writeArguments(t, leadStart, "acknowledge", map[string]any{"kind": "note", "text": "Checking the file.", "reply_to_post_id": questionID})
+	f.succeeded(t, leadStart, "ack")
+	if status := scalar[int](t, f.db, "SELECT status FROM posts WHERE id=$1", questionID); status != int(webv1.PostStatus_POST_STATUS_OPEN) {
+		t.Fatal("A linked note closed the question.")
+	}
 	f.writeArguments(t, leadStart, "reply", map[string]any{"to_agent_ids": []string{builder}, "kind": "answer",
 		"text": answer, "reply_to_post_id": questionID})
-	f.succeeded(t, leadStart, "replied")
+	answerID := partThreeAText(f.succeeded(t, leadStart, "replied"), "post_id")
+	f.writeArguments(t, leadStart, "later-reply", map[string]any{"kind": "answer", "text": "Another answer.", "reply_to_post_id": questionID})
+	f.succeeded(t, leadStart, "later")
+	for _, pair := range [][3]string{{lead, builder, questionID}, {builder, lead, answerID}} {
+		if count := scalar[int](t, f.db, `SELECT count(*) FROM thread_items WHERE agent_id=$1 AND origin_agent_id=$2 AND post_id=$3`, pair[0], pair[1], pair[2]); count != 1 {
+			t.Fatalf("Got %d deliveries for a board post, want one.", count)
+		}
+		if count := scalar[int](t, f.db, `SELECT count(*) FROM thread_items WHERE agent_id=$1 AND origin_agent_id=$2 AND post_id IS NOT NULL AND number>1`, pair[0], pair[1]); count != 1 {
+			t.Fatalf("A comment or later answer produced an extra turn or steer. Got %d deliveries.", count)
+		}
+	}
 	f.waitPrompt(t, builderStart, "the builder's turn that the lead's answer begins", answer)
 	if prompts := sprintSixCalls(f.journal(t, builderStart), "session/prompt"); len(prompts) < 2 ||
 		!strings.Contains(prompts[1].text(t), answer) {

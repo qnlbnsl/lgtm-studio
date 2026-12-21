@@ -13,7 +13,7 @@ import (
 // P4 of stage 1, part 5. merge_project into a working branch merges at once, without the main
 // checkout's branch changing. merge_project into the base branch waits. ApproveMerge merges it, and
 // the base branch holds the merge commit. A conflicting branch is refused with its files, and the
-// target and the main checkout are as they were. The repository agent receives a notice for each.
+// target and the main checkout are as they were. Only a conflict demands action from the repository agent.
 func TestS1RepoMerges(t *testing.T) {
 	const agentGoal = "Merge the finished projects"
 	const working = "work"
@@ -56,7 +56,7 @@ func TestS1RepoMerges(t *testing.T) {
 	if after := s1RepoCheckout(t, f.checkout); after != before {
 		t.Fatalf("The merge into a working branch changed the main checkout from %+v to %+v.", before, after)
 	}
-	f.notice(t, agent, toWorkingLead, "the notice of the merge into the working branch", toWorking, workingCommit)
+	f.passiveMerge(t, agent, toWorkingLead, "the notice of the merge into the working branch", toWorking, workingCommit)
 
 	// A merge into the base branch waits for the owner, whose approval merges it.
 	f.writeArguments(t, agentStart, "merge-base-arguments", map[string]any{"project_id": toBase})
@@ -75,7 +75,7 @@ func TestS1RepoMerges(t *testing.T) {
 	if _, err := f.projects.ApproveMerge(t.Context(), s1RepoKeyed(&webv1.ApproveMergeRequest{ProjectId: toBase})); err != nil {
 		t.Fatalf("The owner's approval of the waiting merge failed (%s).", connect.CodeOf(err))
 	}
-	f.notice(t, agent, toBaseLead, "the notice of the owner's approval", toBase, "The owner approved the merge")
+	f.passiveMerge(t, agent, toBaseLead, "the notice of the owner's approval", toBase, "The owner approved the merge")
 	baseCommit := f.project(t, toBase, "the approved merge into the base branch", func(project *webv1.Project) bool {
 		return project.GetMerge().GetState() == webv1.ProjectMergeState_PROJECT_MERGE_STATE_MERGED
 	}).GetMerge().GetMergeCommit()
@@ -83,7 +83,7 @@ func TestS1RepoMerges(t *testing.T) {
 	if after := s1RepoCheckout(t, f.checkout); after.branch != "main" || after.head != baseCommit || after.status != "" {
 		t.Fatalf("After the merge into the base branch the main checkout is %+v, want main at the merge commit and clean.", after)
 	}
-	f.notice(t, agent, toBaseLead, "the notice of the merge into the base branch", toBase, baseCommit)
+	f.passiveMerge(t, agent, toBaseLead, "the notice of the merge into the base branch", toBase, baseCommit)
 
 	// A merge that conflicts is undone, and its files are named.
 	afterBase := s1RepoCheckout(t, f.checkout)
@@ -121,5 +121,16 @@ func s1RepoRequireMergeCommit(t *testing.T, checkout, branch, commit, projectHea
 	parents := strings.Fields(sprintSevenGit(t, checkout, "rev-list", "--parents", "-n", "1", commit))
 	if len(parents) != 3 || parents[2] != projectHead {
 		t.Fatalf("The merge commit on %s has the parents %v, want two with the project's head second.", branch, parents[1:])
+	}
+}
+
+// An informational merge update is visible on the board without an interrupt.
+func (f *s1RepoFixture) passiveMerge(t *testing.T, agent, author, what, project, text string) {
+	t.Helper()
+	waitFor(t, sprintSixWait, what, func() bool {
+		return scalar[bool](t, f.db, `SELECT EXISTS(SELECT 1 FROM posts WHERE project_id=$1 AND author_agent_id=$2 AND $3=ANY(to_agent_ids) AND strpos(text,$4)>0 AND NOT needs_reply AND NOT action_required)`, project, author, agent, text)
+	})
+	if len(sprintSevenNotices(f.thread(t, agent), author)) > 0 {
+		t.Fatal("A passive merge update interrupted the repository agent.")
 	}
 }

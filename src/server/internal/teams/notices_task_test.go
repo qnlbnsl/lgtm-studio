@@ -12,10 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
-// LA3's notices: the notice of a turn names the task that the worker finished in that turn with its
-// outcome, and says when the worker ends a turn, or ends, while it holds a task that it did not
-// finish. A task finished in an earlier turn is not named again.
-func TestNoticeTaskLines(t *testing.T) {
+// A submitted task needs a reviewer. A later failed process needs recovery once.
+func TestTaskHandoffAndRecovery(t *testing.T) {
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_tasks"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
@@ -35,6 +33,7 @@ func TestNoticeTaskLines(t *testing.T) {
 		})
 	}
 	exec("The stand-in tables could not be made", `
+CREATE TABLE import_discovery(worker_id text,state text);
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     deleted boolean NOT NULL DEFAULT false, import_request_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
@@ -76,6 +75,14 @@ INSERT INTO agents VALUES
 		}
 		return err
 	})
+	var woke []string
+	work.SetWake(func(_ context.Context, _ *store.Tx, _, lead, _, post, _ string) (bool, error) {
+		if lead != "lead-1" || post == "" {
+			t.Fatal("Handoff lost its target or post")
+		}
+		woke = append(woke, post)
+		return true, nil
+	})
 	// Turn 1 begins, and in it the worker finishes task 1.1 and claims task 1.2.
 	exec("Turn 1 could not begin", "INSERT INTO thread_items VALUES ('builder-1', 1, 1, 'user', transaction_timestamp())")
 	write("The worker could not work", func(ctx context.Context, tx *store.Tx) error {
@@ -93,40 +100,16 @@ INSERT INTO agents VALUES
 	})
 	exec("Turn 2 could not begin", "INSERT INTO thread_items VALUES ('builder-1', 2, 2, 'user', transaction_timestamp())")
 
-	lines := func(change agents.WorkerChange) string {
-		t.Helper()
-		var got string
-		write("The task lines could not be read", func(ctx context.Context, tx *store.Tx) error {
-			var err error
-			got, err = noticeTaskLines(ctx, tx, change)
-			return err
+	if len(woke) != 1 {
+		t.Fatalf("Review handoffs %v", woke)
+	}
+	n := Notices{importBoard: work}
+	for _, kind := range []agents.WorkerChangeKind{agents.WorkerTurnEnded, agents.WorkerEnded, agents.WorkerEnded} {
+		write("Recovery", func(ctx context.Context, tx *store.Tx) error {
+			return n.WorkerChanged(ctx, tx, agents.WorkerChange{Kind: kind, WorkerID: "builder-1", LeadID: "lead-1", Turn: 2, State: "failed", Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FAILED})
 		})
-		return got
 	}
-	turnEnded := func(turn int64) agents.WorkerChange {
-		return agents.WorkerChange{Kind: agents.WorkerTurnEnded, WorkerID: "builder-1", LeadID: "lead-1", Turn: turn,
-			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED}
-	}
-	if got, want := lines(turnEnded(1)), "It finished task 1.1, Lexer: complete.\nIt still holds task 1.2, Parser, unfinished."; got != want {
-		t.Errorf("The task lines of turn 1 are %q, want %q.", got, want)
-	}
-	if got, want := lines(turnEnded(2)), "It still holds task 1.2, Parser, unfinished."; got != want {
-		t.Errorf("The task lines of turn 2 are %q, want %q.", got, want)
-	}
-	ended := agents.WorkerChange{Kind: agents.WorkerEnded, WorkerID: "builder-1", LeadID: "lead-1", Turn: 2, State: "stopped"}
-	if got, want := lines(ended), "Its claim of task 1.2, Parser, stays with it."; got != want {
-		t.Errorf("The task lines of an end are %q, want %q.", got, want)
-	}
-	if got := lines(agents.WorkerChange{Kind: agents.WorkerStalled, WorkerID: "builder-1", LeadID: "lead-1", Turn: 2}); got != "" {
-		t.Errorf("A stalled worker's notice gained the lines %q, want none.", got)
-	}
-
-	// The lines follow the notice's first line, and the worker's answer stays after an empty line.
-	if got, want := withTaskLines("Builder 1 (builder) finished its turn.\n\ndone", "It finished task 1.1, Lexer: complete."),
-		"Builder 1 (builder) finished its turn.\nIt finished task 1.1, Lexer: complete.\n\ndone"; got != want {
-		t.Errorf("The notice with its task line is %q, want %q.", got, want)
-	}
-	if got := withTaskLines("Builder 1 (builder) stopped.", ""); got != "Builder 1 (builder) stopped." {
-		t.Errorf("A notice without task lines changed to %q.", got)
+	if len(woke) != 2 {
+		t.Fatalf("Expected one recovery after the review handoff, got %v", woke)
 	}
 }

@@ -46,15 +46,6 @@ const SERVER_KIND_ORDER = ['question', 'request', 'blocked', 'handoff', 'done', 
 const fromServer = (s: State): boolean => !!s.server.agentMode;
 const WORK_STATES: Record<string, string> = { ready: tx('messages.work_state.ready'), reviewing: tx('messages.work_state.reviewing'), off: tx('messages.work_state.off'), assigned: tx('messages.work_state.assigned'), working: tx('messages.work_state.working'), waiting: tx('messages.work_state.waiting'), done: tx('messages.work_state.done') };
 const STALL_AFTER = 10 * MIN;
-const CANNED: Record<string, string> = {
-  question: tx('messages.canned.short_answer_yes_i_put_the'),
-  blocked: tx('messages.canned.understood_i_am_clearing_that_now'),
-  handoff: tx('messages.canned.taken_i_start_on_it_after'),
-  decision: tx('messages.canned.noted_i_am_planning_to_that'),
-  done: tx('messages.canned.thanks_i_pick_up_from_there'),
-  note: tx('messages.canned.noted'),
-};
-
 // ---- seed ---------------------------------------------------------------------------
 export function seedBoard(state: State): void {
   const at = (msAgo: number) => state.T - msAgo;
@@ -68,12 +59,12 @@ export function seedBoard(state: State): void {
     post('p60', 'ch-console-leads', 'console-lead', 'decision', 'fyi', 'Two build teams work side by side after LS-A01-1: Shell and Threads. Review stays at one reviewer.', 26 * HOUR),
     post('p61', 'ch-console-leads', 'shell-lead', 'done', 'fyi', 'LS-A01-1 is merged into the project branch. The full run passed with 7,796 tests.', 25 * HOUR),
     post('p62', 'ch-console-leads', 'review-lead', 'question', 'needs-reply', 'Does LS-A01-4 review the phone layout against the mocks or against the end-result page?', 24 * HOUR + 20 * MIN, { to: ['console-lead'] }),
-    post('p63', 'ch-console-leads', 'console-lead', 'decision', 'fyi', 'Against the end-result page, statements 11 to 14. The mocks are a picture of it, not the contract.', 24 * HOUR + 14 * MIN, { replyTo: 'p62' }),
+    post('p63', 'ch-console-leads', 'console-lead', 'answer', 'fyi', 'Against the end-result page, statements 11 to 14. The mocks are a picture of it, not the contract.', 24 * HOUR + 14 * MIN, { replyTo: 'p62', to: ['review-lead'] }),
     post('p64', 'ch-console-shell', 'shell-lead', 'note', 'fyi', 'LS-A01-3 is split into four subitems, one high and three medium. The plan is on the sprint page.', 3 * HOUR),
     post('p65', 'ch-console-shell', 'shell-test', 'done', 'fyi', 'Tests for LS-A01-14 are written. 6 fail on their assertion, as they should.', 49 * MIN, { replyTo: 'p5' }),
     post('p66', 'ch-console-shell', 'shell-b1', 'note', 'fyi', 'The fold animation reads the existing motion token, so nothing new is added to the stylesheet.', 29 * MIN),
     post('p67', 'dm-shell-builders', 'shell-b2', 'question', 'needs-reply', 'Does the rail show the attention count as a number or as a dot? LS-A01-15 needs to know which element to count.', 27 * MIN, { to: ['shell-b1'] }),
-    post('p68', 'dm-shell-builders', 'shell-b1', 'note', 'fyi', 'A dot on the rail and a number in the full sidebar. Both read `openRequests`.', 25 * MIN, { replyTo: 'p67' }),
+    post('p68', 'dm-shell-builders', 'shell-b1', 'answer', 'fyi', 'A dot on the rail and a number in the full sidebar. Both read `openRequests`.', 25 * MIN, { replyTo: 'p67', to: ['shell-b2'] }),
     post('p69', 'dm-threads-pair', 'threads-tw', 'handoff', 'needs-reply', 'The scroll tests expect a `data-latest` attribute on the Latest button. Can LS-A01-18 add it?', 38 * MIN, { to: ['threads-b1'] }),
     post('p70', 'ch-console-threads', 'threads-lead', 'note', 'fyi', 'Builder 1 is merged into the team branch up to commit 79cd51d.', 22 * MIN),
     post('p71', 'ch-console-review', 'review-lead', 'note', 'fyi', 'Round 2 has 4 findings so far: 0 blockers, 1 major and 3 minors, for 6 points.', 16 * MIN),
@@ -107,7 +98,7 @@ function replyState(s: State, p: BoardPost, now: number): ReplyState | null {
   if (live.on) return { answered: p.closed, outcome: p.outcome, stalled: !!s.boardDetails?.posts?.includes(p.id) };
   if (p.closed) return { answered: true };
   const rs = repliesOf(s, p);
-  if (rs.some((r) => (p.from === 'owner' ? r.from !== 'owner' : r.from === 'owner' || !p.to.length || p.to.includes(r.from)))) return { answered: true };
+  if (rs.some((r) => r.kind === 'answer' && p.to.includes(r.from) && r.to.length === 1 && r.to[0] === p.from)) return { answered: true };
   return { answered: false, stalled: now - p.ts >= STALL_AFTER };
 }
 const who = (s: State, id: Id): Agent | null => (id === 'owner' ? null : agentOf(s, id));
@@ -171,18 +162,21 @@ function linkify(s: State, pid: Id, text: string): string {
 interface NewPost { channel: Id; kind: string; action: string; to: Id[]; text: string; replyTo?: Id | null | undefined }
 function sendPost({ channel, kind, action, to, text, replyTo }: NewPost): Promise<unknown> | undefined {
   if (live.on) return board.sendPost({ channel, action, to, text, replyTo });
-  const id = uid('p'); const s0 = store.state; const ch = byId(s0.channels, channel);
-  const root = replyTo ? byId(s0.posts, replyTo) : undefined;
+  const id = uid('p');
   update((s) => {
     s.posts.push({ id, channel, from: 'owner', kind, action, text: text.trim(), ts: Date.now(), to, replyTo: replyTo || null, closed: false });
     s.boardRead[channel] = Date.now();
   });
-  // The owner's posts always wake the people they are addressed to.
-  const responder = (to[0] || (root && root.from !== 'owner' ? root.from : ch!.members[0]))!;
-  const a = agentOf(s0, responder);
+  if (action !== 'needs-reply' || to.length !== 1) return;
+  const responder = to[0]!;
+  const a = agentOf(store.state, responder);
   if (!a || a.state === 'stopped' || a.state === 'failed') { act.toast(a ? tx('messages.send_post.name_is_not_running_so_the', { name: a.name }) : tx('messages.send_post.that_agent_is_not_running_so')); return; }
   act.sampleLater(() => update((s) => {
-    s.posts.push({ id: uid('p'), channel, from: responder, kind: kind === 'question' || kind === 'blocked' ? 'note' : kind === 'handoff' ? 'done' : 'note', action: 'fyi', text: CANNED[kind]!, ts: Date.now(), to: [], replyTo: replyTo || id, closed: false });
+    const request = byId(s.posts, id);
+    if (request && !replyState(s, request, Date.now())?.answered) {
+      s.posts.push({ id: uid('p'), channel, from: responder, kind: 'answer', action: 'fyi',
+        text: tx('messages.canned.short_answer_yes_i_put_the'), ts: Date.now(), to: ['owner'], replyTo: id, closed: false });
+    }
   }), 1700);
 }
 const setClosed = (id: Id, closed: boolean) => live.on ? board.setClosed(id, closed) : fromServer(store.state) ? work.setPostAnswered(id, closed)
@@ -214,7 +208,7 @@ function nudge(agentId: Id): unknown {
   act.sampleLater(() => update((s) => {
     const ag = agentOf(s, agentId); ag.lastOutputAt = Date.now();
     if (wasStalled) { ag.stalled = false; ag.activity = tx('messages.nudge.running_pnpm_typecheck_again'); }
-    if (ch) s.posts.push({ id: uid('p'), channel: ch.id, from: agentId, kind: 'note', action: 'fyi', ts: Date.now(), to: [], replyTo: id, closed: false,
+    if (ch) s.posts.push({ id: uid('p'), channel: ch.id, from: agentId, kind: 'answer', action: 'fyi', ts: Date.now(), to: ['owner'], replyTo: id, closed: false,
       text: wasStalled ? 'The typecheck hung on a stale language server. I restarted it, and output is flowing again.' : ag.activity ? `${ag.activity}. Nothing is in my way.` : 'Nothing is assigned to me right now.' });
   }), 1500);
 }
@@ -227,6 +221,8 @@ function KindTag({ kind }: { kind: string }) {
 function Face({ s, id, size }: { s: State; id: Id; size?: string }) { return id === 'owner' ? <OwnerAvatar s={s} size={size} /> : <Avatar agent={who(s, id)} s={s} size={size} />; }
 function ReplyWord({ s, p, now }: { s: State; p: BoardPost; now: number }) {
   const st = replyState(s, p, now);
+  if (p.kind === 'answer') return null;
+  if (p.action === 'action') return <span class="delivery waiting">{tx('messages.reply_word.action')}</span>;
   if (!st) return <span class="delivery fyi" data-tip={tx('messages.reply_word.for_reading_it_wakes_nobody')} data-tip-side="top">{tx('messages.reply_word.fyi')}</span>;
   if (st.answered) return <span class="delivery answered">
     <Icon name="check" size={12} />
@@ -239,12 +235,12 @@ function ReplyWord({ s, p, now }: { s: State; p: BoardPost; now: number }) {
   </span>;
 }
 
-interface PostProps { s: State; p: BoardPost; ch: Channel; pid: Id; now: number; grouped?: boolean | null; selected?: boolean | null | undefined; onThread?: (p: BoardPost) => void; inThread?: boolean; showChannel?: boolean; unread?: boolean }
-function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showChannel, unread }: PostProps) {
+interface PostProps { s: State; p: BoardPost; ch: Channel; pid: Id; now: number; grouped?: boolean | null; selected?: boolean | null | undefined; onThread?: (p: BoardPost) => void; showChannel?: boolean; unread?: boolean }
+function Post({ s, p, ch, pid, now, grouped, selected, onThread, showChannel, unread }: PostProps) {
   const wide = ch.kind !== 'team'; const a = who(s, p.from); const t = a && a.team ? teamOf(s, a.team) : undefined;
   const srv = fromServer(s); const taskId = srv && typeof p.task === 'string' ? p.task : undefined;
   const task = taskId ? byId(s.tasks, taskId) : undefined;
-  const replies = inThread ? [] : repliesOf(s, p); const last = replies[replies.length - 1];
+  const replies = onThread ? repliesOf(s, p) : []; const last = replies[replies.length - 1];
   const st = replyState(s, p, now); const req = p.request ? byId(s.requests, p.request) : undefined;
   const reqOpen = req && req.status === 'open';
   const plain = (p.kind === 'note' || (live.on && !p.kind)) && !p.to.length && !taskId; // a plain note needs no tag line
@@ -265,6 +261,7 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
         {taskId && <a class="link mono" href={href(task ? taskPath(task) : `/p/${pid}/task/${taskId}`)} title={task?.title}>
           <Icon name="list-checks" size={11} />{task?.label || tx('board.messages.task')}
         </a>}
+        {p.wakeRefused && <span class="delivery waiting stalled" role="status">{tx('messages.reply_word.refused')}</span>}
         {grouped && <ReplyWord s={s} p={p} now={now} />}
       </div>}
       <div class="row">
@@ -285,7 +282,7 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
         <Icon name="bell-ring" size={13} />
         <a class="link" href={href(routeForRequest(s, req!))}>{(tx('messages.post.kind_label_waits_for_you', { kind_label: KIND_LABEL[req!.kind] }) + " ")}{req!.title}</a>
       </div>}
-      {replies.length > 0 && <button type="button" class="post-replies" onClick={() => onThread!(p)}>
+      {replies.length > 0 && <button type="button" class="post-replies" onClick={() => onThread?.(p)}>
         <span class="avatar-stack">
           {[...new Set(replies.map((r) => r.from))].slice(0, 3).map((id) => <Face key={id} s={s} id={id} size="sm" />)}
         </span>
@@ -295,8 +292,8 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
         <Icon name="chevron-right" size={13} />
       </button>}
     </div>
-    {!inThread && <div class="post-acts">
-      <button type="button" class="icon-btn sm" aria-label={tx('messages.post.reply_in_thread')} data-tip={tx('messages.post.reply_in_thread')} data-tip-side="top" onClick={() => onThread!(p)}>
+    {onThread && <div class="post-acts">
+      <button type="button" class="icon-btn sm" aria-label={tx('messages.post.reply_in_thread')} data-tip={tx('messages.post.reply_in_thread')} data-tip-side="top" onClick={() => onThread?.(p)}>
         <Icon name="reply" size={14} />
       </button>
       {st && <button type="button" class="icon-btn sm" aria-label={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip={st.answered ? tx('messages.post.reopen') : tx('messages.post.mark_as_answered')} data-tip-side="top" onClick={() => setClosed(p.id, !p.closed)} aria-busy={closeBusy(p.id)} disabled={(closeBusy(p.id)) || (st.answered && !p.closed)}>
@@ -311,33 +308,51 @@ function Post({ s, p, ch, pid, now, grouped, selected, onThread, inThread, showC
 
 // The owner's composer on the board: a kind, who it is for, and whether it needs a reply.
 // On the server's Message board a post may also name a task of the project.
-function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; replyTo?: Id; placeholder?: string }) {
+function PostComposer({ s, ch, parent, placeholder }: { s: State; ch: Channel; parent?: BoardPost; placeholder?: string }) {
+  const replyTo = parent?.id;
+  const author = parent && parent.from !== 'owner' && ch.members.includes(parent.from) ? parent.from : undefined;
+  const canAnswer = !!(author && parent?.to.includes('owner') && replyState(s, parent, Date.now())?.answered === false);
   const srv = fromServer(s);
   const archived = ch.archived === true;
   const key = 'board:' + (replyTo || ch.id); const subject = 'post:' + (replyTo || ch.id);
-  const [text, setText] = useState(s.drafts[key] || ''); const [kind, setKind] = useState(replyTo ? (srv ? 'answer' : 'note') : 'question');
-  const [action, setAction] = useState(replyTo ? 'fyi' : 'needs-reply'); const [to, setTo] = useState<Id[]>([]);
+  const [text, setText] = useState(s.drafts[key] || '');
+  const [kind, setKind] = useState('note');
+  const [action, setAction] = useState('fyi');
+  const initialTo = author ? [author] : ch.members.length === 1 ? ch.members : [];
+  const [to, setTo] = useState<Id[]>(initialTo);
+  const single = action !== 'fyi';
+  const invalidTarget = single && (to.length !== 1 || !ch.members.includes(to[0]!));
+  const staleAnswer = kind === 'answer' && !canAnswer;
+  const selectKind = (value: string) => {
+    if (live.on) { refuse(); return; }
+    setKind(value);
+    if (value === 'answer' && author) setTo([author]);
+    setAction(value === 'question' || value === 'request' ? 'needs-reply' :
+      value === 'handoff' || value === 'blocked' ? 'action' : 'fyi');
+  };
   const [taskId, setTask] = useState<Id | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { setText(s.drafts[key] || ''); setTo([]); setTask(null); }, [key]);
   useLayoutEffect(() => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(160, el.scrollHeight) + 'px'; }, [text]);
   const set = (v: string) => { setText(v); act.setDraft(key, v); };
   const sending = live.on ? board.busy(subject) : srv && work.workBusy(subject);
+  const off = s.conn.status !== 'live' || sending || archived;
   const send = async () => {
-    if (archived || !text.trim() || sending) return;
+    if (off || !text.trim() || invalidTarget || staleAnswer) return;
     const reply = srv
       ? await work.createPost(subject, {
         projectId: ch.project, channelId: ch.id, toAgentIds: to, kind, text: text.trim(), needsReply: action === 'needs-reply',
-        replyToPostId: replyTo, taskId: taskId ?? undefined,
+        actionRequired: action === 'action', replyToPostId: replyTo, taskId: taskId ?? undefined,
       })
       : await sendPost({ channel: ch.id, kind, action, to, text, replyTo });
-    if ((!live.on && !srv) || reply) { set(''); setTask(null); }
+    if ((!live.on && !srv) || reply) {
+      set(''); setTask(null); setKind('note'); setAction('fyi'); setTo(initialTo);
+    }
   };
   const members = ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m);
-  const toLabel = to.length ? to.map((id) => whoName(s, id, ch.kind !== 'team')).join(', ') : ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here');
-  const off = s.conn.status !== 'live' || sending || archived;
-  const kinds = srv ? SERVER_KIND_ORDER : KIND_ORDER;
-  const asks = ['question', 'blocked', 'handoff', ...(srv ? ['request'] : [])];
+  const everyone = ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here');
+  const toLabel = to.length ? to.map((id) => whoName(s, id, ch.kind !== 'team')).join(', ') : invalidTarget ? tx('messages.post_composer.choose_one') : ch.members.length === 1 ? whoName(s, ch.members[0]!, true) : everyone;
+  const kinds = live.on ? KIND_ORDER : SERVER_KIND_ORDER.filter((value) => value !== 'answer' || canAnswer);
+  const toggle = () => setAction(action !== 'needs-reply' ? 'needs-reply' : live.on ? 'fyi' : 'action');
   const tasks = srv ? s.tasks.filter((t) => t.project === ch.project && t.state !== 'dropped') : [];
   const chosen = taskId ? byId(s.tasks, taskId) : undefined;
   return <div class="composer board-composer">
@@ -348,20 +363,31 @@ function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; 
         <Icon name={POST_KINDS[kind]!.icon} size={13} />
         <span>{live.on ? '' : POST_KINDS[kind]!.label}</span>
         <Icon name="chevron-down" size={12} />
-      </>} items={[{ heading: tx('messages.post_composer.kind_of_post') }, ...kinds.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => { if (live.on) { refuse(); return; } setKind(k); if (!replyTo) setAction(asks.includes(k) ? 'needs-reply' : 'fyi'); } }))]} />
-      <Menu class="pick" side="top" label={tx('messages.post_composer.recipients')} trigger={<><Icon name="at-sign" size={13} /><span>{toLabel}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('messages.post_composer.addressed_to') }, { label: ch.kind === 'dm' ? tx('messages.post_composer.both') : tx('messages.post_composer.everyone_here'), checked: !to.length, onSelect: () => setTo([]) }, { sep: true },
-          ...members.map((m) => ({ label: agentLabel(s, m, { withTeam: ch.kind !== 'team' }), sub: agentStatus(s, m).word, checked: to.includes(m.id), onSelect: () => setTo(to.includes(m.id) ? to.filter((x) => x !== m.id) : [...to, m.id]) }))]} />
+      </>} items={[{ heading: tx('messages.post_composer.kind_of_post') }, ...kinds.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: k === kind, onSelect: () => selectKind(k) }))]} />
+      {kind === 'answer' ? <span class="truncate">{toLabel}</span> :
+        <Menu class="pick" side="top" label={tx('messages.post_composer.recipients')} trigger={<><Icon name="at-sign" size={13} /><span>{toLabel}</span><Icon name="chevron-down" size={12} /></>} items={[
+          { heading: tx('messages.post_composer.addressed_to') },
+          ...(!single && !parent && ch.members.length > 1 ? [{ label: everyone, checked: !to.length, onSelect: () => setTo([]) }, { sep: true as const }] : []),
+          ...members.map((m) => ({ label: agentLabel(s, m, { withTeam: ch.kind !== 'team' }), sub: agentStatus(s, m).word,
+            checked: to.includes(m.id), onSelect: () => setTo(single || parent || ch.members.length === 1 ? [m.id] : to.includes(m.id) ? to.filter((x) => x !== m.id) : [...to, m.id]) })),
+        ]} />}
       {srv && <Menu class="pick" side="top" label={tx('board.messages.task_of_the_post')} trigger={<>
         <Icon name="list-checks" size={13} />
         <span class="truncate">{chosen ? chosen.label : tx('board.messages.no_task')}</span>
         <Icon name="chevron-down" size={12} />
       </>} items={[{ heading: tx('board.messages.task_of_the_post') }, { label: tx('board.messages.no_task'), checked: !taskId, onSelect: () => setTask(null) }, { sep: true },
           ...tasks.map((t) => ({ label: <WorkLabel number={t.label} title={t.title} />, checked: t.id === taskId, onSelect: () => setTask(t.id) }))]} />}
-      <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={() => setAction(action === 'fyi' ? 'needs-reply' : 'fyi')} data-tip={action === 'fyi' ? tx('messages.post_composer.for_reading_only') : tx('messages.post_composer.stays_open_until_someone_answers')} data-tip-side="top">
-        <Icon name={action === 'fyi' ? 'eye' : 'reply'} size={13} />
-        <span>{action === 'fyi' ? tx('messages.board.fyi') : tx('messages.post_composer.needs_reply')}</span>
-      </button>
-      <button type="button" class="send" aria-label={tx('messages.post_composer.post')} aria-busy={sending} disabled={!text.trim() || off} onClick={send}>
+      {staleAnswer ? <span role="status">{tx('messages.post_composer.already_closed')}</span> :
+        invalidTarget ? <span role="status">{tx('messages.post_composer.choose_one')}</span> :
+        (live.on || ['request', 'handoff', 'blocked'].includes(kind)) ?
+          <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={toggle}
+            data-tip={action === 'needs-reply' ? tx('messages.post_composer.stays_open_until_someone_answers') : live.on ? tx('messages.post_composer.for_reading_only') : tx('messages.post_composer.act_without_reply')} data-tip-side="top">
+            <Icon name={action === 'needs-reply' ? 'reply' : 'forward'} size={13} />
+            <span>{action === 'needs-reply' ? tx('messages.post_composer.needs_reply') : live.on ? tx('messages.board.fyi') : tx('messages.reply_word.action')}</span>
+          </button> :
+        kind === 'question' ? <span>{tx('messages.post_composer.needs_reply')}</span> :
+        kind === 'answer' ? null : <span data-tip={tx('messages.post_composer.for_reading_only')}>{tx('messages.board.fyi')}</span>}
+      <button type="button" class="send" aria-label={tx('messages.post_composer.post')} aria-busy={sending} disabled={!text.trim() || off || invalidTarget || staleAnswer} onClick={send}>
         <Icon name={sending ? 'loader-circle' : 'arrow-up'} size={15} />
       </button>
     </div>
@@ -401,7 +427,8 @@ function ChannelList({ s, project, channels, current, now }: { s: State; project
   </nav>;
 }
 
-function ThreadPane({ s, root, ch, pid, now, onClose }: { s: State; root: BoardPost; ch: Channel; pid: Id; now: number; onClose: () => void }) {
+function ThreadPane({ s, root, ch, pid, now, onClose, onThread }: { onThread: (p: BoardPost) => void; s: State; root: BoardPost; ch: Channel; pid: Id; now: number; onClose: () => void }) {
+  const parent = root.replyTo && byId(s.posts, root.replyTo);
   const replies = repliesOf(s, root); const st = replyState(s, root, now); const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [replies.length, root.id]);
   return <aside class="mb-thread" aria-label={tx('messages.thread_pane.thread')}>
@@ -419,17 +446,17 @@ function ThreadPane({ s, root, ch, pid, now, onClose }: { s: State; root: BoardP
       <button type="button" class="icon-btn sm close-btn" aria-label={tx('messages.thread_pane.close_thread')} onClick={onClose}><Icon name="x" size={15} /></button>
     </header>
     <div class="mb-scroll">
-      <Post s={s} p={root} ch={ch} pid={pid} now={now} inThread={true} />
+      {parent && <button type="button" class="link" onClick={() => onThread(parent)}>{tx('messages.thread_pane.parent')}</button>}
+      <Post s={s} p={root} ch={ch} pid={pid} now={now} />
       <div class="thread-sep"><span>{replies.length ? tx('messages.thread_pane.count_replies', { count: replies.length }) : tx('messages.thread_pane.no_replies')}</span></div>
-      {replies.map((r) => <Post key={r.id} s={s} p={r} ch={ch} pid={pid} now={now} inThread={true} />)}
+      {replies.map((r) => <Post key={r.id} s={s} p={r} ch={ch} pid={pid} now={now} onThread={onThread} />)}
       {st && !st.answered && <p class={cx('thread-wait', st.stalled && 'stalled')}>
         <Icon name={st.stalled ? 'triangle-alert' : 'clock'} size={13} />
         {root.to.length ? tx('messages.thread_pane.waiting_ago_for_and', { ago: ago(root.ts, now), and: root.to.map((id) => whoName(s, id, ch.kind !== 'team')).join(' and ') }) : tx('messages.thread_pane.waiting_ago_for_a_reply', { ago: ago(root.ts, now) })}
-        {st.stalled && (" " + tx('messages.thread_pane.the_stall_watch_has_woken_them'))}
       </p>}
       <div ref={end} />
     </div>
-    <div class="mb-compose"><PostComposer s={s} ch={ch} replyTo={root.id} placeholder={tx('messages.thread_pane.reply_in_this_thread')} /></div>
+    <div class="mb-compose"><PostComposer key={root.id} s={s} ch={ch} parent={root} placeholder={tx('messages.thread_pane.reply_in_this_thread')} /></div>
   </aside>;
 }
 
@@ -445,11 +472,11 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
   const q = qv || ''; const onlyOpen = oq === '1'; const setOnlyOpen = (v: boolean) => setOq(v ? '1' : null);
   // A direct link to a post opens the post's thread in its channel.
   const linked = srv && route.parts[3] === 'post' ? byId(s.posts, route.parts[4]) : undefined;
-  useEffect(() => { if (linked) swap(`/p/${pid}/message-board/${linked.channel}?t=${linked.replyTo || linked.id}`); }, [linked?.id]);
+  useEffect(() => { if (linked) swap(`/p/${pid}/message-board/${linked.channel}?t=${linked.id}`); }, [linked?.id]);
   const curId = route.parts[3] || (channels[0] && channels[0].id);
   const virtual = curId === 'waiting'; const ch = virtual ? null : byId(channels, curId);
   const threadId = route.query.get('t'); const root = threadId ? byId(s.posts, threadId) : undefined;
-  const rootCh = root && byId(s.channels, root.channel);
+  const rootCh = root && byId(channels, root.channel);
   const scroller = useRef<HTMLDivElement>(null);
   const count = ch ? s.posts.filter((p) => p.channel === ch.id).length : 0;
   useEffect(() => { if (live.on) { void board.loadMessages(pid, curId, threadId); return; } if (srv) return; if (ch) update((st) => { st.boardRead[ch.id] = Date.now(); }); }, [pid, curId, threadId, s.boardRevision]);
@@ -472,20 +499,22 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
     </div>;
   }
   const base = `/p/${pid}/message-board/${curId}`;
-  const openThread = (p: BoardPost) => go(`${base}?t=${p.replyTo || p.id}`);
+  const openThread = (p: BoardPost) => go(`${base}?t=${p.id}`);
   const closeThread = () => go(base);
 
+  const filtered = !!(kind || from || onlyOpen || q.trim());
+  // A reply can be in the watch window while its parent is on an older page.
+  const visible = new Set(s.posts.map((p) => p.id));
   let posts = virtual
     ? s.posts.filter((p) => channels.some((c) => c.id === p.channel) && replyState(s, p, now)?.answered === false)
-    : ch ? s.posts.filter((p) => p.channel === ch.id && !p.replyTo) : [];
+    : ch ? s.posts.filter((p) => p.channel === ch.id && (filtered || !p.replyTo || !visible.has(p.replyTo))) : [];
   const total = posts.length;
-  const authors = [...new Set(posts.map((p) => p.from))];
+  const authors = [...new Set((ch ? s.posts.filter((p) => p.channel === ch.id) : posts).map((p) => p.from))];
   if (kind) posts = posts.filter((p) => p.kind === kind);
   if (from) posts = posts.filter((p) => p.from === from);
   if (onlyOpen) posts = posts.filter((p) => replyState(s, p, now)?.answered === false);
-  if (q.trim()) { const n = q.trim().toLowerCase(); posts = posts.filter((p) => [p, ...repliesOf(s, p)].some((x) => `${x.text} ${whoName(s, x.from, true)} ${x.blocks || ''}`.toLowerCase().includes(n))); }
+  if (q.trim()) { const n = q.trim().toLowerCase(); posts = posts.filter((p) => `${p.text} ${whoName(s, p.from, true)} ${p.blocks || ''}`.toLowerCase().includes(n)); }
   posts = posts.slice().sort((a, b) => srv ? a.ts - b.ts || a.sequence! - b.sequence! : live.on ? a.sequence! - b.sequence! : a.ts - b.ts);
-  const filtered = !!(kind || from || onlyOpen || q.trim());
   const clear = () => { setQ(''); setKind(null); setFrom(null); setOnlyOpen(false); };
   const members = ch ? ch.members.map((m) => agentOf(s, m)).filter((m): m is Agent => !!m) : [];
   const memberIds = live.on || srv ? ch?.members || [] : members.map((m) => m.id);
@@ -551,7 +580,7 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
           <Icon name="search" size={14} />
           <input class="input" type="search" placeholder={tx('messages.messages_tab.search')} aria-label={tx('messages.messages_tab.search_posts')} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
         </div>
-        <Menu class={cx('btn sm', kind && 'on')} label={tx('messages.messages_tab.filter_by_kind')} trigger={<><Icon name="filter" size={13} /><span>{kind ? POST_KINDS[kind]!.label : tx('messages.messages_tab.kind')}</span></>} items={[{ label: tx('messages.messages_tab.all_kinds'), checked: !kind, onSelect: () => setKind(null) }, { sep: true }, ...KIND_ORDER.map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: kind === k, onSelect: () => setKind(k) }))]} />
+        <Menu class={cx('btn sm', kind && 'on')} label={tx('messages.messages_tab.filter_by_kind')} trigger={<><Icon name="filter" size={13} /><span>{kind && POST_KINDS[kind] ? POST_KINDS[kind]!.label : tx('messages.messages_tab.kind')}</span></>} items={[{ label: tx('messages.messages_tab.all_kinds'), checked: !kind, onSelect: () => setKind(null) }, { sep: true }, ...(live.on ? KIND_ORDER : SERVER_KIND_ORDER).map((k) => ({ label: POST_KINDS[k]!.label, icon: POST_KINDS[k]!.icon, checked: kind === k, onSelect: () => setKind(k) }))]} />
         <Menu class={cx('btn sm', from && 'on')} label={tx('messages.messages_tab.filter_by_agent')} trigger={<><Icon name="user" size={13} /><span class="truncate">{from ? whoName(s, from, true) : tx('messages.messages_tab.from')}</span></>} items={[{ label: tx('messages.messages_tab.anyone'), checked: !from, onSelect: () => setFrom(null) }, { sep: true }, ...authors.map((id) => ({ label: whoName(s, id, true), checked: from === id, onSelect: () => setFrom(id) }))]} />
         {!virtual && <button type="button" class="btn sm" aria-pressed={onlyOpen} onClick={() => setOnlyOpen(!onlyOpen)}>
           <Icon name="reply" size={13} />
@@ -573,9 +602,9 @@ export function MessagesTab({ s, project, route }: { s: State; project: Project;
           : virtual ? <Empty title={tx('messages.messages_tab.no_open_posts')} icon="circle-check" />
           : <Empty title={tx('messages.messages_tab.no_posts')} icon="message-square" />}
         </div>
-        {ch && <div class="mb-compose"><PostComposer s={s} ch={ch} /></div>}
+        {ch && <div class="mb-compose"><PostComposer key={ch.id} s={s} ch={ch} /></div>}
       </section>
-      {root && rootCh && <ThreadPane s={s} root={root} ch={rootCh} pid={pid} now={now} onClose={closeThread} />}
+      {root && rootCh && <ThreadPane s={s} root={root} ch={rootCh} pid={pid} now={now} onClose={closeThread} onThread={openThread} />}
     </div>
   </div>;
 }
@@ -836,10 +865,10 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
   const now = useNow(15_000);
   const [history, setHistory] = useState(false);
   const [view, setView] = useState(() => persist('agentsView', 'lanes')); const [team, setTeam] = useState<Id | null>(null);
-  const [receipt, setReceipt] = useState<{ id: Id; name: string }>();
+  const [receipt, setReceipt] = useState<{ id: Id; name: string; refused: boolean }>();
   const send: Nudge = async (agent) => {
     const post = await work.nudgeAgent(store.state, agent);
-    if (post) setReceipt({ id: post.id, name: agent.name });
+    if (post) setReceipt({ id: post.id, name: agent.name, refused: post.wakeOutcomes.some((outcome) => outcome.refusal !== 0) });
   };
   const pick = (v: string) => { setView(v); remember('agentsView', v); };
   const all = agentsOfProject(s, project.id); const teams = s.teams.filter((t) => t.project === project.id);
@@ -897,7 +926,7 @@ export function AgentsTab({ s, project }: { s: State; project: Project }) {
       </>} items={[{ label: tx('messages.agents_tab.all_teams'), checked: !filter, onSelect: () => setTeam(null) }, { sep: true }, { label: noTeam, checked: filter === 'none', onSelect: () => setTeam('none') }, ...teams.map((t) => ({ label: teamName(t), checked: filter === t.id, onSelect: () => setTeam(t.id) }))]} />
       <span class="grow" />
       {receipt && <span role="status"><a class="link" href={href(`/p/${project.id}/message-board/post/${receipt.id}`)}>
-        {tx('messages.roster.question_queued', { name: receipt.name })}
+        {receipt.refused ? tx('messages.reply_word.refused') : tx('messages.roster.question_queued', { name: receipt.name })}
       </a></span>}
     </div>
     {!agents.length ? <Empty title={filter ? tx('messages.agents_tab.no_agents_in_this_team') : tx('messages.agents_tab.no_agents')} icon="users" />

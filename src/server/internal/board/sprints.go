@@ -515,7 +515,7 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 		}
 	}
 	heading := "Sprint " + sprint.label() + ", " + sprint.Name + ", entered " + phase.GetName() + "."
-	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
+	if err := b.moveSprint(ctx, tx, p, sprint, w, phase, output{actor: callerID, text: req.GetOutput(), url: req.OutputUrl}, heading); err != nil {
 		return nil, err
 	}
 	return &linkv1.MoveSprintResult{PhaseId: phase.GetId(), Lane: linkv1.SprintLane(phase.GetLane())}, nil
@@ -606,55 +606,76 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	if err := recordSprint(tx, p, sprint.ID); err != nil {
 		return err
 	}
+	handoff := func(to, text string) error {
+		return b.importHandoff(ctx, tx, p, sprint.ID, phase.GetId(), out.actor, to, text)
+	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
 	if p.Import && phase.GetId() == "verify" {
 		team, err := sprintTeam(ctx, tx, sprint.ID)
 		if err != nil {
 			return err
 		}
-		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
+		return handoff(p.LeadID, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
 	if p.Import && phase.GetId() == "paused" {
-		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Import deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
+		return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Import deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
 	}
 	if p.Import && out.byOwner && out.text == retryAuthorized {
 		if _, err := tx.Exec(ctx, "UPDATE sprints SET acceptance_result=NULL WHERE id=$1", sprint.ID); err != nil {
 			return err
 		}
-		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+retryAuthorized+" Resume the assigned team or start its replacement for sprint_id "+sprint.ID+". Reuse verified tasks and address the last findings only.")
-	}
-	if p.Import && out.reviewed && (phase.GetId() == "collect" || phase.GetId() == "execute") {
-		if strings.HasPrefix(out.text, importPaused) {
-			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
-		}
-		team, err := sprintTeam(ctx, tx, sprint.ID)
+		team, err := repairTeam(ctx, tx, p, sprint.ID)
 		if err != nil {
 			return err
 		}
-		var active bool
-		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state NOT IN ('stopped','failed'))", team).Scan(&active); err != nil {
+		message := "Deliverable " + sprint.label() + ": " + retryAuthorized + " Reuse verified tasks and address the last findings only."
+		if team != "" {
+			return b.tellSprintLead(ctx, tx, p, sprint.ID, message+" Resubmit for independent review.")
+		}
+		return b.tellProjectLead(ctx, tx, p, message+" Start a replacement team for sprint_id "+sprint.ID+".")
+	}
+	if p.Import && out.reviewed && (phase.GetId() == "collect" || phase.GetId() == "execute") {
+		if strings.HasPrefix(out.text, importPaused) {
+			return handoff(p.LeadID, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
+		}
+		team, err := repairTeam(ctx, tx, p, sprint.ID)
+		if err != nil {
 			return err
 		}
-		if active && team != p.LeadID {
+		if team != "" {
 			message := "Fix the findings and resubmit with move_sprint to verify. "
 			if phase.GetId() == "execute" {
 				message = "For previously verified tasks use add_tasks to assign a new repair for the affected checks only. Complete its independent task review. Keep unrelated passes. Move to collect for integration, then verify. "
 			}
-			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, message+out.text); err != nil {
-				return err
-			}
-			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" returned to its team for fixes. Continue independent assignments while the team repairs this one. "+out.text)
+			return handoff(team, message+out.text)
 		}
-		return b.tellProjectLead(ctx, tx, p, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
+		return handoff(p.LeadID, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
 	}
 	if p.Import && phase.GetId() == "done" {
-		next, err := pendingImportStep(ctx, tx, p.ID)
+		next, queued, err := pendingImportAction(ctx, tx, p.ID)
 		if err != nil {
 			return err
 		}
-		return b.tellProjectLead(ctx, tx, p, "Import deliverable "+sprint.label()+" is complete. Its independent review passed. "+next+"\n"+out.text)
+		if queued != "" {
+			return b.importHandoff(ctx, tx, p, queued, "queued", out.actor, p.LeadID, "Import deliverable "+sprint.label()+" passed independent review. "+next)
+		}
+		if next != "" {
+			// The pass is already visible on the sprint. Another team owns the next move.
+			return nil
+		}
+		return handoff(p.LeadID, "All import deliverables passed independent review. Integrate the verified work and move the project to delivery.")
 	}
-	return b.tellSprintLead(ctx, tx, p, sprint.ID, workflow.StepsMessage(w, phase.GetId(), heading))
+	steps := workflow.StepsMessage(w, phase.GetId(), heading)
+	if out.actor != "" {
+		to, err := sprintTeam(ctx, tx, sprint.ID)
+		if err != nil {
+			return err
+		}
+		if to != "" && to != out.actor {
+			return b.WorkerEvent(ctx, tx, out.actor, to, "", "", steps, linkv1.PostKind_POST_KIND_HANDOFF)
+		}
+	}
+	return b.tellSprintLead(ctx, tx, p, sprint.ID, steps)
 }
 
 // sprintSummary returns the link's summary of a sprint, with the counts of its tasks.

@@ -110,8 +110,8 @@ type WorkServiceClient interface {
 	WatchPosts(context.Context, *connect.Request[v1.WatchPostsRequest]) (*connect.ServerStreamForClient[v1.WatchPostsResponse], error)
 	// ListPosts returns older posts of a channel, at most 200 at a time. It reads only.
 	ListPosts(context.Context, *connect.Request[v1.ListPostsRequest]) (*connect.Response[v1.ListPostsResponse], error)
-	// CreatePost writes a post of the owner. It wakes the agent addressees by the same rule as an
-	// agent's post: only a post that needs a reply wakes them.
+	// CreatePost writes an owner post. One named actor can receive a request or action.
+	// An authorized Answer can return to the author once.
 	CreatePost(context.Context, *connect.Request[v1.CreatePostRequest]) (*connect.Response[v1.CreatePostResponse], error)
 	// SetPostAnswered marks a post answered, or reopens a post that the owner closed.
 	SetPostAnswered(context.Context, *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error)
@@ -469,8 +469,8 @@ type WorkServiceHandler interface {
 	WatchPosts(context.Context, *connect.Request[v1.WatchPostsRequest], *connect.ServerStream[v1.WatchPostsResponse]) error
 	// ListPosts returns older posts of a channel, at most 200 at a time. It reads only.
 	ListPosts(context.Context, *connect.Request[v1.ListPostsRequest]) (*connect.Response[v1.ListPostsResponse], error)
-	// CreatePost writes a post of the owner. It wakes the agent addressees by the same rule as an
-	// agent's post: only a post that needs a reply wakes them.
+	// CreatePost writes an owner post. One named actor can receive a request or action.
+	// An authorized Answer can return to the author once.
 	CreatePost(context.Context, *connect.Request[v1.CreatePostRequest]) (*connect.Response[v1.CreatePostResponse], error)
 	// SetPostAnswered marks a post answered, or reopens a post that the owner closed.
 	SetPostAnswered(context.Context, *connect.Request[v1.SetPostAnsweredRequest]) (*connect.Response[v1.SetPostAnsweredResponse], error)
