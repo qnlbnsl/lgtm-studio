@@ -86,6 +86,8 @@ export interface Project {
   importScreensAsYouGo?: boolean;
   /** The choice for each cell of the Extras step. */
   importExtras?: { path: ImportExtras_Path; cells: { component: string; part: ImportPart; selected: boolean }[]; suites: string[] };
+  /** A sample of the records returned by GetImportProgress. */
+  sampleImportParts?: import('@lgtm/api/work').ImportProgressPart[];
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;

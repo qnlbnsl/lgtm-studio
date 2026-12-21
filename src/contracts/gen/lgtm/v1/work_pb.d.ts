@@ -10,6 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { ModelCapability, ModelContinuationBinding, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "./model_defaults_pb.js";
+import type { ImportPart } from "./checkouts_pb.js";
 import type { AgentRole } from "./agents_pb.js";
 
 /**
@@ -1963,6 +1964,253 @@ export declare type TaskSpec = Message<"lgtm.v1.TaskSpec"> & {
  * Use `create(TaskSpecSchema)` to create a new message.
  */
 export declare const TaskSpecSchema: GenMessage<TaskSpec>;
+
+/**
+ * GetImportProgressRequest names an import project.
+ *
+ * @generated from message lgtm.v1.GetImportProgressRequest
+ */
+export declare type GetImportProgressRequest = Message<"lgtm.v1.GetImportProgressRequest"> & {
+  /**
+   * The import project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportProgressRequest.
+ * Use `create(GetImportProgressRequestSchema)` to create a new message.
+ */
+export declare const GetImportProgressRequestSchema: GenMessage<GetImportProgressRequest>;
+
+/**
+ * ImportMeasure is a count of work, and the count it is measured against when that count is known.
+ *
+ * @generated from message lgtm.v1.ImportMeasure
+ */
+export declare type ImportMeasure = Message<"lgtm.v1.ImportMeasure"> & {
+  /**
+   * How many are finished.
+   *
+   * @generated from field: uint32 count = 1;
+   */
+  count: number;
+
+  /**
+   * The count that the finished ones are measured against. Meaningful only when total_known.
+   *
+   * @generated from field: uint32 total = 2;
+   */
+  total: number;
+
+  /**
+   * False when the server has no total to measure against, so no percentage can be shown.
+   *
+   * @generated from field: bool total_known = 3;
+   */
+  totalKnown: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportMeasure.
+ * Use `create(ImportMeasureSchema)` to create a new message.
+ */
+export declare const ImportMeasureSchema: GenMessage<ImportMeasure>;
+
+/**
+ * ImportLeftOut is a piece of the repository that the owner's answers left out of the import.
+ *
+ * @generated from message lgtm.v1.ImportLeftOut
+ */
+export declare type ImportLeftOut = Message<"lgtm.v1.ImportLeftOut"> & {
+  /**
+   * What was left out: product, tests or interface.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * The product, or the part, that was left out.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The answer that left it out, as the owner saw it.
+   *
+   * @generated from field: string answer = 3;
+   */
+  answer: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportLeftOut.
+ * Use `create(ImportLeftOutSchema)` to create a new message.
+ */
+export declare const ImportLeftOutSchema: GenMessage<ImportLeftOut>;
+
+/**
+ * ImportProgressPart attaches a pair of counts to a screen assignment or to a group of tests.
+ *
+ * @generated from message lgtm.v1.ImportProgressPart
+ */
+export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> & {
+  /**
+   * The assignment, when the sprint names the screens or explicitly names this suite.
+   *
+   * @generated from field: string sprint_id = 1;
+   */
+  sprintId: string;
+
+  /**
+   * The test suite key, when known.
+   *
+   * @generated from field: string suite = 2;
+   */
+  suite: string;
+
+  /**
+   * The repository directory of the test files or screen source, when known.
+   *
+   * @generated from field: string directory = 3;
+   */
+  directory: string;
+
+  /**
+   * Both screen counts use the full assigned inventory.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_recorded = 4;
+   */
+  screensRecorded?: ImportMeasure | undefined;
+
+  /**
+   * The screens that passed browser verification.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_verified = 5;
+   */
+  screensVerified?: ImportMeasure | undefined;
+
+  /**
+   * The tests mapped to files.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_mapped = 6;
+   */
+  testsMapped?: ImportMeasure | undefined;
+
+  /**
+   * Only an authorized baseline has a run count.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_run = 7;
+   */
+  testsRun?: ImportMeasure | undefined;
+
+  /**
+   * The inventory identifier, so a retained screen counts only once across assignments.
+   *
+   * @generated from field: string screen_id = 8;
+   */
+  screenId: string;
+
+  /**
+   * The capability of this assignment, even before the first count.
+   *
+   * @generated from field: lgtm.v1.ImportPart capability = 9;
+   */
+  capability: ImportPart;
+
+  /**
+   * The exact saved component path when its ownership is known.
+   *
+   * @generated from field: string component = 10;
+   */
+  component: string;
+
+  /**
+   * The authorized testing stage, configure, baseline or deferred.
+   *
+   * @generated from field: string testing_stage = 11;
+   */
+  testingStage: string;
+
+  /**
+   * The linked run state, independent of how many items have run.
+   *
+   * @generated from field: string run_state = 12;
+   */
+  runState: string;
+
+  /**
+   * True if a completed screen assignment needs a fresh review.
+   *
+   * @generated from field: bool acceptance_stale = 13;
+   */
+  acceptanceStale: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportProgressPart.
+ * Use `create(ImportProgressPartSchema)` to create a new message.
+ */
+export declare const ImportProgressPartSchema: GenMessage<ImportProgressPart>;
+
+/**
+ * GetImportProgressResponse holds server-derived counts of an import project.
+ *
+ * @generated from message lgtm.v1.GetImportProgressResponse
+ */
+export declare type GetImportProgressResponse = Message<"lgtm.v1.GetImportProgressResponse"> & {
+  /**
+   * Screens recorded in the mockups, of the screens that the sprint inventories name.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_recorded = 1;
+   */
+  screensRecorded?: ImportMeasure | undefined;
+
+  /**
+   * Recorded screens that pass the server's own browser check, of the selected inventory.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure screens_verified = 2;
+   */
+  screensVerified?: ImportMeasure | undefined;
+
+  /**
+   * Tests mapped to files by the test definition. The repository's total is not recorded.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_mapped = 3;
+   */
+  testsMapped?: ImportMeasure | undefined;
+
+  /**
+   * Distinct suite and test pairs attempted on at least one platform of the authorized baseline.
+   *
+   * @generated from field: lgtm.v1.ImportMeasure tests_run = 4;
+   */
+  testsRun?: ImportMeasure | undefined;
+
+  /**
+   * What the answered import choices left out. Read from the durable request records.
+   *
+   * @generated from field: repeated lgtm.v1.ImportLeftOut left_out = 5;
+   */
+  leftOut: ImportLeftOut[];
+
+  /**
+   * Counts for the selected work rows.
+   *
+   * @generated from field: repeated lgtm.v1.ImportProgressPart parts = 6;
+   */
+  parts: ImportProgressPart[];
+};
+
+/**
+ * Describes the message lgtm.v1.GetImportProgressResponse.
+ * Use `create(GetImportProgressResponseSchema)` to create a new message.
+ */
+export declare const GetImportProgressResponseSchema: GenMessage<GetImportProgressResponse>;
 
 /**
  * GetWorkflowRequest names a project.
@@ -4788,6 +5036,17 @@ export declare const WorkService: GenService<{
     methodKind: "unary";
     input: typeof GetWorkflowRequestSchema;
     output: typeof GetWorkflowResponseSchema;
+  },
+  /**
+   * GetImportProgress counts the screens and the tests of an import project from the records the
+   * server already keeps, and lists what the owner's answers left out of the import.
+   *
+   * @generated from rpc lgtm.v1.WorkService.GetImportProgress
+   */
+  getImportProgress: {
+    methodKind: "unary";
+    input: typeof GetImportProgressRequestSchema;
+    output: typeof GetImportProgressResponseSchema;
   },
   /**
    * WatchTeams sends every team of a project, then each change.

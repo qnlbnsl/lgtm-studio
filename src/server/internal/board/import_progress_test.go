@@ -1,0 +1,260 @@
+package board
+
+import (
+	"context"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
+)
+
+// The owner's answers leave out the unchecked products, a skipped interface and discovery-only testing,
+// and they do so from the durable request records.
+func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
+	f := newFixture(t)
+	options := func(labels ...string) []*linkv1.QuestionOption {
+		var out []*linkv1.QuestionOption
+		for _, l := range labels {
+			out = append(out, &linkv1.QuestionOption{Label: l})
+		}
+		return out
+	}
+	body := func(labels ...string) []byte {
+		raw, err := proto.Marshal(&linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: options(labels...)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	answer := func(picked ...uint32) []byte {
+		raw, err := proto.Marshal(&webv1.RequestAnswer{Answer: &webv1.RequestAnswer_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: picked}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	f.write("tables", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ UPDATE import_options SET testing='discover' WHERE project_id='p1'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id,testing) VALUES ('p1','discover')"); err != nil {
+			return err
+		}
+		answered := int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
+		for _, r := range []struct {
+			id, kind     string
+			body, answer []byte
+		}{
+			{"q1", "products", body("Web", "Worker", "Docs"), answer(0, 2)},
+			{"q2", "coverage", body("Complete", "Essential", "Custom", "Skip UI"), answer(3)},
+		} {
+			if _, err := tx.Exec(ctx, "INSERT INTO requests VALUES ($1,'p1',false,$2,$3,$4)", r.id, answered, r.body, r.answer); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO import_choices VALUES ('p1',$1,$2)", r.kind, r.id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var left []*webv1.ImportLeftOut
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+		left, err = importLeftOut(ctx, tx, "p1")
+		return
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, l := range left {
+		got[l.Kind+":"+l.Label] = l.Answer
+	}
+	want := map[string]string{"product:Worker": "", "interface:interface": "Skip UI", "tests:tests": "Discover only"}
+	if len(got) != len(want) {
+		t.Fatal("wrong left out", got)
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Fatal("wrong left out", k, got)
+		}
+	}
+}
+
+func TestProgressInventoryCompletion(t *testing.T) {
+	checks := acceptance.Checks("s", "- [screens:2] Both.", "")
+	for _, tc := range []struct {
+		text     string
+		complete bool
+	}{
+		{"", false}, {"Other assets", false}, {"Screens: ", false}, {"Screens: home, settings", true},
+	} {
+		selected, complete := screenInventory(checks, tc.text)
+		if !selected || complete != tc.complete {
+			t.Fatal(tc.text, selected, complete)
+		}
+	}
+	if selected, complete := screenInventory(nil, "Screens: none"); !selected || !complete || len(inventoryScreens("Screens: none")) != 0 {
+		t.Fatal("explicit zero was lost")
+	}
+	if selected, _ := screenInventory(nil, "Other assets"); selected {
+		t.Fatal("unrelated sprint counted")
+	}
+}
+
+func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
+	suite := func(key string) testdefinition.Suite {
+		return testdefinition.Suite{Key: key, OS: []string{"linux", "macos"}, Index: []testdefinition.Entry{{Items: []string{"Smoke"}}}}
+	}
+	d := testdefinition.Definition{Suites: []testdefinition.Suite{suite("a"), suite("b")}}
+	files := map[string]map[string][]string{"a": {"apps/web/test.ts": {"Smoke"}}}
+	results := []importResult{
+		{"a", "linux", "Smoke", 5}, {"a", "macos", "Smoke", 3}, {"a", "other", "Smoke", 1}, {"c", "linux", "Smoke", 1},
+	}
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, files, results, map[string]string{"a": "s"})
+	if out.TestsRun.Count != 0 || out.TestsRun.Total != 2 || !out.TestsRun.TotalKnown || out.TestsMapped.Count != 2 || out.Parts[0].Directory != "apps/web" || out.Parts[0].SprintId != "s" {
+		t.Fatal(&out)
+	}
+	results = append(results, importResult{"b", "linux", "Smoke", 2}, importResult{"b", "macos", "Smoke", 1})
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.Parts[0].TestsRun.Count != 0 || out.Parts[1].TestsRun.Count != 1 {
+		t.Fatal(&out)
+	}
+	out.Reset()
+	testMeasures(&out, d, false, files, results, nil)
+	if out.TestsMapped.Count != 2 || out.TestsRun != nil {
+		t.Fatal(&out)
+	}
+	d.Suites[1].Index = nil
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.TestsRun.TotalKnown || out.Parts[1].TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+}
+
+func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
+	f := newFixture(t)
+	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text DEFAULT 'running');
+ INSERT INTO test_runs SELECT id,'p1','r1',test_definition,'start',false,2,'check','','{}' FROM import_options CROSS JOIN (VALUES ('selected'),('other')) AS runs(id);
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('selected','unit','linux'),('other','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('selected','unit','linux','Smoke',1),('other','unit','linux','Outside',1)`); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			sql  string
+			want uint32
+		}{
+			{"", 0}, {"UPDATE import_options SET testing='baseline'", 1},
+			{"UPDATE test_runs SET commit='elsewhere'", 0},
+			{"UPDATE test_runs SET commit='start',definition='other'", 0},
+			{"UPDATE test_runs SET definition=(SELECT test_definition FROM import_options); UPDATE import_options SET baseline_deferred=true", 0},
+		} {
+			if tc.sql != "" {
+				if _, err := tx.Exec(ctx, tc.sql); err != nil {
+					return err
+				}
+			}
+			var out webv1.GetImportProgressResponse
+			if err := importTests(ctx, tx, "p1", nil, &out); err != nil {
+				return err
+			}
+			if tc.want > 0 && (out.Parts[0].TestingStage != "baseline" || out.Parts[0].RunState != "running") {
+				t.Fatal("lost baseline status", &out)
+			}
+			if out.TestsRun.GetCount() != tc.want || out.TestsRun.GetTotalKnown() || (tc.sql == "" && len(out.Parts) != 0) {
+				t.Fatal(tc.sql, &out)
+			}
+		}
+		return nil
+	})
+}
+
+// The full definition and its resolved map can contain more suites than
+// Finish authorized. Neither a shared path nor an unindexed peer expands it.
+func TestProgressSavedSuiteScope(t *testing.T) {
+	f := newFixture(t)
+	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','baseline','run','{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text);
+ INSERT INTO test_runs SELECT 'run','p1','r1',test_definition,'start',false,2,'check','','{"excluded":{"web/check":["Other"]}}','passed' FROM import_options;
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('run','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('run','unit','linux','Smoke',1),('run','excluded','linux','Other',1)`); err != nil {
+			return err
+		}
+		extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Selected: true}}, Suites: []string{"unit"}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		out := read()
+		if len(out.Parts) != 1 || out.Parts[0].Component != "web" || out.Parts[0].RunState != "passed" || out.TestsMapped.Count != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+			t.Fatal(out)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM test_legs"); err != nil {
+			return err
+		}
+		if out = read(); out.TestsRun.Count != 0 {
+			t.Fatal("result without leg", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='configure'"); err != nil {
+			return err
+		}
+		if out = read(); out.Parts[0].TestingStage != "configure" || out.TestsRun != nil {
+			t.Fatal(out)
+		}
+		extras.Suites = nil
+		if out = read(); len(out.Parts) > 0 || out.TestsMapped != nil {
+			t.Fatal("confirmed empty authorization", out)
+		}
+		return nil
+	})
+}
+
+func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
+	d, err := testdefinition.Parse(`{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extras := &webv1.ImportExtras{Path: webv1.ImportExtras_PATH_CHOOSE_NOW, Suites: []string{"unit"}}
+	d.Suites = authorizedSuites(d.Suites, extras)
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}}, nil)
+	if len(out.Parts) != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+	extras.Suites = nil
+	if len(authorizedSuites(d.Suites, extras)) != 0 {
+		t.Fatal("empty decision authorized a suite")
+	}
+}

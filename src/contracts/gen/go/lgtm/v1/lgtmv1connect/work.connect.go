@@ -66,6 +66,9 @@ const (
 	WorkServiceAddTaskProcedure = "/lgtm.v1.WorkService/AddTask"
 	// WorkServiceGetWorkflowProcedure is the fully-qualified name of the WorkService's GetWorkflow RPC.
 	WorkServiceGetWorkflowProcedure = "/lgtm.v1.WorkService/GetWorkflow"
+	// WorkServiceGetImportProgressProcedure is the fully-qualified name of the WorkService's
+	// GetImportProgress RPC.
+	WorkServiceGetImportProgressProcedure = "/lgtm.v1.WorkService/GetImportProgress"
 	// WorkServiceWatchTeamsProcedure is the fully-qualified name of the WorkService's WatchTeams RPC.
 	WorkServiceWatchTeamsProcedure = "/lgtm.v1.WorkService/WatchTeams"
 	// WorkServiceDeleteTeamProcedure is the fully-qualified name of the WorkService's DeleteTeam RPC.
@@ -130,6 +133,9 @@ type WorkServiceClient interface {
 	// GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
 	// reason of each override that was not valid.
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// GetImportProgress counts the screens and the tests of an import project from the records the
+	// server already keeps, and lists what the owner's answers left out of the import.
+	GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error)
 	// WatchTeams sends every team of a project, then each change.
 	WatchTeams(context.Context, *connect.Request[v1.WatchTeamsRequest]) (*connect.ServerStreamForClient[v1.WatchTeamsResponse], error)
 	// DeleteTeam deletes a team whose agents have ended and none of whose tasks is queued or
@@ -249,6 +255,12 @@ func NewWorkServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(workServiceMethods.ByName("GetWorkflow")),
 			connect.WithClientOptions(opts...),
 		),
+		getImportProgress: connect.NewClient[v1.GetImportProgressRequest, v1.GetImportProgressResponse](
+			httpClient,
+			baseURL+WorkServiceGetImportProgressProcedure,
+			connect.WithSchema(workServiceMethods.ByName("GetImportProgress")),
+			connect.WithClientOptions(opts...),
+		),
 		watchTeams: connect.NewClient[v1.WatchTeamsRequest, v1.WatchTeamsResponse](
 			httpClient,
 			baseURL+WorkServiceWatchTeamsProcedure,
@@ -327,6 +339,7 @@ type workServiceClient struct {
 	rankSprint         *connect.Client[v1.RankSprintRequest, v1.RankSprintResponse]
 	addTask            *connect.Client[v1.AddTaskRequest, v1.AddTaskResponse]
 	getWorkflow        *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
+	getImportProgress  *connect.Client[v1.GetImportProgressRequest, v1.GetImportProgressResponse]
 	watchTeams         *connect.Client[v1.WatchTeamsRequest, v1.WatchTeamsResponse]
 	deleteTeam         *connect.Client[v1.DeleteTeamRequest, v1.DeleteTeamResponse]
 	setTeamNeedToKnow  *connect.Client[v1.SetTeamNeedToKnowRequest, v1.SetTeamNeedToKnowResponse]
@@ -402,6 +415,11 @@ func (c *workServiceClient) AddTask(ctx context.Context, req *connect.Request[v1
 // GetWorkflow calls lgtm.v1.WorkService.GetWorkflow.
 func (c *workServiceClient) GetWorkflow(ctx context.Context, req *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return c.getWorkflow.CallUnary(ctx, req)
+}
+
+// GetImportProgress calls lgtm.v1.WorkService.GetImportProgress.
+func (c *workServiceClient) GetImportProgress(ctx context.Context, req *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error) {
+	return c.getImportProgress.CallUnary(ctx, req)
 }
 
 // WatchTeams calls lgtm.v1.WorkService.WatchTeams.
@@ -489,6 +507,9 @@ type WorkServiceHandler interface {
 	// GetWorkflow returns a project's effective workflow, the file it came from, its SHA-256, and the
 	// reason of each override that was not valid.
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// GetImportProgress counts the screens and the tests of an import project from the records the
+	// server already keeps, and lists what the owner's answers left out of the import.
+	GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error)
 	// WatchTeams sends every team of a project, then each change.
 	WatchTeams(context.Context, *connect.Request[v1.WatchTeamsRequest], *connect.ServerStream[v1.WatchTeamsResponse]) error
 	// DeleteTeam deletes a team whose agents have ended and none of whose tasks is queued or
@@ -604,6 +625,12 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(workServiceMethods.ByName("GetWorkflow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	workServiceGetImportProgressHandler := connect.NewUnaryHandler(
+		WorkServiceGetImportProgressProcedure,
+		svc.GetImportProgress,
+		connect.WithSchema(workServiceMethods.ByName("GetImportProgress")),
+		connect.WithHandlerOptions(opts...),
+	)
 	workServiceWatchTeamsHandler := connect.NewServerStreamHandler(
 		WorkServiceWatchTeamsProcedure,
 		svc.WatchTeams,
@@ -692,6 +719,8 @@ func NewWorkServiceHandler(svc WorkServiceHandler, opts ...connect.HandlerOption
 			workServiceAddTaskHandler.ServeHTTP(w, r)
 		case WorkServiceGetWorkflowProcedure:
 			workServiceGetWorkflowHandler.ServeHTTP(w, r)
+		case WorkServiceGetImportProgressProcedure:
+			workServiceGetImportProgressHandler.ServeHTTP(w, r)
 		case WorkServiceWatchTeamsProcedure:
 			workServiceWatchTeamsHandler.ServeHTTP(w, r)
 		case WorkServiceDeleteTeamProcedure:
@@ -771,6 +800,10 @@ func (UnimplementedWorkServiceHandler) AddTask(context.Context, *connect.Request
 
 func (UnimplementedWorkServiceHandler) GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.GetWorkflow is not implemented"))
+}
+
+func (UnimplementedWorkServiceHandler) GetImportProgress(context.Context, *connect.Request[v1.GetImportProgressRequest]) (*connect.Response[v1.GetImportProgressResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.WorkService.GetImportProgress is not implemented"))
 }
 
 func (UnimplementedWorkServiceHandler) WatchTeams(context.Context, *connect.Request[v1.WatchTeamsRequest], *connect.ServerStream[v1.WatchTeamsResponse]) error {
