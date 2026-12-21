@@ -26,8 +26,7 @@ The inherited revisions, list version, inventory revision, and approved profile 
 A changed preview returns a failed-precondition response with the fresh projection as a Protocol Buffers error detail.
 An initial fill preserves existing explicit edits.
 Every saved edit retains an audit record, including resets and list acknowledgements.
-The deprecated model-row call translates authenticated edits into this same store.
-Agent proposals cannot become persistent defaults through that compatibility call.
+The owner edits assignments through Models settings.
 Older service and harness settings calls preserve omitted migrated model fields.
 Those calls reject conflicting model preferences after migration.
 The unchanged first-run completion call can configure a Git-message writer when none exists.

@@ -50,15 +50,20 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	}
 
 	// Capture the preselection, then change the default before submitting it.
-	saveSettingsModel(t, settings, nil, "lead", settingsSonnet, "medium")
-	rows := settingsModelTable(t, settings, nil).GetOverrides()
-	if len(rows) != 1 || rows[0].GetHarness() != "claude" || rows[0].GetRole() != "lead" ||
-		len(rows[0].GetChoices()) != 1 || rows[0].Choices[0].GetModelId() != settingsSonnet || rows[0].Choices[0].GetEffortId() != "medium" {
+	leadKey := &webv1.ModelWorkKey{
+		WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_PROJECT_LEAD,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_NONE, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_NONE,
+	}
+	local := saveSettingsModel(t, f, nil, leadKey, settingsSonnet, "medium")
+	rows := local.GetWorkOverrides()
+	if len(rows) != 1 || !proto.Equal(rows[0].Key, leadKey) || len(rows[0].Ladder.GetRungs()) != 1 {
 		t.Fatalf("Unexpected saved lead preselection: %v", rows)
 	}
-	lead := rows[0]
-	choice := lead.Choices[0]
-	saveSettingsModel(t, settings, nil, "lead", accountUsageOpus, "high")
+	choice := rows[0].Ladder.Rungs[0].GetSelection()
+	if choice.GetHarness() != "claude" || choice.GetModelId() != settingsSonnet || choice.GetEffortId() != "medium" {
+		t.Fatalf("Unexpected lead choice: %v", choice)
+	}
+	saveSettingsModel(t, f, nil, leadKey, accountUsageOpus, "high")
 
 	for program, version := range map[string]string{"agy": "1.5.23", "cursor-agent": "2026.11.20-abc1234"} {
 		path := filepath.Join(m.home, "bin", program)
@@ -78,7 +83,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	repository := settingsRepository(t, m)
 	explicit, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
 		ClientId: m.id, RepositoryId: repository, Goal: "Use the lead preselection",
-		Harness: lead.GetHarness(), ModelId: &choice.ModelId, EffortId: &choice.EffortId,
+		Harness: choice.GetHarness(), ModelId: &choice.ModelId, EffortId: &choice.EffortId,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -101,9 +106,9 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 }
 
 // H10. A medium builder uses first the global row, then the project row. Reset
-// restores inheritance. A proposal cannot replace the owner's explicit choice.
+// restores inheritance. Only the owner's explicit edit changes the project assignment.
 // The scripted lead waits between cases so each saved row has committed before its next worker.
-// The two leads and seven successive worker starts can take longer than 20 seconds.
+// The two leads and six successive worker starts can take longer than 20 seconds.
 func TestHarnessSettingsModelAssignments(t *testing.T) {
 	f := newFilesFixture(t, false)
 	m := f.m
@@ -129,7 +134,10 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	}
 	save := func(project *string, model, effort string) {
 		t.Helper()
-		saveSettingsModel(t, settings, project, "builder", model, effort)
+		saveSettingsModel(t, f, project, &webv1.ModelWorkKey{
+			WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND,
+			Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM,
+		}, model, effort)
 	}
 	m.setPlan(func(_ string, start *linkv1.StartAgent) [][]sprintSevenAction {
 		worker := func(name string) sprintSevenAction {
@@ -141,10 +149,7 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 			return [][]sprintSevenAction{{
 				worker("shipped"), sevenWait("release-global"), worker("global"), sevenWait("release-local"), worker("local"),
 				sevenWait("release-reset"), worker("reset"),
-				sevenCall(sprintSevenCall{Tool: "propose_models", Result: "propose", Arguments: map[string]any{
-					"harness": "claude", "role": "builder", "complexity": "medium", "model_id": accountUsageOpus, "effort_id": "medium",
-				}}),
-				worker("pending"), sevenWait("release-owner"), worker("owner"), sevenText("The assignments were exercised."),
+				sevenWait("release-owner"), worker("owner"), sevenText("The assignments were exercised."),
 			}}
 		case "Keep the global builder assignment":
 			return [][]sprintSevenAction{{worker("other"), sevenText("The global assignment was exercised.")}}
@@ -176,35 +181,8 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	f.stop(t, otherLead) // Leave a free slot for the final builder.
 
 	save(&project, "", "")
-	reset := settingsModelTable(t, settings, &project)
-	if len(reset.GetOverrides()) != 0 {
-		t.Fatal("Reset left a project model override.")
-	}
 	m.release(t, leadStart, "release-reset")
 	checkWorker(lead, leadStart, "reset", accountUsageOpus, "high")
-	m.requireCall(t, leadStart, "propose")
-	// The legacy tool can record a suggestion. The Models watch exposes only
-	// user-authorized assignments, so inspect the proposal on the link.
-	if !slices.ContainsFunc(m.relay.sideCalls(), func(call sprintSevenSideCall) bool {
-		req, ok := call.request.(*linkv1.CallToolRequest)
-		if !ok || req.GetAgentId() != lead || req.GetStartId() != leadStart {
-			return false
-		}
-		proposal := req.GetProposeModels()
-		return proposal.GetHarness() == "claude" && proposal.GetRole() == "builder" && proposal.GetComplexity() == "medium" &&
-			proposal.GetModelId() == accountUsageOpus && proposal.GetEffortId() == "medium"
-	}) {
-		t.Fatal("The lead did not send the expected assignment proposal.")
-	}
-	checkWorker(lead, leadStart, "pending", accountUsageOpus, "high")
-	if _, err := settings.ApproveModelRow(t.Context(), keyed(&webv1.ApproveModelRowRequest{
-		ProjectId: project, Harness: "claude", Role: "builder", Complexity: "medium",
-	})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("Legacy approval should refuse to change Models preferences: %v", err)
-	}
-	if current := settingsModelTable(t, settings, &project); current.GetRevision() != reset.GetRevision() || len(current.GetOverrides()) != 0 {
-		t.Fatal("A proposal or legacy approval changed the project model policy.")
-	}
 	save(&project, accountUsageOpus, "medium")
 	m.release(t, leadStart, "release-owner")
 	checkWorker(lead, leadStart, "owner", accountUsageOpus, "medium")
@@ -232,35 +210,49 @@ func settingsInventory(t *testing.T, f *filesFixture, clientID, harness string) 
 	return nil
 }
 
-func saveSettingsModel(t *testing.T, settings lgtmv1connect.HarnessSettingsServiceClient, project *string, role, model, effort string) {
+// Edit the exact work assignment through the same service as the Models page.
+func saveSettingsModel(t *testing.T, f *filesFixture, project *string, key *webv1.ModelWorkKey, model, effort string) *webv1.ScopedModelOverrides {
 	t.Helper()
-	row := &webv1.ModelRow{Harness: "claude", Role: role, Complexity: "medium"}
-	if model != "" {
-		row.Choices = []*webv1.ModelChoice{{ModelId: model, EffortId: effort}}
+	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	scope := &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ServiceId{ServiceId: "service"}}
+	if project != nil {
+		scope.Target = &webv1.ModelDefaultsScope_ProjectId{ProjectId: *project}
 	}
-	base := settingsModelTable(t, settings, project).GetRevision()
-	if _, err := settings.SaveModelRow(t.Context(), keyed(&webv1.SaveModelRowRequest{
-		ProjectId: project, BaseRevision: base, Row: row,
+	read := func() *webv1.ResolvedModelDefaults {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		watch, err := service.WatchModelDefaults(ctx, connect.NewRequest(&webv1.WatchModelDefaultsRequest{Scope: scope}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer watch.Close()
+		if !watch.Receive() || len(watch.Msg().GetAll().GetViews()) != 1 {
+			t.Fatalf("Missing Models snapshot: %v", watch.Err())
+		}
+		return watch.Msg().GetAll().GetViews()[0]
+	}
+	before := read()
+	edit := &webv1.ModelDefaultsEdit{Change: &webv1.ModelDefaultsEdit_ResetWork{ResetWork: key}}
+	if model != "" {
+		choice := &webv1.ModelSelection{
+			Harness: "claude", ModelId: model, CanonicalModel: model, EffortId: effort,
+			Effort:     webv1.ModelEffort(webv1.ModelEffort_value["MODEL_EFFORT_"+strings.ToUpper(effort)]),
+			LaunchTier: webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD,
+		}
+		ladder := &webv1.ModelLadder{Rungs: []*webv1.ModelLadderRung{{RungId: "owner-choice", Selection: choice, Origin: webv1.ModelOrigin_MODEL_ORIGIN_USER_EDIT}}}
+		edit.Change = &webv1.ModelDefaultsEdit_WorkOverride{WorkOverride: &webv1.ModelWorkOverride{Key: key, Ladder: ladder}}
+	}
+	if _, err := service.SetModelDefaults(t.Context(), keyed(&webv1.SetModelDefaultsRequest{
+		Scope: scope, BaseRevision: before.GetLocal().GetRevision(), PreviewSources: before.GetSources(), Edits: []*webv1.ModelDefaultsEdit{edit},
 	})); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func settingsModelTable(t *testing.T, service lgtmv1connect.HarnessSettingsServiceClient, project *string) *webv1.ModelTable {
-	t.Helper()
-	watch, err := service.WatchModels(t.Context(), connect.NewRequest(&webv1.WatchModelsRequest{ProjectId: project}))
-	if err != nil {
-		t.Fatal(err)
+	local := read().GetLocal()
+	if model == "" && len(local.GetWorkOverrides()) != 0 {
+		t.Fatal("Reset left a project model override.")
 	}
-	defer watch.Close()
-	if !watch.Receive() {
-		t.Fatalf("The model watch closed before its snapshot: %v.", watch.Err())
-	}
-	tables := watch.Msg().GetAll().GetTables()
-	if len(tables) != 1 {
-		t.Fatalf("The model watch gave %d tables, want one.", len(tables))
-	}
-	return tables[0]
+	return local
 }
 
 func requireSettingsStart(t *testing.T, m *filesMachine, agent, harness, model, effort string) (string, *linkv1.StartAgent) {

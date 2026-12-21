@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { createClient, createRouterTransport } from '@connectrpc/connect';
@@ -55,7 +56,7 @@ async function sampleServer(pageOrigin: string, variant: Variant) {
   let worker: Agent = create(AgentSchema, sample.dialogWorker);
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true, services: interactiveServices }));
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: interactiveServices }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [sample.machine] } } };
       await untilAborted(signal);

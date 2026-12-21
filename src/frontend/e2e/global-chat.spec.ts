@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, PermissionLevel, AgentService, AgentState, ThreadItemKind, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
@@ -40,7 +41,7 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService, AgentService, ChatService, SignInService, RequestService].map((service) => service.typeName),
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

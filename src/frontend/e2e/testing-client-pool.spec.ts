@@ -2,6 +2,7 @@
 // that offers the TestService and the WorkService. The parts of a leg with their machines and times, "Fails beside
 // other tests", "Run all tests", the trend of the Tests view, the proposed suite budget with "Accept", and the test time
 // and wall time beside a review's verdict of a build task.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
@@ -172,7 +173,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, TestService.typeName, WorkService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

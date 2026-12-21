@@ -5,6 +5,7 @@
 // design work with no server at all.
 //
 // The real server is a separate program. It answers the same contract, and nothing here is copied into it.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { sampleModels } from './models.ts';
 import { clone, create } from '@bufbuild/protobuf';
 import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt';
@@ -66,7 +67,7 @@ export interface MapInfo {
 }
 
 /** The revision of the contract this engine speaks. */
-export const CONTRACT = 1;
+export const CONTRACT = WEB_CONTRACT;
 const COOKIE = 'lgtm_session';
 // The sample has one session, so a restart of the mock server does not sign the owner out.
 const SESSION = 'sample-session';

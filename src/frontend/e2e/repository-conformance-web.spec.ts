@@ -6,6 +6,7 @@
 // - m9: All projects names each project's phase from the server's stage records, and a dash while it is not known.
 //
 // The website is the real build. A fixture server stands in for the real server and answers the watches by hand.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
@@ -77,7 +78,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [removedMachine, machine] } } };

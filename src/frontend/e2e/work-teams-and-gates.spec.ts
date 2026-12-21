@@ -5,6 +5,7 @@
 // every project open, so the Board, a sprint's page, the End result and the tree name a sprint's team
 // without the Team page. A sprint's page lists the gates of its next moves, and offers the owner's
 // override of an unmet gate. A task opens the part of the plan whose heading names its section.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
@@ -109,7 +110,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };

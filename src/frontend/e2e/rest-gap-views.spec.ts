@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { ActionRole, ActionService, RunState } from '@lgtm/api/actions';
@@ -52,7 +53,7 @@ function fixture() {
   week.setUTCHours(0, 0, 0, 0);
   week.setUTCDate(week.getUTCDate() - (week.getUTCDay() + 6) % 7);
   return { releases, flowRequests, routes(router: ConnectRouter) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true, services: [
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [
       AgentService.typeName, ProjectService.typeName, WorkService.typeName, FileService.typeName, GitService.typeName,
       MockupService.typeName, ActionService.typeName, UsageService.typeName,
     ] }));

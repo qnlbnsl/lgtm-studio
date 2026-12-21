@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AddonService, HomeService } from '@lgtm/api/addons';
 import { ClientService } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -138,7 +139,7 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
 test('a shipped Dashboard shows Built in and renders its live usage table without sample rows', async ({ browser, viewport, website }) => {
   const web = await serveWebsite(website);
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
-    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [AddonService.typeName, HomeService.typeName, ProjectService.typeName, SettingsService.typeName, UsageService.typeName] }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [] } } };

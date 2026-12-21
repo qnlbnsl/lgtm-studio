@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -30,7 +31,7 @@ test('the idle composer submits two Send now messages while waiting for usage', 
     pageOrigin: web.origin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
       for (const endpoint of [clients, repositories, projects, agents, thread, send, cancel]) endpoint.register(router);
       router.rpc(AgentService.method.watchHarnessChoices, async function* () {

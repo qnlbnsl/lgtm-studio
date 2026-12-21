@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
@@ -55,7 +56,7 @@ async function serveThreadPeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
       }));
       for (const watch of [agents, machines, repositories, projectWatch, choices]) watch.register(router);
       router.rpc(AgentService.method.watchThread, ({ agentId }, context) => {

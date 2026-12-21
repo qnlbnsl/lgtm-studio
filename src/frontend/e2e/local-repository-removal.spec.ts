@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
@@ -36,7 +37,7 @@ test('Remove detaches the folders of a local repository after its agent stops', 
       pageOrigin: web.origin,
       routes(router) {
         router.rpc(SessionService.method.getServer, () => ({
-          product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+          product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
         }));
         clients.register(router);
         repositories.register(router);

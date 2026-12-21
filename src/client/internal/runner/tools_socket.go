@@ -450,7 +450,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_SubmitSessionReport:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ProposeModels, *linkv1.CallToolRequest_AskOwner:
+	case *linkv1.CallToolRequest_AskOwner:
 		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner
 		// (part 9). The server refuses a caller that may not use the tool.
 		request.Tool = call.GetTool()

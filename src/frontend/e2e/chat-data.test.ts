@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
@@ -33,7 +34,7 @@ async function fixture(page: Page) {
     pageOrigin: site.origin,
     routes(router) {
       router.service(SessionService, {
-        getServer: () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+        getServer: () => ({ product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
           services: [ProjectService.typeName, AgentService.typeName, ChatService.typeName] }),
       });
       for (const method of [list, create, rename, summary, save, propose, answer, agents, machines, repos, projects]) method.register(router);

@@ -70,8 +70,8 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await callArguments(request, 'team-arguments', { role: 'team_lead', sprint_id: sprint, work_area: 'backend', task: 'Lead the roster sprint.' });
   await called(request, 'team-started');
 
-  // G2. The old Chat address opens the project lead's conversation, which shows the lead at work.
-  await page.goto(`/#${root}/chat`);
+  // G2. The conversation address opens the project lead's conversation, which shows the lead at work.
+  await page.goto(`/#${root}/conversation`);
   await expect(page).toHaveURL(new RegExp(`#${root}/conversation$`));
   await expect(page.getByRole('textbox', { name: 'Message', ...exact })).toBeVisible();
 
@@ -106,7 +106,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await expect(row.getByRole('link', { name: 'Open chat with ' + teamLead, ...exact })).toHaveAttribute('href', `#${root}/conversation/${teamLeadId}`);
   await row.getByRole('link', { name: 'Team 1', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${root}/team/${teamLeadId}$`));
-  await page.goto(`/#${root}/chat/${teamLeadId}`);
+  await page.goto(`/#${root}/conversation/${teamLeadId}`);
   await expect(page).toHaveURL(new RegExp(`#${root}/conversation/${teamLeadId}$`));
   await expect(page.getByText('The team lead is ready.', exact)).toBeVisible();
 

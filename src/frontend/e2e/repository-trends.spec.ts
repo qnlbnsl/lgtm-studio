@@ -1,6 +1,7 @@
 // Item s1-repo-W4 of stage 1: the trends of a repository's command center on a real server. The website counts the
 // repository's merged projects by week from the projects it watches, its merged sprints by week from the repository's
 // board, and its usage by project from the Usage service's breakdown of the last 30 days.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -87,7 +88,7 @@ async function servePeer(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, UsageService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

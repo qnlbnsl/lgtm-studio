@@ -208,7 +208,7 @@ func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {
 func (p *projectPeer) send(t *testing.T, frame *linkv1.OpenRequest) {
 	t.Helper()
 	if err := p.stream.Send(frame); err != nil {
-		t.Fatal("Sending a revision 4 link frame failed.")
+		t.Fatal("Sending a revision 5 link frame failed.")
 	}
 }
 
@@ -401,7 +401,7 @@ func testProjectAppGuards(t *testing.T) {
 	public := lgtmv1connect.NewSessionServiceClient(&http.Client{Transport: f.http.Transport}, f.cfg.PublicURL)
 	for i, session := range []lgtmv1connect.SessionServiceClient{public, f.session} {
 		got, err := session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
-		if err != nil || got.Msg.GetContract() != 1 || got.Msg.GetSample() || got.Msg.GetSignedIn() != (i == 1) {
+		if err != nil || got.Msg.GetContract() != 2 || got.Msg.GetSample() || got.Msg.GetSignedIn() != (i == 1) {
 			t.Fatal("Discovery did not preserve the real server's revision and session state.")
 		}
 		count := 0

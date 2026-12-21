@@ -21,6 +21,22 @@ func (f *fixture) setApproval(key, digest string, allow bool) error {
 	return err
 }
 
+func TestRunRequiresTheSelectedWorkflowEvenWhenApproved(t *testing.T) {
+	f := newFixture(t)
+	pl := place{projectID: "p1"}
+	f.list(pl)
+	for name, digest := range map[string]string{"missing": "", "malformed": "abc", "stale": strings.Repeat("b", 64)} {
+		req := connect.NewRequest(&webv1.RunActionRequest{ProjectId: "p1", Path: checkYml, WorkflowSha256: digest})
+		req.Header().Set(store.RequestKeyHeader, name)
+		if _, err := f.part.RunAction(t.Context(), req); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("%s digest returned %v", name, err)
+		}
+	}
+	if len(f.runs(pl)) != 0 || len(runActions(f.link.sent())) != 0 {
+		t.Fatal("An unbound run was queued or dispatched")
+	}
+}
+
 func TestWithdrawalStopsQueuedAndAutomaticRuns(t *testing.T) {
 	f := newFixture(t)
 	pl := place{projectID: "p1"}

@@ -472,16 +472,16 @@ prepare_cutover_records() {
     mkdir -- "$LGTM_S5_RECEIPT_DIR" || return 1
     planted_value=synthetic-receipt-value
     jq -nc --arg commit "$commit" '{
-        candidate_commit:$commit, link_revision:4,
+        candidate_commit:$commit, link_revision:5,
         refusal:{code:"failed_precondition",reason:"link_revision_mismatch",
-                 message:"The server speaks revision 4 of the link."},
-        welcome:{link_revision:4,last_event_number:41},
+                 message:"The server speaks revision 5 of the link."},
+        welcome:{link_revision:5,last_event_number:41},
         retained_cutoff:47, fresh_report_number:53
     }' >"$case_dir/admission.json" &&
         jq -c '. + {certificate:{
-            initial:{welcome_revision:4},
+            initial:{welcome_revision:5},
             rotated:{refusal:"certificate_key_mismatch",forwarded_requests:0},
-            restored:{welcome_revision:4}
+            restored:{welcome_revision:5}
         }}' "$case_dir/admission.json" >"$case_dir/expected-receipt.json" || return 1
     if [[ $outcome == secret-field ]]; then
         jq -c --arg value "$planted_value" '.welcome.connection_token = $value' \
@@ -511,8 +511,8 @@ prepare_cutover_records() {
 
     jq -nc --arg commit "$commit" '
         def trusted: {join:{status:0},relay:[
-            {action:"forwarded",direction:"up",frame:"open",link_revision:4,connection_id:1,stream_id:"s"},
-            {action:"forwarded",direction:"down",frame:"welcome",link_revision:4,connection_id:1,stream_id:"s"}
+            {action:"forwarded",direction:"up",frame:"open",link_revision:5,connection_id:1,stream_id:"s"},
+            {action:"forwarded",direction:"down",frame:"welcome",link_revision:5,connection_id:1,stream_id:"s"}
         ]};
         {candidate_commit:$commit, initial:trusted, restored:trusted,
          rotated:{join:{status:1,refusal:"certificate_key_mismatch"},relay:[],forwarded_requests:0}}
@@ -945,7 +945,7 @@ CASES
 }
 
 # The test writer added the cases below for issues 1759, 1760 and 1761 and for
-# the certificate predicate, which now expects revision 4. They share the record shape with the
+# the certificate predicate, which now expects revision 5. They share the record shape with the
 # paired test in src/linktest.
 cutover_shape=$test_dir/../../src/linktest/testdata/s5-cutover-receipt.json
 
@@ -984,9 +984,9 @@ prepare_receipt_variant() {
                 | if $field == "" then . else delpaths([$field | split(".")]) end
             ' "$cutover_shape" >"$case_dir/admission.json" &&
                 jq -c '. + {certificate:{
-                    initial:{welcome_revision:4},
+                    initial:{welcome_revision:5},
                     rotated:{refusal:"certificate_key_mismatch",forwarded_requests:0},
-                    restored:{welcome_revision:4}
+                    restored:{welcome_revision:5}
                 }}' "$case_dir/admission.json" >"$case_dir/expected-receipt.json" || return 1
             ;;
     esac
@@ -1217,7 +1217,7 @@ assert_receipt_shape() {
     done < <(jq -r '[.fields | paths | join(".")] | .[]' "$cutover_shape")
 }
 
-# The certificate predicate expects revision 4 in its matcher, its messages,
+# The certificate predicate expects revision 5 in its matcher, its messages,
 # its offline fixture and its wait for Welcome. Revision 3 is the earlier one that it refuses.
 certificate_case() (
     local certificate_observation certificate_reason='' stub_window
@@ -1227,15 +1227,15 @@ certificate_case() (
             'walk(if type == "object" and has("link_revision") then .link_revision = $revision else . end)'
     }
     case $1 in
-        four)
-            certificate_observation=$(certificate_offline_observation | revision 4) &&
+        current)
+            certificate_observation=$(certificate_offline_observation | revision 5) &&
                 off_loopback_certificate_pin
             ;;
         welcome-three)
-            certificate_observation=$(certificate_offline_observation | revision 4 |
+            certificate_observation=$(certificate_offline_observation | revision 5 |
                 jq -c '(.initial.relay[] | select(.frame == "welcome")).link_revision = 3') || exit 1
             ! off_loopback_certificate_pin &&
-                [[ $certificate_reason == 'The initial matching leaf'*'revision 4'* &&
+                [[ $certificate_reason == 'The initial matching leaf'*'revision 5'* &&
                     $certificate_reason != *'revision 3'* ]]
             ;;
         all-three)
@@ -1245,14 +1245,14 @@ certificate_case() (
         offline-fixture)
             certificate_offline_observation | jq -e '
                 [.. | objects | select(has("link_revision")) | .link_revision]
-                | length > 0 and all(. == 4)' >/dev/null
+                | length > 0 and all(. == 5)' >/dev/null
             ;;
         wait-welcome)
             # A test-controlled clock: each wait moves past the 30-second limit.
             sleep() { SECONDS=$((SECONDS + 31)); }
             # The function under test declares its own local named window.
             certificate_window() { printf '%s\n' "$stub_window"; }
-            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":4}]'
+            stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":5}]'
             certificate_wait_welcome m || exit 1
             stub_window='[{"action":"forwarded","direction":"down","frame":"welcome","machine_id":"m","link_revision":3}]'
             ! certificate_wait_welcome m
@@ -1269,14 +1269,14 @@ assert_certificate_revision() {
     ASSERTIONS+=(certificate-revision)
     check certificate-revision 'The offline certificate gate passes.' \
         bash "$test_dir/sprint4-certificate.sh" --assertions || :
-    check certificate-revision 'An observation of revision 4 Open and Welcome frames passes the predicate.' \
-        certificate_case four || :
-    check certificate-revision 'A revision 3 Welcome on a revision 4 Open fails its phase with a revision 4 message.' \
+    check certificate-revision 'An observation of revision 5 Open and Welcome frames passes the predicate.' \
+        certificate_case current || :
+    check certificate-revision 'A revision 3 Welcome on a revision 5 Open fails its phase with a revision 5 message.' \
         certificate_case welcome-three || :
     check certificate-revision 'An observation of revision 3 frames fails the predicate.' certificate_case all-three || :
-    check certificate-revision 'The offline certificate fixture forwards only revision 4 frames.' \
+    check certificate-revision 'The offline certificate fixture forwards only revision 5 frames.' \
         certificate_case offline-fixture || :
-    check certificate-revision 'The wait for Welcome accepts revision 4 and refuses revision 3.' \
+    check certificate-revision 'The wait for Welcome accepts revision 5 and refuses revision 3.' \
         certificate_case wait-welcome || :
     check certificate-revision 'The standalone certificate run collects through certificate_live_on_fixture.' \
         certificate_case live-on-fixture || :

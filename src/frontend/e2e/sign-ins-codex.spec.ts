@@ -1,6 +1,7 @@
 // Stage 2, part 6, item s2-signin-web-codex: the device sign-in of Codex on the website. "Add account" and "Sign in on"
 // a machine start the device sign-in on the chosen machine, the dialog shows the vendor's address as a link and the
 // one-time code, and the owner can cancel a waiting attempt. The server is scripted and offers the SignInService.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentService } from '@lgtm/api/agents';
@@ -62,7 +63,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [desk, laptop] } } };

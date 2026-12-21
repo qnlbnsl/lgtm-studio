@@ -151,32 +151,9 @@ func DefaultSettings(home string) Settings {
 	return settings
 }
 
-// LegacyRepositoriesFolder returns the default repositories folder of installs before 2026-12-07,
-// ~/lgtm/repositories, or an empty string without an absolute home.
-func LegacyRepositoriesFolder(home string) string {
-	if !filepath.IsAbs(home) {
-		return ""
-	}
-	return filepath.Join(home, "lgtm", "repositories")
-}
-
-// defaultRepositoriesFolder returns the repositories folder of a client whose settings name none.
-// An existing install that used the earlier default keeps it: when ~/lgtm/repositories is a
-// folder, it stays the repositories folder. Every other client uses ~/studio-test.
-func defaultRepositoriesFolder(home, fallback string) string {
-	if legacy := LegacyRepositoriesFolder(home); legacy != "" {
-		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
-			return legacy
-		}
-	}
-	return fallback
-}
-
-// LoadSettings reads the versioned settings file and fills in omitted choices. Without
-// repositories_folder, the folder is the one that defaultRepositoriesFolder chooses.
+// LoadSettings uses the same default for missing files and omitted settings.
 func LoadSettings(path, home string) (Settings, error) {
 	settings := DefaultSettings(home)
-	settings.RepositoriesFolder = defaultRepositoriesFolder(home, settings.RepositoriesFolder)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil

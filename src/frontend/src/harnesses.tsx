@@ -1,5 +1,4 @@
 import { modelOptions } from './model-options';
-import { settingsOffered } from './server/settings';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
 import { HarnessDescriptionFailure, type HarnessChoice, type HarnessOption } from '@lgtm/api/agents';
@@ -20,7 +19,7 @@ import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
 import { registryProblemOn, type SignIn } from './server/signins';
 import { accountStateWord, AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } from './signins';
-import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
+import { HarnessDefaults, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
 import { useRegistry, harnessId } from './server/registry';
@@ -344,7 +343,6 @@ export function RealHarnesses({ s }: { s: State }) {
             <SignInsSeg s={s} harness={harness} />
           </section>;
         })}
-        {offered && !settingsOffered() && <ModelsOfWork />}
       </div>
     </div>
   </div>;

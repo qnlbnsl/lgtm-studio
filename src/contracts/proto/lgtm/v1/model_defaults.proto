@@ -344,16 +344,6 @@ message ModelGuideCell {
   string limitation = 6;
 }
 
-// ModelEvaluationRanking is a bounded model-policy record.
-message ModelEvaluationRanking {
-  // The classification being ranked.
-  ModelWorkKey key = 1;
-  // The ordered evaluated candidates, at most 32.
-  repeated ModelLadderRung candidates = 2;
-  // Independent investigation and review seats remain separate requirements.
-  repeated string requirements = 3;
-}
-
 // ModelLadderSource is a bounded model-policy record.
 message ModelLadderSource {
   // The source scope. Absent means shipped.

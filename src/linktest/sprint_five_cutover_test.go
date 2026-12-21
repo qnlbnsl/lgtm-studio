@@ -33,7 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// Stack item 1 proves the joint cutover, now at link revision 4. The private launcher
+// Stack item 1 proves the joint cutover, now at link revision 5. The private launcher
 // deploy/test/checks-s5.sh runs TestSprintFiveCutoverAdmission against its
 // owned stack and keeps the emitted record. The paired suite runs the same
 // steps against a fixture server with PostgreSQL.
@@ -44,7 +44,7 @@ const (
 	cutoverCommitVariable = "LGTM_S5_CANDIDATE_COMMIT"
 	cutoverPassword       = "LGTM_WEB_PASSWORD"
 	cutoverRevision       = linkRevision
-	cutoverRefusalMessage = "The server speaks revision 4 of the link."
+	cutoverRefusalMessage = "The server speaks revision 5 of the link."
 	cutoverRefusalReason  = "link_revision_mismatch"
 )
 
@@ -404,7 +404,7 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 
 // TestSprintFiveCutoverAdmission runs the revision boundary of the joint
 // cutover: a signed revision 3 peer gets the refusal after proof, and the real
-// client gets a revision 4 Welcome, replays a retained report and only then
+// client gets a revision 5 Welcome, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
 	shape := readCutoverShape(t)
@@ -479,7 +479,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	firstInventory := freshInventoryAbove(t, first, 0, "held")
 	if trace := first.observe(); !trace.welcomed || first.observeSprintFive().welcomeRevision != cutoverRevision ||
 		trace.hello.revision != cutoverRevision || len(trace.acks) != 0 {
-		t.Fatal("The first leg was not an authenticated revision 4 Open and Welcome with every report held.")
+		t.Fatal("The first leg was not an authenticated revision 5 Open and Welcome with every report held.")
 	}
 	retained := first.observe().events
 	r.blockNew.Store(true)
@@ -503,7 +503,7 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	replay := second.observe()
 	if !replay.welcomed || second.observeSprintFive().welcomeRevision != cutoverRevision ||
 		replay.hello.revision != cutoverRevision || replay.hello.machineID != id {
-		t.Fatal("The reconnect was not an authenticated revision 4 Open and Welcome for the fixture machine.")
+		t.Fatal("The reconnect was not an authenticated revision 5 Open and Welcome for the fixture machine.")
 	}
 	if replay.lastEventNumber != firstInventory {
 		t.Fatalf("The reconnect Hello named the retained cutoff %d, want the last held event %d.",

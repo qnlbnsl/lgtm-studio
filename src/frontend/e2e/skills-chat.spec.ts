@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState, type CreateChatRequest } from '@lgtm/api/chats';
@@ -28,7 +29,7 @@ test('Skills chat sends only selected excerpts and keeps its own history after a
     pageOrigin: web.origin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService, AgentService, AgentFilesService, ChatService, SignInService].map((service) => service.typeName),
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

@@ -77,7 +77,6 @@ message lgtm.link.v1.CallToolRequest
   42 record_mocks lgtm.link.v1.RecordMocksRequest oneof=tool
   43 record_design lgtm.link.v1.RecordDesignRequest oneof=tool
   44 request_personal_file lgtm.link.v1.RequestPersonalFileRequest oneof=tool
-  45 propose_models lgtm.link.v1.ProposeModelsRequest oneof=tool
   46 run_tests lgtm.link.v1.RunTestsRequest oneof=tool
   47 read_test_run lgtm.link.v1.ReadTestRunRequest oneof=tool
   48 ask_owner lgtm.link.v1.AskOwnerRequest oneof=tool
@@ -96,6 +95,8 @@ message lgtm.link.v1.CallToolRequest
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineRequest oneof=tool
   62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
+  reserved 45-45
+  reserved propose_models
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
@@ -132,7 +133,6 @@ message lgtm.link.v1.CallToolResponse
   42 record_mocks lgtm.link.v1.RecordMocksResult oneof=result
   43 record_design lgtm.link.v1.RecordDesignResult oneof=result
   44 request_personal_file lgtm.link.v1.RequestPersonalFileResult oneof=result
-  45 propose_models lgtm.link.v1.ProposeModelsResult oneof=result
   46 run_tests lgtm.link.v1.RunTestsResult oneof=result
   47 read_test_run lgtm.link.v1.ReadTestRunResult oneof=result
   48 ask_owner lgtm.link.v1.AskOwnerResult oneof=result
@@ -152,6 +152,8 @@ message lgtm.link.v1.CallToolResponse
   62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
+  reserved 45-45
+  reserved propose_models
 message lgtm.link.v1.StartImportPreviewRequest
   1 name string
   2 command string

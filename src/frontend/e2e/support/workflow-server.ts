@@ -4,6 +4,7 @@
 // The website is the real build. A fixture server answers the watches that the pages need, SettingsService and
 // WorkflowService, and keeps the overrides and their versions in memory, so each check sees what the website sent and
 // what it drew. The paired checks D1 to D5 run the real server and client; these checks cover the website's half.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -115,7 +116,7 @@ function fixture() {
   };
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SettingsService.typeName, WorkflowService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

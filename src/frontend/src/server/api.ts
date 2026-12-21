@@ -3,6 +3,7 @@
 // This file is the only one that knows how a call reaches the server. Every screen calls a
 // typed client from here, and the server may be the real one, the mock server on a port, or
 // the sample engine inside this page.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { createClient, createRouterTransport, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
 import { ActionService } from '@lgtm/api/actions';
@@ -35,7 +36,7 @@ import { offersSharedStreams, sharingTransport } from './shared-streams';
 import { t } from '../texts';
 
 /** The revision of the contract this website speaks. */
-export const CONTRACT = 1;
+export const CONTRACT = WEB_CONTRACT;
 export interface Api {
   session: Client<typeof SessionService>;
   addons: Client<typeof AddonService>;

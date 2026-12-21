@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -29,7 +30,7 @@ export function untilAborted(signal: AbortSignal) {
 
 export function registerHandoverWorkspace(router: ConnectRouter, services: string[]) {
   router.rpc(SessionService.method.getServer, () => ({
-    product: 'lgtm-studio', contract: 1, signedIn: true,
+    product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
     services: [ProjectService.typeName, AgentService.typeName, ...services],
   }));
   router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

@@ -1,6 +1,7 @@
 // Stage 2, part 6, item s2-signin-web-2: the composer's Subscription menu, "Sign in on {machine}" in the composer of a
 // lead whose start was refused for its sign-in, and the sign-in's name on an account row of live usage, against a
 // scripted server that offers the SignInService.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -75,7 +76,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, UsageService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

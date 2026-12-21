@@ -1,3 +1,4 @@
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { AgentService } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { DesignFileSchema, DesignGroup, MockupService } from '@lgtm/api/mockups';
@@ -35,7 +36,7 @@ test('an existing design can be imported and its flow opens from repository Scre
   const requests: unknown[] = [];
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
-      product: 'lgtm-studio', contract: 1, signedIn: true,
+      product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, MockupService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {

@@ -1,4 +1,5 @@
 // Settings uses the real website and a loopback server for both the connection calls and GitHub navigation.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -52,7 +53,7 @@ async function fixture(pageOrigin: string) {
     pageOrigin,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [AgentService.typeName, ProjectService.typeName, ConnectionService.typeName, SettingsService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, (_, { signal }) =>

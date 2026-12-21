@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
-import { clone, type MessageInitShape } from '@bufbuild/protobuf';
+import { useEffect } from 'preact/hooks';
+import { clone } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
   HarnessInstallState, HarnessSettingsSchema, HarnessSettingsService, InteractiveSupport,
-  type HarnessSettings, type ModelRow, type ModelRowSchema, type ModelTable,
+  type HarnessSettings,
   type FollowHarnessInstallResponse,
 } from '@lgtm/api/harness_settings';
 import { update } from '../lib';
@@ -42,22 +42,6 @@ export function useHarnessSettings(scope: SessionScope | null): HarnessSettings 
   return enabled && settingsWatch?.scope === scope ? settingsWatch?.settings : undefined;
 }
 
-export function useModelTable(scope: SessionScope | null, projectId?: string): ModelTable | undefined {
-  const [view, setView] = useState<{ scope: SessionScope; projectId?: string; table?: ModelTable }>();
-  const enabled = harnessSettingsOffered();
-  useEffect(() => {
-    if (!scope || !enabled) return;
-    const feed = { controller: new AbortController() };
-    void followWatch(scope, feed, (signal) => scope.clients.harnessSettings.watchModels({ projectId }, { signal }), (_, { change }) => {
-      if (change.case === 'all') setView({ scope, projectId, table: change.value.tables[0] });
-      else if (change.case === 'saved') setView({ scope, projectId, table: change.value });
-      else if (change.case === 'removedId') setView({ scope, projectId });
-    });
-    return () => feed.controller.abort();
-  }, [enabled, projectId, scope]);
-  return enabled && view?.scope === scope && view.projectId === projectId ? view.table : undefined;
-}
-
 const pendingKeys = new WeakMap<SessionScope, Map<string, string>>();
 
 async function mutate<T>(scope: SessionScope, intent: unknown[], call: (options: CallOptions) => Promise<T>): Promise<T> {
@@ -90,18 +74,6 @@ export async function setHarnessSettings(scope: SessionScope, settings: HarnessS
     const watched = settingsWatch;
     update(() => { watched.settings = reply.settings; });
   }
-}
-
-export const saveModelRow = (scope: SessionScope, projectId: string | undefined, baseRevision: bigint, row: MessageInitShape<typeof ModelRowSchema>) =>
-  mutate(scope, ['save', projectId, String(baseRevision), row], (options) =>
-    scope.clients.harnessSettings.saveModelRow({ projectId, baseRevision, row }, options));
-
-export async function decideModelRow(scope: SessionScope, projectId: string, { harness, role, complexity }: ModelRow, approve: boolean): Promise<void> {
-  const body = { projectId, harness, role, complexity };
-  await mutate(scope, ['decide', body, approve], async (options) => {
-    if (approve) await scope.clients.harnessSettings.approveModelRow(body, options);
-    else await scope.clients.harnessSettings.refuseModelRow(body, options);
-  });
 }
 
 export const installHarness = (scope: SessionScope, clientId: string, harness: string) =>

@@ -5,6 +5,7 @@
 // Settings and New project run in the whole website against a fixture server that offers the request service.
 // Project Settings runs in the probe in support/permission-settings.probe.tsx, because the website's shell does not
 // route the settings of a real project yet.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel } from '@lgtm/api/agents';
@@ -51,7 +52,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true,
+        product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, SignInService.typeName],
       }));
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {

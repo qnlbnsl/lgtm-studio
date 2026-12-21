@@ -83,7 +83,7 @@ func repositoryTool(req *linkv1.CallToolRequest) bool {
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
 		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
-		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposeModels:
+		*linkv1.CallToolRequest_RemovePlanGoal:
 		return true
 	default:
 		return false
@@ -135,9 +135,6 @@ WHERE a.id = $1 AND a.machine_id = $2`, agentID, machineID).
 // runRepository answers a tool of the repository agent. A refusal of the Projects part becomes the
 // reply's refusal.
 func (p *Part) runRepository(ctx context.Context, tx *store.Tx, machineID, callerID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	if tool := req.GetProposeModels(); tool != nil {
-		return proposeModels(ctx, tx, machineID, callerID, tool)
-	}
 	caller, err := checkRepositoryAgent(ctx, tx, machineID, callerID)
 	if err != nil {
 		return nil, err
@@ -316,37 +313,6 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 		}
 	}
 	return nil, errProjectChoice
-}
-
-// proposeModels only uses the caller's own project, and only its working project lead can propose.
-func proposeModels(ctx context.Context, tx *store.Tx, machineID, agentID string, req *linkv1.ProposeModelsRequest) (*linkv1.CallToolResponse, error) {
-	var project, state string
-	err := tx.QueryRow(ctx, `
-SELECT a.project_id, a.state FROM agents a JOIN projects p ON p.id = a.project_id
-WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
-  AND p.lead_agent_id = a.id AND p.kind IS DISTINCT FROM 'repository' AND NOT p.archived`, agentID, machineID).
-		Scan(&project, &state)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_LEAD,
-			Sentence: "Only the project's lead can propose its models."}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if state != "working" {
-		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING,
-			Sentence: "A tool works only during the agent's turn."}
-	}
-	row := &webv1.ModelRow{Harness: req.GetHarness(), Role: req.GetRole(), Complexity: req.GetComplexity(),
-		Choices: []*webv1.ModelChoice{{ModelId: req.GetModelId(), EffortId: req.GetEffortId()}}}
-	err = selection.ProposeModelRow(ctx, tx, project, agentID, row)
-	if errors.Is(err, selection.ErrModelRow) || errors.Is(err, selection.ErrModelProposalPending) {
-		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error()}
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ProposeModels{ProposeModels: &linkv1.ProposeModelsResult{}}}, nil
 }
 
 // readProject reads a work project of the caller's repository with its lead and its workers.

@@ -2,11 +2,9 @@ package contracts_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -14,10 +12,8 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -58,42 +54,7 @@ func requireWebsiteFields(t *testing.T, msg protoreflect.Message, want []string)
 	}
 }
 
-// oldWebsiteMessage builds a separate revision 1 descriptor from the pinned old fields.
-func oldWebsiteMessage(t *testing.T, current protoreflect.Message, added protoreflect.FieldNumber) protoreflect.Message {
-	t.Helper()
-	msg := current.Descriptor()
-	file := protodesc.ToFileDescriptorProto(msg.ParentFile())
-	for _, m := range file.MessageType {
-		if protoreflect.Name(m.GetName()) == msg.Name() {
-			m.Field = slices.DeleteFunc(m.Field, func(fd *descriptorpb.FieldDescriptorProto) bool {
-				return protoreflect.FieldNumber(fd.GetNumber()) == added
-			})
-		}
-	}
-	old, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
-	if err != nil {
-		t.Fatalf("cannot construct the revision 1 descriptor: %v", err)
-	}
-	return dynamicpb.NewMessage(old.Messages().ByName(msg.Name()))
-}
-
-func decodeWebsiteBinary(t *testing.T, msg protoreflect.Message, wire []byte, discardUnknown bool) {
-	t.Helper()
-	if err := (proto.UnmarshalOptions{DiscardUnknown: discardUnknown}).Unmarshal(wire, msg.Interface()); err != nil {
-		t.Fatalf("cannot decode %s: %v", msg.Descriptor().Name(), err)
-	}
-}
-
-func encodeWebsiteBinary(t *testing.T, msg protoreflect.Message) []byte {
-	t.Helper()
-	wire, err := proto.Marshal(msg.Interface())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return wire
-}
-
-func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
+func TestGetServerServiceDiscoveryShape(t *testing.T) {
 	reply := newMessage(t, "lgtm.v1.GetServerResponse")
 	requireWebsiteFields(t, reply, []string{
 		"product string", "version string", "contract uint32", "sample bool", "signed_in bool", "services string repeated",
@@ -102,49 +63,6 @@ func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
 	if services.Kind() != protoreflect.StringKind || !services.IsList() {
 		t.Fatal("GetServerResponse.services must be a repeated string")
 	}
-	old := oldWebsiteMessage(t, reply, 6)
-	oldValues := func(t *testing.T, msg protoreflect.Message, sample bool) {
-		t.Helper()
-		for _, item := range []struct {
-			field string
-			want  any
-		}{{"product", "lgtm-studio"}, {"version", "0.9.0"}, {"contract", uint32(1)}, {"sample", sample}, {"signed_in", true}} {
-			if got := msg.Get(messageField(t, msg, item.field)).Interface(); got != item.want {
-				t.Errorf("%s = %v, want %v", item.field, got, item.want)
-			}
-		}
-	}
-
-	oldWire := wireBytes(nil, 1, []byte("lgtm-studio"))
-	oldWire = wireBytes(oldWire, 2, []byte("0.9.0"))
-	oldWire = wireUint(wireUint(oldWire, 3, 1), 5, 1)
-	for _, sample := range []bool{false, true} {
-		t.Run(fmt.Sprintf("sample=%t", sample), func(t *testing.T) {
-			binary := slices.Clone(oldWire)
-			if sample {
-				binary = wireUint(binary, 4, 1)
-			}
-			got := reply.New()
-			decodeWebsiteBinary(t, got, binary, false)
-			oldValues(t, got, sample)
-			if got.Get(services).List().Len() != 0 || len(got.GetUnknown()) != 0 {
-				t.Error("an old binary reply must advertise no services")
-			}
-
-			for _, list := range []string{"", `,"services":[]`} {
-				payload := fmt.Sprintf(`{"product":"lgtm-studio","version":"0.9.0","contract":1,"sample":%t,"signedIn":true%s}`, sample, list)
-				got := reply.New()
-				if err := protojson.Unmarshal([]byte(payload), got.Interface()); err != nil {
-					t.Fatal(err)
-				}
-				oldValues(t, got, sample)
-				if got.Get(services).List().Len() != 0 {
-					t.Error("an old or empty JSON reply must advertise no services")
-				}
-			}
-		})
-	}
-
 	service, err := protoregistry.GlobalFiles.FindDescriptorByName("lgtm.v1.ProjectService")
 	if err != nil {
 		t.Fatal("ProjectService is missing from the discovery contract")
@@ -153,17 +71,12 @@ func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
 	if _, ok := service.(protoreflect.ServiceDescriptor); !ok || string(service.FullName()) != advertised {
 		t.Fatalf("the advertisement must name the service %s, got %s", advertised, service.FullName())
 	}
-	decodeWebsiteBinary(t, reply, oldWire, false)
 	reply.Mutable(services).List().Append(protoreflect.ValueOfString(string(service.FullName())))
 	decoded := wireRoundTrip(t, reply)
 	list := decoded.Get(services).List()
 	if list.Len() != 1 || list.Get(0).String() != advertised {
 		t.Errorf("a real server must advertise %s as its sole service in this fixture", advertised)
 	}
-	oldValues(t, decoded, false)
-	decodeWebsiteBinary(t, old, encodeWebsiteBinary(t, decoded), true)
-	oldValues(t, old, false)
-
 	raw, err := os.ReadFile("proto/lgtm/v1/session.proto")
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +98,7 @@ func TestGetServerServiceDiscoveryIsAdditive(t *testing.T) {
 func TestSprintFiveServiceDiscovery(t *testing.T) {
 	const project = "lgtm.v1.ProjectService"
 	const agent = "lgtm.v1.AgentService"
-	const revision = 1
+	const revision = 2
 
 	source, err := os.ReadFile("proto/lgtm/v1/session.proto")
 	if err != nil {
@@ -226,8 +139,8 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 			}
 		})
 	}
-	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 1(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
-		t.Error("README.md must keep the website contract at revision 1")
+	if !regexp.MustCompile(`(?i)\bwebsite contract\b[^.]*\brevision 2(?:\.(?:\s|$)|\s|$)`).MatchString(string(readme)) {
+		t.Error("README.md must keep the website contract at revision 2")
 	}
 
 	if lgtmv1connect.AgentServiceName != agent || lgtmv1connect.ProjectServiceName != project {

@@ -1,5 +1,6 @@
 // The project watch and AnswerRequest can finish in either order.
 // Only the owner who approved the proposal should be sent to Define.
+import { WEB_CONTRACT } from '@lgtm/api/revision';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
@@ -67,7 +68,7 @@ for (const first of ['answer', 'project']) {
         routes(router) {
           for (const route of [projects, agents, requests, answer]) route.register(router);
           router.rpc(SessionService.method.getServer, () => ({
-            product: 'lgtm-studio', contract: 1, signedIn: true,
+            product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
             services: [FileService.typeName, ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName],
           }));
           router.rpc(FileService.method.repositorySetup, () => ({
