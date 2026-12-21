@@ -126,17 +126,28 @@
         const ac = getComputedStyle(a);
         if (ac.textOverflow === 'ellipsis' && ac.overflowX !== 'visible' && a.scrollWidth > a.clientWidth + 0.5) {
           const ar = a.getBoundingClientRect(), edge = ar.right - parseFloat(ac.paddingRight) - parseFloat(ac.borderRightWidth || 0);
-          if (left < edge && right > edge) { trunc = true; tw = edge - left; }
+          if (left < edge && right > edge + 1.5) { trunc = true; tw = edge - left; }
           break;
         }
       }
+    }
+    // The browser rounds glyph advances to whole pixels on Linux; the design tool uses fractional ones. The difference is spread over the
+    // letters as letter spacing, so one-line text has the width the browser drew. Only small differences are corrected.
+    let lsAdd = 0;
+    if (lines.length === 1 && !trunc && text.length > 1) {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;text-rendering:geometricPrecision;font:' + cs.font + ';letter-spacing:' + cs.letterSpacing + ';font-feature-settings:' + cs.fontFeatureSettings + ';font-kerning:' + cs.fontKerning;
+      probe.textContent = text; document.body.append(probe);
+      const geo = probe.getBoundingClientRect().width; probe.remove();
+      const diff = (right - left) - geo;
+      if (Math.abs(diff) >= 0.5 && Math.abs(diff) <= 0.06 * (right - left)) lsAdd = diff / text.length;
     }
     return [{
       trunc,
       t: 'text', name: text.length > 24 ? text.slice(0, 24) + '…' : text, text,
       ax: left + scrollX, ay: lineTop + scrollY, w: trunc ? tw : right - left, h: lh * lines.length, lines: lines.length,
       ...face(families[0], cs.fontWeight), families, size, italic: cs.fontStyle === 'italic',
-      lh: R(lh), ls: cs.letterSpacing === 'normal' ? 0 : R(parseFloat(cs.letterSpacing)),
+      lh: R(lh), ls: R((cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing)) + lsAdd),
       color: color(cs.color) || '#000000', align: cs.textAlign === 'start' ? 'left' : cs.textAlign,
       deco: deco && deco !== 'none' ? deco : null, features: features(cs),
     }];

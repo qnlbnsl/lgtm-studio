@@ -73,8 +73,20 @@ export function clusterRegions(res, boxes, gap = 4) {
 const crop = (I, x, y, w, h) => { const d = Buffer.alloc(w * h * 4, 255); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const sx = x + i, sy = y + j; if (sx >= 0 && sy >= 0 && sx < I.w && sy < I.h) I.data.copy(d, (j * w + i) * 4, (sy * I.w + sx) * 4, (sy * I.w + sx) * 4 + 4); } return { w, h, data: d }; };
 /** Evidence of a region: a hash of both crops, so a decision is reused until the pixels under it change. */
 export function evidenceHash(A, B, r) {
+  // A perceptual signature, so identical-looking repeated instances share one entry: each crop is reduced to a 10 x 4 grid of mean
+  // brightness, quantised to 8 levels. Anti-aliasing noise and a position change do not alter it.
   const x = Math.max(0, r.x - 4), y = Math.max(0, r.y - 4), w = Math.min(A.w - x, r.w + 8), h = Math.min(A.h - y, r.h + 8);
-  return createHash('sha1').update(crop(A, x, y, w, h).data).update(crop(B, x, y, w, h).data).digest('hex').slice(0, 12);
+  const sig = (I) => {
+    const c = crop(I, x, y, w, h), gx = 10, gy = 4, out = [];
+    for (let j = 0; j < gy; j++) for (let i = 0; i < gx; i++) {
+      let sum = 0, n = 0;
+      for (let yy = Math.floor((j * h) / gy); yy < Math.max(Math.floor((j * h) / gy) + 1, Math.floor(((j + 1) * h) / gy)); yy++)
+        for (let xx = Math.floor((i * w) / gx); xx < Math.max(Math.floor((i * w) / gx) + 1, Math.floor(((i + 1) * w) / gx)); xx++) { const o = (yy * w + xx) * 4; sum += (c.data[o] + c.data[o + 1] + c.data[o + 2]) / 3; n++; }
+      out.push(Math.round((sum / n) / 32));
+    }
+    return out.join('');
+  };
+  return createHash('sha1').update(sig(A)).update('|').update(sig(B)).digest('hex').slice(0, 12);
 }
 /** A review entry's picture: the browser crop, the design crop and the tolerant diff side by side, enlarged to be readable. */
 export function reviewImage(A, B, diff, r, pad = 6, maxW = 460) {
