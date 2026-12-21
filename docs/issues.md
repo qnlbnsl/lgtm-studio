@@ -6180,3 +6180,12 @@ It does not block the move.
 The terminal-dialog browser spec "A worker that ended with an error shows as errored" fails on the base branch `feat/import-wizard`.
 It looks for a table named "Agents of the team" on the team page and finds no row for the worker.
 It was found while checking the filtered Command center and has nothing to do with it.
+
+## 2522
+
+Two older role instructions disagree with the server, outside the import flow.
+The Repository agent's `start_project` instructions say the agent picks the harness and the model, and that Studio chooses the model unless the agent names it.
+Since the import fixes of 2026-12-21, project leads and team leads are told to omit those choices, because the model policy refuses an explicit harness without an owner grant.
+The team lead's role says that each worker starts from the team lead's current commit.
+A task reviewer starts at the submitted revision instead.
+Both texts were already on `dev` before the import wizard.
