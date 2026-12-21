@@ -200,3 +200,33 @@ func TestImportProbeDeliveryAndRewrite(t *testing.T) {
 		t.Fatal(reply, err)
 	}
 }
+
+func TestImportProbeOwnerMergesKeptBranch(t *testing.T) {
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	commit := func(path, text string) string {
+		writeFile(t, root, path, text)
+		gitIn(t, root, "add", "-A")
+		gitIn(t, root, "commit", "-qm", text)
+		return strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	}
+	base := commit("app.go", "base")
+	gitIn(t, root, "switch", "-c", "kept")
+	commit(".lgtm/repository.md", "guide")
+	tip := commit(".lgtm/studio.json", "setup")
+	gitIn(t, root, "switch", "main")
+	outside := commit("app.go", "outside")
+	gitIn(t, root, "merge", "--no-ff", "--no-edit", "kept")
+	req := &linkv1.ArchitectureProbe{ImportSince: base, ImportTips: []*linkv1.ImportHistoryTip{{Commit: tip, DeliveryBase: base}}}
+	for _, since := range []string{base, outside} {
+		req.ImportSince = since
+		reply, err := probe(t.Context(), root, "", req, nil)
+		if err != nil || !reply.GetImportCompared() {
+			t.Fatal(err, reply)
+		}
+		got := reply.ImportCommits
+		if since == base && (len(got) != 1 || got[0].Hash != outside) || since == outside && len(got) != 0 {
+			t.Fatal(since, got)
+		}
+	}
+}

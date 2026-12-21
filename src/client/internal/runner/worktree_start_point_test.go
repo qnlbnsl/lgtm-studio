@@ -398,7 +398,9 @@ func TestImportWorktreeRefresh(t *testing.T) {
 	}
 	defer tree.Dir.Close()
 	req.ImportRefreshCommit = f.head
-	advance := func() bool { return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req) }
+	advance := func() bool {
+		return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "") == importRefreshReady
+	}
 	dirty := filepath.Join(tree.Path, "unsaved")
 	if err := os.WriteFile(dirty, []byte("mine"), 0600); err != nil {
 		t.Fatal(err)
@@ -421,5 +423,52 @@ func TestImportWorktreeRefresh(t *testing.T) {
 	req.TeamLead = true
 	if advance() {
 		t.Fatal("a team lead refreshed the import")
+	}
+}
+
+func TestImportWorktreeDivergedPartial(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		req := f.request("lgtm-studio-import")
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+		tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if tree == nil {
+			t.Fatal(reason)
+		}
+		defer tree.Dir.Close()
+		commit := func(dir, path, content string) string {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f.run(t, dir, "add", path)
+			f.run(t, dir, "commit", "-qm", content)
+			return f.run(t, dir, "rev-parse", "HEAD")
+		}
+		partial := commit(tree.Path, "guide", "partial")
+		path := "product"
+		if conflict {
+			path = "guide"
+		}
+		req.ImportRefreshCommit = commit(f.lead, path, "outside")
+		advance := func() importRefreshOutcome {
+			return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "")
+		}
+		if conflict {
+			if advance() != importRefreshConflict || advance() != importRefreshConflict || f.run(t, tree.Path, "rev-parse", "HEAD") != partial || f.run(t, tree.Path, "ls-files", "-u") == "" {
+				t.Fatal("the lead needs the unresolved merge on this start and on retry")
+			}
+			if !strings.Contains(importRefreshGoal(req.Goal), "conflict") {
+				t.Fatal("missing conflict notice")
+			}
+			continue
+		}
+		if advance() != importRefreshReady {
+			t.Fatal("diverged Partial refused")
+		}
+		merged := f.run(t, tree.Path, "rev-parse", "HEAD")
+		if f.run(t, tree.Path, "rev-parse", "HEAD^1") != partial || f.run(t, tree.Path, "rev-parse", "HEAD^2") != req.ImportRefreshCommit || advance() != importRefreshReady || f.run(t, tree.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "rev-parse", "HEAD") != req.ImportRefreshCommit {
+			t.Fatal("lost partial work or moved the base")
+		}
 	}
 }

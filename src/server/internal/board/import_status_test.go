@@ -69,6 +69,9 @@ func TestImportStatusSQLite(t *testing.T) {
 		if text != report.SessionReport {
 			t.Fatal(text)
 		}
+		if err := AcceptImportStart(ctx, tx, lead); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", guide.SprintId, make([]byte, 32)); err != nil {
 			return err
 		}
@@ -84,7 +87,10 @@ func TestImportStatusSQLite(t *testing.T) {
 			if err == nil && text != report.SessionReport {
 				t.Fatal(text)
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return AcceptImportStart(ctx, tx, lead)
 		}
 		if err := reopen(); err != nil {
 			return err
@@ -97,7 +103,7 @@ func TestImportStatusSQLite(t *testing.T) {
         UPDATE project_stages SET phase_id='delivery' WHERE project_id='p1'`); err != nil {
 			return err
 		}
-		if err := saveSession(ctx, tx, "p1", web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, &link.ImportSession{Archived: true, Report: report.SessionReport, Remaining: &link.ImportRemainder{Revision: "new", Delivery: true}}); err != nil {
+		if err := saveSession(ctx, tx, "p1", web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, &link.ImportSession{Archived: true, Report: report.SessionReport, Remaining: &link.ImportRemainder{Revision: "new", Architecture: true}}); err != nil {
 			return err
 		}
 		if err := reopen(); err != nil {
@@ -109,6 +115,9 @@ func TestImportStatusSQLite(t *testing.T) {
 		}
 		if base != "new" || delivered != "" || source != "source" || phase != "import" {
 			t.Fatal(base, delivered, source, phase)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_discovery SET state='mapped'"); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='delivery'"); err != nil {
 			return err

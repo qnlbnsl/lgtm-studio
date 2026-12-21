@@ -84,23 +84,36 @@ func (s *Service) checkImport(ctx context.Context, w importWatch) error {
 		return nil
 	}
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return s.applyImportCommits(ctx, tx, w, probe)
+		return s.applyImportCommits(ctx, tx, w, request, probe)
 	})
 }
 
 // Check the cursor again under lock. A delayed probe cannot close or
 // invalidate a session that the owner has already restarted.
-func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, probe *link.ArchitectureProbeReply) error {
+func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, request *link.ArchitectureProbe, probe *link.ArchitectureProbeReply) error {
 	var raw string
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects p WHERE id=$1 AND repository_id=$2
  AND kind='import' AND NOT archived AND NOT deleted AND import_status IN ($3,$4)
+ AND NOT EXISTS(SELECT 1 FROM agents WHERE id=p.lead_agent_id AND state='starting')
+ AND NOT EXISTS(SELECT 1 FROM project_merges m JOIN projects target ON target.id=m.project_id
+ WHERE target.repository_id=p.repository_id AND (m.state='merging' OR (m.state='waiting' AND m.delivery_phase='merge')))
  AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5`+currentImport+` FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	// The client may have observed a merge before its receipt arrived.
+	// Pending merges defer the probe above. If one settled during the
+	// probe, discard the old comparison and retry from the same cursor.
+	current := &link.ArchitectureProbe{ImportSince: w.Since}
+	if err := s.importTips(ctx, tx, w.Repo, current); err != nil {
+		return err
+	}
+	if !proto.Equal(request, current) {
+		return nil
 	}
 	extras, err := importscope.DecodeExtras(raw)
 	if err != nil {
@@ -132,6 +145,7 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 			covered[f.Path] = true
 		}
 	}
+	nextStatus := webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH
 	if !probe.ImportCompared || probe.ImportCommitsTruncated {
 		// History was rewritten or the complete set of paths is unknown.
 		// Recheck the saved selection without inventing any changed paths.
@@ -143,21 +157,34 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 			}
 		}
 	} else if !outsideChanges(probe.ImportCommits, covered, extras, session.Remaining) {
-		_, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2 WHERE id=$1", w.Project, probe.Revision)
-		return err
+		// A pending automatic delivery is pinned to an exact base. Even
+		// an unrelated change can invalidate it. Keep the Partial status
+		// and update the next start without reopening unaffected cells.
+		var pending bool
+		if session.Remaining.Delivery {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_local_delivery WHERE project_id=$1 AND delivered_commit='')
+ OR EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)`, w.Project).Scan(&pending); err != nil {
+				return err
+			}
+		}
+		if !pending {
+			_, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2 WHERE id=$1", w.Project, probe.Revision)
+			return err
+		}
+		nextStatus = webv1.ImportStatus_IMPORT_STATUS_PARTIAL
 	}
 	session.Remaining.Revision = probe.Revision
 	data, err = proto.Marshal(session)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2, import_status=$3, import_session=$4 WHERE id=$1", w.Project, probe.Revision, int32(webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH), data); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2, import_status=$3, import_session=$4 WHERE id=$1", w.Project, probe.Revision, int32(nextStatus), data); err != nil {
 		return err
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: w.Project, Change: store.Saved})
 }
 
-func (s *Service) importTips(ctx context.Context, tx *store.ReadTx, repo string, request *link.ArchitectureProbe) error {
+func (s *Service) importTips(ctx context.Context, tx querier, repo string, request *link.ArchitectureProbe) error {
 	add := func(hash, base string, merge bool) {
 		if hash != "" {
 			request.ImportTips = append(request.ImportTips, &link.ImportHistoryTip{Commit: hash, DeliveryBase: base, ProjectMerge: merge})
@@ -172,23 +199,17 @@ func (s *Service) importTips(ctx context.Context, tx *store.ReadTx, repo string,
 			add(hash, "", false)
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(m.merge_commit,''),coalesce(m.github_merge_commit,''),
- coalesce(l.delivered_commit,''),coalesce(l.base_commit,''),coalesce(g.verified_commit,''),coalesce(g.base_commit,'')
- FROM projects p LEFT JOIN project_merges m ON m.project_id=p.id LEFT JOIN import_local_delivery l ON l.project_id=p.id
- LEFT JOIN import_github_delivery g ON g.project_id=p.id WHERE p.repository_id=$1`, repo)
+	rows, err := tx.Query(ctx, `SELECT commit_id,delivery_base FROM studio_history WHERE repository_id=$1 ORDER BY commit_id`, repo)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var merged, github, local, base, verified, remoteBase string
-		if err := rows.Scan(&merged, &github, &local, &base, &verified, &remoteBase); err != nil {
+		var hash, base string
+		if err := rows.Scan(&hash, &base); err != nil {
 			return err
 		}
-		add(merged, "", true)
-		add(github, "", true)
-		add(local, base, false)
-		add(verified, remoteBase, false)
+		add(hash, base, base == "")
 	}
 	return rows.Err()
 }

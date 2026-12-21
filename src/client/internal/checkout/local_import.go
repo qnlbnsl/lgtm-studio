@@ -69,10 +69,18 @@ func ImportHistory(base, tip string, read func(...string) (string, error)) (stri
 	if !validObjectName(base) || !validObjectName(tip) {
 		return "", false
 	}
-	changes, err := read("--no-replace-objects", "log", "--format=", "-m", "--name-only", "--no-renames", "-z", base+".."+tip, "--")
+	// A refresh merge inherits the owner's changes from its second parent.
+	// Inspect ordinary commits (including reverted edits), merge resolutions
+	// that differ from all parents, and the complete result against the base.
+	changes, err := read("--no-replace-objects", "log", "--format=", "--diff-merges=combined", "--name-only", "--no-renames", "-z", base+".."+tip, "--")
 	if err != nil {
 		return "", false
 	}
+	result, err := read("--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "-z", base, tip, "--")
+	if err != nil {
+		return "", false
+	}
+	changes += result
 	setup := false
 	for p := range strings.SplitSeq(changes, "\x00") {
 		switch {

@@ -78,8 +78,9 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 	defer db.Close()
 	service := Service{stages: struct{ ProjectStages }{}}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE projects(repository_id text,kind text,archived boolean,deleted boolean,import_status integer);
-        INSERT INTO projects VALUES('repo','import',false,false,2);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(repository_id text,kind text,archived boolean,deleted boolean,import_status integer,lead_agent_id text);
+        CREATE TABLE agents(id text,state text);
+        INSERT INTO projects VALUES('repo','import',false,false,2,'lead');
         CREATE TABLE permission_settings(id int,lead_level int);
         INSERT INTO permission_settings VALUES(1,$1)`, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)); err != nil {
 			return err
@@ -89,6 +90,12 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 			if id != "" || connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "read-only") {
 				t.Fatalf("read-only lead reached launch: %q, %v", id, err)
 			}
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO agents VALUES('lead','starting')"); err != nil {
+			return err
+		}
+		if _, err := service.StartImport(ctx, tx, "repo", "folder", "machine", "request", "main", strings.Repeat("a", 40), nil, nil, false); err == nil || !strings.Contains(err.Error(), errImportProjectLive.Error()) {
+			t.Fatal("lost the pending start", err)
 		}
 		var level int32
 		if err := tx.QueryRow(ctx, "SELECT lead_level FROM permission_settings WHERE id=1").Scan(&level); err != nil {
@@ -100,6 +107,40 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 		return nil
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportWatchKeepsRepeatedProjectMergesSQLite(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx, Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('repo','Example','main',true);
+ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,merge_target)
+ VALUES ('p','repo','folder','machine','lead','Project','Goal','topic','main')`); err != nil {
+			return err
+		}
+		for _, commit := range []string{"one", "two", "two"} {
+			if err := recordMergeCommit(ctx, tx, "p", commit); err != nil {
+				return err
+			}
+		}
+		var count int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM studio_history WHERE repository_id='repo' AND delivery_base=''").Scan(&count); err != nil {
+			return err
+		}
+		if count != 2 {
+			t.Fatal(count)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

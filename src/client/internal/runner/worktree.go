@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
@@ -84,9 +85,21 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 	return checkout, reason, nil
 }
 
+type importRefreshOutcome uint8
+
+const (
+	importRefreshRefused importRefreshOutcome = iota
+	importRefreshReady
+	importRefreshConflict
+)
+
+func importRefreshGoal(goal string) string {
+	return "The refresh merge has a conflict or an unfinished merge commit in your import worktree. Complete that merge before continuing. Preserve outside changes and approved import assets. If a decision is needed, describe the conflict without asking the owner for Git work.\n\n" + goal
+}
+
 // After claiming either a retained or a recreated import checkout, advance
 // only its own branch. A retry may already contain the revision and new work.
-func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *folders.Reserved, request *linkv1.StartAgent) bool {
+func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *folders.Reserved, request *linkv1.StartAgent, stateDir string) importRefreshOutcome {
 	revision := request.ImportRefreshCommit
 	branch := request.GetWorktreeBranch()
 	if request.CheckoutRecovery != nil {
@@ -94,21 +107,52 @@ func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *f
 	}
 	if !request.ImportLead || request.TeamLead || !fullCommitName(revision) || !importdestination.IsLocalBranch(branch) ||
 		tree == nil || tree.Branch == nil || *tree.Branch != branch || tree.Path != ownWorktreePath(workspace, agent) || !acpDirectoryMatches(tree.Dir) {
-		return false
+		return importRefreshRefused
 	}
 	git := worktreeGit()
 	run := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, tree.Path, args...) }
 	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err == nil {
-		return true
+		return importRefreshReady
+	}
+	// A failed launch after a conflict must return the same merge to the
+	// lead. Never adopt a different merge or overwrite a dirty checkout.
+	pending := func() bool {
+		head, err := run("rev-parse", "--verify", "MERGE_HEAD")
+		return err == nil && head == revision
+	}
+	if pending() {
+		return importRefreshConflict
 	}
 	if dirty, err := run("status", "--porcelain", "--untracked-files=normal"); err != nil || dirty != "" {
-		return false
+		return importRefreshRefused
 	}
-	if _, err := run("merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", revision); err != nil {
-		return false
+	args := folders.FallbackMergeIdentityArgs()
+	if identity := request.GitIdentity; identity != nil {
+		if !folders.ValidIdentity(identity) {
+			return importRefreshRefused
+		}
+		args = folders.IdentityArgs(identity)
+		if signing.Bot(identity) {
+			args = append(args, "-c", "commit.gpgSign=false")
+		} else if identity.Sign {
+			if key := signing.ReadyKey(stateDir); key != "" {
+				for _, setting := range signing.KeySettings(key) {
+					args = append(args, "-c", setting.Key+"="+setting.Value)
+				}
+			}
+		}
 	}
-	head, err := run("rev-parse", "--verify", "HEAD")
-	return err == nil && head == revision
+	args = append(args, "merge", "--ff", "--no-edit", "--no-autostash", "--no-overwrite-ignore", "-m", "Refresh the import from its base", revision)
+	if _, err := run(args...); err != nil {
+		if pending() {
+			return importRefreshConflict
+		}
+		return importRefreshRefused
+	}
+	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err != nil {
+		return importRefreshRefused
+	}
+	return importRefreshReady
 }
 
 // clientWorktree says whether the resolved path is a worktree in the client's folder of worktrees

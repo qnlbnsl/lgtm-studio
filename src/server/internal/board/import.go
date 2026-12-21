@@ -318,6 +318,14 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
 	if next == "delivery" {
+		var waiting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN import_discovery d ON d.project_id=o.project_id
+ WHERE o.project_id=$1 AND o.refresh_base<>'' AND d.part='architecture' AND d.state IN ('pending','working'))`, p.ID).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting {
+			return refuse("The refreshed Architecture map is still pending.")
+		}
 		_, problem, err := staleImport(ctx, tx, p.ID)
 		if err != nil {
 			return err
@@ -341,6 +349,15 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return err
 	}
 	if next == "delivery" {
+		// Record verification for every direct import, including a branch
+		// the owner keeps and merges later without a Studio merge request.
+		if _, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id,delivery_base)
+ SELECT p.repository_id,$2,coalesce(nullif(o.refresh_base,''),p.import_start_commit)
+ FROM projects p LEFT JOIN import_options o ON o.project_id=p.id
+ WHERE p.id=$1 AND p.import_start_commit IS NOT NULL
+ ON CONFLICT(repository_id,commit_id) DO NOTHING`, p.ID, head); err != nil {
+			return err
+		}
 		if local && b.deliverLocal != nil {
 			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
 			if err == nil && out.localMerged {
@@ -373,7 +390,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return err
 	}
 	if previous != "Verified setup commit "+head {
-		return refuse("The import branch changed after verification. Restore the verified commit before delivery.")
+		return refuse("The import branch has changed since verification. Delivery is paused.")
 	}
 	if local {
 		if next != "handover" || b.deliverLocal == nil {
@@ -384,7 +401,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return err
 		}
 		if !merged {
-			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
+			return refuse("The verified import is safe on its branch. Local delivery requires the original machine and a clean, unchanged base without a remote.")
 		}
 		out.text = "Merged the verified local import at " + head
 		return b.finishLocalImport(ctx, tx, p, head)
@@ -394,7 +411,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return refuse("The GitHub publishing service is unavailable.")
 		}
 		if err = b.publishImport(ctx, tx, p.RepositoryID, p.ID); err != nil {
-			return importProblem("Studio could not queue a pull request. Check the GitHub account, remote and base branch, or keep the import local.")
+			return importProblem("Studio could not queue a pull request. The verified import is still on its branch.")
 		}
 		out.text = "The owner requested a pull request for " + head
 	} else {

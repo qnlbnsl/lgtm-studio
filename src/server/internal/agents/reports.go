@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -183,6 +184,9 @@ UPDATE agents SET run_id = $2, session_id = $3, mode_id = $6,
 WHERE id = $1 RETURNING active_turn`, report.AgentId, report.RunId, report.SessionId, report.ModelId, report.EffortId, report.ModeId,
 		report.WorktreePath).Scan(&opened)
 	if err != nil {
+		return err
+	}
+	if err := board.AcceptImportStart(ctx, tx, report.AgentId); err != nil {
 		return err
 	}
 	if opened != nil {

@@ -112,6 +112,12 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 				return b.reopenImportReview(ctx, tx, p, stale, w, problem)
 			}
 		}
+		// On refresh the lead still has to reconcile the guide with the
+		// map. An idle turn (even the map notification) is not that signal.
+		var refreshed bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_options WHERE project_id=$1 AND refresh_base<>'')", p.ID).Scan(&refreshed); err != nil || refreshed {
+			return err
+		}
 		// A lead may have committed the complete setup and ended its turn without
 		// moving the project. Run the same verification as an explicit move.
 		err = b.moveProject(ctx, tx, p, stage, w, local, output{}, "Studio verified the local import.")

@@ -340,8 +340,8 @@ func TestSQLiteImportProjectActions(t *testing.T) {
 			return err
 		}
 		retry := &linkv1.StartAgent{}
-		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || retry.RecoverImportBranch || retry.GetWorktreeStartPoint() != "selected" {
-			t.Fatalf("A failed first launch lost its pin: %v %v", retry, err)
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || !retry.RecoverImportBranch || retry.ImportRefreshCommit != strings.Repeat("b", 40) || retry.GetWorktreeStartPoint() != "selected" {
+			t.Fatalf("A refused resume lost its retained branch: %v %v", retry, err)
 		}
 		var state string
 		if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND folder_id=$2", repo, folder).Scan(&state); err != nil || state != "importing" {

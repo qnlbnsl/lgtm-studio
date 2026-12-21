@@ -146,55 +146,75 @@ func saveSession(ctx context.Context, tx *store.Tx, id string, status web.Import
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: id, Change: store.Saved})
 }
 
-// ResumeImport runs under the agent start savepoint. A failed start cannot
-// consume the report. Ordinary stops still resume the saved harness session.
+// The queued start can fail before it reaches the client. The archived
+// session stays intact until its own AgentStarted report is accepted.
 func ResumeImport(ctx context.Context, tx *store.Tx, project, agent string, automatic bool) (string, error) {
-	var data []byte
-	var state int32
-	var raw string
-	err := tx.QueryRow(ctx, `SELECT import_status,import_session,import_extras FROM projects WHERE id=$1 AND lead_agent_id=$2 AND kind='import'
- AND import_session IS NOT NULL AND NOT archived AND NOT deleted FOR UPDATE`, project, agent).Scan(&state, &data, &raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
+	saved, err := archivedImport(ctx, tx, agent)
+	if err != nil || saved == nil || saved.project != project {
 		return "", err
-	}
-	session := new(link.ImportSession)
-	if err = proto.Unmarshal(data, session); err != nil {
-		return "", err
-	}
-	if !session.Archived {
-		return "", nil
 	}
 	if automatic {
 		return "", ErrImportArchived
 	}
-	status := web.ImportStatus(state)
-	if status == web.ImportStatus_IMPORT_STATUS_COMPLETE {
+	if saved.status == web.ImportStatus_IMPORT_STATUS_COMPLETE {
 		var busy bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN projects other ON other.repository_id=p.repository_id
- WHERE p.id=$1 AND other.id<>p.id AND other.kind='import' AND NOT other.archived AND NOT other.deleted AND other.import_status<>$2)`, project, state).Scan(&busy); err != nil {
+ WHERE p.id=$1 AND other.id<>p.id AND other.kind='import' AND NOT other.archived AND NOT other.deleted AND (other.import_status<>$2 OR EXISTS(SELECT 1 FROM agents WHERE id=other.lead_agent_id AND state='starting')))`, project, int32(saved.status)).Scan(&busy); err != nil {
 			return "", err
 		}
 		if busy {
 			return "", ErrOtherImport
 		}
 	}
-	if status == web.ImportStatus_IMPORT_STATUS_PARTIAL || status == web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
-		extras, err := importscope.DecodeExtras(raw)
-		if err != nil {
-			return "", err
-		}
-		if err = resumeRemaining(ctx, tx, project, session.GetRemaining(), extras); err != nil {
-			return "", err
-		}
-	}
-	session.Archived = false
-	return session.Report, saveSession(ctx, tx, project, web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, session)
+	return saved.session.Report, nil
 }
 
-var ErrOtherImport = store.NewDomainError("Finish the other import of this repository before reopening this lead.")
+type savedImport struct {
+	project, extras string
+	status          web.ImportStatus
+	session         *link.ImportSession
+}
+
+func archivedImport(ctx context.Context, tx *store.Tx, agent string) (*savedImport, error) {
+	var data []byte
+	saved := &savedImport{session: new(link.ImportSession)}
+	var state int32
+	err := tx.QueryRow(ctx, `SELECT id,import_status,import_session,import_extras FROM projects WHERE lead_agent_id=$1 AND kind='import'
+ AND import_session IS NOT NULL AND NOT archived AND NOT deleted FOR UPDATE`, agent).Scan(&saved.project, &state, &data, &saved.extras)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = proto.Unmarshal(data, saved.session); err != nil || !saved.session.Archived {
+		return nil, err
+	}
+	saved.status = web.ImportStatus(state)
+	return saved, nil
+}
+
+// AcceptImportStart reopens the report and invalidates stale evidence in
+// the same transaction that accepts the client's current start.
+func AcceptImportStart(ctx context.Context, tx *store.Tx, agent string) error {
+	saved, err := archivedImport(ctx, tx, agent)
+	if err != nil || saved == nil {
+		return err
+	}
+	if saved.status == web.ImportStatus_IMPORT_STATUS_PARTIAL || saved.status == web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
+		extras, err := importscope.DecodeExtras(saved.extras)
+		if err != nil {
+			return err
+		}
+		if err = resumeRemaining(ctx, tx, saved.project, saved.session.GetRemaining(), extras); err != nil {
+			return err
+		}
+	}
+	saved.session.Archived = false
+	return saveSession(ctx, tx, saved.project, web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, saved.session)
+}
+
+var ErrOtherImport = store.NewDomainError("Another import of this repository is unfinished.")
 
 var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 
@@ -206,9 +226,9 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 			return err
 		}
 	}
-	// A map-only refresh runs through Architecture. There is no reason
-	// to deliver an already verified guide again.
-	if len(left.GetCells()) == 0 && !(left.GetRevision() != "" && left.GetDelivery()) {
+	// Even a map-only refresh can change the repository guide. Its setup
+	// must be verified and delivered from the same revision as the map.
+	if len(left.GetCells()) == 0 && left.GetRevision() == "" {
 		return nil
 	}
 	if left.Revision != "" {
@@ -216,10 +236,10 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		if _, err := tx.Exec(ctx, "UPDATE import_local_delivery SET base_commit=$2,delivered_commit='' WHERE project_id=$1", id, left.Revision); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE import_github_delivery SET base_commit=$2,previous_basic=verified_commit,verified_commit='' WHERE project_id=$1", id, left.Revision); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_github_delivery SET base_commit=$2,previous_basic=coalesce(nullif(verified_commit,''),previous_basic),verified_commit='' WHERE project_id=$1", id, left.Revision); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE import_options SET previous_source=coalesce(nullif(verified_source,''),previous_source) WHERE project_id=$1", id); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET refresh_base=$2,previous_source=coalesce(nullif(verified_source,''),previous_source) WHERE project_id=$1", id, left.Revision); err != nil {
 			return err
 		}
 		left.Delivery = true

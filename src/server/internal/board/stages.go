@@ -409,11 +409,13 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	}
 	met, sentence, found := ownerMove(w, stage.PhaseID, toPhaseID, stage.facts())
 	if !found && p.Import && stage.PhaseID == "delivery" && toPhaseID == "handover" && workflow.Phase(w, "handover") != nil {
-		local, err := localImport(ctx, tx, p.ID)
-		if err != nil {
+		// A local destination retries its exact merge. A branch-only
+		// destination can keep the verified tip. GitHub must confirm its merge.
+		var github bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)", p.ID).Scan(&github); err != nil {
 			return "", err
 		}
-		met, found = local, local
+		met, found = !github, !github
 	}
 	switch {
 	case !found:

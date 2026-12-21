@@ -121,3 +121,47 @@ func TestLocalImportChecksTheEntireHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalImportRedeliveryAfterAnotherBaseChange(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	main, work := f.open(t, f.main), f.open(t, f.worktree)
+	base := run(t, f.main, "rev-parse", "HEAD")
+	run(t, f.worktree, "switch", "-c", importBranch, base)
+	commit := func(dir, path, content string) string {
+		t.Helper()
+		write(t, filepath.Join(dir, path), content)
+		run(t, dir, "add", path)
+		run(t, dir, "commit", "-qm", content)
+		return run(t, dir, "rev-parse", "HEAD")
+	}
+	setup := func(source, previous string) string {
+		t.Helper()
+		saved, err := work.CommitSetup(ctx, &link.CommitSetup{Head: source, ImportBranch: importBranch, Summary: "Imported guide.", RequireGuide: true, PreviousSetupSource: previous})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved.Commit
+	}
+	deliver := func(base, tip string) error {
+		_, err := main.CommitSetup(ctx, &link.CommitSetup{Head: base, ImportBranch: importBranch, LocalTargetBranch: "main", LocalImportCommit: tip})
+		return err
+	}
+	first := commit(f.worktree, guideFile, "Initial guide")
+	if err := deliver(base, setup(first, "")); err != nil {
+		t.Fatal(err)
+	}
+	watched := commit(f.main, "product.go", "package product")
+	run(t, f.worktree, "merge", "--ff-only", watched)
+	second := commit(f.worktree, guideFile, "Updated guide")
+	pending := setup(second, first)
+	later := commit(f.main, "product.go", "package product\n// Later")
+	if deliver(watched, pending) == nil {
+		t.Fatal("accepted stale delivery")
+	}
+	run(t, f.worktree, "merge", "--no-edit", later)
+	tip := setup(run(t, f.worktree, "rev-parse", "HEAD"), second)
+	if err := deliver(later, tip); err != nil || run(t, f.main, "rev-parse", "HEAD") != tip {
+		t.Fatal("redelivery", err)
+	}
+}
