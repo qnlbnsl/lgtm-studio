@@ -3878,3 +3878,11 @@ Connect stops a local server that the app started, enrolls a local client with t
 The app remembers the choice for the next launch.
 It stops only processes that it started.
 See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the decisions still open and the behavior in each deployment mode.
+
+## Voice runs in the window
+
+State: **agreed** (2026-12-20), not built.
+The owner decided on 2026-12-20 that voice is an add-on and that no add-on runs on the server.
+The window connects to the voice provider itself, and the server carries no call audio.
+The server signs the call in with the stored key, runs the rules of a call and runs the tools.
+See [the design](specs/2026-12-20-voice-in-the-window.md), which lists the decisions still open and the behavior in each deployment mode.
