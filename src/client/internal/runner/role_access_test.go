@@ -13,6 +13,7 @@ import (
 // Check the actual shipped tool catalog and each role's instructions, including
 // the narrower import profiles carried over the tool socket.
 func TestRoleToolAgreement(t *testing.T) {
+	t.Parallel()
 	lead, worker, repo := link.AgentToolSet_AGENT_TOOL_SET_LEAD, link.AgentToolSet_AGENT_TOOL_SET_WORKER, link.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	catalog := map[string]bool{}
 	for _, d := range toolDefinitions() {

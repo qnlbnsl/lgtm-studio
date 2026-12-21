@@ -10,6 +10,7 @@ import (
 // the keeper's receipt only when the Return was written; otherwise the owner submitted the text, and
 // the prompt is the owner's.
 func TestNativeReceiptWaitsForTheReturn(t *testing.T) {
+	t.Parallel()
 	for _, written := range []bool{true, false} {
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession

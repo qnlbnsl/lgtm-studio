@@ -23,6 +23,7 @@ import (
 )
 
 func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
+	t.Parallel()
 	opts, _ := appOptions(t)
 	if os.Mkdir(opts.StateDir, 0o700) != nil {
 		t.Fatal("could not prepare a private state directory")
@@ -105,6 +106,7 @@ func TestSprint5NormalStartUsesAdapterCache(t *testing.T) {
 // the pinned adapter from a local archive during Describe, and a later Start through the same
 // runner launches the installed entry without a second fetch.
 func TestSprint5NormalDescribeInstallsAdapter(t *testing.T) {
+	t.Parallel()
 	opts, _ := appOptions(t)
 	if os.Mkdir(opts.StateDir, 0o700) != nil {
 		t.Fatal("could not prepare a private state directory")

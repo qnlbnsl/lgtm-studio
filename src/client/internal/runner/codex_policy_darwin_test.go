@@ -23,12 +23,14 @@ import (
 // Test the installed, digest-verified adapter and Codex against a local model.
 // The model asks for a read and a write in an empty disposable checkout.
 func TestCodexSeatbeltAdapter(t *testing.T) {
+	t.Parallel()
 	cache := os.Getenv("STUDIO_TEST_CODEX_CACHE")
 	if cache == "" {
 		t.Skip("requires pinned Codex cache")
 	}
 	for _, level := range []linkv1.PermissionLevel{1, 3, 4} {
 		t.Run(level.String(), func(t *testing.T) {
+			// Serial. These launches use the same adapter cache.
 			ctx, cancel := context.WithTimeout(t.Context(), 22*time.Second)
 			defer cancel()
 			root, err := os.MkdirTemp("/private/tmp", "studio-policy-")

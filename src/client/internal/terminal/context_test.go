@@ -23,8 +23,10 @@ type shellReport struct {
 }
 
 func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
+	t.Parallel()
 	for _, shell := range []string{"bash", "zsh", "sh"} {
 		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
 			bin, err := exec.LookPath(shell)
 			if err != nil {
 				t.Skipf("%s is unavailable", shell)
@@ -154,6 +156,7 @@ func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
 }
 
 func TestShellMetadataScreensLabelsAndClearsTheCommand(t *testing.T) {
+	t.Parallel()
 	running := ShellContext{Sequence: 3, Directory: "/test/work", Branch: "main", Command: "sleep"}
 	got := acceptMetadata(running, "p\t"+"/"+strings.Repeat("d", 1024)+"\tbranch\tcontains\x1bcontrol")
 	if got != (ShellContext{Sequence: 3}) {

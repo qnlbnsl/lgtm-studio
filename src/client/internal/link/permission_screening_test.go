@@ -13,6 +13,7 @@ import (
 // sent. The emitter answers that the report is not numbered yet, so the runner waits for the
 // next space broadcast, and the request is numbered once the file reads again.
 func TestPermissionRequestWaitsForUnreadableSignIn(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	t.Cleanup(func() { _ = s.Close() })

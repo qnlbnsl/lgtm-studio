@@ -254,13 +254,13 @@ func TestSprintFourRelayPreservesProofAndSelectsFrames(t *testing.T) {
 		upstream := newRelayPeer(t, true)
 		config, pair := fixtureTLS(t, upstream.serverKey)
 		t.Run("Paired", func(t *testing.T) {
-			t.Parallel()
+			// Serial. The cases share the parent fixture (config, pair).
 			client, _ := startRelay(t, upstream.address, config, pair...)
 			checkJoin(t, client, upstream, false)
 		})
 		for _, flags := range [][]string{pair[:2], pair[2:]} {
 			t.Run(strings.TrimPrefix(flags[0], "--"), func(t *testing.T) {
-				t.Parallel()
+				// Serial. The cases share the parent fixture (upstream).
 				ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
 				defer cancel()
 				child := relayCommand(t, ctx, "127.0.0.1:0", upstream.address, t.TempDir(), flags...)

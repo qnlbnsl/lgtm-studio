@@ -7,6 +7,7 @@ import (
 )
 
 func TestMachineRoleCommands(t *testing.T) {
+	t.Parallel()
 	// Exercise every wire arm, including credential, checkout and Actions
 	// commands. A dedicated runner only accepts the explicit exceptions.
 	actions := (&linkv1.Command{}).ProtoReflect().Descriptor().Oneofs().ByName("action").Fields()

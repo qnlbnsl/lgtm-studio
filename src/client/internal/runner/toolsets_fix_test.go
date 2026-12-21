@@ -19,6 +19,7 @@ import (
 )
 
 func TestGuardLaunchWithEntireToolsetCatalog(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
 	}
@@ -82,6 +83,7 @@ func TestGuardLaunchWithEntireToolsetCatalog(t *testing.T) {
 }
 
 func TestToolsWaitOutsideGuardStartupBudget(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()

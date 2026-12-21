@@ -19,6 +19,7 @@ import (
 // attached folder that is gone, is not a Git repository or holds another repository, and the
 // fault says which of the three it is.
 func TestPackOfAFailedFolderSaysWhichFault(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestPackOfAFailedFolderSaysWhichFault(t *testing.T) {
 // TestFileLabelsRefusalKeepsItsSentence holds review m1 of issue 1718: a file-label command that
 // its folder refuses fails, and the client's log keeps the refusal's sentence.
 func TestFileLabelsRefusalKeepsItsSentence(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	h := newCommandHandler(nil, nil, nil, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
 	h.runner.labels = refusingLabels{folders.ErrOtherRepository}

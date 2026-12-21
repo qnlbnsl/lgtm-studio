@@ -9,6 +9,7 @@ import (
 )
 
 func TestOwnerTerminalContextRoundTrips(t *testing.T) {
+	t.Parallel()
 	context := &lgtmv1.OwnerShellContext{
 		Directory: "/test/worktree", Command: "sleep",
 		GitRef: &lgtmv1.OwnerShellContext_Branch{Branch: "main"},

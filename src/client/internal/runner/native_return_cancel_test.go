@@ -17,6 +17,7 @@ import (
 // lock that decides the Return. The keeper writes no Return, the program never runs the cancelled
 // message, the paste is erased from the editor, and the turn ends as cancelled.
 func TestNativeCancelDuringThePasteAbandonsTheReturn(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

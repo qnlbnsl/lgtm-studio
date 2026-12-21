@@ -184,6 +184,7 @@ func stageTwoIdle(agent *webv1.Agent) bool {
 // TestStageTwoExtrasStandIn proves the stand-in's steps of these checks, so that a paired check
 // that fails names the product and not the stand-in. It needs no database.
 func TestStageTwoExtrasStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{
 		stageTwoUsage(50000, 200000),

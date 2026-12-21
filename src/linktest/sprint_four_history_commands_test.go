@@ -23,6 +23,7 @@ const (
 )
 
 func TestServerAuthorityOnHistoryCommands(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("H3", parallel(testHistoryScans))
 	t.Run("H4", parallel(testHistoryRestart))

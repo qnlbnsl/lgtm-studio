@@ -28,6 +28,7 @@ import (
 // Its longest case, the replay at twenty-two hours and thirty minutes, took 17 seconds. The cases age their commands
 // in the database and wait for no limit of the product.
 func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("active scan", func(t *testing.T) {
 		t.Parallel()
@@ -97,6 +98,7 @@ func TestLinkCommandAttemptsAcrossReconnect(t *testing.T) {
 		{name: "no retry at the twenty-three hour cutoff", age: 23 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			testCompletedScanReplay(t, tc.age)
 		})
 	}
@@ -275,9 +277,16 @@ VALUES ($1, $2, 'scan_harnesses', $3, clock_timestamp(), $4, $1, true)`, id, f.i
 // identifier and watermark on a renewed attempt where the server still waits
 // for a result. The scan's inventory takes effect once, from one probe run.
 func TestSprintFiveCurrentReceiptReplay(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	t.Run("LostResult", func(t *testing.T) { testCurrentReceiptReplay(t, false) })
-	t.Run("LostAcknowledgement", func(t *testing.T) { testCurrentReceiptReplay(t, true) })
+	t.Run("LostResult", func(t *testing.T) {
+		t.Parallel()
+		testCurrentReceiptReplay(t, false)
+	})
+	t.Run("LostAcknowledgement", func(t *testing.T) {
+		t.Parallel()
+		testCurrentReceiptReplay(t, true)
+	})
 }
 
 func testCurrentReceiptReplay(t *testing.T, loseAck bool) {
@@ -387,6 +396,7 @@ func countPrior(priors []uint64, prior uint64) int {
 }
 
 func TestLinkRestartReplaysAfterDroppedResult(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	var firstRestart atomic.Pointer[linkv1.Command]
 	var dropped atomic.Bool
@@ -435,6 +445,7 @@ func TestLinkRestartReplaysAfterDroppedResult(t *testing.T) {
 }
 
 func TestLinkSameStreamApproval(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	for _, tc := range []struct {
 		name string
@@ -563,8 +574,10 @@ FOR EACH ROW EXECUTE FUNCTION linktest_age_command();
 }
 
 func TestLinkScanDoesNotDelayRestart(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("restart bypasses the queued scan", func(t *testing.T) {
+		t.Parallel()
 		restartAtRelay := make(chan struct{})
 		passRestart := make(chan struct{})
 		release := sync.OnceFunc(func() { close(passRestart) })
@@ -610,6 +623,7 @@ func TestLinkScanDoesNotDelayRestart(t *testing.T) {
 	})
 
 	t.Run("the queued scan follows completion on the same stream", func(t *testing.T) {
+		t.Parallel()
 		f := newCommandFixture(t, relayControls{})
 		_, leg := f.startApproved(t, 0)
 		f.probe.arm(t)
@@ -643,6 +657,7 @@ FROM link_commands WHERE machine_id=$1 AND action='scan_harnesses' AND id<>$2`, 
 }
 
 func TestLinkBusyScanExpiry(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newCommandFixture(t, relayControls{})
 	run, leg := f.startApproved(t, 0)

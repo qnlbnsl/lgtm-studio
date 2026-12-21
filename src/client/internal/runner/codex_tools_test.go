@@ -95,6 +95,7 @@ func codexOpen(steering bool) acpScript {
 // server. Codex starts a tool server with an empty environment and does not expand a reference, so
 // the ticket is its value. Codex gets no option of Claude Code.
 func TestCodexToolsSessionOptions(t *testing.T) {
+	t.Parallel()
 	const ticket = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket}
 	encode := func(s *acpSession) string {
@@ -153,6 +154,7 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 // thread item of the call that the turn reported. The owner's denial selects the adapter's cancel
 // option. A request that the runner cannot describe is refused at once with that option.
 func TestCodexToolsPermission(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	claudeMark := `{"toolCallId":"call-a","kind":"execute","status":"pending","_meta":{"claudeCode":{"mcpServer":{"name":"lgtm","source":"dynamic"}}}}`
 	// What the runner does with a request: allow it at once, hold it for the owner, or refuse it.
@@ -186,6 +188,7 @@ func TestCodexToolsPermission(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			for _, tools := range []bool{true, false} {
 				want := tc.want
 				if !tools && want == allow {
@@ -250,9 +253,11 @@ func TestCodexToolsPermission(t *testing.T) {
 // adapter advertises in its answer to initialize, and steers a running Codex turn with the method
 // _session/steering. A Codex adapter that does not advertise it gets the held-message rule.
 func TestCodexSteering(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("a message enters the running Codex turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		startCodexLead(t, f, dir, codexOpen(true).turn(runnerGoal).mark("first-read").
@@ -269,6 +274,7 @@ func TestCodexSteering(t *testing.T) {
 	})
 
 	t.Run("a Codex adapter without steering holds the message", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		startCodexLead(t, f, dir, codexOpen(false).turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -290,6 +296,7 @@ func TestCodexSteering(t *testing.T) {
 // missing from a hand-kept list. Approval now follows the start's own tool set. Codex asks about
 // one call by its identifier, or about the server when several calls wait.
 func TestCodexApprovesArchitectureTools(t *testing.T) {
+	t.Parallel()
 	offered := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}.names()
 	var calls codexCalls
 	for _, tool := range wantArchitectureTools {
@@ -350,6 +357,7 @@ func TestCodexApprovesArchitectureTools(t *testing.T) {
 // Codex approves every offered tool of every set by its call. A new tool that misses one of them
 // fails here, not in an owner's session.
 func TestToolInventoryHasNoDrift(t *testing.T) {
+	t.Parallel()
 	defined := map[string]bool{}
 	for _, definition := range toolDefinitions() {
 		name, _ := definition["name"].(string)

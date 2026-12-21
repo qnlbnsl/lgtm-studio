@@ -10,6 +10,7 @@ import (
 )
 
 func TestReadOnLinux(t *testing.T) {
+	// Serial. This case changes the shared procDir setting.
 	old := procDir
 	procDir = "testdata"
 	t.Cleanup(func() { procDir = old })
@@ -56,6 +57,7 @@ func TestReadOnLinux(t *testing.T) {
 }
 
 func TestReadLoadFailsWithoutFiles(t *testing.T) {
+	// Serial. This case changes the shared procDir setting.
 	old := procDir
 	procDir = t.TempDir()
 	t.Cleanup(func() { procDir = old })

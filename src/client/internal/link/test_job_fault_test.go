@@ -9,6 +9,7 @@ import (
 // TestTheReservedTestJobFaultIsRefused: the value 8 refused a folder by its attachment mark and is
 // reserved, so a report that carries it is refused (review of issue 2033).
 func TestTheReservedTestJobFaultIsRefused(t *testing.T) {
+	t.Parallel()
 	for fault, want := range map[linkv1.TestJobFault]bool{
 		linkv1.TestJobFault_TEST_JOB_FAULT_OTHER:                true,
 		linkv1.TestJobFault(8):                                  false,
@@ -26,6 +27,7 @@ func TestTheReservedTestJobFaultIsRefused(t *testing.T) {
 // every test report does, so the reserved value 8 and an unset fault are refused (review 2 of issue
 // 2033).
 func TestThePackReportRefusesTheReservedFault(t *testing.T) {
+	t.Parallel()
 	for fault, want := range map[linkv1.TestJobFault]bool{
 		linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED:      false,
 		linkv1.TestJobFault_TEST_JOB_FAULT_PREPARE_FAILED:   true,

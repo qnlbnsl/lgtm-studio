@@ -13,6 +13,7 @@ import (
 )
 
 func TestCIIsolationClientSockets(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TEST_CLIENT_SOCKETS") == "1" {
 		checkClientSockets(t)
 		return

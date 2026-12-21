@@ -18,11 +18,13 @@ import (
 )
 
 func TestTestRoleLossStopsPartialJobWithoutWaitingForServer(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not admit test jobs.")
 	}
 	for _, reason := range []string{"role", "approval"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			r, err := testrun.New(testrun.Options{StateDir: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
@@ -67,6 +69,7 @@ func TestTestRoleLossStopsPartialJobWithoutWaitingForServer(t *testing.T) {
 }
 
 func TestTestOnlyCommandsCannotReachRunnerOrCheckout(t *testing.T) {
+	t.Parallel()
 	prompt := sprint5Commands("/fixture/repo")[1]
 	store := keptCommandAfterRestart(t, prompt, prompt.GetPrompt().GetStartId())
 	f := newCommandFixture(t, store, nil, nil, nil)
@@ -114,6 +117,7 @@ func (b *roleBackupCalls) ListSessionBackupTargets(context.Context, *connect.Req
 }
 
 func TestAgentSideCallsFollowLiveRoleChanges(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		backups := &roleBackupCalls{started: make(chan struct{}, 4)}

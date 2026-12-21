@@ -35,6 +35,7 @@ func levelConfigUpdate(t *testing.T, mode string) acpFields {
 // SetLevel changes the mode of a living session during a turn and between turns, and the runner
 // sets back a mode above the agent's level with the note "mode set back" (s1-perm-C3).
 func TestSetLevelOnLivingSession(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	config := func(mode string) acpFields { return acpConfigResult(acpFixtureConfig(mode, "local", "medium")) }
 	script := acpAutoScript().turn(acpFixtureGoal).mark("turn").
@@ -109,6 +110,7 @@ func TestSetLevelOnLivingSession(t *testing.T) {
 
 // The runner admits SetLevel with a level, and hands it to a keeper with the agent it names.
 func TestSetLevelAdmission(t *testing.T) {
+	t.Parallel()
 	command := func(level linkv1.PermissionLevel) *linkv1.Command {
 		return &linkv1.Command{Id: "set-level", Action: &linkv1.Command_SetLevel{SetLevel: &linkv1.SetLevel{
 			AgentId: runnerAgent, StartId: runnerStart, Level: level,
@@ -131,6 +133,7 @@ func TestSetLevelAdmission(t *testing.T) {
 // SetLevel reaches a kept agent's session through its keeper, and the start's saved request takes
 // the level, so that a keeper that resumes the session after a handover applies it (s1-perm-C3).
 func TestKeeperSetsLevel(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("turn").
 		expect(acpSetConfigMethod, acpSelection("mode", "default")).
 		reply(acpConfigResult(acpFixtureConfig("default", "local", "medium"))).

@@ -15,6 +15,7 @@ import (
 )
 
 func TestRevisionTwoHandshakeFencesBeforeClose(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		closing, resumeClose := make(chan struct{}), make(chan struct{})
 		finishClose := sync.OnceFunc(func() { close(resumeClose) })

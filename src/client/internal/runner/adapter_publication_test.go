@@ -14,9 +14,11 @@ import (
 // between the two steps leaves a writable entry at the final name. A start
 // must refuse that entry, and the next description must finish or replace it.
 func TestAdapterCacheUnfinishedPublication(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("a writable entry with verified members is repaired", func(t *testing.T) {
+		t.Parallel()
 		f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 		launch := f.installForStart(t)
 		entry := filepath.Dir(launch.Program)
@@ -34,6 +36,7 @@ func TestAdapterCacheUnfinishedPublication(t *testing.T) {
 	})
 
 	t.Run("a writable entry with a changed member is replaced", func(t *testing.T) {
+		t.Parallel()
 		f := newAdapterPinFixture(t, build, "linux-x64.tar.gz")
 		launch := f.installForStart(t)
 		entry := filepath.Dir(launch.Program)

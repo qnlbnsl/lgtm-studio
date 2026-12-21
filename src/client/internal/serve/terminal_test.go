@@ -84,6 +84,7 @@ func input(stream *fakeStream, id string, offset uint64, text string) {
 // stream attaches the same shell with its kept output, the shell's end is a CallEnd with its exit
 // code, and a call for a terminal that the client does not hold gets NOT_FOUND.
 func TestTerminalCallsCarryAShell(t *testing.T) {
+	t.Parallel()
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -33,6 +33,7 @@ func readCount(scan *linkv1.ArchitectureScan) uint32 {
 }
 
 func TestSecondScanReusesTheFactsOfEveryFile(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	log := &openLog{}
@@ -68,6 +69,7 @@ func TestSecondScanReusesTheFactsOfEveryFile(t *testing.T) {
 }
 
 func TestAnEditRescansOneFile(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	first := scanFixture(t, root, Options{StateDir: state})
@@ -160,6 +162,7 @@ func cacheText(t *testing.T, state string) []byte {
 }
 
 func TestCacheHoldsNoPrivateTextAndNoPathOfTheMachine(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	scanFixture(t, root, Options{StateDir: state})
@@ -200,6 +203,7 @@ func TestCacheHoldsNoPrivateTextAndNoPathOfTheMachine(t *testing.T) {
 }
 
 func TestCacheKeepsOnlyTheNewestRecordsAndResults(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	for i := range keptRecords + 3 {
@@ -223,6 +227,7 @@ func TestCacheKeepsOnlyTheNewestRecordsAndResults(t *testing.T) {
 }
 
 func TestProbeComparesTheCheckoutWithAnEarlierScan(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 
@@ -305,6 +310,7 @@ func TestProbeComparesTheCheckoutWithAnEarlierScan(t *testing.T) {
 }
 
 func TestProbeListsAtMostTwentyChangedPaths(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	state := t.TempDir()
 	scan := scanFixture(t, root, Options{StateDir: state})

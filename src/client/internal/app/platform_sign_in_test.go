@@ -9,6 +9,7 @@ import (
 )
 
 func TestFetchedPlatformCredentialsAreMaskedFirst(t *testing.T) {
+	t.Parallel()
 	const document = `{"private_key":"fixture-cloud\nprivate-key"}`
 	const token = "fixture-cloud-bearer-token"
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { return nil, nil })

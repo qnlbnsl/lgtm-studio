@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkerUpgradeStatus(t *testing.T) {
+	t.Parallel()
 	const saved = `{"state":"ready","enrolled":true,"address":"https://server.invalid","machineId":"machine"}`
 	for _, tc := range []struct{ old, target, response, want string }{
 		{"1.0.9", "1.0.10", saved, upgradeRequired},
@@ -23,6 +24,7 @@ func TestWorkerUpgradeStatus(t *testing.T) {
 		{"1.0.9\nrun", "1.0.10", saved, ""},
 	} {
 		t.Run(tc.old+"-"+tc.target, func(t *testing.T) {
+			t.Parallel()
 			calls := 0
 			got, old, err := inspectWorker(tc.target, func(args []string) ([]byte, error) {
 				calls++
@@ -52,6 +54,7 @@ func TestWorkerUpgradeStatus(t *testing.T) {
 }
 
 func TestWorkerUpgradeCommand(t *testing.T) {
+	t.Parallel()
 	if _, err := command("1.2.3", []string{"upgrade"}, false); err == nil {
 		t.Fatal("upgrade exposed as an ordinary guest command")
 	}
@@ -73,6 +76,7 @@ func (e installerExit) Error() string { return "installer failed" }
 func (e installerExit) ExitCode() int { return int(e) }
 
 func TestWorkerBusyConsent(t *testing.T) {
+	t.Parallel()
 	args, err := installCommand("1.2.3", "1.2.4", []byte("payload"))
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +128,7 @@ func TestWorkerBusyConsent(t *testing.T) {
 }
 
 func TestWorkerBusyRequiresExactInstallerReply(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		stdout string
 		err    error

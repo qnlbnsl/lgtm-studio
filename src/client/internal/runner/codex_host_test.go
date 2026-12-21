@@ -15,6 +15,7 @@ import (
 // Issue 1852: Codex 0.172.0 runs every tool call through codex-code-mode-host, which it looks for
 // beside its own program. Each pinned Codex carries that program as a companion of its part.
 func TestCodexPinsCarryCodeModeHost(t *testing.T) {
+	t.Parallel()
 	for _, platform := range []adapterPlatform{
 		{OS: "linux", Arch: "amd64", GNU: true}, {OS: "linux", Arch: "arm64", GNU: true}, {OS: "darwin", Arch: "arm64"},
 	} {
@@ -34,6 +35,7 @@ func TestCodexPinsCarryCodeModeHost(t *testing.T) {
 }
 
 func TestCodexHostInstalledBesideCodex(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -94,6 +96,7 @@ func TestCodexHostInstalledBesideCodex(t *testing.T) {
 // otherwise the one beside its own program, so the Codex entry on Linux holds the bwrap of the
 // Codex release. macOS uses Seatbelt and gets none.
 func TestCodexEntryCarriesBubblewrapOnLinux(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{
 		"amd64": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
 		"arm64": "f5065eb8b9ddd9c89cac0ce79ed1aafab5841c7d9c3e73674c94724d6bf8f7c0",
@@ -123,6 +126,7 @@ func TestCodexEntryCarriesBubblewrapOnLinux(t *testing.T) {
 // Issue 1856: a Codex agent expects rg, which Codex's own package ships. The client pins the same
 // ripgrep archives as Codex 0.172.0 (scripts/codex_package/rg), in an entry that holds only rg.
 func TestCodexPinsCarryRipgrep(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{
 		"linux/amd64":  "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c",
 		"linux/arm64":  "a740b91c82eaf9914cfedd353572f2791cbe0162c84101ee0951058f4dcbc90d",

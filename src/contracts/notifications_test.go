@@ -9,6 +9,7 @@ import (
 )
 
 func TestNotificationEmailContract(t *testing.T) {
+	t.Parallel()
 	settings := (&lgtmv1.NotificationSettings{}).ProtoReflect().Descriptor()
 	request := (&lgtmv1.SetNotificationSettingsRequest{}).ProtoReflect().Descriptor()
 	email := settings.Fields().ByName("email")

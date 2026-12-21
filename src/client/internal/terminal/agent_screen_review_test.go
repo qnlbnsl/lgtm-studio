@@ -11,11 +11,13 @@ import (
 )
 
 func TestAgentInputRecoversWhenKeysLeaveTheEditorEmpty(t *testing.T) {
+	t.Parallel()
 	for name, key := range map[string]string{
 		"up": "\x1b[A", "down": "\x1b[B", "tab": "\t", "redraw": "\x0c", "interrupt": "\x03", "search": "\x12",
 		"two arrows": "\x1b[A\x1b[B", "OSC answer": "\x1b]10;rgb:ff/ff/ff\x1b\\", "DCS answer": "\x1bP1$r0m\x1b\\",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			a := reviewAgentTerminal()
 			h := &AgentHost{k: &keeper{agent: a}}
 			a.noteOwnerInput([]byte(key))
@@ -32,6 +34,7 @@ func TestAgentInputRecoversWhenKeysLeaveTheEditorEmpty(t *testing.T) {
 }
 
 func TestAgentQuietEditorWaitRestartsOnKeysAndUnknownScreens(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte("\t"))
@@ -49,6 +52,7 @@ func TestAgentQuietEditorWaitRestartsOnKeysAndUnknownScreens(t *testing.T) {
 }
 
 func TestAgentQuietEditorDoesNotReleaseAKnownWhitespaceDraft(t *testing.T) {
+	t.Parallel()
 	for _, keys := range []string{" \x01", " \x1b[D", "\x7f \x01"} {
 		a := reviewAgentTerminal()
 		h := &AgentHost{k: &keeper{agent: a}}
@@ -61,6 +65,7 @@ func TestAgentQuietEditorDoesNotReleaseAKnownWhitespaceDraft(t *testing.T) {
 }
 
 func TestAgentQuietEditorForgetsClearedWhitespace(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte(" "))
@@ -75,6 +80,7 @@ func TestAgentQuietEditorForgetsClearedWhitespace(t *testing.T) {
 }
 
 func TestAgentQuietEditorForgetsASpaceThatTheOwnerErased(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte(" "))
@@ -93,6 +99,7 @@ func TestAgentQuietEditorForgetsASpaceThatTheOwnerErased(t *testing.T) {
 }
 
 func TestAgentClearsARestoredPromptOnce(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +127,7 @@ func TestAgentClearsARestoredPromptOnce(t *testing.T) {
 }
 
 func TestAgentDoesNotClearTextThatTheKeeperTypedAgain(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +149,7 @@ func TestAgentDoesNotClearTextThatTheKeeperTypedAgain(t *testing.T) {
 }
 
 func TestRestoredInputMatchesOnlyTheWholePrompt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		drawn, prompt string
 		want          bool
@@ -163,6 +172,7 @@ func TestRestoredInputMatchesOnlyTheWholePrompt(t *testing.T) {
 }
 
 func TestAgentDoesNotClearMatchingTextAfterOwnerInput(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -199,6 +209,7 @@ func reviewEmptyEditor() []byte {
 }
 
 func TestAgentDoesNotDeliverInsideAnOwnerPaste(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	for _, frame := range []string{"\x1b", "[20", "0~first chunk\n", "next chunk\x1b[2", "01"} {
@@ -216,6 +227,7 @@ func TestAgentDoesNotDeliverInsideAnOwnerPaste(t *testing.T) {
 }
 
 func TestAgentCanDeliverAfterAnIsolatedEscape(t *testing.T) {
+	t.Parallel()
 	a := reviewAgentTerminal()
 	h := &AgentHost{k: &keeper{agent: a}}
 	a.noteOwnerInput([]byte("\x1b"))

@@ -26,6 +26,7 @@ import (
 )
 
 func TestRevisionTwoTerminalHistory(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, tc := range []struct {
 		name    string
 		prepare func(*testing.T, *runPeerFixture)
@@ -100,6 +101,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				dials := countRecoveryDials(t)
@@ -133,6 +135,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 	}
 
 	t.Run("hole after store inspection preserves confirmed rows", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		for range 4 {
@@ -155,6 +158,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 	})
 
 	t.Run("confirmed corrupt prefix is skipped", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t, []byte{1, 0xff}, fixtureFactsPayload(t, "required"))
@@ -177,6 +181,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 	})
 
 	t.Run("last legal event drains", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t)
@@ -226,6 +231,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 			name = "verified revision refusal"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				f.seed(t, fixtureFactsPayload(t, "saved"))
@@ -257,6 +263,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 	}
 
 	t.Run("nonterminal handshake faults retry", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t)
@@ -309,6 +316,7 @@ func TestRevisionTwoTerminalHistory(t *testing.T) {
 }
 
 func testRecoveryWriteFence(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)

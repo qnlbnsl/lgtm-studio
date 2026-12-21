@@ -89,6 +89,7 @@ func signInsOf(ctx context.Context, signIns lgtmv1connect.SignInServiceClient) [
 // Building the real client and the stand-in takes most of this check's time; the attempt itself
 // takes a few seconds.
 func TestSignInAttemptThroughTheTerminal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)

@@ -25,6 +25,7 @@ import (
 // The case starts a real client and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_transcript.go.
 func TestInteractiveLeadReportsBothTerminalTurns(t *testing.T) {
+	t.Parallel()
 	const goal = "The keeper types the first prompt."
 	const owner = "Continue the terminal transcript check."
 	f := newInteractiveFixture(t)

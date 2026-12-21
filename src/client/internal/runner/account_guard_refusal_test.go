@@ -13,6 +13,7 @@ import (
 )
 
 func TestStartAccountGuardRefusal(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	program := filepath.Join(root, "adapter")
 	companion := filepath.Join(root, adapterCompanionName)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestAppendReadAndReopen(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	changed := s.Changed()
@@ -71,6 +72,7 @@ func TestAppendReadAndReopen(t *testing.T) {
 }
 
 func TestAckRemovesUpToNumber(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for _, p := range []string{"aa", "bbb", "cccc", "d"} {
@@ -111,6 +113,7 @@ func TestAckRemovesUpToNumber(t *testing.T) {
 }
 
 func TestAckRefusesAhead(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for i := 0; i < 3; i++ {
@@ -178,6 +181,7 @@ func TestAckRefusesAhead(t *testing.T) {
 }
 
 func TestAppendRefusesWhenFull(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{MaxEvents: 2, MaxBytes: 10, MaxEventBytes: 6})
 	if _, err := s.Append(bytes.Repeat([]byte{'a'}, 7)); !errors.Is(err, ErrEventTooLarge) {
@@ -275,6 +279,7 @@ func TestAppendRefusesWhenFull(t *testing.T) {
 }
 
 func TestConcurrentAppendsAreUnique(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	const workers, each = 8, 25
@@ -317,6 +322,7 @@ func TestConcurrentAppendsAreUnique(t *testing.T) {
 }
 
 func TestReadPayloadsSurviveGrowth(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{MaxEvents: 100000, MaxBytes: 1 << 30})
 	if _, err := s.Append([]byte("first payload")); err != nil {

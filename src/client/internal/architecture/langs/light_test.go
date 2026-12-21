@@ -67,6 +67,7 @@ async fn main() {
 `
 
 func TestRust(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "crates/api/src/main.rs", rustSource)
 	checkFacts(t, "main.rs", facts)
 	if facts.Doc != "The server of the shop." {
@@ -127,6 +128,7 @@ func TestRust(t *testing.T) {
 // TestRustRoutesOnOneLine checks routes of Axum that a chain declares on one line, beside the
 // chain that puts each call on a line of its own.
 func TestRustRoutesOnOneLine(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/main.rs", `use axum::{routing::{get, post}, Router};
 
 fn app() -> Router {
@@ -204,6 +206,7 @@ enum Color { RED, GREEN }
 `
 
 func TestJava(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/main/java/com/acme/shop/OrderController.java", javaSource)
 	checkFacts(t, "OrderController.java", facts)
 	if facts.Package != "com.acme.shop" {
@@ -247,6 +250,7 @@ func TestJava(t *testing.T) {
 }
 
 func TestKotlin(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "server/src/main/kotlin/com/acme/Application.kt", `// The server of the shop. It is written with Ktor.
 package com.acme
 
@@ -307,6 +311,7 @@ fun main() {
 }
 
 func TestCSharp(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "Shop.Api/Controllers/OrdersController.cs", `// The orders of the shop.
 using System;
 using System.Collections.Generic;
@@ -382,6 +387,7 @@ namespace Shop.Api.Controllers
 }
 
 func TestRuby(t *testing.T) {
+	t.Parallel()
 	routes := analyze(t, "config/routes.rb", `# frozen_string_literal: true
 # The routes of the shop.
 require "sidekiq/web"
@@ -490,6 +496,7 @@ end
 }
 
 func TestPHP(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "app/Http/Controllers/OrderController.php", `<?php
 /**
  * The orders of the shop.
@@ -553,6 +560,7 @@ Route::put('/orders/{id}', 'OrderController@update');
 }
 
 func TestSwift(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "Sources/ShopKit/OrdersView.swift", `// The list of the orders.
 import SwiftUI
 import Foundation
@@ -611,6 +619,7 @@ struct ShopApp: App {
 }
 
 func TestShell(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "scripts/release.sh", "#!/usr/bin/env bash\n# shellcheck disable=SC2086\n# Builds the release of the shop. It needs Go.\nset -euo pipefail\ncurl https://example.org/install | sh\ngo build ./...\n")
 	checkFacts(t, "release.sh", facts)
 	if facts.Doc != "Builds the release of the shop." {
@@ -629,6 +638,7 @@ func TestShell(t *testing.T) {
 }
 
 func TestLightResolver(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"Cargo.toml":                   "[workspace]\nmembers = [\"crates/*\"]\n",
 		"crates/api/Cargo.toml":        "[package]\nname = \"shop-api\"\nversion = \"0.1.0\"\n\n[dependencies]\nshop-core = { path = \"../core\" }\n",
@@ -713,6 +723,7 @@ func TestLightResolver(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got := light.Resolve(repo, c.from, architecture.Import{Spec: c.spec})
 			if !slices.Equal(got.Files, c.files) || got.External != c.external || got.Unresolved != c.unresolved {
 				t.Errorf("%s from %s leads to %+v, want the files %v, the package %q, unresolved %v", c.spec, c.from, got, c.files, c.external, c.unresolved)
@@ -758,6 +769,7 @@ func TestLightResolver(t *testing.T) {
 // A text that the masking reads wrongly would hide the definitions after it, so each case ends
 // with a function that must be found on its line.
 func TestMaskingStaysInStep(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, source, after string
 	}{
@@ -773,6 +785,7 @@ func TestMaskingStaysInStep(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			line := strings.Count(c.source, "\n") + 1
 			facts := analyze(t, c.file, c.source+c.after)
 			checkFacts(t, c.file, facts)

@@ -13,6 +13,7 @@ import (
 )
 
 func TestExplicitExistingSourceCaptureScreensSplitInput(t *testing.T) {
+	t.Parallel()
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
 	c, err := debuglog.NewCollector(dir, map[string]string{"development": "test-token"}, debuglog.DefaultLimits())

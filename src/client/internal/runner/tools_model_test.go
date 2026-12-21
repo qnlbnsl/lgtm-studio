@@ -8,6 +8,7 @@ import (
 )
 
 func TestModelToolClassificationAndContinuation(t *testing.T) {
+	t.Parallel()
 	r, refusal := toolRequest("start_worker", json.RawMessage(`{"role":"builder","task":"Inspect the interface.","work_area":"backend","complexity":"low","complexity_reason":"A bounded inspection.","required_capabilities":["read_only_scouting"],"user_model_grant_id":"grant"}`))
 	if refusal != "" || r.GetStartWorker().GetWorkArea() != v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND || r.GetStartWorker().GetComplexityReason() == "" || len(r.GetStartWorker().GetRequiredCapabilities()) != 1 || r.GetStartWorker().GetUserModelGrantId() != "grant" {
 		t.Fatalf("classification was dropped: %v, %s", r, refusal)
@@ -23,6 +24,7 @@ func TestModelToolClassificationAndContinuation(t *testing.T) {
 }
 
 func TestModelToolsDoNotAdvertiseAgentOverrides(t *testing.T) {
+	t.Parallel()
 	for _, d := range toolDefinitions() {
 		if d["name"] != "start_worker" && d["name"] != "start_project" {
 			continue

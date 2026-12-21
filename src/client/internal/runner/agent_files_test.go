@@ -96,6 +96,7 @@ func onePage(files ...*linkv1.AgentFile) [][]*linkv1.AgentFile { return [][]*lin
 func noGap(int) time.Duration { return time.Millisecond }
 
 func TestManagedFilesReceiptFollowsThePreparedProfile(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []struct{ harness, path, content, want string }{
 		{claudeHarness, "settings.json", `{"language":"French"}`, "French"},
 		{codexHarness, "config.toml", codexHomeConfig + "verbosity = \"low\"\n", `verbosity = "low"`},
@@ -103,6 +104,7 @@ func TestManagedFilesReceiptFollowsThePreparedProfile(t *testing.T) {
 		{antigravityHarness, antigravitySettings, `{"colorScheme":"dark"}`, `"colorScheme":"dark"`},
 	} {
 		t.Run(fixture.harness, func(t *testing.T) {
+			t.Parallel()
 			files := []*linkv1.AgentFile{{Path: fixture.path, Content: []byte(fixture.content)}}
 			req := filesStart(fixture.harness, files)
 			for range 2 {
@@ -144,6 +146,7 @@ func TestManagedFilesReceiptFollowsThePreparedProfile(t *testing.T) {
 // TestStartFilesArriveInPagesAndAreChecked checks rule 23: the files of a start arrive in pages of at
 // most 256 KiB, are checked against files_sha256, and every failure is "instructions missing".
 func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {
+	t.Parallel()
 	big := func(path string) *linkv1.AgentFile {
 		return &linkv1.AgentFile{Path: path, Content: bytes.Repeat([]byte("a"), 200<<10)}
 	}
@@ -156,6 +159,7 @@ func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {
 	all := slices.Concat(pages...)
 
 	t.Run("three pages", func(t *testing.T) {
+		t.Parallel()
 		double := &startFilesDouble{pages: pages, fail: map[uint32]error{1: connect.NewError(connect.CodeUnavailable, errors.New("away"))}}
 		files, err := fetchAgentFiles(t.Context(), double, filesStart(claudeHarness, all), signInTestStart, noGap)
 		if err != nil {
@@ -170,6 +174,7 @@ func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {
 	})
 
 	t.Run("a start without a hash fetches nothing", func(t *testing.T) {
+		t.Parallel()
 		double := &startFilesDouble{pages: pages}
 		request := signInStartRequest(claudeHarness, nil)
 		files, err := fetchAgentFiles(t.Context(), double, request, signInTestStart, noGap)
@@ -194,6 +199,7 @@ func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {
 		"a final refusal":               {claudeHarness, onePage(settings), nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("gone"))},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			want := c.want
 			if want == nil {
 				want = slices.Concat(c.pages...)
@@ -217,6 +223,7 @@ func TestStartFilesArriveInPagesAndAreChecked(t *testing.T) {
 // program at 0700; the owned paths are replaced, an owned file that the start lacks is removed, and
 // the rest of the folder stays. A link that an agent planted never leads a write outside.
 func TestAgentFilesAreWrittenIntoTheHarnessFolder(t *testing.T) {
+	t.Parallel()
 	home := filepath.Join(t.TempDir(), "home")
 	outside := t.TempDir()
 	if os.Mkdir(home, 0o700) != nil {
@@ -296,8 +303,10 @@ func TestAgentFilesAreWrittenIntoTheHarnessFolder(t *testing.T) {
 }
 
 func TestReservedSkillPathsAreRejectedBeforeClearingOldSkills(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"SKILL.md/guide.txt", "skill.md/guide.txt", "Skill.MD"} {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
 			home := t.TempDir()
 			old := filepath.Join(home, "skills", "old", "SKILL.md")
 			if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
@@ -330,6 +339,7 @@ func TestReservedSkillPathsAreRejectedBeforeClearingOldSkills(t *testing.T) {
 // tool servers of mcp.json and the start's skills, and a start whose files name a secret fetches its
 // value once, masks it first and carries it only in memory.
 func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
+	t.Parallel()
 	mcp := `{"mcpServers":{"docs":{"command":"/opt/docs","args":["--stdio"],"env":{"TOKEN":"${LGTM_SECRET_DOCS}"}},` +
 		`"tracker":{"type":"http","url":"https://tracker.example/mcp","headers":{"Authorization":"Bearer ${LGTM_SECRET_DOCS}"}}}}`
 	files := []*linkv1.AgentFile{
@@ -344,6 +354,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 	}
 
 	t.Run("a Claude Code start", func(t *testing.T) {
+		t.Parallel()
 		double := &startFilesDouble{pages: onePage(files...), secrets: []*linkv1.StartSecret{{Variable: "LGTM_SECRET_DOCS", Value: "planted-docs-value"}}}
 		r, state := newRunner(t, double)
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
@@ -384,6 +395,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 	})
 
 	t.Run("a start without agent files keeps none of an earlier start", func(t *testing.T) {
+		t.Parallel()
 		r, state := newRunner(t, &startFilesDouble{})
 		home := filepath.Join(state, "harness-homes", signInTestAgent)
 		_ = os.MkdirAll(filepath.Join(home, "skills", "old"), 0o700)
@@ -401,6 +413,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 	})
 
 	t.Run("a start whose files name no secret fetches none", func(t *testing.T) {
+		t.Parallel()
 		plain := []*linkv1.AgentFile{{Path: "settings.json", Content: []byte("{}")}}
 		double := &startFilesDouble{pages: onePage(plain...)}
 		r, _ := newRunner(t, double)
@@ -414,6 +427,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 	})
 
 	t.Run("a Codex start gets the server's config.toml", func(t *testing.T) {
+		t.Parallel()
 		config := []*linkv1.AgentFile{{Path: "config.toml", Content: []byte("cli_auth_credentials_store = \"file\"\n[mcp_servers.docs]\ncommand = \"/opt/docs\"\n")}}
 		r, state := newRunner(t, &startFilesDouble{pages: onePage(config...)})
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
@@ -432,6 +446,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 		"a secret of a refused name":     {pages: onePage(files...), secrets: []*linkv1.StartSecret{{Variable: "PATH", Value: "x"}}},
 	} {
 		t.Run(name+" fail the start", func(t *testing.T) {
+			t.Parallel()
 			r, _ := newRunner(t, double)
 			l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
 			if reason := r.prepareSignIn(t.Context(), l, filesStart(claudeHarness, files)); reason != linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING {
@@ -445,6 +460,7 @@ func TestStartPreparesAgentFilesBeforeItsLaunch(t *testing.T) {
 // with agent files opens its session with the source user, keeps strictMcpConfig and LGTM Studio's
 // inline settings, and names lgtm and each tool server of mcp.json in session/new.
 func TestClaudeSessionReadsUserSettingsAndTheStartsServers(t *testing.T) {
+	t.Parallel()
 	servers, err := agentFileServers([]*linkv1.AgentFile{{Path: "mcp.json", Content: []byte(
 		`{"mcpServers":{"docs":{"type":"stdio","command":"/opt/docs","args":["--stdio"],"env":{"TOKEN":"${LGTM_SECRET_DOCS}"}},` +
 			`"tracker":{"type":"http","url":"https://tracker.example/mcp","headers":{"Authorization":"Bearer ${LGTM_SECRET_DOCS}"}}}}`)}})
@@ -524,6 +540,7 @@ func TestClaudeSessionReadsUserSettingsAndTheStartsServers(t *testing.T) {
 // TestStartReportAcceptsTheStartsServersAndSkills checks rule 27: the start report is clean when its
 // tool servers are lgtm and those of mcp.json, and its skills the built-ins and the start's skills.
 func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
+	t.Parallel()
 	signIn := &harnessSignIn{Servers: []acpMCPServer{{Name: "docs", Command: "/opt/docs"}}, Skills: []string{"team-rules"}}
 	build := buildACPFixture(t)
 	run := func(t *testing.T, report acpStartReport, want linkv1.TurnOutcome) {
@@ -548,22 +565,26 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 		requireACPTurnRefused(t, f.ctx, session, terminal, recorded, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED)
 	}
 	t.Run("the start's server and skill", func(t *testing.T) {
+		t.Parallel()
 		report := acpCleanReport(acpHeldPlaceholder)
 		report.Servers = []acpFields{{"name": "lgtm", "status": "connected"}, {"name": "docs", "status": "connected"}}
 		report.Skills = append(report.Skills, "team-rules")
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	})
 	t.Run("a server that the start does not name", func(t *testing.T) {
+		t.Parallel()
 		report := acpCleanReport(acpHeldPlaceholder)
 		report.Servers = []acpFields{{"name": "owners-server", "status": "connected"}}
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
 	})
 	t.Run("a synced skill with the same name as a managed skill", func(t *testing.T) {
+		t.Parallel()
 		report := acpCleanReport(acpHeldPlaceholder)
 		report.Skills = append(report.Skills, "anthropic-skills:team-rules")
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
 	})
 	t.Run("a skill that the start does not have", func(t *testing.T) {
+		t.Parallel()
 		report := acpCleanReport(acpHeldPlaceholder)
 		report.Skills = append(report.Skills, "owners-skill")
 		run(t, report, linkv1.TurnOutcome_TURN_OUTCOME_FAILED)
@@ -574,6 +595,7 @@ func TestStartReportAcceptsTheStartsServersAndSkills(t *testing.T) {
 // the pinned releases, Claude Code adapter 0.113.0 and Codex 0.172.0 with its adapter 2.12.1. Each
 // fact names where it was read; the client's constants must agree with it.
 func TestPinnedHarnessesReadTheAgentFiles(t *testing.T) {
+	t.Parallel()
 	// Claude Code reads settings.json and skills of CLAUDE_CONFIG_DIR with the source user. The
 	// adapter's companion maps each source of settingSources to its folder (`allowedSources:
 	// (e.settingSources ?? ...).map(...)`), and the project source would read the repository's

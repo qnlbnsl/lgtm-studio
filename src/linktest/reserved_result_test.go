@@ -25,6 +25,7 @@ import (
 const reservedResultMarker = "linktest-reserved-result-canary-7c1982b1"
 
 func TestLinkReservedCommandResult(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	logs := &diagnostics{marker: reservedResultMarker}
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword, Log: logs})

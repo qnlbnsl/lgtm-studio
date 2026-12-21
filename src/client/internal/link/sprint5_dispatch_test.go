@@ -182,34 +182,53 @@ func sprint5DispatchLocksFree(filter *OutgoingFilter, store *Store) bool {
 }
 
 func TestSprint5DispatchReceipts(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for i, name := range []string{"start", "prompt", "cancel", "stop", "description", "creation"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testSprint5CommandRetry(t, i) })
 		})
 	}
 	t.Run("declines", testSprint5CommandDeclines)
-	t.Run("outer frame cap", func(t *testing.T) { synctest.Test(t, testSprint5OversizeFrame) })
-	t.Run("unsafe checkout", func(t *testing.T) { synctest.Test(t, testSprint5UnsafeCheckout) })
+	t.Run("outer frame cap", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
+		synctest.Test(t, testSprint5OversizeFrame)
+	})
+	t.Run("unsafe checkout", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
+		synctest.Test(t, testSprint5UnsafeCheckout)
+	})
 	t.Run("initial goal cancellation", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5InitialCancellation(t, 0) })
 	})
 	// Review of sprint 6 integration, finding 6: a resumed start opens with a later turn, and the
 	// cancellation of that turn still commits its receipt after the start's receipt.
 	t.Run("initial goal cancellation of a resumed start", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testSprint5InitialCancellation(t, 7) })
 	})
-	t.Run("occupied background slots", func(t *testing.T) { synctest.Test(t, testSprint5OccupiedCommands) })
+	t.Run("occupied background slots", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
+		synctest.Test(t, testSprint5OccupiedCommands)
+	})
 	for _, name := range []string{"expired before publication", "root moved before publication", "ambiguous publication"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testSprint5RepositoryBoundary(t, name) })
 		})
 	}
-	t.Run("report survived receipt commit failure", func(t *testing.T) { synctest.Test(t, testSprint5CommandRecovery) })
+	t.Run("report survived receipt commit failure", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
+		synctest.Test(t, testSprint5CommandRecovery)
+	})
 }
 
 func TestSprint5RepositoryCreationExpiry(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, name := range []string{"published_before_expiry", "unpublished_at_expiry", "shutdown_after_publication"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testSprint5RepositoryCreationExpiry(t, name) })
 		})
 	}
@@ -500,8 +519,10 @@ func sprint5ActionReport(run string, cmd *linkv1.Command) *linkv1.Event {
 }
 
 func testSprint5CommandDeclines(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, name := range []string{"waiting", "expired", "wrong exact target", "malformed and oversize"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newSprint5Peer(t)
 				store := mustCreate(t, f.opts.Folder, StoreOptions{})
@@ -943,6 +964,7 @@ func testSprint5CommandRecovery(t *testing.T) {
 }
 
 func TestDescriptionsRunAcrossHarnesses(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, testDescriptionsRunAcrossHarnesses)
 }
 

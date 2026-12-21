@@ -19,6 +19,7 @@ import (
 // a client, a lead, a builder and a reviewer, so it takes longer than 20 seconds on a loaded host;
 // it waits for no limit of the product.
 func TestPartThreeBReview(t *testing.T) {
+	t.Parallel()
 	const changes = "Fix the off-by-one in the lexer's last token."
 	f := newPartThreeBCodexFixture(t)
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {

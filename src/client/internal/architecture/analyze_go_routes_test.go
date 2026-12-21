@@ -8,6 +8,7 @@ import (
 // TestGoAnalyzerFindsVerbRoutesOfGinEchoAndChi checks the routes that the web frameworks gin, echo
 // and chi declare with a method of their own per verb, in groups and in a chi sub-router.
 func TestGoAnalyzerFindsVerbRoutesOfGinEchoAndChi(t *testing.T) {
+	t.Parallel()
 	source := `package server
 
 import (

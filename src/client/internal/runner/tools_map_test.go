@@ -13,6 +13,7 @@ import (
 // list map_find, map_show and map_path only when the server started them with map_tools, that no
 // other set lists them, and that no start but the dedicated agent lists an architecture_ tool.
 func TestMapToolsAreListedOnlyForStartsThatHaveThem(t *testing.T) {
+	t.Parallel()
 	lead := linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	worker := linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 	starts := map[string]struct {
@@ -73,6 +74,7 @@ func TestMapToolsAreListedOnlyForStartsThatHaveThem(t *testing.T) {
 // TestMapToolsSendOnlyTheirLookups checks the requests of the map tools: each is the lookup of its
 // kind, and none reads source, overviews, files or writes.
 func TestMapToolsSendOnlyTheirLookups(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		tool, arguments string
 		kind            linkv1.ArchitectureLookupKind
@@ -114,6 +116,7 @@ func TestMapToolsSendOnlyTheirLookups(t *testing.T) {
 // tools reaches the link with a lookup and with nothing else of the Architecture tool, and a
 // builder without them reaches nothing.
 func TestMapToolsRelayOnlyLookupsOverTheSocket(t *testing.T) {
+	t.Parallel()
 	const agent, start, run = "agent-builder", "start-builder", "run-builder"
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_Architecture{Architecture: &linkv1.ArchitectureToolResult{Text: "From the saved map drawn at commit 1234567890ab."}}},

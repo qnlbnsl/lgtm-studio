@@ -21,6 +21,7 @@ import (
 
 // Starting the client and its stand-in agent can take more than 20 seconds on a loaded host.
 func TestDesignFileReportsTheCheckoutFonts(t *testing.T) {
+	// Serial. This case changes the process environment.
 	initial := restHDesignBytes(1)
 	edited := restHDesignBytes(2)
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

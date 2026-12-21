@@ -36,6 +36,7 @@ const (
 const outputInvalidFrameDiagnostic = "The agent returned an invalid protocol frame."
 
 func TestSprint5ControlReplyBudget(t *testing.T) {
+	t.Parallel()
 	sessionResult := func(t *testing.T, count, lastLabelBytes int) []byte {
 		t.Helper()
 		choices, models := largeDescriptionModels(count)
@@ -57,6 +58,7 @@ func TestSprint5ControlReplyBudget(t *testing.T) {
 	}
 
 	t.Run("fitting_reply_credit", func(t *testing.T) {
+		t.Parallel()
 		// This result also fits the budget, and it exceeds a flat 56-kibibyte record cap.
 		result := sessionResult(t, 215, 107)
 		var sink outputCreditProbe
@@ -82,6 +84,7 @@ func TestSprint5ControlReplyBudget(t *testing.T) {
 	})
 
 	t.Run("above_budget_refused", func(t *testing.T) {
+		t.Parallel()
 		result := sessionResult(t, 234, 107)
 		if len(result) != outputBudget+1 {
 			t.Fatal("the session result fixture was not one byte over the budget")
@@ -94,6 +97,7 @@ func TestSprint5ControlReplyBudget(t *testing.T) {
 }
 
 func TestSprint5StopDrainsDecodedText(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -183,7 +187,9 @@ func TestSprint5StopDrainsDecodedText(t *testing.T) {
 }
 
 func TestSprint5OutputAllocatedBudget(t *testing.T) {
+	t.Parallel()
 	t.Run("text backing capacity and overlapping growth", func(t *testing.T) {
+		t.Parallel()
 		var recorded outputEventRecorder
 		sender := outputSender{ctx: t.Context(), opts: outputFixtureOptions(&recorded), credit: outputWorkspace}
 		// The decoder holds these reservations during streaming. Measure the
@@ -240,6 +246,7 @@ func TestSprint5OutputAllocatedBudget(t *testing.T) {
 	})
 
 	t.Run("completed tool state", func(t *testing.T) {
+		t.Parallel()
 		var recorded outputEventRecorder
 		sender := outputSender{ctx: t.Context(), opts: outputFixtureOptions(&recorded), credit: outputWorkspace}
 		title := strings.Repeat("x", 512)
@@ -273,6 +280,7 @@ func TestSprint5OutputAllocatedBudget(t *testing.T) {
 }
 
 func TestSprint5IgnoredFieldSharesOutputCredit(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -322,6 +330,7 @@ func TestSprint5IgnoredFieldSharesOutputCredit(t *testing.T) {
 }
 
 func TestSprint5TextRequiresJSONRPCVersion(t *testing.T) {
+	t.Parallel()
 	frame := outputTextFrame("text without a validated version")
 	for _, test := range []struct {
 		name, frame string
@@ -330,6 +339,7 @@ func TestSprint5TextRequiresJSONRPCVersion(t *testing.T) {
 		{"wrong version after text", strings.TrimSuffix(strings.Replace(frame, `"jsonrpc":"2.0",`, "", 1), "}\n") + `,"jsonrpc":"1.0"}` + "\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			sink := new(outputCreditProbe)
 			err := readACPFrame(t.Context(), bufio.NewReaderSize(strings.NewReader(test.frame), 16), outputSession, sink)
 			if err == nil || err.Error() != outputInvalidFrameDiagnostic {
@@ -345,7 +355,9 @@ func TestSprint5TextRequiresJSONRPCVersion(t *testing.T) {
 var outputItemID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func TestSprint5OutputLimits(t *testing.T) {
+	t.Parallel()
 	t.Run("timer and character rollover", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -380,6 +392,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 	})
 
 	t.Run("exact limits and visible records", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -448,6 +461,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 	})
 
 	t.Run("unknown tool status", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -467,6 +481,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 	})
 
 	t.Run("decoder credit and preflight profile", func(t *testing.T) {
+		t.Parallel()
 		for _, test := range []struct {
 			name      string
 			frame     string
@@ -485,6 +500,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 			{"malformed suffix", outputHead + "accepted prefix" + "\"} broken\n", "accepted prefix", true, 0},
 		} {
 			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
 				sink := new(outputCreditProbe)
 				input := &countedOutputReader{
 					Reader: strings.NewReader(test.frame),
@@ -508,6 +524,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 	})
 
 	t.Run("malformed suffix drains before teardown report", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -537,6 +554,7 @@ func TestSprint5OutputLimits(t *testing.T) {
 	})
 
 	t.Run("offset uses the filtered byte count", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -563,10 +581,13 @@ func TestSprint5OutputLimits(t *testing.T) {
 }
 
 func TestSprint5FullBuffer(t *testing.T) {
+	t.Parallel()
 	t.Run("stop bypasses blocked numbering", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testOutputPressure(t, true) })
 	})
 	t.Run("acknowledgement resumes a valid large update", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testOutputPressure(t, false) })
 	})
 }
@@ -931,6 +952,7 @@ func requireOutputText(t *testing.T, events []*linkv1.Event, want string, pieces
 }
 
 func TestSprint5LargeVisibleRecords(t *testing.T) {
+	t.Parallel()
 	for _, readerSize := range []int{4096, 8192} {
 		for _, recordSize := range []int{12_000, 30_000} {
 			for _, permission := range []bool{false, true} {
@@ -939,6 +961,7 @@ func TestSprint5LargeVisibleRecords(t *testing.T) {
 					kind = "permission request"
 				}
 				t.Run(fmt.Sprintf("%s/%d bytes/%d reader", kind, recordSize, readerSize), func(t *testing.T) {
+					t.Parallel()
 					const title = "Fixture tool title"
 					const tool = `"toolCallId":"fixture-tool","title":"` + title + `","status":"in_progress","rawOutput":"%s"`
 					format := outputUpdate(`{"sessionUpdate":"tool_call",` + tool + `}`)
@@ -976,12 +999,14 @@ func TestSprint5LargeVisibleRecords(t *testing.T) {
 }
 
 func TestSprint5ToolSlotPressure(t *testing.T) {
+	t.Parallel()
 	const omittedDiagnostic = "The agent returned an unknown tool status."
 	call := func(index int, kind, status string) string {
 		return outputUpdate(fmt.Sprintf(`{"sessionUpdate":%q,"toolCallId":"fixture-tool-%d","title":"Fixture tool %d","status":%q}`,
 			kind, index, index, status))
 	}
 	t.Run("late update after eviction", func(t *testing.T) {
+		t.Parallel()
 		var script strings.Builder
 		for index := range 10 {
 			script.WriteString(call(index, "tool_call", "completed"))
@@ -1046,6 +1071,7 @@ func runOutputReports(t *testing.T, readerSize int, script string) (rows []*link
 }
 
 func TestSprint5StopDrainsBufferedPipeBytes(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -1122,6 +1148,7 @@ func TestSprint5StopDrainsBufferedPipeBytes(t *testing.T) {
 }
 
 func TestSprint5StopWhileFillingDecodedChunk(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -1188,6 +1215,7 @@ func TestSprint5StopWhileFillingDecodedChunk(t *testing.T) {
 }
 
 func TestSprint5ParkedParserWithoutSendableText(t *testing.T) {
+	t.Parallel()
 	var recorded outputEventRecorder
 	const prefix = "fixture prefix"
 	opts := outputFixtureOptions(&recorded)
@@ -1218,6 +1246,7 @@ func TestSprint5ParkedParserWithoutSendableText(t *testing.T) {
 }
 
 func TestSprint5LongVisibleTitles(t *testing.T) {
+	t.Parallel()
 	const before = "text before the visible frames 雪"
 	const titleStart = "Fixture \"quoted\" title\n界 "
 	const boundaryRune = "🧪"
@@ -1227,6 +1256,7 @@ func TestSprint5LongVisibleTitles(t *testing.T) {
 		for _, titleSize := range []int{9_000, 40_000} {
 			for _, readerSize := range []int{4096, 8192} {
 				t.Run(fmt.Sprintf("%s/%d bytes/%d reader", kind, titleSize, readerSize), func(t *testing.T) {
+					t.Parallel()
 					// The next character crosses byte 512. The prefix and ellipsis fit exactly.
 					title := prefix + boundaryRune + strings.Repeat("y", titleSize-len(prefix)-len(boundaryRune))
 					record := `"toolCallId":"fixture-tool","status":"in_progress","title":` + outputJSON(title)
@@ -1288,6 +1318,7 @@ func TestSprint5LongVisibleTitles(t *testing.T) {
 }
 
 func TestSprint5TitleCreditReleased(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
@@ -1341,10 +1372,12 @@ func TestSprint5TitleCreditReleased(t *testing.T) {
 }
 
 func TestSprint5HeldSenderChargesTitle(t *testing.T) {
+	t.Parallel()
 	record := []byte(`{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","toolCall":{"title":null}}}`)
 	const titleRoom = 1023
 	for _, size := range []int{titleRoom, titleRoom + 1} {
 		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			t.Parallel()
 			var recorded outputEventRecorder
 			opts := outputFixtureOptions(&recorded)
 			attempts := 0
@@ -1392,10 +1425,12 @@ func TestSprint5HeldSenderChargesTitle(t *testing.T) {
 }
 
 func TestSprint5PermissionSubjectLimit(t *testing.T) {
+	t.Parallel()
 	const limit = 1024
 	const suffix = "…"
 	for _, size := range []int{1024, 1025, 8192, 8193} {
 		t.Run(fmt.Sprintf("%d_bytes", size), func(t *testing.T) {
+			t.Parallel()
 			title := strings.Repeat("x", size)
 			script := `{"jsonrpc":"2.0","id":1,"method":"session/request_permission","params":{"sessionId":"fixture-session","options":[],"toolCall":{"title":` +
 				outputJSON(title) + "}}}\n"
@@ -1422,6 +1457,7 @@ func TestSprint5PermissionSubjectLimit(t *testing.T) {
 }
 
 func TestSprint5ObjectToolTitleIsIgnored(t *testing.T) {
+	t.Parallel()
 	title := `{"detail":` + outputJSON(strings.Repeat("x", 20_000)) + "}"
 	script := outputUpdate(`{"sessionUpdate":"tool_call","toolCallId":"fixture-tool","title":` + title + `,"status":"completed"}`)
 	rows, diagnostics := runOutputReports(t, 4096, script)
@@ -1437,6 +1473,7 @@ func TestSprint5ObjectToolTitleIsIgnored(t *testing.T) {
 }
 
 func TestSprint5FullToolTableDiagnostic(t *testing.T) {
+	t.Parallel()
 	const wantDiagnostic = "The agent's tool table is full."
 	const starts = 128
 	var script strings.Builder
@@ -1477,6 +1514,7 @@ func TestSprint5FullToolTableDiagnostic(t *testing.T) {
 }
 
 func TestSprint5IdenticalScreenedOutputStopsGroup(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()

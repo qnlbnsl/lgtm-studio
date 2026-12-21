@@ -8,8 +8,10 @@ import (
 )
 
 func TestLocalImportDelivery(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"basic", "full", "changed", "dirty", "remote", "other base", "wrong type", "ignored file"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			c := f.open(t, f.main)
 			ctx := t.Context()
@@ -63,6 +65,7 @@ func TestLocalImportDelivery(t *testing.T) {
 }
 
 func TestImportDestination(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	run(t, f.main, "remote", "add", "origin", "git@github.com:Owner/Project.git")
@@ -81,8 +84,10 @@ func TestImportDestination(t *testing.T) {
 }
 
 func TestLocalImportChecksTheEntireHistory(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"allowed assets", "product edit", "reverted product edit"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			ctx := t.Context()
 			base := run(t, f.main, "rev-parse", "HEAD")

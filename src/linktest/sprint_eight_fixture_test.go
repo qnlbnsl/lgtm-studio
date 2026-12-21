@@ -239,6 +239,7 @@ func startSprintEightDriver(t *testing.T, standIn string, config sprintSevenConf
 // TestSprintEightStandIn proves the stand-in's Codex frames, so that a paired check that fails names
 // the product and not the stand-in. It needs no database.
 func TestSprintEightStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{
 		{Call: &sprintSevenCall{Tool: "echo", Arguments: map[string]any{"x": "one"}, Result: "refused"}},

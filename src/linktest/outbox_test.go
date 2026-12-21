@@ -49,6 +49,7 @@ type ackGate struct {
 // This test is one ordered flow that stops and restarts the server three times. It took 35 to 37 seconds alone with
 // the race detector on 2026-11-29, because each restart opens the database, migrates it and reaches the vault again.
 func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	var activeGate atomic.Pointer[ackGate]
 	serverLog := &diagnostics{marker: unknownMarker}
@@ -446,6 +447,7 @@ func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, 
 }
 
 func TestLinkRevisionOneRefusal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	testRevisionOneRefusal(t)
 }
@@ -490,6 +492,7 @@ func testRevisionOneRefusal(t *testing.T) {
 // Proof after the Challenge verified, and requires the revision refusal with
 // no change to admission or event state. A revision 5 control is admitted.
 func TestLinkRevisionTwoRefusal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	opts := newClient(t, new(diagnostics))

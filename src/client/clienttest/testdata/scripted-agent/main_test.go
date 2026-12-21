@@ -20,6 +20,7 @@ import (
 )
 
 func TestSprint5ScriptedAgent(t *testing.T) {
+	t.Parallel()
 	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)
 	defer cancelBuild()
 	executable := filepath.Join(t.TempDir(), "scripted-agent")
@@ -35,6 +36,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 	)
 
 	t.Run("conversation", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		goalRead := filepath.Join(dir, "goal-read")
 		firstRelease := filepath.Join(dir, "release-first")
@@ -90,6 +92,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 
 	// Decision 41: a session that asks for start reports gets one after each prompt.
 	t.Run("start reports", func(t *testing.T) {
+		t.Parallel()
 		const (
 			recipe = `"_meta":{"claudeCode":{"options":{"settingSources":[]},"emitRawSDKMessages":[{"type":"system","subtype":"init"}]}}`
 			text   = `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"After the report"}}}}`
@@ -105,6 +108,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 			{name: "manual scenario", meta: "," + recipe, manual: true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				dir := t.TempDir()
 				scenario := fmt.Sprintf(`{"manual_start_reports":%t,"steps":[
 					{"expect_method":"session/new"},
@@ -192,6 +196,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			unexpected := filepath.Join(dir, "unexpected-acceptance")
 			scenario := fmt.Sprintf(`{"steps":[%s%s,{"mark_file":%q},{"exit":0}]}`, tc.before, tc.step, unexpected)
@@ -210,6 +215,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 
 	// An expected object whose only member is $match accepts a string that its pattern matches whole.
 	t.Run("parameter within its pattern", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		accepted := filepath.Join(dir, "accepted")
 		scenario := fmt.Sprintf(`{"steps":[
@@ -229,6 +235,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 
 	// A closed output ends the reader's input while the agent keeps running.
 	t.Run("closed output keeps the agent running", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		closed := filepath.Join(dir, "output-closed")
 		release := filepath.Join(dir, "release-exit")
@@ -259,6 +266,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 	})
 
 	t.Run("closed output is one action", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		unexpected := filepath.Join(dir, "unexpected-acceptance")
 		scenario := fmt.Sprintf(`{"steps":[{"close_output":true,"mark_file":%q},{"mark_file":%q}]}`, unexpected, unexpected)
@@ -271,6 +279,7 @@ func TestSprint5ScriptedAgent(t *testing.T) {
 	})
 
 	t.Run("child inherits the process group", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		marker := filepath.Join(dir, "child-identity")
 		release := filepath.Join(dir, "release-parent")

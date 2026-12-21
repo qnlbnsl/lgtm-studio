@@ -13,8 +13,10 @@ import (
 )
 
 func TestVerifiedImportPush(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"publish", "basic", "invalid basic", "basic extra file", "base moved", "branch occupied", "unrelated history", "tip moved", "new remote", "invalid source"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			dir, dst := pushFixture(t)
 			git := func(args ...string) string { return fixtureGit(t, dir, args...) }
 			git("push", "origin", "main")

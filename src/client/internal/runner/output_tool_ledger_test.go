@@ -14,6 +14,7 @@ import (
 // workspace, the tool storage and 160 bytes for each slot beyond eight, and the reported credit
 // must never fall below the workspace.
 func TestSprint5LiveToolLedger(t *testing.T) {
+	t.Parallel()
 	const burstSize, bursts = 40, 8
 	var script strings.Builder
 	for burst := range bursts {

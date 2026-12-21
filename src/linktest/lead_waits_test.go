@@ -50,6 +50,7 @@ func leadWaitsAction(agentID string, action webv1.RequestAction) func(*webv1.Req
 //     call goes on.
 //   - The records name the lead and the owner as the answerers.
 func TestLeadAnswersItsWaitingWorker(t *testing.T) {
+	t.Parallel()
 	const goal = "lead answers goal"
 	const task = "lead answers builder task"
 	f := newStageOnePermissionsFixture(t, lifecycleOptions{server: func(o *servertest.Options) {

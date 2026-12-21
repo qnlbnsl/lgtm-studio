@@ -86,7 +86,9 @@ func replaceFolderOperation[T any](t *testing.T, target *T, value T) {
 }
 
 func TestFolderOperationsReport(t *testing.T) {
+	t.Parallel()
 	t.Run("clone", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		var stateDir string
 		facts := &linkv1.FolderFacts{ResolvedPath: filepath.Join(f.root, "demo"), Name: "demo", MainBranch: "main", Clean: true}
@@ -111,6 +113,7 @@ func TestFolderOperationsReport(t *testing.T) {
 	})
 
 	t.Run("clone with an unknown outcome sends no report", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		replaceFolderOperation(t, &cloneRepository, func(context.Context, string, *linkv1.CloneRepository, folders.CloneOptions) (*linkv1.FolderFacts, linkv1.CloneRefusal, error) {
 			return nil, 0, folders.ErrCloneUnknown
@@ -125,6 +128,7 @@ func TestFolderOperationsReport(t *testing.T) {
 	})
 
 	t.Run("merge with conflicted paths", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		long := strings.Repeat("x", conflictPathLimit+1)
 		replaceFolderOperation(t, &mergeBranch, func(_ context.Context, request *linkv1.MergeBranch, opts folders.MergeOptions) (folders.MergeResult, error) {
@@ -148,6 +152,7 @@ func TestFolderOperationsReport(t *testing.T) {
 	// is answered as interrupted, so that the server refuses it as unknown (M3 of the conformance
 	// review of repositories in full).
 	t.Run("merge with an unknown outcome sends no report", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		replaceFolderOperation(t, &mergeBranch, func(context.Context, *linkv1.MergeBranch, folders.MergeOptions) (folders.MergeResult, error) {
 			return folders.MergeResult{}, folders.ErrMergeUnknown
@@ -162,6 +167,7 @@ func TestFolderOperationsReport(t *testing.T) {
 	})
 
 	t.Run("log", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		log := &linkv1.BranchLog{Commits: []*linkv1.BranchCommit{{Commit: strings.Repeat("a", 40), Subject: "First", Author: "Owner", CommittedUnix: 1}}}
 		replaceFolderOperation(t, &readBranchLog, func(ctx context.Context, request *linkv1.ReadBranchLog, opts folders.BranchLogOptions) (*linkv1.BranchLog, linkv1.FolderRefusal) {
@@ -182,7 +188,9 @@ func TestFolderOperationsReport(t *testing.T) {
 }
 
 func TestFolderOperationsAdmission(t *testing.T) {
+	t.Parallel()
 	t.Run("a second merge while one runs fails at once", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		release := make(chan struct{})
 		replaceFolderOperation(t, &mergeBranch, func(context.Context, *linkv1.MergeBranch, folders.MergeOptions) (folders.MergeResult, error) {
@@ -203,6 +211,7 @@ func TestFolderOperationsAdmission(t *testing.T) {
 	})
 
 	t.Run("without the required emitter the operations are unsupported", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		f.handler.required = nil
 		cmd := folderOperationCommand(1, &linkv1.ReadBranchLog{OperationId: sprint5ID(2), ResolvedPath: f.root, Branch: "main", Limit: 1})
@@ -211,6 +220,7 @@ func TestFolderOperationsAdmission(t *testing.T) {
 	})
 
 	t.Run("a wrong shape is an invalid command", func(t *testing.T) {
+		t.Parallel()
 		f := newFolderOperationFixture(t)
 		for name, action := range map[string]any{
 			"log without a limit":    &linkv1.ReadBranchLog{OperationId: sprint5ID(2), ResolvedPath: f.root, Branch: "main"},
@@ -228,6 +238,7 @@ func TestFolderOperationsAdmission(t *testing.T) {
 }
 
 func TestFolderOperationReportScreening(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("hidden-value-123456")
 	screen := func(t *testing.T, event *linkv1.Event) (*linkv1.Event, error) {
@@ -279,6 +290,7 @@ func TestFolderOperationReportScreening(t *testing.T) {
 }
 
 func TestFolderOperationReportValidity(t *testing.T) {
+	t.Parallel()
 	merged := func(result *linkv1.BranchMerged) *linkv1.Event {
 		result.OperationId, result.CommandId = sprint5ID(1), sprint5ID(2)
 		return &linkv1.Event{Report: &linkv1.Event_BranchMerged{BranchMerged: result}}

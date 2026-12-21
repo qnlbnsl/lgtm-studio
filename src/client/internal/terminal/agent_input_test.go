@@ -11,6 +11,7 @@ import (
 )
 
 func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +32,7 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 		{"after a cursor move", "Check the result\x1b[D\r"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (data, k).
 			start := time.Now()
 			done := make(chan struct{})
 			go func() {
@@ -70,6 +72,7 @@ func TestAgentTerminalSeparatesABatchedReturn(t *testing.T) {
 // the keeper waits to close the program, a page's keys do not reach it, the keeper's own keys do,
 // and the page's keys reach it again once the gate opens.
 func TestAgentTerminalRefusesKeys(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	manager := newTestManager(t, state)
 	master, program, err := pty.Open()
@@ -130,6 +133,7 @@ func TestAgentTerminalRefusesKeys(t *testing.T) {
 // owner's keys wait in order, a resize is not held, and the keys reach the program right after the
 // hold ends, unchanged and in order. A hold that nobody ends ends at its limit.
 func TestAgentTerminalHoldsOwnerKeysDuringDelivery(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)

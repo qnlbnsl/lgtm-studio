@@ -32,6 +32,7 @@ import (
 // the machine coming online and going offline across its restart. The address belongs to a
 // non-loopback interface of the test machine. A machine with no such address skips the check.
 func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	host := networkIPv4(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})

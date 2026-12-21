@@ -3,6 +3,7 @@ package actions
 import "testing"
 
 func TestParseReadsDispatchDescriptions(t *testing.T) {
+	t.Parallel()
 	workflow := []byte(`on:
   workflow_dispatch:
     inputs:

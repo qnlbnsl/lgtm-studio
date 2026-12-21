@@ -15,6 +15,7 @@ import (
 )
 
 func TestStageTwoRestAProxyKeepsServeOpen(t *testing.T) {
+	t.Parallel()
 	config, err := os.ReadFile("../../deploy/Caddyfile")
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +27,7 @@ func TestStageTwoRestAProxyKeepsServeOpen(t *testing.T) {
 }
 
 func TestStageTwoRestA6RefusesUnsafeCheckoutOperations(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, false)
 	const path = "subfolder/tracked"
 	outside := t.TempDir()
@@ -90,6 +92,7 @@ func TestStageTwoRestA6RefusesUnsafeCheckoutOperations(t *testing.T) {
 }
 
 func TestStageTwoRestA7OfflineAndBack(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, false)
 	const path = "subfolder/tracked"
 	list := &webv1.ListFolderRequest{Checkout: f.main, Path: "subfolder"}
@@ -133,6 +136,7 @@ func TestStageTwoRestA7OfflineAndBack(t *testing.T) {
 }
 
 func TestStageTwoRestA8ServiceStream(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, false)
 	const openCalls = 64
 	const disconnected = "The machine is not connected."

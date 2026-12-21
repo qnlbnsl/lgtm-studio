@@ -12,6 +12,7 @@ import (
 )
 
 func TestPinnedActIsolatedStep(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, _ := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
@@ -59,6 +60,7 @@ jobs:
 }
 
 func TestActionRequiresSandbox(t *testing.T) {
+	t.Parallel()
 	workspace, repo, commit := fixture(t)
 	program := filepath.Join(t.TempDir(), "act")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\necho 'act version 0.2.82'\n"), 0o700); err != nil {

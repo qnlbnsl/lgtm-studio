@@ -13,6 +13,7 @@ import (
 // and the keeper sent GroupGone with the reason stopped. A client that read it before the keeper's
 // end gave up the handover, and the lead failed instead of moving to a keeper of the current build.
 func TestKeeperReportsOneEndAfterHandover(t *testing.T) {
+	t.Parallel()
 	session := "handed-session"
 	k := &keeper{changed: make(chan struct{}, 1), inputClosed: true, handSession: session,
 		handed: &keeperv1.HandedOver{SessionId: session}}

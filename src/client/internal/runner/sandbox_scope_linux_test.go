@@ -15,6 +15,7 @@ import (
 )
 
 func TestGuardRecordsScopeMemoryLimit(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	requireIsolationTestGuardState(t, layout.state)
 	limiter := sandbox.NewLimiter()

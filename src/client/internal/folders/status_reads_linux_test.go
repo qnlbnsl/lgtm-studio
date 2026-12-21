@@ -49,7 +49,9 @@ func fixtureStatusPaths(root string) checkoutPaths {
 // reads a checkout's status, Git opens no submodule's Git folder before the client checked
 // that submodule, and reads no attribute file through a folder that leads elsewhere.
 func TestPrivateStatusReadsNothingOutside(t *testing.T) {
+	t.Parallel()
 	t.Run("the parent's status leaves the submodule's Git folder unread", func(t *testing.T) {
+		t.Parallel()
 		f, root, _ := statusSubmodule(t)
 		childGit := filepath.Join(f.base, "child-metadata")
 		reads := watchFolderReads(t, childGit, filepath.Join(childGit, "refs", "heads"))
@@ -63,6 +65,7 @@ func TestPrivateStatusReadsNothingOutside(t *testing.T) {
 	})
 
 	t.Run("the filter check reads no attributes through a folder link", func(t *testing.T) {
+		t.Parallel()
 		f, root, _ := statusCheckout(t)
 		makeCheckoutDir(t, filepath.Join(root, "dir"))
 		writeCheckoutFile(t, filepath.Join(root, "dir", "file"), []byte("file\n"), 0o600)
@@ -88,6 +91,7 @@ func TestPrivateStatusReadsNothingOutside(t *testing.T) {
 	})
 
 	t.Run("a nested attribute file still selects a filter", func(t *testing.T) {
+		t.Parallel()
 		f, root, _ := statusCheckout(t)
 		makeCheckoutDir(t, filepath.Join(root, "dir"))
 		writeCheckoutFile(t, filepath.Join(root, "dir", "file"), []byte("file\n"), 0o600)

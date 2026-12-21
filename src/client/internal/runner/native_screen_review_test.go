@@ -20,8 +20,10 @@ import (
 )
 
 func TestNativeScreenEndReleasesWorkingWithoutAStopHook(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"owner turn", "owner Escape during keeper turn", "unconfirmed cancel"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s := nativeSession{screenState: nativeScreenState{hook: nativeWorking}}
 			var escape uint64
 			var want *nativeTurn
@@ -64,6 +66,7 @@ func drawnEmpty(state screen.State) screen.Observation {
 // turn, and its footer loses "esc to interrupt" while the owner has a draft during a turn. Neither
 // ends a turn or confirms a cancel. A settled idle editor does, and an occupied one after an Escape.
 func TestNativeScreenCountsOnlySettledReadings(t *testing.T) {
+	t.Parallel()
 	s := nativeSession{screenState: nativeScreenState{hook: nativeWorking}}
 	s.trackNativeScreenLocked(screen.Observation{State: screen.Waiting}, true, 0)
 	s.trackNativeScreenLocked(drawnEmpty(screen.Idle), false, 0)
@@ -93,6 +96,7 @@ func TestNativeScreenCountsOnlySettledReadings(t *testing.T) {
 }
 
 func TestNativeGoalTimesOutAsAFailedTurnAndLeavesTheAgentRunning(t *testing.T) {
+	// Serial. This case changes the process environment.
 	host, _, _ := reviewNativeTerminal(t, "")
 	synctest.Test(t, func(t *testing.T) {
 		var ended *linkv1.TurnEnded
@@ -121,6 +125,7 @@ func TestNativeGoalTimesOutAsAFailedTurnAndLeavesTheAgentRunning(t *testing.T) {
 // the session identifier of the start: the program names another session after /clear, and its
 // hooks still begin and end the working state.
 func TestNativeHooksContinueAfterTheProgramChangesSession(t *testing.T) {
+	// Serial. This case changes the process environment.
 	host, _, _ := reviewNativeTerminal(t, "")
 	session := reviewNativeSession(t, host)
 	session.id, session.ready = "original", make(chan struct{})
@@ -151,6 +156,7 @@ func TestNativeHooksContinueAfterTheProgramChangesSession(t *testing.T) {
 // session: the session applies those hooks, so a message that waits leaves at the next prompt, and
 // that prompt resets the count of continued turns.
 func TestNativeTurnIdentityFollowsHooksAfterTheProgramChangesSession(t *testing.T) {
+	// Serial. This case changes the process environment.
 	host, _, _ := reviewNativeTerminal(t, "")
 	session := reviewNativeSession(t, host)
 	session.id, session.adapter = "original", &nativeAdapter{signal: claudeNativeSignal}
@@ -197,6 +203,7 @@ func TestNativeTurnIdentityFollowsHooksAfterTheProgramChangesSession(t *testing.
 // TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt checks that a cancel erases only the
 // keeper's own restored prompt, and that a close discards whatever the box holds with one Ctrl+C.
 func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
+	// Serial. This case changes the process environment.
 	for _, tc := range []struct {
 		name, expected, fixture string
 		close                   bool
@@ -211,6 +218,7 @@ func TestNativeCancelAndCloseOnlyEraseARestoredKeeperPrompt(t *testing.T) {
 		{name: "owner draft on close", expected: "Different text", close: true, erase: "\x03"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			fixture := tc.fixture
 			if fixture == "" {
 				fixture = "cancelled"

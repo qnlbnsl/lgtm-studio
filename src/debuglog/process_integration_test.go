@@ -29,6 +29,7 @@ func processFixture(t *testing.T, handler http.Handler) (*ProcessConfig, *httpte
 }
 
 func TestProcessCollectorCoverageAndFullOutput(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	cfg, _ := processFixture(t, c)
 	secret := "synthetic/+password="
@@ -74,6 +75,7 @@ func TestProcessCollectorCoverageAndFullOutput(t *testing.T) {
 }
 
 func TestProcessWrongPinNeverSendsPayload(t *testing.T) {
+	t.Parallel()
 	var requests atomic.Int64
 	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); io.Copy(io.Discard, r.Body) }))
 	cfg.Pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -89,6 +91,7 @@ func TestProcessWrongPinNeverSendsPayload(t *testing.T) {
 }
 
 func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 1)
 	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
@@ -132,6 +135,7 @@ func TestProcessStalledCollectorDoesNotBlockLoggingOrQuit(t *testing.T) {
 }
 
 func TestProcessStalledWorkerSharesRawAndEncodedByteBudget(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
 	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -176,6 +180,7 @@ func TestProcessStalledWorkerSharesRawAndEncodedByteBudget(t *testing.T) {
 }
 
 func TestProcessUnavailableSnapshotCountsLossAtShutdown(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	cfg, _ := processFixture(t, c)
 	if err := os.WriteFile(cfg.CredentialFile, []byte("test-token"), 0600); err != nil {
@@ -208,6 +213,7 @@ func TestProcessUnavailableSnapshotCountsLossAtShutdown(t *testing.T) {
 }
 
 func TestProcessShutdownInterruptsExpensiveMasking(t *testing.T) {
+	t.Parallel()
 	cfg, _ := processFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	secrets := make([]string, 2000)
 	for i := range secrets {

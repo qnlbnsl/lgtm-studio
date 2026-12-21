@@ -37,6 +37,7 @@ func wantReached(t *testing.T, scan *linkv1.ArchitectureScan, want map[string][2
 // three files: the application mounts the index router under /api, and the index router mounts
 // the users router under /users.
 func TestARequestMeetsAnExpressRouteBehindTwoMounts(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function showUser(id: string) { return fetch(` + "`/api/users/${id}`" + `); }
@@ -80,6 +81,7 @@ module.exports = { createBillingRoutes };
 // TestARequestMeetsAFastAPIRouteBehindTwoIncludes checks routers of FastAPI included in a chain
 // across three modules, and a Django view behind two includes.
 func TestARequestMeetsAFastAPIRouteBehindTwoIncludes(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function readUser(id: string) { return fetch(` + "`/api/v1/users/${id}`" + `); }
@@ -149,6 +151,7 @@ urlpatterns = [
 // TestARequestMeetsTheCatchAllRouteOfNextAuth checks the route of NextAuth in the app router of
 // Next.js, which exports one handler under two names and answers every path below its folder.
 func TestARequestMeetsTheCatchAllRouteOfNextAuth(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"package.json": `{"name": "shop", "private": true, "dependencies": {"next": "^15.0.0", "next-auth": "^4.0.0"}}`,
 		"app/api/auth/[...nextauth]/route.ts": `import NextAuth from 'next-auth';
@@ -173,6 +176,7 @@ export async function health() { return fetch("/api/health", { method: "HEAD" })
 // inside one file, a Fastify plugin that a file registers by its default export, a plugin that two
 // places register, and two plugins that register each other.
 func TestRoutersInAChainOfOneFileAndPluginsGetEveryPrefix(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function lista() { return fetch("/api/frentes/lista"); }

@@ -12,6 +12,7 @@ import (
 // user's runtime folder and the session bus from the service, adds the owner's pairs, and leaves
 // out a variable that only the service has. An owner's pair replaces the service's value.
 func TestRunnerEnvironmentOfAgents(t *testing.T) {
+	t.Parallel()
 	service := map[string]string{
 		"PATH": "/usr/bin:/bin", "HOME": "/home/owner", "TERM": "dumb",
 		"XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",

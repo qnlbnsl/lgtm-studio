@@ -34,6 +34,7 @@ func scannedPaths(result ScanResult) []string {
 }
 
 func TestScanFolderFindsRepositories(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	scanned := filepath.Join(f.base, "projects")
 	alpha := f.scanRepo(t, "projects/alpha", "main")
@@ -97,6 +98,7 @@ func TestScanFolderFindsRepositories(t *testing.T) {
 }
 
 func TestScanFolderOfARepository(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.scanRepo(t, "single", "main")
 	f.scanRepo(t, "single/nested", "main")
@@ -107,6 +109,7 @@ func TestScanFolderOfARepository(t *testing.T) {
 }
 
 func TestScanFolderKeepsCheckoutWhenGitDetailsAreUnavailable(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newCheckoutFixture(t)
 	root := f.scanRepo(t, "Projects/example", "main")
 	makeCheckoutDir(t, filepath.Join(f.base, "Projects", "broken"))
@@ -126,6 +129,7 @@ func TestScanFolderKeepsCheckoutWhenGitDetailsAreUnavailable(t *testing.T) {
 }
 
 func TestScanFolderCaps(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	scanned := filepath.Join(f.base, "many")
 	var all []string
@@ -150,6 +154,7 @@ func TestScanFolderCaps(t *testing.T) {
 // worktrees folder of another repository's Git folder, is counted and not reported, and that a
 // separated Git folder and a submodule, whose .git files point elsewhere, are still repositories.
 func TestScanFolderLeavesOutWorktrees(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	scanned := filepath.Join(f.base, "projects")
 	main := f.scanRepo(t, "projects/main", "main")
@@ -228,6 +233,7 @@ func TestScanFolderLeavesOutWorktrees(t *testing.T) {
 // TestScanFolderGitFileLimits checks that a .git file that is too long, a link, or a gitdir that
 // cannot be resolved is not taken for a worktree, so the folder keeps today's treatment.
 func TestScanFolderGitFileLimits(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	scanned := filepath.Join(f.base, "projects")
 	main := f.scanRepo(t, "projects/main", "main")
@@ -279,6 +285,7 @@ func TestScanFolderGitFileLimits(t *testing.T) {
 }
 
 func TestScanFolderRefusals(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	file := filepath.Join(f.base, "file")
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
@@ -307,6 +314,7 @@ func TestScanFolderRefusals(t *testing.T) {
 }
 
 func TestListChildren(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	parent := filepath.Join(f.base, "parent")
 	makeCheckoutDir(t, parent)

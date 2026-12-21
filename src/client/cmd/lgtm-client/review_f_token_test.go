@@ -6,6 +6,7 @@ import (
 )
 
 func TestReadJoinTokenTrimsCarriageReturnAtEndOfInput(t *testing.T) {
+	t.Parallel()
 	const token = "fixture only, not a valid join token"
 	for _, tc := range []struct {
 		name, ending string
@@ -15,6 +16,7 @@ func TestReadJoinTokenTrimsCarriageReturnAtEndOfInput(t *testing.T) {
 		{name: "no line ending"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if readJoinToken(strings.NewReader(token+tc.ending)) != token {
 				t.Error("The join token reader did not return the token without its line ending.")
 			}

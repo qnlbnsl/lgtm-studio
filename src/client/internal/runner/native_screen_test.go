@@ -12,6 +12,7 @@ import (
 )
 
 func TestInteractiveScreenWaitsForTheOwnersDraft(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -80,6 +81,7 @@ func TestInteractiveScreenWaitsForTheOwnersDraft(t *testing.T) {
 }
 
 func TestNativeStateKeepsHooksAndRecognizesOverlays(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		hook  linkv1.AgentTerminalState
 		drawn screen.Observation
@@ -100,6 +102,7 @@ func TestNativeStateKeepsHooksAndRecognizesOverlays(t *testing.T) {
 }
 
 func TestNativeCancelNeedsEvidenceAndReportsTimeoutAsFault(t *testing.T) {
+	t.Parallel()
 	turn := &nativeTurn{t: newRunnerTurn(2), cancelled: true, typing: true, cancelDone: make(chan struct{})}
 	for _, next := range []screen.State{screen.Idle, screen.Unknown, screen.Working, screen.Unknown} {
 		if turn.cancelConfirmed(next, true) {

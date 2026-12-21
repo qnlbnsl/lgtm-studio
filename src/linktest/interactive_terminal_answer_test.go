@@ -15,6 +15,7 @@ import (
 // The owner's terminal answers a pending permission, clears the conversation and starts a model
 // turn from a shell command. The card, the saved session and the thread all follow the terminal.
 func TestInteractiveTerminalAnswerAndClear(t *testing.T) {
+	t.Parallel()
 	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	lead, _, _ := f.createLead(t, "The first conversation.")

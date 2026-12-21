@@ -24,8 +24,10 @@ const (
 )
 
 func TestSprint5TurnCancellation(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("withheld later prompt writes zero bytes and keeps the session", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).reply(acpFields{"stopReason": "end_turn"}).
@@ -54,6 +56,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	// Post-build review of item 7, finding 2: only the withheld flag refuses the write
 	// while the cancelled terminal report of the turn still waits for its number.
 	t.Run("a prompt withheld behind an unnumbered earlier terminal report writes zero bytes", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -93,6 +96,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 
 	for _, name := range []string{"during setup", "at the first goal byte"} {
 		t.Run("interrupt initial goal "+name, func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 3)
 			dir := f.repo(t, "lead")
 			f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("forbidden-goal").wait("stay"), true)
@@ -131,6 +135,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	}
 
 	t.Run("written cancellation replays terminal evidence and leaves a successor untouched", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").
@@ -173,6 +178,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	})
 
 	t.Run("missing exact turn evidence tears down before done", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.running(t, dir)
@@ -181,6 +187,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	})
 
 	t.Run("uncertain prompt write tears down before done", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.running(t, dir)
@@ -201,6 +208,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	})
 
 	t.Run("delivered cancellation expires while the reader is parked", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		text := strings.Repeat("界é", 48000)
@@ -234,6 +242,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	})
 
 	t.Run("an observed terminal reply wins while its append is held", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").
@@ -263,6 +272,7 @@ func TestSprint5TurnCancellation(t *testing.T) {
 	})
 
 	t.Run("a partial pipe write cannot block cancel writer acquisition", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.running(t, dir)

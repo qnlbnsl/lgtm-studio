@@ -10,29 +10,32 @@ import (
 )
 
 func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
+	t.Parallel()
 	const commit = "1234567890abcdef1234567890abcdef12345678"
-	server := &mcpToolServer{
-		relay: func(_ context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-			if mocks := request.GetRecordMocks(); mocks != nil {
-				screen := mocks.GetScreens()[0]
-				if mocks.GetCommit() != commit || screen.GetKind() != linkv1.ScreenKind_SCREEN_KIND_PHONE ||
-					screen.GetStates()[0].GetPath() != "loading.html" || mocks.GetFields()[0].GetMatch() != linkv1.FieldMatch_FIELD_MATCH_DIFFERS {
-					t.Fatalf("mockup arguments became %v", mocks)
+	newServer := func(t *testing.T) *mcpToolServer {
+		return &mcpToolServer{
+			relay: func(_ context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+				if mocks := request.GetRecordMocks(); mocks != nil {
+					screen := mocks.GetScreens()[0]
+					if mocks.GetCommit() != commit || screen.GetKind() != linkv1.ScreenKind_SCREEN_KIND_PHONE ||
+						screen.GetStates()[0].GetPath() != "loading.html" || mocks.GetFields()[0].GetMatch() != linkv1.FieldMatch_FIELD_MATCH_DIFFERS {
+						t.Fatalf("mockup arguments became %v", mocks)
+					}
+					return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: &linkv1.RecordMocksResult{
+						Revision: 2, ChangedScreens: []string{"home"}}}}, nil
 				}
-				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: &linkv1.RecordMocksResult{
-					Revision: 2, ChangedScreens: []string{"home"}}}}, nil
-			}
-			if design := request.GetRecordDesign(); design != nil {
-				if design.GetCommit() != commit || design.GetFile() != "design.pen" ||
-					design.GetComponents()[0].GetRows()[0] != "Primary" || design.GetValues()[0].GetGroup() != linkv1.DesignGroup_DESIGN_GROUP_PALETTE {
-					t.Fatalf("design arguments became %v", design)
+				if design := request.GetRecordDesign(); design != nil {
+					if design.GetCommit() != commit || design.GetFile() != "design.pen" ||
+						design.GetComponents()[0].GetRows()[0] != "Primary" || design.GetValues()[0].GetGroup() != linkv1.DesignGroup_DESIGN_GROUP_PALETTE {
+						t.Fatalf("design arguments became %v", design)
+					}
+					return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: &linkv1.RecordDesignResult{
+						Revision: 3}}}, nil
 				}
-				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: &linkv1.RecordDesignResult{
-					Revision: 3}}}, nil
-			}
-			t.Fatalf("unexpected request %v", request)
-			return nil, nil
-		},
+				t.Fatalf("unexpected request %v", request)
+				return nil, nil
+			},
+		}
 	}
 	for _, test := range []struct{ name, arguments, want string }{
 		{"record_mocks", `{"commit":"` + commit + `","screens":[{"id":"home","name":"Home","kind":"phone","path":"home.html",` +
@@ -42,6 +45,8 @@ func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
 			`"values":[{"group":"palette","name":"Accent","design_value":"blue","website_value":"green"}]}`, `{"revision":3}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			server := newServer(t)
 			result := server.call(t.Context(), json.RawMessage(`{"name":"`+test.name+`","arguments":`+test.arguments+`}`))
 			content, _ := result["content"].([]map[string]string)
 			if result["isError"] != false || len(content) != 1 || content[0]["text"] != test.want {
@@ -56,6 +61,7 @@ func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
 }
 
 func TestRecordingToolsAreListedForTheirAgentSets(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		set           linkv1.AgentToolSet
 		mocks, design bool
@@ -77,12 +83,16 @@ func TestRecordingToolsAreListedForTheirAgentSets(t *testing.T) {
 }
 
 func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
+	t.Parallel()
 	for name, start := range map[string]*linkv1.StartAgent{
 		"repository": {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY},
 		"team":       {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true},
 		"import":     {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true},
 	} {
-		t.Run(name, func(t *testing.T) { testRecordingRelay(t, startToolScope(start)) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testRecordingRelay(t, startToolScope(start))
+		})
 	}
 }
 

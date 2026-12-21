@@ -18,6 +18,7 @@ import (
 // fix, the command went to the keeper at once, and the keeper of a handover answered a message
 // "failed" although the client was about to resume the same agent.
 func TestRecoveredKeeperWithAFreeLeaseHoldsCommands(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		frame(runnerText("written while no client was attached")).reply(acpFields{"stopReason": "end_turn"})
 	f := newKeeperFixture(t, script)

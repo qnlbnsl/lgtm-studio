@@ -25,10 +25,20 @@ import (
 )
 
 func TestSprintFiveFixtureControl(t *testing.T) {
+	t.Parallel()
 	t.Run("Script", testSprintFiveScript)
-	t.Run("RelayRelease", func(t *testing.T) { testSprintFiveRelayHold(t, false, false) })
-	t.Run("RelayCancel", func(t *testing.T) { testSprintFiveRelayHold(t, true, false) })
-	t.Run("RelayEarlyOutput", func(t *testing.T) { testSprintFiveRelayHold(t, false, true) })
+	t.Run("RelayRelease", func(t *testing.T) {
+		t.Parallel()
+		testSprintFiveRelayHold(t, false, false)
+	})
+	t.Run("RelayCancel", func(t *testing.T) {
+		t.Parallel()
+		testSprintFiveRelayHold(t, true, false)
+	})
+	t.Run("RelayEarlyOutput", func(t *testing.T) {
+		t.Parallel()
+		testSprintFiveRelayHold(t, false, true)
+	})
 	t.Run("RelayInventory", testSprintFiveRelayInventory)
 	t.Run("RelayCommands", testSprintFiveRelayCommands)
 }
@@ -108,6 +118,7 @@ type sprintFiveScriptFrame struct {
 }
 
 func testSprintFiveScript(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	agent := filepath.Join(dir, "scripted-agent")
 	buildCtx, stopBuild := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -703,6 +714,7 @@ func testSprintFiveRelayHold(t *testing.T, cancel, earlyOutput bool) {
 }
 
 func testSprintFiveRelayInventory(t *testing.T) {
+	t.Parallel()
 	const (
 		revision = 2
 		number   = 11
@@ -725,6 +737,7 @@ func testSprintFiveRelayInventory(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			welcome := &linkv1.Welcome{LinkRevision: revision, LastEventNumber: number - 1}
 			hello := &linkv1.Hello{RunId: runID, LinkRevision: revision, FirstEventNumber: number,
 				AcknowledgedEventNumber: number - 1, LastEventNumber: number}
@@ -757,6 +770,7 @@ func testSprintFiveRelayInventory(t *testing.T) {
 }
 
 func testSprintFiveRelayCommands(t *testing.T) {
+	t.Parallel()
 	const (
 		revision      = 2
 		agentID       = "10000000-0000-4000-8000-000000000004"

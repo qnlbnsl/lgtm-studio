@@ -16,6 +16,7 @@ import (
 // limit of the machine's standing, and GenerateText.
 
 func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
+	// Serial. This case changes the process environment.
 	identity := &linkv1.GitIdentity{Name: "Maya Okafor", Email: "1+maya@users.noreply.github.com"}
 	env := []string{"PATH=/usr/bin", "GIT_AUTHOR_NAME=Owner's own", "EDITOR=vi", AgentEnvironmentVariable + "=EDITOR GIT_AUTHOR_NAME"}
 	got, ok := guardEnvironment(withGitIdentity(env, identity, ""), adapterLaunch{})
@@ -47,6 +48,7 @@ func TestGitIdentityInTheAgentsEnvironment(t *testing.T) {
 }
 
 func TestClaudeCreditSettingInTheSession(t *testing.T) {
+	t.Parallel()
 	settingsOf := func(setup acpSessionSetup) map[string]any {
 		t.Helper()
 		data, err := json.Marshal((&acpSession{setup: setup}).sessionParams("/work"))
@@ -81,6 +83,7 @@ func TestClaudeCreditSettingInTheSession(t *testing.T) {
 }
 
 func TestAgentLimitOfTheStanding(t *testing.T) {
+	t.Parallel()
 	r := &Runner{opts: Options{Limit: 126}}
 	one, zero, high := uint32(1), uint32(0), uint32(8193)
 	expanded := uint32(8192)
@@ -116,10 +119,12 @@ func generateScript(prompt, reply string) acpScript {
 }
 
 func TestGenerateText(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	prompt := "Write a commit message.\n\ndiff --git a/x b/x"
 
 	t.Run("the agent's text in plan mode", func(t *testing.T) {
+		t.Parallel()
 		f := build.describe(t, generateScript(prompt, "Add the parser"), descriptionFixtureFilter(), "fixture")
 		text, err := f.describer.generate(f.ctx, &linkv1.GenerateText{Harness: "claude", ModelId: "local", Prompt: prompt})
 		if err != nil || text != "Add the parser" {
@@ -132,6 +137,7 @@ func TestGenerateText(t *testing.T) {
 	})
 
 	t.Run("a model that the harness does not offer", func(t *testing.T) {
+		t.Parallel()
 		script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
 			config("mode", "plan", acpFixtureConfig("plan", "local", "medium"))
 		f := build.describe(t, script, descriptionFixtureFilter(), "fixture")
@@ -142,6 +148,7 @@ func TestGenerateText(t *testing.T) {
 	})
 
 	t.Run("an invalid call", func(t *testing.T) {
+		t.Parallel()
 		r := &Runner{}
 		_, refusal := r.GenerateText(t.Context(), &linkv1.GenerateText{Harness: "claude", ModelId: "local", Prompt: strings.Repeat("x", generatePromptLimit+1)})
 		if refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER || refusal.GetDetail() != generateInvalid {

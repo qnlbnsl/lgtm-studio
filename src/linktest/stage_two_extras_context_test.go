@@ -17,6 +17,7 @@ import (
 // never pass. The share and its warning colour on the page belong to the website's item; this
 // check reads the agent's stored reading, from which the page computes them.
 func TestStageTwoExtrasContext(t *testing.T) {
+	t.Parallel()
 	const goal = "stage two extras context goal"
 	const second, eleven, restarted, fresh = "stage two second reading", "stage two eleven readings", "stage two after the restart", "stage two new session"
 	f := newStageTwoExtrasFixture(t)

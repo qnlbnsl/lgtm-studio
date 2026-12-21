@@ -20,7 +20,9 @@ import (
 // signal and the final proof count the group as gone only when two censuses in
 // a row list the same exited members.
 func TestGuardCensusGap(t *testing.T) {
+	// Serial. This case changes the shared guardCensus setting.
 	t.Run("a refusal while a forked child is not yet listed does not count as gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardCensus setting.
 		group := startSignalTestGroup(t, false)
 		stubGuardKill(t, true, unix.EPERM)
 		leader := guardMember{pid: group.pid, start: 1, exited: true}
@@ -42,6 +44,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("a refusal counts as gone once two censuses agree", func(t *testing.T) {
+		// Serial. This case changes the shared guardCensus setting.
 		group := startSignalTestGroup(t, false)
 		stubGuardKill(t, true, unix.EPERM)
 		leader := guardMember{pid: group.pid, start: 1, exited: true}
@@ -64,6 +67,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("a fork and exit during the final census does not prove the group gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardCensus setting.
 		group := startSignalTestGroup(t, false)
 		stubGuardKill(t, true, unix.EPERM)
 		leader := guardMember{pid: group.pid, start: 1, exited: true}
@@ -82,6 +86,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("an exited leader with a live member stays unproved during a refusal", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group, member, watch := startForkedMemberGroup(t)
 		stubGuardKill(t, true, unix.EPERM)
 		if err := group.signalBy(unix.SIGKILL, time.Now().Add(300*time.Millisecond)); !errors.Is(err, errGuardUnproved) {
@@ -96,6 +101,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("a group that forks during the final sweep is proved gone only when nothing lives", func(t *testing.T) {
+		t.Parallel()
 		group := startForkingGroup(t)
 		watch, closeWatch, err := watchGuardExit(group.pid)
 		if err != nil {
@@ -114,6 +120,7 @@ func TestGuardCensusGap(t *testing.T) {
 	})
 
 	t.Run("a group that forks during a refused final sweep stays unproved", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startForkingGroup(t)
 		stubGuardKill(t, true, unix.EPERM)
 		exited := func() (bool, error) { return true, nil }

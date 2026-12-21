@@ -14,6 +14,7 @@ import (
 )
 
 func TestReplayAtTailWhileAppendingReview11(t *testing.T) {
+	// Serial. This case changes the process scheduler limit.
 	// Two scheduler threads let the readers and writers compete for the next lock.
 	previous := runtime.GOMAXPROCS(2)
 	defer runtime.GOMAXPROCS(previous)
@@ -81,6 +82,7 @@ func TestReplayAtTailWhileAppendingReview11(t *testing.T) {
 }
 
 func TestReplayValidationRejectsUnscreenedRetainedHistoryReview11(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	if got := appendLinkFixture(t, store, storedReport(t, replayFacts(tNow))); got != 1 {
@@ -93,6 +95,7 @@ func TestReplayValidationRejectsUnscreenedRetainedHistoryReview11(t *testing.T) 
 }
 
 func TestFolderPathSampleIsRegisteredBeforeTextEmissionReview11(t *testing.T) {
+	t.Parallel()
 	const first, replacement = "review11-synthetic-path-first", "review11-synthetic-path-replacement"
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {

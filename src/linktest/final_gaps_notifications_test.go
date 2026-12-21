@@ -24,6 +24,7 @@ import (
 // G8 uses a signed machine peer and the real website services, storage and dispatcher.
 // The fixture seeds the work already in progress, so no harness or Actions runner is started.
 func TestFinalGapsNotifications(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	const username, password = "fixture-relay-user", "fixture-mail-password"
 	email := carriers.NewSMTP(t, false, username, password)

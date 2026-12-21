@@ -15,6 +15,7 @@ import (
 // worker's state, what it asked and who must answer it, issue 1904, and leave the wait out for a
 // worker that does not wait.
 func TestListWorkersShowsTheWait(t *testing.T) {
+	t.Parallel()
 	asked := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	wait := &linkv1.WorkerWait{
 		Kind: linkv1.WorkerWaitKind_WORKER_WAIT_KIND_PERMISSION, Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE,
@@ -90,6 +91,7 @@ func TestListWorkersShowsTheWait(t *testing.T) {
 // position requests_from, so that a lead reads every open request of a worker, and list_workers
 // sends the lead there when a worker leaves requests out.
 func TestReadWorkerTakesRequestsFrom(t *testing.T) {
+	t.Parallel()
 	request, refusal := toolRequest("read_worker", json.RawMessage(`{"worker_id":"w1","requests_from":16}`))
 	if refusal != "" || request.GetReadWorker().GetRequestsFrom() != 16 || request.GetReadWorker().GetWorkerId() != "w1" {
 		t.Fatalf("read_worker with requests_from became %v, %q, want the position 16.", request, refusal)

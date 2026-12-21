@@ -10,6 +10,7 @@ import (
 // G4, the client's half: the map's state comes from floorplan/index.html and the counts from
 // floorplan/graph.json. A symbolic link in place of the page counts as no map.
 func TestStatMapReadsThePageAndTheGraph(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	opened := f.open(t, f.worktree)
 

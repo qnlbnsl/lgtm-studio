@@ -15,6 +15,7 @@ import (
 // permits, for example on a stalled read of the sign-in file, a folder command is refused at once
 // and the client writes a diagnostic code. After one read returns, the next command is inspected.
 func TestBusyFolderReadsGiveACode(t *testing.T) {
+	// Serial. This case changes the shared inspectFolder setting.
 	original := inspectFolder
 	t.Cleanup(func() { inspectFolder = original })
 	inspectFolder = func(context.Context, string, string) (*linkv1.FolderFacts, linkv1.FolderRefusal) {

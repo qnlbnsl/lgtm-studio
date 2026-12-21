@@ -15,6 +15,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestStateDirRule(t *testing.T) {
+	t.Parallel()
 	got, err := StateDir(env(map[string]string{
 		"LGTM_CLIENT_STATE_DIR": "/a/b", "XDG_STATE_HOME": "/x", "HOME": "/h",
 	}))
@@ -61,6 +62,7 @@ func writeSettings(t *testing.T, text string) string {
 }
 
 func TestDefaultAgentLimit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		bytes uint64
 		want  uint32
@@ -85,6 +87,7 @@ func TestDefaultAgentLimit(t *testing.T) {
 }
 
 func TestLoadSettings(t *testing.T) {
+	t.Parallel()
 	const home = "/home/u"
 
 	facts, _ := sysinfo.ReadFacts("")
@@ -133,6 +136,7 @@ func TestLoadSettings(t *testing.T) {
 }
 
 func TestRepositoriesFolderDefault(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	// A pre-existing projects folder must not capture the new default.

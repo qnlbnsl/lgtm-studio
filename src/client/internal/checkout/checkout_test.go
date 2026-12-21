@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -42,17 +43,12 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// isolateGlobalGitConfig gives Git an empty home. The checkout strips GIT_CONFIG_GLOBAL.
-func isolateGlobalGitConfig(t *testing.T) {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
+func TestMain(m *testing.M) {
+	os.Exit(testgit.WithEmptyHome(m.Run))
 }
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	isolateGlobalGitConfig(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +92,7 @@ func kindOf(err error) linkv1.CallErrorKind {
 // A6: paths never leave a checkout, a folder that the client does not know is refused, and the
 // main checkout refuses a save and a commit.
 func TestPathsNeverLeaveTheCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	if err := os.Symlink(f.outside, filepath.Join(f.worktree, "away")); err != nil {
@@ -150,6 +147,7 @@ func TestPathsNeverLeaveTheCheckout(t *testing.T) {
 
 // A main checkout outside the workspace is known through a worktree that the runner made from it.
 func TestMainCheckoutOutsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	elsewhere := filepath.Join(f.outside, "project")
 	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
@@ -171,6 +169,7 @@ func TestMainCheckoutOutsideTheWorkspace(t *testing.T) {
 // A1 and A2: Files lists, searches, reads and sniffs; saves keep the mode and refuse a changed
 // file; entries are created, renamed and deleted.
 func TestFilesReadSaveAndEntries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 64)...)
@@ -277,6 +276,7 @@ func (r *FileRead) GetInfoKind() linkv1.FileKind {
 // A3 and A4: status with distance and counts, a large diff, a commit that runs no hook, a discard
 // that leaves an untracked file, and history in pages.
 func TestGitStatusDiffCommitAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := range 3 {
@@ -372,6 +372,7 @@ func (d *Diff) GetPatchText() string {
 // A5: an update with conflicts shows the file in parts; one choice per block writes and stages the
 // result, and Continue commits; a second conflict is aborted and the worktree is as before.
 func TestConflictsResolveContinueAndAbort(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	write(t, filepath.Join(f.main, "README.md"), "one\nMAIN\nthree\n")

@@ -9,6 +9,7 @@ import (
 )
 
 func TestSigningHasNoTerminalAndStopsItsGroup(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	cmd := exec.CommandContext(ctx, "sh", "-c", `
 		test -t 0 && exit 2

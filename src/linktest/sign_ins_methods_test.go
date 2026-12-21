@@ -175,6 +175,7 @@ func requireMethodReport(t *testing.T, c methodCase, path string) methodSeen {
 // TestSignInMethodFrames verifies that the scripted harness reports the actual launch values and
 // that the Codex report comes from an app-server receiving a frame. It needs no server or client.
 func TestSignInMethodFrames(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	standIn := buildSprintSixStandIn(t, dir)
 	codex := filepath.Join(dir, "codex")
@@ -183,6 +184,7 @@ func TestSignInMethodFrames(t *testing.T) {
 	}
 	for _, c := range methodCases() {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			work := t.TempDir()
 			report := filepath.Join(work, "observed.json")
 			scenario, err := json.Marshal(map[string]any{
@@ -220,12 +222,14 @@ func TestSignInMethodFrames(t *testing.T) {
 }
 
 func TestSignInMethodsKeys(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	for _, c := range methodCases() {
 		if c.key == "" {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (f).
 			m := newMethodMachine(t, f, c.harness, []methodCase{c})
 			signIn := addMethodSignIn(t, f, c)
 			agent, start, _ := runMethodLead(t, m, signIn.GetId(), c)
@@ -236,6 +240,7 @@ func TestSignInMethodsKeys(t *testing.T) {
 }
 
 func TestSignInMethodsCloudPlatforms(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	platforms := watchedMethodPlatforms(t, f)
 	if len(platforms) == 0 {
@@ -247,6 +252,7 @@ func TestSignInMethodsCloudPlatforms(t *testing.T) {
 			continue
 		}
 		t.Run(c.platform, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (f, m).
 			fields := platforms[c.platform]
 			if fields == nil {
 				t.Errorf("WatchSignInMethods did not offer %s for Claude Code.", c.platform)

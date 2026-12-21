@@ -10,6 +10,7 @@ import (
 )
 
 func TestExternalCodexPolicy(t *testing.T) {
+	t.Parallel()
 	const other = `{"id":2,"method":"thread/resume","params":{"threadId":"a"}}`
 	for _, mode := range []string{"readOnly", "workspaceWrite"} {
 		input := `{"id":9007199254740993,"method":"turn/start","params":{"sandboxPolicy":{"type":"` + mode + `","networkAccess":false},"approvalPolicy":"on-request","input":[{"text":"hi"}]}}`
@@ -48,6 +49,7 @@ func TestExternalCodexPolicy(t *testing.T) {
 }
 
 func TestExternalCodexLevelBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, level := range []linkv1.PermissionLevel{1, 3, 4, 5} {
 		for _, next := range []linkv1.PermissionLevel{1, 3, 4, 5} {
 			want := level == next || level == 3 && next == 4 || level == 4 && next == 3

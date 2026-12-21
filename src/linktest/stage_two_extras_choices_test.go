@@ -17,6 +17,7 @@ import (
 // The change of sign-in of the Subscription menu, a part of E1, is left to the paired checks of
 // the sign-ins of part 6, which build it.
 func TestStageTwoExtrasChoices(t *testing.T) {
+	t.Parallel()
 	t.Run("E1LivingAgent", parallel(testStageTwoChoicesLiving))
 	t.Run("E2FinalAgent", parallel(testStageTwoChoicesFinal))
 }

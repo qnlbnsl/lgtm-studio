@@ -27,6 +27,7 @@ func holdApprovalFacts() (<-chan struct{}, func()) {
 }
 
 func TestSessionReceivesHeartbeatsDuringApprovalSetup(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)
@@ -59,6 +60,7 @@ func TestSessionReceivesHeartbeatsDuringApprovalSetup(t *testing.T) {
 }
 
 func TestRetryProtocolRejectionUsesFrameReceiptTime(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)

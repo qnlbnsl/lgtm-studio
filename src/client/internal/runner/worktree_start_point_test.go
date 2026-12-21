@@ -16,6 +16,7 @@ import (
 // A start point that names nothing in the checkout, or is no local branch and no full commit,
 // refuses the start. A branch that exists ignores the start point.
 func TestStage1WorktreeStartPoint(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	// The merge target is behind the lead's checkout, so a branch made from the checkout's commit
 	// is told apart from one made from the target.
@@ -82,6 +83,7 @@ func TestStage1WorktreeStartPoint(t *testing.T) {
 // removes a worktree that another start still claims: a worker that shares its lead's worktree
 // keeps it at the end of the lead's start, and the worktree goes once no other start claims it.
 func TestStage1WorktreeClaimedByAnotherStart(t *testing.T) {
+	t.Parallel()
 	const accepted = linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 	f := newWorktreeFixture(t)
 	path := f.worktreeOf(t, "lead", "lgtm/project-eeeeee")
@@ -120,6 +122,7 @@ func TestStage1WorktreeClaimedByAnotherStart(t *testing.T) {
 // of another start removes it, by its path or by an alias, and that the folder is free again once
 // the removal ends.
 func TestStage1WorktreeRemovalMark(t *testing.T) {
+	t.Parallel()
 	const (
 		accepted = linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 		changed  = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
@@ -179,6 +182,7 @@ func TestStage1WorktreeRemovalMark(t *testing.T) {
 // in a worktree made from its merge target, a worker works in the lead's worktree, and the stop of
 // the lead keeps the worktree while the worker runs in it.
 func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -234,6 +238,7 @@ func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
 }
 
 func TestImportWorktreeContinuesAfterBasicMerge(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	const branch = "lgtm-studio-import"
 	current := f.run(t, f.lead, "branch", "--show-current")
@@ -266,6 +271,7 @@ func TestImportWorktreeContinuesAfterBasicMerge(t *testing.T) {
 }
 
 func TestImportWorktreePinsExistingBranch(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	const branch = "lgtm-studio-import"
 	f.run(t, f.lead, "branch", branch, f.first)
@@ -287,6 +293,7 @@ func TestImportWorktreePinsExistingBranch(t *testing.T) {
 }
 
 func TestImportWorktreeContinuesAfterFullMerge(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	const branch = "lgtm-studio-import"
 	current := f.run(t, f.lead, "branch", "--show-current")
@@ -318,6 +325,7 @@ func TestImportWorktreeContinuesAfterFullMerge(t *testing.T) {
 // A resumed import opens its saved worktree. Recreating it as a first launch
 // would refuse the branch once the lead has integrated any team's commits.
 func TestImportWorktreeSurvivesClientUpdate(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	req := f.request("lgtm-studio-import")
 	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head

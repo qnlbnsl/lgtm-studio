@@ -16,6 +16,7 @@ import (
 // 2026-12-07: the request names the clone's operation and no folder, a token needs no identity,
 // and the output filter learns the token.
 func TestClonePushTokenNamesTheOperation(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	const token = "ghu_cloneToken"
 	peer := &pushTokenPeer{reply: &linkv1.GetPushTokenResponse{
 		Token: token, ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)), Repository: "owner/repo",

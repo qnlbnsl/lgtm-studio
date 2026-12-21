@@ -19,6 +19,7 @@ func inWorktree() *linkv1.FolderTarget {
 // without a folder target, or whose attached folder holds another repository, fails with the
 // client's sentence and never starts its command.
 func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	checkout := t.TempDir()

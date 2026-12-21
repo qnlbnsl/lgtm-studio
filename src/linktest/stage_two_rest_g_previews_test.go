@@ -19,6 +19,7 @@ import (
 // G1: the owner adds a preview with a name, a command, a port and a machine, changes its command,
 // and removes another. A duplicate name is refused.
 func TestStageTwoRestG1PreviewsAreKept(t *testing.T) {
+	t.Parallel()
 	f := newRestGFixture(t, false)
 	watch := f.watchPreviews(t, &webv1.WatchPreviewsRequest{RepositoryId: f.repositoryID})
 	watch.until(t, 10*time.Second, "the empty list of previews", func(list []*webv1.Preview) bool { return len(list) == 0 })
@@ -61,6 +62,7 @@ func TestStageTwoRestG1PreviewsAreKept(t *testing.T) {
 // waits for the product's delayed start, a stop and a client restart, which together can pass 20
 // seconds on a loaded host.
 func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
+	t.Parallel()
 	f := newRestGFixture(t, true)
 	product := buildRestGProduct(t)
 	lead, project, worktree := f.lead(t, "Show the product.")
@@ -159,6 +161,7 @@ func TestStageTwoRestG2PreviewRunsAndShows(t *testing.T) {
 // The check builds the client, the stand-in and the stand-in product, and waits for the product's
 // delayed start, which can pass 20 seconds on a loaded host.
 func TestStageTwoRestG3FrameStaysApart(t *testing.T) {
+	t.Parallel()
 	f := newRestGFixture(t, true)
 	product := buildRestGProduct(t)
 	preview, record, _ := f.runningPreview(t, product, restGPlace{repositoryID: f.repositoryID}, "Product")

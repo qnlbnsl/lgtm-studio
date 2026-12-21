@@ -14,6 +14,7 @@ import (
 // refuse it. A misspelt permission_level is no longer dropped, and a key in another case is no
 // longer read as the declared one.
 func TestWorkerToolsRefuseUndeclaredArguments(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ tool, arguments, argument string }{
 		{"start_worker", `{"role":"builder","task":"Build it.","harness":"claude","permision_level":"read_only"}`, "permision_level"},
 		{"start_worker", `{"role":"builder","task":"Build it.","harness":"claude","Permission_Level":"read_only"}`, "Permission_Level"},

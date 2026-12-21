@@ -10,6 +10,7 @@ import (
 // applied (finding m1 of the conformance review of full survival). A start that had not started
 // when the machine restarted is still reported as AgentStartFailed.
 func TestRecoveryReportsClientUpdatedAsAnEnd(t *testing.T) {
+	t.Parallel()
 	r := &Runner{dir: t.TempDir()}
 	// A record that a keeper wrote, with no report of it taken by any client.
 	record := guardJournal{

@@ -22,6 +22,7 @@ const (
 // TestSprint6InitializeCapabilities covers item C6-1: the runner reads steering, resume and load
 // from the adapter's answer to initialize, in the shape that the pinned adapter 0.113.0 sends.
 func TestSprint6InitializeCapabilities(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
 		name string
@@ -37,6 +38,7 @@ func TestSprint6InitializeCapabilities(t *testing.T) {
 			acpFields{"loadSession": false, "sessionCapabilities": acpFields{"resume": nil}}, acpCapabilities{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := build.start(t, acpScript{}.expect("initialize", nil).reply(acpFields{
 				"protocolVersion": 1, "agentInfo": acpFields{"name": "scripted-agent", "version": "fixture"},
 				"agentCapabilities": tc.caps, "_meta": tc.meta,
@@ -53,9 +55,11 @@ func TestSprint6InitializeCapabilities(t *testing.T) {
 // TestSprint6Steering covers item C6-1: a message to a working agent steers its running turn, begins
 // the next turn, or is withheld, and the reports keep the order that the server relies on.
 func TestSprint6Steering(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("a message enters the running turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpSteeringScript().turn(runnerGoal).mark("first-read").
@@ -88,6 +92,7 @@ func TestSprint6Steering(t *testing.T) {
 	})
 
 	t.Run("a message sent as the turn ends begins the next turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpSteeringScript().turn(runnerGoal).mark("first-read").
@@ -120,6 +125,7 @@ func TestSprint6Steering(t *testing.T) {
 	})
 
 	t.Run("a harness without steering holds messages until the turn ends", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -142,6 +148,7 @@ func TestSprint6Steering(t *testing.T) {
 	})
 
 	t.Run("a cancelled turn keeps the message that waits for its end", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").
@@ -157,6 +164,7 @@ func TestSprint6Steering(t *testing.T) {
 	})
 
 	t.Run("an agent that ends withholds a waiting message", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay").
@@ -178,6 +186,7 @@ func TestSprint6Steering(t *testing.T) {
 	// Review of the sprint 6 integration, finding 1: a stop between the end of the running turn and
 	// the write of a waiting message withholds the message, and it never began a turn.
 	t.Run("a stop before the write withholds a message that would begin a turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -207,6 +216,7 @@ func TestSprint6Steering(t *testing.T) {
 	// Review of the sprint 6 integration, finding 1: a Steer that expires while its message waits for
 	// the running turn writes nothing and reports nothing, and the server's note stands.
 	t.Run("an expired message is not written after the running turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -253,9 +263,11 @@ func TestSprint6Steering(t *testing.T) {
 // TestSprint6LaterTurnEndReasons covers issue 1815: an agent that ends in a later turn because its
 // folder or its clean set changed names that reason.
 func TestSprint6LaterTurnEndReasons(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("a checkout replaced before a later turn ends the agent with folder changed", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).reply(acpFields{"stopReason": "end_turn"}).
@@ -274,6 +286,7 @@ func TestSprint6LaterTurnEndReasons(t *testing.T) {
 	})
 
 	t.Run("a later turn whose report lists a tool server ends the agent with a refused report", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		unclean := runnerCleanReport(dir)

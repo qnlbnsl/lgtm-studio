@@ -11,6 +11,7 @@ import (
 )
 
 func TestWindowsJobUsesPrivateHome(t *testing.T) {
+	t.Parallel()
 	folders := partFolders{root: t.TempDir(), home: t.TempDir(), tmp: t.TempDir()}
 	suite := &Suite{Env: map[string]string{"uSeRpRoFiLe": "outside", "TEMP": "outside", "CoDeX_HOME": "outside", "pAtH": "outside"}}
 	env := partEnvironment([]string{"Home=outside", "lOcAlApPdAtA=outside", "Lgtm_secret=outside"}, folders, suite)
@@ -31,6 +32,7 @@ func TestWindowsJobUsesPrivateHome(t *testing.T) {
 }
 
 func TestWindowsSourceRejectsNonLocalPaths(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{`..\outside`, `test:stream`, `C:\outside`, "nul"} {
 		source := packSource(t, map[string]string{name: "contents"})
 		archive := filepath.Join(t.TempDir(), "source.tgz")
@@ -44,6 +46,7 @@ func TestWindowsSourceRejectsNonLocalPaths(t *testing.T) {
 }
 
 func TestWindowsRequiresIsolatedWorker(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	env := []string{"Path=" + dir, "HOME=" + dir}
 	r, err := New(Options{StateDir: dir, SystemEnv: env})

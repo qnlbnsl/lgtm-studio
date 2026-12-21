@@ -17,6 +17,7 @@ import (
 )
 
 func TestRegistryExecutableComesFromVerifiedPackage(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools inside the Linux worker on Windows.")
 	}

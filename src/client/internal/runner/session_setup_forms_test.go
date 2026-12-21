@@ -12,11 +12,13 @@ import (
 // TestSessionSetupWrongForms covers two of the three wrong forms of session setup in issue 1782.
 // The third, an oversized reply or an unknown notification, belongs to issues 1778 and 1744.
 func TestSessionSetupWrongForms(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	// The effort reply resets the mode, so setup sends the mode once more. That last reply resets
 	// the effort. Setup must check the effort after it, and refuse the choice.
 	t.Run("last_mode_reply_resets_the_effort", func(t *testing.T) {
+		t.Parallel()
 		script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
 			config("mode", "auto", acpFixtureConfig("auto", "local", "medium")).
 			config("effort", "low", acpFixtureConfig("default", "local", "low")).
@@ -35,6 +37,7 @@ func TestSessionSetupWrongForms(t *testing.T) {
 	// the command bounds their setup. Here the command is longer, and the startup limit alone
 	// must bound the setup.
 	t.Run("description_setup_ends_at_the_startup_limit", func(t *testing.T) {
+		t.Parallel()
 		const limit = 15 * time.Second
 		modes := acpSelect("mode", "mode", "plan", acpChoice("plan", "Read only"))
 		f := build.describe(t, describeACPChoices("fixture", false, modes), nil, "fixture")

@@ -13,6 +13,7 @@ import (
 // deadline the start ends as errored with the reason of a start that did not finish in time, and
 // the agent does not stay working.
 func TestNativeGoalWithoutAReceiptEndsTheStart(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

@@ -14,6 +14,7 @@ import (
 )
 
 func TestBubblewrapCommandLine(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	plan, err := NewPlan(l.spec)
 	if err != nil {
@@ -84,6 +85,7 @@ func TestBubblewrapCommandLine(t *testing.T) {
 }
 
 func TestChooseBubblewrap(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pinned := filepath.Join(dir, "bwrap")
 	writeFile(t, pinned, "#!/bin/sh\n")
@@ -112,6 +114,7 @@ func TestChooseBubblewrap(t *testing.T) {
 // TestSandboxConfinesAShell runs a shell in a real bubblewrap with the plan of a worker start and
 // checks the rows of the paths table from inside.
 func TestSandboxConfinesAShell(t *testing.T) {
+	t.Parallel()
 	program := testBubblewrap(t)
 	l := newLayout(t)
 	spec := l.spec

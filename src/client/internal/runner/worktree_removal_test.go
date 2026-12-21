@@ -43,6 +43,7 @@ func requireFolder(t *testing.T, path string, want bool) {
 // goes, with its ignored files, and its branch keeps the commits. A worktree with an untracked
 // file stays. A folder that is not the agent's worktree is never touched.
 func TestSprint9WorktreeRemoval(t *testing.T) {
+	// Serial. This case changes the shared worktreeGit setting.
 	f := newWorktreeFixture(t)
 	exclude := filepath.Join(f.lead, ".git", "info", "exclude")
 	if os.MkdirAll(filepath.Dir(exclude), 0o700) != nil || os.WriteFile(exclude, []byte("build/\n"), 0o600) != nil {
@@ -50,6 +51,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	}
 
 	t.Run("a clean worktree is removed and its branch stays", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-clean", "lgtm/builder-1-aaaaaa")
 		f.run(t, path, "commit", "--quiet", "--allow-empty", "-m", "the worker's work")
 		commit := f.run(t, path, "rev-parse", "HEAD")
@@ -70,6 +72,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("an untracked file keeps the worktree", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-untracked", "lgtm/builder-2-bbbbbb")
 		if os.WriteFile(filepath.Join(path, "notes.txt"), []byte("draft"), 0o600) != nil {
 			t.Fatal("write an untracked file")
@@ -81,6 +84,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("only the agent's own folder", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-own", "lgtm/builder-3-cccccc")
 		if removeWorktree(f.workspace, "worker-other", path) {
 			t.Fatal("the worktree of another agent must not be removed")
@@ -107,6 +111,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("a removal past its limit is abandoned", func(t *testing.T) {
+		// Serial. This case changes the shared worktreeGit setting.
 		path := f.worktreeOf(t, "worker-slow", "lgtm/builder-4-dddddd")
 		sleep, err := exec.LookPath("sleep")
 		if err != nil {
@@ -134,6 +139,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 // TestSprint9WorktreeRepositoryOrder checks that the worktrees of one repository are made and
 // removed one at a time, keyed by the repository's common Git folder.
 func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	lead := f.openLead(t)
 	common := f.run(t, f.lead, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -181,6 +187,7 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 // TestSprint9WorktreeEndsOfStarts checks that the runner removes a worker's worktree when a start
 // ends, by a failure, by a stop or in the recovery, and says so in the report.
 func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	setup := func(t *testing.T) (*runnerFixture, string, string, string) {
 		t.Helper()
@@ -205,6 +212,7 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	}
 
 	t.Run("a failed start removes the worktree it made", func(t *testing.T) {
+		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		f.admit(t, command("worker-1", "start-1", lead, first, "lgtm/builder-1-aaaaaa"), nil).require(t, runnerFail)
 		row := f.failedStart(t, "worker-1", "start-1", runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
@@ -218,6 +226,7 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	})
 
 	t.Run("a stop removes a clean worktree and keeps a changed one", func(t *testing.T) {
+		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		clean, changed := filepath.Join(workspace, worktreesFolder, "worker-1"), filepath.Join(workspace, worktreesFolder, "worker-2")
 		for i, agent := range []string{"worker-1", "worker-2"} {
@@ -255,6 +264,7 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	})
 
 	t.Run("the recovery removes the worktree of a start that the restart ended", func(t *testing.T) {
+		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		branch := "lgtm/builder-1-aaaaaa"
 		request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: lead, FirstCommit: &first, WorktreeBranch: &branch,

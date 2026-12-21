@@ -37,6 +37,7 @@ func watchMethods() []protoreflect.MethodDescriptor {
 
 // TestEveryWatchCallHasTheSharedShape holds every Watch call to the shape of common.proto (item 3).
 func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
+	t.Parallel()
 	checked := map[string]bool{}
 	for _, m := range watchMethods() {
 		name := string(m.FullName())
@@ -167,6 +168,7 @@ func checkHomeSnapshotShape(t *testing.T, list, record protoreflect.MessageDescr
 
 // TestOnlyMapWaitsForTheShape holds the waiting list to exactly one call (item 3, and issue 1632 for the previews).
 func TestOnlyMapWaitsForTheShape(t *testing.T) {
+	t.Parallel()
 	var without []string
 	for _, m := range watchMethods() {
 		if m.Output().Oneofs().ByName("change") == nil {

@@ -15,6 +15,7 @@ import (
 // the base branch holds the merge commit. A conflicting branch is refused with its files, and the
 // target and the main checkout are as they were. Only a conflict demands action from the repository agent.
 func TestS1RepoMerges(t *testing.T) {
+	t.Parallel()
 	const agentGoal = "Merge the finished projects"
 	const working = "work"
 	const conflicted = "shared.txt"

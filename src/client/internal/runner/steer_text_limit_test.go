@@ -11,6 +11,7 @@ import (
 // TestSteerTextAllowsServerLine checks the second review round of issue 194. A Steer may carry the
 // server's line of a possible repeat on top of a message of full size, as one input, and no more.
 func TestSteerTextAllowsServerLine(t *testing.T) {
+	t.Parallel()
 	r := &Runner{}
 	steer := func(size int) error {
 		_, err := r.admitSteer(&linkv1.Steer{AgentId: "agent-1", StartId: "start-1", Turn: 1, Item: 2,

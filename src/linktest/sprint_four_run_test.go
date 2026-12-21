@@ -86,6 +86,7 @@ func sendPairedFacts(t *testing.T, stream *connect.BidiStreamForClient[linkv1.Op
 }
 
 func TestSprintFourPendingRun(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("R8", func(t *testing.T) { t.Parallel(); t.Run("CommitOrder", parallel(testPairedProjectCommitOrder)) })
 	t.Run("R9", func(t *testing.T) {

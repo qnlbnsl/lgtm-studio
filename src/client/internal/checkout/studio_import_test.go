@@ -14,6 +14,7 @@ import (
 )
 
 func TestStudioImportRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	run(t, f.main, "config", "user.name", "Studio")
 	run(t, f.main, "config", "user.email", "studio@example.test")
@@ -57,6 +58,7 @@ func TestStudioImportRoundTrip(t *testing.T) {
 }
 
 func TestStudioImportMoreThan32Screens(t *testing.T) {
+	t.Parallel()
 	d := setupDocument{Version: 1, Source: strings.Repeat("b", 40), Summary: "Sample screens"}
 	for i := 0; i < 64; i++ {
 		d.Screens = append(d.Screens, fmt.Sprintf("mockups/%d.html", i))
@@ -71,6 +73,7 @@ func TestStudioImportMoreThan32Screens(t *testing.T) {
 }
 
 func TestSetupForImportWorktree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	main, work := f.open(t, f.main), f.open(t, f.worktree)
@@ -103,6 +106,7 @@ func TestSetupForImportWorktree(t *testing.T) {
 }
 
 func TestImportUsesCommittedTestDefinition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	path := filepath.Join(f.main, ".lgtm", "tests.json")
 	write(t, path, "committed")
@@ -120,6 +124,7 @@ func TestImportUsesCommittedTestDefinition(t *testing.T) {
 }
 
 func TestCommittedSetupIgnoresIndex(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	file := filepath.Join(f.main, setupPath)
@@ -141,6 +146,7 @@ func TestCommittedSetupIgnoresIndex(t *testing.T) {
 }
 
 func TestUnreadableCommittedSetup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	write(t, filepath.Join(f.main, setupPath), `{"version":1,"summary":"Saved","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
@@ -157,12 +163,14 @@ func TestUnreadableCommittedSetup(t *testing.T) {
 }
 
 func TestSetupReadRejectsInvalidFiles(t *testing.T) {
+	t.Parallel()
 	for name, contents := range map[string]string{
 		"malformed": "{", "oversized": strings.Repeat(" ", 32769),
 		"unknown field": `{"version":1,"summary":"Saved","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":"no"}`,
 		"trailing":      `{"version":2} {}`, "link": "", "linked folder": "",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			path := filepath.Join(f.main, setupPath)
 			if contents != "" {
@@ -189,6 +197,7 @@ func TestSetupReadRejectsInvalidFiles(t *testing.T) {
 }
 
 func TestUnbornSetup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	run(t, f.main, "switch", "--orphan", "empty")
 	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
@@ -198,6 +207,7 @@ func TestUnbornSetup(t *testing.T) {
 }
 
 func TestBasicImportLeavesCheckoutAlone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	write(t, filepath.Join(f.main, ".lgtm", "tests.json"), "{}")
@@ -232,6 +242,7 @@ func TestBasicImportLeavesCheckoutAlone(t *testing.T) {
 	}
 }
 func TestBasicImportRefusesOtherBranch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	run(t, f.main, "branch", importBranch, "HEAD")
 	head := run(t, f.main, "rev-parse", "HEAD")
@@ -242,6 +253,7 @@ func TestBasicImportRefusesOtherBranch(t *testing.T) {
 }
 
 func TestBasicImportUpgradesOnlyItsWorktree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	main := f.open(t, f.main)
 	head := run(t, f.main, "rev-parse", "HEAD")
@@ -281,6 +293,7 @@ func TestBasicImportUpgradesOnlyItsWorktree(t *testing.T) {
 }
 
 func TestPortableImportGuideAndMutation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	work := f.open(t, f.worktree)
@@ -306,8 +319,10 @@ func TestPortableImportGuideAndMutation(t *testing.T) {
 }
 
 func TestPortableImportKeepsFreshAssets(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"design/first.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"} {
 		t.Run(path, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			c := f.open(t, f.worktree)
 			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"}

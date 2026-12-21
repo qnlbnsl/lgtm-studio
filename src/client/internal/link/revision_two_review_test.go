@@ -10,6 +10,7 @@ import (
 )
 
 func TestRevisionTwoWaitingReconnectAtFullWindow(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		window := revisionTwoEventWindow(t)
 		last := 2*window + 1
@@ -57,6 +58,7 @@ func TestRevisionTwoWaitingReconnectAtFullWindow(t *testing.T) {
 }
 
 func TestRevisionTwoWaitingHoldsEventAtRunBoundary(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		store := mustCreate(t, f.opts.Folder, StoreOptions{})

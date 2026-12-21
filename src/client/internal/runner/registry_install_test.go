@@ -9,6 +9,7 @@ import (
 )
 
 func TestRegistryArchiveLinksStayInsideDistribution(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, target string
 		valid        bool
@@ -18,6 +19,7 @@ func TestRegistryArchiveLinksStayInsideDistribution(t *testing.T) {
 		{"missing member", "../lib/missing", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			archive, err := os.CreateTemp(t.TempDir(), "agent-*.tgz")
 			if err != nil {
 				t.Fatal(err)

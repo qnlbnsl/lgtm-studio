@@ -13,6 +13,7 @@ import (
 )
 
 func TestKeeperStartsAgentWithLongTemporaryDirectory(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
@@ -34,6 +35,7 @@ func TestKeeperStartsAgentWithLongTemporaryDirectory(t *testing.T) {
 }
 
 func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	opts := newClient(t, new(diagnostics))
 	installVersionProbe(t, &opts)

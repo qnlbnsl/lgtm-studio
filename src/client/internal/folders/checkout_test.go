@@ -50,9 +50,14 @@ func newCheckoutFixture(t *testing.T) checkoutFixture {
 	}
 	home := filepath.Join(base, "home")
 	makeCheckoutDir(t, home)
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
 	return checkoutFixture{git: git, base: base, home: home}
+}
+
+// Only tests that install a global Git configuration need a private process home.
+func useCheckoutHome(t *testing.T, f checkoutFixture) {
+	t.Helper()
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", f.home)
 }
 
 func (f checkoutFixture) gitCommand(t *testing.T, dir string, args ...string) string {
@@ -171,7 +176,9 @@ func checkoutBranches(t *testing.T, facts *linkv1.FolderFacts, main, checkedOut,
 }
 
 func TestInspectFolderMetadata(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("physical root and aliases", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		f.commit(t, root, "root")
@@ -187,6 +194,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("divergent remote head", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		local := f.commit(t, root, "local root")
@@ -205,6 +213,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("remote head without its tracking ref", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "selected local root")
@@ -216,6 +225,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("local branch and detached fallback", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		first := f.commit(t, root, "first")
@@ -228,6 +238,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("unborn history", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "unborn")
 		_, facts := checkoutMetadata(t, root, f.home, root)
@@ -235,6 +246,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("shallow history", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		f.commit(t, root, "unavailable root")
@@ -248,6 +260,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("multiple roots", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		first := f.commit(t, root, "one root")
@@ -263,6 +276,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 	})
 
 	t.Run("checkout and service environment are isolated", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		first := f.commit(t, root, "fixture root")
@@ -298,6 +312,7 @@ func TestInspectFolderMetadata(t *testing.T) {
 // (issue 1821): the tip of a branch other than the main branch, a detached commit, a packed
 // branch, a linked worktree, and none while the branch is unborn.
 func TestInspectFolderCurrentCommit(t *testing.T) {
+	t.Parallel()
 	current := func(t *testing.T, facts *linkv1.FolderFacts, want string) {
 		t.Helper()
 		if (facts.CurrentCommit != nil) != (want != "") || facts.GetCurrentCommit() != want {
@@ -307,6 +322,7 @@ func TestInspectFolderCurrentCommit(t *testing.T) {
 	}
 
 	t.Run("branch tip, other branch and detached commit", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "first")
@@ -326,6 +342,7 @@ func TestInspectFolderCurrentCommit(t *testing.T) {
 	})
 
 	t.Run("packed branch", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		f.commit(t, root, "first")
@@ -339,6 +356,7 @@ func TestInspectFolderCurrentCommit(t *testing.T) {
 	})
 
 	t.Run("linked worktree", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		main := f.repo(t, "checkout", "main")
 		f.commit(t, main, "first")
@@ -350,6 +368,7 @@ func TestInspectFolderCurrentCommit(t *testing.T) {
 	})
 
 	t.Run("unborn branch", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "unborn")
 		_, facts := checkoutMetadata(t, root, f.home, root)
@@ -358,6 +377,7 @@ func TestInspectFolderCurrentCommit(t *testing.T) {
 }
 
 func TestInspectFolderRefusals(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "topic")
 	bare := filepath.Join(f.base, "bare")
@@ -402,16 +422,19 @@ func TestInspectFolderRefusals(t *testing.T) {
 		{"denied read", denied, notReadable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (f).
 			checkoutRefusal(t, tc.path, f.home, tc.want)
 		})
 	}
 
 	t.Run("no usable Git", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		t.Setenv("PATH", plain)
 		checkoutRefusal(t, root, f.home, notReadable)
 	})
 
 	t.Run("typed byte boundary", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		alias := "界"
 		linkCheckoutPath(t, root, filepath.Join(f.home, alias))
 		exact := "~/" + strings.Repeat("/", testTypedPathBytes-len("~/"+alias)) + alias
@@ -431,6 +454,7 @@ func requireDeepCheckoutFixture(t *testing.T, err error) {
 }
 
 func TestInspectFolderOrigin(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	const origin = "https://example.invalid/"
@@ -474,6 +498,7 @@ func TestInspectFolderOrigin(t *testing.T) {
 		{"over limit after stripping", "https://" + userInfo + strings.TrimPrefix(atLimit, "https://") + "a", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases change files in the same directory.
 			if tc.name != "unconfigured" {
 				f.gitCommand(t, root, "config", "--local", "remote.origin.url", tc.input)
 			}
@@ -489,7 +514,9 @@ func TestInspectFolderOrigin(t *testing.T) {
 }
 
 func TestCheckoutSnapshot(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("linked worktree split index and inert configuration", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		main := f.repo(t, "main", "main")
 		writeCheckoutFile(t, filepath.Join(main, "tracked"), []byte("committed\n"), 0o600)
@@ -573,6 +600,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("sparse selection", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		for _, name := range []string{"included", "excluded"} {
@@ -599,6 +627,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("does not load executable configuration", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		writeCheckoutFile(t, filepath.Join(root, "tracked"), []byte("tracked"), 0o600)
@@ -623,12 +652,14 @@ func TestCheckoutSnapshot(t *testing.T) {
 		before := checkoutTree(t, f.base)
 		t.Cleanup(func() { requireCheckoutTree(t, f.base, before) })
 		t.Run("discovery", func(t *testing.T) {
+			// Serial. The parent changes the process environment.
 			_, facts, refusal := readCheckout(t.Context(), root, f.home)
 			if refusal != linkv1.FolderRefusal_FOLDER_REFUSAL_UNSPECIFIED || facts.GetRemote() != origin || facts.GetRemoteOmitted() {
 				t.Error("discovery did not retain the local origin independently of the include")
 			}
 		})
 		t.Run("private view", func(t *testing.T) {
+			// Serial. The parent changes the process environment.
 			withCheckoutSnapshot(t, fixtureCheckoutPaths(root), scratch, func(snapshot statusSnapshot) {
 				f.snapshotGit(t, snapshot, "status", "--porcelain=v1", "--ignore-submodules=all")
 				got := f.snapshotGit(t, snapshot, "config", "--includes", "--list")
@@ -640,6 +671,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("missing local object with a promisor remote", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		head := f.commit(t, root, "root")
@@ -669,6 +701,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("unreadable ignore file", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "root")
@@ -690,6 +723,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("cancellation cleans up", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "root")
@@ -703,6 +737,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("index changes during capture", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		writeCheckoutFile(t, filepath.Join(root, "tracked"), []byte("original"), 0o600)
@@ -728,6 +763,7 @@ func TestCheckoutSnapshot(t *testing.T) {
 	})
 
 	t.Run("configuration changes during capture", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "root")

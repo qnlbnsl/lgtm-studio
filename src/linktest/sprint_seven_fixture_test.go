@@ -645,6 +645,7 @@ func readSprintSevenFile[T any](t *testing.T, path string) T {
 // TestSprintSevenStandIn proves the stand-in's additions of sprint 7, so that a paired check that
 // fails names the product and not the stand-in. It needs no database.
 func TestSprintSevenStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("AllowedTool", parallel(func(t *testing.T) { testSprintSevenStandInAllowed(t, standIn) }))
 	t.Run("AskedTool", parallel(func(t *testing.T) { testSprintSevenStandInAsked(t, standIn) }))

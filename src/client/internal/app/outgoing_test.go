@@ -47,6 +47,7 @@ const (
 var outgoingServerTime = time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
 
 func TestOutgoingFilterExecutable(t *testing.T) {
+	t.Parallel()
 	binary := filepath.Join(t.TempDir(), "lgtm-client")
 	buildCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -57,6 +58,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	}
 
 	t.Run("startup and rotation on the approved stream", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := appOptionsIn(t, privateScanRoot(t))
 		home := opts.Getenv("HOME")
 		configDir := filepath.Join(home, ".claude")
@@ -190,6 +192,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	})
 
 	t.Run("replacement makes required history unsafe", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := appOptions(t)
 		credentials := defaultOutgoingCredentials(t, opts, outgoingSignIn)
 		var opens atomic.Int32
@@ -249,6 +252,7 @@ func TestOutgoingFilterExecutable(t *testing.T) {
 	})
 
 	t.Run("fixed early diagnostics for both commands", func(t *testing.T) {
+		t.Parallel()
 		opts, _ := appOptions(t)
 		p := newAppPeer(t, nil, nil)
 		opts.StateDir = filepath.Join(opts.Getenv("HOME"), "unusable-"+outgoingSignIn)
@@ -280,11 +284,13 @@ func (v outgoingLazy) LogValue() slog.Value {
 }
 
 func TestOutgoingFilterStructuredLog(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	t.Run("structured values", testOutgoingStructuredValues)
 	t.Run("replacement between receipt and result", testOutgoingResultRefresh)
 }
 
 func testOutgoingStructuredValues(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, nil)
 	seedApp(t, opts, p, false)
@@ -707,6 +713,7 @@ func (w *outgoingLogObserver) Write(data []byte) (int, error) {
 }
 
 func testOutgoingResultRefresh(t *testing.T) {
+	t.Parallel()
 	const conflict = "conflicting machine states"
 	const rotatedID = "0195977c-0000-7000-8000-000000000812"
 	ctx, cancel := context.WithCancel(appContext(t))

@@ -3,6 +3,7 @@ package architecture
 import "testing"
 
 func TestSQLStoreUsesNamesTablesAndWrites(t *testing.T) {
+	t.Parallel()
 	uses := SQLStoreUses("INSERT INTO orders (id) VALUES ($1)\n ON CONFLICT DO NOTHING;\nSELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id", 10, "place")
 	want := map[string]bool{"orders w": false, "orders": false, "customers": false}
 	for _, use := range uses {
@@ -36,6 +37,7 @@ func TestSQLStoreUsesNamesTablesAndWrites(t *testing.T) {
 }
 
 func TestExternalHostSkipsPlaceholders(t *testing.T) {
+	t.Parallel()
 	for literal, want := range map[string]string{
 		"https://api.github.com/repos":   "api.github.com",
 		"http://localhost:8080/x":        "",
@@ -52,6 +54,7 @@ func TestExternalHostSkipsPlaceholders(t *testing.T) {
 }
 
 func TestNormalAddressJoinsEveryWayToWriteAVariable(t *testing.T) {
+	t.Parallel()
 	for address, want := range map[string]string{
 		"/api/orders/${id}/ship":             "/api/orders/:x/ship",
 		"/api/orders/{id}/ship/":             "/api/orders/:x/ship",

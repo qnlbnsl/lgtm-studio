@@ -8,6 +8,7 @@ import (
 )
 
 func TestGlobalChatCommandScope(t *testing.T) {
+	t.Parallel()
 	for _, resume := range []bool{false, true} {
 		start := &linkv1.StartAgent{AgentId: sprint5ID(20), ChatId: sprint5ID(21), GlobalChat: true, Harness: "codex", SignInId: proto.String(sprint5ID(24)),
 			PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, Goal: "Hello"}

@@ -26,6 +26,7 @@ import (
 // The case starts a real client and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_screen.go.
 func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
+	t.Parallel()
 	const goal, question = "Ask a fixture screen question", "Which fixture option should be selected?"
 	const queued = "Queued fixture prompt"
 	f := newInteractiveFixture(t)

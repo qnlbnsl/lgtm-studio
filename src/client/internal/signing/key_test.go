@@ -20,6 +20,7 @@ func needKeygen(t *testing.T) {
 }
 
 func TestMakeKeyMakesOneKeyAndReusesIt(t *testing.T) {
+	t.Parallel()
 	needKeygen(t)
 	state := t.TempDir()
 	if ReadyKey(state) != "" {
@@ -59,6 +60,7 @@ func TestMakeKeyMakesOneKeyAndReusesIt(t *testing.T) {
 }
 
 func TestMakeKeyRefusals(t *testing.T) {
+	t.Parallel()
 	needKeygen(t)
 	state := t.TempDir()
 	if err := os.MkdirAll(filepath.Dir(KeyPath(state)), 0o700); err != nil {
@@ -92,6 +94,7 @@ func TestMakeKeyRefusals(t *testing.T) {
 }
 
 func TestIdentityEnvironment(t *testing.T) {
+	t.Parallel()
 	identity := &linkv1.GitIdentity{Name: "Octo Cat", Email: "octo@example.com", Sign: true}
 	env := []string{"PATH=/bin", "GIT_AUTHOR_NAME=Old", "GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false"}
@@ -126,6 +129,7 @@ func TestIdentityEnvironment(t *testing.T) {
 // TestSignedCommitVerifies makes the key, commits with the environment of a signed identity, and
 // verifies the signature with Git against an allowed signers file.
 func TestSignedCommitVerifies(t *testing.T) {
+	t.Parallel()
 	needKeygen(t)
 	git, err := exec.LookPath("git")
 	if err != nil {

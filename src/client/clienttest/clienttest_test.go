@@ -176,6 +176,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 }
 
 func TestClienttestSharesApp(t *testing.T) {
+	// Serial. This case installs the process-wide archive observer.
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	public, private, err := ed25519.GenerateKey(rand.Reader)
@@ -221,6 +222,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	}
 
 	t.Run("requires a disposable path", func(t *testing.T) {
+		// Serial. The parent cancels the shared context when it returns.
 		for _, dir := range []string{"", "relative-state"} {
 			bad := opts
 			bad.StateDir = dir
@@ -241,6 +243,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	})
 
 	t.Run("enrollment and cancellation", func(t *testing.T) {
+		// Serial. The parent cancels the shared context when it returns.
 		if err := clienttest.Join(ctx, opts, server.URL, token); err != nil {
 			assertClienttestRedaction(t, p, token, err.Error())
 			t.Fatal("the in-process entry did not join the fixture endpoint")
@@ -295,6 +298,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	})
 
 	t.Run("folder callbacks reach the real run", func(t *testing.T) {
+		// Serial. The parent cancels the shared context when it returns.
 		command := &linkv1.Command{
 			Id: "0195977c-0000-7000-8000-000000000010", Attempt: 1,
 			ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),
@@ -371,6 +375,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	})
 
 	t.Run("refusal matches the command diagnostic", func(t *testing.T) {
+		// Serial. The parent cancels the shared context when it returns.
 		p.refuse.Store(true)
 		log.Reset()
 		refused := opts
@@ -401,6 +406,7 @@ func TestClienttestSharesApp(t *testing.T) {
 	// A client without a runner fixture never fetches the adapter. Its description
 	// reports the adapter missing at once instead of waiting on a release download.
 	t.Run("a description without a runner fixture fetches no adapter", func(t *testing.T) {
+		// Serial. This case installs the process-wide archive observer.
 		command := &linkv1.Command{
 			Id: "0195977c-0000-7000-8000-000000000012", Attempt: 1,
 			ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),

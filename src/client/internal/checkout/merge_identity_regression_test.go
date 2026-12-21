@@ -7,8 +7,7 @@ import (
 )
 
 func TestMergeRefWithoutConfiguredIdentity(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Parallel()
 	f := newFixture(t)
 	for _, side := range []struct{ path, file string }{
 		{f.main, "fix.txt"}, {f.worktree, "project.txt"},

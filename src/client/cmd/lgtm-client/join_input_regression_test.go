@@ -19,6 +19,7 @@ import (
 const joinTokenLineLimit = 4096
 
 func TestRunJoinStopsOnSignalWhileReadingToken(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		signal os.Signal
@@ -27,6 +28,7 @@ func TestRunJoinStopsOnSignalWhileReadingToken(t *testing.T) {
 		{name: "termination", signal: syscall.SIGTERM},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r, w := commandStdinPipe(t)
 			// Consuming one byte proves the command reached its read. The pipe
 			// is then empty and stays open without a complete token line.
@@ -74,6 +76,7 @@ func waitForJoinTokenRead(t *testing.T, process *commandProcess, r *os.File) {
 }
 
 func TestRunJoinRejectsOversizedTokenBeforeLineEnds(t *testing.T) {
+	t.Parallel()
 	peer := newCommandPeer(t)
 	peer.start(t)
 	r, w := commandStdinPipe(t)
@@ -100,6 +103,7 @@ func TestRunJoinRejectsOversizedTokenBeforeLineEnds(t *testing.T) {
 }
 
 func TestRunJoinAcceptsFullLengthToken(t *testing.T) {
+	t.Parallel()
 	peer := newCommandPeer(t)
 	peer.join = func(context.Context, *linkv1.JoinRequest) (*linkv1.JoinResponse, error) {
 		return &linkv1.JoinResponse{MachineId: commandMachineID, ServerPublicKey: peer.public}, nil
@@ -115,6 +119,7 @@ func TestRunJoinAcceptsFullLengthToken(t *testing.T) {
 		{name: "end of input"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases check requests against the same peer.
 			r, w := commandStdinPipe(t)
 			process := startLinkCommand(t, commandStateDir(t), "normal", r, "join", peer.server.URL, "-")
 			_ = r.Close()

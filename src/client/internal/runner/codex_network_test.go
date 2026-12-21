@@ -38,8 +38,10 @@ func codexNetworkStatus(t *testing.T, client net.Conn) int {
 }
 
 func TestCodexNetworkServices(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"chatgpt.com:443", "api.openai.com:443", "auth.openai.com:443"} {
 		t.Run(target, func(t *testing.T) {
+			t.Parallel()
 			upstream, peer := net.Pipe()
 			defer peer.Close()
 			_ = peer.SetDeadline(time.Now().Add(5 * time.Second))
@@ -80,6 +82,7 @@ func TestCodexNetworkServices(t *testing.T) {
 }
 
 func TestCodexNetworkRefusesOtherRequests(t *testing.T) {
+	t.Parallel()
 	port, stop, err := listenCodexNetwork(func(_ context.Context, _, address string) (net.Conn, error) {
 		t.Errorf("unexpected dial of %q", address)
 		return nil, errors.New("unexpected dial")
@@ -116,6 +119,7 @@ func TestCodexNetworkRefusesOtherRequests(t *testing.T) {
 }
 
 func TestCodexNetworkCleanupCancelsDialAndHeaderRead(t *testing.T) {
+	t.Parallel()
 	dialing := make(chan struct{})
 	port, stop, err := listenCodexNetwork(func(ctx context.Context, _, _ string) (net.Conn, error) {
 		close(dialing)

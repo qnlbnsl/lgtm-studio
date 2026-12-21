@@ -78,6 +78,7 @@ func startPreviews(t *testing.T, previews Previews) (*fakeStream, string) {
 // G2, the client's half on the stream: the request's body arrives as credited chunks up to the
 // server's end, the reply heads the response, and its body follows as chunks with an end.
 func TestHttpExchangeCarriesBodiesBothWays(t *testing.T) {
+	t.Parallel()
 	previews := &fakePreviews{response: bytes.Repeat([]byte("p"), 3*ChunkBytes+17)}
 	stream, _ := startPreviews(t, previews)
 	id := callID(1)
@@ -127,6 +128,7 @@ func TestHttpExchangeCarriesBodiesBothWays(t *testing.T) {
 
 // A client without previews answers an exchange unsupported, and StatMap reads the checkout's map.
 func TestStatMapAndAnExchangeWithoutPreviews(t *testing.T) {
+	t.Parallel()
 	stream, worktree := startPreviews(t, nil)
 	stream.call(&linkv1.MachineCall{CallId: callID(1), Kind: &linkv1.MachineCall_HttpExchange{HttpExchange: &linkv1.HttpExchange{
 		PreviewId: "0190a1b2-c3d4-7e5f-8a9b-000000000001", Method: "GET", Target: "/"}}})

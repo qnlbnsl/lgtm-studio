@@ -15,6 +15,7 @@ import (
 // Exercise the embedded transaction in a synthetic bin directory under the
 // test user. Only the WSL account launch and process inventory are simulated.
 func TestGuestUpgradeTransaction(t *testing.T) {
+	t.Parallel()
 	const fixture = `
 import os, signal, sys
 scope = {"__name__": "fixture"}
@@ -89,6 +90,7 @@ scope["install"](directory, "1.2.3", "1.2.4", int(count), digest, invoke, consen
 	for _, scenario := range []string{"success", "unenrolled", "busy", "locked", "corruption", "truncated", "extra", "wrong-version", "identity", "isolation", "symlink", "writable",
 		"consent", "still-busy", "stop-failed", "bad-stage", "already-idle", "flush", "before-rename", "after-rename", "during-check", "during-rollback", "during-commit"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			bin := filepath.Join(root, "bin")
 			userHome := filepath.Join(root, "home")

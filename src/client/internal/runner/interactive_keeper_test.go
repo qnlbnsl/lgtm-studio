@@ -405,6 +405,7 @@ func terminalState(state linkv1.AgentTerminalState) func(*linkv1.Event) bool {
 // closes the session with /exit, reports EXITED, and ends the agent as stopped. A resumed start
 // opens the same session with --resume.
 func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -560,6 +561,7 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 // owner's answer reaches the program. The client types a prompt, reads the turn's end with its own
 // run, and its stop ends the agent once.
 func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -669,6 +671,7 @@ func TestInteractiveKeeperOutlivesTheClient(t *testing.T) {
 // keeper closes the native program only while it waits for a prompt and no turn of the keeper runs,
 // names the session, and the program's own end follows, which the keeper turns into HandedOver.
 func TestInteractiveHandoverClosesAnIdleProgram(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -714,6 +717,7 @@ func TestInteractiveHandoverClosesAnIdleProgram(t *testing.T) {
 // higher fence ends the agent's earlier start before its own program opens the session, and a
 // start with a lower fence is refused.
 func TestWriterFenceClosesTheEarlierWriter(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -762,6 +766,7 @@ func TestWriterFenceClosesTheEarlierWriter(t *testing.T) {
 // TestInteractiveRefusesAnUnprovenHarness checks that an interactive start of Codex, whose native
 // preflight waits for the owner's sign-in, fails with "other" before anything is launched.
 func TestInteractiveRefusesAnUnprovenHarness(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	launches := 0
 	f := newRunnerFixture(t, build, 2, func(o *Options) {

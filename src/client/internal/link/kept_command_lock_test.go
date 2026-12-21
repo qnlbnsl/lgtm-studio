@@ -15,6 +15,7 @@ import (
 // both, and the keeper's reader, the next commands and the client's stop waited for ever
 // (issue 1872).
 func TestKeptCommandAsksTheRunnerOutsideTheFilterLock(t *testing.T) {
+	t.Parallel()
 	steer := scanCommand(51, 2, tNow.Add(2*time.Minute))
 	start := sprint5ID(52)
 	steer.Action = &linkv1.Command_Steer{Steer: &linkv1.Steer{

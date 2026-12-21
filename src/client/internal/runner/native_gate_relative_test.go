@@ -20,6 +20,7 @@ import (
 // file whose directories exist inside the agent's folder is named, and a working folder reported
 // through a link into the agent's folder is resolved first (review round 2, finding 1).
 func TestNativePermissionResolvesRelativePaths(t *testing.T) {
+	t.Parallel()
 	checkout, outside := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(checkout, "src", "deep"), 0o700); err != nil {
 		t.Fatal(err)

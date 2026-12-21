@@ -24,6 +24,7 @@ var wantProjectTools = []string{"start_project", "list_projects", "read_project"
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
 // tools for projects, the plan and chats. No other set lists these tools.
 func TestRepositoryToolSet(t *testing.T) {
+	t.Parallel()
 	names := func(set linkv1.AgentToolSet) []string {
 		list := []string{}
 		for _, definition := range toolsOfSet(set) {
@@ -48,6 +49,7 @@ func TestRepositoryToolSet(t *testing.T) {
 // requests of the contract, that an empty optional text is absent, and that a wrong argument is
 // refused before it reaches the server.
 func TestRepositoryToolRequests(t *testing.T) {
+	t.Parallel()
 	optional := func(value string) *string { return &value }
 	cases := []struct {
 		name      string
@@ -135,6 +137,7 @@ func TestRepositoryToolRequests(t *testing.T) {
 // request, every word names a value of its enumeration, the required arguments are those of the
 // design, and the limits are the contract's.
 func TestRepositoryToolSchemas(t *testing.T) {
+	t.Parallel()
 	request := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor()
 	required := map[string][]string{
 		"start_project": {"goal"}, "list_projects": nil, "read_project": {"project_id"},
@@ -212,6 +215,7 @@ func TestRepositoryToolSchemas(t *testing.T) {
 // words for enumerations and without absent optional fields, and that an empty result says what
 // happened.
 func TestRepositoryToolResults(t *testing.T) {
+	t.Parallel()
 	turn := uint64(4)
 	cases := []struct {
 		response *linkv1.CallToolResponse
@@ -273,6 +277,7 @@ func TestRepositoryToolResults(t *testing.T) {
 // the agent of a repository relays each call over the runner's socket, and the runner sends it to
 // the link as its typed arm with the start's agent, start and run.
 func TestRepositoryToolRelay(t *testing.T) {
+	t.Parallel()
 	const agent, start = "agent-repository", "start-repository"
 	calls := map[string]map[string]any{
 		"start_project":     {"goal": "Import the data.", "harness": "claude", "complexity": "medium"},
@@ -367,6 +372,7 @@ func TestRepositoryToolRelay(t *testing.T) {
 // TestCodexApprovesRepositoryTools checks that a Codex call of a tool of the agent of a
 // repository is approved like a lead's tool.
 func TestCodexApprovesRepositoryTools(t *testing.T) {
+	t.Parallel()
 	for _, tool := range wantProjectTools {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})

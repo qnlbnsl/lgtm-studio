@@ -20,6 +20,7 @@ import (
 // whatever the order of the journals. The lead's start identifier is chosen so that its journal
 // comes first.
 func TestKeeperRecoverClaimsKeptWorkerFirst(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root := claimTestRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

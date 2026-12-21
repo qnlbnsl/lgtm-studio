@@ -7,6 +7,7 @@ import (
 )
 
 func TestCancelRepositoryActionStopsRunningJob(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	runs := f.watchRuns(t, &webv1.WatchActionRunsRequest{RepositoryId: f.repositoryID})

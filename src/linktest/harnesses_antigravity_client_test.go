@@ -15,6 +15,7 @@ import (
 // TestAntigravityClientRecordedChoices pairs the real client and server, replaying
 // the version and session choices from the scrubbed Antigravity exchange.
 func TestAntigravityClientRecordedChoices(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	opts := newClient(t, new(diagnostics))
 	home := opts.Getenv("HOME")

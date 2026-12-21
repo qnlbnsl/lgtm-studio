@@ -9,6 +9,7 @@ import (
 )
 
 func TestMakeRepositoryUsesSavedWorkspace(t *testing.T) {
+	// Serial. This case changes the process environment.
 	_, configured, opts := newMakeRepositoryFixture(t)
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

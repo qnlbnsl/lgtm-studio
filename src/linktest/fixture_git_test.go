@@ -23,6 +23,7 @@ func fixtureGitEnv() []string {
 // setting core.worktree into the shared checkout. Each fixture must act on its own folder, and the decoy
 // must stay without a commit, a staged file or a work tree setting.
 func TestFixtureGitIgnoresInheritedGitSettings(t *testing.T) {
+	// Serial. This case changes the process environment.
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

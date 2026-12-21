@@ -49,6 +49,7 @@ func readingToolRows(t *testing.T, script string) readingTool {
 // Issue 1742: a tool record is classified the same way in any order of its members. The pinned
 // adapter writes the update kind first; another adapter may write a large content first.
 func TestReadingToolContentBeforeKind(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("a line of the tool's output\n", 800)
 	content := `"content":[{"type":"content","content":{"type":"text","text":` + outputJSON(text) + `}}]`
 	details := `"title":"Read a file","kind":"read","status":"completed","locations":[{"path":"/work/notes.txt"}]`
@@ -71,6 +72,7 @@ func TestReadingToolContentBeforeKind(t *testing.T) {
 // Issue 1745: a refusal of an append that a retry can clear, such as a screening source that is
 // unreadable for a moment, holds the output and keeps the agent.
 func TestReadingUnavailableScreeningHoldsOutput(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -102,6 +104,7 @@ func TestReadingUnavailableScreeningHoldsOutput(t *testing.T) {
 // Issue 1745 in the client: a keeper's report that the screening source refuses for a moment
 // waits and is numbered, instead of ending the agent.
 func TestReadingKeeperReportWaitsForScreening(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		attempts := 0
 		r := &Runner{ctx: t.Context(), opts: Options{
@@ -180,6 +183,7 @@ func (r readingSession) send(frames string) bool {
 
 // Issue 1778: a blank line between frames is no frame and ends nothing.
 func TestReadingBlankLinesBetweenFrames(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadingSession(t)
 		defer r.close()
@@ -198,6 +202,7 @@ func TestReadingBlankLinesBetweenFrames(t *testing.T) {
 // Issue 1778: a frame whose discriminating key comes after more than the reader's buffer of small
 // fields is classified by the control reader. A reply of a call reaches its caller.
 func TestReadingLateHeaderKey(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadingSession(t)
 		defer r.close()
@@ -278,6 +283,7 @@ func (r readingSession) promptTurn(t *testing.T, recorded *outputEventRecorder) 
 // notification with more than 8,000 bytes of parameters never reach the output reader; the turn
 // goes on and ends normally.
 func TestReadingLargeReplyAndUnknownNotice(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadingSession(t)
 		defer r.close()
@@ -307,6 +313,7 @@ func TestReadingLargeReplyAndUnknownNotice(t *testing.T) {
 // reader answers a request of the adapter without waiting for that write, and goes on draining the
 // adapter's output. The answer is written once the input drains.
 func TestReadingReplyBesideParkedPrompt(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadingSession(t)
 		defer r.close()

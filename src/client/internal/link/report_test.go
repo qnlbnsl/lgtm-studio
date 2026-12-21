@@ -111,6 +111,7 @@ func checkReportString(t *testing.T, field, value string, limit int) {
 }
 
 func TestPrepareDefaultWorkspaceBesideProjects(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.Mkdir(filepath.Join(home, "Projects"), 0o755); err != nil {
 		t.Fatal(err)
@@ -133,7 +134,9 @@ func TestPrepareDefaultWorkspaceBesideProjects(t *testing.T) {
 }
 
 func TestReportInventoryAndLoad(t *testing.T) {
+	t.Parallel()
 	t.Run("facts, inventory and load", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		probes := fixtureReportProbes()
@@ -192,6 +195,7 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		}
 		for _, tc := range samples {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases advance the same reporter.
 				load = tc
 				got := reporter.heartbeat(tc.approved)
 				if !proto.Equal(got, &linkv1.Heartbeat{CpuPercent: tc.wantCPU, MemoryPercent: tc.wantMemory}) {
@@ -256,6 +260,7 @@ func TestReportInventoryAndLoad(t *testing.T) {
 		}
 	})
 	t.Run("wire strings have no zero bytes", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		probes := fixtureReportProbes()
@@ -307,7 +312,9 @@ func TestReportInventoryAndLoad(t *testing.T) {
 }
 
 func TestReportLogFollowsDurableAppend(t *testing.T) {
+	t.Parallel()
 	t.Run("log waits for append return", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
@@ -349,6 +356,7 @@ func TestReportLogFollowsDurableAppend(t *testing.T) {
 		})
 	})
 	t.Run("cancellation after commit preserves success", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		log := new(reportLog)
@@ -370,6 +378,7 @@ func TestReportLogFollowsDurableAppend(t *testing.T) {
 }
 
 func TestReportBackpressure(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{MaxEvents: 1})
@@ -461,6 +470,7 @@ func TestReportBackpressure(t *testing.T) {
 }
 
 func TestReportUncertainAppendIsNotRepeated(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	log := new(reportLog)
@@ -493,6 +503,7 @@ func TestReportUncertainAppendIsNotRepeated(t *testing.T) {
 }
 
 func TestReportWorkspaceOmitsPathsOutsideHome(t *testing.T) {
+	t.Parallel()
 	const home = "/fixture/owner"
 	for _, tc := range []struct{ folder, home, want string }{
 		{home, home, "~"},

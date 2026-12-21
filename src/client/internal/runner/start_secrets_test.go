@@ -18,6 +18,7 @@ import (
 // from the client's launch, never from the service's environment, and the owner's agent_environment
 // refuses the names that they use.
 func TestStartSecretsReachOnlyTheHarnessEnvironment(t *testing.T) {
+	t.Parallel()
 	if !config.RefusedAgentEnvironmentName("LGTM_SECRET_DOCS") {
 		t.Error("agent_environment takes the name of a start's secret")
 	}
@@ -57,6 +58,7 @@ func TestStartSecretsReachOnlyTheHarnessEnvironment(t *testing.T) {
 // 64 secrets, each a name of rule 15b with the prefix of the variables and a value of 1 to 4,096
 // bytes.
 func TestStartSecretsAreFetchedWithinTheirBounds(t *testing.T) {
+	t.Parallel()
 	request := signInStartRequest(claudeHarness, nil)
 	ok := &startFilesDouble{secrets: []*linkv1.StartSecret{{Variable: "LGTM_SECRET_A", Value: "one"}, {Variable: "LGTM_SECRET_B_2", Value: "two"}}}
 	secrets, err := fetchStartSecrets(t.Context(), ok, request, signInTestStart, noGap)
@@ -95,6 +97,7 @@ func TestStartSecretsAreFetchedWithinTheirBounds(t *testing.T) {
 //     env_http_headers, which name a variable instead of holding a value. Codex therefore has no form
 //     of a value, and a document that names a secret is refused for Codex.
 func TestSecretReferenceFormsOfThePinnedReleases(t *testing.T) {
+	t.Parallel()
 	if got := secretReferenceForm(claudeHarness, "LGTM_SECRET_DOCS"); got != "${LGTM_SECRET_DOCS}" {
 		t.Errorf("Claude Code's form is %q", got)
 	}

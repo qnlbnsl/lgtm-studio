@@ -55,6 +55,7 @@ func requireWebsiteFields(t *testing.T, msg protoreflect.Message, want []string)
 }
 
 func TestGetServerServiceDiscoveryShape(t *testing.T) {
+	t.Parallel()
 	reply := newMessage(t, "lgtm.v1.GetServerResponse")
 	requireWebsiteFields(t, reply, []string{
 		"product string", "version string", "contract uint32", "sample bool", "signed_in bool", "services string repeated",
@@ -96,6 +97,7 @@ func TestGetServerServiceDiscoveryShape(t *testing.T) {
 }
 
 func TestSprintFiveServiceDiscovery(t *testing.T) {
+	t.Parallel()
 	const project = "lgtm.v1.ProjectService"
 	const agent = "lgtm.v1.AgentService"
 	const revision = 2
@@ -134,6 +136,7 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 		{"README.md", string(readme)},
 	} {
 		t.Run(doc.name, func(t *testing.T) {
+			t.Parallel()
 			if !realAgentClause.MatchString(clean(doc.text)) {
 				t.Errorf("%s must say that the website enables real-agent mode only when a non-sample reply lists %s and %s", doc.name, project, agent)
 			}
@@ -161,6 +164,7 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 		{name: "wrong case", services: []string{project, "lgtm.v1.agentService"}},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
 			reply := &lgtmv1.GetServerResponse{Contract: revision, Sample: fixture.sample, Services: fixture.services}
 			wireRoundTrip(t, reply.ProtoReflect())
 
@@ -183,6 +187,7 @@ func TestSprintFiveServiceDiscovery(t *testing.T) {
 }
 
 func TestClientFailedRequestsAreAdditive(t *testing.T) {
+	t.Parallel()
 	client := newMessage(t, "lgtm.v1.Client")
 	requests := messageField(t, client, "failed_requests")
 	if requests.Number() != 20 || !requests.IsList() || requests.Message() == nil ||
@@ -193,6 +198,7 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 		t.Errorf("a default Client has %d failed requests, want zero", got)
 	}
 	t.Run("reservation", func(t *testing.T) {
+		t.Parallel()
 		requireClientHistoryReservation(t, client.Descriptor())
 	})
 
@@ -221,6 +227,7 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 
 	for _, fixture := range failedRequestWatchFixtures(t) {
 		t.Run(fixture.arm, func(t *testing.T) {
+			t.Parallel()
 			wireRoundTrip(t, fixture.watch)
 		})
 	}
@@ -268,12 +275,14 @@ func TestClientFailedRequestsAreAdditive(t *testing.T) {
 }
 
 func TestClientFailedRequestsKeepTheirWatchJSONNames(t *testing.T) {
+	t.Parallel()
 	const requests = `"failedRequests":[
 		{"id":"0193a2b4-0000-7000-8000-000000000001","kind":"FAILED_CLIENT_REQUEST_KIND_SCAN_HARNESSES","failedAt":"2027-01-15T08:00:00.123Z"},
 		{"id":"0193a2b4-0000-7000-8000-000000000002","kind":"FAILED_CLIENT_REQUEST_KIND_RESTART","failedAt":"2027-01-15T08:01:00Z"}
 	]`
 	for _, fixture := range failedRequestWatchFixtures(t) {
 		t.Run(fixture.arm, func(t *testing.T) {
+			t.Parallel()
 			raw, err := protojson.Marshal(fixture.watch.Interface())
 			if err != nil {
 				t.Fatal(err)

@@ -69,9 +69,11 @@ func restECheckPosts(t *testing.T, carrier *carriers.Ntfy, title, link string, s
 // authorizes a test, a real agent question and a permission request. A rejected token's
 // refusal reaches the website. This starts a client and two scripted leads.
 func TestStageTwoRestENtfy(t *testing.T) {
+	t.Parallel()
 	f := newRestEFixture(t)
 	carrier, address := restECarrier(t)
 	t.Run("Settings", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (address, carrier).
 		discovery, err := lgtmv1connect.NewSessionServiceClient(f.server.HTTPClient, f.server.URL).
 			GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 		if err != nil || !slices.Contains(discovery.Msg.GetServices(), lgtmv1connect.NotificationServiceName) {
@@ -115,6 +117,7 @@ func TestStageTwoRestENtfy(t *testing.T) {
 		f.saveNotifications(t, f.notificationSettings(t), &token)
 	})
 	t.Run("AgentRequests", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (f).
 		const (
 			question = "Which branch should receive the notes?"
 			approval = "git status --short"
@@ -138,6 +141,7 @@ func TestStageTwoRestENtfy(t *testing.T) {
 		}{{question, restEQuestionEvent}, {approval, restEApprovalEvent}}
 		for _, check := range part {
 			t.Run(check.event.String(), func(t *testing.T) {
+				// Serial. The cases share the parent fixture (carrier, f).
 				lead := machine.createLeadOn(t, machine.repositoryID, check.title, &level)
 				request := f.request(t, lead, check.event)
 				route := restERequestRoute(request)
@@ -157,6 +161,7 @@ func TestStageTwoRestENtfy(t *testing.T) {
 // lets the open question reach ntfy without waiting for the wall clock. The fixture
 // starts two leads and moves a sprint through the build loop.
 func TestStageTwoRestEQuietHours(t *testing.T) {
+	t.Parallel()
 	const question = "Should the fixture keep its old name?"
 	const sprintName = "Finish the glossary"
 	const crashGoal = "Report a crash during quiet hours"
@@ -241,6 +246,7 @@ func TestStageTwoRestEQuietHours(t *testing.T) {
 // E4. One refusal gets an automatic retry. Two refusals require the owner's retry, and
 // the history keeps the attempts and the route. Mark all read persists through a fresh watch.
 func TestStageTwoRestERetries(t *testing.T) {
+	t.Parallel()
 	const once = "Which file should be kept?"
 	const twice = "Which path should be used?"
 	f := newRestEFixture(t)

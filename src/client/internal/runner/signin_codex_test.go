@@ -53,6 +53,7 @@ func requireCodexFileMode(t *testing.T, path string, mode os.FileMode) {
 // never overwritten by an older document, and a start without a usable session fails as signed
 // out.
 func TestCodexStartLinksTheMachineSession(t *testing.T) {
+	t.Parallel()
 	first := codexTestSession("first")
 	fetcher := &signInFetcherDouble{reply: codexSessionReply(first, 3)}
 	r, state := newSignInRunner(t, fetcher)
@@ -138,6 +139,7 @@ func TestCodexStartLinksTheMachineSession(t *testing.T) {
 	}
 
 	t.Run("a start without a sign-in gets no session", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{}
 		r, state := newSignInRunner(t, fetcher)
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
@@ -162,6 +164,7 @@ func TestCodexStartLinksTheMachineSession(t *testing.T) {
 		"a session without tokens": codexSessionReply([]byte(`{"tokens":{"access_token":"a"}}`), 1),
 	} {
 		t.Run(name+" fails the start as signed out", func(t *testing.T) {
+			t.Parallel()
 			r, state := newSignInRunner(t, &signInFetcherDouble{reply: reply})
 			l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
 			_, err := r.resolveLaunch(t.Context(), l, signInStartRequest(codexHarness, proto.String(signInTestID)))
@@ -180,6 +183,7 @@ func TestCodexStartLinksTheMachineSession(t *testing.T) {
 // kept; an unchanged file is not sent again; and when the server has a newer revision, the client
 // fetches it and replaces its file.
 func TestCodexRenewalReachesTheServer(t *testing.T) {
+	t.Parallel()
 	fetcher := &signInFetcherDouble{reply: codexSessionReply(codexTestSession("first"), 5)}
 	store := &signInStoreDouble{stored: true}
 	refusing := &refusingStore{signInStoreDouble: store}
@@ -377,10 +381,12 @@ func waitForCodexEnd(t *testing.T, events chan *linkv1.Event) (*linkv1.SignInCod
 // it, keeps it as this machine's session, and leaves no folder behind. A cancellation sends
 // account/login/cancel, and an address on another host is never reported.
 func TestCodexDeviceSignIn(t *testing.T) {
-	helper := buildSignInHelper(t)
+	t.Parallel()
+	helper := buildACPFixture(t).helper
 	session := string(codexTestSession("device"))
 
 	t.Run("the owner approves the code", func(t *testing.T) {
+		t.Parallel()
 		program, digest := codexAppServerStandIn(t, "https://auth.openai.com/codex/device",
 			`      printf '%s' '`+session+`' > "$CODEX_HOME/auth.json"
       printf '%s\n' '{"method":"account/login/completed","params":{"loginId":"login-1","success":true,"error":null}}'`)
@@ -423,6 +429,7 @@ func TestCodexDeviceSignIn(t *testing.T) {
 	})
 
 	t.Run("the owner cancels", func(t *testing.T) {
+		t.Parallel()
 		program, digest := codexAppServerStandIn(t, "https://auth.openai.com/codex/device", "")
 		store := &signInStoreDouble{stored: true}
 		r, events, state := newCodexAttemptRunner(t, helper, program, digest, store)
@@ -455,6 +462,7 @@ func TestCodexDeviceSignIn(t *testing.T) {
 	})
 
 	t.Run("an address on another host", func(t *testing.T) {
+		t.Parallel()
 		program, digest := codexAppServerStandIn(t, "https://auth.example.com/codex/device", "")
 		store := &signInStoreDouble{stored: true}
 		r, events, _ := newCodexAttemptRunner(t, helper, program, digest, store)
@@ -469,6 +477,7 @@ func TestCodexDeviceSignIn(t *testing.T) {
 	})
 
 	t.Run("a machine without Codex", func(t *testing.T) {
+		t.Parallel()
 		store := &signInStoreDouble{stored: true}
 		r, events, _ := newCodexAttemptRunner(t, helper, "/nonexistent/codex", [32]byte{}, store)
 		r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) {
@@ -487,8 +496,10 @@ func TestCodexDeviceSignIn(t *testing.T) {
 // TestCodexExistingFolderSignIn checks rule 66 for Codex: the owner's .codex and a named login
 // folder are read once, masked first, stored with the attempt and kept as this machine's session.
 func TestCodexExistingFolderSignIn(t *testing.T) {
+	t.Parallel()
 	for _, named := range []bool{false, true} {
 		t.Run(fmt.Sprintf("named folder %v", named), func(t *testing.T) {
+			t.Parallel()
 			store := &signInStoreDouble{stored: true}
 			r, events, state := newCodexAttemptRunner(t, "/opt/helper", "/opt/codex", [32]byte{}, store)
 			folder := filepath.Join(state, ".codex")

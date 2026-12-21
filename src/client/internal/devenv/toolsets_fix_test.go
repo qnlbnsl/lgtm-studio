@@ -11,6 +11,7 @@ import (
 )
 
 func TestPythonVersionSpecifiers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		spec, match, reject string
 	}{
@@ -24,6 +25,7 @@ func TestPythonVersionSpecifiers(t *testing.T) {
 		{"<=3.11", "3.11.0", "3.11.1"},
 	} {
 		t.Run(tc.spec, func(t *testing.T) {
+			t.Parallel()
 			var req requirements
 			manifest := fmt.Sprintf("[project]\nrequires-python = %q\n", tc.spec)
 			if err := req.toolsetFile("pyproject.toml", []byte(manifest)); err != nil {
@@ -38,6 +40,7 @@ func TestPythonVersionSpecifiers(t *testing.T) {
 }
 
 func TestCheckoutResolutionReusesUnchangedTools(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools in the Linux worker on Windows.")
 	}

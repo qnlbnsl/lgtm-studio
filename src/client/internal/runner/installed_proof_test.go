@@ -16,6 +16,7 @@ import (
 // This additional local check uses real tools from an opted-in machine.
 // The regular sandbox tests use deterministic installations in a temporary home.
 func TestInstalledCheckoutTools(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_TEST_INSTALLED_TOOLS") != "1" {
 		t.Skip("set LGTM_TEST_INSTALLED_TOOLS=1 with both Node versions and the Studio toolchain installed")
 	}

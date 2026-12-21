@@ -17,6 +17,7 @@ import (
 )
 
 func TestExpiredFolderCommandWhileInspectionIsHeld(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		peer := newFolderPeer(t, 1, 0)
 		saved, held, expired := folderTestCommand(1), folderTestCommand(2), folderTestCommand(3)
@@ -94,6 +95,7 @@ func TestExpiredFolderCommandWhileInspectionIsHeld(t *testing.T) {
 }
 
 func TestFolderCommandInspectsCheckoutWithDefaultReader(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal("could not resolve the fixture home")

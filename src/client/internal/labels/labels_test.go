@@ -80,6 +80,7 @@ func scratch(path string) *linkv1.LabeledPath {
 // client writes each scratch path into info/exclude of the common Git folder, so that no worktree
 // lists a file below it, and the owner's own lines of that file stay.
 func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, worktree := repository(t)
 	exclude := filepath.Join(main, ".git", "info", "exclude")
@@ -134,6 +135,7 @@ func TestScratchStaysOutOfGitInEveryWorktree(t *testing.T) {
 // TestApplyRefusesInvalidLabels checks the shape of the command: a path that leaves the repository,
 // a path inside .git, a label without a value, and a path given twice.
 func TestApplyRefusesInvalidLabels(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, _ := repository(t)
 	store := labels.Open(t.TempDir())
@@ -158,6 +160,7 @@ func TestApplyRefusesInvalidLabels(t *testing.T) {
 // a folder that holds another repository than the target's roots (issue 2033), keeps nothing and
 // writes nothing.
 func TestCommandNamesItsCheckout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := labels.Open(t.TempDir())
 	main, worktree := repository(t)
@@ -223,6 +226,7 @@ func apply(ctx context.Context, t *testing.T, store *labels.Store, main string, 
 // folder under an empty read-only folder, and a label on a missing path or behind a link mounts
 // nothing, because a mount would create the path or follow the link out of the checkout.
 func TestSandboxHidesPersonalPaths(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, worktree := repository(t)
 	writeFile(t, filepath.Join(worktree, "notes", "private.md"), "secret\n")
@@ -308,6 +312,7 @@ func TestSandboxHidesPersonalPaths(t *testing.T) {
 // attached files and returns the copy's path, and a path that a link leads out of the checkout is
 // refused.
 func TestCopyPersonalFile(t *testing.T) {
+	t.Parallel()
 	_, worktree := repository(t)
 	writeFile(t, filepath.Join(worktree, "notes", "private.md"), "secret\n")
 	outside := filepath.Join(t.TempDir(), "outside.txt")
@@ -334,6 +339,7 @@ func TestCopyPersonalFile(t *testing.T) {
 }
 
 func TestDotenvCannotBeSharedAsPersonal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "api/.env.local"), "private")
 	if err := os.Symlink(".env.local", filepath.Join(dir, "api/link")); err != nil {

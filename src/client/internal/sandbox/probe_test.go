@@ -99,6 +99,7 @@ func leftovers(t *testing.T, opts ProbeOptions) []string {
 
 // TestProbeWorks runs the probe in a real bubblewrap: the five checks pass, and nothing is left.
 func TestProbeWorks(t *testing.T) {
+	t.Parallel()
 	opts := probeLayout(t, testBubblewrap(t))
 	result := Probe(context.Background(), opts)
 	if result.State != StateWorks || result.Kind != KindBubblewrap || result.Version == "" || result.Program != opts.Pinned {
@@ -112,6 +113,7 @@ func TestProbeWorks(t *testing.T) {
 // TestProbeRefusesAProgramThatDoesNotConfine: a bubblewrap that runs the command without any
 // sandbox fails the checks, and the state is Refused (rule 35). So does one that fails.
 func TestProbeRefusesAProgramThatDoesNotConfine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the Linux probe")
 	}
@@ -122,6 +124,7 @@ while [ "$1" != "--" ]; do shift; done; shift; exec "$@"`,
 exit 1`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			opts := probeLayout(t, fakeProgram(t, body))
 			result := Probe(context.Background(), opts)
 			if result.State != StateRefused || result.Kind != KindBubblewrap || result.Version != "0.11.0" {
@@ -135,6 +138,7 @@ exit 1`,
 }
 
 func TestProbeWithoutProgramIsMissing(t *testing.T) {
+	t.Parallel()
 	opts := probeLayout(t, "")
 	if runtime.GOOS != "linux" {
 		t.Skip("the Linux probe")
@@ -148,6 +152,7 @@ func TestProbeWithoutProgramIsMissing(t *testing.T) {
 // TestProbeChecksTheNestedSandboxOfCodex: the probe runs Codex's sandbox with true inside (rule 33)
 // and names Codex only when it started.
 func TestProbeChecksTheNestedSandboxOfCodex(t *testing.T) {
+	t.Parallel()
 	program := testBubblewrap(t)
 	for name, tc := range map[string]struct {
 		body   string
@@ -157,6 +162,7 @@ func TestProbeChecksTheNestedSandboxOfCodex(t *testing.T) {
 		"is refused": {`exit 1`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			opts := probeLayout(t, program)
 			opts.Codex = []string{fakeProgram(t, tc.body)}
 			result := Probe(context.Background(), opts)
@@ -173,6 +179,7 @@ func TestProbeChecksTheNestedSandboxOfCodex(t *testing.T) {
 // TestProbeInsideSeesAnUnconfinedMachine runs the checks of the probe outside any sandbox: the
 // planted file in the home folder is visible, so the probe fails.
 func TestProbeInsideSeesAnUnconfinedMachine(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	agent := filepath.Join(t.TempDir(), "probe")
 	mustMkdir(t, agent)

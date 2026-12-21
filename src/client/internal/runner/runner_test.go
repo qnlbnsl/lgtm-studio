@@ -32,8 +32,10 @@ const (
 )
 
 func TestSprint5FastStart(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("immediate output and natural exit wait for start numbering", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -70,6 +72,7 @@ func TestSprint5FastStart(t *testing.T) {
 	})
 
 	t.Run("start result precedes the held reply and a later prompt reuses the session", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -93,6 +96,7 @@ func TestSprint5FastStart(t *testing.T) {
 
 	// Post-build review of item 7, finding 1: with no output frame, only the terminal gate holds the report.
 	t.Run("a first turn that ends without output waits for start numbering", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -154,10 +158,12 @@ func (f *runnerFixture) waitTerminalWatchers(t *testing.T) {
 // turn is a start failure with its fixed reason. A failed proof on a later turn
 // cancels the turn, ends the agent's process and reports AgentEnded with OTHER.
 func TestSprint5StartProof(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	finished := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
 
 	t.Run("agent started waits for the start report", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("goal-read").wait("report-release").
@@ -203,6 +209,7 @@ func TestSprint5StartProof(t *testing.T) {
 		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED},
 	} {
 		t.Run("first turn: "+tc.name+" is a start failure", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			other := f.repo(t, "other")
@@ -233,6 +240,7 @@ func TestSprint5StartProof(t *testing.T) {
 	}
 
 	t.Run("later turn: a failed proof cancels the turn and ends the agent with folder changed", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -259,6 +267,7 @@ func TestSprint5StartProof(t *testing.T) {
 	})
 
 	t.Run("a clean first turn starts and passes its output on", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		// The scripted agent sends the start report itself when session/new asks for it.
@@ -301,6 +310,7 @@ func TestSprint5StartProof(t *testing.T) {
 		// The fixture's deadline of 18 seconds is far below the start deadline of
 		// guardStartupLimit, so a start that waits for that deadline fails here.
 		t.Run("first turn: "+tc.name+" before the report is a start failure with its own reason", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).mark("goal-read")))
@@ -320,6 +330,7 @@ func TestSprint5StartProof(t *testing.T) {
 
 	for _, tc := range endings {
 		t.Run("later turn: "+tc.name+" before the report keeps its own cause", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).
@@ -406,8 +417,10 @@ func runnerTurnText(rows []*linkv1.Event, turn uint64) string {
 }
 
 func TestSprint5StopBeforeSpawn(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("stop latches durably during preparation", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("forbidden-goal").wait("stay"), false)
@@ -457,6 +470,7 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("startup failure waits for the living child and durable release", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpScript{}.expect("initialize", nil).
@@ -493,6 +507,7 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("expiry has no side effect and its exact stop can confirm cleanup", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().mark("unexpected-launch").wait("stay"), false)
@@ -513,6 +528,7 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("a same-commit substitution before session setup receives no goal", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The reserved checkout's commit.")
@@ -539,8 +555,10 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 }
 
 func TestSprint5UnbornRelease(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("commit is sealed and the checkout remains held until numbering", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 3)
 		dir := f.repo(t, "unborn")
 		f.running(t, dir)
@@ -606,6 +624,7 @@ func TestSprint5UnbornRelease(t *testing.T) {
 
 	for _, name := range []string{"uncommitted", "missing path", "replaced path"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 2)
 			dir := f.repo(t, "unborn")
 			f.running(t, dir)
@@ -626,6 +645,7 @@ func TestSprint5UnbornRelease(t *testing.T) {
 	}
 
 	t.Run("shutdown with a full buffer preserves release evidence for recovery", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.running(t, dir)
@@ -1438,6 +1458,7 @@ func (f *runnerFixture) requireUnheld(t *testing.T, start string) {
 }
 
 func TestAgentCapacityAbove64(t *testing.T) {
+	t.Parallel()
 	opts := Options{
 		RunID: runnerRun, StateDir: t.TempDir(), Limit: 126,
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },

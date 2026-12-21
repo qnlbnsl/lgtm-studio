@@ -11,6 +11,7 @@ import (
 // A real client and server launch the scripted Codex twice, so this check needs the fixture build
 // and can take longer than 20 seconds.
 func TestCodexResumeRestoresManagedHome(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	session := codexTokensFor("studio")
 	f.setAccepted(t, session.Access)

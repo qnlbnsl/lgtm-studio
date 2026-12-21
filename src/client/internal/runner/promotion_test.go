@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sessionfiles"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -20,6 +22,7 @@ const (
 )
 
 func TestPromotionDurableStart(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	f.write("unrelated", "owner edit")
 	ledger := f.start(promotionSource)
@@ -99,6 +102,7 @@ func TestPromotionDurableStart(t *testing.T) {
 }
 
 func TestPromotionStageRestart(t *testing.T) {
+	t.Parallel()
 	const child = "LGTM_TEST_PROMOTION_RETRY"
 	stage := &linkv1.StageChatPromotion{SourceAgentId: promotionSource, LeadAgentId: promotionLead, Branch: "lgtm/retry",
 		StartPoint: "main", Harness: "claude", SessionId: promotionSession}
@@ -113,6 +117,8 @@ func TestPromotionStageRestart(t *testing.T) {
 	}
 	for _, ready := range []string{"yes", "no"} {
 		t.Run(ready, func(t *testing.T) {
+			t.Parallel()
+			stage := proto.CloneOf(stage)
 			f := newLedgerFixture(t)
 			f.start(promotionSource)
 			source, workspace := f.repo.Path, t.TempDir()
@@ -159,6 +165,7 @@ func TestPromotionStageRestart(t *testing.T) {
 }
 
 func TestPromotionStageRejectsMismatchedReceipt(t *testing.T) {
+	t.Parallel()
 	f := newLedgerFixture(t)
 	f.start(promotionSource)
 	source, workspace := f.repo.Path, t.TempDir()
@@ -225,8 +232,10 @@ func TestPromotionStageRejectsMismatchedReceipt(t *testing.T) {
 }
 
 func TestPromotionLocalSession(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			state, repo, project := t.TempDir(), t.TempDir(), t.TempDir()
 			stage := &linkv1.StageChatPromotion{SourceAgentId: promotionSource, LeadAgentId: promotionLead, Harness: harness, SessionId: promotionSession}
 			if stageSession(state, project, stage) {
@@ -261,9 +270,11 @@ func TestPromotionLocalSession(t *testing.T) {
 }
 
 func TestPromotionFallsBackOnlyWhenSessionMissing(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, method := range []string{"unsupported", "missing", "available"} {
 		t.Run(method, func(t *testing.T) {
+			t.Parallel()
 			script := acpResumeScript(acpFields{})
 			if method != "unsupported" {
 				script = acpResumeScript(acpFields{"loadSession": true}).expect(acpLoadMethod, nil)

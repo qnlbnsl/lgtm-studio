@@ -14,6 +14,7 @@ import (
 )
 
 func TestSprintFourReceiptReplay(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	t.Run("R5", func(t *testing.T) {
 		t.Parallel()

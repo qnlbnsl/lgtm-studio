@@ -31,6 +31,7 @@ type presetInvocation struct {
 // TestTestingClientPresets covers T14. The server and three clients start once, and the
 // Go suite compiles on both runners, so this check can take longer than 20 seconds.
 func TestTestingClientPresets(t *testing.T) {
+	t.Parallel()
 	nine := newSprintNineFixture(t, lifecycleOptions{})
 	f := &testingFixture{
 		sprintNineFixture: nine,
@@ -87,6 +88,7 @@ func TestTestingClientPresets(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (bins, f).
 			checkout, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -361,6 +363,7 @@ func readPresetJournal(t *testing.T, bin string) []presetInvocation {
 
 // TestTestingPresetTools checks the stand-ins without a server or client.
 func TestTestingPresetTools(t *testing.T) {
+	t.Parallel()
 	bin := presetToolPath(t, buildPresetTools(t))
 	source, report := t.TempDir(), filepath.Join(t.TempDir(), "report.json")
 	writePresetFiles(t, source, map[string]string{"specs/alpha.spec.ts": "", "tests/test_alpha.py": ""})

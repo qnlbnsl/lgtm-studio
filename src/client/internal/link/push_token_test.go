@@ -32,6 +32,7 @@ func (p *pushTokenPeer) GetPushToken(_ context.Context, req *connect.Request[lin
 }
 
 func TestGetPushTokenUsesTheCurrentStreamAndChecksExpiry(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	calls := NewCalls()
 	fetcher, ok := any(calls).(interface {
 		GetPushToken(context.Context, string) (*linkv1.GetPushTokenResponse, error)

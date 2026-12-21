@@ -12,6 +12,7 @@ import (
 )
 
 func TestCurrentStudioViewLifecycle(t *testing.T) {
+	t.Parallel()
 	m := newTestManager(t, t.TempDir())
 	const id = "view-1"
 	closeAll(t, m, id)

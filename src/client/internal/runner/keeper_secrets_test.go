@@ -30,6 +30,7 @@ func keeperSecretsList(count, size int) []string {
 // Issue 1868: a list of secrets above one keeper frame reaches a keeper whole when the client
 // attaches it. The Attach carries what fits, and FilterSecrets frames carry the rest.
 func TestKeeperAttachGivesAListAboveOneFrame(t *testing.T) {
+	t.Parallel()
 	// Eighty values of 1,500 bytes, the size of a signed web token, are about 120 kibibytes.
 	secrets := keeperSecretsList(80, 1500)
 	dir, err := os.MkdirTemp("", keeperSocketPrefix)
@@ -105,6 +106,7 @@ func TestKeeperAttachGivesAListAboveOneFrame(t *testing.T) {
 // Issue 1868: the client gives an attached keeper only the secrets that it does not have yet, each
 // frame within the limit, however long the list grows.
 func TestKeeperSecretsTravelInFrames(t *testing.T) {
+	t.Parallel()
 	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{}, 0)
 	frames := func() [][][]byte {
 		link.conn.mu.Lock()
@@ -146,6 +148,7 @@ func TestKeeperSecretsTravelInFrames(t *testing.T) {
 // current list, and the agent goes on. The text keeps its byte count and its position, and the
 // keeper gets the current list at once.
 func TestKeeperReportScreenedAgainWithTheCurrentList(t *testing.T) {
+	t.Parallel()
 	const rotated = "rotated-sign-in-value-9f2c41d7e0"
 	const text = "the new value " + rotated + " and the tail"
 	var mu sync.Mutex

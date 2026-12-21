@@ -27,7 +27,9 @@ import (
 // B1. A saved revision changes enrollment, new workers and a project merge. A stale page
 // cannot overwrite it. Two worker starts and a repository agent can take over 20 seconds.
 func TestStageTwoRestBServiceSettings(t *testing.T) {
+	t.Parallel()
 	t.Run("RevisionAndEnrollment", func(t *testing.T) {
+		t.Parallel()
 		requirePostgres(t)
 		s := servertest.Start(t, servertest.Options{Password: fixturePassword})
 		page := s.Clients(t)
@@ -60,6 +62,7 @@ func TestStageTwoRestBServiceSettings(t *testing.T) {
 }
 
 func restBWorkerIdentityPushAndMerge(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	f.connectApp(t)
 	configureGovernedLead(t, f.sprintSixFixture, false)
@@ -100,6 +103,7 @@ func restBWorkerIdentityPushAndMerge(t *testing.T) {
 	f.release(t, leadStart, "use-bot")
 	botWorker := restBWorkerID(t, f.sprintNineFixture, leadStart, "bot-worker")
 	t.Run("BotIdentityAndPushToken", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (botWorker, f).
 		const bot = botName + " <" + botEmail + ">"
 		if identity := restBCommitAsWorker(t, f.s1RepoFixture, botWorker); identity != bot+" / "+bot {
 			t.Errorf("The bot worker committed as %q, want the GitHub App bot as author and committer.", identity)
@@ -211,7 +215,9 @@ func restBPush(t *testing.T, f *botPaired, folderID, workerID string, bot bool) 
 // B2. The paired lead stays in its running turn across the real server program's restart.
 // Building and starting the server program and waiting for the restarted link can take over 20 seconds.
 func TestStageTwoRestBAboutAndRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("AboutUpdateAndExit", func(t *testing.T) {
+		t.Parallel()
 		requirePostgres(t)
 		binary := restBServerProgram(t)
 		server := servertest.Start(t, servertest.Options{Password: fixturePassword})
@@ -289,6 +295,7 @@ func restBRestartServer(t *testing.T, settings lgtmv1connect.SettingsServiceClie
 }
 
 func restBWorkingLeadContinues(t *testing.T) {
+	t.Parallel()
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	binary := restBServerProgram(t)
 	settings := restBSettings(f.server)
@@ -329,6 +336,7 @@ func restBWorkingLeadContinues(t *testing.T) {
 // B5. The owner lowers the limit while a worker is running. The machine receives the
 // setting, the next worker is refused, and the first worker finishes its original turn.
 func TestStageTwoRestBMachineLimit(t *testing.T) {
+	t.Parallel()
 	f := newS1RepoFixture(t, lifecycleOptions{})
 	const goal = "Lower the limit during a worker turn"
 	f.setTurns(func(start *linkv1.StartAgent, again bool) [][]sprintNineAction {
@@ -412,6 +420,7 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 // B6. Drive the real service stream directly so Git reads a real index and the client sends the
 // patch to the scripted adapter. The adapter's journal proves which text became the prompt.
 func TestStageTwoRestBGeneratedMessage(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)

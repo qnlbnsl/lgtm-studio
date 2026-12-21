@@ -56,6 +56,7 @@ func requestTestOptions(options ...string) string {
 }
 
 func TestRequestShapesOfPinnedAdapters(t *testing.T) {
+	t.Parallel()
 	claudeOptions := requestTestOptions("allow-once", "allow_once", "allow-with-updates", "allow_always", "reject", "reject_once")
 	codexCommand := requestTestOptions("allow_once", "allow_once", "allow_for_session", "allow_always",
 		"accept_execpolicy_amendment", "allow_always", "decline", "reject_once", "cancel", "reject_once")
@@ -147,6 +148,7 @@ func TestRequestShapesOfPinnedAdapters(t *testing.T) {
 			want{action: linkv1.RequestAction_REQUEST_ACTION_TOOL, server: "github", tool: "create_issue", allow: "allow_once", deny: "decline"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			session, dir := requestTestSession(t, tc.harness)
 			if err := os.Mkdir(filepath.Join(dir, "src"), 0o700); err != nil {
 				t.Fatal(err)
@@ -193,6 +195,7 @@ func TestRequestShapesOfPinnedAdapters(t *testing.T) {
 }
 
 func TestRequestPathsResolveThroughLinks(t *testing.T) {
+	t.Parallel()
 	session, dir := requestTestSession(t, claudeHarness)
 	outside, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -211,6 +214,7 @@ func TestRequestPathsResolveThroughLinks(t *testing.T) {
 		{"a_path_that_holds_a_secret_is_left_out", "secret.txt", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases use the same session.
 			request := requestTestPermission(t, `{"sessionId":"s","toolCall":{"toolCallId":"t","title":"Edit","rawInput":{"file_path":"`+tc.path+`"}},"options":`+
 				requestTestOptions("allow-once", "allow_once", "reject", "reject_once")+`}`)
 			asked, _ := session.describePermission(&request, requestCall{kind: "edit"}, linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE)
@@ -226,6 +230,7 @@ func TestRequestPathsResolveThroughLinks(t *testing.T) {
 // allowed once, the second denied once with Codex's decline, and the adapter withdraws the third.
 // A fourth waits when the turn is cancelled and is answered with the outcome cancelled.
 func TestRequestHeldUntilAnswered(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	codexOptions := []acpFields{
 		acpPermissionOption("allow_once", "allow_once"), acpPermissionOption("allow_for_session", "allow_always"),

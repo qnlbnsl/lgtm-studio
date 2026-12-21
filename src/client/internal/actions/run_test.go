@@ -167,6 +167,7 @@ func approvedDigest(t *testing.T, checkout, file string) string {
 // each of its jobs, needs with an output, a published action, env, continue-on-error, the logs of
 // each step, the JUnit counts, and the removal of the worktree after the run (check F2).
 func TestPinnedActFixture(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
@@ -236,6 +237,7 @@ func TestPinnedActFixture(t *testing.T) {
 // with its failure, a failing step reports its exit code and skips the steps after it, and a job with
 // services is refused at its start, naming the key, with the job that needs it skipped.
 func TestPinnedActFailuresAndRefusal(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
@@ -272,6 +274,7 @@ func TestPinnedActFailuresAndRefusal(t *testing.T) {
 // TestPinnedActCancellation checks that Cancel stops a running step with its whole process group,
 // also a process that the step left in the background, and that the run ends cancelled.
 func TestPinnedActCancellation(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
@@ -297,6 +300,7 @@ func TestPinnedActCancellation(t *testing.T) {
 // and that the run fails naming the limit. A minute of the test is 100 milliseconds, so the job's
 // limit of 10 minutes is one second.
 func TestPinnedActTimeLimit(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, 100*time.Millisecond)
@@ -317,6 +321,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 // TestRunRefusesWithoutThePinnedRunner checks that a machine without the pinned release refuses a
 // run, and reports it errored with the reason.
 func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	other := filepath.Join(folder, "act")
 	if err := os.WriteFile(other, []byte("#!/bin/sh\necho 'act version 0.2.80'\n"), 0o755); err != nil {
@@ -342,6 +347,7 @@ func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
 // TestRestartReportsACutRun checks that a run that a stop of the client cut off is reported errored
 // by the next client, and that its temporary worktree is removed.
 func TestRestartReportsACutRun(t *testing.T) {
+	t.Parallel()
 	state, workspace := t.TempDir(), t.TempDir()
 	worktree := filepath.Join(workspace, worktreesFolder, testRunID)
 	if err := os.MkdirAll(worktree, 0o700); err != nil {
@@ -373,6 +379,7 @@ func TestRestartReportsACutRun(t *testing.T) {
 // prepared copy of edge.yml, without the runner: the plan's steps by the runner's identifiers, the
 // exit status that follows a failure, and the steps that never ran.
 func TestRecordedOutputOfThePinnedRelease(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "fixture", ".github", "workflows", "edge.yml"))
 	if err != nil {
 		t.Fatal(err)

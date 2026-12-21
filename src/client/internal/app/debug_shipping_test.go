@@ -13,6 +13,7 @@ import (
 )
 
 func TestDebugObserverRetainsReportDuringSecretContention(t *testing.T) {
+	t.Parallel()
 	entered, release := make(chan struct{}), make(chan struct{})
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { close(entered); <-release; return []string{"registered-secret"}, nil })
 	refreshed := make(chan struct{})

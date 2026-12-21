@@ -46,13 +46,16 @@ func countReconnects(t *testing.T, delays []time.Duration, window time.Duration)
 // TestAppReconnectDelays proves that Options.ReconnectDelays replaces the waits between failed connection
 // attempts, and that nil keeps the production delays of 1, 2, 4, 8 and 15 seconds.
 func TestAppReconnectDelays(t *testing.T) {
+	t.Parallel()
 	t.Run("short delays are used", func(t *testing.T) {
+		t.Parallel()
 		// With a delay of 50 milliseconds, two seconds hold about forty attempts. The production delays allow two.
 		if seen := countReconnects(t, []time.Duration{50 * time.Millisecond}, 2*time.Second); seen < 8 {
 			t.Fatalf("the client made %d connection attempts in two seconds with a delay of 50 milliseconds, want at least 8", seen)
 		}
 	})
 	t.Run("nil keeps the production delays", func(t *testing.T) {
+		t.Parallel()
 		// The production attempts start at 0, 1 and 3 seconds, so a window of 2.2 seconds sees exactly two.
 		if seen := countReconnects(t, nil, 2200*time.Millisecond); seen != 2 {
 			t.Fatalf("the client made %d connection attempts in 2.2 seconds with the production delays, want 2", seen)

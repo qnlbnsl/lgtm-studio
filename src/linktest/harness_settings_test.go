@@ -28,6 +28,7 @@ const settingsSonnet = "claude-sonnet-5-5"
 // H9 and H11. Model preferences now live in Models, while the harness settings
 // retain the run mode. An explicit lead choice wins over the saved default.
 func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
+	t.Parallel()
 	f := newFilesFixture(t, false)
 	m := f.m
 	settings := harnessSettingsPage(f)
@@ -110,6 +111,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 // The scripted lead waits between cases so each saved row has committed before its next worker.
 // The two leads and six successive worker starts can take longer than 20 seconds.
 func TestHarnessSettingsModelAssignments(t *testing.T) {
+	t.Parallel()
 	f := newFilesFixture(t, false)
 	m := f.m
 	settings := harnessSettingsPage(f)
@@ -288,6 +290,7 @@ func settingsRepository(t *testing.T, m *filesMachine) string {
 // the scripted parts are available in the cache. The client's automatic rescan and
 // description publish the installed harness, which can then run a lead.
 func TestHarnessSettingsInstallCodex(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, tap, install := settingsInstallMachine(t, "codex")
 	m := f.m
 	tokens := codexTokensFor("harness-install")
@@ -340,6 +343,7 @@ func TestHarnessSettingsInstallCodex(t *testing.T) {
 // A preview leaves the level alone. Import saves the merged document once, and
 // the next agent receives and runs the imported hook.
 func TestHarnessSettingsImportAtInstall(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, tap, install := settingsInstallMachine(t, "claude")
 	m := f.m
 	const secret = "test-import-env-value"
@@ -710,6 +714,7 @@ func (tap *settingsInstallTap) untilDescription(t *testing.T, harness, command s
 
 // This test can exercise the install fixture without a server, a real client or a harness.
 func TestHarnessSettingsInstallStandIn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	standIn := buildSprintSixStandIn(t, dir)
 	fixture := settingsInstallConfig{Install: &settingsInstall{

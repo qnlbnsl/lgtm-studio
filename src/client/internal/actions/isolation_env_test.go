@@ -13,6 +13,7 @@ import (
 )
 
 func TestPinnedActUsesCommitTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	program := pinnedAct(t)
 	workspace, repo, _ := fixture(t)
 	home := devtest.ToolDir(t)
@@ -77,6 +78,7 @@ jobs:
 }
 
 func TestActionMissingToolBeforeToken(t *testing.T) {
+	// Serial. This case changes the process environment.
 	workspace, repo, _ := fixture(t)
 	t.Setenv("HOME", t.TempDir())
 	if err := os.WriteFile(filepath.Join(repo, ".nvmrc"), []byte("999.0.0"), 0o600); err != nil {

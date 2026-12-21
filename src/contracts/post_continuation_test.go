@@ -12,6 +12,7 @@ import (
 )
 
 func TestOwnerPostContinuationDescriptionAndOlderWebsite(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/work.txt")
 	// Model an older website's descriptor with only the original eight fields.
 	file := protodesc.ToFileDescriptorProto(v1.File_lgtm_v1_work_proto)

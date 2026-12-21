@@ -17,6 +17,7 @@ import (
 )
 
 func TestHelperStopsStalledRequestWithinQuitBudget(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	var once sync.Once
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

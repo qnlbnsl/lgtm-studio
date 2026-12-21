@@ -23,6 +23,7 @@ import (
 // TestNativeAnswerChecksTurnAndDeadline checks that an answer reaches a waiting permission hook
 // only while the request's turn runs and before its time limit. A later answer denies the request.
 func TestNativeAnswerChecksTurnAndDeadline(t *testing.T) {
+	t.Parallel()
 	running := &nativeTurn{t: &runnerTurn{number: 2}, submitted: true}
 	s := &nativeSession{turn: running}
 	h := &nativeHookState{r: &Runner{}, s: s, held: map[uint64]*nativeHeld{}}
@@ -80,6 +81,7 @@ func TestNativeAnswerChecksTurnAndDeadline(t *testing.T) {
 }
 
 func TestNativePermissionEndsWhenItsToolCompletes(t *testing.T) {
+	t.Parallel()
 	const original = `{"session_id":"session","prompt_id":"prompt","tool_name":"Bash","tool_input":{"command":"make check"}}`
 	var hook nativePermissionInput
 	if err := json.Unmarshal([]byte(original), &hook); err != nil {
@@ -132,6 +134,7 @@ func TestNativePermissionEndsWhenItsToolCompletes(t *testing.T) {
 //     hold the denial.
 //   - A permission hook that outlives the program's own limit denies the call (onFailure).
 func TestInteractiveHookDelivery(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

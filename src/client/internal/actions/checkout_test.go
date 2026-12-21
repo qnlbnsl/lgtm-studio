@@ -31,6 +31,7 @@ func stepsOf(t *testing.T, prepared []byte, job string) []map[string]any {
 // fetch-depth and token say, so that the runner copies the run's worktree. A checkout of another
 // repository and every other action stay as they are.
 func TestLocalCheckoutUsesTheWorktree(t *testing.T) {
+	t.Parallel()
 	workflow := Parse(".github/workflows/ci.yml", []byte(`on: push
 jobs:
   build:
@@ -99,6 +100,7 @@ jobs:
 // The run's repository is the server's owner/name, or "local/" and the checkout folder's name when
 // the server sent none that GitHub would allow.
 func TestRunRepositoryFallsBackToTheFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ sent, main, want string }{
 		{"acme/shop", "/work/shop", "acme/shop"},
 		{"local/shop", "/work/other", "local/shop"},
@@ -117,6 +119,7 @@ func TestRunRepositoryFallsBackToTheFolder(t *testing.T) {
 // expression, without the values appended a second time. Any other name of a matrix job has them
 // appended, and a name with an expression that only the runner can evaluate is the job's key.
 func TestJobNamesSubstituteTheMatrix(t *testing.T) {
+	t.Parallel()
 	combo := map[string]any{"os": "linux", "node": 22, "config": map[string]any{"name": "fast"}}
 	for _, c := range []struct {
 		name   string
@@ -157,6 +160,7 @@ jobs:
 // A file whose triggers all lack a local context, such as a listener of workflow_run, is listed with
 // each trigger as an unsupported key, and a run of it is refused with the trigger named.
 func TestUnsupportedTriggersAreListed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		on   string
 		want []string
@@ -208,6 +212,7 @@ func TestUnsupportedTriggersAreListed(t *testing.T) {
 // of the run's commit. The repository's remote is a local path, and the run names the repository
 // that the server sent.
 func TestPinnedActChecksOutTheWorktree(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace := t.TempDir()
 	remote := filepath.Join(workspace, "remote.git")

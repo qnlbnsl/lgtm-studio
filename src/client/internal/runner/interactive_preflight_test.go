@@ -63,6 +63,7 @@ func readPreflightLines(t *testing.T, name string, into func([]byte) error) {
 }
 
 func TestInteractivePreflightClaudeCode(t *testing.T) {
+	t.Parallel()
 	var observations []preflightObservation
 	readPreflightLines(t, "observations.jsonl", func(line []byte) error {
 		var entry preflightObservation
@@ -165,6 +166,7 @@ func TestInteractivePreflightClaudeCode(t *testing.T) {
 // back and the take over: the resume and the load name the sessions of the observations, and the
 // load replays the owner's native prompt.
 func TestInteractivePreflightClaudeCodeFrames(t *testing.T) {
+	t.Parallel()
 	type frame struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`

@@ -23,6 +23,7 @@ import (
 // document runtime. The image build separately exercises the pinned native tools.
 // The isolated server and client can take more than 20 seconds to start on a loaded host.
 func TestOpenPencilMoveImportsAndEditsRecordedDesign(t *testing.T) {
+	// Serial. This case changes the process environment.
 	initial := moveDesignArchive(t, "Initial canvas")
 	edited := moveDesignArchive(t, "Edited canvas")
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

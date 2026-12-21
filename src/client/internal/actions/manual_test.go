@@ -15,6 +15,7 @@ import (
 )
 
 func TestPinnedActManualArtifact(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("The offline artifact fixture needs Python 3.")
@@ -57,6 +58,7 @@ func TestPinnedActManualArtifact(t *testing.T) {
 }
 
 func TestWorkflowApprovalCoversTheWholeFile(t *testing.T) {
+	t.Parallel()
 	workspace, repo, _ := fixture(t)
 	const file = ".github/workflows/check.yml"
 	digest := approvedDigest(t, repo, file)
@@ -104,6 +106,7 @@ func TestWorkflowApprovalCoversTheWholeFile(t *testing.T) {
 }
 
 func TestManualEventRefusesInvalidInputs(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/manual/check.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +128,10 @@ func TestManualEventRefusesInvalidInputs(t *testing.T) {
 }
 
 func TestWorkflowListingDoesNotFollowDirectoryLinks(t *testing.T) {
+	t.Parallel()
 	for _, part := range []string{".github", WorkflowsFolder} {
 		t.Run(part, func(t *testing.T) {
+			t.Parallel()
 			_, repo, _ := fixture(t)
 			folder := filepath.Join(repo, part)
 			if err := os.Rename(folder, folder+"-real"); err != nil {

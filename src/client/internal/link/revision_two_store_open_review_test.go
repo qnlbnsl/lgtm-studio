@@ -16,6 +16,7 @@ import (
 )
 
 func TestRevisionTwoStoreOpenErrorClassification(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []error{boltErrors.ErrInvalid, boltErrors.ErrChecksum, boltErrors.ErrVersionMismatch} {
 		err := storeOpenError(fmt.Errorf("open metadata: %w", cause))
 		if !errors.Is(err, ErrStoreDamaged) || errors.Is(err, ErrStoreFailed) {
@@ -30,6 +31,7 @@ func TestRevisionTwoStoreOpenErrorClassification(t *testing.T) {
 }
 
 func TestRevisionTwoStoreOpenPermissionFailure(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	if os.Geteuid() == 0 {
 		t.Skip("root can open the fixture despite its file mode")
 	}
@@ -42,6 +44,7 @@ func TestRevisionTwoStoreOpenPermissionFailure(t *testing.T) {
 		{name: "read-only", mode: 0o400, flags: os.O_RDWR},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				dials := countRecoveryDials(t)

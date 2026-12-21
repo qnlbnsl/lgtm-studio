@@ -36,6 +36,7 @@ func (w *promptRaceInput) Close() error { return nil }
 // room that a turn keeps for its proof. The sender then waits for the start's AgentStarted, which
 // the runner numbers only after the prompt returns. The prompt must return without the sender.
 func TestCodexPromptReturnsWhileTheFirstReportWaits(t *testing.T) {
+	t.Parallel()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

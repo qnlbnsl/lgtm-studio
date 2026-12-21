@@ -104,6 +104,7 @@ func gitClone(t *testing.T, home, address, dest string) *exec.Cmd {
 }
 
 func TestLendTokenGivesTheTokenToOneGitCommand(t *testing.T) {
+	t.Parallel()
 	const token = "ghu_lentTokenForOneCommand0123456789"
 	server := newFakeGitServer(t, bareRepository(t), token)
 	home, mark := userHome(t)
@@ -152,6 +153,7 @@ func TestLendTokenGivesTheTokenToOneGitCommand(t *testing.T) {
 }
 
 func TestLendTokenAnswersNoOtherHost(t *testing.T) {
+	t.Parallel()
 	const token = "ghu_tokenForAnotherHost"
 	server := newFakeGitServer(t, bareRepository(t), token)
 	home, _ := userHome(t)
@@ -175,6 +177,7 @@ func TestLendTokenAnswersNoOtherHost(t *testing.T) {
 }
 
 func TestLendTokenRefusesUnusableInput(t *testing.T) {
+	t.Parallel()
 	for name, input := range map[string][2]string{
 		"empty token":       {"https://github.com/o/r.git", ""},
 		"token with space":  {"https://github.com/o/r.git", "a b"},
@@ -196,6 +199,7 @@ func TestLendTokenRefusesUnusableInput(t *testing.T) {
 }
 
 func TestCredentialQuestionBindsOneProtocolAndHost(t *testing.T) {
+	t.Parallel()
 	expected := sha256.Sum256([]byte("https\x00example.invalid:443"))
 	for _, question := range []string{"protocol=https\nhost=example.invalid:443\n", "host=example.invalid:443\r\nprotocol=https\r\npath=org/repo\r\n\r\n"} {
 		if got, ok := credentialQuestion(strings.NewReader(question)); !ok || got != expected {

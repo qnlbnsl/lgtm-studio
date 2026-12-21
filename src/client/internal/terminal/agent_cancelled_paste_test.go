@@ -11,12 +11,14 @@ import (
 )
 
 func TestAgentHoldsReturnUntilTheAbandonedPasteIsErased(t *testing.T) {
+	t.Parallel()
 	for _, redraw := range []bool{true, false} {
 		name := "without confirmation"
 		if redraw {
 			name = "with an empty redraw"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			master, program, err := pty.Open()
 			if err != nil {
 				t.Fatal(err)

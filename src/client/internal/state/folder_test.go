@@ -46,6 +46,7 @@ func mustOpen(t *testing.T, dir string) *Folder {
 }
 
 func TestOpenCreatesPrivateFolders(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 	dir := filepath.Join(root, "a", "state")
 	f := mustOpen(t, dir)
@@ -91,6 +92,7 @@ func TestOpenCreatesPrivateFolders(t *testing.T) {
 }
 
 func TestOpenRefusesExposedFolder(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 	for _, mode := range []fs.FileMode{0o750, 0o705} {
 		dir := filepath.Join(root, "exposed"+mode.String())
@@ -114,6 +116,7 @@ func TestOpenRefusesExposedFolder(t *testing.T) {
 }
 
 func TestOpenRefusesSymlinkAndUnsafeParent(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 
 	real := filepath.Join(root, "real")
@@ -166,6 +169,7 @@ func TestOpenRefusesSymlinkAndUnsafeParent(t *testing.T) {
 }
 
 func TestOpenSyncsWholeChain(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	root := newRoot(t)
 	a := filepath.Join(root, "a")
 	b := filepath.Join(a, "b")
@@ -218,6 +222,7 @@ func TestOpenSyncsWholeChain(t *testing.T) {
 }
 
 func TestOpenRefusesSecondHolder(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 
@@ -268,6 +273,7 @@ func TestOpenRefusesSecondHolder(t *testing.T) {
 }
 
 func TestClaimAllowsOneStoreEach(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)

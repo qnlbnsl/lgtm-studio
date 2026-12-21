@@ -12,6 +12,7 @@ import (
 )
 
 func TestCIIsolationLoopback(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	folders, err := newPartFolders(filepath.Join(state, "tests", "parts", newID()))
 	if err != nil {
