@@ -37,6 +37,31 @@ func TestImportRefreshSQLite(t *testing.T) {
 		if _, err := tx.Exec(ctx, "INSERT INTO architecture_graphs VALUES('repo','job',1,$1)", packScan(t, scan)); err != nil {
 			return err
 		}
+		for _, tc := range []struct {
+			archived, compared bool
+			want               webv1.ImportStatus
+			cursor             string
+		}{
+			{true, true, webv1.ImportStatus_IMPORT_STATUS_COMPLETE, "new"},
+			{false, false, webv1.ImportStatus_IMPORT_STATUS_COMPLETE, ""},
+			{true, false, webv1.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, "new"},
+		} {
+			data, _ := proto.Marshal(&link.ImportSession{Report: "saved", Archived: tc.archived})
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=2,import_session=$1", data); err != nil {
+				return err
+			}
+			if err := s.applyImportCommits(ctx, tx, w, &link.ArchitectureProbeReply{Revision: "new", ImportCompared: tc.compared}); err != nil {
+				return err
+			}
+			var got int32
+			var cursor string
+			if err := tx.QueryRow(ctx, "SELECT import_status,import_checked_commit FROM projects").Scan(&got, &cursor); err != nil {
+				return err
+			}
+			if webv1.ImportStatus(got) != tc.want || cursor != tc.cursor {
+				t.Fatal(tc, got, cursor)
+			}
+		}
 		for _, status := range []webv1.ImportStatus{webv1.ImportStatus_IMPORT_STATUS_COMPLETE, webv1.ImportStatus_IMPORT_STATUS_PARTIAL, webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS} {
 			data, err := proto.Marshal(&link.ImportSession{Report: "saved", Archived: true})
 			if err != nil {
@@ -45,8 +70,8 @@ func TestImportRefreshSQLite(t *testing.T) {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_checked_commit='',import_status=$1,import_session=$2", int32(status), data); err != nil {
 				return err
 			}
-			probe := &link.ArchitectureProbeReply{Revision: "new", ImportCommits: []*link.ArchitectureScanCommit{
-				{Hash: "studio", Paths: []string{"web/already.ts"}},
+			probe := &link.ArchitectureProbeReply{Revision: "new", ImportCompared: true, ImportCommits: []*link.ArchitectureScanCommit{
+
 				{Hash: "external", Paths: []string{"web2/other.ts", "web/new.ts", "api/main.go"}}}}
 			if err = s.applyImportCommits(ctx, tx, w, probe); err != nil {
 				return err
@@ -69,8 +94,28 @@ func TestImportRefreshSQLite(t *testing.T) {
 				t.Fatal(got, session)
 			}
 		}
+		// A newer import claims the slot while a probe of the completed one is in flight.
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_status=2;
+ INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,import_start_commit)
+ VALUES ('q','repo','folder','machine','second','Later import','Goal','import','other','main','base')`); err != nil {
+			return err
+		}
+		if err := s.applyImportCommits(ctx, tx, w, &link.ArchitectureProbeReply{Revision: "late"}); err != nil {
+			return err
+		}
+		var status int32
+		if err := tx.QueryRow(ctx, "SELECT import_status FROM projects WHERE id='p'").Scan(&status); err != nil {
+			return err
+		}
+		if webv1.ImportStatus(status) != webv1.ImportStatus_IMPORT_STATUS_COMPLETE {
+			t.Fatal("late probe reopened the predecessor")
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	request := &link.ArchitectureProbe{}
+	if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error { return s.importTips(ctx, tx, w.Repo, request) }); err != nil || len(request.ImportTips) != 1 || request.ImportTips[0].DeliveryBase != "base" || request.ImportTips[0].Commit != "studio" {
+		t.Fatal(request, err)
 	}
 }

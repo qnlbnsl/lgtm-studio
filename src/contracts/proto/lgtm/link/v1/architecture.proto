@@ -61,6 +61,16 @@ message ArchitectureProbe {
   string revision = 2;
   // For an import check, list committed paths since this revision.
   string import_since = 3;
+  // Studio deliveries, project merges and task finishes for this repository.
+  repeated ImportHistoryTip import_tips = 4;
+}
+
+// Follow a delivery back to its base, a merge through its first parent,
+// and a task finish through all its parents. Only the latter skips one commit.
+message ImportHistoryTip {
+  string commit = 1;
+  string delivery_base = 2;
+  bool project_merge = 3;
 }
 
 // ArchitectureProbeReply holds the measure of a checkout.
@@ -90,6 +100,8 @@ message ArchitectureProbeReply {
   repeated ArchitectureScanCommit import_commits = 11;
   // History exceeded the reply limit.
   bool import_commits_truncated = 12;
+  // A successful comparison may have no outside commits.
+  bool import_compared = 13;
 }
 
 // ArchitectureLimits bounds one scan. Zero means the client's default.

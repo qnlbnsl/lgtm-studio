@@ -14,7 +14,7 @@ import (
 )
 
 // TestOneImportProjectForARepository holds the database rule behind the owner's import action: a
-// repository has at most one import project that is neither archived nor deleted.
+// repository has at most one unfinished import project that is neither archived nor deleted.
 func TestOneImportProjectForARepository(t *testing.T) {
 	f := newMergeFixture(t)
 	insert := func(project, lead string) error {
@@ -32,7 +32,12 @@ VALUES ($1, $2, $3, $4, $5, 'Import', 'Document the repository.', 'import', 'lgt
 	if err := insert(mergeID(t), mergeID(t)); !errors.As(err, &refusal) || refusal.Code != "23505" {
 		t.Fatalf("A second live import project for the repository was stored or failed otherwise: %v", err)
 	}
-	f.exec(t, "UPDATE projects SET archived = true WHERE id = $1", first)
+	f.exec(t, "UPDATE projects SET import_status=2 WHERE id = $1", first)
+	second := mergeID(t)
+	if err := insert(second, mergeID(t)); err != nil {
+		t.Fatal("complete import blocked a later import", err)
+	}
+	f.exec(t, "UPDATE projects SET archived = true WHERE id = $1", second)
 	if err := insert(mergeID(t), mergeID(t)); err != nil {
 		t.Fatalf("An import project after an archived one was refused: %v", err)
 	}

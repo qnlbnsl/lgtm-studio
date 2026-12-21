@@ -4921,8 +4921,10 @@ type ImportProgressPart struct {
 	ComponentsRecorded *ImportMeasure `protobuf:"bytes,15,opt,name=components_recorded,json=componentsRecorded,proto3" json:"components_recorded,omitempty"`
 	// Standalone components whose demo passed browser verification.
 	ComponentsVerified *ImportMeasure `protobuf:"bytes,16,opt,name=components_verified,json=componentsVerified,proto3" json:"components_verified,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// A shared suite counts once and supplies evidence for each of these components.
+	SuiteComponents []string `protobuf:"bytes,17,rep,name=suite_components,json=suiteComponents,proto3" json:"suite_components,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ImportProgressPart) Reset() {
@@ -5063,6 +5065,13 @@ func (x *ImportProgressPart) GetComponentsRecorded() *ImportMeasure {
 func (x *ImportProgressPart) GetComponentsVerified() *ImportMeasure {
 	if x != nil {
 		return x.ComponentsVerified
+	}
+	return nil
+}
+
+func (x *ImportProgressPart) GetSuiteComponents() []string {
+	if x != nil {
+		return x.SuiteComponents
 	}
 	return nil
 }
@@ -8739,7 +8748,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\rImportLeftOut\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
-	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xf2\a\n" +
+	"\x06answer\x18\x03 \x01(\tR\x06answer\"\x9d\b\n" +
 	"\x12ImportProgressPart\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
 	"\x05suite\x18\x02 \x01(\tR\x05suite\x12\x1c\n" +
@@ -8759,7 +8768,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x10acceptance_stale\x18\r \x01(\bR\x0facceptanceStale\x12!\n" +
 	"\fcomponent_id\x18\x0e \x01(\tR\vcomponentId\x12G\n" +
 	"\x13components_recorded\x18\x0f \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsRecorded\x12G\n" +
-	"\x13components_verified\x18\x10 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\"\xc1\x01\n" +
+	"\x13components_verified\x18\x10 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\x12)\n" +
+	"\x10suite_components\x18\x11 \x03(\tR\x0fsuiteComponents\"\xc1\x01\n" +
 	"\fTestingStage\x12\x1d\n" +
 	"\x19TESTING_STAGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TESTING_STAGE_CONFIGURE\x10\x01\x12\x1a\n" +

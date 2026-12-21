@@ -151,7 +151,8 @@ func probe(ctx context.Context, root, stateDir string, request *linkv1.Architect
 			return nil, err
 		}
 		reply := &linkv1.ArchitectureProbeReply{Revision: strings.TrimSpace(string(head)), Branch: strings.TrimSpace(string(branch))}
-		commits, partial := listCommits(ctx, resolved, since, reply.Revision)
+		commits, partial, compared := importCommits(ctx, resolved, request, reply.Revision)
+		reply.ImportCompared = compared
 		reply.ImportCommitsTruncated = partial
 		size := proto.Size(reply)
 		for _, commit := range commits {

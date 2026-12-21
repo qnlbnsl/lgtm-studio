@@ -114,6 +114,7 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
   const button = (label: string, action: string, unavailable = false) => <button type="button" class="btn" disabled={disabled || unavailable}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
   // The first import of a repository starts from the Start importing panel of its Command center.
+  if (entry.kind === 'resume') return <a class="link" href={href(`/r/${repoId}/center`)}>Continue the import in the Command center</a>;
   if (entry.kind === 'import') return <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} is not imported. <a class="link" href={href(`/r/${repoId}/center`)}>Open the Command center</a></p>;
   return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
     <h3>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Checkout scan'}</h3>
@@ -145,6 +146,13 @@ function ImportPanel({ scan: { scope, folder, data, error, loading, refresh }, s
     {inv.repositoryGuide && <details><summary>Repository guide</summary>
       <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{inv.repositoryGuide}</pre></details>}
     {inv.outstandingParts?.length > 0 && <p role="status">Needs a fresh check · {inv.outstandingParts.join(', ')}</p>}
+    {!start.hasLiveImport && start.hasCompletedImport && data.directImport && data.state === 'ready' && !data.commit && !inv.summary && inv.branch &&
+      <div class="col">
+        <p>Start another import from {inv.branch}. The previous import stays available for discussion.</p>
+        {inv.importGithubRepository && <span>After review, Studio will push to {inv.importGithubRepository} and request a merge into {inv.branch}.</span>}
+        {inv.localImportDelivery && <span>After review, Studio will update the clean local {inv.branch} branch.</span>}
+        {button('Start importing', 'start_import', running || inv.changed)}
+      </div>}
     {!start.hasLiveImport && data.directImport && inv.targetedImport && inv.summary && !committed &&
       <details><summary>Update part of this import</summary>
         <fieldset class="col" disabled={disabled}>

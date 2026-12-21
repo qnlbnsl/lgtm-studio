@@ -26,7 +26,7 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 		return "", projectError(connect.CodeFailedPrecondition, "Select the base branch for the import.")
 	}
 	var existing bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND NOT archived AND NOT deleted)", repo).Scan(&existing); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND NOT archived AND NOT deleted AND import_status<>$2)", repo, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&existing); err != nil {
 		return "", err
 	}
 	if existing {

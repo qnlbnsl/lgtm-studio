@@ -41,6 +41,11 @@ func partImported(p *web.ImportProgressPart) bool {
 	return false
 }
 
+func matchesCell(p *web.ImportProgressPart, cell *web.ImportExtraChoice) bool {
+	return p.Capability == cell.Part && (p.Component == cell.Component ||
+		p.Capability == web.ImportPart_IMPORT_PART_TESTS && slices.Contains(p.SuiteComponents, cell.Component))
+}
+
 func remainingCells(extras *web.ImportExtras, progress *web.GetImportProgressResponse) []*web.ImportExtraChoice {
 	var left []*web.ImportExtraChoice
 	for _, cell := range extras.GetCells() {
@@ -49,7 +54,7 @@ func remainingCells(extras *web.ImportExtras, progress *web.GetImportProgressRes
 		}
 		done := false
 		for _, p := range progress.Parts {
-			if p.Capability != cell.Part || p.Component != cell.Component {
+			if !matchesCell(p, cell) {
 				continue
 			}
 			done = partImported(p)
@@ -72,14 +77,20 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 		return "", 0, invalid("The final session report must contain between 1 and 4096 bytes.")
 	}
 	var id, raw, phase string
-	var mapped, agreed, verified bool
+	var mapped, agreed, verified, delivered bool
 	err := tx.QueryRow(ctx, `SELECT p.id,p.import_extras,s.phase_id,s.end_result_agreed,
  NOT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=p.id AND part='architecture' AND state NOT IN ('mapped','reused')),
- EXISTS(SELECT 1 FROM sprints WHERE project_id=p.id) AND NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=p.id AND (phase_id<>'done' OR accepted_sha256 IS NULL))
+ EXISTS(SELECT 1 FROM sprints WHERE project_id=p.id) AND NOT EXISTS(SELECT 1 FROM sprints WHERE project_id=p.id AND (phase_id<>'done' OR accepted_sha256 IS NULL)),
+ CASE WHEN EXISTS (SELECT 1 FROM import_local_delivery WHERE project_id=p.id)
+ THEN EXISTS (SELECT 1 FROM import_local_delivery WHERE project_id=p.id AND delivered_commit<>'')
+ WHEN EXISTS (SELECT 1 FROM import_github_delivery WHERE project_id=p.id)
+ THEN EXISTS (SELECT 1 FROM import_github_delivery d JOIN project_merges m ON m.project_id=d.project_id
+ WHERE d.project_id=p.id AND d.verified_commit<>'' AND m.published_head=d.verified_commit AND m.state='merged' AND m.github_merge_commit<>'')
+ ELSE s.phase_id='handover' END
  FROM agents a JOIN projects p ON p.lead_agent_id=a.id AND p.id=a.project_id JOIN project_stages s ON s.project_id=p.id
  WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.run_id=$4 AND a.role='lead' AND a.state='working'
  AND p.kind='import' AND NOT p.deleted AND NOT p.archived AND p.import_status=$5 FOR UPDATE`,
-		call.AgentId, machine, call.StartId, call.RunId, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&id, &raw, &phase, &agreed, &mapped, &verified)
+		call.AgentId, machine, call.StartId, call.RunId, int32(web.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&id, &raw, &phase, &agreed, &mapped, &verified, &delivered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", 0, invalid("Only the active Import lead can finish an import in progress.")
 	}
@@ -95,14 +106,14 @@ func FinishImport(ctx context.Context, tx *store.Tx, machine string, call *link.
 	}
 	progress := new(web.GetImportProgressResponse)
 	if extras != nil && len(extras.Cells) > 0 {
-		if err = importProgress(ctx, tx, id, progress); err != nil {
+		if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
 			return "", 0, err
 		}
 	}
 	left := &link.ImportRemainder{
 		Architecture: !mapped,
 		Cells:        remainingCells(extras, progress),
-		Delivery:     !agreed || !verified || extras == nil || (phase != "delivery" && phase != "handover"),
+		Delivery:     !agreed || !verified || !delivered || extras == nil || (phase != "delivery" && phase != "handover"),
 	}
 	status := web.ImportStatus_IMPORT_STATUS_COMPLETE
 	if left.Architecture || left.Delivery || len(left.Cells) > 0 {
@@ -140,8 +151,9 @@ func saveSession(ctx context.Context, tx *store.Tx, id string, status web.Import
 func ResumeImport(ctx context.Context, tx *store.Tx, project, agent string, automatic bool) (string, error) {
 	var data []byte
 	var state int32
-	err := tx.QueryRow(ctx, `SELECT import_status,import_session FROM projects WHERE id=$1 AND lead_agent_id=$2 AND kind='import'
- AND import_session IS NOT NULL AND NOT archived AND NOT deleted FOR UPDATE`, project, agent).Scan(&state, &data)
+	var raw string
+	err := tx.QueryRow(ctx, `SELECT import_status,import_session,import_extras FROM projects WHERE id=$1 AND lead_agent_id=$2 AND kind='import'
+ AND import_session IS NOT NULL AND NOT archived AND NOT deleted FOR UPDATE`, project, agent).Scan(&state, &data, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -159,21 +171,36 @@ func ResumeImport(ctx context.Context, tx *store.Tx, project, agent string, auto
 		return "", ErrImportArchived
 	}
 	status := web.ImportStatus(state)
+	if status == web.ImportStatus_IMPORT_STATUS_COMPLETE {
+		var busy bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN projects other ON other.repository_id=p.repository_id
+ WHERE p.id=$1 AND other.id<>p.id AND other.kind='import' AND NOT other.archived AND NOT other.deleted AND other.import_status<>$2)`, project, state).Scan(&busy); err != nil {
+			return "", err
+		}
+		if busy {
+			return "", ErrOtherImport
+		}
+	}
 	if status == web.ImportStatus_IMPORT_STATUS_PARTIAL || status == web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH {
-		status = web.ImportStatus_IMPORT_STATUS_IN_PROGRESS
-		if err = resumeRemaining(ctx, tx, project, session.GetRemaining()); err != nil {
+		extras, err := importscope.DecodeExtras(raw)
+		if err != nil {
+			return "", err
+		}
+		if err = resumeRemaining(ctx, tx, project, session.GetRemaining(), extras); err != nil {
 			return "", err
 		}
 	}
 	session.Archived = false
-	return session.Report, saveSession(ctx, tx, project, status, session)
+	return session.Report, saveSession(ctx, tx, project, web.ImportStatus_IMPORT_STATUS_IN_PROGRESS, session)
 }
+
+var ErrOtherImport = store.NewDomainError("Finish the other import of this repository before reopening this lead.")
 
 var ErrImportArchived = store.NewDomainError("The Import lead is archived.")
 
 // Preserve the outstanding assignments of a partial import. On refresh,
 // invalidate only the verified assignments whose recorded paths changed.
-func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder) error {
+func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.ImportRemainder, extras *web.ImportExtras) error {
 	if left.GetArchitecture() {
 		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state='pending',job_id='',detail='' WHERE project_id=$1 AND part='architecture' AND state NOT IN ('pending','working')`, id); err != nil {
 			return err
@@ -181,8 +208,21 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 	}
 	// A map-only refresh runs through Architecture. There is no reason
 	// to deliver an already verified guide again.
-	if len(left.GetCells()) == 0 {
+	if len(left.GetCells()) == 0 && !(left.GetRevision() != "" && left.GetDelivery()) {
 		return nil
+	}
+	if left.Revision != "" {
+		// The next verification must produce its own setup and delivery.
+		if _, err := tx.Exec(ctx, "UPDATE import_local_delivery SET base_commit=$2,delivered_commit='' WHERE project_id=$1", id, left.Revision); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_github_delivery SET base_commit=$2,previous_basic=verified_commit,verified_commit='' WHERE project_id=$1", id, left.Revision); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET previous_source=coalesce(nullif(verified_source,''),previous_source) WHERE project_id=$1", id); err != nil {
+			return err
+		}
+		left.Delivery = true
 	}
 	tag, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='import',phase_entered_at=transaction_timestamp()
  WHERE project_id=$1 AND phase_id IN ('delivery','handover') AND end_result_agreed`, id)
@@ -203,11 +243,11 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 			return err
 		}
 	}
-	if left.Revision == "" {
+	if left.Revision == "" || len(left.Cells) == 0 {
 		return nil
 	}
 	progress := new(web.GetImportProgressResponse)
-	if err = importProgress(ctx, tx, id, progress); err != nil {
+	if err = importProgressFor(ctx, tx, id, extras, progress); err != nil {
 		return err
 	}
 	p, found, err := readProject(ctx, tx, id)
@@ -215,7 +255,7 @@ func resumeRemaining(ctx context.Context, tx *store.Tx, id string, left *link.Im
 		return err
 	}
 	for _, part := range progress.Parts {
-		if part.SprintId == "" || !slices.ContainsFunc(left.Cells, func(c *web.ImportExtraChoice) bool { return c.Component == part.Component && c.Part == part.Capability }) {
+		if part.SprintId == "" || !slices.ContainsFunc(left.Cells, func(c *web.ImportExtraChoice) bool { return matchesCell(part, c) }) {
 			continue
 		}
 		tag, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$3,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1 AND project_id=$2 AND phase_id='done'`, part.SprintId, id, int32(web.SprintLane_SPRINT_LANE_IN_PROGRESS))

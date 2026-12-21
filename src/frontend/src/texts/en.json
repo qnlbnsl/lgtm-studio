@@ -7810,6 +7810,8 @@
   "start_import.finish": "The saved setup of {name} is waiting to be finished.",
   "start_import.review_setup": "Review repository setup",
   "start_import.title_unknown": "The import state of {name} is not known yet",
+  "start_import.resume": "Continue the import of {name} on {machine}, branch {branch}. Studio keeps your choices and checks the remaining work.",
+  "start_import.greeting_resume": "The import of **{name}** has work left. Choose Start importing to continue from the saved report.",
   "start_import.title_saved": "{name} has a saved setup",
   "start_import.deliver_github": "Delivers to {branch} by pull request on GitHub ({repository})",
   "start_import.deliver_local": "Delivers to {branch} by a local merge on {machine}",

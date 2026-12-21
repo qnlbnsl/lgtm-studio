@@ -5640,9 +5640,11 @@ type RepositorySetupRequest struct {
 	// Set only when the owner started a full import with this destination shown.
 	ExpectedImportRepository string `protobuf:"bytes,12,opt,name=expected_import_repository,json=expectedImportRepository,proto3" json:"expected_import_repository,omitempty"`
 	// Explicit owner selection for a follow-up on a configured checkout.
-	ImportParts   []string `protobuf:"bytes,15,rep,name=import_parts,json=importParts,proto3" json:"import_parts,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ImportParts []string `protobuf:"bytes,15,rep,name=import_parts,json=importParts,proto3" json:"import_parts,omitempty"`
+	// A restart must still refer to the same unfinished project.
+	ResumeImportProjectId string `protobuf:"bytes,16,opt,name=resume_import_project_id,json=resumeImportProjectId,proto3" json:"resume_import_project_id,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RepositorySetupRequest) Reset() {
@@ -5759,6 +5761,13 @@ func (x *RepositorySetupRequest) GetImportParts() []string {
 	return nil
 }
 
+func (x *RepositorySetupRequest) GetResumeImportProjectId() string {
+	if x != nil {
+		return x.ResumeImportProjectId
+	}
+	return ""
+}
+
 // The state follows a repository across reconnects.
 type RepositorySetupResponse struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -5773,8 +5782,10 @@ type RepositorySetupResponse struct {
 	// The repository may already be importing through another checkout.
 	ActiveImportProjectId string `protobuf:"bytes,9,opt,name=active_import_project_id,json=activeImportProjectId,proto3" json:"active_import_project_id,omitempty"`
 	DirectImport          bool   `protobuf:"varint,11,opt,name=direct_import,json=directImport,proto3" json:"direct_import,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Partial or Needs refresh on this checkout and branch.
+	ResumableImportProjectId string `protobuf:"bytes,18,opt,name=resumable_import_project_id,json=resumableImportProjectId,proto3" json:"resumable_import_project_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -5875,6 +5886,13 @@ func (x *RepositorySetupResponse) GetDirectImport() bool {
 		return x.DirectImport
 	}
 	return false
+}
+
+func (x *RepositorySetupResponse) GetResumableImportProjectId() string {
+	if x != nil {
+		return x.ResumableImportProjectId
+	}
+	return ""
 }
 
 // A product may occupy only one folder inside a scanner group.
@@ -6307,7 +6325,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\r\n" +
-	"\v_sign_in_id\"\xc1\x04\n" +
+	"\v_sign_in_id\"\xfa\x04\n" +
 	"\x16RepositorySetupRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
@@ -6322,9 +6340,10 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"importLead\x12,\n" +
 	"\x12merge_local_import\x18\v \x01(\bR\x10mergeLocalImport\x12<\n" +
 	"\x1aexpected_import_repository\x18\f \x01(\tR\x18expectedImportRepository\x12!\n" +
-	"\fimport_parts\x18\x0f \x03(\tR\vimportPartsB\x12\n" +
+	"\fimport_parts\x18\x0f \x03(\tR\vimportParts\x127\n" +
+	"\x18resume_import_project_id\x18\x10 \x01(\tR\x15resumeImportProjectIdB\x12\n" +
 	"\x10_expected_branchJ\x04\b\n" +
-	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\xd6\x03\n" +
+	"\x10\vJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fR\x15expected_basic_commitR\x11basic_destinationR\x15expected_basic_remote\"\x95\x04\n" +
 	"\x17RepositorySetupResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x18\n" +
@@ -6337,7 +6356,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x06design\x18\a \x01(\tR\x06design\x12\x18\n" +
 	"\ascreens\x18\b \x03(\tR\ascreens\x127\n" +
 	"\x18active_import_project_id\x18\t \x01(\tR\x15activeImportProjectId\x12#\n" +
-	"\rdirect_import\x18\v \x01(\bR\fdirectImportJ\x04\b\n" +
+	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12=\n" +
+	"\x1bresumable_import_project_id\x18\x12 \x01(\tR\x18resumableImportProjectIdJ\x04\b\n" +
 	"\x10\vJ\x04\b\f\x10\x12R\n" +
 	"basic_baseR\fbasic_branchR\x11basic_publicationR\fbasic_remoteR\rbasic_problemR\x11basic_destination\"\xb4\x01\n" +
 	"\rImportSubpath\x12\x12\n" +

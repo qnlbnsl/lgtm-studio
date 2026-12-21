@@ -656,6 +656,11 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		}
 		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
+	if request.ImportRefreshCommit != "" && r.opts.keeperCheckout == nil {
+		if !refreshImportWorktree(setupCtx, r.opts.Workspace, l.agent, l.checkout, request) {
+			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, "Studio could not advance the import branch to the changed commit. Check for local changes or diverging history before resuming.")
+		}
+	}
 	if request.GetPromotionSourceAgentId() != "" && r.opts.keeperCheckout == nil {
 		if err := completeChatPromotion(setupCtx, r.opts.StateDir, l.checkout.Path, request); err != nil {
 			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, promotionConflictMessage)

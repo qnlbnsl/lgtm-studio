@@ -84,6 +84,33 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 	return checkout, reason, nil
 }
 
+// After claiming either a retained or a recreated import checkout, advance
+// only its own branch. A retry may already contain the revision and new work.
+func refreshImportWorktree(ctx context.Context, workspace, agent string, tree *folders.Reserved, request *linkv1.StartAgent) bool {
+	revision := request.ImportRefreshCommit
+	branch := request.GetWorktreeBranch()
+	if request.CheckoutRecovery != nil {
+		branch = request.CheckoutRecovery.Branch
+	}
+	if !request.ImportLead || request.TeamLead || !fullCommitName(revision) || !importdestination.IsLocalBranch(branch) ||
+		tree == nil || tree.Branch == nil || *tree.Branch != branch || tree.Path != ownWorktreePath(workspace, agent) || !acpDirectoryMatches(tree.Dir) {
+		return false
+	}
+	git := worktreeGit()
+	run := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, tree.Path, args...) }
+	if _, err := run("merge-base", "--is-ancestor", revision, "HEAD"); err == nil {
+		return true
+	}
+	if dirty, err := run("status", "--porcelain", "--untracked-files=normal"); err != nil || dirty != "" {
+		return false
+	}
+	if _, err := run("merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", revision); err != nil {
+		return false
+	}
+	head, err := run("rev-parse", "--verify", "HEAD")
+	return err == nil && head == revision
+}
+
 // clientWorktree says whether the resolved path is a worktree in the client's folder of worktrees
 // under workspace: a folder directly inside it.
 func clientWorktree(workspace, path string) bool {

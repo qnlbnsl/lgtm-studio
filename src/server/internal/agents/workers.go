@@ -1472,6 +1472,17 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	start.TeamLead = role == roleTeamLead
 	start.ImportWorker = start.ImportLead && folder.worker && role != "explorer"
 	start.ImportLead = start.ImportLead && !folder.worker
+	if recoverImport && start.ImportLead {
+		var data []byte
+		if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE id=$1", projectID).Scan(&data); err != nil {
+			return resumedFolder{}, err
+		}
+		session := new(linkv1.ImportSession)
+		if err := proto.Unmarshal(data, session); err != nil {
+			return resumedFolder{}, err
+		}
+		start.ImportRefreshCommit = session.GetRemaining().GetRevision()
+	}
 	folder.repository = folder.repository && role == "lead"
 	// Leads, team leads and builders read the saved Architecture map with the owner's consent. A
 	// resume offers the tools by the project and the consent at this moment (issue 2447).

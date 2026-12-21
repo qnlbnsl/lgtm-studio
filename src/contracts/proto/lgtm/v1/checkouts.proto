@@ -973,6 +973,8 @@ message RepositorySetupRequest {
   string expected_import_repository = 12;
   // Explicit owner selection for a follow-up on a configured checkout.
   repeated string import_parts = 15;
+  // A restart must still refer to the same unfinished project.
+  string resume_import_project_id = 16;
 }
 
 // The state follows a repository across reconnects.
@@ -990,6 +992,8 @@ message RepositorySetupResponse {
   reserved 10;
   bool direct_import = 11;
   reserved 12 to 17;
+  // Partial or Needs refresh on this checkout and branch.
+  string resumable_import_project_id = 18;
   reserved "basic_base", "basic_branch", "basic_publication", "basic_remote", "basic_problem", "basic_destination";
 }
 

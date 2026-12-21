@@ -254,9 +254,6 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var importReport string
 	if role == "lead" && chatID == "" {
 		report, err := board.ResumeImport(ctx, tx, lead.projectID, agentID, req.automatic || req.crash || handoff)
-		if errors.Is(err, board.ErrImportArchived) {
-			return 0, errResumeArchived
-		}
 		if err != nil {
 			return 0, err
 		}
@@ -1085,7 +1082,7 @@ ORDER BY role <> 'lead', id`, machineID)
 func automaticResumeRefused(err error) bool {
 	for _, refusal := range []error{
 		errChatParent, errChatMachine, errChatCapacity, errChatIsolation, errGlobalChatAction, errChatPromoting, errChoiceUnavailable,
-		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived,
+		projects.ErrLeadChoiceUnavailable, modelpolicy.ErrAssignment, errResumeAgentLive, errResumeSessionChanged, errResumeTransferred, errResumeCleaningUp, errResumeFolderHeld, errResumeSignedOut, errResumeArchived, board.ErrImportArchived,
 		errResumeBranchHeld, errResumeLeadWorktree, errMessageInvalid, errActionInternal, link.ErrInvalidMessage,
 		harnesssettings.ErrInteractiveUnavailable, selection.ErrLevelNotOffered,
 		modelpolicy.ErrAssignment, projects.ErrLeadChoiceUnavailable, projects.ErrLeadSignInUnavailable,
@@ -1180,7 +1177,7 @@ func resumeWriteError(err error) error {
 	switch {
 	case errors.Is(err, errResumeMachineRemoved), errors.Is(err, errResumeAgentLive), errors.Is(err, errResumeTransferred),
 		errors.Is(err, errResumeCleaningUp), errors.Is(err, errResumeFolderHeld), errors.Is(err, errResumeSignedOut),
-		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived),
+		errors.Is(err, errResumeBranchHeld), errors.Is(err, errResumeLeadWorktree), errors.Is(err, errResumeArchived), errors.Is(err, board.ErrImportArchived), errors.Is(err, board.ErrOtherImport),
 		errors.Is(err, modelpolicy.ErrAssignment), errors.Is(err, projects.ErrLeadChoiceUnavailable), errors.Is(err, ErrLeadSignInUnavailable),
 		errors.Is(err, selection.ErrLevelNotOffered):
 		return connect.NewError(connect.CodeFailedPrecondition, err)

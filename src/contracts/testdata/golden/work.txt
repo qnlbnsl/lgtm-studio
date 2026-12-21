@@ -303,6 +303,7 @@ message lgtm.v1.ImportProgressPart
   14 component_id string
   15 components_recorded lgtm.v1.ImportMeasure
   16 components_verified lgtm.v1.ImportMeasure
+  17 suite_components string repeated
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure

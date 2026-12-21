@@ -43,3 +43,12 @@ it('keeps loading, failed, restorable, importing and imported scans apart', () =
   expect(startView({ loading: false, data: data({ inventory: missing, state: 'importing' }) })).toEqual({ kind: 'importing', project: '' });
   expect(startView({ loading: false, data: data({ inventory: saved, state: 'ready', commit: head }) }).kind).toBe('imported');
 });
+
+it('offers Start importing for remaining work even after the repository is ready', () => {
+  for (const inventory of [missing, saved]) {
+    const data = create(RepositorySetupResponseSchema, { inventory, state: 'ready', resumableImportProjectId: 'first' });
+    expect(startView({ loading: false, data }).kind).toBe('resume');
+    data.activeImportProjectId = 'first';
+    expect(startView({ loading: false, data })).toEqual({ kind: 'importing', project: 'first' });
+  }
+});

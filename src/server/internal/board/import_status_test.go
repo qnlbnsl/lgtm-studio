@@ -20,6 +20,11 @@ func TestImportStatusSQLite(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
  ALTER TABLE agents ADD COLUMN session_id text DEFAULT 'old';
+ CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
+ CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
+ CREATE TABLE project_merges(project_id text,published_head text,state text,github_merge_commit text);
+ ALTER TABLE import_options ADD COLUMN previous_source text;
+ ALTER TABLE import_options ADD COLUMN verified_source text;
  CREATE TABLE repository_imports(repository_id text,state text);
  INSERT INTO repository_imports VALUES ('r1','importing');
  ALTER TABLE agents ADD COLUMN run_id text DEFAULT 'run';
@@ -71,6 +76,72 @@ func TestImportStatusSQLite(t *testing.T) {
 			return err
 		}
 		report.SessionReport = "All results were verified."
+		if err := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); err != nil {
+			return err
+		}
+		reopen := func() error {
+			text, err := ResumeImport(ctx, tx, "p1", lead, false)
+			if err == nil && text != report.SessionReport {
+				t.Fatal(text)
+			}
+			return err
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if err := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO import_local_delivery VALUES('p1','old','delivered');
+        INSERT INTO import_options(project_id,verified_source) VALUES('p1','source');
+        UPDATE project_stages SET phase_id='delivery' WHERE project_id='p1'`); err != nil {
+			return err
+		}
+		if err := saveSession(ctx, tx, "p1", web.ImportStatus_IMPORT_STATUS_NEEDS_REFRESH, &link.ImportSession{Archived: true, Report: report.SessionReport, Remaining: &link.ImportRemainder{Revision: "new", Delivery: true}}); err != nil {
+			return err
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		var base, delivered, source, phase string
+		if err := tx.QueryRow(ctx, `SELECT base_commit,delivered_commit,previous_source,phase_id FROM import_local_delivery JOIN import_options USING(project_id) JOIN project_stages USING(project_id)`).Scan(&base, &delivered, &source, &phase); err != nil {
+			return err
+		}
+		if base != "new" || delivered != "" || source != "source" || phase != "import" {
+			t.Fatal(base, delivered, source, phase)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_stages SET phase_id='delivery'"); err != nil {
+			return err
+		}
+		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
+			return err
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_local_delivery SET delivered_commit='current'"); err != nil {
+			return err
+		}
+		if err := finish(web.ImportStatus_IMPORT_STATUS_COMPLETE); err != nil {
+			return err
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM import_local_delivery;
+        INSERT INTO import_github_delivery VALUES('p1','new','current','');
+        INSERT INTO project_merges VALUES('p1','old','merged','prior')`); err != nil {
+			return err
+		}
+		if err := finish(web.ImportStatus_IMPORT_STATUS_PARTIAL); err != nil {
+			return err
+		}
+		if err := reopen(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE project_merges SET published_head='current',github_merge_commit='merged'"); err != nil {
+			return err
+		}
 		return finish(web.ImportStatus_IMPORT_STATUS_COMPLETE)
 	})
 }
@@ -98,4 +169,55 @@ func TestImportRemainingCells(t *testing.T) {
 	if len(remainingCells(extras, progress)) != 2 {
 		t.Fatal("unrecorded choices counted")
 	}
+}
+
+func TestRefreshSharedSuiteSQLite(t *testing.T) {
+	f := personalWorkflow(t)
+	guide := f.plan(lead, "Guide")
+	suite := f.plan(lead, "Record the suite")
+	f.write("refresh one component of a shared suite", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN verified_source text;
+ ALTER TABLE import_options ADD COLUMN previous_source text;
+ ALTER TABLE import_options ADD COLUMN promoted boolean DEFAULT true;
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body blob,answer blob);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text,finished_at text);
+ CREATE TABLE import_local_delivery(project_id text,base_commit text,delivered_commit text);
+ CREATE TABLE import_github_delivery(project_id text,base_commit text,verified_commit text,previous_basic text);
+ INSERT INTO import_github_delivery VALUES('p1','first','verified','');
+ INSERT INTO import_options(project_id,testing,run_id,test_definition) VALUES('p1','baseline','old','{"suites":[{"key":"shared","kind":"go","go":{"packages":["./api/...","./web/..."]}}]}');
+ UPDATE projects SET import_request_id='req',import_start_commit='first' WHERE id='p1';
+ UPDATE project_stages SET phase_id='handover',end_result_agreed=true WHERE project_id='p1';
+ UPDATE sprints SET phase_id='done',accepted_sha256=$1 WHERE project_id='p1'`, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='[suite:shared] Record the suite' WHERE id=$1", suite.SprintId); err != nil {
+			return err
+		}
+		const tests = web.ImportPart_IMPORT_PART_TESTS
+		extras := &web.ImportExtras{Path: web.ImportExtras_PATH_CHOOSE_NOW, Cells: []*web.ImportExtraChoice{{Component: "api", Part: tests, Selected: true}, {Component: "web", Part: tests, Selected: true}}, Suites: []string{"shared"}}
+		left := &link.ImportRemainder{Revision: "new", Cells: extras.Cells[1:]}
+		if err := resumeRemaining(ctx, tx, "p1", left, extras); err != nil {
+			return err
+		}
+		var base, verified, prior, run, baseline string
+		if err := tx.QueryRow(ctx, "SELECT base_commit,verified_commit,previous_basic,run_id,baseline_commit FROM import_github_delivery JOIN import_options USING(project_id)").Scan(&base, &verified, &prior, &run, &baseline); err != nil {
+			return err
+		}
+		if !left.Delivery || base != "new" || verified != "" || prior != "verified" || run != "" || baseline != "new" {
+			t.Fatal(left, base, verified, prior, run, baseline)
+		}
+		for id, want := range map[string]string{guide.SprintId: "done", suite.SprintId: "collect"} {
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil {
+				return err
+			}
+			if phase != want {
+				t.Fatal(id, phase, want)
+			}
+		}
+		return nil
+	})
 }

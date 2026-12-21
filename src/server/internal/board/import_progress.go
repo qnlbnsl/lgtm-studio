@@ -50,6 +50,11 @@ func importProgress(ctx context.Context, q querier, project string, out *webv1.G
 	if err != nil {
 		return err
 	}
+	return importProgressFor(ctx, q, project, extras, out)
+}
+
+// A finish or resume already holds the project and its saved choices.
+func importProgressFor(ctx context.Context, q querier, project string, extras *webv1.ImportExtras, out *webv1.GetImportProgressResponse) error {
 	left, err := importLeftOut(ctx, q, project, extras)
 	if err != nil {
 		return err

@@ -387,3 +387,39 @@ func TestImportWorktreeSurvivesClientUpdate(t *testing.T) {
 		t.Fatal("a fresh launch must still refuse a branch beyond the pinned commit")
 	}
 }
+
+func TestImportWorktreeRefresh(t *testing.T) {
+	f := newWorktreeFixture(t)
+	req := f.request("lgtm-studio-import")
+	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.first
+	tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+	if tree == nil {
+		t.Fatal(reason)
+	}
+	defer tree.Dir.Close()
+	req.ImportRefreshCommit = f.head
+	advance := func() bool { return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req) }
+	dirty := filepath.Join(tree.Path, "unsaved")
+	if err := os.WriteFile(dirty, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if advance() {
+		t.Fatal("advanced a dirty branch")
+	}
+	if err := os.Remove(dirty); err != nil {
+		t.Fatal(err)
+	}
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("refresh missed the watched commit")
+	}
+	req.CheckoutRecovery = &linkv1.CheckoutRecovery{Branch: req.GetWorktreeBranch()}
+	req.WorktreeBranch = nil
+	req.ImportRefreshCommit = f.first
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("retry lost newer work")
+	}
+	req.TeamLead = true
+	if advance() {
+		t.Fatal("a team lead refreshed the import")
+	}
+}

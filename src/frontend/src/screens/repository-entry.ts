@@ -3,7 +3,7 @@ import { RepositorySetupRead as Read, type RepositorySetupResponse } from '@lgtm
 export type Entry =
   | { kind: 'importing'; project: string }
   | { kind: 'blocked'; reason: string }
-  | { kind: 'finish' | 'import' }
+  | { kind: 'finish' | 'import' | 'resume' }
   | { kind: 'restore' | 'ready'; summary: string };
 
 const blocked = (reason: string): Entry => ({ kind: 'blocked', reason });
@@ -28,6 +28,7 @@ export function repositoryEntry(data: RepositorySetupResponse): Entry {
   if (inv.invalid || !inv.head || (inv.setupRead === Read.VALID) !== !!inv.summary) {
     return blocked('The setup check returned inconsistent results.');
   }
+  if (data.resumableImportProjectId && inv.branch) return { kind: 'resume' };
   if (data.commit && inv.setupRead === Read.MISSING) {
     return blocked('This checkout is missing the saved setup that its branch and commit should hold.');
   }
@@ -43,7 +44,7 @@ export function repositoryEntry(data: RepositorySetupResponse): Entry {
 
 /** What the repository page knows about the import of a repository, in the words that its greeting and Command center share. */
 export type StartView =
-  | { kind: 'loading' | 'new' | 'restore' | 'finish' | 'imported' | 'none' }
+  | { kind: 'loading' | 'new' | 'resume' | 'restore' | 'finish' | 'imported' | 'none' }
   | { kind: 'failed'; reason: string }
   | { kind: 'importing'; project: string };
 

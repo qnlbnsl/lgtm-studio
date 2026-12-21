@@ -532,6 +532,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool recover_import_branch = 97;
    */
   recoverImportBranch: boolean;
+
+  /**
+   * Only the resumed Import lead may advance its worktree to this watched commit.
+   *
+   * @generated from field: string import_refresh_commit = 98;
+   */
+  importRefreshCommit: string;
 };
 
 /**

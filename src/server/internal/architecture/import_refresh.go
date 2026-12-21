@@ -20,6 +20,12 @@ type importWatch struct {
 	Project, Repo, Machine, Path, Branch, Since string
 }
 
+// Only the latest import owns the repository watch. A delayed check of a
+// completed predecessor must not take the unfinished slot from its successor.
+const currentImport = ` AND NOT EXISTS(SELECT 1 FROM projects newer WHERE newer.repository_id=p.repository_id
+ AND newer.kind='import' AND NOT newer.archived AND NOT newer.deleted AND newer.id<>p.id
+ AND p.import_status=2 AND (newer.id>p.id OR newer.import_status<>2))`
+
 // The graph can have been drawn from a worktree that has since closed.
 // Compare the registered base checkout, even when no page watches the graph.
 func (s *Service) checkFinishedImports(ctx context.Context) {
@@ -29,7 +35,7 @@ func (s *Service) checkFinishedImports(ctx context.Context) {
  coalesce(nullif(p.import_checked_commit,''),p.import_start_commit) FROM projects p
  JOIN repository_folders f ON f.id=p.folder_id AND f.repository_id=p.repository_id AND f.machine_id=p.machine_id
  WHERE p.kind='import' AND NOT p.archived AND NOT p.deleted AND p.import_status IN ($1,$2)
- AND p.import_start_commit IS NOT NULL AND p.import_session IS NOT NULL`, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL))
+ AND p.import_start_commit IS NOT NULL AND p.import_session IS NOT NULL`+currentImport, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL))
 		if err != nil {
 			return err
 		}
@@ -63,12 +69,18 @@ func (s *Service) checkFinishedImports(ctx context.Context) {
 }
 
 func (s *Service) checkImport(ctx context.Context, w importWatch) error {
-	reply, _, err := s.call(ctx, w.Machine, w.Path, &link.ArchitectureCall{Action: &link.ArchitectureCall_Probe{Probe: &link.ArchitectureProbe{ImportSince: w.Since}}}, 0)
+	request := &link.ArchitectureProbe{ImportSince: w.Since}
+	if err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return s.importTips(ctx, tx, w.Repo, request)
+	}); err != nil {
+		return err
+	}
+	reply, _, err := s.call(ctx, w.Machine, w.Path, &link.ArchitectureCall{Action: &link.ArchitectureCall_Probe{Probe: request}}, 0)
 	if err != nil {
 		return err
 	}
 	probe := reply.GetProbe()
-	if probe.GetBranch() != w.Branch || probe.GetRevision() == "" || probe.Revision == w.Since || len(probe.ImportCommits) == 0 {
+	if probe.GetBranch() != w.Branch || probe.GetRevision() == "" || probe.Revision == w.Since {
 		return nil
 	}
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -81,9 +93,9 @@ func (s *Service) checkImport(ctx context.Context, w importWatch) error {
 func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w importWatch, probe *link.ArchitectureProbeReply) error {
 	var raw string
 	var data []byte
-	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects WHERE id=$1 AND repository_id=$2
+	err := tx.QueryRow(ctx, `SELECT import_extras,import_session FROM projects p WHERE id=$1 AND repository_id=$2
  AND kind='import' AND NOT archived AND NOT deleted AND import_status IN ($3,$4)
- AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5 FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
+ AND coalesce(nullif(import_checked_commit,''),import_start_commit)=$5`+currentImport+` FOR UPDATE`, w.Project, w.Repo, int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE), int32(webv1.ImportStatus_IMPORT_STATUS_PARTIAL), w.Since).Scan(&raw, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -101,32 +113,8 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	if session.Remaining == nil {
 		session.Remaining = new(link.ImportRemainder)
 	}
-	work, err := s.teamWorkOf(ctx, tx, w.Repo)
-	if err != nil {
-		return err
-	}
-	studio := map[string]bool{}
-	for _, task := range work {
-		for _, hash := range task.Commits {
-			studio[hash] = true
-		}
-	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(m.merge_commit,''),coalesce(m.github_merge_commit,''),coalesce(l.delivered_commit,''),coalesce(g.verified_commit,'')
- FROM projects p LEFT JOIN project_merges m ON m.project_id=p.id LEFT JOIN import_local_delivery l ON l.project_id=p.id
- LEFT JOIN import_github_delivery g ON g.project_id=p.id WHERE p.repository_id=$1`, w.Repo)
-	if err != nil {
-		return err
-	}
-	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
-		var hashes [4]string
-		err := r.Scan(&hashes[0], &hashes[1], &hashes[2], &hashes[3])
-		for _, hash := range hashes {
-			studio[hash] = true
-		}
-		return struct{}{}, err
-	})
-	if err != nil {
-		return err
+	if !session.Archived {
+		return nil
 	}
 	var scanData []byte
 	err = tx.QueryRow(ctx, `SELECT g.scan FROM architecture_graphs g JOIN import_discovery d ON d.job_id=g.job_id
@@ -144,11 +132,17 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 			covered[f.Path] = true
 		}
 	}
-	if !outsideChanges(probe.ImportCommits, studio, covered, extras, session.Remaining) {
-		// Never advance past an incomplete comparison.
-		if probe.ImportCommitsTruncated {
-			return nil
+	if !probe.ImportCompared || probe.ImportCommitsTruncated {
+		// History was rewritten or the complete set of paths is unknown.
+		// Recheck the saved selection without inventing any changed paths.
+		session.Remaining.Architecture = true
+		session.Remaining.Cells = nil
+		for _, cell := range extras.GetCells() {
+			if cell.Selected {
+				session.Remaining.Cells = append(session.Remaining.Cells, cell)
+			}
 		}
+	} else if !outsideChanges(probe.ImportCommits, covered, extras, session.Remaining) {
 		_, err = tx.Exec(ctx, "UPDATE projects SET import_checked_commit=$2 WHERE id=$1", w.Project, probe.Revision)
 		return err
 	}
@@ -163,7 +157,43 @@ func (s *Service) applyImportCommits(ctx context.Context, tx *store.Tx, w import
 	return tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: w.Project, Change: store.Saved})
 }
 
-func outsideChanges(commits []*link.ArchitectureScanCommit, studio, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) bool {
+func (s *Service) importTips(ctx context.Context, tx *store.ReadTx, repo string, request *link.ArchitectureProbe) error {
+	add := func(hash, base string, merge bool) {
+		if hash != "" {
+			request.ImportTips = append(request.ImportTips, &link.ImportHistoryTip{Commit: hash, DeliveryBase: base, ProjectMerge: merge})
+		}
+	}
+	work, err := s.teamWorkOf(ctx, tx, repo)
+	if err != nil {
+		return err
+	}
+	for _, task := range work {
+		for _, hash := range task.Commits {
+			add(hash, "", false)
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(m.merge_commit,''),coalesce(m.github_merge_commit,''),
+ coalesce(l.delivered_commit,''),coalesce(l.base_commit,''),coalesce(g.verified_commit,''),coalesce(g.base_commit,'')
+ FROM projects p LEFT JOIN project_merges m ON m.project_id=p.id LEFT JOIN import_local_delivery l ON l.project_id=p.id
+ LEFT JOIN import_github_delivery g ON g.project_id=p.id WHERE p.repository_id=$1`, repo)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var merged, github, local, base, verified, remoteBase string
+		if err := rows.Scan(&merged, &github, &local, &base, &verified, &remoteBase); err != nil {
+			return err
+		}
+		add(merged, "", true)
+		add(github, "", true)
+		add(local, base, false)
+		add(verified, remoteBase, false)
+	}
+	return rows.Err()
+}
+
+func outsideChanges(commits []*link.ArchitectureScanCommit, covered map[string]bool, extras *webv1.ImportExtras, left *link.ImportRemainder) bool {
 	seen := map[string]bool{}
 	changed := false
 	for _, commit := range commits {
@@ -172,9 +202,6 @@ func outsideChanges(commits []*link.ArchitectureScanCommit, studio, covered map[
 				continue
 			}
 			seen[file] = true
-			if studio[commit.Hash] {
-				continue
-			}
 			hit := covered[file]
 			if hit {
 				left.Architecture = true

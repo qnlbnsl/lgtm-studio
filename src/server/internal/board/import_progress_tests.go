@@ -129,6 +129,7 @@ func importTests(ctx context.Context, q querier, project string, extras *webv1.I
 		part.RunState = webv1.TestRunState(webv1.TestRunState_value["TEST_RUN_STATE_"+strings.ToUpper(state)])
 		part.Component = progressComponent(extras, kind, part.Directory)
 		if paths := owners[part.Suite]; len(paths) > 0 {
+			part.SuiteComponents = paths
 			if len(paths) == 1 {
 				part.Component = paths[0]
 			} else if !slices.Contains(paths, part.Component) {

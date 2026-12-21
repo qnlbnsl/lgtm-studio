@@ -270,6 +270,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
  VALUES ('p1','discover','{"suites":[
  {"key":"whole","kind":"command","paths":["web/**"],"command":{"whole":"make test"}},
  {"key":"global","kind":"go","go":{"packages":["./..."]}},
+ {"key":"shared","kind":"go","go":{"packages":["./api/...","./web/..."]}},
  {"key":"api","kind":"go","paths":["web/**"],"go":{"packages":["./api/..."]}}]}');
  CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text);`); err != nil {
 			return err
@@ -303,6 +304,16 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 		if len(out.Parts) != 2 || out.Parts[0].Component != "api" || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_BASELINE ||
 			out.Parts[1].Component != "web" || out.Parts[1].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED || out.Parts[1].TestsMapped != nil {
 			t.Fatal("a change trigger must not claim the command-only cell", out)
+		}
+		extras.Suites = []string{"shared"}
+		out = read()
+		if len(out.Parts) != 1 || len(remainingCells(extras, out)) != 2 {
+			t.Fatal(out)
+		}
+		out.Parts[0].TestsRun = measure(1, 1, true)
+		out.Parts[0].RunState = webv1.TestRunState_TEST_RUN_STATE_PASSED
+		if left := remainingCells(extras, out); len(left) != 0 {
+			t.Fatal(left, out)
 		}
 		return nil
 	})

@@ -813,6 +813,8 @@ message ImportProgressPart {
   ImportMeasure components_recorded = 15;
   // Standalone components whose demo passed browser verification.
   ImportMeasure components_verified = 16;
+  // A shared suite counts once and supplies evidence for each of these components.
+  repeated string suite_components = 17;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.

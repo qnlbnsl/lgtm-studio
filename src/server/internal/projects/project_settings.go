@@ -237,7 +237,7 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 			// An import that never finished leaves no pending state that would block its replacement.
 			if _, err := tx.Exec(ctx, `
 DELETE FROM repository_imports WHERE state = 'importing'
-AND repository_id = (SELECT repository_id FROM projects WHERE id = $1)`, id); err != nil {
+AND repository_id = (SELECT repository_id FROM projects WHERE id = $1 AND import_status=$2)`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)); err != nil {
 				return nil, err
 			}
 		}
@@ -453,10 +453,10 @@ WHERE p.id = $1 FOR KEY SHARE OF r`, id).Scan(&removed); err != nil {
 			var live, unfinished, attached bool
 			if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM projects o WHERE o.repository_id=p.repository_id AND o.id<>p.id
-               AND o.kind='import' AND NOT o.archived AND NOT o.deleted),
+               AND o.kind='import' AND NOT o.archived AND NOT o.deleted AND o.import_status<>$3) AND p.import_status<>$3,
        p.import_status=$2,
        EXISTS (SELECT 1 FROM repository_folders f WHERE f.id=p.folder_id AND f.machine_id=p.machine_id AND f.repository_id=p.repository_id)
-FROM projects p WHERE p.id=$1`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS)).Scan(&live, &unfinished, &attached); err != nil {
+FROM projects p WHERE p.id=$1`, id, int32(webv1.ImportStatus_IMPORT_STATUS_IN_PROGRESS), int32(webv1.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&live, &unfinished, &attached); err != nil {
 				return nil, err
 			}
 			if live {

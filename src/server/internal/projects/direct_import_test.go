@@ -78,7 +78,8 @@ func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
 	defer db.Close()
 	service := Service{stages: struct{ ProjectStages }{}}
 	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, `CREATE TABLE projects(repository_id text,kind text,archived boolean,deleted boolean);
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(repository_id text,kind text,archived boolean,deleted boolean,import_status integer);
+        INSERT INTO projects VALUES('repo','import',false,false,2);
         CREATE TABLE permission_settings(id int,lead_level int);
         INSERT INTO permission_settings VALUES(1,$1)`, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)); err != nil {
 			return err

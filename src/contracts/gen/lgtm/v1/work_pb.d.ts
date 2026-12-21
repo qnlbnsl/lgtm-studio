@@ -2171,6 +2171,13 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: lgtm.v1.ImportMeasure components_verified = 16;
    */
   componentsVerified?: ImportMeasure | undefined;
+
+  /**
+   * A shared suite counts once and supplies evidence for each of these components.
+   *
+   * @generated from field: repeated string suite_components = 17;
+   */
+  suiteComponents: string[];
 };
 
 /**

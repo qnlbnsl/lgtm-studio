@@ -51,7 +51,10 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		return nil, setupChanged()
 	}
 	point := inv.Head
-	if out.State != "" && !(out.State == "ready" && targeted) {
+	// The owner may have kept the previous import on its own branch.
+	// In that case the base still has no saved setup to target.
+	repeat := out.State == "ready" && !targeted && out.Commit == ""
+	if out.State != "" && !(out.State == "ready" && targeted) && !repeat {
 		return nil, setupChanged()
 	}
 	// Claim the import through the repository key. The new project and its lead command commit together.
@@ -66,10 +69,20 @@ func (s *fileService) directSetup(ctx context.Context, repo, source, request str
 		if tag.RowsAffected() != 1 {
 			return setupChanged()
 		}
-		// An archived project may still have its branch checked out, even at the base commit.
+		if repeat {
+			var complete bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import'
+ AND NOT archived AND NOT deleted AND import_status=$2)`, repo, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&complete); err != nil {
+				return err
+			}
+			if !complete {
+				return setupChanged()
+			}
+		}
+		// A completed or archived project may still have its branch checked out, even at the base commit.
 		var replacement bool
 		if inv.ImportTip != "" {
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND archived AND branch=$2)", repo, setupBranch).Scan(&replacement); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE repository_id=$1 AND kind='import' AND (archived OR import_status=$3) AND branch=$2)", repo, setupBranch, int32(web.ImportStatus_IMPORT_STATUS_COMPLETE)).Scan(&replacement); err != nil {
 				return err
 			}
 			if !replacement && !targeted {
