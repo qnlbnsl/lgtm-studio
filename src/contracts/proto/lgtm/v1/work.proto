@@ -784,7 +784,9 @@ message ImportProgressPart {
   ImportPart capability = 9;
   // The exact saved component path when its ownership is known.
   string component = 10;
-  // The authorized testing stage, configure, baseline or deferred.
+  // The authorized testing stage, configure, baseline or deferred. A selected
+  // cell without a runnable suite has no measures. Its stage is documentation
+  // until the guide passes review, then documented.
   string testing_stage = 11;
   // The linked run state, independent of how many items have run.
   string run_state = 12;

@@ -11,7 +11,7 @@ import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { ImportExtras } from "./projects_pb.js";
-import type { RepositoryInventory } from "./checkouts_pb.js";
+import type { ImportPart, RepositoryInventory } from "./checkouts_pb.js";
 
 /**
  * Describes the file lgtm/v1/requests.proto.
@@ -1394,6 +1394,14 @@ export declare type GetImportExtrasInventoryResponse = Message<"lgtm.v1.GetImpor
    * @generated from field: bool products_pending = 4;
    */
   productsPending: boolean;
+
+  /**
+   * The parts available in Extras. A full import allows both tests and
+   * interface. An update can allow either, both or neither.
+   *
+   * @generated from field: repeated lgtm.v1.ImportPart allowed_parts = 5;
+   */
+  allowedParts: ImportPart[];
 };
 
 /**

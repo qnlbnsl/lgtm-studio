@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
@@ -58,13 +59,28 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 	if err != nil {
 		return nil, err
 	}
+	// A targeted update offers only the parts it asked for; an empty list means every part.
+	var parts string
+	if err := q.QueryRow(ctx, `SELECT parts FROM import_options WHERE project_id=$1`, project).Scan(&parts); errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoRequest
+	} else if err != nil {
+		return nil, err
+	}
 	single, err := singleProductRecorded(ctx, q, project)
 	if err != nil {
 		return nil, err
 	}
+	requested := strings.Split(parts, ",")
+	var allowed []web.ImportPart
+	if parts == "" || slices.Contains(requested, "tests") {
+		allowed = append(allowed, web.ImportPart_IMPORT_PART_TESTS)
+	}
+	if parts == "" || slices.Contains(requested, "interface") {
+		allowed = append(allowed, web.ImportPart_IMPORT_PART_INTERFACE)
+	}
 	if single {
 		// No checklist is needed. All components of the starting scan belong to the one product.
-		result := &web.GetImportExtrasInventoryResponse{Inventory: inv}
+		result := &web.GetImportExtrasInventoryResponse{Inventory: inv, AllowedParts: allowed}
 		for _, c := range inv.Components {
 			result.ComponentPaths = append(result.ComponentPaths, c.Name)
 		}
@@ -75,11 +91,12 @@ func readExtrasInventory(ctx context.Context, q machines.Querier, project string
 		return nil, err
 	}
 	if result == nil {
-		return &web.GetImportExtrasInventoryResponse{ProductsPending: true}, nil
+		return &web.GetImportExtrasInventoryResponse{ProductsPending: true, AllowedParts: allowed}, nil
 	}
 	if !selectProductPaths(inv, result.ComponentPaths) {
 		return nil, errNotWaiting
 	}
+	result.AllowedParts = allowed
 	result.Inventory = inv
 	return result, nil
 }
@@ -184,21 +201,26 @@ func confirmedPaths(r *web.Request) *web.GetImportExtrasInventoryResponse {
 
 // A confirmed empty inventory is different from missing or stale cells.
 // Every offered cell is required, including the ones the owner excluded.
-func matchesInventory(inv *web.RepositoryInventory, cells []*web.ImportExtraChoice) bool {
+func matchesInventory(offer *web.GetImportExtrasInventoryResponse, msg *web.FinishImportExtrasRequest) bool {
+	tests := slices.Contains(offer.AllowedParts, web.ImportPart_IMPORT_PART_TESTS)
+	ui := slices.Contains(offer.AllowedParts, web.ImportPart_IMPORT_PART_INTERFACE)
+	if msg.TestsAsYouGo && !tests || msg.ScreensAsYouGo && !ui {
+		return false
+	}
 	type key struct {
 		path string
 		part web.ImportPart
 	}
 	expected := map[key]bool{}
-	for _, c := range inv.Components {
-		if c.CountsPartial || c.Tests > 0 {
+	for _, c := range offer.Inventory.Components {
+		if tests && (c.CountsPartial || c.Tests > 0) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_TESTS}] = true
 		}
-		if c.CountsPartial || c.Screens > 0 || c.HasInterfaceComponents {
+		if ui && (c.CountsPartial || c.Screens > 0 || c.HasInterfaceComponents) {
 			expected[key{c.Name, web.ImportPart_IMPORT_PART_INTERFACE}] = true
 		}
 	}
-	for _, c := range cells {
+	for _, c := range msg.Extras.Cells {
 		k := key{c.Component, c.Part}
 		if !expected[k] {
 			return false

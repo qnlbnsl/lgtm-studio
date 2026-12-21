@@ -2,7 +2,7 @@
 // capabilities. Unknown denominators never become zero percent.
 import { scopeWork, type Capability, type Decision, type Estimate, type Scope, type Work } from './progress-scope.ts';
 
-export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved';
+export type ItemState = 'blocked' | 'run' | 'queued' | 'found' | 'done' | 'deferred' | 'unresolved' | 'documentation';
 export type GroupId = 'needs' | 'running' | 'unresolved' | 'done' | 'left';
 export type MeasureId = 'screens_recorded' | 'screens_verified' | 'tests_mapped' | 'tests_run';
 export interface SprintInput {
@@ -21,7 +21,7 @@ export interface ProgressInput extends Scope {
 export interface ProgressItem {
   id: string; state: ItemState; title: string;
   done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
-  reason?: 'stale' | 'pending' | 'interrupted' | 'deferred';
+  reason?: 'stale' | 'pending' | 'interrupted' | 'deferred' | 'documentation' | 'documented';
   stage?: string; detail?: string; who?: string; route?: string; request?: boolean; requests?: RequestInput[];
   part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
   leftKind?: string; answer?: string; component?: boolean; asYouGo?: boolean;
@@ -48,6 +48,12 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
     requests, capability: row.kind, component: row.component !== undefined,
   };
   if (row.kind) {
+    if (row.testingStage === 'documentation' || row.testingStage === 'documented') {
+      item.reason = row.testingStage;
+      item.state = row.testingStage === 'documented' ? 'done' : 'documentation';
+      item.estimate = undefined;
+      return item;
+    }
     item.measures = [];
     for (const id of MEASURES) {
       const m = row.measures?.[id];
@@ -137,5 +143,6 @@ export function buildProgress(input: ProgressInput): ProgressModel {
   const left: ProgressItem[] = leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer, component: x.component, asYouGo: x.asYouGo }));
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
     .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
-  return { ...(input.decision && { decision: input.decision }), groups, overall: summary(items, input.agentsWorking), loading: !input.loaded };
+  const executable = items.filter(x => x.reason !== 'documentation' && x.reason !== 'documented' && x.reason !== 'deferred');
+  return { ...(input.decision && { decision: input.decision }), groups, overall: summary(executable, input.agentsWorking), loading: !input.loaded };
 }

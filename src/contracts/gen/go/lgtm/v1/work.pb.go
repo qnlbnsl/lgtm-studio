@@ -4843,7 +4843,9 @@ type ImportProgressPart struct {
 	Capability ImportPart `protobuf:"varint,9,opt,name=capability,proto3,enum=lgtm.v1.ImportPart" json:"capability,omitempty"`
 	// The exact saved component path when its ownership is known.
 	Component string `protobuf:"bytes,10,opt,name=component,proto3" json:"component,omitempty"`
-	// The authorized testing stage, configure, baseline or deferred.
+	// The authorized testing stage, configure, baseline or deferred. A selected
+	// cell without a runnable suite has no measures. Its stage is documentation
+	// until the guide passes review, then documented.
 	TestingStage string `protobuf:"bytes,11,opt,name=testing_stage,json=testingStage,proto3" json:"testing_stage,omitempty"`
 	// The linked run state, independent of how many items have run.
 	RunState string `protobuf:"bytes,12,opt,name=run_state,json=runState,proto3" json:"run_state,omitempty"`

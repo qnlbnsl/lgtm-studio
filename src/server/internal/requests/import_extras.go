@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -92,7 +91,7 @@ func (s *Service) FinishImportExtras(ctx context.Context, req *connect.Request[w
 
 func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.FinishImportExtrasRequest) (*web.FinishImportExtrasResponse, error) {
 	id := msg.ProjectId
-	var machine, lead, raw, definition, testing, parts string
+	var machine, lead, raw, definition, testing string
 	var tests, screens bool
 	if err := tx.QueryRow(ctx, `SELECT machine_id FROM projects WHERE id=$1 AND kind='import' AND NOT archived AND NOT deleted`, id).Scan(&machine); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -104,9 +103,9 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 		return nil, err
 	}
 	// importForm takes the same project lock before creating a serial question.
-	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,p.import_tests_as_you_go,p.import_screens_as_you_go,o.test_definition,o.testing,o.parts
+	err := tx.QueryRow(ctx, `SELECT p.lead_agent_id,p.import_extras,p.import_tests_as_you_go,p.import_screens_as_you_go,o.test_definition,o.testing
  FROM projects p JOIN import_options o ON o.project_id=p.id
- WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &tests, &screens, &definition, &testing, &parts)
+ WHERE p.id=$1 AND p.machine_id=$2 AND p.kind='import' AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, id, machine).Scan(&lead, &raw, &tests, &screens, &definition, &testing)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotWaiting
 	}
@@ -162,20 +161,10 @@ func (s *Service) finishExtras(ctx context.Context, tx *store.Tx, msg *web.Finis
 	if inventory.ProductsPending || inventory.Inventory == nil {
 		return nil, errNotWaiting
 	}
-	if !matchesInventory(inventory.Inventory, e.Cells) {
+	if !matchesInventory(inventory, msg) {
 		return nil, errNotOffered
 	}
-	allowed := strings.Split(parts, ",")
 	hasTests := len(selectedPaths(e, web.ImportPart_IMPORT_PART_TESTS)) > 0
-	hasUI := len(selectedPaths(e, web.ImportPart_IMPORT_PART_INTERFACE)) > 0
-	if parts != "" {
-		if (msg.TestsAsYouGo || hasTests) && !slices.Contains(allowed, "tests") {
-			return nil, errNotOffered
-		}
-		if (msg.ScreensAsYouGo || hasUI) && !slices.Contains(allowed, "interface") {
-			return nil, errNotOffered
-		}
-	}
 	if definition != "" && hasTests {
 		d, err := testruns.ParseDefinition(definition)
 		if err != nil {

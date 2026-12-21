@@ -18,7 +18,9 @@ export interface ExtrasComponent { name: string; path: string; shared: boolean; 
 export const keyOf = (component: ExtrasComponent, cap: Cap): string => component.path + ':' + cap;
 export const estimateOf = (cell: Cell): Estimate | undefined => 'estimate' in cell ? cell.estimate : undefined;
 
-export interface ProductScope { paths: Set<string>; shared: Set<string>; pending: boolean }
+export interface ProductScope { paths: Set<string>; shared: Set<string>; pending: boolean; allowedParts?: ImportPart[] }
+export const partOf = (cap: Cap) => cap === 'tests' ? ImportPart.TESTS : ImportPart.INTERFACE;
+export const allowedCaps = (parts?: ImportPart[]) => parts ? CAPS.filter(cap => parts.includes(partOf(cap))) : CAPS;
 export const eligible = (cell: Cell) => 'estimate' in cell || cell.absent !== 'none';
 
 const toLevel = (n: number): Level => (n >= 5 ? 5 : n <= 1 ? 1 : n) as Level;
@@ -39,9 +41,12 @@ const humanize = (path: string): string => {
 /** Products names shared paths on each card. A path is counted only once. */
 export function componentsOf(components: ArchitectureComponent[], estimates: ImportPartEstimate[], scope?: ProductScope): ExtrasComponent[] {
   const rows = new Map<string, ExtrasComponent>();
+  const caps = allowedCaps(scope?.allowedParts);
+  const cell = (cap: Cap, c: ArchitectureComponent): Cell =>
+    caps.includes(cap) ? cellOf(estimates, partOf(cap), c) : { absent: 'none' };
   for (const c of components) {
     if (scope && !scope.paths.has(c.name)) continue;
-    const tests = cellOf(estimates, ImportPart.TESTS, c), ui = cellOf(estimates, ImportPart.INTERFACE, c);
+    const tests = cell('tests', c), ui = cell('ui', c);
     if (!eligible(tests) && !eligible(ui)) continue;
     rows.set(c.name, {
       name: humanize(c.name), path: c.name, shared: scope?.shared.has(c.name) ?? false, tests, ui,

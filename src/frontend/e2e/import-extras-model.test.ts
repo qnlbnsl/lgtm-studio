@@ -31,3 +31,21 @@ test('A short suite keeps its bounds and a partial count suppresses the whole es
   picked.add('b:tests');
   expect(combine(itemsOf(rows, picked))).toBeNull();
 });
+
+test('targeted updates offer only requested parts even with estimates or partial counts', () => {
+  const web = create(ArchitectureComponentSchema, { name: 'web', tests: 1, screens: 2 });
+  const partial = create(ArchitectureComponentSchema, { name: 'lib', countsPartial: true });
+  const estimates = [ImportPart.TESTS, ImportPart.INTERFACE].map(part => create(ImportPartEstimateSchema, { component: 'web', part, count: 1 }));
+  const rows = (allowedParts: ImportPart[]) => componentsOf([web, partial], estimates, {
+    paths: new Set(['web', 'lib']), shared: new Set(), pending: false, allowedParts,
+  });
+  expect(rows([])).toEqual([]);
+  for (const part of [ImportPart.TESTS, ImportPart.INTERFACE]) {
+    const components = rows([part]);
+    const cap = part === ImportPart.TESTS ? 'tests' : 'ui';
+    const picked = itemsOf(components, new Set(['web:tests', 'web:ui', 'lib:tests', 'lib:ui']));
+    expect(picked.map(i => i.cap)).toEqual([cap, cap]);
+    expect(picked[0].estimate).toBeDefined();
+    expect(picked[1].estimate).toBeUndefined();
+  }
+});

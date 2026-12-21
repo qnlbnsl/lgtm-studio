@@ -3,11 +3,14 @@ package requests
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
@@ -149,6 +152,7 @@ func TestSingleProductExtrasInventory(t *testing.T) {
 	storetest.Exec(t, f.observer, `INSERT INTO project_stages VALUES($1,'define')`, f.project)
 	storetest.Exec(t, f.observer, `UPDATE projects SET kind='import',branch='import',merge_target='main',import_start_commit='head',
 	import_extras_inventory='{"head":"head","components":[{"name":"apps/web","tests":2},{"name":"packages/ui","screens":1}]}' WHERE id=$1`, f.project)
+	storetest.Exec(t, f.observer, `INSERT INTO import_options(project_id) VALUES($1)`, f.project)
 	storetest.Exec(t, f.observer, `INSERT INTO import_discovery(project_id,part,single_product) VALUES($1,'products',true)`, f.project)
 	if _, err := f.askOwner(t, lead, &link.AskOwnerRequest{Question: "Which screens?", ImportChoice: "coverage"}); err != nil {
 		t.Fatal(err)
@@ -178,11 +182,13 @@ func TestSingleProductExtrasInventory(t *testing.T) {
 func TestExtrasInventoryRequiresEveryCell(t *testing.T) {
 	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{{Name: "packages/widgets", HasInterfaceComponents: true}}}
 	cell := &web.ImportExtraChoice{Component: "packages/widgets", Part: web.ImportPart_IMPORT_PART_INTERFACE}
-	if matchesInventory(inv, nil) || !matchesInventory(inv, []*web.ImportExtraChoice{cell}) {
+	offer := &web.GetImportExtrasInventoryResponse{Inventory: inv, AllowedParts: []web.ImportPart{web.ImportPart_IMPORT_PART_INTERFACE}}
+	msg := &web.FinishImportExtrasRequest{Extras: &web.ImportExtras{Cells: []*web.ImportExtraChoice{cell}}}
+	if matchesInventory(offer, &web.FinishImportExtrasRequest{Extras: &web.ImportExtras{}}) || !matchesInventory(offer, msg) {
 		t.Fatal("lost the excluded component library")
 	}
 	cell.Component = "apps/other"
-	if matchesInventory(inv, []*web.ImportExtraChoice{cell}) {
+	if matchesInventory(offer, msg) {
 		t.Fatal("accepted a different product")
 	}
 }
@@ -223,13 +229,94 @@ func TestNestedProductSelectionUsesOnlyTheChosenSibling(t *testing.T) {
 		t.Fatal(inv, choice)
 	}
 	cells := []*web.ImportExtraChoice{{Component: "clients/web", Part: web.ImportPart_IMPORT_PART_TESTS, Selected: true}, {Component: "shared", Part: web.ImportPart_IMPORT_PART_INTERFACE}}
-	if !matchesInventory(inv, cells) {
+	offer := &web.GetImportExtrasInventoryResponse{Inventory: inv, AllowedParts: []web.ImportPart{web.ImportPart_IMPORT_PART_TESTS, web.ImportPart_IMPORT_PART_INTERFACE}}
+	finish := &web.FinishImportExtrasRequest{Extras: &web.ImportExtras{Cells: cells}}
+	if !matchesInventory(offer, finish) {
 		t.Fatal("the web folder disappeared")
 	}
 	for _, path := range []string{"clients", "clients/mobile"} {
 		cells[0].Component = path
-		if matchesInventory(inv, cells) {
+		if matchesInventory(offer, finish) {
 			t.Fatal("authorized an excluded path", path)
 		}
+	}
+}
+
+func TestTargetedExtrasFinish(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), machines.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{registry: machines.NewRegistry()}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		machine, err := s.registry.CreateWaiting(ctx, tx, machines.NewMachine{PublicKey: make([]byte, 32), HostName: "Laptop", TokenID: newID(t)})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+CREATE TABLE projects(id text, machine_id text, lead_agent_id text, kind text, deleted boolean, archived boolean,
+ import_start_commit text, import_extras_inventory text, import_extras text, import_tests_as_you_go boolean, import_screens_as_you_go boolean);
+CREATE TABLE project_stages(project_id text,phase_id text);
+CREATE TABLE import_options(project_id text,parts text,testing text,test_definition text);
+CREATE TABLE import_discovery(project_id text,part text,single_product boolean);
+CREATE TABLE import_choices(project_id text,kind text,request_id text);
+CREATE TABLE requests(id text,project_id text,open boolean,outcome integer);
+INSERT INTO project_stages VALUES('p','define');
+INSERT INTO import_options VALUES('p','','','');
+INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO projects VALUES('p',$1,'lead','import',false,false,'head',
+ '{"head":"head","components":[{"name":"web","tests":2,"screens":1}]}','',false,false)`, machine.ID); err != nil {
+			return err
+		}
+		const tests, ui = web.ImportPart_IMPORT_PART_TESTS, web.ImportPart_IMPORT_PART_INTERFACE
+		for _, tc := range []struct {
+			parts   string
+			allowed []web.ImportPart
+		}{
+			{"", []web.ImportPart{tests, ui}},
+			{"guide,tests", []web.ImportPart{tests}},
+			{"interface", []web.ImportPart{ui}},
+			{"guide", nil},
+		} {
+			if _, err := tx.Exec(ctx, "UPDATE import_options SET parts=$1", tc.parts); err != nil {
+				return err
+			}
+			inv, err := readExtrasInventory(ctx, tx, "p")
+			if err != nil || !slices.Equal(inv.AllowedParts, tc.allowed) {
+				t.Fatalf("parts %q: %v, %v", tc.parts, inv, err)
+			}
+			choice := &web.FinishImportExtrasRequest{Extras: &web.ImportExtras{Path: web.ImportExtras_PATH_AS_YOU_GO}}
+			for _, part := range tc.allowed {
+				choice.Extras.Cells = append(choice.Extras.Cells, &web.ImportExtraChoice{Component: "web", Part: part})
+			}
+			for _, part := range []web.ImportPart{tests, ui} {
+				choice.TestsAsYouGo, choice.ScreensAsYouGo = part == tests, part == ui
+				if matchesInventory(inv, choice) != slices.Contains(tc.allowed, part) {
+					t.Fatalf("parts %q gave the wrong switch eligibility for %v", tc.parts, part)
+				}
+			}
+		}
+		msg := &web.FinishImportExtrasRequest{ProjectId: "p", Extras: &web.ImportExtras{Path: web.ImportExtras_PATH_AS_YOU_GO}, TestsAsYouGo: true}
+		if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errNotOffered) {
+			t.Fatalf("guide update accepted a switch: %v", err)
+		}
+		msg.TestsAsYouGo = false
+		msg.Extras.Path = web.ImportExtras_PATH_CHOOSE_NOW
+		msg.Extras.Cells = []*web.ImportExtraChoice{{Part: ui, Component: "web", Selected: true}}
+		if _, err := s.finishExtras(ctx, tx, msg); !errors.Is(err, errNotOffered) {
+			t.Fatalf("guide update accepted screens: %v", err)
+		}
+		msg.Extras.Path, msg.Extras.Cells = web.ImportExtras_PATH_SKIP, nil
+		_, err = s.finishExtras(ctx, tx, msg)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

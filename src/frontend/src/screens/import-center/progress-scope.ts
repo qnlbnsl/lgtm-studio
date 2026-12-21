@@ -68,6 +68,8 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
     const skipped = leftOut.some(x => x.kind === kind);
     const candidates = sprints.filter(s => namedPart(s) === kind && !parts.some(p => p.sprintId === s.id && (kind === 'tests' ? p.screensRecorded : p.testsMapped)));
     const ofKind = parts.filter(p => p.kind ? p.kind === kind : kind === 'tests' ? !!p.testsMapped : !!p.screensRecorded);
+    const documentation = new Map(ofKind.filter(p => kind === 'tests' && p.component && !p.suite &&
+      (p.testingStage === 'documentation' || p.testingStage === 'documented')).map(p => [p.component, p.testingStage]));
     const screens = new Map<string, { row: Work; part: Part }>();
     const attach = (row: Work, sp: SprintInput) => {
       if (row.sprintIds?.includes(sp.id)) return;
@@ -95,10 +97,11 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       return row;
     };
     for (const c of grid) {
-      if (c.selected) ensure(c.component);
+      if (c.selected) ensure(c.component).testingStage = documentation.get(c.component);
       else leftOut.push({ kind, label: label(c.component), answer: '', component: true, asYouGo: c.asYouGo });
     }
     for (const part of ofKind) {
+      if (documentation.has(part.component)) continue;
       const sp = sprints.find(s => s.id === part.sprintId);
       // A confirmed decision uses exact component paths. A title or suite
       // name cannot turn an unknown owner into a completed selected cell.
@@ -138,6 +141,9 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
     for (const sp of candidates) {
       if (accounted.has(sp.id)) continue;
       const component = matches(sp.name) ?? unique(paths);
+      // The guide has its own assignment and counts. Never absorb it into
+      // a documentation row merely because the sprint title mentions tests.
+      if (documentation.has(component) || (documentation.size && !component && !decision?.suites.length)) continue;
       if (skipped || excluded(component)) { accounted.add(sp.id); continue; }
       const row = ensure(component, sp);
       if (!row.measures || (saved && !component)) row.pending = true;
