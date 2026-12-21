@@ -104,7 +104,7 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, sou
 		err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,basic_base,basic_branch)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(repository_id) DO UPDATE SET
- folder_id=excluded.folder_id,state=excluded.state,commit_id='',basic_base=excluded.basic_base,basic_branch=excluded.basic_branch,proposal_id=NULL
+ folder_id=excluded.folder_id,state=excluded.state,commit_id='',basic_base=excluded.basic_base,basic_branch=excluded.basic_branch
  WHERE repository_imports.folder_id=$9 AND repository_imports.state=$6 AND repository_imports.commit_id=$7 AND repository_imports.basic_base=$8`, repo, folder, state, base, branch, out.State, out.Commit, out.BasicBase, source)
 			if err != nil {
 				return err

@@ -12785,9 +12785,6 @@ type AskOwnerRequest struct {
 	// The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
 	// one, and only for a setting of "ask".
 	Grant LeadGrantKind `protobuf:"varint,10,opt,name=grant,proto3,enum=lgtm.link.v1.LeadGrantKind" json:"grant,omitempty"`
-	// For the initial import agent only. Propose 1 to 12 single-line deliverables
-	// of at most 140 bytes each. The server supplies the question and choices.
-	ImportDeliverables []string `protobuf:"bytes,11,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
 	// For a direct import lead during Define. The server supplies the appropriate choices.
 	ImportChoice string `protobuf:"bytes,12,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
 	// The exact option labels of active products. Never an owner answer.
@@ -12894,13 +12891,6 @@ func (x *AskOwnerRequest) GetGrant() LeadGrantKind {
 		return x.Grant
 	}
 	return LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED
-}
-
-func (x *AskOwnerRequest) GetImportDeliverables() []string {
-	if x != nil {
-		return x.ImportDeliverables
-	}
-	return nil
 }
 
 func (x *AskOwnerRequest) GetImportChoice() string {
@@ -14568,7 +14558,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xb7\x04\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\x8c\x04\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -14582,8 +14572,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\atask_id\x18\b \x01(\tH\x02R\x06taskId\x88\x01\x01\x12!\n" +
 	"\tstatement\x18\t \x01(\rH\x03R\tstatement\x88\x01\x01\x121\n" +
 	"\x05grant\x18\n" +
-	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12/\n" +
-	"\x13import_deliverables\x18\v \x03(\tR\x12importDeliverables\x12#\n" +
+	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12#\n" +
 	"\rimport_choice\x18\f \x01(\tR\fimportChoice\x12'\n" +
 	"\x0factive_products\x18\r \x03(\tR\x0eactiveProductsB\x11\n" +
 	"\x0f_recommendationB\f\n" +
@@ -14592,7 +14581,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"\b_task_idB\f\n" +
 	"\n" +
-	"_statement\"/\n" +
+	"_statementJ\x04\b\v\x10\f\"/\n" +
 	"\x0eAskOwnerResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"-\n" +

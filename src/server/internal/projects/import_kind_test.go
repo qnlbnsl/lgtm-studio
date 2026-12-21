@@ -1,7 +1,13 @@
 package projects_test
 
 import (
+	"slices"
+	"time"
+
 	"errors"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth/authtest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -29,5 +35,33 @@ VALUES ($1, $2, $3, $4, $5, 'Import', 'Document the repository.', 'import', 'lgt
 	f.exec(t, "UPDATE projects SET archived = true WHERE id = $1", first)
 	if err := insert(mergeID(t), mergeID(t)); err != nil {
 		t.Fatalf("An import project after an archived one was refused: %v", err)
+	}
+}
+
+// TestImportKindMigrationKeepsTheNewestLiveImport upgrades a database at version 36 that holds
+// two live imports for one repository. The newest stays live as an import project and the older
+// one is archived, so the unique index can exist.
+func TestImportKindMigrationKeepsTheNewestLiveImport(t *testing.T) {
+	db, observer, _ := authtest.ClockStore(t, time.Now(), projectMigrationsBefore(t, "0037_"))
+	// The fixture needs no machine, folder or agent, so the references of the table are dropped.
+	storetest.Exec(t, observer, `
+DO $$ DECLARE c text; BEGIN
+    FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'projects'::regclass AND contype = 'f' LOOP
+        EXECUTE format('ALTER TABLE projects DROP CONSTRAINT %I', c);
+    END LOOP;
+END $$`)
+	storetest.Exec(t, observer, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('r', 'Sample', 'main', false)`)
+	const project = `
+INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, branch, kind, merge_target, import_request_id)
+VALUES ($1, 'r', 'f', 'm', $2, 'P', 'G', 'b', 'work', 'main', $3)`
+	storetest.Exec(t, observer, project, "p1", "a1", nil)
+	storetest.Exec(t, observer, project, "p2", "a2", "request-old")
+	storetest.Exec(t, observer, project, "p3", "a3", "request-new")
+	if err := db.Migrate(t.Context(), projects.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	got := storetest.Scalar[[]string](t, observer, "SELECT ARRAY(SELECT id || '=' || kind || '=' || archived FROM projects ORDER BY id)")
+	if want := []string{"p1=work=false", "p2=import=true", "p3=import=false"}; !slices.Equal(got, want) {
+		t.Fatalf("The upgraded projects are %v, want %v.", got, want)
 	}
 }

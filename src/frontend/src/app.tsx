@@ -1,5 +1,4 @@
 import { activityLabel, projectActivity, type Activity } from './project-activity';
-import { takeImport } from './server/import-navigation';
 import { pageHost } from './server/address';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
@@ -1133,17 +1132,6 @@ function App() {
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
   const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
-  useEffect(() => {
-    const scope = repositoryReady && server.captureSession();
-    if (!scope) return;
-    const id = takeImport(scope, s.projects, location.hash);
-    if (id) {
-      // Arrive with the requirements visible. On a wide screen the lead sits alongside them.
-      showView();
-      if (!matchMedia('(max-width: 1100px)').matches) act.setPref('panelOpen', true);
-      go('/p/' + encodeURIComponent(id) + '/end-result');
-    }
-  });
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
     setDrawer(false);

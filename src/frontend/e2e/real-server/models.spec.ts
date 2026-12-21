@@ -277,26 +277,9 @@ test('a repository lead can choose an exact model only with the owner’s record
   const scan = () => rpc(page, 'FileService', 'RepositorySetup', { checkout });
   const original = await scan();
   expect(original.inventory.head).toMatch(/^[0-9a-f]{40}$/);
-  const request = { clientId: context.machine, repositoryId: context.repository, goal: 'Import this repository.',
-    permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' };
   await expect.poll(async () => (await scan()).agentState).toBe('idle');
-  expect(await scan()).toMatchObject({ state: 'ready', summary });
   await page.goto('/#/r/' + context.repository + '/center');
   await expect(page.getByLabel('Repository summary', exact)).toHaveCount(0);
-  await page.goto('/#/r/' + context.repository + '/settings/import');
-  await expect(page.getByLabel('Repository summary', exact)).toHaveValue(summary);
-  await page.getByRole('button', { name: 'Commit setup', ...exact }).click();
-  await expect.poll(async () => (await scan()).state).toBe('committed');
-  expect((await scan()).inventory.summary).toBe(summary);
-  const blocked = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
-    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' }, data: request,
-  });
-  expect(await blocked.text()).toContain('Finish the repository import');
-  await page.getByRole('button', { name: 'Finish locally without pushing' }).click();
-  await expect.poll(async () => (await scan()).state).toBe('ready');
-  await page.goto('/#/r/' + context.repository + '/design/architecture');
-  await expect(page.getByRole('searchbox', { name: 'Find a component' })).toBeVisible();
-  await expect(page.locator('.arch iframe')).toHaveCount(0);
   const note = await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'Use Sonnet at medium effort for the next backend project.' });
   let refused: { result?: { isError?: boolean } } | undefined;
   await expect.poll(async () => {

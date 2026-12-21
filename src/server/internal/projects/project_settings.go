@@ -231,6 +231,14 @@ SELECT EXISTS (SELECT FROM agents WHERE project_id = $1 AND state NOT IN ('faile
 		if _, err := tx.Exec(ctx, "UPDATE projects SET archived = true WHERE id = $1", id); err != nil {
 			return nil, err
 		}
+		if kind != nil && *kind == projectKindImport {
+			// An import that never finished leaves no pending state that would block its replacement.
+			if _, err := tx.Exec(ctx, `
+DELETE FROM repository_imports WHERE state = 'importing'
+AND repository_id = (SELECT repository_id FROM projects WHERE id = $1)`, id); err != nil {
+				return nil, err
+			}
+		}
 		// The agents watch publishes that the agents of an archived project cannot resume.
 		if err := tx.RecordOnce(store.ChangeRef{Topic: "agents", Key: agentsRefreshKey, Change: store.Saved}); err != nil {
 			return nil, err
@@ -295,7 +303,7 @@ func projectSettingsError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectNoMergeTarget, errProjectRepositoryKind, errProjectRepositoryRestore:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
+	case errImportProjectLive, errProjectAgentsNotStopped, errProjectMergeOpen, errProjectNotArchived, errProjectRepositoryRemoved:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	default:
 		return folderOperationError(err)
@@ -422,6 +430,19 @@ WHERE p.id = $1 FOR KEY SHARE OF r`, msg.ProjectId).Scan(&removed); err != nil {
 			}
 			if removed {
 				return nil, errProjectRepositoryRemoved
+			}
+			if kind == projectKindImport {
+				// A repository has one live import. A concurrent start or restore that passes this
+				// check meets the unique index, which gives the same refusal.
+				var live bool
+				if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM projects o JOIN projects p ON p.repository_id = o.repository_id
+WHERE p.id = $1 AND o.id <> p.id AND o.kind = 'import' AND NOT o.archived AND NOT o.deleted)`, msg.ProjectId).Scan(&live); err != nil {
+					return nil, err
+				}
+				if live {
+					return nil, errImportProjectLive
+				}
 			}
 			if _, err := tx.Exec(ctx, "UPDATE projects SET archived = false WHERE id = $1", msg.ProjectId); err != nil {
 				return nil, err

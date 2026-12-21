@@ -64,7 +64,7 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 }
 
 func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) error {
-	if req.Grant != 0 || req.Recommendation != nil || req.Rationale != nil || len(req.ImportDeliverables) > 0 || req.TaskId != nil || req.Statement != nil {
+	if req.Grant != 0 || req.Recommendation != nil || req.Rationale != nil || req.TaskId != nil || req.Statement != nil {
 		return askInvalid("Keep import choices separate from grants, recommendations, proposals and task requests.")
 	}
 	if req.ImportChoice != "products" && len(req.ActiveProducts) > 0 {

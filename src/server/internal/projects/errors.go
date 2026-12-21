@@ -40,7 +40,14 @@ func folderWaitError(err error) error {
 	return err
 }
 
+// errImportProjectLive refuses a second import project that is neither archived nor deleted.
+var errImportProjectLive = store.NewDomainError("This repository already has an import project.")
+
 func folderOperationError(err error) error {
+	var stored *store.Error
+	if errors.As(err, &stored) && stored.SQLState == "23505" && stored.Constraint == "projects_one_import" {
+		return projectError(connect.CodeFailedPrecondition, errImportProjectLive.Error())
+	}
 	switch {
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequestKey)

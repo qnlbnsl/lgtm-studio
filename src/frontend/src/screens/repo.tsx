@@ -359,9 +359,9 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const [showSettings, setShowSettings] = useState(false);
   const saved = entry?.kind === 'restore';
   const emptyChat = entry?.kind === 'active' || entry?.kind === 'ready';
-  const goal = customGoal ?? (emptyChat || saved || canChat ? '' : t('repositories.page.first_message_template'));
+  const goal = customGoal ?? '';
   const ready = !scan.loading && !scan.error && (!entry || canChat || emptyChat);
-  const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
+  const canStart = ready && (!!goal.trim() || (!scan.data?.inventory && !(emptyChat || saved || canChat))) && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.

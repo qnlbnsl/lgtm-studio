@@ -2286,9 +2286,7 @@ message AskOwnerRequest {
   // The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
   // one, and only for a setting of "ask".
   LeadGrantKind grant = 10;
-  // For the initial import agent only. Propose 1 to 12 single-line deliverables
-  // of at most 140 bytes each. The server supplies the question and choices.
-  repeated string import_deliverables = 11;
+  reserved 11;
   // For a direct import lead during Define. The server supplies the appropriate choices.
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.

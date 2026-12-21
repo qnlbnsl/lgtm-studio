@@ -96,7 +96,6 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	var repo, source, remote, mainBranch string
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
- EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
  coalesce((SELECT CAST(ip.id AS text) FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
   AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),''),coalesce(i.basic_base,''),coalesce(i.basic_branch,''),coalesce(r.remote,''),coalesce(r.main_branch,''),coalesce(b.state,''),coalesce(b.remote_commit,''),coalesce(b.problem,''),coalesce(b.destination,'')
@@ -105,7 +104,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId, &out.BasicBase, &out.BasicBranch, &remote, &mainBranch, &out.BasicPublication, &out.BasicRemote, &out.BasicProblem, &out.BasicDestination)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ActiveImportProjectId, &out.BasicBase, &out.BasicBranch, &remote, &mainBranch, &out.BasicPublication, &out.BasicRemote, &out.BasicProblem, &out.BasicDestination)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -124,7 +123,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	// carry a pending basic setup or its publication receipt to a new folder.
 	otherFolder := source != "" && source != folder
 	portable := otherFolder && out.State == "ready" && out.BasicBase == "" &&
-		out.ActiveImportProjectId == "" && !out.ProposalOpen && inv.Summary != "" &&
+		out.ActiveImportProjectId == "" && inv.Summary != "" &&
 		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
 		if portable {
@@ -150,9 +149,6 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if out.ActiveImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
-	if out.ProposalOpen {
-		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")
-	}
 	if basicAction {
 		return s.basicDecision(ctx, repo, m, out)
 	}
@@ -163,7 +159,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return nil, readOnly()
 	}
 	prior, priorCommit := out.State, out.Commit
-	// Finishing the survey releases the repository even when no portable
+	// Finishing an import releases the repository even when no portable
 	// configuration has been written. The owner may still save one later.
 	unsaved := prior == "importing" || prior == "ready" && out.Commit == ""
 	switch m.Action {
@@ -209,7 +205,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			}
 		}
 		if m.Action == "register_tests" {
-			return importscope.Capture(ctx, tx, repo, folder, inv)
+			return nil
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
  VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET folder_id=excluded.folder_id,state=excluded.state,commit_id=excluded.commit_id,basic_base='',basic_branch=''

@@ -12,7 +12,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -179,23 +178,6 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 			return nil, err
 		}
 	}
-	if len(req.ImportDeliverables) > 0 {
-		if err = validateImportProposal(req); err != nil {
-			return nil, err
-		}
-		inventory, err := importscope.Read(ctx, tx, agentID)
-		if err != nil {
-			return nil, err
-		}
-		items := inventory.Proposal(req.ImportDeliverables)
-		if len(items) == 0 {
-			return nil, askInvalid("Leave cleanup and excluded work out of the import. If no setup remains, finish the survey.")
-		}
-		if len(items) > 12 {
-			return nil, askInvalid("Combine related deliverables so the proposal fits 12 items including design and mockup registration.")
-		}
-		question = importQuestion(items)
-	}
 	body, err := proto.Marshal(question)
 	if err != nil {
 		return nil, err
@@ -203,14 +185,6 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
-	}
-	if len(req.ImportDeliverables) > 0 {
-		if s.imports == nil {
-			return nil, askInvalid("Import projects are not available on this server.")
-		}
-		if err := reserveImport(ctx, tx, projectID, agentID, id); err != nil {
-			return nil, err
-		}
 	}
 	if question.ImportChoice != "" {
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,$2,$3)
@@ -314,29 +288,6 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 	if question.ImportChoice != "" {
 		if err := saveImportAnswer(ctx, tx, request, question, msg); err != nil {
 			return err
-		}
-	}
-	if s.imports != nil {
-		if choice := interfaceChoice(question, msg); choice != "" {
-			if _, err := tx.Exec(ctx, "UPDATE import_inventory SET interface_choice=$2 WHERE source_agent=$1", request.agentID, choice); err != nil {
-				return err
-			}
-		}
-	}
-	if len(question.ImportDeliverables) > 0 {
-		start, skip := importDecision(msg)
-		if start || skip {
-			if s.imports == nil {
-				return errInternal
-			}
-			if err := s.imports.DecideImport(ctx, tx, request.machineID, request.agentID, request.id, question.ImportDeliverables, start); err != nil {
-				return err
-			}
-			// The new lead gets the approved goal and thread. A second turn
-			// on the main checkout would create two agents doing the same work.
-			if start {
-				return nil
-			}
 		}
 	}
 	if msg.GetAccept() && request.grant != 0 {

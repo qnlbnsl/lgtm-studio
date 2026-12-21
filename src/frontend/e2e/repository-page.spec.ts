@@ -162,7 +162,7 @@ async function agentColumn(page: Page, phone: boolean) {
   return page.locator('section.mc-talk[aria-label="Repository agent"]');
 }
 
-pageTest('recovering a setup never starts a survey or spends an agent turn', async ({ page, peer }, info) => {
+pageTest('recovering a setup never starts an agent turn', async ({ page, peer }, info) => {
   peer.setup.enabled = true;
   const calls = peer.setup.read.calls;
   const head = 'a'.repeat(40);
@@ -202,12 +202,9 @@ pageTest('switching machines discards an import invitation while the new check r
   await open(page, peer, `/r/${repository.id}`, [], []);
   const column = await agentColumn(page, info.project.name === 'phone');
   await expect.poll(() => calls.length).toBe(1);
-  calls[0]!.reply({ inventory: { head: 'a'.repeat(40), branch: 'main', partial: true, setupRead: RepositorySetupRead.MISSING } });
+  calls[0]!.reply({ directImport: true, inventory: { head: 'a'.repeat(40), branch: 'main', partial: true, setupRead: RepositorySetupRead.MISSING } });
   const start = column.getByRole('button', { name: 'Start import', ...exact });
   await expect(start).toBeEnabled();
-  await expect(column.getByLabel('First message', exact)).toBeHidden();
-  await column.getByText('Edit import instructions', exact).click();
-  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Survey this repository/);
   await column.getByLabel('Run on', exact).selectOption(other.id);
   await expect.poll(() => calls.length).toBe(2);
   await expect(start).toHaveCount(0);
@@ -253,13 +250,9 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   await expect(subscription).toHaveValue(pageClaude.signIn.id);
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
   const first = column.getByLabel('First message', exact);
-  await expect(first).toHaveValue(/^Survey this repository/);
-  for (const term of ['.lgtm/', 'set_read_up', 'Figma', 'OpenPencil', 'sample data', 'Do not install', 'import_deliverables', 'ask_owner', 'No UI', 'Include design or UI', 'wait for my answer']) {
-    expect(await first.inputValue()).toContain(term);
-  }
+  // The scan is unavailable here, so the conversation may start with an empty owner message.
+  await expect(first).toHaveValue('');
   await expect(start).toBeEnabled();
-  await column.getByLabel('First message', exact).fill('   ');
-  await expect(start, 'The agent needs a first message.').toBeDisabled();
 
   await column.getByLabel('First message', exact).fill('Read the repository and tell me how it is tested.');
   await column.getByLabel('Run on', exact).selectOption(other.id);

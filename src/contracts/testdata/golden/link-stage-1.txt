@@ -127,9 +127,9 @@ message lgtm.link.v1.RequestChoice
 message lgtm.link.v1.QuestionAsked
   1 message string
   2 questions lgtm.link.v1.Question repeated
-  3 import_deliverables string repeated
   4 import_choice string
   5 suggested_options uint32 repeated
+  reserved 3-3
 message lgtm.link.v1.Question
   1 header string
   2 text string

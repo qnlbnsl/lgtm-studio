@@ -71,7 +71,7 @@ CREATE TABLE projects (
     name TEXT NOT NULL,
     goal TEXT NOT NULL,
     branch TEXT,
-    kind TEXT CONSTRAINT projects_kind_check CHECK (kind IN ('work', 'repository')),
+    kind TEXT CHECK (kind IN ('work', 'repository')),
     merge_target TEXT CHECK (octet_length(merge_target) BETWEEN 1 AND 255),
     archived INT NOT NULL DEFAULT false CHECK (archived IN (0, 1)),
     started_by_agent_id TEXT CHECK (started_by_agent_id <> ''),

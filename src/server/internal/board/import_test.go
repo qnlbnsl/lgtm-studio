@@ -101,8 +101,8 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  CREATE TABLE thread_items(agent_id text,text text);
  CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text);
  CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
- CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,proposal_id text);
- INSERT INTO repository_imports VALUES('r1','importing',NULL);
+ CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text);
+ INSERT INTO repository_imports VALUES('r1','importing');
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
  UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
 				if err != nil {

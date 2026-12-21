@@ -21,7 +21,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
@@ -41,7 +40,6 @@ const (
 
 var (
 	errProjectRepositoryMissing  = store.NewDomainError("The repository was not found.")
-	errImportPending             = store.NewDomainError("Finish the repository import before starting a project.")
 	errProjectStartNotReady      = store.NewDomainError("The machine is checking its running agents.")
 	errProjectFolderUnusable     = store.NewDomainError("The repository has no usable folder on this machine.")
 	errProjectFolderHeld         = store.NewDomainError("A lead already holds this folder.")
@@ -372,22 +370,6 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 		if err := lockRepositoryAgent(ctx, tx, msg.RepositoryId); err != nil {
 			return nil, err
 		}
-	}
-	// A survey cannot block an unrelated owner-initiated project if its
-	// session crashes or the owner leaves a proposal unanswered.
-	_, agentRequest := AgentStart(ctx)
-	allowSurvey := handoff != nil || kind == projectKindWork && !agentRequest
-	// The owner can chat in the main checkout while a direct import works on
-	// its own branch. Never use this exception to start a second survey.
-	chat := kind == projectKindRepository && !agentRequest
-	var importing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1
- AND (state='committed' OR (state='importing' AND NOT $2 AND NOT ($3 AND `+importscope.DirectProjectSQL+`))))`,
-		msg.RepositoryId, allowSurvey, chat).Scan(&importing); err != nil {
-		return nil, err
-	}
-	if importing {
-		return nil, errImportPending
 	}
 	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
 	if err != nil {
@@ -779,12 +761,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
-	if handoff != nil && handoff.head != "" {
+	if handoff != nil {
 		start.WorktreeStartPoint = &handoff.head
-	} else if handoff != nil {
-		if err := s.bindImport(ctx, tx, handoff, start); err != nil {
-			return nil, err
-		}
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
@@ -879,7 +857,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errImportPending, sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

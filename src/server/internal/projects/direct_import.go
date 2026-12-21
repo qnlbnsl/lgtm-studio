@@ -33,7 +33,7 @@ func (s *Service) StartImport(ctx context.Context, tx *store.Tx, repo, folder, m
 		return "", err
 	}
 	if existing {
-		return "", projectError(connect.CodeFailedPrecondition, "This repository already has an import project.")
+		return "", projectError(connect.CodeFailedPrecondition, errImportProjectLive.Error())
 	}
 	msg := &web.CreateProjectRequest{RepositoryId: repo, ClientId: machine, Kind: web.ProjectKind_PROJECT_KIND_IMPORT,
 		MergeTarget: proto.String(branch), RunMode: web.RunMode_RUN_MODE_ACP.Enum(), Goal: discoveryGoal(head, parts)}
@@ -85,7 +85,7 @@ func discoveryParts(parts []string) []string {
 }
 
 func discoveryGoal(head string, parts []string) string {
-	opening := "Import this repository from commit " + head + ". You are the import project lead. The owner already started this project. There is no repository survey or promoted conversation. Begin Define."
+	opening := "Import this repository from commit " + head + ". You are the import project lead. The owner already started this project. Begin Define."
 	scope := "Expand statement 1 for a portable, secret-free .lgtm/repository.md guide. Resolve product selection, UI scope and external design sources with the owner before adding optional deliverables."
 	if len(parts) > 0 {
 		opening = "Update only the following parts of the existing Studio import at commit " + head + ": " + strings.Join(parts, ", ") + ". Begin Define in this project. Read .lgtm/repository.md and the saved setup first. Preserve unaffected assets and decisions."

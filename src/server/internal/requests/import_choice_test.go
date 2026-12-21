@@ -63,7 +63,6 @@ func TestImportScopeChoices(t *testing.T) {
 		{ImportChoice: "coverage", Options: options},
 		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},
 		{ImportChoice: "coverage", Grant: 1},
-		{ImportChoice: "coverage", ImportDeliverables: []string{"Import again"}},
 		{ImportChoice: "design_source", ActiveProducts: []string{"Site"}},
 		{ImportChoice: "unsupported"},
 	} {

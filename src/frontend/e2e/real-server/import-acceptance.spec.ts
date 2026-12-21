@@ -1,7 +1,6 @@
-// A repository survey proposes one diagnostic assignment. The import lead turns
-// it into three checks. The leads and the two reviewers use the scripted adapter.
+// The owner starts a direct import. The import lead turns the owner's request into three checks. The leads and the two reviewers use the scripted adapter.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { exact, machine, plan, record, signIn, text } from './support';
+import { exact, plan, record, signIn, text } from './support';
 
 // Each call holds until the previous board update supplies its real identifier.
 const startWorker = (name: string) => ({ call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' } });
@@ -21,22 +20,12 @@ test('an approved import requires all three checks even without child tasks', as
   const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
   const repo = tree.getByRole('link', { name: 'browser-repository', ...exact });
   await expect(repo).toBeVisible();
-  const repositoryId = /\/r\/([^/?#]+)/.exec((await repo.getAttribute('href'))!)![1];
-  const title = 'Verify the source inventory';
-  await plan(page.request, { turns: [[
-    { call: { tool: 'set_read_up', result: 'summary', arguments: { text: 'The repository has one tracked source file.' } } },
-    { call: { tool: 'ask_owner', result: 'proposal', arguments: { question: 'Verify the source inventory?', import_deliverables: [title] } } },
-  ]] });
-  const created = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
-    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' },
-    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.',
-      kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  await page.goto('/#/r/' + repositoryId);
-  const dock = page.locator('[data-waiting-dock]');
-  const start = dock.getByRole('radio', { name: /Start import project/ });
-  await expect(start).toBeVisible();
+  const title = 'Document the repository';
+  await repo.click();
+  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
+  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
+  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const exclusion = 'Leave the source files untouched.';
   const checks = ['Identify the tracked file.', 'Report its contents.', 'Preserve the checkout.'];
   await plan(page.request, { turns: [[
@@ -46,8 +35,7 @@ test('an approved import requires all three checks even without child tasks', as
     text('The three checks are ready.'),
     startWorker('team'), startWorker('partial'), startWorker('complete'),
   ], [text('Waiting for verification.')]] });
-  await start.check();
-  await dock.getByRole('button', { name: 'Send answer', ...exact }).click();
+  await page.getByRole('button', { name: 'Start import', ...exact }).click();
   const requirements = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(requirements).toContainText(checks[2]!);
   await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();
@@ -92,7 +80,7 @@ test('an approved import requires all three checks even without child tasks', as
   expect(JSON.parse(design.result.content[0]!.text)).toMatchObject({ revision: 0, fragment: '' });
   const question = await record(request, 'team-question') as { result: { isError: boolean; content: { text: string }[] } };
   expect(question.result.isError).toBe(true);
-  expect(question.result.content[0]!.text).toContain('Only the import lead');
+  expect(question.result.content[0]!.text).toContain('not available to this agent');
   for (const step of ['inventory', 'split', 'integrated', 'submitted']) {
     const transition = await record(request, step) as { result: { isError: boolean } };
     expect(transition.result.isError, step + ' ' + JSON.stringify(transition)).toBe(false);

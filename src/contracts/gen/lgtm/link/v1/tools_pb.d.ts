@@ -6153,14 +6153,6 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
   grant: LeadGrantKind;
 
   /**
-   * For the initial import agent only. Propose 1 to 12 single-line deliverables
-   * of at most 140 bytes each. The server supplies the question and choices.
-   *
-   * @generated from field: repeated string import_deliverables = 11;
-   */
-  importDeliverables: string[];
-
-  /**
    * For a direct import lead during Define. The server supplies the appropriate choices.
    *
    * @generated from field: string import_choice = 12;

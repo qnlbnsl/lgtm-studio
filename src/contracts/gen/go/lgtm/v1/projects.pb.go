@@ -1785,9 +1785,6 @@ type Project struct {
 	RemovedRepositoryName *string `protobuf:"bytes,19,opt,name=removed_repository_name,json=removedRepositoryName,proto3,oneof" json:"removed_repository_name,omitempty"`
 	// The local model-policy revision. Legacy writes that omit model overrides preserve them.
 	ModelOverridesRevision uint64 `protobuf:"varint,20,opt,name=model_overrides_revision,json=modelOverridesRevision,proto3" json:"model_overrides_revision,omitempty"`
-	// A work project created by approving the initial import proposal continues
-	// the named agent's transcript and uses the import workflow. Empty otherwise.
-	ImportSourceAgentId string `protobuf:"bytes,21,opt,name=import_source_agent_id,json=importSourceAgentId,proto3" json:"import_source_agent_id,omitempty"`
 	// The accepted request. Also identifies the workflow across restarts.
 	ImportRequestId string `protobuf:"bytes,22,opt,name=import_request_id,json=importRequestId,proto3" json:"import_request_id,omitempty"`
 	// The deliverables as first proposed. WorkService holds the editable draft.
@@ -1970,13 +1967,6 @@ func (x *Project) GetModelOverridesRevision() uint64 {
 		return x.ModelOverridesRevision
 	}
 	return 0
-}
-
-func (x *Project) GetImportSourceAgentId() string {
-	if x != nil {
-		return x.ImportSourceAgentId
-	}
-	return ""
 }
 
 func (x *Project) GetImportRequestId() string {
@@ -5176,7 +5166,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xaf\t\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x80\t\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5199,8 +5189,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01\x12\x12\n" +
 	"\x04code\x18\x12 \x01(\tR\x04code\x12;\n" +
 	"\x17removed_repository_name\x18\x13 \x01(\tH\x05R\x15removedRepositoryName\x88\x01\x01\x128\n" +
-	"\x18model_overrides_revision\x18\x14 \x01(\x04R\x16modelOverridesRevision\x123\n" +
-	"\x16import_source_agent_id\x18\x15 \x01(\tR\x13importSourceAgentId\x12*\n" +
+	"\x18model_overrides_revision\x18\x14 \x01(\x04R\x16modelOverridesRevision\x12*\n" +
 	"\x11import_request_id\x18\x16 \x01(\tR\x0fimportRequestId\x12/\n" +
 	"\x13import_deliverables\x18\x17 \x03(\tR\x12importDeliverables\x12G\n" +
 	"\x10import_discovery\x18\x18 \x03(\v2\x1c.lgtm.v1.ImportDiscoveryPartR\x0fimportDiscovery\x12*\n" +
@@ -5211,7 +5200,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14_started_by_agent_idB\x0f\n" +
 	"\r_plan_goal_idB\x17\n" +
 	"\x15_removed_machine_nameB\x1a\n" +
-	"\x18_removed_repository_name\"\x8b\x01\n" +
+	"\x18_removed_repository_nameJ\x04\b\x15\x10\x16\"\x8b\x01\n" +
 	"\x13ImportDiscoveryPart\x12\x12\n" +
 	"\x04part\x18\x01 \x01(\tR\x04part\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1b\n" +

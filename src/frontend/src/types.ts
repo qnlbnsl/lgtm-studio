@@ -80,7 +80,6 @@ export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | '
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
   importRequestId?: string;
-  importSourceAgentId?: string;
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;

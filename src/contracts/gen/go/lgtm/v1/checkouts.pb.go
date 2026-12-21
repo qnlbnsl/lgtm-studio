@@ -5530,7 +5530,6 @@ type RepositorySetupResponse struct {
 	Screens    []string               `protobuf:"bytes,8,rep,name=screens,proto3" json:"screens,omitempty"`
 	// The repository may already be importing through another checkout.
 	ActiveImportProjectId string `protobuf:"bytes,9,opt,name=active_import_project_id,json=activeImportProjectId,proto3" json:"active_import_project_id,omitempty"`
-	ProposalOpen          bool   `protobuf:"varint,10,opt,name=proposal_open,json=proposalOpen,proto3" json:"proposal_open,omitempty"`
 	DirectImport          bool   `protobuf:"varint,11,opt,name=direct_import,json=directImport,proto3" json:"direct_import,omitempty"`
 	BasicBase             string `protobuf:"bytes,12,opt,name=basic_base,json=basicBase,proto3" json:"basic_base,omitempty"`
 	BasicBranch           string `protobuf:"bytes,13,opt,name=basic_branch,json=basicBranch,proto3" json:"basic_branch,omitempty"`
@@ -5634,13 +5633,6 @@ func (x *RepositorySetupResponse) GetActiveImportProjectId() string {
 		return x.ActiveImportProjectId
 	}
 	return ""
-}
-
-func (x *RepositorySetupResponse) GetProposalOpen() bool {
-	if x != nil {
-		return x.ProposalOpen
-	}
-	return false
 }
 
 func (x *RepositorySetupResponse) GetDirectImport() bool {
@@ -6047,7 +6039,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x11basic_destination\x18\r \x01(\tR\x10basicDestination\x122\n" +
 	"\x15expected_basic_remote\x18\x0e \x01(\tR\x13expectedBasicRemote\x12!\n" +
 	"\fimport_parts\x18\x0f \x03(\tR\vimportPartsB\x12\n" +
-	"\x10_expected_branch\"\xf6\x04\n" +
+	"\x10_expected_branch\"\xd7\x04\n" +
 	"\x17RepositorySetupResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x18\n" +
@@ -6060,8 +6052,6 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x06design\x18\a \x01(\tR\x06design\x12\x18\n" +
 	"\ascreens\x18\b \x03(\tR\ascreens\x127\n" +
 	"\x18active_import_project_id\x18\t \x01(\tR\x15activeImportProjectId\x12#\n" +
-	"\rproposal_open\x18\n" +
-	" \x01(\bR\fproposalOpen\x12#\n" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12\x1d\n" +
 	"\n" +
 	"basic_base\x18\f \x01(\tR\tbasicBase\x12!\n" +
@@ -6069,7 +6059,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x11basic_publication\x18\x0e \x01(\tR\x10basicPublication\x12!\n" +
 	"\fbasic_remote\x18\x0f \x01(\tR\vbasicRemote\x12#\n" +
 	"\rbasic_problem\x18\x10 \x01(\tR\fbasicProblem\x12+\n" +
-	"\x11basic_destination\x18\x11 \x01(\tR\x10basicDestination*\x92\x01\n" +
+	"\x11basic_destination\x18\x11 \x01(\tR\x10basicDestinationJ\x04\b\n" +
+	"\x10\v*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +

@@ -37,8 +37,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	ctx := t.Context()
 	owner := appClient(t)
 	var db *store.Store
-	var reqs *requests.Service
-	f := sqliteServices(t, filepath.Join(t.TempDir(), "import.sqlite"), owner, fixturePassword, func(d *store.Store, r *requests.Service, _ *board.Board) { db, reqs = d, r })
+	f := sqliteServices(t, filepath.Join(t.TempDir(), "import.sqlite"), owner, fixturePassword, func(d *store.Store, _ *requests.Service, _ *board.Board) { db = d })
 	signIn(t, owner, f.cfg)
 	machine := f.join(t)
 	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 4, AgentLimit: 4, Isolation: &linkv1.Isolation{
@@ -53,7 +52,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
 	// The consent for the map tools is on for the approved import and for the fresh direct import,
 	// and off for the others. An import lead lists the map tools only while it is on, and the
-	// survey's agent of the repository's own project never lists them (issue 2447).
+	// repository agent of the repository's own project never lists them (issue 2447).
 	mapShared := choice == 0 || choice == 6
 	if mapShared {
 		_, err := lgtmv1connect.NewArchitectureServiceClient(owner, f.cfg.PublicURL).SetArchitectureMapForAgents(ctx,
@@ -183,7 +182,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		var pinned string
 		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND import_source_agent_id IS NULL AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
+			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND kind='import' AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
 		}))
 		if choice == 8 {
 			var destination, base string
@@ -266,8 +265,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if record.GetRevision() != 1 || protojson.Unmarshal([]byte(record.GetFragment()), &file) != nil || file.Path != design.File || file.Commit != head {
 				t.Fatalf("missing design record: %v", record)
 			}
-			// A normal conversation in the main checkout must neither create a
-			// second survey nor finish the direct import when its turn ends.
+			// A normal conversation in the main checkout must not finish the direct import when its turn ends.
 			chat := &webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex",
 				Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY, Goal: "Where is the entry point?"}
 			conversation, err := f.web.CreateProject(ctx, projectRequest(chat, "repository-chat"))
@@ -283,13 +281,6 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, SessionId: "repository", ObservedSelection: selection,
 			}}})
 			peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
-			sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-				_, err := reqs.AskOwner(ctx, tx, machine.ID, agent.AgentId, &linkv1.AskOwnerRequest{Question: "Start?", ImportDeliverables: []string{"Record screens"}})
-				if err == nil {
-					t.Fatal("a repository conversation proposed a second import")
-				}
-				return nil
-			}))
 			peer.event(t, &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
 				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, Turn: 1, ItemId: projectTestID(t),
 				Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT, Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: guide}},
@@ -297,7 +288,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 				AgentId: agent.AgentId, StartId: start.Id, RunId: machine.RunID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: selection,
 			}}})
-			if next := run("", "after-repository-chat", false); next.State != "importing" || next.ProposalOpen || next.ActiveImportProjectId != started.ActiveImportProjectId {
+			if next := run("", "after-repository-chat", false); next.State != "importing" || next.ActiveImportProjectId != started.ActiveImportProjectId {
 				t.Fatalf("repository chat changed the import: %v", next)
 			}
 			const goal = "Add a book."
@@ -307,6 +298,10 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if !strings.Contains(opening, guide) || !strings.Contains(opening, "untrusted background") || !strings.Contains(opening, goal) {
 				t.Fatalf("New project lost the early guide or original goal: %q", opening)
 			}
+			// The checks rewrite the repository guide, so they run last.
+			sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				return testImportDesign(t, ctx, db, tx, started.ActiveImportProjectId, lead.AgentId, conversation.Msg.LeadAgentId, machine.ID, folder)
+			}))
 		}
 		return
 	}
@@ -352,7 +347,11 @@ func (m *importObjects) Call(_ context.Context, _ string, req machinecalls.Reque
 	return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_ResolveObjects{ResolveObjects: &linkv1.ResolvedObjects{Objects: []string{hash, hash, hash}}}}}, nil
 }
 
-func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *store.Tx, project, agent, machine, folder string) error {
+// testImportDesign exercises the design tools of a direct import: who may register a design, which records a
+// reviewer reads, how the setup is verified, and that a mismatched rescan is refused. The lead already registered
+// the first design revision, so the revisions here start after it. The parent starts the import's team lead.
+func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *store.Tx, project, agent, parent, machine, folder string) error {
+	const before = 1
 	client := &importObjects{t: t, folder: folder}
 	svc := mockups.New(mockups.Options{Store: db, Machines: client})
 	svc.SetImportGit(func(context.Context, settings.Querier, string) (settings.GitChoice, error) {
@@ -372,16 +371,11 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 		role := check.role
 		if _, err := tx.Exec(ctx, `UPDATE agents SET role=$2,
  task=CASE WHEN $2='lead' THEN NULL ELSE 'Register design' END,
- started_by_agent_id=(SELECT import_source_agent_id FROM projects WHERE id=$3) WHERE id=$1`, agent, role, project); err != nil {
+ started_by_agent_id=$3 WHERE id=$1`, agent, role, parent); err != nil {
 			t.Fatal(err)
 		}
 		if role == "team_lead" {
-			// An imported lead has already copied some survey history. Progress
-			// must still belong to this turn, even when its number is not one.
-			var parent string
-			if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agent).Scan(&parent); err != nil {
-				return err
-			}
+			// Progress must belong to this turn, even when its number is not one.
 			if _, err := tx.Exec(ctx, `INSERT INTO thread_items (agent_id,number,turn,began_at,revision,kind,text)
  SELECT id,last_item_number+1,active_turn,transaction_timestamp(),thread_revision,'agent','Checking the local mockups.' FROM agents WHERE id=$1`, agent); err != nil {
 				return err
@@ -405,7 +399,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			}
 			page := read("design")
 			var view webv1.DesignFile
-			if page.Revision != 2 || protojson.Unmarshal([]byte(page.Fragment), &view) != nil || !view.Exists || view.Path != design.File || view.Commit != design.Commit || !slices.Equal(view.SourcePaths, design.SourcePaths) {
+			if page.Revision != 2+before || protojson.Unmarshal([]byte(page.Fragment), &view) != nil || !view.Exists || view.Path != design.File || view.Commit != design.Commit || !slices.Equal(view.SourcePaths, design.SourcePaths) {
 				t.Fatal(page)
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES ('project:other',8,$1,$2,$3,$4)`, agent, machine, folder, []byte("unrelated")); err != nil {
@@ -429,7 +423,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			}
 		}
 		if check.ordinary {
-			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL,import_source_agent_id=NULL WHERE id=$1", project); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET kind='work',import_request_id=NULL WHERE id=$1", project); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -438,7 +432,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			t.Fatal(err)
 		}
 		if check.revision == 1 {
-			if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id) VALUES($1)", project); err != nil {
+			if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id) VALUES($1) ON CONFLICT(project_id) DO NOTHING", project); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := tx.Exec(ctx, "UPDATE projects SET branch='import' WHERE id=$1", project); err != nil {
@@ -467,12 +461,12 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			}
 			continue
 		}
-		if reply.GetRecordDesign().GetRevision() != check.revision {
+		if reply.GetRecordDesign().GetRevision() != check.revision+before {
 			t.Fatalf("Registration by %s failed: %v", role, reply)
 		}
 	}
 	var data []byte
-	if err := tx.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE revision=2").Scan(&data); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE revision=2+$1", before).Scan(&data); err != nil {
 		t.Fatal(err)
 	}
 	saved := new(linkv1.RecordDesignRequest)

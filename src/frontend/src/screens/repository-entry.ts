@@ -13,7 +13,6 @@ const blocked = (reason: string): Entry => ({ kind: 'blocked', reason });
 // committed setup read can establish that this is a new checkout.
 export function repositoryEntry(data: RepositorySetupResponse): Entry {
   if (data.activeImportProjectId) return { kind: 'active', project: data.activeImportProjectId };
-  if (data.proposalOpen) return blocked('Answer the open import question in the repository conversation.');
   const inv = data.inventory;
   if (!inv) return blocked('Studio could not check the repository setup. Retry the scan.');
   switch (inv.setupRead) {

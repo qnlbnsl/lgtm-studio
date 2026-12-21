@@ -361,7 +361,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 				}
 			}
 			if to.GetId() == "handover" || (to.GetId() == "delivery" && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE) {
-				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready' WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
 					return err
 				}
 			}

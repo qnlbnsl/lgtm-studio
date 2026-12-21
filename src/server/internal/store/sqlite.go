@@ -176,6 +176,8 @@ func sqliteError(err error) *Error {
 		switch {
 		case strings.Contains(e.Error(), "index 'machines_approved_name'"):
 			constraint = "machines_approved_name"
+		case strings.Contains(e.Error(), "index 'projects_one_import'"):
+			constraint = "projects_one_import"
 		case strings.Contains(e.Error(), "previews.project_id, previews.name"):
 			constraint = "previews_project_name"
 		case strings.Contains(e.Error(), "previews.repository_id, previews.name"):
