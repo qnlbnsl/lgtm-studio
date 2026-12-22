@@ -27046,3 +27046,13 @@ A generation is a machine call, so no stored command named the account.
 A machine may now fetch the account while a generation sent to it is unresolved, for at most 90 seconds.
 This extends rule 16 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 The code is `GenerationHolds` in `src/server/internal/modelpolicy/generation.go`.
+
+## 2534. A requested scan could keep an outdated sign-in state
+
+Found on 2026-12-22 by `TestSurvivalMachineRestart/SignedOut`. State: closed on 2026-12-22 by `a136c503d`.
+The owner could sign in and ask for a scan while an earlier description of the same harness was still running.
+The server reused that description, which could have read the harness before the sign-in.
+The harness then stayed signed out until the next scan.
+A requested scan is now answered by a description that was queued after the request.
+A passive scan still reuses a running description, and every scan still reuses a running installation.
+`TestRequestedScanDoesNotReuseAnEarlierDescription` protects this rule.

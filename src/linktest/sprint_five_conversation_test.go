@@ -647,6 +647,12 @@ func (p pairedConversation) requireCancelled(t *testing.T, turn uint64) *webv1.T
 
 func (p pairedConversation) requireSuccessor(t *testing.T, turn uint64, cancelled *webv1.ThreadItem, turns int) {
 	t.Helper()
+	// The agent can still read as idle from before the successor, so the end of the successor's own
+	// turn and its saved answer come first.
+	waitFor(t, pairedConversationWait, "the successor to end its turn with a saved answer", func() bool {
+		return slices.ContainsFunc(p.receivedReports("turn_ended"), func(report sprintFiveRelayReport) bool { return report.turn == turn }) &&
+			len(sprintFiveAgentItems(p.thread(t, p.agent), turn)) > 0
+	})
 	p.idle(t)
 	items := p.thread(t, p.agent)
 	answers := sprintFiveAgentItems(items, turn)

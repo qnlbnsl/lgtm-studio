@@ -453,6 +453,9 @@ func testAccountUsageLedger(t *testing.T) {
 		}
 		return nil
 	}
+	// A finished turn with a sign-in also asks the companion for a complete reading, which replaces
+	// every window. The companion gives none until the live event was checked.
+	f.setClaude(t, accountUsageEmailA, map[string]any{"rate_limits_available": false})
 	const codexTokens, designTokens = 1060, 25
 	claudeTokens, claudePriced := uint64(2455), uint64(2440)
 	// stages are the expected tokens of each stage key. Both first turns begin in 1 Define.
@@ -524,6 +527,8 @@ func testAccountUsageLedger(t *testing.T) {
 	}
 
 	// Restore the normal reading before asking the lead to take another turn.
+	f.setClaude(t, accountUsageEmailA, claudeUsage(map[string]claudeWindow{
+		"five_hour": {42, accountUsageHours(3)}, "seven_day": {10, accountUsageHours(100)}}))
 	f.rescan(t)
 	f.account(t, "claude", "the seven-day reading below the warning threshold", func(account *webv1.AccountUsage) bool {
 		return accountUsageLimit(account, "seven_day").GetUsedBasisPoints() == 1000

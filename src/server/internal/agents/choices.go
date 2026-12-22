@@ -74,8 +74,8 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 	if err != nil {
 		return err
 	}
-	// Only a passive scan can reuse an in-flight check. A failed launch
-	// explicitly asks for new evidence, even when a scan is in progress.
+	// Only a passive scan can reuse an in-flight check. A failed launch, and a scan that
+	// was requested after the check was queued, explicitly ask for new evidence.
 	if inventory && s.signIns.Outcome != nil {
 		pending, err := pendingInventoryCheck(ctx, tx, machineID, choiceHarness, signIn)
 		if err != nil || pending {
@@ -88,11 +88,18 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 
 // A scan triggered by a profile installation must not replace the command
 // for that same account. PendingHarnessDescription excludes superseded secrets.
+// A check that was queued before a requested scan may have read the harness as it
+// was before the request, so the scan asks for another one. An installation reads the
+// harness only after it ends, and its result belongs to its own command.
 func pendingInventoryCheck(ctx context.Context, tx *store.Tx, machineID, harness string, signIn *SignInChoice) (bool, error) {
 	var current string
-	err := tx.QueryRow(ctx, `SELECT hc.describe_command_id FROM harness_choices hc
+	var rescanned bool
+	err := tx.QueryRow(ctx, `SELECT hc.describe_command_id, EXISTS (
+     SELECT FROM link_commands s WHERE s.machine_id=hc.machine_id AND s.action='scan_harnesses'
+       AND s.seq>c.seq AND s.outcome IS NULL AND s.expires_at>now())
+ FROM harness_choices hc
  JOIN link_commands c ON c.id=hc.describe_command_id AND c.machine_id=hc.machine_id
- WHERE hc.machine_id=$1 AND hc.harness=$2 AND hc.present AND c.outcome IS NULL AND c.expires_at>now()`, machineID, harness).Scan(&current)
+ WHERE hc.machine_id=$1 AND hc.harness=$2 AND hc.present AND c.outcome IS NULL AND c.expires_at>now()`, machineID, harness).Scan(&current, &rescanned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -100,7 +107,7 @@ func pendingInventoryCheck(ctx context.Context, tx *store.Tx, machineID, harness
 		return false, err
 	}
 	pending, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, current)
-	if err != nil || pending == nil || pending.RegistryId != "" {
+	if err != nil || pending == nil || pending.RegistryId != "" || rescanned && !pending.Install {
 		return false, err
 	}
 	if signIn == nil {

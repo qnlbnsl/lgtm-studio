@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"slices"
 )
 
@@ -34,7 +33,7 @@ func (s *standIn) listTools(current *turn, c call) bool {
 	if c.Result != "" {
 		defer func() {
 			if data, err := json.Marshal(record); err == nil {
-				_ = os.WriteFile(s.cfg.Marks+c.Result, data, 0o600)
+				_ = writeRecord(s.cfg.Marks+c.Result, data)
 			}
 		}()
 	}

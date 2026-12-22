@@ -266,7 +266,7 @@ func agentFilesOpen(message frame) {
 	seen.Environment = os.Environ()
 	slices.Sort(seen.Environment)
 	if body, err := json.Marshal(seen); err == nil {
-		_ = os.WriteFile(report, body, 0o600)
+		_ = writeRecord(report, body)
 	}
 }
 
