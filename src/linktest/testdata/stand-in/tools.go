@@ -279,7 +279,15 @@ func (s *standIn) callTool(current *turn, c call) bool {
 			return false
 		}
 		data, err := os.ReadFile(path)
-		if err != nil || json.Unmarshal(data, &arguments) != nil {
+		// A check that branches on a previous result can supply the tool
+		// name alongside its arguments. Keep the configured server and marker.
+		if c.Tool == "" {
+			var next call
+			if err != nil || json.Unmarshal(data, &next) != nil || next.Tool == "" {
+				return false
+			}
+			c.Tool, arguments = next.Tool, next.Arguments
+		} else if err != nil || json.Unmarshal(data, &arguments) != nil {
 			arguments = nil
 		}
 	}

@@ -34,6 +34,8 @@ import (
 
 // Options configures a fixture.
 type Options struct {
+	// EphemeralDisplayPorts lets the kernel choose every preview frame port.
+	EphemeralDisplayPorts bool
 	// Local selects the desktop profile. Its key store outlives every restart of this fixture.
 	Local bool
 	// Password is the website password the server starts with.
@@ -159,6 +161,9 @@ func Start(t testing.TB, options Options) *Server {
 	})
 	if err != nil {
 		t.Fatal("The fixture settings could not be loaded.")
+	}
+	if options.EphemeralDisplayPorts {
+		cfg.DisplayPorts = make([]int, len(cfg.DisplayPorts))
 	}
 
 	var protocols http.Protocols

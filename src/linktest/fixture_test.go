@@ -59,10 +59,11 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 }
 
 type diagnostic struct {
-	Message  string `json:"msg"`
-	Code     string `json:"code"`
-	Sequence uint64 `json:"sequence"`
-	Remedy   string `json:"message"`
+	PreviewID string `json:"preview_id"`
+	Message   string `json:"msg"`
+	Code      string `json:"code"`
+	Sequence  uint64 `json:"sequence"`
+	Remedy    string `json:"message"`
 }
 
 type diagnostics struct {
