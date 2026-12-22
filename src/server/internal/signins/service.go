@@ -60,6 +60,7 @@ type Service struct {
 	secretChanged        SecretChangedFunc
 	machineSecretChanged func(context.Context, *store.Tx, string, string, int64) error
 	currentStart         CurrentStartFunc
+	generation           CurrentStartFunc
 	prepareProfile       func(context.Context, *store.Tx, string, string, string, string, uint64) error
 	refreshDescription   func(context.Context, *store.Tx, string, string, *string) (bool, error)
 
@@ -109,6 +110,11 @@ func (s *Service) SetStopAgents(stop StopAgentsFunc) { s.stopAgents = stop }
 // received a sign-in, so that GetSignIn also serves a start whose command has settled. Without it,
 // only an unsettled command names a sign-in. It is set before the server serves.
 func (s *Service) SetCurrentStart(current CurrentStartFunc) { s.currentStart = current }
+
+// SetGeneration installs the model policy's answer to whether a text generation that the server
+// dispatched to a machine, such as a Git message, runs with a sign-in. A generation is a machine
+// call and has no stored command. It is set before the server serves.
+func (s *Service) SetGeneration(holds CurrentStartFunc) { s.generation = holds }
 
 // SetSecretChanged installs the Agents part's hand-over of a changed secret to living agents. It
 // is set before the server serves.

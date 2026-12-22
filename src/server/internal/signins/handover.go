@@ -23,8 +23,8 @@ var namingActions = []string{"start_agent", "describe_harness", "begin_sign_in"}
 
 // HandOut answers GetSignIn for an authenticated machine. It runs in the link's write, which holds
 // the machine's lock. It answers only for an enabled sign-in that an unsettled command of this
-// machine names, or that the current start of an agent of this machine names, and any other
-// request gets `permission_denied`. A sign-in hands out its shared secret or this machine's session.
+// machine names, that the current start of an agent of this machine names, or that a text
+// generation running on this machine names, and any other request gets `permission_denied`. A sign-in hands out its shared secret or this machine's session.
 func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.GetSignInRequest) (*linkv1.GetSignInResponse, error) {
 	if err := requireAgentMachine(ctx, tx, machineID); err != nil {
 		return nil, err
@@ -131,8 +131,8 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 	}, nil
 }
 
-// namedByMachine reports whether an unsettled command of the machine, or the current start of an
-// agent of the machine, names the sign-in. A settled command keeps no payload, so the current
+// namedByMachine reports whether an unsettled command of the machine, a text generation that runs
+// on it, or the current start of an agent of the machine, names the sign-in. A settled command keeps no payload, so the current
 // starts come from the Agents part, which records the sign-in of each start.
 func (s *Service) namedByMachine(ctx context.Context, tx *store.Tx, machineID, id string) (bool, error) {
 	rows, err := tx.Query(ctx, `
@@ -158,6 +158,11 @@ WHERE machine_id = $1 AND outcome IS NULL AND staged_outcome IS NULL AND expires
 	rows.Close()
 	if restoring, err := registryRestoreOpen(ctx, tx, machineID, id); err != nil || restoring {
 		return restoring, err
+	}
+	if s.generation != nil {
+		if generating, err := s.generation(ctx, tx, machineID, id); err != nil || generating {
+			return generating, err
+		}
 	}
 	if s.currentStart == nil {
 		return false, nil

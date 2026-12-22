@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
 const settingsSonnet = "claude-sonnet-5-5"
@@ -55,7 +56,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 		WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_PROJECT_LEAD,
 		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_NONE, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_NONE,
 	}
-	local := saveSettingsModel(t, f, nil, leadKey, settingsSonnet, "medium")
+	local := saveSettingsModel(t, f.server, nil, leadKey, settingsSonnet, "medium")
 	rows := local.GetWorkOverrides()
 	if len(rows) != 1 || !proto.Equal(rows[0].Key, leadKey) || len(rows[0].Ladder.GetRungs()) != 1 {
 		t.Fatalf("Unexpected saved lead preselection: %v", rows)
@@ -64,7 +65,7 @@ func TestHarnessSettingsDefaultsAndPaths(t *testing.T) {
 	if choice.GetHarness() != "claude" || choice.GetModelId() != settingsSonnet || choice.GetEffortId() != "medium" {
 		t.Fatalf("Unexpected lead choice: %v", choice)
 	}
-	saveSettingsModel(t, f, nil, leadKey, accountUsageOpus, "high")
+	saveSettingsModel(t, f.server, nil, leadKey, accountUsageOpus, "high")
 
 	for program, version := range map[string]string{"agy": "1.5.23", "cursor-agent": "2026.11.20-abc1234"} {
 		path := filepath.Join(m.home, "bin", program)
@@ -136,7 +137,7 @@ func TestHarnessSettingsModelAssignments(t *testing.T) {
 	}
 	save := func(project *string, model, effort string) {
 		t.Helper()
-		saveSettingsModel(t, f, project, &webv1.ModelWorkKey{
+		saveSettingsModel(t, f.server, project, &webv1.ModelWorkKey{
 			WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER, WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND,
 			Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM,
 		}, model, effort)
@@ -211,9 +212,9 @@ func settingsInventory(t *testing.T, f *filesFixture, clientID, harness string) 
 }
 
 // Edit the exact work assignment through the same service as the Models page.
-func saveSettingsModel(t *testing.T, f *filesFixture, project *string, key *webv1.ModelWorkKey, model, effort string) *webv1.ScopedModelOverrides {
+func saveSettingsModel(t *testing.T, server *servertest.Server, project *string, key *webv1.ModelWorkKey, model, effort string) *webv1.ScopedModelOverrides {
 	t.Helper()
-	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	service := lgtmv1connect.NewSettingsServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
 	scope := &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ServiceId{ServiceId: "service"}}
 	if project != nil {
 		scope.Target = &webv1.ModelDefaultsScope_ProjectId{ProjectId: *project}
