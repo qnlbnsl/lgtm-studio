@@ -6152,7 +6152,9 @@ The installed server schema is unchanged in both modes.
 
 ## 2513. A desktop connected to a plain HTTP server could not ask for the microphone
 
-Found on 2026-12-20, when a Mac desktop connected to a server on the local network could not start a voice call. State: Fixed in the desktop for Connect and for a configured website; the macOS prompt itself is not yet checked on a Mac.
+On 2026-12-20, a Mac desktop connected to a server on the local network could not start a voice call.
+The desktop fix covers Connect and a configured website.
+The owner verified that macOS asked for microphone access on the Mac on 2026-12-20.
 
 Chromium offers the microphone only to a secure page.
 A plain HTTP network address is not a secure page, so the website stopped the call before the desktop could ask macOS.
@@ -6260,3 +6262,16 @@ Recapturing the screen must preserve that edit and still accept changes inherite
 The fix is in `deploy/editor/install.mjs`.
 The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
 It does not block the move.
+
+## 2525. Built-in add-ons can still declare that they run on the server
+
+On 2026-12-20, the owner decided that no add-on executes on the Studio server.
+The rule applies in all four [deployment modes](modes.md).
+
+The [manifest schema](../src/contracts/schemas/addon.schema.json) allows server execution.
+The [voice declarations](../src/server/internal/addons/voice.go) and the [control endpoint](../src/server/internal/addons/callers.go) use it.
+The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows this for bundled add-ons.
+
+Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
+Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
+When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
