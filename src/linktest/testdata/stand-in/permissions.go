@@ -73,7 +73,7 @@ func (s *standIn) permissionStep(current *turn, c call) bool {
 	defer func() {
 		if c.Result != "" {
 			if body, err := json.Marshal(record); err == nil {
-				_ = os.WriteFile(s.cfg.Marks+c.Result, body, 0o600)
+				_ = writeRecord(s.cfg.Marks+c.Result, body)
 			}
 		}
 	}()

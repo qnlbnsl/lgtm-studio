@@ -610,6 +610,14 @@ func (s *standIn) play(current *turn) string {
 	return "end_turn"
 }
 
+// writeRecord puts a whole record in place at once, because a test reads it as soon as the file exists.
+func writeRecord(path string, data []byte) error {
+	if err := os.WriteFile(path+".next", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".next", path)
+}
+
 // step runs one action. It returns false when the turn ended or was cancelled.
 func (s *standIn) step(current *turn, step action) bool {
 	switch {
@@ -666,14 +674,14 @@ func (s *standIn) step(current *turn, step action) bool {
 		env := os.Environ()
 		slices.Sort(env)
 		if data, err := json.Marshal(env); err == nil {
-			_ = os.WriteFile(s.cfg.Marks+step.Environment, data, 0o600)
+			_ = writeRecord(s.cfg.Marks+step.Environment, data)
 		}
 	case step.Where != "":
 		s.mu.Lock()
 		cwd := s.cwd
 		s.mu.Unlock()
 		if data, err := json.Marshal(gitWhere(cwd)); err == nil {
-			_ = os.WriteFile(s.cfg.Marks+step.Where, data, 0o600)
+			_ = writeRecord(s.cfg.Marks+step.Where, data)
 		}
 	case step.Stall:
 		s.await(current, func() bool { return false })

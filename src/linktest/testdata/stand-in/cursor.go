@@ -76,7 +76,7 @@ func cursorSignInStart(data []byte, cfg *config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(cfg.Marks+"cursor-launch.json", observation, 0o600)
+	return writeRecord(cfg.Marks+"cursor-launch.json", observation)
 }
 
 // cursorToolConfig reads the file used by Cursor's Agent Client Protocol process.
@@ -155,7 +155,7 @@ func (s *standIn) cursorStep(current *turn, step call) bool {
 		}
 		select {
 		case reply := <-answer:
-			return len(reply.Error) == 0 && os.WriteFile(s.cfg.Marks+step.Result, reply.Result, 0o600) == nil
+			return len(reply.Error) == 0 && writeRecord(s.cfg.Marks+step.Result, reply.Result) == nil
 		case <-changed:
 		}
 	}

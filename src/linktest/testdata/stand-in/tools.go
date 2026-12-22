@@ -131,7 +131,7 @@ func startMCP(server mcpServer, cwd, marks string, codex bool) *mcpClient {
 	}
 	if marks != "" {
 		if data, err := json.Marshal(mcpLaunch{Command: server.Command, Args: server.Args, Env: given, Dir: cwd}); err == nil {
-			_ = os.WriteFile(marks+"mcp-"+server.Name+".json", data, 0o600)
+			_ = writeRecord(marks+"mcp-"+server.Name+".json", data)
 		}
 	}
 	if server.Command == "" {
@@ -300,7 +300,7 @@ func (s *standIn) callTool(current *turn, c call) bool {
 	if c.Result != "" {
 		defer func() {
 			if data, err := json.Marshal(record); err == nil {
-				_ = os.WriteFile(s.cfg.Marks+c.Result, data, 0o600)
+				_ = writeRecord(s.cfg.Marks+c.Result, data)
 			}
 		}()
 	}
