@@ -26999,3 +26999,40 @@ The server now saves with each finding the planned parts that enclose the parts 
 The board counts a finding on those enclosing cards too, so the card of the order service carries the count of a finding about a part inside it.
 The panel of the enclosing part lists the finding and names the nested part as a link that opens it.
 The graph test `TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames` and the browser test of the design review in `architecture-blueprint.spec.ts` check this.
+
+## 1954. The paired browser checks fail with a setup sentence when the pool runs without the built website
+
+Found on 2026-12-05 at the join of the two merge lines of the interactive mode. State: closed on 2026-12-22.
+`runPairedBrowser` in `src/linktest/browser_test.go` reads the built website from the folder that `LGTM_TEST_POOL_SITE` names.
+Without the variable it fails the test with "Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/."
+A run of every package through `scripts/go-test-pool.sh` without the variable therefore reported 17 failures that were no faults, and 16 of them passed with the variable set.
+The seventeenth was issue 1937, which is closed since 2026-12-05.
+What must hold: the pool builds the website once when the variable is empty, or the paired browser checks are skipped with one line that names the cause, so that a failure of the pool is a fault.
+Where: `runPairedBrowser` in `src/linktest/browser_test.go`; `scripts/go-test-pool.sh`.
+It does not block the move.
+
+Fixed on 2026-12-22: `pairedSite` in `src/linktest/browser_test.go` builds the website once per process when `LGTM_TEST_POOL_SITE` is empty.
+
+## 2525. A request to read a personal file never reached the owner
+
+Found on 2026-12-22 by `TestStageTwoRestJ1PersonalFile`. State: closed on 2026-12-22.
+An agent that called `request_personal_file` was told that the owner had been asked, but no request appeared in the owner's list.
+Since 2026-12-08 every tool call runs in a savepoint, and a refusal that comes back as an error undoes what the call saved.
+The answer that the owner was asked is such a refusal, so the saved request was undone with it.
+`requestPersonalFile` in `src/server/internal/teams/tools.go` now returns the refusal as a reply, as review rounds already did.
+`TestPersonalFileRefusalKeepsTheRequest` checks it.
+
+## 2526. A client update ended every agent that has agent files
+
+Found on 2026-12-22 by `TestSurvivalUpdate/NextIdleMoment`. State: closed on 2026-12-22.
+A client that restarted for an update did not prepare the agent's sign-in and files before it started the new keeper.
+The launch refuses a start without the receipt of its files, so the agent ended and resumed under a new start.
+A handover must keep the start, and it must not restore the start's session backup over the newer session.
+The fix is in `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
+`TestHandoverPreparesTheAgentFilesAgain` checks it.
+
+## 2527. Ordinary team leads were told to use tools that only import teams have
+
+Found on 2026-12-22 by `TestRoleToolAgreement`. State: closed on 2026-12-22.
+A change of wording on 2026-12-21 removed the words that limit the interface drawing instructions to an import.
+The line in `src/server/internal/teams/roles/shipped/team-lead.md` names the import again.

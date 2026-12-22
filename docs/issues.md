@@ -649,17 +649,6 @@ What must hold: an interrupt marker ends only the turn whose prompt precedes it,
 Where: `drainTranscript` in `src/client/internal/runner/native_transcript_session.go`; `nativeTranscriptStatusSetting` in the same file; `src/client/internal/runner/native_transcript_tool.go`; `src/client/internal/runner/native_transcript.go`.
 It does not block the move, because the Agent Client Protocol mode stays the default.
 
-## 1954. The paired browser checks fail with a setup sentence when the pool runs without the built website
-
-Found on 2026-12-05 at the join of the two merge lines of the interactive mode. State: open.
-`runPairedBrowser` in `src/linktest/browser_test.go` reads the built website from the folder that `LGTM_TEST_POOL_SITE` names.
-Without the variable it fails the test with "Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/."
-A run of every package through `scripts/go-test-pool.sh` without the variable therefore reported 17 failures that were no faults, and 16 of them passed with the variable set.
-The seventeenth was issue 1937, which is closed since 2026-12-05.
-What must hold: the pool builds the website once when the variable is empty, or the paired browser checks are skipped with one line that names the cause, so that a failure of the pool is a fault.
-Where: `runPairedBrowser` in `src/linktest/browser_test.go`; `scripts/go-test-pool.sh`.
-It does not block the move.
-
 ## 1956. Creation can accept a first prompt with silently truncated phase instructions
 
 Found on 2026-12-05 by the second cross-vendor review of issue 1894 (finding 1). State: open.
