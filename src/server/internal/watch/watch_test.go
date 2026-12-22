@@ -366,7 +366,9 @@ func requireSnapshot(t *testing.T, msg Message[wRec], position int64, want ...wR
 }
 
 func TestWatchSnapshotUsesOneTransaction(t *testing.T) {
+	t.Parallel()
 	t.Run("empty table", func(t *testing.T) {
+		t.Parallel()
 		x := newFix(t)
 		r := x.serve(x.source("p1"), nil, nil)
 		requireSnapshot(t, r.next(t, "the empty snapshot"), 0)
@@ -383,6 +385,7 @@ func TestWatchSnapshotUsesOneTransaction(t *testing.T) {
 		{"write after the first loader query", func(x *wFix, hook func()) { x.afterFirst = hook }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			x := newFix(t)
 			old := x.save("old", "p1", "vo")
 			var created atomic.Int64
@@ -407,6 +410,7 @@ func TestWatchSnapshotUsesOneTransaction(t *testing.T) {
 }
 
 func TestWatchFiltersAndLoadsCurrentRecords(t *testing.T) {
+	t.Parallel()
 	x := newFix(t)
 	entered, enter := storetest.Signal(t)
 	release, letGo := storetest.Signal(t)
@@ -466,6 +470,7 @@ func TestWatchFiltersAndLoadsCurrentRecords(t *testing.T) {
 }
 
 func TestWatchCanRestartAfterLag(t *testing.T) {
+	t.Parallel()
 	x := newFix(t)
 	var cause atomic.Value
 	hold := func(ctx context.Context, msg Message[wRec]) error {
@@ -516,6 +521,7 @@ func TestWatchCanRestartAfterLag(t *testing.T) {
 }
 
 func TestWatchRejectsInvalidSource(t *testing.T) {
+	t.Parallel()
 	x := newFix(t)
 	good := x.source("p1")
 	cases := map[string]func(s *Source[wRec]){
@@ -528,6 +534,7 @@ func TestWatchRejectsInvalidSource(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			source := good
 			var sends atomic.Int32
 			send := func(context.Context, Message[wRec]) error { sends.Add(1); return nil }
@@ -551,7 +558,9 @@ func TestWatchRejectsInvalidSource(t *testing.T) {
 }
 
 func TestWatchRechecksAuthorization(t *testing.T) {
+	t.Parallel()
 	t.Run("revoked before the snapshot", func(t *testing.T) {
+		t.Parallel()
 		x := newFix(t)
 		x.setSession(false)
 		r := x.serve(x.source("p1"), nil, nil)
@@ -564,6 +573,7 @@ func TestWatchRechecksAuthorization(t *testing.T) {
 	})
 
 	t.Run("revoked before a matching change", func(t *testing.T) {
+		t.Parallel()
 		x := newFix(t)
 		r := x.serve(x.source("p1"), nil, nil)
 		requireSnapshot(t, r.next(t, "the snapshot"), 0)
@@ -578,6 +588,7 @@ func TestWatchRechecksAuthorization(t *testing.T) {
 	})
 
 	t.Run("failing authorization before a matching change", func(t *testing.T) {
+		t.Parallel()
 		x := newFix(t)
 		r := x.serve(x.source("p1"), nil, nil)
 		requireSnapshot(t, r.next(t, "the snapshot"), 0)
@@ -593,6 +604,7 @@ func TestWatchRechecksAuthorization(t *testing.T) {
 	for _, position := range []string{"idle", "blocked send"} {
 		for _, cause := range []string{"revocation", "error", "timeout", "panic"} {
 			t.Run(position+" "+cause, func(t *testing.T) {
+				t.Parallel()
 				x := newFix(t)
 				ticks := make(chan time.Time)
 				var block blockSend
@@ -675,8 +687,10 @@ func requireNoLeak(t *testing.T, err error) {
 }
 
 func TestWatchGlobalRefresh(t *testing.T) {
+	t.Parallel()
 	for _, refreshKey := range []string{"!refresh", "refresh"} {
 		t.Run(refreshKey+"/ScopedRefreshAndReplacement", func(t *testing.T) {
+			t.Parallel()
 			x := newFix(t)
 			before := wRec{"row", "p1", "before"}
 			position := x.save(before.ID, before.Scope, before.Value)
@@ -750,6 +764,7 @@ func TestWatchGlobalRefresh(t *testing.T) {
 	}
 
 	t.Run("RevocationBeforeRefresh", func(t *testing.T) {
+		t.Parallel()
 		x := newFix(t)
 		source := x.source("p1")
 		source.RefreshKey = "!refresh"

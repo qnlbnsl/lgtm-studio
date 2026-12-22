@@ -14,6 +14,7 @@ import (
 )
 
 func TestWriteEndResultImportScopeReady(t *testing.T) {
+	t.Parallel()
 	confirmation, refusal := toolRequest("write_end_result", json.RawMessage(`{"import_scope_ready":true}`))
 	if refusal != "" || !confirmation.GetWriteEndResult().GetImportScopeReady() {
 		t.Fatal(confirmation, refusal)
@@ -25,6 +26,7 @@ func TestWriteEndResultImportScopeReady(t *testing.T) {
 }
 
 func TestImportToolScopeAndResults(t *testing.T) {
+	t.Parallel()
 	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
 	team := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true})
 	worker := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_WORKER, ImportWorker: true})
@@ -131,6 +133,7 @@ func TestManagedPreviewToolFailure(t *testing.T) {
 }
 
 func TestImportOversizedSnapshotReport(t *testing.T) {
+	t.Parallel()
 	if _, refusal := toolRequest("run_tests", json.RawMessage(`{"source_preparation_failure":"too_large"}`)); refusal == "" {
 		t.Fatal("An agent could inject a snapshot failure.")
 	}
@@ -148,6 +151,7 @@ func TestImportOversizedSnapshotReport(t *testing.T) {
 }
 
 func TestPreviewStyleArguments(t *testing.T) {
+	t.Parallel()
 	req, why := toolRequest("read_design_record", json.RawMessage(`{"kind":"preview","preview_id":"demo","style_selector":":root","style_properties":["--control","color"],"color_scheme":"dark","style_attributes":{"data-density":"regular","data-theme":"dark"}}`))
 	p := req.GetReadDesignRecord()
 	if why != "" || p.GetStyleSelector() != ":root" || p.GetColorScheme() != "dark" || !slices.Equal(p.StyleProperties, []string{"--control", "color"}) || p.StyleAttributes["data-density"] != "regular" {
@@ -161,6 +165,7 @@ func TestPreviewStyleArguments(t *testing.T) {
 }
 
 func TestImportLeadProductsChecklistLimit(t *testing.T) {
+	t.Parallel()
 	var options []map[string]any
 	var labels []string
 	for i := range 9 {
@@ -196,6 +201,7 @@ func TestImportLeadProductsChecklistLimit(t *testing.T) {
 }
 
 func TestImportTeamWorkerPolicy(t *testing.T) {
+	t.Parallel()
 	scope := toolScope{toolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, importLead: true, teamLead: true}
 	for _, tool := range scope.definitions() {
 		if tool["name"] != "start_worker" {
@@ -220,6 +226,7 @@ func TestImportTeamWorkerPolicy(t *testing.T) {
 }
 
 func TestImportInventoryMoveOutput(t *testing.T) {
+	t.Parallel()
 	for _, importing := range []bool{true, false} {
 		scope := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: importing, TeamLead: true})
 		found := false

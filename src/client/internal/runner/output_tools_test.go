@@ -27,7 +27,9 @@ func longToolTitle(index int) string {
 // removes the limit of eight tool slots: the thread shows every call and its updates, within
 // the existing per-agent budget of 65,536 bytes, which runOutputReports checks on every change.
 func TestSprint5EveryToolCallShown(t *testing.T) {
+	t.Parallel()
 	t.Run("twelve_in_flight_with_their_updates", func(t *testing.T) {
+		t.Parallel()
 		const count = 12
 		var script strings.Builder
 		for index := range count {
@@ -67,6 +69,7 @@ func TestSprint5EveryToolCallShown(t *testing.T) {
 	})
 
 	t.Run("many_in_flight_stay_within_the_budget", func(t *testing.T) {
+		t.Parallel()
 		// A table that holds more calls than the budget allows refuses the extra starts with the
 		// fixed diagnostic of a full table. Every start is either numbered or refused, and the
 		// budget holds at least 32 calls with titles of the largest size.

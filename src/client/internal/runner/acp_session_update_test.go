@@ -17,6 +17,7 @@ import (
 // dropped, as it is outside a turn, and the report that follows proves the turn. An update of the
 // turn's output before the report still ends the turn with folder changed (TestSprint5FolderProof).
 func TestSessionStateUpdateBeforeStartReport(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	update := func(kind, fields string) func(acpScript) acpScript {
@@ -40,6 +41,7 @@ func TestSessionStateUpdateBeforeStartReport(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			prompt, turn, script := acpFixtureGoal, uint64(1), acpAutoScript()
 			if tc.later {
 				prompt, turn, script = acpLaterPrompt, 2, acpFirstCleanTurn()

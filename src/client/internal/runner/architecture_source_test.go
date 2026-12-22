@@ -122,6 +122,7 @@ func (f sourceFixture) read(t *testing.T, path string, start, count uint32) (str
 // TestArchitectureSourceReadsTrackedLines checks the read of a tracked text file: the lines come
 // with their numbers, a range is kept, and the answer says where to continue.
 func TestArchitectureSourceReadsTrackedLines(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	text, err := f.read(t, "server/main.go", 1, 3)
 	want := "server/main.go, lines 1 to 3 of 12.\n     1\tpackage main\n     2\t\n     3\t// line 3\nMore lines follow. Continue with start_line 4.\n"
@@ -164,6 +165,7 @@ func TestArchitectureSourceReadsTrackedLines(t *testing.T) {
 // TestArchitectureSourceRefusals checks every rule that the client enforces by itself, whatever
 // the server granted.
 func TestArchitectureSourceRefusals(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	for _, tc := range []struct {
 		name, path string
@@ -228,6 +230,7 @@ func TestArchitectureSourceRefusals(t *testing.T) {
 
 // TestArchitectureSourcePrivateNames checks the rule about names alone.
 func TestArchitectureSourcePrivateNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		".env", ".env.local", "web/.env.production", "prod.env", ".envrc", "id_rsa", "keys/id_ed25519.pub", "deploy/server.key",
 		"deploy/tls.crt", "certs/root.pem", "store.p12", "release.jks", ".npmrc", ".netrc", ".git-credentials", "home/.ssh/config",
@@ -253,6 +256,7 @@ func TestArchitectureSourcePrivateNames(t *testing.T) {
 // TestArchitectureSourceScreensSecrets checks that a line that looks like a secret is replaced
 // before the agent reads it, and that the answer says so.
 func TestArchitectureSourceScreensSecrets(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	text, err := f.read(t, "server/keys.go", 1, 50)
 	if err != nil {
@@ -324,6 +328,7 @@ func TestArchitectureSourceScreensSecrets(t *testing.T) {
 // TestArchitectureSourceCaps checks the limits of one read: 400 lines, about 40 KiB, and the
 // length of one line.
 func TestArchitectureSourceCaps(t *testing.T) {
+	t.Parallel()
 	var many strings.Builder
 	for i := 1; i <= 1000; i++ {
 		fmt.Fprintf(&many, "line %d\n", i)
@@ -381,6 +386,7 @@ func sourceResponse(grant *linkv1.ArchitectureSourceGrant, text string) *linkv1.
 // TestArchitectureSourceResult checks the step after the server's answer: a grant becomes the
 // lines and never reaches the agent, and a grant that the call cannot have earned is refused.
 func TestArchitectureSourceResult(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	r := architectureSourceRunner(f, nil)
 	ctx := t.Context()
@@ -433,6 +439,7 @@ func TestArchitectureSourceResult(t *testing.T) {
 // Architecture start lists the ten tools, a lookup relays the server's text, a source read
 // returns numbered lines in place of the grant, and the two scopes stay apart.
 func TestArchitectureToolsRelay(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		sourceResponse(nil, "Programs:\n  api  server/main.go:1\n"),
@@ -558,6 +565,7 @@ func TestArchitectureToolsRelay(t *testing.T) {
 // TestArchitectureSourceThroughKeeper checks the path of a kept start: the client reads the
 // granted lines before the answer reaches the keeper, and only for the Architecture agent's start.
 func TestArchitectureSourceThroughKeeper(t *testing.T) {
+	t.Parallel()
 	f := newSourceFixture(t)
 	tools := &fakeTools{call: func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 		return sourceResponse(f.grant("server/main.go", 1, 1), ""), nil

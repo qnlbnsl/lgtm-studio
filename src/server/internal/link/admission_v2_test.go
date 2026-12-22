@@ -34,8 +34,10 @@ const (
 )
 
 func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			for _, tc := range []struct {
 				name      string
 				revision  uint32
@@ -119,6 +121,7 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 					code: connect.CodeFailedPrecondition, sentence: openUnknown, reason: "unknown_machine"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					logs := new(handshakeLog)
 					f := newHandshakeFixture(t, handshakeFixtureOptions{logger: slog.New(slog.NewTextHandler(logs, nil))})
 					m, key := f.register(t, "revision three peer")
@@ -189,6 +192,7 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 				})
 			}
 			t.Run("ScriptedProcessRepeatsItsPair", func(t *testing.T) {
+				t.Parallel()
 				f := newHandshakeFixture(t, handshakeFixtureOptions{})
 				server := machinetest.NewServer(t, f.route(), 5*time.Second)
 				client := linkv1connect.NewLinkServiceClient(handshakeHTTPClient(t), server.URL, protocol.options...)
@@ -234,6 +238,7 @@ func TestRevisionThreeProofAndRunAdmission(t *testing.T) {
 				finishAdmissionPeer(t, s)
 			})
 			t.Run("ScriptedPeerExpectsRevisionFour", func(t *testing.T) {
+				t.Parallel()
 				testScriptedPeerWelcomeRevision(t, protocol.options)
 			})
 		})
@@ -295,6 +300,7 @@ func testScriptedPeerWelcomeRevision(t *testing.T, options []connect.ClientOptio
 		{"RefusesRevisionFour", 4, "The server did not send a revision 5 Welcome."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			peer := &welcomeRevisionPeer{key: serverKey, machine: machinePublic, revision: tc.revision, hello: make(chan *linkv1.Hello, 1)}
 			mux := http.NewServeMux()
 			mux.Handle(linkv1connect.NewLinkServiceHandler(peer))
@@ -346,7 +352,9 @@ func requireRevisionRefusalTrailer(t *testing.T, s *openClientStream) {
 }
 
 func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("PendingRun", func(t *testing.T) {
+		t.Parallel()
 		f := newHandshakeFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "pending run")
 		seedAdmissionMark(t, f, m.ID, 5)
@@ -402,6 +410,7 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 	})
 
 	t.Run("EqualReadyBoundary", func(t *testing.T) {
+		t.Parallel()
 		f := newHandshakeFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "equal ready boundary")
 		seedAdmissionMark(t, f, m.ID, 5)
@@ -415,6 +424,7 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 		}
 		for _, phase := range []string{"BeforeRestart", "AfterRestart"} {
 			t.Run(phase, func(t *testing.T) {
+				// Serial. The cases advance the same machine session.
 				if phase == "AfterRestart" {
 					f = restartAdmissionFixture(t, f)
 					client = f.wire(t, handshakeWireOptions{})
@@ -429,6 +439,7 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 	})
 
 	t.Run("StagedWatermark", func(t *testing.T) {
+		t.Parallel()
 		f := newHandshakeFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "staged watermark")
 		f.approve(t, m.ID)
@@ -469,6 +480,7 @@ func TestRunAdmissionPersistsAcrossRestart(t *testing.T) {
 }
 
 func testAdmissionCallbacks(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "admission callbacks")
 	seedAdmissionMark(t, f, m.ID, 5)

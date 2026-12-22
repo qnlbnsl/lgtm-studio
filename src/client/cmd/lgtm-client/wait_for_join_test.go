@@ -10,6 +10,7 @@ import (
 
 // The service of a machine that is not joined yet waits quietly instead of failing (issue 1661).
 func TestRunWaitsForJoinWithItsFlag(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_CLIENT_STATE_DIR", commandStateDir(t))
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -44,6 +45,7 @@ func finishHubWelcome(t *testing.T, h *Hub, handle *Handle) {
 }
 
 func TestHubHoldsOnlyExactLiveStream(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	if h.Holds("machine", "a") {
 		t.Fatal("A missing handle was held.")
@@ -77,6 +79,7 @@ func TestHubHoldsOnlyExactLiveStream(t *testing.T) {
 }
 
 func TestOlderGenerationCannotReplaceNewer(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	b, _, _ := trackHubStream(t, h, "b")
@@ -104,6 +107,7 @@ func TestOlderGenerationCannotReplaceNewer(t *testing.T) {
 }
 
 func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, _, _ := trackHubStream(t, h, "a")
 	b, _, _ := trackHubStream(t, h, "b")
@@ -150,7 +154,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if checkCanceled.Result() == nil {
 			t.Error("A canceled, unpublished candidate started Welcome.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("A canceled candidate did not leave the occupied machine gate.")
 	}
 
@@ -166,7 +170,7 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if other.Result() != nil {
 			t.Error("An unrelated admission failed while the first machine was committing.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("An unresolved admission blocked a different machine.")
 	}
 
@@ -187,12 +191,13 @@ func TestHubFirstWriteAndAdmissionOrder(t *testing.T) {
 		if admittedC.Result() != nil {
 			t.Fatal("Admission failed during a held transport write.")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("The first-write permit held the admission gate across the transport.")
 	}
 }
 
 func TestHubUnknownCommitStopsOlderHandle(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	publishHubStream(t, h, a, 1)
@@ -215,6 +220,7 @@ func TestHubUnknownCommitStopsOlderHandle(t *testing.T) {
 }
 
 func TestHubWakeCoalesces(t *testing.T) {
+	t.Parallel()
 	h := NewHub()
 	a, ctxA, _ := trackHubStream(t, h, "a")
 	publishHubStream(t, h, a, 1)
@@ -237,7 +243,7 @@ func TestHubWakeCoalesces(t *testing.T) {
 	}()
 	select {
 	case <-woke:
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		select {
 		case <-a.Wake():
 		default:
@@ -282,7 +288,7 @@ func TestHubWakeCoalesces(t *testing.T) {
 	})
 	select {
 	case <-removed.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("Wake or removal waited for the machine's admission gate.")
 	}
 	release()

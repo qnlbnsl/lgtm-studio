@@ -19,6 +19,7 @@ func policyStart() *linkv1.StartAgent {
 }
 
 func TestModelPolicyRejectsBeforeLaunch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		change func(*linkv1.StartAgent)
@@ -37,6 +38,7 @@ func TestModelPolicyRejectsBeforeLaunch(t *testing.T) {
 		{"different mode", func(s *linkv1.StartAgent) { s.LaunchPolicy.Placement.RunMode = "interactive" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := policyStart()
 			tc.change(s)
 			if validateModelPolicy(s) == nil {
@@ -47,6 +49,7 @@ func TestModelPolicyRejectsBeforeLaunch(t *testing.T) {
 }
 
 func TestModelPolicyObservationsAreSeparate(t *testing.T) {
+	t.Parallel()
 	s := policyStart()
 	if err := validateModelPolicy(s); err != nil {
 		t.Fatal(err)
@@ -64,6 +67,7 @@ func TestModelPolicyObservationsAreSeparate(t *testing.T) {
 }
 
 func TestModelPolicyChecksFetchedCredentialRevision(t *testing.T) {
+	t.Parallel()
 	s := policyStart()
 	s.SignInId = proto.String("studio-account")
 	s.LaunchPolicy.Placement.SignInId = "studio-account"
@@ -80,6 +84,7 @@ func TestModelPolicyChecksFetchedCredentialRevision(t *testing.T) {
 }
 
 func TestGovernedSessionRetainsFirstObservedDrift(t *testing.T) {
+	t.Parallel()
 	s := &acpSession{}
 	s.setModelPolicy(policyStart())
 	if err := s.recordGovernedChoices(acpCurrentChoices{model: "gpt-6-luna", effort: "high"}); err == nil {
@@ -92,6 +97,7 @@ func TestGovernedSessionRetainsFirstObservedDrift(t *testing.T) {
 }
 
 func TestGovernedPolicyChecksLatestConfigurationBeforePrompt(t *testing.T) {
+	t.Parallel()
 	s := &acpSession{}
 	s.choices.configure(acpConfig{Current: "gpt-6-luna"}, acpConfig{Current: "high"})
 	if err := s.setModelPolicy(policyStart()); err == nil {
@@ -103,6 +109,7 @@ func TestGovernedPolicyChecksLatestConfigurationBeforePrompt(t *testing.T) {
 }
 
 func TestModelPolicyFixedEffortRequiresVerifiedCeiling(t *testing.T) {
+	t.Parallel()
 	s := policyStart()
 	s.EffortId = proto.String("fixed")
 	s.LaunchPolicy.NormalizedEffort = v1.ModelEffort_MODEL_EFFORT_FIXED
@@ -125,6 +132,7 @@ func TestModelPolicyFixedEffortRequiresVerifiedCeiling(t *testing.T) {
 }
 
 func TestGovernedACPConfigurationDriftStopsFutureInput(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	update := acpFields{"method": "session/update", "params": acpFields{"sessionId": acpFixtureSession, "update": acpFields{"sessionUpdate": "config_option_update", "configOptions": acpFixtureConfig("auto", "remote", "high")}}}
 	f := build.start(t, acpAutoScript().turn(acpFixtureGoal).frame(update))
@@ -163,6 +171,7 @@ func TestGovernedACPConfigurationDriftStopsFutureInput(t *testing.T) {
 
 // The launch contract names the canonical model. The pinned adapter still receives its alias.
 func TestGovernedClaudeAliasConfiguration(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
 		name, version, offered string
@@ -174,6 +183,7 @@ func TestGovernedClaudeAliasConfiguration(t *testing.T) {
 		{"exact identifier", "0.114.0", "claude-opus-5-5", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			config := func(mode, model string) []acpFields {
 				c := acpFixtureConfig(mode, model, "medium")
 				c[1] = acpSelect("model", "model", model, acpChoice("default", "Default"), acpChoice(tc.offered, "Opus 5.5"))
@@ -223,6 +233,7 @@ func TestGovernedClaudeAliasConfiguration(t *testing.T) {
 }
 
 func TestOwnerChatUsesAdvertisedOptionVerbatim(t *testing.T) {
+	t.Parallel()
 	const id = "provider/preview-v9"
 	start := &linkv1.StartAgent{Harness: "claude", ModelId: proto.String(id), EffortId: proto.String("medium"), OwnerAccountRevision: 1,
 		SignInId: proto.String("019b0000-0000-7000-8000-000000000002"), PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW}

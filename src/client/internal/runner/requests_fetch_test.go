@@ -11,6 +11,7 @@ import (
 // no address. The runner reports it as Fetch without a subject, so the owner is asked and no rule
 // for a host can answer it. Before, the runner refused it by itself.
 func TestRequestFetchWithoutHost(t *testing.T) {
+	t.Parallel()
 	session, _ := requestTestSession(t, claudeHarness)
 	options := requestTestOptions("allow-once", "allow_once", "reject", "reject_once")
 	for _, tc := range []struct{ name, input string }{
@@ -18,6 +19,7 @@ func TestRequestFetchWithoutHost(t *testing.T) {
 		{"address_without_a_host", `{"url":"file:///etc/hosts"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases use the same session.
 			request := requestTestPermission(t, `{"sessionId":"s","toolCall":{"toolCallId":"toolu_ws","title":"Web search","rawInput":`+
 				tc.input+`},"options":`+options+`}`)
 			asked, held := session.describePermission(&request, requestCall{kind: "fetch"},

@@ -187,11 +187,13 @@ func (w retireWorker) stop(t *testing.T, cancel func()) {
 }
 
 func TestProjectReceiptRetention(t *testing.T) {
+	t.Parallel()
 	t.Run("open and terminal keys survive their retention", testRetirementKeepsKeys)
 	t.Run("equal timestamps across a cohort", testRetirementStampCohort)
 }
 
 func testRetirementKeepsKeys(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	clock := newRetireClock(t, f)
@@ -296,6 +298,7 @@ UPDATE folder_operations SET state = 'failed', failure = 'machine_removed', rete
 }
 
 func testRetirementStampCohort(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	clock := newRetireClock(t, f)
 	db := openOperationStore(t, clock.config)
@@ -331,14 +334,27 @@ SELECT NOT EXISTS (SELECT FROM folder_operations) AND NOT EXISTS (SELECT FROM re
 }
 
 func TestProjectReplayRetirementRace(t *testing.T) {
+	t.Parallel()
 	t.Run("replay wins the receipt lock", testReplayWinsRetirement)
 	t.Run("retirement wins the receipt lock", testRetirementWinsReplay)
 	t.Run("two retirement workers delete once", testConcurrentRetirement)
 	t.Run("shutdown cancels the active delete", testRetirementShutdown)
-	t.Run("receipt delete fault rolls back both rows", func(t *testing.T) { testRetirementDeleteFault(t, "receipts") })
-	t.Run("operation delete fault rolls back both rows", func(t *testing.T) { testRetirementDeleteFault(t, "folder_operations") })
-	t.Run("lost reply for committed retirement", func(t *testing.T) { testRetirementLostCommit(t, false) })
-	t.Run("lost reply for rolled-back retirement", func(t *testing.T) { testRetirementLostCommit(t, true) })
+	t.Run("receipt delete fault rolls back both rows", func(t *testing.T) {
+		t.Parallel()
+		testRetirementDeleteFault(t, "receipts")
+	})
+	t.Run("operation delete fault rolls back both rows", func(t *testing.T) {
+		t.Parallel()
+		testRetirementDeleteFault(t, "folder_operations")
+	})
+	t.Run("lost reply for committed retirement", func(t *testing.T) {
+		t.Parallel()
+		testRetirementLostCommit(t, false)
+	})
+	t.Run("lost reply for rolled-back retirement", func(t *testing.T) {
+		t.Parallel()
+		testRetirementLostCommit(t, true)
+	})
 	t.Run("a missing held receipt is reported", testRetirementMissingReceipt)
 }
 
@@ -399,6 +415,7 @@ WHERE datname = current_database() AND application_name = $1
 }
 
 func testReplayWinsRetirement(t *testing.T) {
+	t.Parallel()
 	f, clock, op, want := matureRetireFixture(t)
 	f.disconnect(t)
 	replayConfig := f.config.Copy()
@@ -486,6 +503,7 @@ SELECT coalesce((SELECT pid FROM pg_stat_activity
 }
 
 func testRetirementWinsReplay(t *testing.T) {
+	t.Parallel()
 	f, clock, op, _ := matureRetireFixture(t)
 	f.disconnect(t)
 	release := holdRetireDelete(t, f)
@@ -558,6 +576,7 @@ func retireReconnect(t *testing.T, f *operationFixture) *link.State {
 }
 
 func testConcurrentRetirement(t *testing.T) {
+	t.Parallel()
 	f, clock, op, _ := matureRetireFixture(t)
 	release := holdRetireDelete(t, f)
 	defer release()
@@ -600,6 +619,7 @@ func testConcurrentRetirement(t *testing.T) {
 }
 
 func testRetirementShutdown(t *testing.T) {
+	t.Parallel()
 	f, clock, op, want := matureRetireFixture(t)
 	release := holdRetireDelete(t, f)
 	defer release()
@@ -704,6 +724,7 @@ func requireRetireDiagnostic(t *testing.T, err error, op retireOperation) {
 }
 
 func testRetirementMissingReceipt(t *testing.T) {
+	t.Parallel()
 	f, clock, first, _ := matureRetireFixture(t)
 	db := openOperationStore(t, clock.config)
 	s := f.service(t, db, f.state)

@@ -25,8 +25,15 @@ import (
 )
 
 func TestRunBarrierDoesNotUseCommandPermit(t *testing.T) {
-	t.Run("PendingRun", func(t *testing.T) { testRunBarrierPermits(t, false) })
-	t.Run("PendingReconnect", func(t *testing.T) { testRunBarrierPermits(t, true) })
+	t.Parallel()
+	t.Run("PendingRun", func(t *testing.T) {
+		t.Parallel()
+		testRunBarrierPermits(t, false)
+	})
+	t.Run("PendingReconnect", func(t *testing.T) {
+		t.Parallel()
+		testRunBarrierPermits(t, true)
+	})
 	t.Run("EmptyPrefixAndReadyReconnect", testEmptyRunPrefix)
 	t.Run("ClaimFence", testGatedClaim)
 	t.Run("SendFence", testGatedSend)
@@ -180,6 +187,7 @@ func runGateSlots(s *Service, machineID string) (used int, waiting bool) {
 }
 
 func testEmptyRunPrefix(t *testing.T) {
+	t.Parallel()
 	permits := newRunGatePermitHolds()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: Seams{BeforeCommandSend: permits.beforeSend}})
 	f.svc.streaming.options.Commands = f.state
@@ -237,6 +245,7 @@ func pendingCommandFixture(t *testing.T) (*presenceFixture, string, string, clai
 }
 
 func testGatedClaim(t *testing.T) {
+	t.Parallel()
 	f, machine, stream, row := pendingCommandFixture(t)
 	want := commandCursor{lastSeq: 71, scanHead: fixtureStreamID(t), deferredScan: 73}
 	cursor := want
@@ -251,6 +260,7 @@ func testGatedClaim(t *testing.T) {
 }
 
 func testGatedSend(t *testing.T) {
+	t.Parallel()
 	f, machine, stream, row := pendingCommandFixture(t)
 	storetest.Exec(t, f.obs, "UPDATE link_commands SET sent_stream_id = $2, attempt = 2 WHERE id = $1", row.id, stream)
 	command := proto.CloneOf(row.action)
@@ -267,6 +277,7 @@ func testGatedSend(t *testing.T) {
 }
 
 func TestWaitingReplayAcknowledgesBeforeStanding(t *testing.T) {
+	t.Parallel()
 	t.Run("ApproveAtConsumedEvent", testWaitingReplayApproval)
 	t.Run("Gap", testWaitingReplayGap)
 }
@@ -302,6 +313,7 @@ func (w *runGateAckWriter) FlushError() error {
 }
 
 func testWaitingReplayApproval(t *testing.T) {
+	t.Parallel()
 	var flushed atomic.Bool
 	var earlyClaimReads atomic.Int32
 	advances := make(chan uint64, 8)
@@ -423,6 +435,7 @@ func testWaitingReplayApproval(t *testing.T) {
 }
 
 func testWaitingReplayGap(t *testing.T) {
+	t.Parallel()
 	var observes atomic.Int32
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: Seams{
 		BeforeEventAck: func(context.Context, string, uint64) { observes.Add(1) },
@@ -448,12 +461,19 @@ func requireRunGateFacts(t *testing.T, f *handshakeFixture, machineID, want stri
 }
 
 func TestReadyRunNoticeIsTransactional(t *testing.T) {
+	t.Parallel()
 	t.Run("FactsAndReadyRollback", testRunReadyRollback)
 	t.Run("LatestAdmittedRun", testLatestAdmittedRun)
 	t.Run("AdmissionOrder", testRunReadyAdmission)
 	t.Run("AdmissionEnqueuesBehindBarrier", testEnqueueWhileRunPending)
-	t.Run("ReplacementWhileAckHeld", func(t *testing.T) { testStaleReplayAck(t, false) })
-	t.Run("RemovalWhileAckHeld", func(t *testing.T) { testStaleReplayAck(t, true) })
+	t.Run("ReplacementWhileAckHeld", func(t *testing.T) {
+		t.Parallel()
+		testStaleReplayAck(t, false)
+	})
+	t.Run("RemovalWhileAckHeld", func(t *testing.T) {
+		t.Parallel()
+		testStaleReplayAck(t, true)
+	})
 	t.Run("PrecommitFaultAndReplay", testReplayPrecommitFault)
 }
 
@@ -466,6 +486,7 @@ type readyRunObservation struct {
 }
 
 func testRunReadyRollback(t *testing.T) {
+	t.Parallel()
 	var failHook atomic.Bool
 	var observedAcks atomic.Int32
 	seen := make(chan readyRunObservation, 8)
@@ -578,6 +599,7 @@ func testRunReadyRollback(t *testing.T) {
 }
 
 func testLatestAdmittedRun(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, _ := f.register(t, "latest pending run")
 	seedAdmissionMark(t, f, m.ID, 5)
@@ -601,6 +623,7 @@ func testLatestAdmittedRun(t *testing.T) {
 }
 
 func testRunReadyAdmission(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "ready on admission")
 	seedAdmissionMark(t, f, m.ID, 5)
@@ -640,6 +663,7 @@ func testRunReadyAdmission(t *testing.T) {
 }
 
 func testEnqueueWhileRunPending(t *testing.T) {
+	t.Parallel()
 	finalHeld := make(chan struct{}, 1)
 	release, resume := storetest.Signal(t)
 	defer resume()
@@ -754,6 +778,7 @@ func testStaleReplayAck(t *testing.T, removed bool) {
 }
 
 func testReplayPrecommitFault(t *testing.T) {
+	t.Parallel()
 	var inject atomic.Bool
 	var observedAcks atomic.Int32
 	inject.Store(true)

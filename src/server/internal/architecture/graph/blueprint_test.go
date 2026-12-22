@@ -27,6 +27,7 @@ func blueprintPlan() *lgtmv1.ArchitecturePlan {
 }
 
 func TestABlueprintIsCheckedForStructureAndNotForPaths(t *testing.T) {
+	t.Parallel()
 	if problems, _ := CheckBlueprint(blueprintPlan()); len(problems) > 0 {
 		t.Fatalf("A sound blueprint was refused: %v", problems)
 	}
@@ -52,6 +53,7 @@ func TestABlueprintIsCheckedForStructureAndNotForPaths(t *testing.T) {
 }
 
 func TestEveryCardOfABlueprintIsPlanned(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{ID: "bp", Scan: BlueprintScan(), Plan: blueprintPlan(), AgentReviewed: true, Blueprint: true})
 	if err != nil {
 		t.Fatal(err)

@@ -293,13 +293,16 @@ const (
 )
 
 func TestLinkSigningKeyPersistence(t *testing.T) {
+	t.Parallel()
 	t.Run("fingerprint", func(t *testing.T) {
+		t.Parallel()
 		pub := ed25519.NewKeyFromSeed(fixtureSeed[:]).Public().(ed25519.PublicKey)
 		if vault.SigningKeyFingerprint(pub) != fingerprint(fixtureSeed) {
 			t.Error("SigningKeyFingerprint must return lowercase hexadecimal SHA-256 of the raw public key.")
 		}
 	})
 	t.Run("create_and_restart", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		state := &persistedKey{}
 		wire := startWireVault(t, nil, state.key)
@@ -322,6 +325,7 @@ func TestLinkSigningKeyPersistence(t *testing.T) {
 		}
 	})
 	t.Run("shared_fixture", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		address, file := vaulttest.Start(t, fixtureSeed)
 		identity, err := vault.LoadLinkIdentity(t.Context(), s, openClient(t, address, file), true)
@@ -330,6 +334,7 @@ func TestLinkSigningKeyPersistence(t *testing.T) {
 }
 
 func TestLinkSigningKeyCreateRace(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name         string
 		conflictCode int
@@ -341,6 +346,7 @@ func TestLinkSigningKeyCreateRace(t *testing.T) {
 		{name: "lost_success_reply", conflictCode: http.StatusBadRequest, dropWinner: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			firstStore, secondStore := newVaultStore(t), newVaultStore(t)
 			var mu sync.Mutex
 			firstReads := make(map[string]bool)
@@ -436,6 +442,7 @@ func TestLinkSigningKeyCreateRace(t *testing.T) {
 		})
 	}
 	t.Run("denied_and_still_absent", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		wire := startWireVault(t, nil, func(w http.ResponseWriter, r *http.Request, _ wireRequest) {
 			if r.Method == http.MethodPost {
@@ -462,11 +469,13 @@ func dropReply(t *testing.T, w http.ResponseWriter) {
 }
 
 func TestOpenBaoLeaseAndFailures(t *testing.T) {
+	t.Parallel()
 	t.Run("credential_and_address", testOpenValidation)
 	t.Run("lease_refresh", testLeaseRefresh)
 	t.Run("expired_lease", testExpiredLease)
 
 	t.Run("login_refused", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		wire := startWireVault(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 			w.WriteHeader(http.StatusForbidden)
@@ -478,6 +487,7 @@ func TestOpenBaoLeaseAndFailures(t *testing.T) {
 	})
 
 	t.Run("nonpositive_lease", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		wire := startWireVault(t, func(w http.ResponseWriter, _ *http.Request, n int) {
 			replyLogin(w, n, 0)
@@ -490,6 +500,7 @@ func TestOpenBaoLeaseAndFailures(t *testing.T) {
 	t.Run("read_failures", testVaultReadFailures)
 	t.Run("redirects", testVaultRedirects)
 	t.Run("transport_refusal", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		// The held port never listens, so OpenBao refuses at it for the whole test.
 		address := "http://" + porttest.Hold(t).Address()
@@ -497,6 +508,7 @@ func TestOpenBaoLeaseAndFailures(t *testing.T) {
 		assertVaultFailure(t, identity, err)
 	})
 	t.Run("request_deadline", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		wire := startWireVault(t, nil, func(_ http.ResponseWriter, r *http.Request, _ wireRequest) {
 			<-r.Context().Done()
@@ -519,6 +531,7 @@ func unusedKey(w http.ResponseWriter, _ *http.Request, _ wireRequest) {
 }
 
 func testOpenValidation(t *testing.T) {
+	t.Parallel()
 	const loopback = "http://127.0.0.1:1"
 	for _, scenario := range []struct {
 		name string
@@ -538,6 +551,7 @@ func testOpenValidation(t *testing.T) {
 		{name: "owner_can_execute", body: credentials, mode: 0o700},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			mode := scenario.mode
 			if mode == 0 {
 				mode = 0o400
@@ -550,6 +564,7 @@ func testOpenValidation(t *testing.T) {
 		})
 	}
 	t.Run("directory", func(t *testing.T) {
+		t.Parallel()
 		assertOpenFailure(t, loopback, t.TempDir(), false)
 	})
 	for _, scenario := range []struct {
@@ -565,6 +580,7 @@ func testOpenValidation(t *testing.T) {
 		{name: "private_address", addr: "http://10.2.3.4:8200", optIn: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			assertOpenFailure(t, scenario.addr, credentialFile(t, credentials, 0o400), scenario.optIn)
 		})
 	}
@@ -591,6 +607,7 @@ func assertOpenFailure(t *testing.T, addr, file string, optIn bool) {
 }
 
 func testLeaseRefresh(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name  string
 		lease int
@@ -600,6 +617,7 @@ func testLeaseRefresh(t *testing.T) {
 		{name: "lease_includes_login_time", lease: 62, delay: 2250 * time.Millisecond},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			s := newVaultStore(t)
 			state := &persistedKey{seed: fixtureSeed, version: 7}
 			wire := startWireVault(t, func(w http.ResponseWriter, r *http.Request, n int) {
@@ -646,6 +664,7 @@ func testLeaseRefresh(t *testing.T) {
 }
 
 func testExpiredLease(t *testing.T) {
+	t.Parallel()
 	s := newVaultStore(t)
 	state := &persistedKey{seed: fixtureSeed, version: 1}
 	wire := startWireVault(t, func(w http.ResponseWriter, _ *http.Request, n int) {
@@ -666,6 +685,7 @@ func testExpiredLease(t *testing.T) {
 }
 
 func testVaultReadFailures(t *testing.T) {
+	t.Parallel()
 	encoded := base64.StdEncoding.EncodeToString(fixtureSeed[:])
 	document := func(seed string, version int) string {
 		return fmt.Sprintf(`{"data":{"data":{"private_seed_b64":%q},"metadata":{"version":%d}}}`, seed, version)
@@ -689,6 +709,7 @@ func testVaultReadFailures(t *testing.T) {
 		{name: "oversized_after_object", status: http.StatusOK, body: document(encoded, 1) + strings.Repeat(" ", 64<<10)},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			s := newVaultStore(t)
 			wire := startWireVault(t, nil, func(w http.ResponseWriter, _ *http.Request, _ wireRequest) {
 				w.WriteHeader(scenario.status)
@@ -702,8 +723,10 @@ func testVaultReadFailures(t *testing.T) {
 }
 
 func testVaultRedirects(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"login", "read"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
 			s := newVaultStore(t)
 			destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				t.Error("OpenBao requests must never follow a redirect.")

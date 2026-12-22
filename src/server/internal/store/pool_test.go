@@ -183,6 +183,7 @@ func poolLeakText(err error) []string {
 }
 
 func TestDatabasesAreIsolated(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("LGTM_TEST_POSTGRES is not set; run through deploy/test/with-postgres.sh")
 	}
@@ -193,6 +194,7 @@ func TestDatabasesAreIsolated(t *testing.T) {
 	barrier.Add(2)
 
 	t.Run("group", func(t *testing.T) {
+		// Serial. The parent checks the database names after this group returns.
 		for _, want := range []string{"value-from-the-first-database", "value-from-the-second-database"} {
 			t.Run(want, func(t *testing.T) {
 				t.Parallel()
@@ -276,6 +278,7 @@ func TestDatabasesAreIsolated(t *testing.T) {
 }
 
 func TestTransactionsReleaseConnection(t *testing.T) {
+	t.Parallel()
 	s, cfg, obs := poolOpen(t, "release")
 	ctx := context.Background()
 	if _, err := obs.Exec(ctx, "CREATE TABLE items (id text PRIMARY KEY)"); err != nil {
@@ -301,6 +304,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 
 	// Twelve repetitions exceed the eight connections of the pool, so a leak shows.
 	t.Run("cancel in callback", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		for i := range 12 {
 			callCtx, cancel := context.WithCancel(ctx)
 			err := s.withWrite(callCtx, func(ctx context.Context, tx transaction) error {
@@ -319,6 +323,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 	})
 
 	t.Run("panic in callback", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		for i := range 12 {
 			func() {
 				defer func() { _ = recover() }()
@@ -334,6 +339,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 	})
 
 	t.Run("read transaction refuses writes", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := s.Read(ctx, func(ctx context.Context, tx *ReadTx) error {
 			_, err := tx.Exec(ctx, "INSERT INTO items (id) VALUES ('read-only')")
 			return err
@@ -349,6 +355,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 	})
 
 	t.Run("refused connection returns no store", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		// The held port never listens, so PostgreSQL refuses at it for the whole test.
 		port := porttest.Hold(t).Number()
 		refused := cfg.Copy()
@@ -368,6 +375,7 @@ func TestTransactionsReleaseConnection(t *testing.T) {
 }
 
 func TestWritersCannotStarveReaders(t *testing.T) {
+	t.Parallel()
 	s, _, obs := poolOpen(t, "starve")
 	const gateKey int64 = 841941100777
 	key := storetest.BigintKey(gateKey)
@@ -381,6 +389,7 @@ func TestWritersCannotStarveReaders(t *testing.T) {
 	}
 
 	t.Run("cancelled waiter returns its connection", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		release := storetest.HoldAdvisoryGate(t, obs, gateKey)
 		defer release()
 		callCtx, cancel := context.WithCancel(ctx)
@@ -403,6 +412,7 @@ func TestWritersCannotStarveReaders(t *testing.T) {
 	})
 
 	t.Run("eight writers on an eight-connection pool", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		release := storetest.HoldAdvisoryGate(t, obs, gateKey)
 		defer release()
 		start := time.Now()
@@ -476,6 +486,7 @@ func (p *poolSpy) lookup(table map[string][]string) func(context.Context, string
 }
 
 func TestOpenRefusesPlainRemote(t *testing.T) {
+	t.Parallel()
 	const password = "fixture-password-7731"
 	tests := []struct {
 		name     string
@@ -503,6 +514,7 @@ func TestOpenRefusesPlainRemote(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			cfg, err := pgxpool.ParseConfig(tc.dsn)
 			if err != nil {
 				t.Fatalf("the fixture connection string does not parse: %v", err)
@@ -548,6 +560,7 @@ func TestOpenRefusesPlainRemote(t *testing.T) {
 }
 
 func TestDatabaseErrorsHideValues(t *testing.T) {
+	t.Parallel()
 	s, cfg, obs := poolOpen(t, "hidevalues")
 	const secret = "fixture-secret-value-4417"
 	ctx := context.Background()
@@ -584,6 +597,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	}
 
 	t.Run("check violation", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ($1, -1)", secret+"-new")
 			return err
@@ -599,6 +613,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("unique violation", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ($1, 1)", secret)
 			return err
@@ -611,6 +626,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("server rejects a value of the wrong type", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ('other', $1::text::integer)", secret)
 			return err
@@ -623,6 +639,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("driver cannot encode an argument", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "INSERT INTO records (id, amount) VALUES ('other', $1)", struct{ Value string }{secret})
 			return err
@@ -635,6 +652,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("connection closed mid-transaction", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			_, err := tx.Exec(ctx, "SELECT '"+secret+"', pg_terminate_backend(pg_backend_pid())")
 			return err
@@ -651,6 +669,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("callback wraps a SQLSTATE error", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := write(func(ctx context.Context, tx transaction) error {
 			return fmt.Errorf("while saving %s: %w", secret, &pgconn.PgError{
 				Code:           "23505",
@@ -667,6 +686,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("row iteration error in a read", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		err := s.Read(ctx, func(ctx context.Context, tx *ReadTx) error {
 			rows, err := tx.Query(ctx, "SELECT amount / (amount - 1), '"+secret+"' FROM records")
 			if err != nil {
@@ -685,6 +705,7 @@ func TestDatabaseErrorsHideValues(t *testing.T) {
 	})
 
 	t.Run("domain sentinel keeps its identity", func(t *testing.T) {
+		// Serial. The cases exercise the same connection pool.
 		sentinel := NewDomainError("The fixture request cannot be saved.")
 		if sentinel == nil {
 			t.Fatal("NewDomainError returned nil")
@@ -749,6 +770,7 @@ func (r *poolRecordingTB) Cleanup(f func()) {
 }
 
 func TestNewDatabaseRejectsWrongMaintenanceName(t *testing.T) {
+	// Serial. The test changes the process environment.
 	const password = "fixture-password-9902"
 	// The port is closed, so a fixture that dials before it checks the name cannot succeed either.
 	t.Setenv("LGTM_TEST_POSTGRES", "postgres://fixture_user:"+password+"@127.0.0.1:1/some_other_database?sslmode=disable")

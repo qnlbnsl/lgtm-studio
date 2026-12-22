@@ -18,9 +18,11 @@ import (
 )
 
 func TestOriginalScreen(t *testing.T) {
+	t.Parallel()
 	checkOriginalScreen(t, migrated.NewStore(t, "original_screen", projects.Migrations(), agents.Migrations(), board.Migrations(), Migrations()))
 }
 func TestSQLiteOriginalScreen(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "screen.db"))
 	if err != nil {
 		t.Fatal(err)

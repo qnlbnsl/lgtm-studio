@@ -11,6 +11,7 @@ import (
 )
 
 func TestNightlySettlementNotifiesOwnerAndLeadOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.now = time.Date(2026, 12, 4, 2, 0, 0, 0, time.UTC)
 	f.step(f.part.fireNightly(t.Context()))

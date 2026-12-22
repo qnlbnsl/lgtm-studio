@@ -14,6 +14,7 @@ import (
 // sprint until the product rounds and the owner's decisions are complete.
 // The reviewer reads the owner's exclusion from a new worker session.
 func TestPartThreeCRounds(t *testing.T) {
+	t.Parallel()
 	f := newPartThreeCFixture(t)
 	call := func(tool, result string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Tool: tool, Result: result, ArgumentsFile: result + "-args"})

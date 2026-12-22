@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 // Ignore normal output so these tests measure only the debug attachment.
@@ -75,12 +76,14 @@ func stalledServerDebugProducer(t *testing.T) *debuglog.ProcessProducer {
 }
 
 func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
+	// Serial. The allocation measurement covers the whole process.
 	for _, source := range []string{
 		"record", "handler", "nested record", "nested handler", "many record strings", "many handler strings",
 		"substring", "key", "group name", "message substring",
 		"opaque record", "opaque handler",
 	} {
 		t.Run(source, func(t *testing.T) {
+			// Serial. The allocation measurement covers the whole process.
 			p := stalledServerDebugProducer(t)
 			logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}, p: p})
 			// Two collections release formatting buffers held in standard-library pools.
@@ -144,6 +147,7 @@ func TestServerDebugStalledCollectorBoundsAttributeMemory(t *testing.T) {
 }
 
 func TestServerDebugLargeStringAttributeHasBoundedCallerCost(t *testing.T) {
+	// Serial. The allocation measurement covers the whole process.
 	value := strings.Repeat("x", 128<<20)
 	logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}})
 	runtime.GC()
@@ -156,7 +160,7 @@ func TestServerDebugLargeStringAttributeHasBoundedCallerCost(t *testing.T) {
 	runtime.KeepAlive(value)
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("capture returned in %v and allocated %d bytes", elapsed, allocated)
-	if elapsed > 250*time.Millisecond {
+	if elapsed > testtime.Prompt(t, 250*time.Millisecond) {
 		t.Errorf("capture exceeded the logging heartbeat: %v", elapsed)
 	}
 	if allocated > 4*debuglog.CaptureBytes {
@@ -165,6 +169,7 @@ func TestServerDebugLargeStringAttributeHasBoundedCallerCost(t *testing.T) {
 }
 
 func TestServerDebugDeepGroupsUseSlogFormatting(t *testing.T) {
+	t.Parallel()
 	p := stalledServerDebugProducer(t)
 	var calls atomic.Int64
 	attr := slog.Any("leaf", debugLogValueFunc(func() slog.Value {
@@ -191,8 +196,10 @@ func TestServerDebugDeepGroupsUseSlogFormatting(t *testing.T) {
 }
 
 func TestServerDebugMasksBeforeTruncation(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"message", "record", "handler", "key", "group"} {
 		t.Run(source, func(t *testing.T) {
+			t.Parallel()
 			const session = "0123456789abcdef0123456789abcdef"
 			const secret = "synthetic-boundary-credential"
 			dir := filepath.Join(t.TempDir(), "logs")
@@ -280,6 +287,7 @@ func (h consumingDebugHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem(t *testing.T) {
+	t.Parallel()
 	var data bytes.Buffer
 	h := (&debugServerHandler{normal: consumingDebugHandler{}, json: slog.NewJSONHandler(&data, nil)}).WithAttrs([]slog.Attr{
 		slog.Group("outer", slog.String("payload", "original value")),
@@ -293,6 +301,7 @@ func TestServerDebugSnapshotsAttrsBeforeNormalHandlerConsumesThem(t *testing.T) 
 }
 
 func TestServerDebugAttributesFormatOnceOnCaller(t *testing.T) {
+	t.Parallel()
 	p := stalledServerDebugProducer(t)
 	logger := slog.New(&debugServerHandler{normal: discardDebugHandler{}, p: p})
 	var calls atomic.Int64
@@ -317,8 +326,10 @@ func TestServerDebugAttributesFormatOnceOnCaller(t *testing.T) {
 }
 
 func TestServerDebugWorkerBoundsFormattedAttributes(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"string", "any", "error", "log valuer"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			const session = "0123456789abcdef0123456789abcdef"
 			dir := filepath.Join(t.TempDir(), "logs")
 			collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
@@ -373,6 +384,7 @@ func TestServerDebugWorkerBoundsFormattedAttributes(t *testing.T) {
 }
 
 func TestTemporaryServerDebugIsOffByDefault(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	lookup := func(k string) (string, bool) { calls++; return "", false }
 	out, errout, close, err := installServerDebug(nil, lookup, io.Discard, io.Discard)
@@ -389,6 +401,7 @@ func TestTemporaryServerDebugIsOffByDefault(t *testing.T) {
 }
 
 func TestServerDebugMirrorsFullNormalOutputAndMasksConfiguredSecrets(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
 	c, err := debuglog.NewCollector(dir, map[string]string{"development": "test-token"}, debuglog.DefaultLimits())
@@ -452,6 +465,7 @@ func TestServerDebugMirrorsFullNormalOutputAndMasksConfiguredSecrets(t *testing.
 }
 
 func TestServerDebugPreservesStockDefaultLogger(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	const session = "0123456789abcdef0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "logs")
 	collector, err := debuglog.NewCollector(dir, map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())

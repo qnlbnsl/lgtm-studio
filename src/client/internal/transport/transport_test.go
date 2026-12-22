@@ -199,7 +199,9 @@ func wantRefused(t *testing.T, origin string, pin []byte, p *probe) error {
 }
 
 func TestOriginAndDialPolicy(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("accepted origins are canonical", func(t *testing.T) {
+		t.Parallel()
 		cases := []struct{ raw, want string }{
 			{"https://example.test", "https://example.test"},
 			{"HTTPS://Example.TEST", "https://example.test"},
@@ -248,6 +250,7 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	})
 
 	t.Run("explicit default port equals omitted port", func(t *testing.T) {
+		t.Parallel()
 		pairs := [][2]string{
 			{"https://example.test:443", "https://example.test"},
 			{"http://127.0.0.1:80", "http://127.0.0.1"},
@@ -317,6 +320,7 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	}
 
 	t.Run("rejected origins", func(t *testing.T) {
+		t.Parallel()
 		for _, raw := range rejected {
 			got, err := ParseOrigin(raw)
 			if err == nil {
@@ -326,6 +330,7 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	})
 
 	t.Run("no client for a rejected origin", func(t *testing.T) {
+		t.Parallel()
 		for _, raw := range rejected {
 			c, err := NewHTTPClient(raw, nil)
 			if err == nil {
@@ -335,6 +340,7 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	})
 
 	t.Run("pin and scheme must agree", func(t *testing.T) {
+		t.Parallel()
 		pin := make([]byte, 32)
 		if c, err := NewHTTPClient("http://127.0.0.1:9", pin); err == nil {
 			t.Errorf("plain loopback with a pin returned %v and no error, want an error", c)
@@ -351,18 +357,21 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	})
 
 	t.Run("plain IPv4 loopback uses HTTP/2", func(t *testing.T) {
+		t.Parallel()
 		p := &probe{}
 		origin := startPlain(t, "tcp4", "127.0.0.1:0", p)
 		wantServed(t, origin, nil, p)
 	})
 
 	t.Run("plain IPv6 loopback uses HTTP/2", func(t *testing.T) {
+		t.Parallel()
 		p := &probe{}
 		origin := startPlain(t, "tcp6", "[::1]:0", p)
 		wantServed(t, origin, nil, p)
 	})
 
 	t.Run("localhost reaches an IPv4 loopback listener", func(t *testing.T) {
+		t.Parallel()
 		if _, err := net.LookupHost("localhost"); err != nil {
 			t.Skipf("localhost does not resolve: %v", err)
 		}
@@ -373,6 +382,7 @@ func TestOriginAndDialPolicy(t *testing.T) {
 	})
 
 	t.Run("no environment proxy", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		var accepted atomic.Int32
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -419,7 +429,9 @@ func TestOriginAndDialPolicy(t *testing.T) {
 }
 
 func TestPinnedTransport(t *testing.T) {
+	t.Parallel()
 	t.Run("correct pin reaches the handler over HTTP/2", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, key, p)
@@ -427,6 +439,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("correct pin for a host name", func(t *testing.T) {
+		t.Parallel()
 		if _, err := net.LookupHost("localhost"); err != nil {
 			t.Skipf("localhost does not resolve: %v", err)
 		}
@@ -438,6 +451,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("wrong pin sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key, other := newKey(t), newKey(t)
 		p := &probe{}
 		origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, key, p)
@@ -448,6 +462,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("pin of the whole certificate is not the key pin", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		der := selfSigned(t, validSpec(key))
@@ -457,6 +472,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("missing pin sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, key, p)
@@ -465,6 +481,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("pin of the wrong length sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, key, p)
@@ -474,6 +491,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("expired leaf sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		spec := validSpec(key)
@@ -484,6 +502,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("leaf that is not yet valid sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		spec := validSpec(key)
@@ -494,6 +513,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("wrong host name sends nothing", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		p := &probe{}
 		spec := validSpec(key)
@@ -504,6 +524,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("wrong host name for a named origin sends nothing", func(t *testing.T) {
+		t.Parallel()
 		if _, err := net.LookupHost("localhost"); err != nil {
 			t.Skipf("localhost does not resolve: %v", err)
 		}
@@ -518,6 +539,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("pinned key in another chain position does not count", func(t *testing.T) {
+		t.Parallel()
 		caKey, leafKey := newKey(t), newKey(t)
 		caSpec := validSpec(caKey)
 		caSpec.dns, caSpec.ips = nil, nil
@@ -562,6 +584,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("renewed leaf with the same key is accepted", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		pin := pinOf(t, key)
 
@@ -579,6 +602,7 @@ func TestPinnedTransport(t *testing.T) {
 	})
 
 	t.Run("a redirect cannot make a second handler run", func(t *testing.T) {
+		t.Parallel()
 		key := newKey(t)
 		der := selfSigned(t, validSpec(key))
 		pin := pinOf(t, key)

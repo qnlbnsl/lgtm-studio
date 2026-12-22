@@ -18,6 +18,7 @@ import (
 )
 
 func TestMalformedJoinRedactsSubmittedBytes(t *testing.T) {
+	t.Parallel()
 	const marker = "!this-is-not-a-real-join-credential!"
 	const message = "The link message broke a rule of the contract."
 	validBytes := base64.StdEncoding.EncodeToString(make([]byte, 32))
@@ -27,6 +28,7 @@ func TestMalformedJoinRedactsSubmittedBytes(t *testing.T) {
 
 	for _, field := range []string{"tokenSecret", "machinePublicKey"} {
 		t.Run(field, func(t *testing.T) {
+			t.Parallel()
 			fields := map[string]string{
 				"tokenId":          "00000000-0000-7000-8000-000000000001",
 				"tokenSecret":      validBytes,

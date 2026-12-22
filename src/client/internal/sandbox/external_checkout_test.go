@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlanHidesLinkedMainCheckoutFromReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	parent := filepath.Join(l.root, "external")
 	main := filepath.Join(parent, "checkout")

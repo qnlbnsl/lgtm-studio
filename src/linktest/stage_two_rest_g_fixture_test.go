@@ -74,7 +74,7 @@ type restGProduct struct {
 func buildRestGProduct(t *testing.T) restGProduct {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "product")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", path, "./testdata/product")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -240,7 +240,7 @@ func (f *restGFixture) watchPreviews(t *testing.T, request *webv1.WatchPreviewsR
 // until waits for a list of previews that meets the condition, and returns it.
 func (w *restGWatch) until(t *testing.T, within time.Duration, what string, condition func([]*webv1.Preview) bool) []*webv1.Preview {
 	t.Helper()
-	deadline := time.After(within)
+	deadline := time.After(fixtureWait(t, within))
 	for {
 		w.mu.Lock()
 		received, latest, ended := w.received, w.latest, w.ended

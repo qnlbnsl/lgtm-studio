@@ -19,10 +19,13 @@ import (
 )
 
 func TestSprint5RequiredActionReportWaits(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, action := range []string{"description", "repository"} {
 		t.Run(action, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			for _, boundary := range []string{"higher_Welcome", "failed_attempt", "full_outbox_ack", "full_outbox_adoption"} {
 				t.Run(boundary, func(t *testing.T) {
+					// Serial. This case changes the shared commit setting.
 					synctest.Test(t, func(t *testing.T) {
 						testSprint5RequiredActionReportWaits(t, action, boundary)
 					})
@@ -224,8 +227,10 @@ func requireSprint5DurableActionReport(t *testing.T, store *Store, cmd *linkv1.C
 }
 
 func TestSprint5RunnerEvidenceFaultStopsOwner(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, phase := range []string{"admission", "execution"} {
 		t.Run(phase, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newSprint5Peer(t)
 				store := mustCreate(t, f.opts.Folder, StoreOptions{})
@@ -286,8 +291,10 @@ func TestSprint5RunnerEvidenceFaultStopsOwner(t *testing.T) {
 }
 
 func TestSprint5DescriptionRechecksClockBeforeStarting(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, state := range []string{"unavailable", "expired"} {
 		t.Run(state, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newSprint5Peer(t)
 				store := mustCreate(t, f.opts.Folder, StoreOptions{})
@@ -334,6 +341,7 @@ func TestSprint5DescriptionRechecksClockBeforeStarting(t *testing.T) {
 		})
 	}
 	t.Run("clock_lost_after_dispatch", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, testSprint5DescriptionClockAfterDispatch)
 	})
 }
@@ -407,6 +415,7 @@ func testSprint5DescriptionClockAfterDispatch(t *testing.T) {
 }
 
 func TestSprint5HeldReportWarnsOncePerPause(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newSprint5Peer(t)
 		store := mustCreate(t, f.opts.Folder, StoreOptions{})
@@ -494,8 +503,10 @@ func TestSprint5HeldReportWarnsOncePerPause(t *testing.T) {
 // filter's refresh runs under the numbering lock, after the emitter subscribed and before the
 // store checks its room.
 func TestSprint5RequiredReportKeepsSignalDuringRefusal(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, action := range []string{"description", "repository"} {
 		t.Run(action, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				testSprint5RequiredReportKeepsSignalDuringRefusal(t, action)
 			})

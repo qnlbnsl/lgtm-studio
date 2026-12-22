@@ -19,6 +19,7 @@ import (
 )
 
 func TestProjectAttachmentAliases(t *testing.T) {
+	t.Parallel()
 	firstWrite := make(chan int32, 1)
 	var heldFirst atomic.Bool
 	release, allowCommit := storetest.Signal(t)
@@ -156,6 +157,7 @@ func TestProjectAttachmentAliases(t *testing.T) {
 // folder's roots are compared only when both are known and not empty, and they must share one. The
 // remote is never compared; a usable reported remote that differs replaces the stored one.
 func TestProjectAttachmentIdentity(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	streamID := repositoryStreamID(t, f, f.machine)
 	owner := f.registerPeer(t, "Repository owner machine")
@@ -196,6 +198,7 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			saved, priorFolder := seedRepository(t, f, owner.ID, tc.saved)
 			before := readRepositoryCounts(t, f)
 			head := repositoryFeedHead(t, f)
@@ -243,6 +246,7 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 	// existing checkout added into it brings them, as a clone does, so that a merge into its main
 	// branch waits for the owner (M1 of the conformance review of repositories in full).
 	t.Run("TrackedRepositoryLearnsItsMainBranch", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		tracked, _ := seedRepository(t, f, owner.ID, configured)
 		f.exec(t, `UPDATE repositories SET main_branch = '', first_commit = NULL, root_commits = '{}', tracked = true,
     clone_link = 'https://example.test/Git/Shared.git' WHERE id = $1`, tracked.GetId())
@@ -259,6 +263,7 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 	})
 
 	t.Run("MissingTargetAndOwnership", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		owner, folder := seedRepository(t, f, f.machine, configured)
 		other, _ := seedRepository(t, f, f.machine, configured)
 		missing := projectMigrationID(t)
@@ -273,6 +278,7 @@ func TestProjectAttachmentIdentity(t *testing.T) {
 			{"DifferentKnownTarget", folder.GetResolvedPath(), other.GetId(), "folder_owned_elsewhere", "The folder is already saved for another repository.", connect.CodeAlreadyExists},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				op, caller := startRepositoryAdd(t, f, f.machine, new(tc.target), "~/reported")
 				seen := configured.report(op, tc.resolved)
 				if tc.code == connect.CodeAlreadyExists {
@@ -294,6 +300,7 @@ WHERE id = $1 AND repository_id = $2 AND machine_id = $3 AND resolved_path = $4)
 	})
 
 	t.Run("NotAGitRepositorySavesNothing", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		before := readRepositoryCounts(t, f)
 		head := repositoryFeedHead(t, f)
 		op, caller := startRepositoryAdd(t, f, f.machine, nil, "~/not git")
@@ -307,6 +314,7 @@ WHERE id = $1 AND repository_id = $2 AND machine_id = $3 AND resolved_path = $4)
 	})
 
 	t.Run("CredentialBearingOriginSavesNothing", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		const marker = "synthetic-attachment-credential"
 		before := readRepositoryCounts(t, f)
 		head := repositoryFeedHead(t, f)
@@ -326,6 +334,7 @@ WHERE id = $1 AND repository_id = $2 AND machine_id = $3 AND resolved_path = $4)
 }
 
 func TestProjectAttachmentRollback(t *testing.T) {
+	t.Parallel()
 	var fail atomic.Bool
 	var writes, acknowledgements atomic.Int32
 	controls := reportControls{

@@ -14,6 +14,7 @@ import (
 // what the owner set, a replay returns the first reply, and a machine that the server does not
 // know, a setting outside the enum, and an unknown project are refused.
 func TestLeadSettings(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)

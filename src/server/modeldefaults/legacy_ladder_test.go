@@ -6,6 +6,7 @@ import (
 )
 
 func TestOversizedStoredLadderIsAnInvalidChoice(t *testing.T) {
+	t.Parallel()
 	list := shipped(t)
 	key := Key{Builder, areas[0], Medium}
 	req := request(list, key)

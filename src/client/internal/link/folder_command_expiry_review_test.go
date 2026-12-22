@@ -11,8 +11,10 @@ import (
 )
 
 func TestFolderCommandHeldStartObserver(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, name := range []string{"expiry", "cancellation"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})

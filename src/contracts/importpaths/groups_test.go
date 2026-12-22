@@ -6,6 +6,7 @@ import (
 )
 
 func TestScannerOwnership(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ file, group, excluded string }{
 		{"main.go", "Root", "src"},
 		{"src/main.go", "src", "Root"},

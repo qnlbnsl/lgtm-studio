@@ -12,6 +12,7 @@ import (
 // The cap is the runner's memory minus 2 gibibytes, or 80 percent of it when that is less
 // (rule 64).
 func TestMemoryCapBytes(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the cap exists on Linux only")
 	}
@@ -31,6 +32,7 @@ func TestMemoryCapBytes(t *testing.T) {
 // An item that allocates past the cap of its part fails with "Ended at the memory cap", and the
 // other items of the part pass (rules 64 to 66). The cap is set small through the test option.
 func TestItemEndedAtMemoryCap(t *testing.T) {
+	t.Parallel()
 	env := append(testEnv(t), "XDG_RUNTIME_DIR="+envOrEmpty("XDG_RUNTIME_DIR"))
 	if !memoryCapSupported(context.Background(), env) {
 		t.Skip("this machine has no systemd user session that may set memory")
@@ -68,6 +70,7 @@ func TestItemEndedAtMemoryCap(t *testing.T) {
 
 // A runner whose cap is turned off reports no cap.
 func TestNoMemoryCapReported(t *testing.T) {
+	t.Parallel()
 	r := testRunner(t, t.TempDir(), nil, newRecorder(), nil)
 	if r.ScanTools(context.Background()).GetMemoryCap() {
 		t.Error("a runner without a cap reported one")

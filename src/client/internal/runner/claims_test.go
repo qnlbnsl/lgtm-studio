@@ -10,7 +10,9 @@ import (
 )
 
 func TestSprint5CheckoutClaim(t *testing.T) {
+	t.Parallel()
 	t.Run("physical alias", func(t *testing.T) {
+		t.Parallel()
 		dir := claimTestRoot(t)
 		savedPath := filepath.Join(dir, "saved")
 		first := newClaimTestDirectory(t, savedPath)
@@ -26,6 +28,7 @@ func TestSprint5CheckoutClaim(t *testing.T) {
 	})
 
 	t.Run("same path", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(claimTestRoot(t), "saved")
 		first := newClaimTestDirectory(t, path)
 		checkCheckoutClaimUntilBuffered(t, path, first, func() (string, *os.File) {
@@ -36,6 +39,7 @@ func TestSprint5CheckoutClaim(t *testing.T) {
 	})
 
 	t.Run("replacement at held path", func(t *testing.T) {
+		t.Parallel()
 		dir := claimTestRoot(t)
 		path := filepath.Join(dir, "saved")
 		first := newClaimTestDirectory(t, path)
@@ -50,6 +54,7 @@ func TestSprint5CheckoutClaim(t *testing.T) {
 	})
 
 	t.Run("append returns zero without an error", func(t *testing.T) {
+		t.Parallel()
 		const (
 			firstStart = "first-start"
 			nextStart  = "next-start"

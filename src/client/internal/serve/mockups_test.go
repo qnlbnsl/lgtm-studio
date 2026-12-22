@@ -15,6 +15,7 @@ import (
 )
 
 func TestResolveObjectsAtRecordedCommit(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	git := func(args ...string) string {
 		t.Helper()
@@ -66,6 +67,7 @@ func TestResolveObjectsAtRecordedCommit(t *testing.T) {
 }
 
 func TestStatFileReportsFactsOfMainCheckout(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	main := filepath.Join(filepath.Dir(filepath.Dir(worktree)), "repo")
 	file := filepath.Join(main, "design.pen")

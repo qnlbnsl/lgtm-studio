@@ -16,6 +16,7 @@ import (
 // outside the schema is refused before the server, and its result and the request identifiers of
 // list_workers reach the agent.
 func TestAnswerWorkerTool(t *testing.T) {
+	t.Parallel()
 	lists := func(set linkv1.AgentToolSet) bool {
 		return slices.ContainsFunc(toolsOfSet(set), func(tool map[string]any) bool { return tool["name"] == answerWorkerTool })
 	}

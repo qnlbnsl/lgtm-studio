@@ -27,6 +27,7 @@ const (
 var errRepositoryFixture = errors.New("repository fixture interrupted")
 
 func TestSprint5MakeRepository(t *testing.T) {
+	// Serial. This case changes the process environment.
 	for _, tc := range []struct {
 		label, name string
 		alias       bool
@@ -36,6 +37,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 		{label: "128 byte name", name: strings.Repeat("n", 128)},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, opts := newMakeRepositoryFixture(t)
 			configured := root
 			if tc.alias {
@@ -54,6 +56,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	}
 
 	t.Run("descriptor handoff survives a path replacement", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := newMakeRepositoryFixture(t)
 		dir, err := os.Open(root)
 		if err != nil {
@@ -74,6 +77,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("invalid names", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		for _, tc := range []struct{ label, name string }{
 			{"empty", ""},
 			{"dot", "."},
@@ -88,6 +92,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 			{"129 byte name", strings.Repeat("n", 129)},
 		} {
 			t.Run(tc.label, func(t *testing.T) {
+				// Serial. This case changes the process environment.
 				f, root, opts := newMakeRepositoryFixture(t)
 				guard := filepath.Join(f.base, "outside")
 				writeCheckoutFile(t, guard, []byte("outside"), 0o600)
@@ -102,8 +107,10 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("occupied entries", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		for _, kind := range []string{"file", "directory", "symlink", "dangling symlink"} {
 			t.Run(kind, func(t *testing.T) {
+				// Serial. This case changes the process environment.
 				f, root, opts := newMakeRepositoryFixture(t)
 				const name = "occupied"
 				entry := filepath.Join(root, name)
@@ -143,6 +150,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("different expected root", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		other := filepath.Join(f.base, "other")
 		makeCheckoutDir(t, other)
@@ -152,6 +160,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("noncanonical expected root", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		alias := filepath.Join(f.base, "root-alias")
 		linkCheckoutPath(t, root, alias)
@@ -160,6 +169,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("unreadable root", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		if os.Geteuid() == 0 {
 			t.Skip("an unprivileged account is needed to test an unreadable repository root")
 		}
@@ -176,8 +186,10 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("screens name and final path before initialization", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		for _, field := range []string{"name", "joined path"} {
 			t.Run(field, func(t *testing.T) {
+				// Serial. This case changes the process environment.
 				_, root, opts := newMakeRepositoryFixture(t)
 				const name = "repo"
 				blocked := name
@@ -192,6 +204,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 	})
 
 	t.Run("joined path byte limit", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, _, opts := newMakeRepositoryFixture(t)
 		dir, err := os.OpenRoot(f.base)
 		if err != nil {
@@ -211,6 +224,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 		requireDeepCheckoutFixture(t, dir.MkdirAll(relative, 0o700))
 		root := filepath.Join(f.base, relative)
 		t.Run("at limit", func(t *testing.T) {
+			// Serial. The parent changes the process environment.
 			child := filepath.Join(relative, "r")
 			requireDeepCheckoutFixture(t, dir.Mkdir(child, 0o700))
 			if err := dir.Remove(child); err != nil {
@@ -232,6 +246,7 @@ func TestSprint5MakeRepository(t *testing.T) {
 			}
 		})
 		t.Run("one byte over", func(t *testing.T) {
+			// Serial. The parent changes the process environment.
 			requireRepositoryPreflightRefusal(t, root, root, "rr", opts, repositoryBadPath)
 			if _, err := dir.Lstat(filepath.Join(relative, "rr")); !errors.Is(err, fs.ErrNotExist) {
 				t.Error("the boundary check left a final entry")
@@ -241,8 +256,10 @@ func TestSprint5MakeRepository(t *testing.T) {
 }
 
 func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const name = "repo"
 	t.Run("verified Git failure", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, root, opts := newMakeRepositoryFixture(t)
 		wrotePartial := false
 		opts.InitGit = func(_ context.Context, dir *os.File) error {
@@ -259,6 +276,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("expiry at the final clock check", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, root, opts := newMakeRepositoryFixture(t)
 		staged, expired, checkedAfterStaging := false, false, false
 		opts.InitGit = func(ctx context.Context, dir *os.File) error {
@@ -288,6 +306,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("aborts on prepublication callback error", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, root, opts := newMakeRepositoryFixture(t)
 		called := false
 		opts.BeforeRootRecheck = func(context.Context) error {
@@ -302,6 +321,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("root moved before publication", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		moved := filepath.Join(f.base, "moved")
 		opts.BeforeRootRecheck = func(context.Context) error { return moveRepositoryRoot(root, moved) }
@@ -312,6 +332,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("staging entry replaced before publication", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		var staged fs.FileInfo
 		var replacement string
@@ -352,6 +373,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("concurrent creator wins exclusive publication", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, root, opts := newMakeRepositoryFixture(t)
 		final := filepath.Join(root, name)
 		var competitor *os.File
@@ -393,6 +415,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("published before observation was interrupted", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		final := filepath.Join(root, name)
 		visible := false
@@ -411,6 +434,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("root moved after publication", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		moved := filepath.Join(f.base, "moved")
 		opts.AfterPublish = func(context.Context) error { return moveRepositoryRoot(root, moved) }
@@ -422,6 +446,7 @@ func TestSprint5MakeRepositoryAmbiguity(t *testing.T) {
 	})
 
 	t.Run("published child replaced before verification", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		final := filepath.Join(root, name)
 		moved := filepath.Join(f.base, "moved")
@@ -522,6 +547,7 @@ func moveRepositoryRoot(from, to string) error {
 }
 
 func TestSprint5MakeRepositoryLongPath(t *testing.T) {
+	// Serial. This case changes the process environment.
 	_, base, opts := newMakeRepositoryFixture(t)
 	const name = "repo"
 	const length = 6005
@@ -594,8 +620,10 @@ func TestSprint5MakeRepositoryLongPath(t *testing.T) {
 }
 
 func TestSprint5MakeRepositoryRootRecheck(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const name = "repo"
 	t.Run("root no longer readable", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		if os.Geteuid() == 0 {
 			t.Skip("an unprivileged account is needed to test an unreadable repository root")
 		}
@@ -624,6 +652,7 @@ func TestSprint5MakeRepositoryRootRecheck(t *testing.T) {
 	})
 
 	t.Run("root identity changed", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, opts := newMakeRepositoryFixture(t)
 		moved := filepath.Join(f.base, "moved")
 		opts.BeforeRootRecheck = func(context.Context) error { return moveRepositoryRoot(root, moved) }
@@ -634,6 +663,7 @@ func TestSprint5MakeRepositoryRootRecheck(t *testing.T) {
 	})
 
 	t.Run("context cancelled", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, root, opts := newMakeRepositoryFixture(t)
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
@@ -658,8 +688,10 @@ func TestSprint5MakeRepositoryRootRecheck(t *testing.T) {
 }
 
 func TestSprint5MakeRepositoryStageSetup(t *testing.T) {
+	// Serial. This case changes the process environment.
 	for _, label := range []string{"open failed", "validation failed", "ownership unproved"} {
 		t.Run(label, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, opts := newMakeRepositoryFixture(t)
 			var reached, initialized bool
 			var setupErr error
@@ -713,12 +745,14 @@ func TestSprint5MakeRepositoryStageSetup(t *testing.T) {
 }
 
 func TestSprint5MakeRepositoryFlushesPublication(t *testing.T) {
+	// Serial. This case changes the process environment.
 	for _, tc := range []struct{ label, fail string }{
 		{label: "both directory flushes"},
 		{label: "child flush failed", fail: "child"},
 		{label: "root flush failed", fail: "root"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, opts := newMakeRepositoryFixture(t)
 			const name = "repo"
 			final := filepath.Join(root, name)
@@ -780,6 +814,7 @@ func TestSprint5MakeRepositoryFlushesPublication(t *testing.T) {
 // Issue 1738: the caller of the folder-init helper owns the helper's scratch folder, so a helper
 // that is stopped after a timeout leaves no folder behind.
 func TestRepositoryInitScratchRemovedAfterStop(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	record := filepath.Join(base, "scratch-path")
 	helper := filepath.Join(base, "helper.sh")

@@ -8,6 +8,7 @@ import (
 )
 
 func TestCurrentStudioViewIsolatedTool(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	shared := true
 	m := &mcpToolServer{output: &out, readView: func() (string, bool) { return "design", shared }}

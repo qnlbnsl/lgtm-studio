@@ -73,6 +73,8 @@ password=$(< "$scratch/credentials/test.password")
 # The data folder is a memory disk, and PostgreSQL does not flush to disk. The database is thrown away with
 # the container, so nothing here needs to survive a crash, and a test run writes nothing to the host's disk.
 # Docker chooses a free loopback port, so parallel wrappers never race for the same port.
+# Allow space for 64 live fixtures, their observers, extra pools in restart tests,
+# and the maintenance sessions of packages waiting for a fixture.
 container_started=yes
 container=$(docker run --detach --name "$name" --label "$label" \
     "${network[@]}" \
@@ -82,7 +84,7 @@ container=$(docker run --detach --name "$name" --label "$label" \
     --env POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
     --mount "type=bind,source=$scratch/credentials,target=/run/lgtm-test,readonly" \
     --mount "type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=8g" "$image" \
-    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=1000 \
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=2048 \
     2>"$scratch/docker.err") ||
     fail 'Could not start disposable PostgreSQL.'
 [[ $container =~ ^[0-9a-f]{64}$ ]] ||

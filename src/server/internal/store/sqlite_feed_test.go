@@ -23,6 +23,7 @@ func localFeed(t *testing.T, path string) *Store {
 }
 
 func TestSQLiteFeedCommitAndRestart(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	path := filepath.Join(t.TempDir(), "feed.sqlite")
@@ -129,6 +130,7 @@ func TestSQLiteFeedCommitAndRestart(t *testing.T) {
 }
 
 func TestSQLiteConcurrentWritersAndCancellation(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "jobs.sqlite")
 	s := localFeed(t, path)
 	other := localFeed(t, path)
@@ -199,6 +201,7 @@ func TestSQLiteConcurrentWritersAndCancellation(t *testing.T) {
 }
 
 func TestSQLiteFeedCatchesMissedWakeup(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "feed.sqlite")
 	s := localFeed(t, path)
 	other := localFeed(t, path)
@@ -245,6 +248,7 @@ func TestSQLiteFeedCatchesMissedWakeup(t *testing.T) {
 // child exits after the database commit but before the local feed wake-up.
 // The second exits after allocating a position, before committing anything.
 func TestSQLiteCrashRecovery(t *testing.T) {
+	t.Parallel()
 	const childExit = 74
 	const childPath = "LGTM_TEST_SQLITE_CRASH_PATH"
 	const childStage = "LGTM_TEST_SQLITE_CRASH_STAGE"
@@ -310,6 +314,7 @@ func TestSQLiteCrashRecovery(t *testing.T) {
 }
 
 func TestSQLiteRetainedReceiptSurvivesPruning(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "held.sqlite")
 	s := localFeed(t, path)

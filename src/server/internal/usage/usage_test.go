@@ -29,6 +29,7 @@ func points(n uint32) *uint32 { return &n }
 
 // TestPriceTable checks the shipped table and the rules of a priced row.
 func TestPriceTable(t *testing.T) {
+	t.Parallel()
 	if prices.Version == "" || len(prices.models) == 0 {
 		t.Fatal("The shipped price table is empty.")
 	}
@@ -64,6 +65,7 @@ func TestPriceTable(t *testing.T) {
 
 // TestAccountBlocks checks the selection rules of a stored account at controlled times.
 func TestAccountBlocks(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	later := now.Add(time.Hour)
 	earlier := now.Add(-time.Minute)
@@ -196,6 +198,7 @@ func usedOf(account Account, key string) (uint32, bool) {
 // TestAccountReadings follows one slot through a described account, a sparse update, an older
 // sample, a changed sign-in and the removal of the machine.
 func TestAccountReadings(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_accounts")
 	first, second := accountID(), accountID()
 	resets := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
@@ -339,6 +342,7 @@ func (f *usageFixture) usage(t *testing.T, req *webv1.GetUsageRequest) *webv1.Ge
 // shares and a drill-down, pages with a token, and denies an account after an unexplained
 // exhaustion until a complete reading confirms availability.
 func TestTurnLedger(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_ledger")
 	claudeAccount, codexAccount := accountID(), accountID()
 	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &claudeAccount})
@@ -448,6 +452,7 @@ func TestTurnLedger(t *testing.T) {
 // slot's binding, the provider's refusal and an exhaustion denial, so that selection still skips
 // the account, and a new start still expects the bound account.
 func TestFailedAccountReadKeepsTheDenial(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_failed_read")
 	refused := false
 	codexAccount, claudeAccount, other := accountID(), accountID(), accountID()
@@ -518,6 +523,7 @@ func TestFailedAccountReadKeepsTheDenial(t *testing.T) {
 // another machine commits between them. The first page is read while A is still open, so the
 // continued page must count neither turn, and both pages must show the same totals.
 func TestContinuedPageIgnoresTurnsCommittedOutOfOrder(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_commit_order")
 	claudeAccount := accountID()
 	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &claudeAccount})
@@ -599,6 +605,7 @@ SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND locktype = 'relation' 
 // its end is recorded. A turn whose opening was not reported is unassigned, and the stage filter
 // drills into the stage's turns.
 func TestTurnStage(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_turn_stage")
 	alpha, beta := f.seedAgent(t, "claude", "Alpha"), f.seedAgent(t, "codex", "Beta")
 	opened := func(a ledgerAgent, turn int64, stage string) {
@@ -636,6 +643,7 @@ func TestTurnStage(t *testing.T) {
 // checked like a new start, so it expects the slot's current account; with the earlier account, it
 // would fail with "account changed" on every restart.
 func TestRestartBinding(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_restart_binding")
 	first, second := accountID(), accountID()
 	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &first})
@@ -659,6 +667,7 @@ func TestRestartBinding(t *testing.T) {
 }
 
 func TestSparseStatusRetainsOnlySameWindowMeasurement(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_sparse_status")
 	id := accountID()
 	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &id})

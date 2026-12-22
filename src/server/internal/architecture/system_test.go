@@ -219,10 +219,12 @@ func checkCombinedView(t *testing.T, db *store.Store) {
 }
 
 func TestCombinedViewLinksARequestOfOneRepositoryToAnEndpointOfAnother(t *testing.T) {
+	t.Parallel()
 	checkCombinedView(t, openSQLite(t))
 }
 
 func TestPostgresCombinedViewLinksARequestOfOneRepositoryToAnEndpointOfAnother(t *testing.T) {
+	t.Parallel()
 	checkCombinedView(t, migrated.NewStore(t, "architecture", fixtureMigrations()...))
 }
 
@@ -230,6 +232,7 @@ func TestPostgresCombinedViewLinksARequestOfOneRepositoryToAnEndpointOfAnother(t
 // person combined it with another: the map tools of the website's agents find nothing of the order
 // server, and the order server's agents find nothing of the website.
 func TestAgentsNeverCrossACombinedView(t *testing.T) {
+	t.Parallel()
 	f, website, orders, _ := systemFixture(t, openSQLite(t))
 	f.shareMap(f.repo, true)
 	f.shareMap(f.other, true)

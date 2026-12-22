@@ -8,8 +8,10 @@ import (
 // Scope fallback must retain identity rules, as well as the capability checks
 // covered by TestEmptyLevelsAndLowerScopeHardRules.
 func TestScopeFallbackRetainsPairAndReviewIdentityRules(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []Kind{TestWriter, Reviewer} {
 		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
 			l := shipped(t)
 			k := Key{kind, "backend", Low}
 			req := request(l, k)
@@ -44,6 +46,7 @@ func TestScopeFallbackRetainsPairAndReviewIdentityRules(t *testing.T) {
 }
 
 func TestPlacementTieBreakAndMachineConstraintSurviveFallback(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	k := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, k)

@@ -19,11 +19,13 @@ import (
 
 // TestEventsMatchItsDescription holds events.proto to its description (item 4).
 func TestEventsMatchItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/events.txt")
 }
 
 // TestCommandsMatchItsDescription holds commands.proto to its description (item 4).
 func TestCommandsMatchItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/commands.txt")
 }
 
@@ -39,6 +41,7 @@ func newMessage(t *testing.T, name string) protoreflect.Message {
 
 // TestAnUnknownActionReadsAsNoAction is how a machine recognizes a command from a newer server (item 4).
 func TestAnUnknownActionReadsAsNoAction(t *testing.T) {
+	t.Parallel()
 	msg := newMessage(t, "lgtm.link.v1.Command")
 	var b []byte
 	b = protowire.AppendTag(b, 1, protowire.BytesType)
@@ -68,6 +71,7 @@ func TestAnUnknownActionReadsAsNoAction(t *testing.T) {
 
 // TestAnUnknownReportReadsAsNoReport is how a server recognizes an event from a newer client (item 4).
 func TestAnUnknownReportReadsAsNoReport(t *testing.T) {
+	t.Parallel()
 	msg := newMessage(t, "lgtm.link.v1.Event")
 	var b []byte
 	b = protowire.AppendTag(b, 1, protowire.VarintType)
@@ -93,6 +97,7 @@ func TestAnUnknownReportReadsAsNoReport(t *testing.T) {
 func protoName(n string) protoreflect.Name { return protoreflect.Name(n) }
 
 func TestFoldersMatchItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/folders.txt")
 }
 
@@ -139,6 +144,7 @@ func wireUint(b []byte, tag protowire.Number, value uint64) []byte {
 }
 
 func TestHelloHistoryNumbersOnWire(t *testing.T) {
+	t.Parallel()
 	const maxEvent = 1<<63 - 1
 	hello := newMessage(t, "lgtm.link.v1.Hello")
 	fields := []struct {
@@ -158,6 +164,7 @@ func TestHelloHistoryNumbersOnWire(t *testing.T) {
 		{"fresh", wireUint(nil, 5, 1), [3]uint64{1, 0, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			decoded := hello.New()
 			if err := proto.Unmarshal(tc.payload, decoded.Interface()); err != nil {
 				t.Fatalf("cannot decode the Hello history numbers: %v", err)
@@ -189,6 +196,7 @@ func TestHelloHistoryNumbersOnWire(t *testing.T) {
 }
 
 func TestRevisionOnePayloadsDecodeUnderRevisionTwo(t *testing.T) {
+	t.Parallel()
 	const pkg = "lgtm.link.v1."
 	decode := func(name string, wire []byte) protoreflect.Message {
 		t.Helper()
@@ -292,6 +300,7 @@ func TestRevisionOnePayloadsDecodeUnderRevisionTwo(t *testing.T) {
 }
 
 func TestFolderWireBudgets(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-v2-limits.json")
 	if err != nil {
 		t.Fatal(err)
@@ -359,6 +368,10 @@ func TestFolderWireBudgets(t *testing.T) {
 		{"present", true, false}, {"absent", false, false}, {"withheld", false, true},
 	} {
 		t.Run(origin.name, func(t *testing.T) {
+			t.Parallel()
+			event := proto.Clone(event.Interface()).ProtoReflect()
+			seen := event.Get(messageField(t, event, "folder_seen")).Message()
+			facts := seen.Get(messageField(t, seen, "facts")).Message()
 			remote := messageField(t, facts, "remote")
 			if !origin.present {
 				facts.Clear(remote)
@@ -402,17 +415,19 @@ func TestFolderWireBudgets(t *testing.T) {
 		{event, "OpenRequest", "event"},
 	} {
 		t.Run(tc.member, func(t *testing.T) {
+			t.Parallel()
+			inner := proto.Clone(tc.inner.Interface()).ProtoReflect()
 			outer := newMessage(t, pkg+tc.outerName)
 			payload := messageField(t, outer, tc.member)
-			outer.Set(payload, protoreflect.ValueOfMessage(tc.inner))
+			outer.Set(payload, protoreflect.ValueOfMessage(inner))
 			for _, extra := range []int{0, 1} {
-				padWireMessage(t, tc.inner, limits["command_event_bytes"]+extra)
+				padWireMessage(t, inner, limits["command_event_bytes"]+extra)
 				if n := proto.Size(outer.Interface()); n <= limits["command_event_bytes"]+extra || n >= limits["link_message_bytes"] {
 					t.Errorf("encoded %s with its payload must include wrapper overhead and fit the outer limit, got %d", tc.outerName, n)
 				}
 				wireRoundTrip(t, outer)
 			}
-			padWireMessage(t, tc.inner, limits["command_event_bytes"])
+			padWireMessage(t, inner, limits["command_event_bytes"])
 			for _, extra := range []int{0, 1} {
 				padWireMessage(t, outer, limits["link_message_bytes"]+extra)
 			}

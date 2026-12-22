@@ -16,6 +16,7 @@ import (
 )
 
 func TestPushBranchRetainsTheDispatchedResult(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "push station")
 	f.approve(t, machine.ID)

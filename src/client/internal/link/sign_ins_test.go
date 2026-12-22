@@ -29,6 +29,7 @@ const (
 // TestSignInCommandShapes checks the link's admission of BeginSignIn, SignInInput and CancelSignIn,
 // and optionalSignInID of StartAgent and DescribeHarness.
 func TestSignInCommandShapes(t *testing.T) {
+	t.Parallel()
 	folder := "/srv/logins/claude-work"
 	for _, tc := range []struct {
 		name    string
@@ -57,6 +58,7 @@ func TestSignInCommandShapes(t *testing.T) {
 		{"cancel_without_attempt", cancelSignIn(""), 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kind, err := runnerCommandKind(tc.command)
 			if tc.kind != 0 && (err != nil || kind != tc.kind) {
 				t.Fatalf("a valid command was refused: kind %d, %v", kind, err)
@@ -68,6 +70,7 @@ func TestSignInCommandShapes(t *testing.T) {
 	}
 
 	t.Run("optional_sign_in", func(t *testing.T) {
+		t.Parallel()
 		for id, want := range map[string]bool{
 			signInLinkID:                           true,
 			"5F0C3A52-8E1B-4D7A-9C2E-0B1D2E3F4A5B": false,
@@ -146,6 +149,7 @@ func (d *signInRunnerDouble) CancelSignIn(request *linkv1.CancelSignIn) linkv1.C
 // TestSignInCommandsReachTheRunner checks that each command reaches its call of the runner with the
 // fenced emitter of required reports, and that the runner's outcome is the command's.
 func TestSignInCommandsReachTheRunner(t *testing.T) {
+	t.Parallel()
 	var emitted []*linkv1.Event
 	required := requiredEmitter(func(_ context.Context, event *linkv1.Event) (uint64, error) {
 		emitted = append(emitted, event)
@@ -180,6 +184,7 @@ func TestSignInCommandsReachTheRunner(t *testing.T) {
 // filter refuses a piece of output that holds a secret, both when it is numbered and when it is
 // replayed (rule 74).
 func TestSignInReportsAreScreened(t *testing.T) {
+	t.Parallel()
 	output := func(offset uint64, data string) *linkv1.Event {
 		return &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{SignInOutput: &linkv1.SignInOutput{
 			AttemptId: signInLinkAttempt, Offset: offset, Data: []byte(data),
@@ -280,6 +285,7 @@ func boundSignInCalls(t *testing.T, fake *signInCallServer, filter *OutgoingFilt
 // TestGetSignInFetchesBesideTheStream checks Calls.GetSignIn: the current stream's token, the
 // canonical sign-in, and a refusal of a reply without material.
 func TestGetSignInFetchesBesideTheStream(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &signInCallServer{reply: &linkv1.GetSignInResponse{Revision: 2, Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: signInLinkToken}}}
 		calls := boundSignInCalls(t, fake, nil)
@@ -305,6 +311,7 @@ func TestGetSignInFetchesBesideTheStream(t *testing.T) {
 // because the call carries it to the server on purpose, and a request outside its bounds never
 // leaves.
 func TestPutSignInCarriesItsSecret(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &signInCallServer{}
 		filter := NewOutgoingFilter()
@@ -338,6 +345,7 @@ func TestPutSignInCarriesItsSecret(t *testing.T) {
 }
 
 func TestSignInAuthorizationAddressIsScreened(t *testing.T) {
+	t.Parallel()
 	const address = "https://claude.example/authorize?state=example"
 	filter := NewOutgoingFilter()
 	event := &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_SignInOutput{SignInOutput: &linkv1.SignInOutput{
@@ -357,6 +365,7 @@ func TestSignInAuthorizationAddressIsScreened(t *testing.T) {
 }
 
 func TestGetSignInWaitsForRenewal(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := &signInCallServer{pending: 2, reply: &linkv1.GetSignInResponse{Revision: 2, Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: signInLinkToken}}}
 		calls := boundSignInCalls(t, f, nil)

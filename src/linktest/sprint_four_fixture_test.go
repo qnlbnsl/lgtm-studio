@@ -23,6 +23,7 @@ func copyProjectHTTPClient(signedIn *http.Client) *http.Client {
 }
 
 func TestProjectHTTPClientKeepsSessionAndExtendsTimeout(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/sign-in" {
 			http.SetCookie(w, &http.Cookie{Name: "fixture", Value: "signed-in", Path: "/"})
@@ -89,6 +90,7 @@ func checkAcknowledgedOutbox(tx *bolt.Tx, through uint64) error {
 }
 
 func TestClosedOutboxAcknowledgementObserver(t *testing.T) {
+	t.Parallel()
 	db, err := bolt.Open(filepath.Join(t.TempDir(), "outbox.db"), 0o600, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +146,7 @@ func (l *relayLeg) relayInjected(send frameSend) bool {
 }
 
 func TestRelayAcknowledgementBarrierObserver(t *testing.T) {
+	t.Parallel()
 	barrier := frameSend{kind: "command", commandID: "barrier", attempt: 1}
 	describe := frameSend{kind: "command", commandID: "describe", attempt: 1}
 	injected := func(send frameSend) bool { return send == barrier }
@@ -169,6 +172,7 @@ func TestRelayAcknowledgementBarrierObserver(t *testing.T) {
 }
 
 func TestRelayAcknowledgementConsumption(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newCommandFixture(t, relayControls{})
 	run, leg := f.startApproved(t, 0)

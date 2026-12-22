@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -17,6 +18,7 @@ import (
 // survives a replay. The filter refuses empty pieces, pieces over 32 kibibytes, unknown harnesses,
 // and pieces that hold a secret (stage 2, part 10, rule 52).
 func TestInstallOutputPassesTheFilter(t *testing.T) {
+	t.Parallel()
 	piece := func(harness string, output []byte) *linkv1.Event {
 		return &linkv1.Event{Number: 1, Report: &linkv1.Event_HarnessInstallOutput{
 			HarnessInstallOutput: &linkv1.HarnessInstallOutput{Harness: harness, Output: output},
@@ -57,6 +59,7 @@ func TestInstallOutputPassesTheFilter(t *testing.T) {
 }
 
 func TestInstallOutputSplitsAtPieceLimit(t *testing.T) {
+	t.Parallel()
 	const pieceLimit = 32 << 10
 	first := bytes.Repeat([]byte("a"), pieceLimit)
 	second := bytes.Repeat([]byte("b"), pieceLimit)
@@ -73,8 +76,9 @@ func TestInstallOutputSplitsAtPieceLimit(t *testing.T) {
 }
 
 func TestReplayFitsAnOlderInstallPiece(t *testing.T) {
+	t.Parallel()
 	const pieceLimit = 32 << 10
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "client.db"), 0o600, nil)
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

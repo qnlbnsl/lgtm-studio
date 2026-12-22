@@ -18,6 +18,7 @@ import (
 // the contract of Close.
 
 func TestOpenSetsSessionTimeouts(t *testing.T) {
+	t.Parallel()
 	s, _, _ := poolOpen(t, "defaults")
 	var idle, statement string
 	err := s.Read(t.Context(), func(ctx context.Context, tx *ReadTx) error {
@@ -33,6 +34,7 @@ func TestOpenSetsSessionTimeouts(t *testing.T) {
 }
 
 func TestReadKeepsOneSnapshot(t *testing.T) {
+	t.Parallel()
 	s, _, obs := poolOpen(t, "snapshot")
 	if _, err := obs.Exec(t.Context(), "CREATE TABLE snapshot_rows (id integer)"); err != nil {
 		t.Fatal(err)
@@ -57,6 +59,7 @@ func TestReadKeepsOneSnapshot(t *testing.T) {
 }
 
 func TestMigrateAppliesPartsInNameOrder(t *testing.T) {
+	t.Parallel()
 	stores, obs := migrateOpen(t, "order", 1)
 	// beta needs the table of alpha, and zeta comes last. The parts are given in another order.
 	parts := []Migrations{
@@ -88,6 +91,7 @@ func TestMigrateAppliesPartsInNameOrder(t *testing.T) {
 }
 
 func TestOpenLeavesCallerConfigurationUnchanged(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "copy")
 	cfg.MaxConns = 8
 	dial := cfg.ConnConfig.DialFunc
@@ -112,6 +116,7 @@ func TestOpenLeavesCallerConfigurationUnchanged(t *testing.T) {
 }
 
 func TestOpenNamesASmallPool(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "small")
 	cfg.MaxConns = 4
 	_, err := Open(t.Context(), cfg, ConnectionPolicy{})
@@ -121,6 +126,7 @@ func TestOpenNamesASmallPool(t *testing.T) {
 }
 
 func TestMigrationErrorNamesPartAndFile(t *testing.T) {
+	t.Parallel()
 	stores, _ := migrateOpen(t, "named", 1)
 	err := stores[0].Migrate(t.Context(), Migrations{Part: "broken", Files: migrateFiles(map[string]string{
 		"0001_fine.sql": "CREATE TABLE broken_fine (id integer);",
@@ -140,6 +146,7 @@ func TestMigrationErrorNamesPartAndFile(t *testing.T) {
 }
 
 func TestNestedUnknownOutcomeStaysUnknown(t *testing.T) {
+	t.Parallel()
 	s, _, _ := poolOpen(t, "nested")
 	// The callback returns the error of an earlier write whose commit was not confirmed.
 	inner := databaseError("08006", "", OutcomeUnknown)
@@ -151,6 +158,7 @@ func TestNestedUnknownOutcomeStaysUnknown(t *testing.T) {
 }
 
 func TestCloseReturnsAfterCancelledCallback(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "closing")
 	cfg.MaxConns = 8
 	s, err := Open(t.Context(), cfg, ConnectionPolicy{})

@@ -42,6 +42,7 @@ func paths(files []*linkv1.AgentFile) []string {
 // with an array of a lower level replacing the one above. The repository combines with the global
 // level first, and the project with that result.
 func TestLevelsCombineInOrder(t *testing.T) {
+	t.Parallel()
 	add, replace := lgtmv1.LevelMode_LEVEL_MODE_ADD, lgtmv1.LevelMode_LEVEL_MODE_REPLACE
 	global := level("Global rule.", 0,
 		doc(HarnessClaude, `{"permissions":{"allow":["Bash(ls)"],"deny":["Bash(rm)"]},"hooks":{"Stop":[]}}`, 0),
@@ -91,6 +92,7 @@ func TestLevelsCombineInOrder(t *testing.T) {
 // Rules 14, 18 and 19: a lower level's skill replaces the one above with all its files, a program
 // keeps its mark, tool servers go into mcp.json, and an empty document gives settings.json {}.
 func TestFilesOfEachHarness(t *testing.T) {
+	t.Parallel()
 	skill := func(name, text string, files ...*lgtmv1.SkillFile) *lgtmv1.Skill {
 		return &lgtmv1.Skill{Name: name, Text: "---\nname: " + name + "\ndescription: " + text + "\n---\n" + text, Files: files}
 	}
@@ -135,6 +137,7 @@ func TestFilesOfEachHarness(t *testing.T) {
 
 // Rule 15d: a reference becomes the form of the harness, and the start lists the secret once.
 func TestSecretReferencesTakeTheHarnessForm(t *testing.T) {
+	t.Parallel()
 	document := `{"mcpServers":{"a":{"env":{"TOKEN":"${secret:API_TOKEN}"}},"b":{"headers":{"Authorization":"${secret:API_TOKEN}"}}}}`
 	c, err := combine(level("", 0, doc(HarnessClaude, document, 0), doc(HarnessCursor, document, 0)))
 	if err != nil {
@@ -156,6 +159,7 @@ func TestSecretReferencesTakeTheHarnessForm(t *testing.T) {
 
 // The hash of "Contract changes", computed by hand for two files.
 func TestFilesHashFollowsTheContract(t *testing.T) {
+	t.Parallel()
 	files := []*linkv1.AgentFile{
 		{Path: "skills/x/run", Content: []byte("go"), Program: true},
 		{Path: "a", Content: []byte("bc")},
@@ -173,6 +177,7 @@ func TestFilesHashFollowsTheContract(t *testing.T) {
 
 // Rule 23 and check H15: 600 KiB of files arrive in three pages of whole files.
 func TestPagesHoldWholeFiles(t *testing.T) {
+	t.Parallel()
 	var files []*linkv1.AgentFile
 	for i := 0; i < 10; i++ {
 		size := MaxSkillFileBytes
@@ -199,6 +204,7 @@ func TestPagesHoldWholeFiles(t *testing.T) {
 
 // The writer of TOML gives back a document that reads as the same table.
 func TestTOMLReadsAndWritesBack(t *testing.T) {
+	t.Parallel()
 	source := `# A comment
 title = "x \"quoted\""
 "key with space" = 'literal'

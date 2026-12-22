@@ -11,8 +11,15 @@ import (
 )
 
 func TestTranscriptRecoveryFencesFormerWriter(t *testing.T) {
-	t.Run("released", func(t *testing.T) { checkTranscriptRecovery(t, "stopped") })
-	t.Run("disconnected", func(t *testing.T) { checkTranscriptRecovery(t, "working") })
+	t.Parallel()
+	t.Run("released", func(t *testing.T) {
+		t.Parallel()
+		checkTranscriptRecovery(t, "stopped")
+	})
+	t.Run("disconnected", func(t *testing.T) {
+		t.Parallel()
+		checkTranscriptRecovery(t, "working")
+	})
 }
 
 func checkTranscriptRecovery(t *testing.T, state string) {
@@ -68,6 +75,7 @@ func checkTranscriptRecovery(t *testing.T, state string) {
 }
 
 func TestTranscriptClosedWriterAndOldTurn(t *testing.T) {
+	t.Parallel()
 	f := newTerminalTranscriptFixture(t)
 	storetest.Exec(t, f.observer, `UPDATE agents SET start_mode=$2, writer_closed=true,
         state='idle', active_turn=NULL, holds_folder=false WHERE id=$1`, f.agentID, modeInteractive)

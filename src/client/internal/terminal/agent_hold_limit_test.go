@@ -9,12 +9,14 @@ import (
 )
 
 func TestAgentGateAndQueueLimitLeaveTheDeliveryEligible(t *testing.T) {
+	t.Parallel()
 	for _, closeGate := range []bool{true, false} {
 		name := "over a mebibyte"
 		if closeGate {
 			name = "run mode change"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			program, master, err := os.Pipe()
 			if err != nil {
 				t.Fatal(err)

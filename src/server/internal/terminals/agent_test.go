@@ -15,9 +15,9 @@ import (
 // not typed sets it only while no attached page has typed. A stop revokes input, and the terminal
 // still belongs to the agent.
 func TestInteractiveTerminalHasNoHolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
-	stream, _ := f.connect()
 	id := "0190a000-0000-7000-8000-0000000000ab"
 	err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "ALTER TABLE agents ADD COLUMN terminal_id text"); err != nil {
@@ -36,6 +36,9 @@ func TestInteractiveTerminalHasNoHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer page.leave()
+	// Register the page before the pump can request a viewport. Otherwise
+	// its first call can predate the page and be discarded as stale.
+	stream, _ := f.connect()
 	call := stream.call(t)
 	if call.GetAttachTerminal().GetTerminalId() != id {
 		t.Fatalf("The machine got %v, want AttachTerminal for the native keeper.", call)

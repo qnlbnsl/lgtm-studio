@@ -13,6 +13,7 @@ import (
 )
 
 func TestDeletedProjectRemovesItsRulesFromWatches(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	machine := f.join(t)
 	repository, folder, project := projectTestID(t), projectTestID(t), projectTestID(t)

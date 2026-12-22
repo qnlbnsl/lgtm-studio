@@ -7,6 +7,7 @@ import (
 )
 
 func TestAntigravitySignInWireShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		message string
 		removed protoreflect.FieldNumber
@@ -18,6 +19,7 @@ func TestAntigravitySignInWireShape(t *testing.T) {
 		{"lgtm.v1.ReplaceSignInSecretRequest", 4, []protoreflect.Name{"sign_in_id", "claude_token", "api_key", "", "platform"}},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
+			t.Parallel()
 			message := newMessage(t, tc.message).Descriptor()
 			for i, want := range tc.fields {
 				number := protoreflect.FieldNumber(i + 1)

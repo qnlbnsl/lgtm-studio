@@ -18,6 +18,7 @@ func newKeptTranscript(t *testing.T) (*inventoryFixture, reportLead, *threadOutp
 }
 
 func TestKeptStartContinuesTranscript(t *testing.T) {
+	t.Parallel()
 	f, lead, thread := newKeptTranscript(t)
 	machine, newRun := lead.machine, recordsID(t)
 	text, tool := recordsID(t), recordsID(t)
@@ -57,6 +58,7 @@ func TestKeptStartContinuesTranscript(t *testing.T) {
 }
 
 func TestKeptStartLeavesReplacedTranscriptAlone(t *testing.T) {
+	t.Parallel()
 	f, lead, thread := newKeptTranscript(t)
 	item := recordsID(t)
 	thread.apply(t, lead.machine, textOutput(item, 0, "Original"))

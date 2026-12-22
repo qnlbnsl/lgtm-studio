@@ -14,6 +14,7 @@ import (
 )
 
 func TestDeletedProjectRemovesItsAgents(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	migrateBoard(t, f)
 	lead := f.leadReport

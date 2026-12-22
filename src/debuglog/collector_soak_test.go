@@ -16,8 +16,14 @@ import (
 
 // This is opt-in because its acceptance boundary requires thirty real minutes.
 // It uses only disposable files and synthetic requests, at the real HTTP handler.
-func TestThirtyMinuteCollectorChurn(t *testing.T)   { collectorChurn(t, false) }
-func TestThirtyMinuteManySendersChurn(t *testing.T) { collectorChurn(t, true) }
+func TestThirtyMinuteCollectorChurn(t *testing.T) {
+	t.Parallel()
+	collectorChurn(t, false)
+}
+func TestThirtyMinuteManySendersChurn(t *testing.T) {
+	t.Parallel()
+	collectorChurn(t, true)
+}
 func collectorChurn(t *testing.T, many bool) {
 	if os.Getenv("LGTM_DEBUG_SOAK") != "1" {
 		t.Skip("set LGTM_DEBUG_SOAK=1 for the thirty-minute acceptance run")
@@ -115,6 +121,7 @@ func collectorChurn(t *testing.T, many bool) {
 // These conservative allowances include growth slack for the bounded indexes.
 // Runtime allocator arenas and stacks are measured separately by the soak.
 func TestCollectorAllocationInventory(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	duplicate := unsafe.Sizeof(c.entries) + MaxProcesses*256
 	indexes := uintptr(2 << 20) // Sender, session, and at most 4,224 file entries.

@@ -9,6 +9,7 @@ import (
 )
 
 func TestOpenPencilToolUsesOnlyLeadToolSets(t *testing.T) {
+	t.Parallel()
 	for _, set := range []linkv1.AgentToolSet{
 		linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
 		linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
@@ -29,6 +30,7 @@ func TestOpenPencilToolUsesOnlyLeadToolSets(t *testing.T) {
 }
 
 func TestRecordDesignExplainsExistingArchiveImport(t *testing.T) {
+	t.Parallel()
 	schema := requireToolDefinition(t, "record_design")
 	description, _ := schema["description"].(string)
 	for _, part := range []string{"existing", ".fig", "flows", "generated tokens"} {

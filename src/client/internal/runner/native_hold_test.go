@@ -69,7 +69,9 @@ func heldDelivery(t *testing.T, text string) *terminal.InputHold {
 // hook names the delivery's text, at idle and queued behind a turn of the owner. A delivery that no
 // hook names ends its hold when the keeper gives it up.
 func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
+	t.Parallel()
 	t.Run("at idle", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
@@ -81,6 +83,7 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 		}
 	})
 	t.Run("queued behind a prompt of the owner", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
@@ -96,6 +99,7 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 		}
 	})
 	t.Run("given up without a receipt", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build."}
@@ -109,6 +113,7 @@ func TestNativeHoldEndsAtTheReceipt(t *testing.T) {
 }
 
 func TestNativeShellTranscriptOpensOnlyAnOwnerTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	// Give the attempted delivery the exact shell text to exercise the receipt source
 	// independently of the program's rules for a leading exclamation mark.
@@ -126,6 +131,7 @@ func TestNativeShellTranscriptOpensOnlyAnOwnerTurn(t *testing.T) {
 }
 
 func TestNativeMatchingHookAfterHoldEndsIsTheOwners(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", dispatched: true}
 	keeperReturned(t, keeper)
@@ -141,6 +147,7 @@ func TestNativeMatchingHookAfterHoldEndsIsTheOwners(t *testing.T) {
 }
 
 func TestNativeUnconfirmedCancelledPasteIsWithheld(t *testing.T) {
+	// Serial. This case changes the shared nativeReturnReceiptLimit setting.
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	s.host = nativeHoldHost(t)

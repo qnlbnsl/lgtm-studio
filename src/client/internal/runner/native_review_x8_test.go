@@ -15,6 +15,7 @@ import (
 // the server sends again with a newer dispatch order: the keeper admits it once the earlier attempt
 // finished and left the session, and refuses a dispatch that is not newer.
 func TestNativeAdmitsANewerDispatchOfAWithheldItem(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s, l := f.nativeSession, f.l
 	l.agent, l.native = "agent", s
@@ -37,7 +38,9 @@ func TestNativeAdmitsANewerDispatchOfAWithheldItem(t *testing.T) {
 // program's queue under an identifier of its own, and a record of a delivery beside a tool result
 // needs a PostToolUse hook after the keeper's Return.
 func TestNativeReceiptNeedsTheProgramsEvidence(t *testing.T) {
+	t.Parallel()
 	t.Run("a prompt with different text", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		f.l.startAbort = make(chan struct{})
@@ -51,6 +54,7 @@ func TestNativeReceiptNeedsTheProgramsEvidence(t *testing.T) {
 	})
 
 	t.Run("a record that is not the program's record of the queue", func(t *testing.T) {
+		t.Parallel()
 		for name, record := range map[string]string{
 			"without the source":         `"promptId":"p2"`,
 			"with the hook's identifier": `"promptId":"p1","promptSource":"queued"`,
@@ -69,6 +73,7 @@ func TestNativeReceiptNeedsTheProgramsEvidence(t *testing.T) {
 	})
 
 	t.Run("a record beside a tool result", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		h := reviewHookState(f)
 		keeper := &nativeTurn{t: newRunnerTurn(9), text: "The server's prompt.", typing: true}
@@ -91,6 +96,7 @@ func TestNativeReceiptNeedsTheProgramsEvidence(t *testing.T) {
 // and that no prompt hook named in time stays with the server: the keeper reports it as withheld
 // once and takes it out of the session. A delivery that its hook named is not touched.
 func TestNativeReceiptExpiresWithoutAHook(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
@@ -119,7 +125,9 @@ func TestNativeReceiptExpiresWithoutAHook(t *testing.T) {
 // queued and did not use stay with the server, none opens a turn, and a late hook of the old
 // session changes nothing.
 func TestNativeLateStopAndClearEndNoLaterTurn(t *testing.T) {
+	t.Parallel()
 	t.Run("a late Stop", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(9), text: "The server's prompt.", typing: true}
@@ -140,6 +148,7 @@ func TestNativeLateStopAndClearEndNoLaterTurn(t *testing.T) {
 	})
 
 	t.Run("a clear", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(9), text: "The server's prompt.", typing: true}
@@ -164,6 +173,7 @@ func TestNativeLateStopAndClearEndNoLaterTurn(t *testing.T) {
 	})
 
 	t.Run("a clear at idle and identifiers that start again", func(t *testing.T) {
+		t.Parallel()
 		// Issue 2009: the new session can name its first prompt with an identifier that a turn of
 		// the old session ended with. The clear forgets the old identifiers, and the retired-session
 		// rule still drops a late Stop of the old session.

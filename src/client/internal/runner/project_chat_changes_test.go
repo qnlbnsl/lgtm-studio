@@ -11,6 +11,7 @@ import (
 )
 
 func TestProjectChatChanges(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	write := func(name, text string) {
 		t.Helper()
@@ -59,6 +60,7 @@ func TestProjectChatChanges(t *testing.T) {
 }
 
 func TestProjectChatInteractiveTurnReport(t *testing.T) {
+	t.Parallel()
 	checkout := newWorktreeFixture(t)
 	f := newTranscriptReviewFixture(t)
 	f.l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT

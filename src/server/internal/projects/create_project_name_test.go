@@ -6,6 +6,7 @@ import (
 )
 
 func TestNameFromProjectGoal(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ goal, want string }{
 		{"  Please, I would like to add a weekly report for each project. Keep the reports short.", "Add a weekly report for each project"},
 		{"We need to show which machines can run reviews! Check the dashboard too.", "Show which machines can run reviews"},

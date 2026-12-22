@@ -6,6 +6,7 @@ import (
 )
 
 func TestProjectBranchNames(t *testing.T) {
+	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-0000001a2b3c"
 	for _, tc := range []struct{ name, want string }{
 		{"Review the chosen checkout before writing", "lgtm/review-the-chosen-checkout-1a2b3c"},
@@ -27,6 +28,7 @@ func TestProjectBranchNames(t *testing.T) {
 }
 
 func TestProjectBranchNameRules(t *testing.T) {
+	t.Parallel()
 	for _, valid := range []string{"main", "release/1.2", "lgtm/a-1", strings.Repeat("b", 255)} {
 		if !validBranchName(valid) {
 			t.Errorf("The branch name %q must be valid.", valid)

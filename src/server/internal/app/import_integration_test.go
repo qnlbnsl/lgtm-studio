@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -26,9 +27,19 @@ import (
 )
 
 func TestSQLiteDirectImport(t *testing.T) {
-	t.Run("target only tests", func(t *testing.T) { testSQLiteImportProject(t, 10) })
-	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
-	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
+	t.Parallel()
+	t.Run("target only tests", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 10)
+	})
+	t.Run("GitHub destination", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 8)
+	})
+	t.Run("fresh", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 6)
+	})
 }
 
 func testSQLiteImportProject(t *testing.T, choice uint32) {
@@ -58,7 +69,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		sqliteCheck(t, err)
 	}
 	if choice >= 6 {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, testtime.Wait(t, 15*time.Second))
 		defer cancel()
 		calls := f.link.Serve(ctx)
 		calls.RequestHeader().Set("Lgtm-Link-Token", peer.token)

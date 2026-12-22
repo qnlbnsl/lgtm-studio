@@ -18,6 +18,7 @@ import (
 // The case starts a server, a client, a lead and a builder,
 // so it takes longer than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeBPhases(t *testing.T) {
+	t.Parallel()
 	const ownSteps = "Build the printer by the owner's own steps."
 	f := newPartThreeBFixture(t)
 	move := func(result, arguments string) sprintSevenAction {

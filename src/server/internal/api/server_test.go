@@ -80,12 +80,14 @@ func requireConnectJSONError(t *testing.T, res *httptest.ResponseRecorder, statu
 }
 
 func TestWebRoutesRequireSession(t *testing.T) {
+	t.Parallel()
 	probe := &sessionProbe{}
 	clients := &clientProbe{}
 	opts := api.Options{Origins: testOriginPolicy(t, loopbackOrigin), Session: probe, Clients: clients}
 	handler := api.NewHandler(opts)
 
 	t.Run("public procedures and readiness", func(t *testing.T) {
+		// Serial. The cases share the router and its call counters.
 		for _, procedure := range []string{webrpc.SessionServiceGetServerProcedure, webrpc.SessionServiceSignInProcedure} {
 			res := serveRequest(handler, jsonProcedure(t, procedure, "{}"))
 			if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "no-store" {
@@ -120,6 +122,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 	}
 	for _, call := range protected {
 		t.Run("anonymous/"+call.name, func(t *testing.T) {
+			// Serial. The cases share the router and its call counters.
 			res := serveRequest(handler, jsonProcedure(t, call.procedure, "{}"))
 			requireConnectJSONError(t, res, http.StatusUnauthorized, connect.CodeUnauthenticated, "Sign in to continue.")
 			if call.name == "Session" && res.Header().Get("Cache-Control") != "no-store" {
@@ -132,6 +135,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 	}
 
 	t.Run("paths and methods", func(t *testing.T) {
+		// Serial. The cases share the router and its call counters.
 		getServerBefore, signInBefore := probe.getServerCalls.Load(), probe.signInCalls.Load()
 		for _, path := range []string{
 			"/lgtm.v1.SessionService/%47etServer",
@@ -160,6 +164,7 @@ func TestWebRoutesRequireSession(t *testing.T) {
 	})
 
 	t.Run("exact Link placeholders", func(t *testing.T) {
+		// Serial. The cases share the router and its call counters.
 		req := jsonProcedure(t, linkrpc.LinkServiceJoinProcedure, "{}")
 		req.Header.Set("Origin", "https://outside.example.test")
 		res := serveRequest(handler, req)
@@ -180,12 +185,14 @@ func TestWebRoutesRequireSession(t *testing.T) {
 	})
 
 	t.Run("authenticated procedures", func(t *testing.T) {
+		// Serial. The cases share the router and its call counters.
 		fixture := newSessionDatabase(t)
 		opts.Sessions = fixture.sessions
 		handler := api.NewHandler(opts)
 		token := issueTestSession(t, fixture.sessions)
 		for _, call := range protected {
 			t.Run(call.name, func(t *testing.T) {
+				// Serial. The cases share the router and its call counters.
 				req := jsonProcedure(t, call.procedure, "{}")
 				req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 				res := serveRequest(handler, req)

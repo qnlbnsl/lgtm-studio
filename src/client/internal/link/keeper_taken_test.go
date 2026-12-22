@@ -13,6 +13,7 @@ import (
 // the history file as the report. A write that fails stores neither, and the sequence survives a
 // restart of the client until the start's release forgets it.
 func TestKeeperTakenInTheWriteOfItsReport(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	if _, err := s.appendContext(runner.WithKeeperTaken(t.Context(), "keeper-a", 7), []byte("report seven")); err != nil {

@@ -48,6 +48,7 @@ func refusedWith(err error, kind linkv1.ToolRefusalKind) bool {
 // does. A lead asks for a grant that the project sets to "ask"; "Accept" records it. A worker
 // names no grant, and a grant that the project does not allow is refused.
 func TestAskOwner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var told []string
 	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, machineID, agentID, _, text string) error {

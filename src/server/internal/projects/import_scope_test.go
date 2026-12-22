@@ -13,6 +13,7 @@ import (
 )
 
 func TestImportScopeChoice(t *testing.T) {
+	t.Parallel()
 	body, err := proto.Marshal(&webv1.QuestionAsked{Questions: []*webv1.Question{{
 		Text: "A private explanation", Options: []*webv1.QuestionOption{{Label: "App"}, {Label: "Library"}},
 	}}})
@@ -39,6 +40,7 @@ func TestImportScopeChoice(t *testing.T) {
 // Neither a request identifier on ordinary work nor its absence on an import
 // overrides the project kind. The project read has no closed-request cutoff.
 func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "import_scope"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal(err)

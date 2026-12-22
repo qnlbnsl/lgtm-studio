@@ -36,6 +36,7 @@ const (
 )
 
 func TestFolderReportPrecedesSettlement(t *testing.T) {
+	t.Parallel()
 	t.Run("ReplayRollsBackThenCommitsInOrder", testFolderReplaySettlement)
 	t.Run("WaitingThroughApproval", testFolderWaitingReplay)
 	t.Run("SettledAndMismatchedReports", testFolderReportIdentity)
@@ -48,11 +49,15 @@ func TestFolderReportPrecedesSettlement(t *testing.T) {
 		{"ReportBeforeRemoval", true, true},
 		{"RemovalBeforeReport", true, false},
 	} {
-		t.Run(sample.name, func(t *testing.T) { testFolderTerminalRace(t, sample.removal, sample.reportFirst) })
+		t.Run(sample.name, func(t *testing.T) {
+			t.Parallel()
+			testFolderTerminalRace(t, sample.removal, sample.reportFirst)
+		})
 	}
 }
 
 func testFolderReplaySettlement(t *testing.T) {
+	t.Parallel()
 	var fault atomic.Bool
 	var reports, reportsAtFault atomic.Int32
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: Seams{
@@ -171,6 +176,7 @@ func testFolderReplaySettlement(t *testing.T) {
 }
 
 func testFolderWaitingReplay(t *testing.T) {
+	t.Parallel()
 	held := make(chan uint64, 1)
 	released, release := storetest.Signal(t)
 	defer release()
@@ -221,6 +227,7 @@ func testFolderWaitingReplay(t *testing.T) {
 }
 
 func testFolderReportIdentity(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	f.svc.streaming.options.Commands = f.state
 	owner, ownerKey := f.register(t, "folder operation owner")
@@ -415,11 +422,22 @@ func marshalFolderProto(t *testing.T, message proto.Message) []byte {
 }
 
 func TestRevisionTwoEventBudgetsAndAcks(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
-			t.Run("WireLimits", func(t *testing.T) { testFolderWireLimits(t, protocol.options) })
-			t.Run("TerminalFrames", func(t *testing.T) { testFolderTerminalFrames(t, protocol.options) })
-			t.Run("FullCreditWindow", func(t *testing.T) { testFolderCreditWindow(t, protocol.options) })
+			t.Parallel()
+			t.Run("WireLimits", func(t *testing.T) {
+				t.Parallel()
+				testFolderWireLimits(t, protocol.options)
+			})
+			t.Run("TerminalFrames", func(t *testing.T) {
+				t.Parallel()
+				testFolderTerminalFrames(t, protocol.options)
+			})
+			t.Run("FullCreditWindow", func(t *testing.T) {
+				t.Parallel()
+				testFolderCreditWindow(t, protocol.options)
+			})
 		})
 	}
 	t.Run("ReportValidation", testFolderReportValidation)
@@ -590,6 +608,7 @@ func testFolderTerminalFrames(t *testing.T, options []connect.ClientOption) {
 		{"Undecodable", 1, connect.CodeInvalidArgument, openInvalid, ""},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the folder command and its stream state.
 			peer := submitAdmission(t, f, wire, m.ID, key, run, 1)
 			requireAdmissionWelcome(t, peer, 0)
 			event := folderFactsEvent(sample.number, operation, command)
@@ -654,6 +673,7 @@ func testFolderCreditWindow(t *testing.T, options []connect.ClientOption) {
 }
 
 func testFolderReportValidation(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "folder report validation")
 	f.approve(t, m.ID)
@@ -724,6 +744,7 @@ func testFolderReportValidation(t *testing.T) {
 	}
 	for i, sample := range tests {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the folder command and its stream state.
 			number := uint64(i + 1)
 			event := folderFactsEvent(number, operation, command)
 			report := event.GetFolderSeen()
@@ -744,8 +765,10 @@ func testFolderReportValidation(t *testing.T) {
 }
 
 func testFolderDecodedBudget(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Direct", "JSON"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "decoded folder budget")
 			f.approve(t, m.ID)
@@ -796,10 +819,14 @@ func testFolderDecodedBudget(t *testing.T) {
 }
 
 func TestLookAtFolderCommandBudgets(t *testing.T) {
+	t.Parallel()
 	t.Run("Enqueue", testEnqueueFolderBudget)
 	t.Run("CompleteEnvelope", testFolderCommandEnvelope)
 	for _, release := range []string{"Staged", "Settled", "Reconnect", "OfferCutoff"} {
-		t.Run(release, func(t *testing.T) { testFolderQueue(t, release) })
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			testFolderQueue(t, release)
+		})
 	}
 }
 
@@ -818,6 +845,7 @@ func enqueueFolderAction(t *testing.T, f *handshakeFixture, machine string, acti
 }
 
 func testEnqueueFolderBudget(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, _ := f.register(t, "outbound folder budget")
 	f.approve(t, m.ID)
@@ -875,6 +903,7 @@ func testEnqueueFolderBudget(t *testing.T) {
 		{"MissingIdentifier", "", folderPath},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the folder command and its stream state.
 			id, err := enqueueFolderAction(t, f, m.ID, folderAction(sample.operation, sample.path))
 			if !errors.Is(err, ErrInvalidMessage) || id != "" {
 				t.Error("Invalid folder input received a command identifier or the wrong error.")
@@ -887,6 +916,7 @@ func testEnqueueFolderBudget(t *testing.T) {
 }
 
 func testFolderCommandEnvelope(t *testing.T) {
+	t.Parallel()
 	id, operation := fixtureStreamID(t), fixtureStreamID(t)
 	expiry := time.Unix(1789366800, 123456000)
 	base := folderAction(operation, "/"+strings.Repeat("a", folderInnerBudget))
@@ -903,6 +933,7 @@ func testFolderCommandEnvelope(t *testing.T) {
 		{"AboveLimit", path + "a", folderInnerBudget + 1, false},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
+			// Serial. The cases share the folder command and its stream state.
 			command := folderAction(operation, sample.path)
 			full := proto.CloneOf(command)
 			full.Id, full.ExpiresAt, full.Attempt = id, timestamppb.New(expiry), math.MaxUint32

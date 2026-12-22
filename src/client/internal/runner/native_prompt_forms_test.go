@@ -13,6 +13,7 @@ import (
 // <pasted_content>, begins and ends its turn as a short prompt does, because the text inside the
 // wrapper is the typed text.
 func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "line 1\nline 2\nline 3\nline 4"}
@@ -37,6 +38,7 @@ func TestNativePromptOfTheKeeperInTheProgramsForms(t *testing.T) {
 // / prevents that (the check first_characters of scripts/real-program-check). A trailing space
 // keeps a literal focus-report suffix in the prompt. The keeper types its own commands as they are.
 func TestNativeInputNeverTypesACommand(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"!rm -rf build":                         " !rm -rf build",
 		"/cost":                                 "\\/cost",
@@ -70,6 +72,7 @@ func TestNativeInputNeverTypesACommand(t *testing.T) {
 // Without a later tool call the text runs as a turn of its own after the Stop, with a second Stop
 // and no second UserPromptSubmit. A tool call delivers it inside the turn, and one Stop follows.
 func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
+	t.Parallel()
 	outcomes := func(f *transcriptReviewFixture) (ends []*linkv1.TurnEnded, prompts []string) {
 		for _, event := range f.events {
 			if end := event.GetTurnEnded(); end != nil {
@@ -95,6 +98,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	}
 
 	t.Run("a turn of its own", func(t *testing.T) {
+		t.Parallel()
 		f, _ := start(t)
 		s := f.nativeSession
 		f.hook(t, `"hook_event_name":"Stop","last_assistant_message":"The keeper's answer."`)
@@ -114,6 +118,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	})
 
 	t.Run("delivered inside the turn", func(t *testing.T) {
+		t.Parallel()
 		f, _ := start(t)
 		s := f.nativeSession
 		f.append(t, `{"type":"attachment","uuid":"q1","attachment":{"type":"queued_command","prompt":"Typed by the owner during the turn."}}`)
@@ -127,6 +132,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 	})
 
 	t.Run("the keeper's own prompt", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		f.l.startAbort = make(chan struct{})
@@ -179,6 +185,7 @@ func TestNativeQueuedPromptsFollowTheProgram(t *testing.T) {
 // with / or ! reaches the program as a prompt and runs no command, and a long message, which the
 // program reports wrapped in <pasted_content>, begins and ends the keeper's turn as a short one does.
 func TestInteractiveKeeperTypesMessagesInTheProgramsForms(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -206,6 +213,7 @@ func TestInteractiveKeeperTypesMessagesInTheProgramsForms(t *testing.T) {
 }
 
 func TestNativeReceiptPreservesTheProgramsPromptText(t *testing.T) {
+	t.Parallel()
 	wrap := func(text string) string {
 		return "\n\n<pasted_content id=\"c701\">\n" + text + "\n</pasted_content id=\"c701\">\n"
 	}
@@ -225,6 +233,7 @@ func TestNativeReceiptPreservesTheProgramsPromptText(t *testing.T) {
 		{"wrapper keeps the body's space", "one\ntwo\nthree\nfour ", wrap("one\ntwo\nthree\nfour"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := nativeSamePrompt(tc.reported, tc.typed); got != tc.want {
 				t.Fatalf("Matching %q to %q gave %t, want %t.", tc.reported, tc.typed, got, tc.want)
 			}

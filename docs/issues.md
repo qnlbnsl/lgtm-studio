@@ -3295,7 +3295,7 @@ The client grants write access to the checkout's private Git directory only when
 The Git lock and registration files stay read-only.
 The test in `src/client/internal/sandbox/external_checkout_runtime_test.go` checks a worker commit, a locked lead and an unlocked sibling.
 
-## 2520. The Import center could not read progress from the server
+## 2521. The Import center could not read progress from the server
 
 Found on 2026-12-21 by the end-to-end import check. State: fixed in the shared server router.
 The board implemented `GetImportProgress`, but the server did not route the call to the board.
@@ -3305,7 +3305,7 @@ The fix is in `src/server/internal/api/server.go`.
 The checks are in `src/server/internal/api/work_test.go` and `src/linktest/ui_import_test.go`.
 It does not block the move.
 
-## 2521. The import check stopped when the server refused an empty drawing
+## 2522. The import check stopped when the server refused an empty drawing
 
 Found on 2026-12-21 by the end-to-end import check. State: fixed in the test fixture.
 The server rejects a zero-byte drawing before saving a revision.
@@ -3315,7 +3315,7 @@ The registration rule stays the same in Personal and Connect modes.
 The fix is in `src/linktest/sprint_seven_relay_test.go`, `src/linktest/ui_import_fixture_test.go` and `src/linktest/ui_import_test.go`.
 It does not block the move.
 
-## 2522. The import check tried to edit the drawing in a stopped lead's worktree
+## 2523. The import check tried to edit the drawing in a stopped lead's worktree
 
 Found on 2026-12-21 by the end-to-end import check. State: fixed in `src/linktest/ui_import_test.go`.
 In Personal and Connect modes, the client can remove the lead's clean worktree after `finish_import` stops the lead.
@@ -6219,7 +6219,28 @@ The team lead's role says that each worker starts from the team lead's current c
 A task reviewer starts at the submitted revision instead.
 Both texts were already on `dev` before the import wizard.
 
-## 2519. Saving a reopened design could lose text typed inside an instance
+## 2519
+
+**Overhaul the testing once LGTM Studio is imported into itself**
+
+Recorded 2026-12-21 by decision of the owner.
+
+The Go tests are slow and are run more widely than a change needs.
+On 2026-12-21 the client runner package alone took 616 seconds.
+130 of its 672 tests took 572 of those seconds, because they wait out fixed product delays that tests cannot shorten.
+Only 3 of its tests ran in parallel on a 78-core host.
+A change to the runner's tool list was checked by running the whole package, while 67 related tests found the same defect in 6 seconds.
+
+The owner decided on 2026-12-21 that tests run in parallel wherever they can, which pull request `perf/parallel-tests` starts.
+The owner also decided that testing is overhauled after the import of LGTM Studio into itself.
+The overhaul covers these points:
+
+- Selecting the tests a change touches, and running the whole tree only before a merge into the base branch.
+- Turning product time limits into settings with production defaults, so tests can shorten them.
+- A time budget for each package and for the per-change gate, measured on every run.
+- Socket and temporary paths that stay within the 107-byte Unix socket limit on every host.
+
+## 2520. Saving a reopened design could lose text typed inside an instance
 
 Found on 2026-12-21 while checking the editor's import test. State: Fixed in the editor integration and verified against the pinned source. The image rebuild is pending.
 

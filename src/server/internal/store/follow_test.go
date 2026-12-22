@@ -206,11 +206,13 @@ func flRequireEnded(t *testing.T, what string, sub *Subscription, want error) {
 }
 
 func TestFollowerLagAt2048(t *testing.T) {
+	t.Parallel()
 	if MaxWatchLag != 2048 {
 		t.Fatalf("MaxWatchLag is %d, want 2048", MaxWatchLag)
 	}
 
 	t.Run("no Next", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		slow := h.started(0)
 		fast := h.started(0)
@@ -229,6 +231,7 @@ func TestFollowerLagAt2048(t *testing.T) {
 	})
 
 	t.Run("unacknowledged first row", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		slow := h.started(0)
 		h.seed(1, "records")
@@ -248,6 +251,7 @@ func TestFollowerLagAt2048(t *testing.T) {
 	})
 
 	t.Run("filtered rows", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		sub := h.started(0)
 		h.seed(500, "other")
@@ -262,6 +266,7 @@ func TestFollowerLagAt2048(t *testing.T) {
 	})
 
 	t.Run("a full page crosses the limit", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		slow := h.started(0)
 		fast := h.started(0)
@@ -280,6 +285,7 @@ func TestFollowerLagAt2048(t *testing.T) {
 }
 
 func TestFollowerStartCountsRowsAlreadyApplied(t *testing.T) {
+	t.Parallel()
 	h := flStart(t)
 	h.seed(2048, "records")
 	late := h.subscribe()
@@ -294,12 +300,14 @@ func TestFollowerStartCountsRowsAlreadyApplied(t *testing.T) {
 }
 
 func TestFollowerBulkWriteCutsOffEveryone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		count int
 		open  bool
 	}{{"2047 rows in one commit", 2047, true}, {"2048 rows in one commit", 2048, false}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			h := flStart(t)
 			subs := []*Subscription{h.started(0), h.started(0), h.started(0)}
 			h.seed(tc.count, "records")
@@ -316,7 +324,9 @@ func TestFollowerBulkWriteCutsOffEveryone(t *testing.T) {
 }
 
 func TestFollowerPrunedCursor(t *testing.T) {
+	t.Parallel()
 	t.Run("evicted history", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		old := h.subscribe()
 		x := h.started(0)
@@ -363,6 +373,7 @@ func TestFollowerPrunedCursor(t *testing.T) {
 	})
 
 	t.Run("pruned floor", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		h.seed(20, "records")
 		x := h.started(0)
@@ -402,6 +413,7 @@ func TestFollowerPrunedCursor(t *testing.T) {
 }
 
 func TestFollowerIgnoresSequenceGaps(t *testing.T) {
+	t.Parallel()
 	h := flStart(t)
 	slow := h.started(0)
 
@@ -448,6 +460,7 @@ func TestFollowerIgnoresSequenceGaps(t *testing.T) {
 }
 
 func TestFollowerSubscriptionLifecycle(t *testing.T) {
+	t.Parallel()
 	h := flStart(t)
 	h.seed(50, "records")
 
@@ -547,6 +560,7 @@ func TestFollowerSubscriptionLifecycle(t *testing.T) {
 }
 
 func TestFollowerEndsStaleStreams(t *testing.T) {
+	t.Parallel()
 	requireNoReport := func(t *testing.T, h *flHarness) {
 		t.Helper()
 		if len(h.reports) != 0 {
@@ -564,6 +578,7 @@ func TestFollowerEndsStaleStreams(t *testing.T) {
 	}
 
 	t.Run("empty pages keep the clock", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		sub := h.started(0)
 		for range 12 {
@@ -576,6 +591,7 @@ func TestFollowerEndsStaleStreams(t *testing.T) {
 	})
 
 	t.Run("stalled database", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		existing := h.started(0)
 		release := storetest.HoldAdvisoryGate(t, h.obs, rfGateID)
@@ -614,6 +630,7 @@ func TestFollowerEndsStaleStreams(t *testing.T) {
 	})
 
 	t.Run("rejected page", func(t *testing.T) {
+		t.Parallel()
 		h := flStart(t)
 		existing := h.started(0)
 		h.seed(1, "records")
@@ -641,6 +658,7 @@ func TestFollowerEndsStaleStreams(t *testing.T) {
 
 // TestFollowerStoredLagOfALateStart proves that a subscriber that starts behind keeps the rows it already owes.
 func TestFollowerStoredLagOfALateStart(t *testing.T) {
+	t.Parallel()
 	h := flStart(t)
 	h.seed(2000, "records")
 	late := h.started(0)
@@ -653,6 +671,7 @@ func TestFollowerStoredLagOfALateStart(t *testing.T) {
 // TestFollowerProductionStalenessTimer runs the follower with the production clock, which starts the
 // staleness timer. No page is ever accepted, so only the timer can end the stream after ten seconds.
 func TestFollowerProductionStalenessTimer(t *testing.T) {
+	t.Parallel()
 	s, _, _ := feedFixture(t, nil)
 	reports := make(chan error, 4)
 	// Nothing sends a poll, the listener is off, and the follower has no injected clock.

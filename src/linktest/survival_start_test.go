@@ -21,6 +21,7 @@ import (
 // The case runs the real client as a subprocess, so that the check can kill it, and waits for no
 // limit of the product.
 func TestSurvivalClientRestartDuringStart(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{process: true, firstHolds: []string{lifecyclePromptWrite}})
 	f.useScenario(lifecycleRunning)

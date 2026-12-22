@@ -218,6 +218,7 @@ func (f *streamRecordsFixture) apply(t *testing.T, id, stream string, n uint64, 
 }
 
 func TestProjectStreamPresence(t *testing.T) {
+	t.Parallel()
 	f := newStreamRecordsFixture(t)
 	id := f.join(t, f.issue(t, false))
 	row, cancel := f.admit(t, id, 1)
@@ -262,7 +263,9 @@ func TestProjectStreamPresence(t *testing.T) {
 }
 
 func TestWatchClientsStreamPresence(t *testing.T) {
+	t.Parallel()
 	t.Run("watch and snapshot agree", func(t *testing.T) {
+		t.Parallel()
 		f := newStreamRecordsFixture(t)
 		id := f.join(t, f.issue(t, false))
 		if _, err := f.approve(t, id, "watch-approval"); err != nil {
@@ -295,6 +298,7 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 		check(webv1.ClientState_CLIENT_STATE_OFFLINE)
 	})
 	t.Run("presence uses the machine snapshot", func(t *testing.T) {
+		t.Parallel()
 		f := newStreamRecordsFixture(t)
 		id := f.join(t, f.issue(t, false))
 		if _, err := f.approve(t, id, "snapshot-approval"); err != nil {
@@ -371,6 +375,7 @@ func TestWatchClientsStreamPresence(t *testing.T) {
 		}
 	})
 	t.Run("approval loads in the keyed write", func(t *testing.T) {
+		t.Parallel()
 		f := newStreamRecordsFixture(t)
 		id := f.join(t, f.issue(t, false))
 		a, _ := f.admit(t, id, 1)

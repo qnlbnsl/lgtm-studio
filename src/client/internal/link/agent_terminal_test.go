@@ -12,6 +12,7 @@ import (
 // passes the client's screening and its store, as the server's inbox accepts it. Before, the
 // screening refused every such report, and the runner ended the interactive agent at its first.
 func TestAgentTerminalReportLeavesTheClient(t *testing.T) {
+	t.Parallel()
 	report := func(change func(*linkv1.AgentTerminalReport)) *linkv1.Event {
 		terminal := &linkv1.AgentTerminalReport{
 			AgentId: sprint5ID(20), StartId: sprint5ID(21), RunId: sprint5ID(22), TerminalId: sprint5ID(20),

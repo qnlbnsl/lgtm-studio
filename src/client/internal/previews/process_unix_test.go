@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"golang.org/x/sys/unix"
 )
 
@@ -37,6 +38,7 @@ func groupAlive(group int) bool { return !errors.Is(syscall.Kill(-group, 0), sys
 // G2, the client's half: a client restart stops its previews, and the next client reports each one
 // as stopped, also when the earlier client ended without its stop.
 func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
+	// Serial. Crash cleanup signals the saved preview process group.
 	stateDir := t.TempDir()
 	first := newRunner(t, stateDir)
 	got := newReports()
@@ -101,6 +103,7 @@ func sandboxedPreviewRunner(t *testing.T) *Runner {
 }
 
 func TestDotenvPreview(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("private"), 0600); err != nil {
 		t.Fatal(err)
@@ -118,6 +121,7 @@ func TestDotenvPreview(t *testing.T) {
 }
 
 func TestPreviewRequiresVerifiedSandbox(t *testing.T) {
+	t.Parallel()
 	r, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(context.Context) (string, error) { return "", errors.New("missing") }})
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +134,7 @@ func TestPreviewRequiresVerifiedSandbox(t *testing.T) {
 }
 
 func TestSandboxedPreviewServes(t *testing.T) {
+	// Serial. Shutdown signals the sandboxed preview process group.
 	dir := t.TempDir()
 	exe, err := os.Executable()
 	if err != nil {
@@ -152,6 +157,7 @@ func TestSandboxedPreviewServes(t *testing.T) {
 }
 
 func TestStopDuringPreviewSandboxCheck(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	r, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(ctx context.Context) (string, error) {
@@ -182,7 +188,7 @@ func TestStopDuringPreviewSandboxCheck(t *testing.T) {
 		if result != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
 			t.Fatal(result)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("a stop was blocked by the sandbox check")
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED)
@@ -191,6 +197,7 @@ func TestStopDuringPreviewSandboxCheck(t *testing.T) {
 // The package source is a local fixture. npm must never fetch or run the
 // install script, and the original command runs only after the module resolves.
 func TestImportOfflinePreviewPreparation(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("npm"); err != nil {
 		t.Skip("npm unavailable")
 	}

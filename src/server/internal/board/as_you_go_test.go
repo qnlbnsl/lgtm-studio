@@ -10,6 +10,7 @@ import (
 )
 
 func TestSQLiteTaskExtras(t *testing.T) {
+	t.Parallel()
 	f := personalWorkflow(t)
 	sprint := f.plan(lead, "Edit the inbox")
 	file := "apps/web/Inbox.tsx"

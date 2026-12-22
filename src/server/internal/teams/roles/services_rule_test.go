@@ -8,6 +8,7 @@ import (
 // Sprint 10: every shipped role file carries the one rule on LGTM Studio's own services.
 // An agent never installs, updates, restarts or stops them, and it asks instead.
 func TestShippedInstructionsKeepAgentsOffTheServices(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	for _, role := range allRoles {
 		got, err := library.Compose(role, "Builder 1")

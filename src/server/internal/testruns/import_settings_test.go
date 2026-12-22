@@ -22,6 +22,7 @@ func awaitingFile(t *testing.T, f *fixture, source *linkv1.TestSource) {
 }
 
 func TestPresetNoticeUsesRecordedSource(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "preset_notice")
 	source := uploadPresetSource(t, f, "a", "go.mod")
 	file := goDefinition
@@ -41,6 +42,7 @@ func TestPresetNoticeUsesRecordedSource(t *testing.T) {
 }
 
 func TestImportRegistersSettingsWithoutRunning(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "import_health")
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2, import_deliverables='[\"Record design sources\"]' WHERE id=$1", f.project, newID(t)); err != nil {
@@ -78,6 +80,7 @@ func TestImportRegistersSettingsWithoutRunning(t *testing.T) {
 }
 
 func TestSQLiteImportValidatesSettings(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
 	if err != nil {
 		t.Fatal(err)

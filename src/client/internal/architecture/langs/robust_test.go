@@ -34,6 +34,7 @@ func bounded(t *testing.T, name string, content []byte, limit time.Duration) *ar
 }
 
 func TestEveryLanguageIsRegistered(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		architecture.LangTypeScript, architecture.LangTSX, architecture.LangJavaScript, architecture.LangJSX, architecture.LangVue,
 		architecture.LangSvelte, architecture.LangPython, architecture.LangRust, architecture.LangJava, architecture.LangKotlin,
@@ -73,6 +74,7 @@ func TestEveryLanguageIsRegistered(t *testing.T) {
 }
 
 func TestEmptyAndTinyFiles(t *testing.T) {
+	t.Parallel()
 	for _, name := range everyPath {
 		for _, text := range []string{"", "\n", " ", "\x00", "\xff\xfe", "\xef\xbb\xbf", "{", "}", "(", "`", "'", "\"", "/", "/*", "//", "#", "<", "<script>", "</script>", "<?php", "\"\"\"", "'''", "r#\"", "@", "import", "from", "export", "export default", "use", "def", "class", "fn", "func", "=>", "${", "<a", "</", "<>"} {
 			bounded(t, name, []byte(text), 2*time.Second)
@@ -81,6 +83,7 @@ func TestEmptyAndTinyFiles(t *testing.T) {
 }
 
 func TestRandomBytes(t *testing.T) {
+	t.Parallel()
 	random := rand.New(rand.NewSource(20261215))
 	alphabet := []byte("abcxyzIE_$ \n\t(){}[]<>/\\*'\"`=;:,.#@!?&|+-0123456789\x00\xff")
 	words := []string{"import ", "export ", "from ", "function ", "class ", "const ", "return ", "=> ", "${", "</", "/>", "/*", "*/", "//", "'''", "\"\"\"", "def ", "fn ", "use ", "impl ", "end\n", "<script>", "</script>", "require(", "fetch(", "app.get(", "router.service(", "createClient(", "@app.route(", "#[get(", "<?php ", "namespace ", "interface ", "enum ", "type ", "async ", "await ", "new ", "render(<", "path:", "element:", "mod ", "package ", "using "}
@@ -105,6 +108,7 @@ func TestRandomBytes(t *testing.T) {
 }
 
 func TestUnterminatedText(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x y z ", 40000)
 	cases := map[string]string{
 		"a string of one quote":        "const a = 'never closed " + long,
@@ -129,6 +133,7 @@ func TestUnterminatedText(t *testing.T) {
 	for name, text := range cases {
 		for _, file := range everyPath {
 			t.Run(name+" in "+file, func(t *testing.T) {
+				t.Parallel()
 				bounded(t, file, []byte(text), 3*time.Second)
 			})
 		}
@@ -136,6 +141,7 @@ func TestUnterminatedText(t *testing.T) {
 }
 
 func TestDeepNesting(t *testing.T) {
+	t.Parallel()
 	const depth = 200000
 	cases := map[string]string{
 		"braces":            strings.Repeat("{", depth) + strings.Repeat("}", depth),
@@ -158,6 +164,7 @@ func TestDeepNesting(t *testing.T) {
 	for name, text := range cases {
 		for _, file := range everyPath {
 			t.Run(name+" in "+file, func(t *testing.T) {
+				t.Parallel()
 				bounded(t, file, []byte(text), 5*time.Second)
 			})
 		}
@@ -175,6 +182,7 @@ func pythonLadder(depth int) string {
 }
 
 func TestTwoMebibyteMinifiedLine(t *testing.T) {
+	t.Parallel()
 	unit := `var a0=function(e,t){return e.b?t.c(e,"x"):fetch("/api/v"+e.id,{method:"POST"}).then(function(r){return r.json()})},b0=/[a-z]+\/x/g.test(s)?1/2/3:` + "`t${e.a}u`" + `;app.get("/r/"+n,function(q,s){s.send(h("div",{className:"c"},x<y?1:2))});class C0 extends B{m(){return import("./l"+this.i)}}`
 	var line bytes.Buffer
 	for line.Len() < 2<<20 {
@@ -186,6 +194,7 @@ func TestTwoMebibyteMinifiedLine(t *testing.T) {
 	}
 	for _, name := range []string{"dist/bundle.min.js", "dist/bundle.ts", "dist/bundle.tsx", "dist/bundle.jsx", "dist/bundle.vue", "dist/bundle.py", "dist/bundle.rs", "dist/bundle.java", "dist/bundle.kt", "dist/bundle.cs", "dist/bundle.rb", "dist/bundle.php", "dist/bundle.swift", "dist/bundle.sh"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			facts := bounded(t, name, content, 10*time.Second)
 			if facts == nil {
 				t.Fatalf("no facts")
@@ -203,6 +212,7 @@ func TestTwoMebibyteMinifiedLine(t *testing.T) {
 }
 
 func TestLimitsHold(t *testing.T) {
+	t.Parallel()
 	var script, python, rust strings.Builder
 	for at := 0; at < 3000; at++ {
 		n := itoa(at)
@@ -222,6 +232,7 @@ func TestLimitsHold(t *testing.T) {
 }
 
 func TestAnalysisIsAFunctionOfItsInput(t *testing.T) {
+	t.Parallel()
 	inputs := map[string]string{
 		"src/server/app.ts":      serverSource,
 		"app/api/main.py":        pythonService,
@@ -248,6 +259,7 @@ func TestAnalysisIsAFunctionOfItsInput(t *testing.T) {
 }
 
 func TestResolversAreSafeForConcurrentScans(t *testing.T) {
+	t.Parallel()
 	done := make(chan bool, 6)
 	for worker := 0; worker < 6; worker++ {
 		go func() {

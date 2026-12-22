@@ -28,6 +28,7 @@ const (
 
 // TestOpenMatchesItsDescription holds the Open call and its messages to their description (item 6).
 func TestOpenMatchesItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/open.txt")
 }
 
@@ -35,12 +36,14 @@ func TestOpenMatchesItsDescription(t *testing.T) {
 // descriptors, so that a removed or changed name of the link cannot stay in it (review of issue
 // 2033).
 func TestStageTwoMatchesItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/link-stage-2.txt")
 }
 
 // TestArchitectureLinkMatchesItsDescription compares the description of the Architecture calls
 // and tools of the link with the generated descriptors.
 func TestArchitectureLinkMatchesItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/link-architecture.txt")
 }
 
@@ -49,6 +52,7 @@ var headerLine = regexp.MustCompile(`^(rpc|message|enum) (\S+)`)
 
 // TestEveryLinkNameIsDescribed makes sure that no message, enum or method of the link goes without a description (item 6).
 func TestEveryLinkNameIsDescribed(t *testing.T) {
+	t.Parallel()
 	named := map[string]int{}
 	for _, f := range []string{"events", "commands", "join", "open", "folders", "link-agents", "link-current", "link-stage-1", "link-stage-2", "link-architecture"} {
 		raw, err := os.ReadFile(filepath.Join("testdata", "golden", f+".txt"))
@@ -112,6 +116,7 @@ func isDeclaration(line string) bool {
 
 // TestEveryLinkRuleIsWritten reads the eight link files as text, because the generated Go keeps no comments.
 func TestEveryLinkRuleIsWritten(t *testing.T) {
+	t.Parallel()
 	texts := map[string]string{}
 	for _, name := range []string{"link.proto", "commands.proto", "events.proto", "folders.proto", "agents.proto", "tools.proto", "requests.proto", "usage.proto"} {
 		raw, err := os.ReadFile(filepath.Join("proto", "lgtm", "link", "v1", name))
@@ -154,6 +159,7 @@ func TestEveryLinkRuleIsWritten(t *testing.T) {
 
 // TestProofExamplesHoldTogether checks the worked examples of the signed proof texts (item 6).
 func TestProofExamplesHoldTogether(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-proof.json")
 	if err != nil {
 		t.Fatalf("the worked example is missing: %v", err)
@@ -219,6 +225,7 @@ func TestProofExamplesHoldTogether(t *testing.T) {
 
 // The capability is absent on an older server and is ignored by an older client.
 func TestPickerMissingPathCapability(t *testing.T) {
+	t.Parallel()
 	welcome := newMessage(t, "lgtm.link.v1.Welcome")
 	field := messageField(t, welcome, "missing_folder_refusal")
 	if field.Number() != 6 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {
@@ -231,6 +238,7 @@ func TestPickerMissingPathCapability(t *testing.T) {
 }
 
 func TestModelAttemptRefusalCapability(t *testing.T) {
+	t.Parallel()
 	welcome := newMessage(t, "lgtm.link.v1.Welcome")
 	field := messageField(t, welcome, "model_attempt_refusals")
 	if field.Number() != 7 || field.Kind() != protoreflect.BoolKind || welcome.Get(field).Bool() {

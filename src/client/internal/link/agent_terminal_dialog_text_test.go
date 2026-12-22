@@ -17,6 +17,7 @@ import (
 // link: a dialog whose made-up credential a formatting mark divides leaves the client masked, as
 // the server's rules would rebuild it, and the keeper's outgoing texts of the shared table pass.
 func TestDialogReportScreensTheNormalizedText(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "testdata", "dialog-text.json"))
 	if err != nil {
 		t.Fatal(err)

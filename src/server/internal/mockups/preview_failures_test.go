@@ -16,6 +16,7 @@ import (
 )
 
 func TestPreviewLoadFailureScope(t *testing.T) {
+	t.Parallel()
 	var guard previewFailures
 	key := previewAttempt{"team", 4, 12}
 	if guard.record(key, true) != 1 || guard.record(key, true) != 2 {
@@ -45,6 +46,7 @@ func TestPreviewLoadFailureScope(t *testing.T) {
 }
 
 func TestPreviewFailureUsesNetworkEvidence(t *testing.T) {
+	t.Parallel()
 	if err := loadError([]byte(`{"before":{"text":"","elements":0},"errors":["script failed to load"]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +69,7 @@ func (m *interruptedPreview) Call(ctx context.Context, id string, r machinecalls
 	return (flowMachine{}).Call(ctx, id, r)
 }
 func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		failure error
 		calls   int
@@ -84,6 +87,7 @@ func TestPreviewRetriesOnlyUnavailableCommittedAsset(t *testing.T) {
 }
 
 func TestRepeatedBrokenPreviewsStopLaunchingBrowser(t *testing.T) {
+	t.Parallel()
 	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
 	defer listener.Close()
 	var requests atomic.Int32

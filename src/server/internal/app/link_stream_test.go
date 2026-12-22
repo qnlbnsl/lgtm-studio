@@ -106,6 +106,7 @@ func appChallenge(t *testing.T, s *appOpenStream, m *machinetest.Machine, nonceB
 }
 
 func TestUnsignedOpenProvesServer(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	m := joinAppLink(t, server, server.Clients(t), "unsigned open")
 	unsigned := &http.Client{Transport: server.HTTPClient.Transport}
@@ -116,6 +117,7 @@ func TestUnsignedOpenProvesServer(t *testing.T) {
 		{"Connect", nil}, {"gRPC", []connect.ClientOption{connect.WithGRPC()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the running server and its state.
 			client := linkv1connect.NewLinkServiceClient(unsigned, server.URL, tc.opts...)
 			appChallenge(t, appOpen(t, client), m, 17)
 			stream := appOpen(t, client)
@@ -225,6 +227,7 @@ func approveAppLink(t *testing.T, clients lgtmv1connect.ClientServiceClient, id,
 }
 
 func TestStreamStartClearsStalePresence(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	_, obs := fixtureLinkConfig(t, server)
 	clients := server.Clients(t)
@@ -278,6 +281,7 @@ func (l *appStreamLog) contains(s string) bool {
 }
 
 func TestPartialLinkCleanupRefusesReadiness(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, obs := fixtureLinkConfig(t, server)
 	clients := server.Clients(t)
@@ -352,6 +356,7 @@ func TestPartialLinkCleanupRefusesReadiness(t *testing.T) {
 }
 
 func TestShutdownEndsLinkStreams(t *testing.T) {
+	t.Parallel()
 	opts := servertest.Options{Password: machinesFixturePassword}
 	seams := reflect.ValueOf(&opts).Elem().FieldByName("LinkSeams")
 	if !seams.IsValid() {
@@ -423,6 +428,7 @@ func TestShutdownEndsLinkStreams(t *testing.T) {
 }
 
 func TestOpenReportsDoNotReachRevokedWatch(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	clients := server.Clients(t)
 	m := joinAppLink(t, server, clients, "report after sign-out")
@@ -466,6 +472,7 @@ func TestOpenReportsDoNotReachRevokedWatch(t *testing.T) {
 }
 
 func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
+	t.Parallel()
 	fixture := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, _ := fixtureLinkConfig(t, fixture)
 	fixture.Stop(t)
@@ -532,6 +539,7 @@ func TestLinkStartupPreservesPartAReceipt(t *testing.T) {
 }
 
 func TestAgentAppReleaseRollback(t *testing.T) {
+	t.Parallel()
 	var failNumber atomic.Uint64
 	var injected atomic.Bool
 	server := servertest.Start(t, servertest.Options{

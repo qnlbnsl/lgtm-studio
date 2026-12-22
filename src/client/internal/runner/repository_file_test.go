@@ -37,11 +37,13 @@ func sum(text string) []byte {
 }
 
 func TestRepositoryFileAutomaticImport(t *testing.T) {
+	t.Parallel()
 	agents := "# Rules\nRun the tests.\n"
 	repo := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": agents}
 	dir := plantRepository(t, repo)
 
 	t.Run("no approval or upload is needed", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		report, given := readRepositoryFile(dir, claudeHarness, nil)
 		if report.GetName() != "AGENTS.md" || !report.GetGiven() || given != agents || report.Text != nil ||
 			!bytes.Equal(report.GetSha256(), sum(agents)) || report.GetSize() != uint64(len(agents)) {
@@ -57,6 +59,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 	}
 
 	t.Run("an approved file reaches the agent", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		text := strings.TrimSuffix(agents, "\n") + "\n"
 		report, given := readRepositoryFile(dir, claudeHarness, [][]byte{sum("other"), sum(text)})
 		if !report.GetGiven() || given != text || report.Text != nil {
@@ -65,6 +68,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 	})
 
 	t.Run("Codex reads AGENTS.md first", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		report, given := readRepositoryFile(dir, codexHarness, nil)
 		if report.GetName() != "AGENTS.md" || !report.GetGiven() || given != agents || report.Text != nil {
 			t.Fatalf("Codex read %q: %q", report.GetName(), report.GetText())
@@ -76,6 +80,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 	})
 
 	t.Run("an import is replaced once and only inside the folder", func(t *testing.T) {
+		t.Parallel()
 		outside := filepath.Join(t.TempDir(), "secret.md")
 		_ = os.WriteFile(outside, []byte("outside"), 0o600)
 		d := plantRepository(t, map[string]string{
@@ -92,6 +97,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 	})
 
 	t.Run("a file too large or not UTF-8 is not given", func(t *testing.T) {
+		t.Parallel()
 		large := strings.Repeat("x", repositoryFileLimit+1)
 		for name, files := range map[string]map[string]string{
 			"too large":           {"CLAUDE.md": large},
@@ -106,6 +112,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 	})
 
 	t.Run("a repository without a file names none", func(t *testing.T) {
+		t.Parallel()
 		if report, given := readRepositoryFile(plantRepository(t, map[string]string{"README.md": "x"}), claudeHarness, nil); report != nil || given != "" {
 			t.Fatalf("a repository without a file named %v", report)
 		}
@@ -123,6 +130,7 @@ func TestRepositoryFileAutomaticImport(t *testing.T) {
 // from the start's folder after it is ready, its approved text follows the instructions in the
 // session's system prompt, and AgentStarted names it.
 func TestStartReportsItsRepositoryFile(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	f := newRunnerFixture(t, build, 2)
 	dir := f.repo(t, "lead")
@@ -153,8 +161,10 @@ func TestStartReportsItsRepositoryFile(t *testing.T) {
 
 // Issues 2124 and 2125: every harness uses the same expanded, approved content.
 func TestRepositoryFileSharedSelection(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{claudeHarness, codexHarness, antigravityHarness, cursorHarness} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			for name, files := range map[string]map[string]string{
 				"different files":   {"AGENTS.md": "Shared rules.\n", "CLAUDE.md": "Other rules.\n"},
 				"fallback":          {"CLAUDE.md": "Shared rules.\n"},
@@ -162,6 +172,7 @@ func TestRepositoryFileSharedSelection(t *testing.T) {
 				"no symbolic links": {"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": "Shared rules.\n"},
 			} {
 				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 					dir := plantRepository(t, files)
 					wantName := "AGENTS.md"
 					if _, ok := files[wantName]; !ok {
@@ -202,8 +213,10 @@ func TestRepositoryFileSharedSelection(t *testing.T) {
 }
 
 func TestRepositoryFileClaudeLink(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"inside", "outside", "directory"} {
 		t.Run(target, func(t *testing.T) {
+			t.Parallel()
 			dir := plantRepository(t, map[string]string{"rules.md": "Shared rules.\n"})
 			path := "rules.md"
 			if target == "outside" {
@@ -233,6 +246,7 @@ func TestRepositoryFileClaudeLink(t *testing.T) {
 }
 
 func TestRepositorySetupEvidence(t *testing.T) {
+	t.Parallel()
 	dir := plantRepository(t, map[string]string{
 		".lgtm/tests.json": "private contents", ".lgtm/build-loop.json": "private contents",
 		".lgtm/studio.json": "private contents",

@@ -12,6 +12,7 @@ import (
 )
 
 func TestFileKindsListAndRunFiles(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		kind   string
 		script string
@@ -51,6 +52,7 @@ exit 9
 		},
 	} {
 		t.Run(tt.kind, func(t *testing.T) {
+			t.Parallel()
 			bin := t.TempDir()
 			if err := os.WriteFile(filepath.Join(bin, tt.kind), []byte(tt.script), 0o755); err != nil {
 				t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 // The shipped registry holds an ordered list for every harness, role and complexity.
 // Unspecified means medium.
 func TestShippedRegistry(t *testing.T) {
+	t.Parallel()
 	registry := Shipped()
 	want := map[string]map[linkv1.WorkerComplexity][]Choice{
 		"claude": {
@@ -82,6 +83,7 @@ func TestShippedRegistry(t *testing.T) {
 
 // A registry file that misses a list, holds an empty choice or names an unknown key is refused.
 func TestParseRefuses(t *testing.T) {
+	t.Parallel()
 	full := func(harness string) string {
 		list := `[{"model": "m", "effort": "e"}]`
 		roles := []string{}
@@ -116,6 +118,7 @@ func TestParseRefuses(t *testing.T) {
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := Parse([]byte(data)); err == nil {
 				t.Fatalf("The registry %s was accepted.", data)
 			}
@@ -124,6 +127,7 @@ func TestParseRefuses(t *testing.T) {
 }
 
 func TestShippedHarnessChoicesWithoutEfforts(t *testing.T) {
+	t.Parallel()
 	registry := Shipped()
 	if got := registry.Harnesses(); !slices.Equal(got, []string{"claude", "codex", "antigravity", "cursor"}) {
 		t.Errorf("The harness order was %v.", got)

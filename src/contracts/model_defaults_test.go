@@ -11,6 +11,7 @@ import (
 )
 
 func TestModelDefaultsContract(t *testing.T) {
+	t.Parallel()
 	for name, fields := range map[string][]string{
 		"ModelWorkKey":             {"work_kind", "work_area", "complexity"},
 		"ScopedModelOverrides":     {"scope", "revision", "group_slots", "work_overrides"},
@@ -34,6 +35,7 @@ func TestModelDefaultsContract(t *testing.T) {
 }
 
 func TestModelPolicyTransportFields(t *testing.T) {
+	t.Parallel()
 	for name, fields := range map[string][]string{
 		"lgtm.link.v1.Hello":                {"start_agent_model_policy_version", "generate_text_model_policy_version"},
 		"lgtm.link.v1.StartAgent":           {"launch_policy"},
@@ -61,6 +63,7 @@ func TestModelPolicyTransportFields(t *testing.T) {
 }
 
 func TestModelPolicyBudgetsAndRoundTrip(t *testing.T) {
+	t.Parallel()
 	policy := &lgtmv1.ModelLaunchPolicy{Version: 1, ResolutionId: strings.Repeat("r", 128), CanonicalModel: strings.Repeat("m", 128), NormalizedEffort: lgtmv1.ModelEffort_MODEL_EFFORT_HIGH, RequiredTier: lgtmv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD, ApprovedPolicyRevision: strings.Repeat("p", 128), AttemptId: strings.Repeat("a", 128), Placement: &lgtmv1.ModelPlacement{MachineId: strings.Repeat("m", 128), SignInId: strings.Repeat("s", 128), CredentialRevision: ^uint64(0), RunMode: "interactive", InventoryRevision: strings.Repeat("i", 128)}}
 	for i := 1; i <= 6; i++ {
 		policy.RequiredCapabilities = append(policy.RequiredCapabilities, lgtmv1.ModelCapability(i))
@@ -91,6 +94,7 @@ func TestModelPolicyBudgetsAndRoundTrip(t *testing.T) {
 }
 
 func TestModelThreadAuthorityFields(t *testing.T) {
+	t.Parallel()
 	for name, fields := range map[string][]string{
 		"lgtm.v1.ThreadItem":               {"model_override_grant", "model_resolution", "continuation_validation"},
 		"lgtm.v1.ModelResolution":          {"review_exception_grant_id"},

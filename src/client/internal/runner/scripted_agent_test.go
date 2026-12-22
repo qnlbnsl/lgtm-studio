@@ -15,6 +15,7 @@ import (
 )
 
 func TestSprint5ScriptedAgent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "scripted-agent")
 	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)

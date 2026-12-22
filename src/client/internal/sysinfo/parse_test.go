@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseLinuxFiles(t *testing.T) {
+	t.Parallel()
 	total, avail, err := parseMeminfo("MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    4096000 kB\n")
 	if err != nil {
 		t.Fatalf("parseMeminfo: %v", err)
@@ -56,6 +57,7 @@ func darwinLoadavg(a, b, c uint32, scale uint64) []byte {
 }
 
 func TestDecodeDarwinValues(t *testing.T) {
+	t.Parallel()
 	full := darwinLoadavg(3072, 1024, 512, 2048)
 	got, err := decodeDarwinLoadavg(full)
 	if err != nil || got != 1.5 {
@@ -89,6 +91,7 @@ func TestDecodeDarwinValues(t *testing.T) {
 }
 
 func TestPercentages(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		got  uint32

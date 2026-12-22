@@ -7,6 +7,7 @@ import (
 )
 
 func TestGitFailureTextScreensCredentialsAndBoundsTheMessage(t *testing.T) {
+	t.Parallel()
 	report := "fatal: access to 'https://owner:secret@example.invalid/path?token=secret' failed.\n" +
 		"remote: " + strings.Repeat("é", GitFailureLimit)
 	message := GitFailureText(report)

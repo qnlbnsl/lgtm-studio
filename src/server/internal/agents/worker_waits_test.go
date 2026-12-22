@@ -22,6 +22,7 @@ import (
 // TestWaitTextScreensOneLine checks the screen of a request's short text: the first line with
 // text, no control characters, no invalid bytes, and at most 256 bytes cut at a whole character.
 func TestWaitTextScreensOneLine(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", 200)
 	for _, c := range []struct{ name, in, want string }{
 		{"plain", "Run make release", "Run make release"},
@@ -32,6 +33,7 @@ func TestWaitTextScreensOneLine(t *testing.T) {
 		{"cut at a whole character", long, strings.Repeat("é", 128)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if got := waitText(c.in); got != c.want {
 				t.Fatalf("waitText(%q) = %q, want %q", c.in, got, c.want)
 			}
@@ -130,6 +132,7 @@ func (f *workersFixture) listWorkers(t *testing.T) map[string]Worker {
 // oldest open request, screened, and each of its open requests with who may answer it, and
 // nothing for a worker that does not wait.
 func TestWorkerWaitShowsInList(t *testing.T) {
+	t.Parallel()
 	f, waits, workers := waitingFixture(t)
 	asked := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
 	lead := linkv1.WorkerWaitAnswerer_WORKER_WAIT_ANSWERER_LEAD
@@ -167,6 +170,7 @@ func TestWorkerWaitShowsInList(t *testing.T) {
 }
 
 func TestPermissionWaitIsOnePrivatePost(t *testing.T) {
+	t.Parallel()
 	f, waits, workers := waitingFixture(t)
 	if err := f.db.Migrate(t.Context(), append(workersParts(), board.Migrations())...); err != nil {
 		t.Fatal(err)

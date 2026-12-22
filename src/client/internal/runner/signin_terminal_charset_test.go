@@ -11,6 +11,7 @@ import (
 // prompted >": ESC ( B selects US ASCII for G0, and Shift In selects G0. Both leave
 // every cell as it was, so the sign-in must keep reading.
 func TestClaudeScreenAcceptsPastePromptCharsetReset(t *testing.T) {
+	t.Parallel()
 	wire := "Paste code here if prompted >\r\r\n\x1b[>0q\x1b[?u\x1b]7501;?\a\x1b[c\x1b(B\x0f\x1b[?2004h\r\x1b[31C\x1b[1A" +
 		"\r\n" + signInScriptToken + "\r\nStore this token securely."
 	store, reports, outcome := secondReviewConversation(t, wire)
@@ -25,12 +26,14 @@ func TestClaudeScreenAcceptsPastePromptCharsetReset(t *testing.T) {
 
 // The line-drawing set and Shift Out would change how later bytes are drawn.
 func TestClaudeScreenRefusesOtherCharacterSets(t *testing.T) {
+	t.Parallel()
 	for name, wire := range map[string]string{
 		"line drawing": "\x1b(0",
 		"shift out":    "\x0e",
 		"G1 select":    "\x1b)0",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			store, _, outcome := secondReviewConversation(t, wire+signInScriptToken+"\r\nStore this token securely.")
 			_, puts, _ := store.state()
 			if outcome == linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN || len(puts) != 0 {

@@ -60,6 +60,7 @@ var agentOwner = &linkv1.AgentStartRef{AgentId: "agent", StartId: "start"}
 
 // TestUploadSkipsHeldSource checks rule 19: a source that the server holds is not sent again.
 func TestUploadSkipsHeldSource(t *testing.T) {
+	t.Parallel()
 	sender := &fakeSender{held: true}
 	source := packedSource(t)
 	if err := Upload(context.Background(), sender, source, AgentOwner(agentOwner)); err != nil {
@@ -78,6 +79,7 @@ func TestUploadSkipsHeldSource(t *testing.T) {
 // TestUploadSendsSource checks rule 19: a source that the server lacks is sent whole with its
 // header, and a refusal to store it is an error.
 func TestUploadSendsSource(t *testing.T) {
+	t.Parallel()
 	sender := &fakeSender{stored: true}
 	source := packedSource(t)
 	if err := Upload(context.Background(), sender, source, RunOwner("run")); err != nil {
@@ -100,6 +102,7 @@ func TestUploadSendsSource(t *testing.T) {
 
 // TestChunks checks that a source is cut into pieces of 1 to 32 KiB in order.
 func TestChunks(t *testing.T) {
+	t.Parallel()
 	data := bytes.Repeat([]byte("0123456789"), 7000)
 	var got []byte
 	pieces := 0

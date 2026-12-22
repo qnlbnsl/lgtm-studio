@@ -43,7 +43,7 @@ func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options)
 	requirePostgres(t)
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
 	opts.Password = fixturePassword
-	life.server = servertest.Start(t, opts)
+	life.server = startPairedServer(t, opts)
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)

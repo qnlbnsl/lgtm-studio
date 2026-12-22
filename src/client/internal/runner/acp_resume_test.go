@@ -32,11 +32,13 @@ func runnerResumeCommand(dir string) *linkv1.Command {
 }
 
 func TestSprint6ResumeStart(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	config := acpFixtureConfig("default", "local", "medium")
 	opened := acpFields{"configOptions": config}
 
 	t.Run("a resume continues the saved session and numbers its first turn", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpResumeScript(acpFields{
@@ -61,6 +63,7 @@ func TestSprint6ResumeStart(t *testing.T) {
 	})
 
 	t.Run("an adapter without resume loads the session and drops the replay", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpResumeScript(acpFields{"loadSession": true}).
@@ -76,6 +79,7 @@ func TestSprint6ResumeStart(t *testing.T) {
 	})
 
 	t.Run("an adapter that cannot find the session fails the start with session missing", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpResumeScript(acpFields{
@@ -86,6 +90,7 @@ func TestSprint6ResumeStart(t *testing.T) {
 	})
 
 	t.Run("an adapter that offers neither resume nor load fails the start with other", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpResumeScript(acpFields{}).wait("stay"))

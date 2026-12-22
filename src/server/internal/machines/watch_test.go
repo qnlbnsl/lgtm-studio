@@ -150,6 +150,7 @@ func nextClientsWatchMessage(t *testing.T, stream *connect.ServerStreamForClient
 }
 
 func TestWatchClientsFirstMessageAndChanges(t *testing.T) {
+	t.Parallel()
 	f := newClientsWatchFixture(t)
 	initial := f.create(t, "already waiting")[0]
 	httpClient, url, _ := f.serve(t, 0, 0)
@@ -186,6 +187,7 @@ func TestWatchClientsFirstMessageAndChanges(t *testing.T) {
 }
 
 func TestWatchClientsPositionAlwaysPresent(t *testing.T) {
+	t.Parallel()
 	f := newClientsWatchFixture(t)
 	// Session issuance records one feed row. Clear it in this isolated fixture before any watch starts.
 	err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -220,10 +222,12 @@ func TestWatchClientsPositionAlwaysPresent(t *testing.T) {
 }
 
 func TestWatchClientsNeedsLiveSession(t *testing.T) {
+	t.Parallel()
 	f := newClientsWatchFixture(t)
 	httpClient, url, _ := f.serve(t, 0, 0)
 	client := lgtmv1connect.NewClientServiceClient(httpClient, url)
 	t.Run("no cookie", func(t *testing.T) {
+		// Serial. The cases share the machine records and their state.
 		stream, err := openClientsWatch(t, client, "", 15*time.Second)
 		if err == nil {
 			if stream.Receive() {
@@ -236,6 +240,7 @@ func TestWatchClientsNeedsLiveSession(t *testing.T) {
 		}
 	})
 	t.Run("revoked during the watch", func(t *testing.T) {
+		// Serial. The cases share the machine records and their state.
 		stream, err := openClientsWatch(t, client, f.cookie, 35*time.Second)
 		if err != nil {
 			t.Fatalf("Opening the live watch failed: %v", err)
@@ -263,6 +268,7 @@ func requireClientsWatchError(t *testing.T, err error, code connect.Code, senten
 }
 
 func TestWatchClientsErrorMapping(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		cause    error
 		code     connect.Code
@@ -274,6 +280,7 @@ func TestWatchClientsErrorMapping(t *testing.T) {
 		{watch.ErrAuthorizationUnavailable, connect.CodeUnavailable, "The watch authorization check is unavailable."},
 	} {
 		t.Run(tc.code.String()+"/"+tc.sentence, func(t *testing.T) {
+			t.Parallel()
 			requireClientsWatchError(t, watchError(tc.cause), tc.code, tc.sentence)
 		})
 	}
@@ -316,6 +323,7 @@ func watchFrameSize(t *testing.T, body io.Reader, what string) uint32 {
 }
 
 func TestWatchClientsBlockedReaderEnds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		revoke  bool
@@ -325,6 +333,7 @@ func TestWatchClientsBlockedReaderEnds(t *testing.T) {
 		{"revoked while blocked", true, 10 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newClientsWatchFixture(t)
 			const window = 64
 			client, url, handlerDone := f.serve(t, window, tc.timeout)

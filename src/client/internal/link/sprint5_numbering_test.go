@@ -15,6 +15,7 @@ import (
 )
 
 func TestSprint5HelloNumberingFence(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, test := range []struct {
 		name string
 		mark uint64
@@ -24,10 +25,12 @@ func TestSprint5HelloNumberingFence(t *testing.T) {
 		{"lost Welcome", 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testSprint5HelloFence(t, test.mark) })
 		})
 	}
 	t.Run("terminal damage keeps pending evidence", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, testSprint5TerminalNumbering)
 	})
 }
@@ -171,12 +174,14 @@ func runnerForSprint5(t *testing.T, f *sprint5Peer, space func() <-chan struct{}
 }
 
 func TestSprint5SpaceNotification(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, useAdoption := range []bool{false, true} {
 		name := "acknowledgement"
 		if useAdoption {
 			name = "authoritative adoption"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testSprint5SpaceNotification(t, useAdoption) })
 		})
 	}

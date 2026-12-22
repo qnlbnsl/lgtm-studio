@@ -19,12 +19,14 @@ func reportRequest[T any](key string, message *T) *connect.Request[T] {
 }
 
 func TestSessionReports(t *testing.T) {
+	t.Parallel()
 	for _, local := range []bool{true, false} {
 		name := "PostgreSQL"
 		if local {
 			name = "SQLite"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			server := servertest.Start(t, servertest.Options{Local: local, Password: "session report fixture"})
 			c := lgtmv1connect.NewSettingsServiceClient(server.HTTPClient, server.URL)

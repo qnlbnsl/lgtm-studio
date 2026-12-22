@@ -13,6 +13,7 @@ import (
 )
 
 func TestReviewFImmediateAcksSurviveOwnerStall(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		const savedEvents = 300
 		f := newRunPeerFixture(t, protocols[0])

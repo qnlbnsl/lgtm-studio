@@ -44,7 +44,9 @@ type guardFixtureRecord struct {
 }
 
 func TestSprint5GuardJournal(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	t.Run("sync before spawn", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-sync")
 		fixture.startClient(t)
@@ -69,6 +71,7 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 
 	t.Run("sync stays ahead of acknowledgement and adapter entry", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-sync")
 		fixture.startClient(t)
@@ -108,6 +111,7 @@ func TestSprint5GuardJournal(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newGuardFixture(t)
 			record := fixture.record(t, test.phase)
 			if test.phase == "guarded" {
@@ -145,6 +149,7 @@ func TestSprint5GuardJournal(t *testing.T) {
 	}
 
 	t.Run("durable exact start refusal", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		record := fixture.record(t, "refused")
 		record.GroupGone = true
@@ -158,6 +163,7 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 
 	t.Run("recovery syncs the directory before accepting proof", func(t *testing.T) {
+		// Serial. This case installs a process-wide state hook.
 		fixture := newGuardFixture(t)
 		record := fixture.record(t, "cleanup_pending")
 		record.GroupGone = true
@@ -186,12 +192,13 @@ func TestSprint5GuardJournal(t *testing.T) {
 	})
 }
 
-// TestSprint5GuardNative took 21 seconds alone and 23 seconds in the pool with the race detector on 2026-11-29. Its
-// cases start real guard, client and adapter processes from this binary and signal them, and no case is longer than
-// six seconds. They stay one after another, because their independence side by side is not proven.
+// TestSprint5GuardNative starts private guard, client and adapter processes from this binary.
+// Only the identity reuse case runs before the other subtests resume in parallel.
 func TestSprint5GuardNative(t *testing.T) {
+	// Serial. The identity reuse case must reacquire its lease without concurrent forks in this package.
 	for _, action := range []string{"adapter exits", "explicit stop", "client dies before acknowledgement", "client dies after acknowledgement", "guard dies before client"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
 			fixture := newGuardFixture(t)
 			if action == "client dies before acknowledgement" {
 				fixture.mark(t, "hold-sync")
@@ -277,6 +284,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	}
 
 	t.Run("unrelated group at a reused identity", func(t *testing.T) {
+		// Serial. The other guards must not inherit the lease between the two recovery attempts.
 		fixture := newGuardFixture(t)
 		supervisor, pid := fixture.reusedIDs(t)
 		supervisorIdentity, supervisorErr := nativeGuardIdentity(supervisor)
@@ -290,6 +298,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		record.GuardStartTime = guardIdentity.StartTime + 1
 
 		t.Run("different boot persists proof", func(t *testing.T) {
+			// Serial. Both checks change the same guard record.
 			// The ruling of 2026-11-28 says, "a record whose boot identity differs from the current boot proves that the old group is gone.
 			// Recovery then saves the proof as it does for a confirmed exit and succeeds, and it signals nothing."
 			record.BootIdentity = "different-" + guardIdentity.BootIdentity
@@ -307,6 +316,7 @@ func TestSprint5GuardNative(t *testing.T) {
 		})
 
 		t.Run("same boot with changed start fails closed", func(t *testing.T) {
+			// Serial. Both checks change the same guard record.
 			record.BootIdentity = guardIdentity.BootIdentity
 			fixture.writeRecord(t, record)
 			ctx, cancel := context.WithTimeout(context.Background(), guardFixtureLimit)
@@ -330,6 +340,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("supervisor survives a shutdown signal", func(t *testing.T) {
+		t.Parallel()
 		for _, test := range []struct {
 			name   string
 			signal unix.Signal
@@ -341,6 +352,7 @@ func TestSprint5GuardNative(t *testing.T) {
 			{"quit", unix.SIGQUIT},
 		} {
 			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
 				fixture := newGuardFixture(t)
 				fixture.mark(t, "hold-termination")
 				client := fixture.startClient(t)
@@ -372,6 +384,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("final wait checks for live group members", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "observe-final-census")
 		client := fixture.startClient(t)
@@ -388,6 +401,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("signal rejects a mismatched boot", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		_, pid := fixture.reusedIDs(t)
 		group, _, err := ownGuardGroup(pid)
@@ -402,6 +416,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("signal requires a direct child", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		pid := fixture.start(t, "guard-fixture-unrelated")
 		fixture.await(t, "unrelated-ready", "the unrelated group did not register")
@@ -417,6 +432,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("proof requires the current lease", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "hold-termination")
 		client := fixture.startClient(t)
@@ -451,6 +467,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("adapter replacement after hashing is refused", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		guardFixtureCopyExecutable(t, fixture.path("replacement-adapter"))
 		fixture.mark(t, "hold-adapter-start")
@@ -479,6 +496,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("guard role rejects missing inherited handoff", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		pid := fixture.start(t, "agent-guard")
 		select {
@@ -494,6 +512,7 @@ func TestSprint5GuardNative(t *testing.T) {
 
 	for _, target := range []string{"adapter", "companion", "override"} {
 		t.Run("changed "+target, func(t *testing.T) {
+			t.Parallel()
 			fixture := newGuardFixture(t)
 			fixture.writeRecord(t, fixture.record(t, "pending_launch"))
 			fixture.mark(t, "change-"+target)
@@ -505,6 +524,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	}
 
 	t.Run("relative search path is excluded", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "relative-path")
 		fixture.startClient(t)
@@ -530,6 +550,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	})
 
 	t.Run("held directory and adapter environment", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.mark(t, "check-launch")
 		fixture.startClient(t)
@@ -551,6 +572,7 @@ func TestSprint5GuardNative(t *testing.T) {
 	// default when the leader starts. A supervisor that ignored them instead would pass them on
 	// ignored, and the adapter would never end on an interrupt or a hangup.
 	t.Run("adapter starts with the default shutdown signals", func(t *testing.T) {
+		t.Parallel()
 		fixture := newGuardFixture(t)
 		fixture.startClient(t)
 		fixture.awaitStartup(t)
@@ -954,14 +976,14 @@ func TestMain(m *testing.M) {
 	}
 	unix.Umask(0o022)
 	if len(os.Args) != 2 {
-		os.Exit(m.Run())
+		os.Exit(runWithFixturePrograms(m))
 	}
 	mode := os.Args[1]
 	switch mode {
 	case "agent-guard", "guard-fixture-client", "guard-fixture-adapter", "guard-fixture-child",
 		"guard-fixture-unrelated", "guard-fixture-supervisor-witness":
 	default:
-		os.Exit(m.Run())
+		os.Exit(runWithFixturePrograms(m))
 	}
 	path, err := os.Executable()
 	if err != nil {

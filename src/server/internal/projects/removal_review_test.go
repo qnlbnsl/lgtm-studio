@@ -7,6 +7,7 @@ import (
 )
 
 func TestProjectMachineRemovalFailsOpenOperationsWithoutCommands(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	inspect := f.admit(t, "inspect without a link command", false)
 	add := f.admit(t, "add without a link command", true)
@@ -21,9 +22,11 @@ SELECT NOT EXISTS (SELECT FROM link_commands WHERE machine_id = $1)
 
 	requireRemovalSuccess(t, f.remove(t.Context(), f.machine, ""))
 	t.Run("Inspect", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.requireFailure(t, inspect, "machine_removed", connect.CodeNotFound, removalMachineMessage)
 	})
 	t.Run("Add", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.requireFailure(t, add, "machine_removed", connect.CodeNotFound, removalMachineMessage)
 	})
 }

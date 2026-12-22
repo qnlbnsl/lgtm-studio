@@ -56,6 +56,7 @@ func callFrom(scan *linkv1.ArchitectureScan, symbol string) *linkv1.Architecture
 }
 
 func TestScanListsTrackedFilesOnly(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	scan := scanFixture(t, root, Options{})
 	listed := paths(scan)
@@ -93,6 +94,7 @@ func TestScanListsTrackedFilesOnly(t *testing.T) {
 }
 
 func TestScanNeverOpensAPrivateFile(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	log := &openLog{}
 	scan := scanFixture(t, root, Options{open: log.open, StateDir: t.TempDir()})
@@ -152,6 +154,7 @@ func TestScanNeverOpensAPrivateFile(t *testing.T) {
 }
 
 func TestScanListsSymbolicLinksAndNeverFollowsThem(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	log := &openLog{}
 	scan := scanFixture(t, root, Options{open: log.open})
@@ -182,6 +185,7 @@ func TestScanListsSymbolicLinksAndNeverFollowsThem(t *testing.T) {
 }
 
 func TestScanSkipsBinaryAndLargeFiles(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	writeFile(t, root, "internal/api/huge.go", "package api\n\n// "+strings.Repeat("x", 6000)+"\nfunc Huge() {}\n")
 	gitIn(t, root, "add", "internal/api/huge.go")
@@ -215,6 +219,7 @@ func TestScanSkipsBinaryAndLargeFiles(t *testing.T) {
 }
 
 func TestScanStopsAtItsBudgetOfFiles(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	scan := scanFixture(t, root, Options{Limits: &linkv1.ArchitectureLimits{MaxFiles: 6}})
 	read, budget := 0, 0
@@ -258,6 +263,7 @@ func TestScanStopsAtItsBudgetOfFiles(t *testing.T) {
 }
 
 func TestScanStopsAtItsLimitOfTime(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	slow := func(handle *os.Root, name string) (*os.File, error) {
 		time.Sleep(300 * time.Millisecond)
@@ -277,6 +283,7 @@ func TestScanStopsAtItsLimitOfTime(t *testing.T) {
 }
 
 func TestScanDistinguishesEmptyCheckoutFromUntrackedFolder(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	nested := filepath.Join(root, "empty")
 	if err := os.Mkdir(nested, 0755); err != nil {
@@ -292,6 +299,7 @@ func TestScanDistinguishesEmptyCheckoutFromUntrackedFolder(t *testing.T) {
 }
 
 func TestScanEndsWhenItsContextEnds(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -307,6 +315,7 @@ func TestScanEndsWhenItsContextEnds(t *testing.T) {
 }
 
 func TestScanIsTheSameForTheSameCheckout(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	first := stable(t, scanFixture(t, root, Options{}))
 	for range 3 {
@@ -331,6 +340,7 @@ func TestScanIsTheSameForTheSameCheckout(t *testing.T) {
 }
 
 func TestScanJoinsCallsWithEndpoints(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 
 	// A remote call that the contract declares and a Go type handles.
@@ -407,6 +417,7 @@ func TestScanJoinsCallsWithEndpoints(t *testing.T) {
 }
 
 func TestScanFindsStoresAndExternals(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 	orders := storeOf(scan, "table orders")
 	if orders == nil || orders.GetKind() != "table" || orders.GetName() != "orders" {
@@ -457,6 +468,7 @@ func TestScanFindsStoresAndExternals(t *testing.T) {
 }
 
 func TestScanFindsProcessesAndTheirFiles(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 	server := processOf(scan, "shopd")
 	if server == nil || server.GetKind() != "server" || server.GetEntryPath() != "cmd/shopd/main.go" || server.GetEntryLine() == 0 {
@@ -521,6 +533,7 @@ func TestScanFindsProcessesAndTheirFiles(t *testing.T) {
 }
 
 func TestScanResolvesImportsAndReferences(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 	main := fileOf(scan, "cmd/shopd/main.go")
 	leads := map[string][]string{}
@@ -582,6 +595,7 @@ func TestScanResolvesImportsAndReferences(t *testing.T) {
 }
 
 func TestScanNamesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 	if AnalyzerFor(LangPython) == nil {
 		gap := gapOf(scan, "unsupported_language", "python")
@@ -600,6 +614,7 @@ func TestScanNamesWhatItCannotRead(t *testing.T) {
 }
 
 func TestScanScreensTheSentencesOfComments(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	screen := func(text []byte) ([]byte, error) {
 		return bytes.ReplaceAll(text, []byte("web addresses"), []byte("[masked]")), nil
@@ -616,6 +631,7 @@ func TestScanScreensTheSentencesOfComments(t *testing.T) {
 }
 
 func TestPackShrinksAResultToItsLimit(t *testing.T) {
+	t.Parallel()
 	scan := scanFixture(t, shopFixture(t), Options{})
 	whole, err := Pack(scan, 0)
 	if err != nil {
@@ -654,6 +670,7 @@ func TestPackShrinksAResultToItsLimit(t *testing.T) {
 }
 
 func TestScanRunsNoProgramOfTheRepository(t *testing.T) {
+	t.Parallel()
 	root := shopFixture(t)
 	base := filepath.Dir(root)
 	marker := filepath.Join(base, "a-program-ran")
@@ -713,6 +730,7 @@ func smallCheckout(t *testing.T, files map[string]string) string {
 }
 
 func TestAProductFileNeverUsesADefinitionOfATestFile(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"go.mod":       "module example.com/small\n\ngo 1.24\n",
 		"a/run.go":     "package a\n\ntype sink interface {\n\tShutdown()\n\tFlushAll()\n}\n\n// Run uses a sink.\nfunc Run(s sink) {\n\ts.Shutdown()\n\ts.FlushAll()\n\tprepare()\n\tonlyInTests()\n}\n",
@@ -753,6 +771,7 @@ func TestAProductFileNeverUsesADefinitionOfATestFile(t *testing.T) {
 }
 
 func TestOnlyProgramsOfTheProductAreProcesses(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"go.mod":                    "module example.com/small\n\ngo 1.24\n",
 		"cmd/smalld/main.go":        "package main\n\nfunc main() {}\n",
@@ -786,6 +805,7 @@ func TestOnlyProgramsOfTheProductAreProcesses(t *testing.T) {
 }
 
 func TestReadingPublishesBoundedImportFacts(t *testing.T) {
+	t.Parallel()
 	var sawEntry, sawImport bool
 	var mu sync.Mutex
 	scanFixture(t, shopFixture(t), Options{Progress: func(p Progress) {

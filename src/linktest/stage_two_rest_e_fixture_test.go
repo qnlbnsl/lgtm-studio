@@ -39,7 +39,7 @@ func newRestEFixture(t *testing.T) *restEFixture {
 	options := servertest.Options{Password: fixturePassword}
 	options.Limits.NotifyPoll = 50 * time.Millisecond
 	options.Limits.NotifyRetry = restERetryDelay
-	server := servertest.Start(t, options)
+	server := startPairedServer(t, options)
 	page := server.Clients(t)
 	httpClient := copyProjectHTTPClient(server.HTTPClient)
 	return &restEFixture{
@@ -140,7 +140,7 @@ func (f *restEFixture) history(t *testing.T) []*webv1.Notification {
 
 func (f *restEFixture) awaitNotification(t *testing.T, route string, state webv1.DeliveryState) *webv1.Notification {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	ctx, cancel := fixtureContext(t, 12*time.Second)
 	defer cancel()
 	watch, err := f.notifications.WatchNotifications(ctx, connect.NewRequest(&webv1.WatchNotificationsRequest{}))
 	if err != nil {

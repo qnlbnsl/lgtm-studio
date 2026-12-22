@@ -12,6 +12,7 @@ import (
 // name its own. The harnesses keep the order of the file. Claude Code is Anthropic's and Codex is
 // OpenAI's when the file names no vendor. A vendor that is blank or too long is refused.
 func TestRegistryVendors(t *testing.T) {
+	t.Parallel()
 	shipped := Shipped()
 	wantOrder := []string{"claude", "codex", "antigravity", "cursor"}
 	if got := shipped.Harnesses(); !slices.Equal(got, wantOrder) {
@@ -76,6 +77,7 @@ func TestRegistryVendors(t *testing.T) {
 		"RepeatedHarness":   `{"claude": ` + roles("", list) + `, "claude": ` + roles("", list) + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := Parse([]byte(bad)); err == nil {
 				t.Fatalf("The registry %s was accepted.", bad)
 			}
@@ -89,6 +91,7 @@ func TestRegistryVendors(t *testing.T) {
 // lead's harness, or the first available harness when the lead's is not available. An unspecified
 // rule is "other preferred".
 func TestPickReviewHarness(t *testing.T) {
+	t.Parallel()
 	both := []Offer{{Harness: "claude", Vendor: "anthropic"}, {Harness: "codex", Vendor: "openai"}}
 	onlyClaude := both[:1]
 	sameVendor := []Offer{{Harness: "claude", Vendor: "anthropic"}, {Harness: "claude-second", Vendor: "anthropic"}}
@@ -122,6 +125,7 @@ func TestPickReviewHarness(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, same, ok := PickReview(c.available, c.subject, c.rule, c.lead)
 			if got.Harness != c.want || same != c.same || ok != c.ok {
 				t.Fatalf("The pick is %q, same vendor %v, found %v; want %q, %v, %v.", got.Harness, same, ok, c.want, c.same, c.ok)

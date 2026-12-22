@@ -14,6 +14,7 @@ import (
 // withholds while the sign-in file cannot be read is counted, and the first record after the
 // screening recovers comes after one summary line with that count.
 func TestOutgoingLogCountsDroppedRecords(t *testing.T) {
+	t.Parallel()
 	var unreadable atomic.Bool
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) {
 		if unreadable.Load() {

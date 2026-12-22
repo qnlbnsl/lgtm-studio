@@ -15,6 +15,7 @@ import (
 )
 
 func TestSprintFiveProjectSchema(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
 	s, observer, _ := authtest.ClockStore(t, at)
 	// Each case can run alone, so the parent applies the manifest once (issue 1728).
@@ -22,6 +23,7 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 		t.Fatal("The Projects manifest could not be applied before the schema cases.")
 	}
 	t.Run("Manifest", func(t *testing.T) {
+		// Serial. The cases share the schema and its observer connection.
 		// The parent applied the manifest already, so both runs repeat an application.
 		for run := 1; run <= 2; run++ {
 			if err := s.Migrate(t.Context(), projects.Migrations()); err != nil {
@@ -37,6 +39,7 @@ func TestSprintFiveProjectSchema(t *testing.T) {
 		}
 	})
 	t.Run("UniqueHolder", func(t *testing.T) {
+		// Serial. The cases share the schema and its observer connection.
 		requireSprintFiveColumns(t, observer, "repository_folders", "held_by_agent_id")
 		repositoryID := seedSprintFiveRepository(t, observer)
 		otherRepositoryID := seedSprintFiveRepository(t, observer)
@@ -64,6 +67,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`
 			projectMigrationID(t), otherRepositoryID, projectMigrationID(t), "/work/eight", holder, "first-commit")
 	})
 	t.Run("HistoricalReferences", func(t *testing.T) {
+		// Serial. The cases share the schema and its observer connection.
 		requireSprintFiveColumns(t, observer, "projects",
 			"id", "repository_id", "folder_id", "machine_id", "lead_agent_id", "name", "goal", "branch")
 		requireSprintFiveColumns(t, observer, "repository_folders", "held_by_agent_id")
@@ -97,9 +101,11 @@ SELECT NOT EXISTS (SELECT FROM repository_folders WHERE id = $3)
 		rejectProjectMigrationSQL(t, observer, "23503", "DELETE FROM repositories WHERE id = $1", repositoryID)
 	})
 	t.Run("CreationOperations", func(t *testing.T) {
+		// Serial. The cases share the schema and its observer connection.
 		testSprintFiveCreationStorage(t, observer, at)
 	})
 	t.Run("Indexes", func(t *testing.T) {
+		// Serial. The cases share the schema and its observer connection.
 		testSprintFiveIndexes(t, observer)
 	})
 	t.Run("AttachmentEvidence", testSprintFiveAttachmentEvidence)
@@ -187,6 +193,7 @@ VALUES ($1, $2, 'sample-request', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
 		{"UnknownAdd", unknown, func(op *operation) { op.kind, op.name, op.root = "add", nil, nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the schema and its observer connection.
 			tc.change(&tc.base)
 			rejectProjectMigrationSQL(t, observer, "23514", insert, args(t, tc.base)...)
 		})
@@ -268,6 +275,7 @@ SELECT ARRAY(
 }
 
 func testSprintFiveAttachmentEvidence(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	streamID := repositoryStreamID(t, f, f.machine)
 	mark := uint64(0)

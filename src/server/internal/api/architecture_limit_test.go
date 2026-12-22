@@ -12,6 +12,7 @@ import (
 )
 
 func TestArchitectureBoardReadLimit(t *testing.T) {
+	t.Parallel()
 	req := &web.GetArchitectureBoardRequest{GraphId: "saved"}
 	for i := range 256 {
 		// Control characters can take six bytes each in a JSON string.

@@ -16,6 +16,7 @@ import (
 // ~/.claude, Codex 0.172.0 reads config.toml of ~/.codex, Antigravity reads settings.json of ~/.gemini,
 // and the Cursor agent reads cli-config.json of ~/.cursor on Linux and macOS.
 func TestOwnSettingsPaths(t *testing.T) {
+	t.Parallel()
 	want := map[Name]string{
 		Claude:      ".claude/settings.json",
 		Codex:       ".codex/config.toml",
@@ -45,6 +46,7 @@ func plantOwn(t *testing.T, home, source string, data []byte) {
 }
 
 func TestReadOwnSettingsReadsTheFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	document := []byte(`{"hooks":{"Stop":[]},"model":"opus"}`)
 	plantOwn(t, home, ".claude/settings.json", document)
@@ -70,6 +72,7 @@ func TestReadOwnSettingsReadsTheFile(t *testing.T) {
 }
 
 func TestReadOwnSettingsWithoutAFile(t *testing.T) {
+	t.Parallel()
 	own, err := ReadOwnSettings(t.TempDir(), "antigravity")
 	if err != nil || own.Found || len(own.Document) != 0 || own.Source != ".gemini/antigravity-cli/settings.json" {
 		t.Fatalf("ReadOwnSettings without a file = %+v, %v", own, err)
@@ -77,6 +80,7 @@ func TestReadOwnSettingsWithoutAFile(t *testing.T) {
 }
 
 func TestReadOwnSettingsLimits(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	plantOwn(t, home, ".cursor/cli-config.json", bytes.Repeat([]byte(" "), OwnSettingsLimit))
 	if own, err := ReadOwnSettings(home, "cursor"); err != nil || len(own.Document) != OwnSettingsLimit {

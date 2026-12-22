@@ -13,6 +13,7 @@ import (
 // The pool runs at most as many items at a time as the part has slots, and hands every result
 // to the report.
 func TestPoolRunsWithinItsSlots(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	running, most := 0, 0
 	var reported []string
@@ -39,6 +40,7 @@ func TestPoolRunsWithinItsSlots(t *testing.T) {
 // The runner stops a test at three times its budget, and at no less than the minimum (rule 34).
 // An item with an exception has its own budget.
 func TestStopLimit(t *testing.T) {
+	t.Parallel()
 	b := newBudgets(10_000, []*linkv1.TestBudgetException{{Item: "long", BudgetMilliseconds: 100_000}}, time.Minute)
 	if got := b.stopLimit("any"); got != time.Minute {
 		t.Errorf("a test of 10 seconds stops at %s, want the minimum of 1m", got)
@@ -56,6 +58,7 @@ func TestStopLimit(t *testing.T) {
 
 // A process past its limit ends with every process of its group, as "Stopped at the limit".
 func TestProcessStoppedAtLimit(t *testing.T) {
+	// Serial. The deadline kills the entire group of sleeping processes.
 	var l *launcher
 	started := time.Now()
 	result := l.run(context.Background(), process{
@@ -72,6 +75,7 @@ func TestProcessStoppedAtLimit(t *testing.T) {
 
 // An output keeps its last 16 KiB, cut at a character boundary from the start.
 func TestOutputKeepsItsEnd(t *testing.T) {
+	t.Parallel()
 	w := &tailWriter{limit: 8}
 	_, _ = w.Write([]byte("abcdef"))
 	_, _ = w.Write([]byte("ghé"))

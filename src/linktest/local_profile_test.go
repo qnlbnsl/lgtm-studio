@@ -12,6 +12,7 @@ import (
 // It has never received the account, so a successful turn requires the server
 // to recover both its identity and the saved account from local storage.
 func TestLocalProfileAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	f := startSignInFixture(t, true)
 	identity := bytes.Clone(f.server.SigningPublicKey)
 	first := f.addMachine(t, "Laptop", false)

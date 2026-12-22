@@ -24,9 +24,11 @@ const (
 )
 
 func TestProjectMachineRemoval(t *testing.T) {
+	t.Parallel()
 	t.Run("WithoutPendingCommands", testProjectRemovalWithoutCommands)
 	for _, count := range []int{254, 255, 256} {
 		t.Run(fmt.Sprintf("FeedBudget%d", count), func(t *testing.T) {
+			t.Parallel()
 			testProjectRemovalFeedBudget(t, count)
 		})
 	}
@@ -35,6 +37,7 @@ func TestProjectMachineRemoval(t *testing.T) {
 }
 
 func testProjectRemovalWithoutCommands(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	other := f.registerPeer(t, "Surviving machine")
 	origin := repositoryOrigin{remote: new("https://example.test/shared.git")}
@@ -123,6 +126,7 @@ func testProjectRemovalFeedBudget(t *testing.T, count int) {
 }
 
 func testProjectRemovalRollback(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, true)
 	seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	pending := f.admit(t, "staged at removal", true)
@@ -161,6 +165,7 @@ FOR EACH ROW EXECUTE FUNCTION fail_removal_orphan_delete()`)
 }
 
 func testProjectRemovalFencesReport(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	op := f.admit(t, "report after removal", true)
@@ -186,11 +191,13 @@ func testProjectRemovalFencesReport(t *testing.T) {
 }
 
 func TestProjectConcurrentOrphanRemoval(t *testing.T) {
+	t.Parallel()
 	t.Run("TwoFinalFolders", testProjectTwoFinalRemovals)
 	t.Run("AscendingRepositoryLocks", testProjectRemovalLockOrder)
 }
 
 func testProjectTwoFinalRemovals(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	other := f.registerPeer(t, "Second departing machine")
 	shared, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
@@ -216,6 +223,7 @@ func testProjectTwoFinalRemovals(t *testing.T) {
 }
 
 func testProjectRemovalLockOrder(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	one, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
 	two, _ := seedRepository(t, f.reportFixture, f.machine, repositoryOrigin{})
@@ -253,8 +261,15 @@ func testProjectRemovalLockOrder(t *testing.T) {
 }
 
 func TestProjectAttachAgainstRemoval(t *testing.T) {
-	t.Run("AttachmentFirst", func(t *testing.T) { testProjectAttachAgainstRemoval(t, true) })
-	t.Run("RemovalFirst", func(t *testing.T) { testProjectAttachAgainstRemoval(t, false) })
+	t.Parallel()
+	t.Run("AttachmentFirst", func(t *testing.T) {
+		t.Parallel()
+		testProjectAttachAgainstRemoval(t, true)
+	})
+	t.Run("RemovalFirst", func(t *testing.T) {
+		t.Parallel()
+		testProjectAttachAgainstRemoval(t, false)
+	})
 }
 
 func testProjectAttachAgainstRemoval(t *testing.T, attachmentFirst bool) {

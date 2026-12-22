@@ -11,6 +11,7 @@ import (
 // and skipped test cases, each failure with its name, file and message within their limits, each file
 // counted once, and the budget of 20 MiB.
 func TestCountsReadJUnitReports(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	write := func(name, text string) {
 		path := filepath.Join(folder, name)
@@ -58,6 +59,7 @@ func TestCountsReadJUnitReports(t *testing.T) {
 
 // TestCountsKeepFiftyFailures checks that a run keeps at most 50 failed tests.
 func TestCountsKeepFiftyFailures(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	var text strings.Builder
 	text.WriteString("<testsuite>")

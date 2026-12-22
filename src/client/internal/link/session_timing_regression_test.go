@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionSilenceExpiresDuringApprovalSetup(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, tc := range []struct {
 		name          string
 		waitForChange bool
@@ -22,6 +23,7 @@ func TestSessionSilenceExpiresDuringApprovalSetup(t *testing.T) {
 		{name: "approval on a waiting stream", waitForChange: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				f.seed(t)
@@ -72,6 +74,7 @@ func TestSessionSilenceExpiresDuringApprovalSetup(t *testing.T) {
 }
 
 func TestRetryTeardownDoesNotCountTowardStableStream(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)

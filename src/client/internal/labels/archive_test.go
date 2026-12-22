@@ -31,6 +31,7 @@ func exists(path string) bool {
 // its path, a younger one stays, an archived file whose last change is 30 days old is deleted, and a
 // link inside a scratch folder is never followed.
 func TestScratchFilesAgeOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, worktree := repository(t)
 	state := t.TempDir()
@@ -97,6 +98,7 @@ func TestScratchFilesAgeOut(t *testing.T) {
 // TestRestoreArchived checks "Restore": an archived file moves back to its path in the main checkout
 // when that path is free, a taken path is refused, and an unknown file is not found.
 func TestRestoreArchived(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, worktree := repository(t)
 	state := t.TempDir()
@@ -156,6 +158,7 @@ func isKind(err error, kind linkv1.CallErrorKind) bool {
 // path. One sweep archives one of them, and the other stays in its checkout instead of replacing the
 // archived one. Nothing is lost.
 func TestAnArchiveEntryIsNeverOverwritten(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, worktree := repository(t)
 	state := t.TempDir()

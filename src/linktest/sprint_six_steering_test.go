@@ -16,6 +16,7 @@ import (
 //
 // Each case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintSixSteering(t *testing.T) {
+	t.Parallel()
 	t.Run("RunningTurn", parallel(testSprintSixSteerRunningTurn))
 	t.Run("AsTurnEnds", parallel(testSprintSixSteerAsTurnEnds))
 	t.Run("WithoutSteering", parallel(testSprintSixHeldWithoutSteering))

@@ -12,6 +12,7 @@ import (
 // interface and LGTM Studio's variables, even when they are declared. A second pass, as in the
 // guard's leader, gives the same list without doubles.
 func TestGuardEnvironmentOfAgents(t *testing.T) {
+	t.Parallel()
 	source := append([]string{
 		"PATH=/usr/bin:/bin", "HOME=/home/owner",
 		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
@@ -66,6 +67,7 @@ func TestGuardEnvironmentOfAgents(t *testing.T) {
 // TestGuardEnvironmentWithoutDeclaration checks that an owner's variable that the runner's
 // environment does not declare stays away from the adapter, as before sprint 10.
 func TestGuardEnvironmentWithoutDeclaration(t *testing.T) {
+	t.Parallel()
 	env, ok := guardEnvironment([]string{"PATH=/usr/bin", "SSH_AUTH_SOCK=/run/agent"}, adapterLaunch{})
 	if !ok || slices.Contains(env, "SSH_AUTH_SOCK=/run/agent") {
 		t.Fatalf("an undeclared variable passed: %q", env)
@@ -76,6 +78,7 @@ func TestGuardEnvironmentWithoutDeclaration(t *testing.T) {
 // when the runner gives none, still passes only the fixed names and the two variables of the
 // service.
 func TestGuardEnvironmentOfTheClient(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	t.Setenv("SSH_AUTH_SOCK", "/tmp/forwarded-agent")
 	t.Setenv(AgentEnvironmentVariable, "SSH_AUTH_SOCK")

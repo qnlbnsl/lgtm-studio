@@ -13,6 +13,7 @@ import (
 )
 
 func TestImportChoicesInOpeningAndReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.board
 	f.write("apply import decisions", func(ctx context.Context, tx *store.Tx) error {
@@ -154,6 +155,7 @@ INSERT INTO import_options(project_id,parts) VALUES('p1','interface');`)
 }
 
 func TestDirectImportScopeGate(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "scope.db"))
 	if err != nil {
 		t.Fatal(err)

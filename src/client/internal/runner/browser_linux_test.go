@@ -13,6 +13,7 @@ import (
 )
 
 func TestBrowserDevelopmentRead(t *testing.T) {
+	t.Parallel()
 	var generator Generator
 	l := newLead("agent", "start", "run")
 	l.held = true
@@ -95,6 +96,7 @@ func TestBrowserDevelopmentRead(t *testing.T) {
 // A loopback service outside of the keeper's process tree must never receive
 // even a request line. Use a live child as a keeper with no listeners.
 func TestBrowserRefusesUnrelatedListener(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_BROWSER_TEST_CHILD") == "1" {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return

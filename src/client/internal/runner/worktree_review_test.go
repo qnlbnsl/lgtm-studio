@@ -17,6 +17,7 @@ import (
 // refuses the start, also when it left a usable worktree behind. The test's Git runs the real
 // command and then fails.
 func TestStage1WorktreeAddErrorRefuses(t *testing.T) {
+	// Serial. This case changes the shared worktreeGit setting.
 	f := newWorktreeFixture(t)
 	wrapper := filepath.Join(t.TempDir(), "git")
 	script := "#!/bin/sh\nprev=\nhit=\nfor a in \"$@\"; do\n" +
@@ -45,6 +46,7 @@ func TestStage1WorktreeAddErrorRefuses(t *testing.T) {
 // TestStage1WorktreeStartPointExact checks that a start point is read only as the exact local
 // branch refs/heads/<point>, or as a full commit name of the repository's object format.
 func TestStage1WorktreeStartPointExact(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	// rev-parse would read refs/heads/<point> as these references when the branch does not exist.
 	f.run(t, f.lead, "update-ref", "refs/tags/refs/heads/sneaky", f.first)
@@ -90,6 +92,7 @@ func TestStage1WorktreeStartPointExact(t *testing.T) {
 // before the lead's release removed it cannot join the folder afterwards through the lead's
 // claim, which lasts until the lead's release is numbered.
 func TestStage1RemovedWorktreeNotJoinable(t *testing.T) {
+	t.Parallel()
 	const accepted = linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 	f := newWorktreeFixture(t)
 	path := f.worktreeOf(t, "lead", "lgtm/project-gggggg")

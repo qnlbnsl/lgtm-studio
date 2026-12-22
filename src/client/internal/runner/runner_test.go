@@ -32,8 +32,10 @@ const (
 )
 
 func TestSprint5FastStart(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("immediate output and natural exit wait for start numbering", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -70,6 +72,7 @@ func TestSprint5FastStart(t *testing.T) {
 	})
 
 	t.Run("start result precedes the held reply and a later prompt reuses the session", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("first-read").wait("first-reply").
@@ -93,6 +96,7 @@ func TestSprint5FastStart(t *testing.T) {
 
 	// Post-build review of item 7, finding 1: with no output frame, only the terminal gate holds the report.
 	t.Run("a first turn that ends without output waits for start numbering", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 2)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -154,10 +158,12 @@ func (f *runnerFixture) waitTerminalWatchers(t *testing.T) {
 // turn is a start failure with its fixed reason. A failed proof on a later turn
 // cancels the turn, ends the agent's process and reports AgentEnded with OTHER.
 func TestSprint5StartProof(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	finished := linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
 
 	t.Run("agent started waits for the start report", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).mark("goal-read").wait("report-release").
@@ -203,6 +209,7 @@ func TestSprint5StartProof(t *testing.T) {
 		}, linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED},
 	} {
 		t.Run("first turn: "+tc.name+" is a start failure", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			other := f.repo(t, "other")
@@ -233,6 +240,7 @@ func TestSprint5StartProof(t *testing.T) {
 	}
 
 	t.Run("later turn: a failed proof cancels the turn and ends the agent with folder changed", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -259,6 +267,7 @@ func TestSprint5StartProof(t *testing.T) {
 	})
 
 	t.Run("a clean first turn starts and passes its output on", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		// The scripted agent sends the start report itself when session/new asks for it.
@@ -301,6 +310,7 @@ func TestSprint5StartProof(t *testing.T) {
 		// The fixture's deadline of 18 seconds is far below the start deadline of
 		// guardStartupLimit, so a start that waits for that deadline fails here.
 		t.Run("first turn: "+tc.name+" before the report is a start failure with its own reason", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).mark("goal-read")))
@@ -320,6 +330,7 @@ func TestSprint5StartProof(t *testing.T) {
 
 	for _, tc := range endings {
 		t.Run("later turn: "+tc.name+" before the report keeps its own cause", func(t *testing.T) {
+			t.Parallel()
 			f := newRunnerFixture(t, build, 1)
 			dir := f.repo(t, "lead")
 			f.scriptReported(t, runnerStart, tc.frames(acpAutoScript().turn(runnerGoal).
@@ -405,7 +416,10 @@ func runnerTurnText(rows []*linkv1.Event, turn uint64) string {
 	return joined.String()
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint5StopBeforeSpawn(t *testing.T) {
+	// Serial. The first case recovers a guard lease that a concurrent fork can retain after shutdown.
 	build := buildACPFixture(t)
 	t.Run("stop latches durably during preparation", func(t *testing.T) {
 		f := newRunnerFixture(t, build, 2)
@@ -538,6 +552,8 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint5UnbornRelease(t *testing.T) {
 	build := buildACPFixture(t)
 	t.Run("commit is sealed and the checkout remains held until numbering", func(t *testing.T) {
@@ -809,8 +825,8 @@ func (f *runnerFixture) open(t *testing.T) {
 			stopACPFixture(t, guard.process)
 		}
 	})
-	if r.Recover(f.ctx) != nil {
-		t.Fatal("the runner could not recover its scratch lifecycle state")
+	if err := r.Recover(f.ctx); err != nil {
+		t.Fatalf("the runner could not recover its scratch lifecycle state: %v", err)
 	}
 }
 
@@ -1438,6 +1454,7 @@ func (f *runnerFixture) requireUnheld(t *testing.T, start string) {
 }
 
 func TestAgentCapacityAbove64(t *testing.T) {
+	t.Parallel()
 	opts := Options{
 		RunID: runnerRun, StateDir: t.TempDir(), Limit: 126,
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },

@@ -19,6 +19,7 @@ import (
 //
 // The case starts a server, a client, a lead and a worker; it waits for no limit of the product.
 func TestPartThreeAPosts(t *testing.T) {
+	t.Parallel()
 	const (
 		question      = "Which file holds the grammar?"
 		answer        = "The grammar is in grammar.go."

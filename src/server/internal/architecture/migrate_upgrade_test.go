@@ -69,6 +69,7 @@ func architectureVersion(t *testing.T, db *store.Store) int {
 // newest version. A database at version 5 that holds a description upgrades to the newest
 // version, keeps the description, and gives it an empty technical sentence and no review mark.
 func TestArchitectureMigratesFreshAndFromVersionFive(t *testing.T) {
+	t.Parallel()
 	newest := newestArchitectureVersion(t)
 	if newest <= 5 {
 		t.Fatalf("Architecture has %d migrations, so nothing follows version 5.", newest)
@@ -91,12 +92,14 @@ func TestArchitectureMigratesFreshAndFromVersionFive(t *testing.T) {
 	}
 	for name, open := range stores {
 		t.Run(name+"/fresh", func(t *testing.T) {
+			t.Parallel()
 			db := open(t, fixtureMigrations())
 			if got := architectureVersion(t, db); got != newest {
 				t.Fatalf("A fresh database records Architecture version %d, want %d.", got, newest)
 			}
 		})
 		t.Run(name+"/from-5", func(t *testing.T) {
+			t.Parallel()
 			db := open(t, withArchitecture(architectureMigrationsBefore(t, "0006_")))
 			if got := architectureVersion(t, db); got != 5 {
 				t.Fatalf("The fixture database records Architecture version %d, want 5.", got)

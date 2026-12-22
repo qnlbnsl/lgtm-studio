@@ -3,6 +3,7 @@ package terminals
 import "testing"
 
 func TestAgentPageStartsAtItsViewportDraw(t *testing.T) {
+	t.Parallel()
 	id := "agent"
 	term := &live{agentID: &id, synced: true, ring: []byte("staleCURRENTlive"), wake: make(chan struct{}),
 		viewport: agentViewport{requested: 2, opened: 2, from: 5, end: 12}}

@@ -11,6 +11,7 @@ import (
 // task has no points. The lead and the team lead learn what each size means, every role lists
 // tasks with their size, and the reviewer learns what each grade means.
 func TestShippedSizesAndGrades(t *testing.T) {
+	t.Parallel()
 	library := Library{}
 	sizes := []string{
 		"- Low: one file or a mechanical change, such as a rename, a setting, a text or a small fix with a plain cause. Its check is clear. No design choice.",

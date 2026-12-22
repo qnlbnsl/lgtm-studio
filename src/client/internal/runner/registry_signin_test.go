@@ -24,8 +24,10 @@ import (
 )
 
 func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"agent", "terminal", "cursor browser", "failed exit", "unusable session", "removed scratch", "grown settings", "required settings"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 			state := t.TempDir()
@@ -203,6 +205,7 @@ func TestRegistryLoginRestoresAndVerifiesBeforeSaving(t *testing.T) {
 // empty account. LGTM_TEST_REGISTRY_LOGIN_METHOD also checks the provider URL
 // and cancels immediately, before a user can authorize the account.
 func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
+	// Serial. This case changes the process environment.
 	id := os.Getenv("LGTM_TEST_REGISTRY_AGENT")
 	if id == "" {
 		t.Skip("live registry smoke test")
@@ -312,8 +315,10 @@ func TestPublishedRegistryAuthenticationMethods(t *testing.T) {
 }
 
 func TestNativeProfilesRenewTheSelectedRegistryAccount(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{codexHarness, claudeHarness} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			member := registryCodexAuth
 			before, after := codexTestSession("before"), codexTestSession("after")
 			if harness == claudeHarness {
@@ -366,6 +371,7 @@ func TestNativeProfilesRenewTheSelectedRegistryAccount(t *testing.T) {
 }
 
 func TestRegistryCaptureWithLargeFirstRunDatabase(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "first-run.db"), make([]byte, registryhome.Limit*2), 0600); err != nil {
 		t.Fatal(err)
@@ -384,6 +390,7 @@ func TestRegistryCaptureWithLargeFirstRunDatabase(t *testing.T) {
 }
 
 func TestRegistryMenuAcceptsButtonAfterInvalidTerminalInput(t *testing.T) {
+	t.Parallel()
 	input := make(chan *linkv1.SignInInput, 3)
 	input <- &linkv1.SignInInput{Data: []byte("invalid\r")}
 	input <- &linkv1.SignInInput{Data: []byte("\x1b[I")}
@@ -410,6 +417,7 @@ func TestRegistryMenuAcceptsButtonAfterInvalidTerminalInput(t *testing.T) {
 }
 
 func TestRegistryLoginEndsWhenMenuCannotBeDelivered(t *testing.T) {
+	t.Parallel()
 	flow := registryLogin{d: describer{filter: fixtureFilter()}}
 	flow.relay.emit = func(context.Context, *linkv1.Event) (uint64, error) {
 		return 0, io.ErrClosedPipe
@@ -421,6 +429,7 @@ func TestRegistryLoginEndsWhenMenuCannotBeDelivered(t *testing.T) {
 }
 
 func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	dir := filepath.Join(home, ".codex")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -464,6 +473,7 @@ func TestRegistryCodexHomeKeepsOnlySelectedAccount(t *testing.T) {
 }
 
 func TestResolveNativeRegistryAccount(t *testing.T) {
+	t.Parallel()
 	const id = "antigravity-acp"
 	r := Runner{antigravity: func(_ context.Context, install bool) (adapterLaunch, error) {
 		if !install {
@@ -500,6 +510,7 @@ func TestResolveNativeRegistryAccount(t *testing.T) {
 }
 
 func TestPrintedRegistryApprovalAddress(t *testing.T) {
+	t.Parallel()
 	scanner := terminalSignInAddress{accept: registryApprovalAddress}
 	first := "https://example.test/authorize?response_type=code&client_id=app"
 	if got := scanner.push(first + "\r\n"); got != "" {
@@ -514,6 +525,7 @@ func TestPrintedRegistryApprovalAddress(t *testing.T) {
 }
 
 func TestCursorRegistryHomeFromAnotherPlatform(t *testing.T) {
+	t.Parallel()
 	local, foreign := ".config/cursor/auth.json", ".cursor/auth.json"
 	if runtime.GOOS == "darwin" {
 		local, foreign = foreign, local
@@ -545,6 +557,7 @@ func TestCursorRegistryHomeFromAnotherPlatform(t *testing.T) {
 }
 
 func TestRegistryWireOnlyReportsExplicitAuthenticationRefusal(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		reply string
 		want  error
@@ -561,6 +574,7 @@ func TestRegistryWireOnlyReportsExplicitAuthenticationRefusal(t *testing.T) {
 }
 
 func TestAntigravityAccountUsesSameFileStoreForLoginAndChat(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	launch := adapterLaunch{Registry: true, Harness: antigravityProfile.nativeRegistryID, SignIn: &harnessSignIn{Home: home}}
 	env, ok := registryEnvironment(nil, launch)

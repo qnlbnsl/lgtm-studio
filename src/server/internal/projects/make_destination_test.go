@@ -13,6 +13,7 @@ import (
 // no operation or command is stored. A creation that began before the owner attached its new folder
 // still reports into that folder, which the same test covers in TestRepositoryMadeSharesAttachment.
 func TestMakeRefusesAnAttachedDestination(t *testing.T) {
+	t.Parallel()
 	f := newRepositoryMadeFixture(t)
 	const name = "moved-away"
 	destination := path.Join(madeRoot, name)

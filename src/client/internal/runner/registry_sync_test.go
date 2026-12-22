@@ -14,6 +14,7 @@ import (
 // Exercise the same private login document on two independent client states.
 // The registry and native homes are separate even when the account is shared.
 func TestRegistryAccountDeliveryToNativeHomes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		harness, agent, path string
 		old, fresh           []byte
@@ -27,6 +28,7 @@ func TestRegistryAccountDeliveryToNativeHomes(t *testing.T) {
 		{antigravityHarness, "antigravity-acp", antigravityToken, []byte("fixture-agy-1"), []byte("fixture-agy-2")},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
 			first, second := t.TempDir(), t.TempDir()
 			fetch := func(state string, revision uint64, credential []byte) (*harnessSignIn, error) {
 				t.Helper()

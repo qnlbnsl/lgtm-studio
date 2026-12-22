@@ -15,6 +15,7 @@ import (
 )
 
 func TestClaudeSignInAddressFromTerminalCapture(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/signin-terminal/claude-2.1.331.json")
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +55,7 @@ func TestClaudeSignInAddressFromTerminalCapture(t *testing.T) {
 }
 
 func TestSignInTerminalMasksCodeAndChangesSize(t *testing.T) {
+	t.Parallel()
 	const code = "fixture-authorization-code"
 	master, slave, err := pty.Open()
 	if err != nil {

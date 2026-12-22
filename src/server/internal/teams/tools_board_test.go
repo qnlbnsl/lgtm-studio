@@ -123,6 +123,7 @@ func boardCall(agentID, callID string, tool any) *linkv1.CallToolRequest {
 // its task and posts to its lead, who reads the post. A tool of the other set is refused as "not a
 // lead" or "not a worker", and a rule of the Board comes back as the tool's refusal.
 func TestBoardTools(t *testing.T) {
+	t.Parallel()
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 3, Item: 3}}
 	f := newBoardToolsFixture(t, workers)
 	calls := 0

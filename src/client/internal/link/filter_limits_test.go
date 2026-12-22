@@ -29,6 +29,7 @@ func maskSplit(filter *OutgoingFilter, text string, cut int) string {
 // Issue 1212: a base64 value written with escaped slashes or with some of its plus, slash and
 // equals signs percent-escaped is still the value.
 func TestOutgoingFilterEscapedBase64Spellings(t *testing.T) {
+	t.Parallel()
 	value := "fixture-???>?>-token"
 	encoded := base64.StdEncoding.EncodeToString([]byte(value))
 	if !strings.Contains(encoded, "/") || !strings.Contains(encoded, "+") || !strings.Contains(encoded, "=") {
@@ -42,6 +43,7 @@ func TestOutgoingFilterEscapedBase64Spellings(t *testing.T) {
 	}
 	for name, spelling := range spellings {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			filter := NewOutgoingFilter()
 			filter.AddSecrets(encoded)
 			text := `{"token":"` + spelling + `"} done`
@@ -61,6 +63,7 @@ func TestOutgoingFilterEscapedBase64Spellings(t *testing.T) {
 
 // Issue 1697, point 3: when two registered values overlap, one mask covers both.
 func TestOutgoingFilterOverlappingValues(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("alpha-BETA", "BETA-gamma")
 	text := "before alpha-BETA-gamma after"
@@ -79,6 +82,7 @@ func TestOutgoingFilterOverlappingValues(t *testing.T) {
 // Issue 1697, point 1: the marker that replaces one value does not join the text around it into
 // another registered value.
 func TestOutgoingFilterMarkerDoesNotJoinAValue(t *testing.T) {
+	t.Parallel()
 	const joined = "fixture-[redacted]-value"
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("fixture-first-secret", joined)
@@ -101,6 +105,7 @@ func TestOutgoingFilterMarkerDoesNotJoinAValue(t *testing.T) {
 // Issue 1697, point 2: a scan whose identifier becomes a registered value while it runs does not
 // write its finished receipt under that identifier, and its result is not handed to the sender.
 func TestCommandScanIdentifierLearnedWhileRunning(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})

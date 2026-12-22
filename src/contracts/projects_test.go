@@ -16,6 +16,7 @@ import (
 const projectsSource = "proto/lgtm/v1/projects.proto"
 
 func TestProjectsMatchItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/projects.txt")
 	file, err := protoregistry.GlobalFiles.FindFileByPath("lgtm/v1/projects.proto")
 	if err != nil {
@@ -48,6 +49,7 @@ func projectSourceLines(t *testing.T) []string {
 }
 
 func TestProjectFolderCallsRequireRequestKeys(t *testing.T) {
+	t.Parallel()
 	lines := projectSourceLines(t)
 	service := normalize(commentBefore(t, lines, "service ProjectService {"))
 	requireWrittenRules(t, "ProjectService", service, [][2]string{
@@ -55,6 +57,7 @@ func TestProjectFolderCallsRequireRequestKeys(t *testing.T) {
 	})
 	for _, method := range []string{"InspectFolder", "AddRepository"} {
 		t.Run(method, func(t *testing.T) {
+			t.Parallel()
 			comment := normalize(commentBefore(t, lines, "rpc "+method+"("))
 			requireWrittenRules(t, method, comment, [][2]string{
 				{"the call requires Lgtm-Request-Key", `requir[^.]*lgtm-request-key|lgtm-request-key[^.]*requir`},
@@ -85,6 +88,7 @@ func TestProjectFolderCallsRequireRequestKeys(t *testing.T) {
 }
 
 func TestRepositoryReplyCanJoinItsWatchRecord(t *testing.T) {
+	t.Parallel()
 	const repoID = "0193a2b4-0000-7000-8000-000000000001"
 	const folderID = "0193a2b4-0000-7000-8000-000000000002"
 	const clientID = "0193a2b4-0000-7000-8000-000000000003"
@@ -104,6 +108,7 @@ func TestRepositoryReplyCanJoinItsWatchRecord(t *testing.T) {
 		{"withheld", "remote_omitted: true", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			repoText := fmt.Sprintf("id: %q name: \"checkout\" main_branch: \"main\" first_commit: \"abc123\" folders: {%s} folders: {%s} %s",
 				repoID, otherFolderText, folderText, tc.origin)
 			repo := fixtureMessage(t, "lgtm.v1.Repository", repoText)
@@ -196,6 +201,7 @@ func requiredMessage(t *testing.T, parent protoreflect.Message, name string) pro
 }
 
 func TestProjectRefusalRulesAreWritten(t *testing.T) {
+	t.Parallel()
 	lines := projectSourceLines(t)
 	// Ignore source wrapping and table separators while keeping the condition, code and sentence together.
 	text := normalize(lines)
@@ -261,7 +267,9 @@ func TestProjectRefusalRulesAreWritten(t *testing.T) {
 }
 
 func TestSprintFiveProjectService(t *testing.T) {
+	t.Parallel()
 	t.Run("method declarations", func(t *testing.T) {
+		t.Parallel()
 		file, err := protoregistry.GlobalFiles.FindFileByPath("lgtm/v1/projects.proto")
 		if err != nil {
 			t.Fatal("the generated projects.proto descriptor is missing")
@@ -285,6 +293,7 @@ func TestSprintFiveProjectService(t *testing.T) {
 		}
 	})
 	t.Run("watch removal", func(t *testing.T) {
+		t.Parallel()
 		const id = "0193a2b4-0000-7000-8000-000000000001"
 		frame := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchProjectsResponse",
 			fmt.Sprintf("removed_id: %q position: {value: 9}", id)))
@@ -298,6 +307,7 @@ func TestSprintFiveProjectService(t *testing.T) {
 		}
 	})
 	t.Run("optional request choices", func(t *testing.T) {
+		t.Parallel()
 		for _, choice := range []struct {
 			name, text string
 		}{
@@ -314,6 +324,7 @@ func TestSprintFiveProjectService(t *testing.T) {
 		}
 	})
 	t.Run("repository request", func(t *testing.T) {
+		t.Parallel()
 		const clientID = "0193a2b4-0000-7000-8000-000000000003"
 		request := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.CreateRepositoryRequest",
 			fmt.Sprintf("client_id: %q name: \"new-repository\"", clientID)))
@@ -325,6 +336,7 @@ func TestSprintFiveProjectService(t *testing.T) {
 }
 
 func testCreateProjectWireBoundaries(t *testing.T) {
+	t.Parallel()
 	const (
 		clientID = "0193a2b4-0000-7000-8000-000000000003"
 		repoID   = "0193a2b4-0000-7000-8000-000000000004"
@@ -333,6 +345,7 @@ func testCreateProjectWireBoundaries(t *testing.T) {
 	)
 	for _, size := range []int{goalMax, goalMax + 1} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			t.Parallel()
 			goal := strings.Repeat("x", size)
 			harness := strings.Repeat("h", 32)
 			model := strings.Repeat("m", 128)
@@ -351,6 +364,7 @@ func testCreateProjectWireBoundaries(t *testing.T) {
 				{"escaped", strings.Repeat(`\u0078`, size), strings.Repeat(`\u0068`, 32), strings.Repeat(`\u006d`, 128), strings.Repeat(`\u0065`, 128)},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					body := fmt.Sprintf(`{"clientId":%q,"repositoryId":%q,"goal":"%s","harness":"%s","modelId":"%s","effortId":"%s","permissionLevel":"PERMISSION_LEVEL_FULL_ACCESS"}`,
 						clientID, repoID, tc.goal, tc.harness, tc.model, tc.effort)
 					if len(body) > bodyMax || len(body) > 6*(size+32+128+128)+72+256 {
@@ -370,6 +384,7 @@ func testCreateProjectWireBoundaries(t *testing.T) {
 }
 
 func TestSprintFiveProjectIdentities(t *testing.T) {
+	t.Parallel()
 	t.Run("project reply joins the watches", testProjectReplyJoinsWatches)
 	t.Run("repository reply identifies its attached folder", testCreateRepositoryReplyFolder)
 }
@@ -380,6 +395,7 @@ func projectString(t *testing.T, msg protoreflect.Message, name string) string {
 }
 
 func testProjectReplyJoinsWatches(t *testing.T) {
+	t.Parallel()
 	const (
 		projectID = "0193a2b4-0000-7000-8000-000000000001"
 		leadID    = "0193a2b4-0000-7000-8000-000000000002"
@@ -413,6 +429,7 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 			otherFolder, "FAILED", "work", false},
 	} {
 		t.Run(stage.name, func(t *testing.T) {
+			t.Parallel()
 			frame := wireRoundTrip(t, fixtureMessage(t, "lgtm.v1.WatchProjectsResponse", stage.projectFrame))
 			var project protoreflect.Message
 			if frame.Has(messageField(t, frame, "saved")) {
@@ -489,6 +506,7 @@ func testProjectReplyJoinsWatches(t *testing.T) {
 }
 
 func testCreateRepositoryReplyFolder(t *testing.T) {
+	t.Parallel()
 	const (
 		repoID   = "0193a2b4-0000-7000-8000-000000000004"
 		folderID = "0193a2b4-0000-7000-8000-000000000005"
@@ -512,9 +530,11 @@ func testCreateRepositoryReplyFolder(t *testing.T) {
 }
 
 func TestSprintFiveProjectRules(t *testing.T) {
+	t.Parallel()
 	lines := projectSourceLines(t)
 
 	t.Run("WatchProjects", func(t *testing.T) {
+		t.Parallel()
 		comment := normalize(commentBefore(t, lines, "rpc WatchProjects("))
 		requireWrittenRules(t, "WatchProjects", comment, [][2]string{
 			{"a session throughout the watch", `session[^.]*(throughout|duration|lifetime)|session[^.]*(while|until)[^.]*watch`},
@@ -526,8 +546,10 @@ func TestSprintFiveProjectRules(t *testing.T) {
 	})
 
 	t.Run("request keys and replay", func(t *testing.T) {
+		t.Parallel()
 		for _, method := range []string{"CreateProject", "CreateRepository"} {
 			t.Run(method, func(t *testing.T) {
+				t.Parallel()
 				comment := normalize(commentBefore(t, lines, "rpc "+method+"("))
 				requireWrittenRules(t, method, comment, [][2]string{
 					{"the call requires Lgtm-Request-Key", `requir[^.]*lgtm-request-key|lgtm-request-key[^.]*requir`},
@@ -544,6 +566,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 	})
 
 	t.Run("CreateProject", func(t *testing.T) {
+		t.Parallel()
 		comment := normalize(commentBefore(t, lines, "rpc CreateProject("))
 		requireWrittenRules(t, "CreateProject", comment, [][2]string{
 			{"the project, lead, goal, folder reservation and stored StartAgent command commit in one machine-locked write",
@@ -570,6 +593,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 	})
 
 	t.Run("release evidence and retained records", func(t *testing.T) {
+		t.Parallel()
 		text := normalize(lines)
 		requireWrittenRules(t, "Project reservation and watch", text, [][2]string{
 			{"release requires matching AgentStartFailed or AgentEnded or machine removal",
@@ -597,6 +621,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 	})
 
 	t.Run("CreateRepository", func(t *testing.T) {
+		t.Parallel()
 		comment := normalize(commentBefore(t, lines, "rpc CreateRepository("))
 		requireWrittenRules(t, "CreateRepository", comment, [][2]string{
 			{"the durable operation and MakeRepository are saved together", `operation[^.]*makerepository[^.]*(together|one write|same write)|(one write|same write)[^.]*operation[^.]*makerepository`},
@@ -656,6 +681,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 	})
 
 	t.Run("fixed refusals", func(t *testing.T) {
+		t.Parallel()
 		type refusal struct{ condition, code, sentence string }
 		for _, scope := range []struct {
 			name, declaration string
@@ -704,6 +730,7 @@ func TestSprintFiveProjectRules(t *testing.T) {
 			}},
 		} {
 			t.Run(scope.name, func(t *testing.T) {
+				t.Parallel()
 				got := make(map[string]refusal)
 				for i, line := range commentBefore(t, lines, scope.declaration) {
 					line = strings.ReplaceAll(normalize([]string{line}), "`", "")

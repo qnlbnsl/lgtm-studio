@@ -13,6 +13,7 @@ import (
 // keep_checkout, the stop that keeps the checkout, and CloseWhenIdle. Second review of item X4 of
 // the interactive parity design, finding 1.
 func TestRunModeCommandsSurviveTheCopy(t *testing.T) {
+	t.Parallel()
 	const agent, start = "019ae900-0000-7aba-8000-000000000001", "019ae900-0000-7aba-8000-000000000002"
 	session, terminal := "019ae900-0000-7aba-8000-000000000003", "019ae900-0000-7aba-8000-000000000004"
 	for name, command := range map[string]*linkv1.Command{
@@ -34,6 +35,7 @@ func TestRunModeCommandsSurviveTheCopy(t *testing.T) {
 		}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			_, copied, err := agentCommandAction(command)
 			if err != nil {
 				t.Fatalf("The Link service refused the command: %v", err)
@@ -48,6 +50,7 @@ func TestRunModeCommandsSurviveTheCopy(t *testing.T) {
 // TestIdleCloseReportNamesItsCause checks that the inbox takes NOT_IDLE with the keeper's cause, and
 // refuses a cause on CLOSING or one longer than 1024 bytes.
 func TestIdleCloseReportNamesItsCause(t *testing.T) {
+	t.Parallel()
 	const agent, start, run = "019ae900-0000-7aba-8000-000000000001", "019ae900-0000-7aba-8000-000000000002", "019ae900-0000-7aba-8000-000000000005"
 	report := func(outcome linkv1.IdleCloseOutcome, cause string) *linkv1.Event {
 		return &linkv1.Event{Report: &linkv1.Event_AgentIdleClose{AgentIdleClose: &linkv1.AgentIdleClose{

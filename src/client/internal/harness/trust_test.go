@@ -38,6 +38,7 @@ func childPath(t *testing.T, fake string) []string {
 }
 
 func TestScanHarnessDoesNotFindPlantedGit(t *testing.T) {
+	t.Parallel()
 	decoy, mark := plantedGit(t)
 	standin := t.TempDir()
 	writeFake(t, standin, "claude", `git rev-parse --show-toplevel >/dev/null 2>&1
@@ -53,6 +54,7 @@ func TestScanHarnessDoesNotFindPlantedGit(t *testing.T) {
 }
 
 func TestScanDoesNotRunPlantedHarness(t *testing.T) {
+	t.Parallel()
 	decoy, _ := plantedGit(t)
 	planted := writeFake(t, decoy, "claude", `: > "$0.ran"
 `+standinVersion)
@@ -69,6 +71,7 @@ func TestScanDoesNotRunPlantedHarness(t *testing.T) {
 }
 
 func TestScanReportsHarnessInUntrustedFolder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		build func(t *testing.T) string // returns the folder that goes on the search path
@@ -120,6 +123,7 @@ func TestScanReportsHarnessInUntrustedFolder(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir := c.build(t)
 			claude := writeFake(t, dir, "claude", `: > "$0.ran"
 `+standinVersion)
@@ -136,6 +140,7 @@ func TestScanReportsHarnessInUntrustedFolder(t *testing.T) {
 }
 
 func TestScanReportsLinkIntoCheckout(t *testing.T) {
+	t.Parallel()
 	decoy, _ := plantedGit(t)
 	target := filepath.Join(decoy, "claude-real")
 	writeFake(t, decoy, "claude-real", `: > '`+target+`.ran'
@@ -155,6 +160,7 @@ func TestScanReportsLinkIntoCheckout(t *testing.T) {
 }
 
 func TestScanRunsTrustedHarnessWithFixedSearchPath(t *testing.T) {
+	t.Parallel()
 	// The shape of an installation by the native installer of Claude Code:
 	// bin/claude links to share/claude/versions/<version>.
 	home := t.TempDir()
@@ -213,6 +219,7 @@ lgtm-test-runtime`)
 }
 
 func TestTrustedSystemFoldersAreOwnedByRoot(t *testing.T) {
+	t.Parallel()
 	for _, dir := range trustedSystemFolders() {
 		if !slices.Contains(systemFolders, dir) {
 			t.Errorf("%s is not a system folder", dir)

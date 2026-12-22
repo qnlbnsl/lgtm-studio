@@ -86,12 +86,14 @@ func (p *backupPeer) GetSessionBackup(ctx context.Context, req *connect.Request[
 }
 
 func TestAutomaticSessionBackupHandoff(t *testing.T) {
+	t.Parallel()
 	const session = "22222222-2222-4222-8222-222222222222"
 	for _, tc := range []struct{ harness, dir, destination, name string }{
 		{"claude", "projects/-old", "projects/-new-checkout", session + ".jsonl"},
 		{"codex", "sessions/2026/12/12", "sessions/2026/12/12", "rollout-2026-12-12T01-02-03-" + session + ".jsonl"},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				source, dest := t.TempDir(), t.TempDir()
 				agent, next := sprint5ID(201), sprint5ID(202)
@@ -184,6 +186,7 @@ func (p *stalledBackupList) ListSessionBackupTargets(ctx context.Context, _ *con
 }
 
 func TestAutomaticSessionBackupStalledListing(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		peer := &stalledBackupList{attempts: make(chan time.Time, 8)}
 		calls := NewCalls()

@@ -7,6 +7,7 @@ import (
 )
 
 func TestWorkerBudgetTracksAvailableMemory(t *testing.T) {
+	t.Parallel()
 	r := runner{Slots: 16, Processors: 24, MemoryBytes: 32 << 30}
 	suite := Suite{Kind: "playwright"}
 	for _, tc := range []struct {

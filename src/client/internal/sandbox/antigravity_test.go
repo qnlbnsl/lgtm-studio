@@ -8,6 +8,7 @@ import (
 )
 
 func TestAntigravityWorkspaceViewMasksAliasesAndParents(t *testing.T) {
+	t.Parallel()
 	machine := newLayout(t)
 	workspace := filepath.Join(machine.worktree, "cmd", "tool")
 	mustMkdir(t, workspace)

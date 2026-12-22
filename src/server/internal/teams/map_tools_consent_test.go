@@ -33,6 +33,7 @@ func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 		return []store.Migrations{machines.Migrations(), projects.Migrations(), agents.Migrations(), teams.Migrations(), architecture.Migrations()}
 	}
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "consent.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -44,6 +45,7 @@ func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 		run(t, db)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_map_consent"), store.ConnectionPolicy{})
 		if err != nil {
 			t.Fatal("The fixture store could not open.")
@@ -67,6 +69,7 @@ func mapConsentStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 // the repository agent's own project is never offered the tools, and its call is refused by the
 // Agents part even with the consent on.
 func TestTakingTheConsentBackRefusesTheCallsOfARunningSession(t *testing.T) {
+	t.Parallel()
 	mapConsentStores(t, func(t *testing.T, db *store.Store) {
 		part := teams.New(nil)
 		arch, err := architecture.New(architecture.Options{Store: db})

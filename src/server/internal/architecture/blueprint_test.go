@@ -80,6 +80,7 @@ func boardLabels(t *testing.T, board *lgtmv1.ArchitectureBoard, planned bool) []
 }
 
 func TestABlueprintIsPlannedFromASpecificationAndKeptApartFromTheScannedMap(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, aBlueprintIsPlannedAndKeptApart)
 }
 
@@ -211,6 +212,7 @@ func aBlueprintIsPlannedAndKeptApart(t *testing.T, f *fixture) {
 }
 
 func TestABlueprintAloneIsNoCodeMap(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		f.planBlueprint(breadSpecification, "", "", breadBlueprint())
 		state := f.state(f.repo)
@@ -237,11 +239,18 @@ func TestABlueprintAloneIsNoCodeMap(t *testing.T) {
 			t.Fatalf("A map lookup with a blueprint alone answered %q.", text)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newPostgresFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newPostgresFixture(t))
+	})
 }
 
 func TestACancelledOrRefusedBlueprintSavesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	if _, err := f.svc.StartArchitectureBlueprint(t.Context(), connect.NewRequest(&lgtmv1.StartArchitectureBlueprintRequest{
 		RepositoryId: f.repo, Checkout: f.checkout(f.folder), Harness: "claude", SignInId: "sign-in-1",

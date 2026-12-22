@@ -65,6 +65,7 @@ func sqliteCheck(t *testing.T, err error) {
 // A damaged database must stop startup with useful guidance even when
 // the affected table is empty. The user should never see a raw SQL error.
 func TestSQLitePropertyRecoveryGuidance(t *testing.T) {
+	t.Parallel()
 	cfg, keys := localConfig(t), new(testUserKeys)
 	closeApp(t, startLocal(t, cfg, keys))
 	db, err := openLocalStore(t.Context(), cfg.DataFolder, false)
@@ -276,6 +277,7 @@ func sqliteDescribeHarness(t *testing.T, peer *projectPeer) {
 }
 
 func TestSQLiteWorkspaceRestart(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "workspace.sqlite")
 	owner := appClient(t)
 	const goal = "Explain how the fixture sorts an empty list."
@@ -290,6 +292,7 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 	}
 	// Returning from each subtest joins the workers and closes the database before the next boot.
 	if !t.Run("create", func(t *testing.T) {
+		// Serial. Each step reopens the database left by the preceding step.
 		ctx := t.Context()
 		f := sqliteServices(t, path, owner, fixturePassword)
 		requireSignedIn(t, owner, f.cfg, false)
@@ -397,6 +400,7 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 	}
 
 	if !t.Run("reopen", func(t *testing.T) {
+		// Serial. Each step reopens the database left by the preceding step.
 		ctx := t.Context()
 		f := sqliteServices(t, path, owner, fixturePassword)
 		requireSignedIn(t, owner, f.cfg, true)
@@ -453,6 +457,7 @@ func TestSQLiteWorkspaceRestart(t *testing.T) {
 	}
 
 	t.Run("rotate_password", func(t *testing.T) {
+		// Serial. Each step reopens the database left by the preceding step.
 		f := sqliteServices(t, path, owner, replacementPassword)
 		requireSignedIn(t, owner, f.cfg, false)
 		signIn(t, owner, f.cfg)

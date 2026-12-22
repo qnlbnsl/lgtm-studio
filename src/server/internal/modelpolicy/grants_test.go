@@ -11,6 +11,7 @@ import (
 )
 
 func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	// The task-card surface derives its project from the saved task.
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -104,6 +105,7 @@ func TestGrantConsumptionIsScopedAtomicAndChecksCurrentAuthority(t *testing.T) {
 }
 
 func TestGrantEndpointRefusesReadOnlyUserBeforeIssuanceOrReplay(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	s.options.Authorize = func(context.Context, Querier, *v1.ModelDefaultsScope, bool) (string, error) { return "", denied }
 	for _, review := range []bool{false, true} {
@@ -128,6 +130,7 @@ func TestGrantEndpointRefusesReadOnlyUserBeforeIssuanceOrReplay(t *testing.T) {
 }
 
 func TestProjectGrantRequiresSavedExactCreationIntent(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
 	intentRequest := connect.NewRequest(&v1.CreateModelProjectIntentRequest{RepositoryId: "repo", Goal: "Build the interface.", WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND})
@@ -171,6 +174,7 @@ func TestProjectGrantRequiresSavedExactCreationIntent(t *testing.T) {
 }
 
 func TestReviewSameVendorOnlyGrant(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	s.options.AuthorizeUser = func(context.Context, Querier, string, *v1.ModelDefaultsScope) error { return nil }
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

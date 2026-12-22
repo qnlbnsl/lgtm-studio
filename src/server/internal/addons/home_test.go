@@ -9,6 +9,7 @@ import (
 )
 
 func TestHomeBundledWidgets(t *testing.T) {
+	t.Parallel()
 	catalog := &webv1.AddonCatalog{Addons: builtins()}
 	first := homeSnapshot(catalog, nil)
 	if len(first.Widgets) != 7 || len(first.Centers) != 1 || len(first.Centers[0].Placements) != 4 {
@@ -43,6 +44,7 @@ func TestHomeBundledWidgets(t *testing.T) {
 }
 
 func TestHomeDashboardLifecycle(t *testing.T) {
+	t.Parallel()
 	dashboard := homeAddon("work", "Work", "", listView("agents", "Agents", "{name}", "{project}", "Role", "role"))
 	dashboard.Shipped = false
 	dashboard.Id = "dashboard"
@@ -89,6 +91,7 @@ func TestHomeDashboardLifecycle(t *testing.T) {
 }
 
 func TestHomePersonalCenters(t *testing.T) {
+	t.Parallel()
 	cat := &webv1.AddonCatalog{Addons: builtins()}
 	for _, name := range []string{"", "Default", "a very long name for this dashboard"} {
 		if _, err := createCenter(cat, nil, name, "own/test"); err == nil {
@@ -130,6 +133,7 @@ func TestHomePersonalCenters(t *testing.T) {
 }
 
 func TestHomeCustomDimensions(t *testing.T) {
+	t.Parallel()
 	catalog := &webv1.AddonCatalog{Addons: builtins()}
 	saved := homeSnapshot(catalog, nil).Centers
 	c := proto.CloneOf(saved[0])

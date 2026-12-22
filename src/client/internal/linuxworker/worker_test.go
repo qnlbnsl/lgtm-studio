@@ -9,6 +9,7 @@ import (
 )
 
 func TestCommandIsFixedAndTokensStayOutOfArguments(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {"join", "https://server.invalid", "secret"}, {"join", "https://user:password@server.invalid", "-"}, {"run", "--shell"}, {"setup", "/tmp/archive", "/tmp/location"}, {"--exec", "sh"}} {
 		if _, err := command("1.2.3", args, true); err == nil {
 			t.Fatalf("allowed unexpected arguments %q", args)
@@ -27,6 +28,7 @@ func TestCommandIsFixedAndTokensStayOutOfArguments(t *testing.T) {
 }
 
 func TestImageIntegrity(t *testing.T) {
+	t.Parallel()
 	const fixture = "worker root filesystem"
 	digest := fmt.Sprintf("%x  rootfs.tar\n", sha256.Sum256([]byte(fixture)))
 	if err := verifyBundle(strings.NewReader(fixture), strings.NewReader(digest)); err != nil {

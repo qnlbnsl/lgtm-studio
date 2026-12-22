@@ -33,6 +33,7 @@ import (
 )
 
 func TestBotIdentityStandInAcceptsBothHTTPProtocols(t *testing.T) {
+	t.Parallel()
 	g := newBotGitHub(t)
 	address := g.serve(t)
 	for _, major := range []int{1, 2} {
@@ -71,6 +72,7 @@ func (g *botGitHub) servePairedRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestBotIdentityGitCredentialChallenge(t *testing.T) {
+	t.Parallel()
 	g := new(botGitHub)
 	for _, service := range []string{"git-upload-pack", "git-receive-pack"} {
 		r := httptest.NewRequest(http.MethodGet, "/Octo/shop.git/info/refs?service="+service, nil)
@@ -90,6 +92,7 @@ func TestBotIdentityGitCredentialChallenge(t *testing.T) {
 }
 
 func TestBotIdentityStandInChecksScopeAndVerification(t *testing.T) {
+	t.Parallel()
 	g := newBotGitHub(t)
 	checkout, _, _ := gitCheckout(t)
 	g.seed(t, checkout)
@@ -283,7 +286,7 @@ func (f *botPaired) setMode(t *testing.T, mode webv1.GithubMode) error {
 // wire command, which still goes through authenticated dispatch and settlement.
 func (f *botPaired) push(t *testing.T, branch, remote string, limit time.Duration) (*linkv1.PushBranchResult, string, time.Duration) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	ctx, cancel := fixtureContext(t, limit)
 	defer cancel()
 	var push linkv1.PushBranch
 	var roots []string
@@ -400,6 +403,7 @@ func (f *botPaired) credentials(t *testing.T, folder string) *linkv1.GetPushToke
 
 // G1. The agent start and three published commits can take over 20 seconds on a loaded host.
 func TestBotIdentityG1VerifiedPush(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	f.connectApp(t)
 	const goal = "Publish the bot worker's changes"
@@ -459,6 +463,7 @@ func TestBotIdentityG1VerifiedPush(t *testing.T) {
 }
 
 func TestBotIdentityG2OwnerRefresh(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	// Start behind the client and shorten the provider lifetime. This keeps every
 	// delivered expiry within the client's one-hour window while crossing the
@@ -471,7 +476,7 @@ func TestBotIdentityG2OwnerRefresh(t *testing.T) {
 	branch := f.project(t, project, "the project branch", func(p *webv1.Project) bool { return p.GetBranch() != "" }).GetBranch()
 	// The server names the branch before the client has created it in the checkout.
 	var original string
-	for deadline := time.Now().Add(15 * time.Second); original == "" && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(fixtureWait(t, 15*time.Second)); original == "" && time.Now().Before(deadline); {
 		if original = sprintNineBranchCommit(t, f.checkout, branch); original == "" {
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -503,6 +508,7 @@ func TestBotIdentityG2OwnerRefresh(t *testing.T) {
 
 // G3. The three pushes and mode saves can take over 20 seconds on a loaded host.
 func TestBotIdentityG3ModeSwitch(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	f.connectApp(t)
 	err := f.setMode(t, webv1.GithubMode_GITHUB_MODE_TOKEN)
@@ -558,6 +564,7 @@ func TestBotIdentityG3ModeSwitch(t *testing.T) {
 
 // G4. The sandbox probe, signing key generation and merge can take over 20 seconds.
 func TestBotIdentityG4OwnerSigning(t *testing.T) {
+	t.Parallel()
 	program := isolationBubblewrap(t)
 	ssh := botSigningProgram(t, "ssh-keygen")
 	gpg := botSigningProgram(t, "gpg")
@@ -648,6 +655,7 @@ func TestBotIdentityG4OwnerSigning(t *testing.T) {
 	}
 
 	t.Run("LockedGPG", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (config, f).
 		machines := partThreeASnapshot(t, "the signing machine", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchClientsResponse], error) {
 			return f.page.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
 		}).GetAll().GetClients()
@@ -705,7 +713,7 @@ func botSigningProgram(t *testing.T, name string) string {
 
 func botRun(t *testing.T, program string, args ...string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	ctx, cancel := fixtureContext(t, 12*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
 	if err != nil {
@@ -813,6 +821,7 @@ func (f *botPaired) workerCommit(t *testing.T, workerID string, confined bool) (
 }
 
 func TestBotIdentityG5MachineCredentials(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	f.connectPersonal(t)
 	remote := filepath.Join(t.TempDir(), "other-forge.git")
@@ -838,6 +847,7 @@ func TestBotIdentityG5MachineCredentials(t *testing.T) {
 
 // G6. Creation callbacks and five push refusals can take over 20 seconds on a loaded host.
 func TestBotIdentityG6Failures(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	state := func() string {
 		start := botStartManifest(t, f.connections)
@@ -981,6 +991,7 @@ func (f *botPaired) requireBellCount(t *testing.T, sentence string, want int) {
 
 // The website, the callback flow, and browser startup can take over 20 seconds.
 func TestBotIdentityBrowserConnections(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	f.github.installOnly.Store(true)
 	project, _ := f.create(t, &webv1.CreateProjectRequest{Goal: "Show this GitHub project's identity setting"})
@@ -1104,6 +1115,7 @@ try {
 `
 
 func TestBotIdentityStandInWritesTreesAndServesGit(t *testing.T) {
+	t.Parallel()
 	g := newBotGitHub(t)
 	checkout, _, _ := gitCheckout(t)
 	g.seed(t, checkout)
@@ -1183,6 +1195,7 @@ func TestBotIdentityStandInWritesTreesAndServesGit(t *testing.T) {
 }
 
 func TestBotIdentityStandInChecksAppAndRotatesOwnerTokens(t *testing.T) {
+	t.Parallel()
 	g := newBotGitHub(t)
 	now := g.now().Unix()
 	encode := base64.RawURLEncoding.EncodeToString

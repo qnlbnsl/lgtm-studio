@@ -6,6 +6,7 @@ import "testing"
 // outside its window. The website takes only the save's revision, so it keeps an older page as it
 // read it, and a later state at that revision still reaches the composer (review rv-int, finding 5).
 func TestAgentThreadWindowSendsOlderSaves(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	// Items 1 to 501: the window holds the newest 500, from item 2.
 	seedThreadWatchWindow(t, f, 500, "Answer", "Goal", "", false)

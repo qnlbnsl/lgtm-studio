@@ -6,6 +6,7 @@ import (
 )
 
 func TestScreenDrawsTerminalUpdates(t *testing.T) {
+	t.Parallel()
 	s := New(8, 4)
 	for _, piece := range []string{"one\r\ntwo\r\nthree", "\x1b[2;2H\x1b[KX", "\x1b[3;1H界", "e\xcc", "\x81",
 		"\x1b]2;screen", " title\x1b", "\\", "\x1b[?1049h\x1b[2Jalternate", "\x1b[?1049l"} {
@@ -24,6 +25,7 @@ func TestScreenDrawsTerminalUpdates(t *testing.T) {
 }
 
 func TestScreenReplayRestoresBothBuffersBeforeLiveBytes(t *testing.T) {
+	t.Parallel()
 	s := New(12, 4)
 	s.Feed([]byte("\x1b]0;session\a\x1b[2;3Hnormal\x1b[?1049h\x1b[3;3H界live\x1b[?25l"))
 	page := New(12, 4)
@@ -41,6 +43,7 @@ func TestScreenReplayRestoresBothBuffersBeforeLiveBytes(t *testing.T) {
 }
 
 func TestScreenResizeAndWideOverwrite(t *testing.T) {
+	t.Parallel()
 	s := New(5, 3)
 	s.Feed([]byte("界西\x1b[1;2Hx\x1b[2;1Hlast"))
 	s.Resize(3, 2)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestImportScopeChoices(t *testing.T) {
+	t.Parallel()
 	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
 	products := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site.", ComponentPaths: []string{"legacy", "./shared/"}},
 		{Label: "Site", Description: "Current build.", ComponentPaths: []string{"web/src"}}}
@@ -99,6 +100,7 @@ func TestImportScopeChoices(t *testing.T) {
 }
 
 func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
+	t.Parallel()
 	req := &linkv1.AskOwnerRequest{Question: "Which site?", Options: []*linkv1.QuestionOption{{Label: "Site", ComponentPaths: []string{"site"}}}}
 	if checkAsk(req) == nil {
 		t.Fatal("ordinary option accepted product paths")
@@ -110,6 +112,7 @@ func TestOrdinaryQuestionRejectsComponentPaths(t *testing.T) {
 }
 
 func TestProductsChecklistRevisesSingleProduct(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "products.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +172,7 @@ INSERT INTO import_discovery VALUES('p','products',true);`); err != nil {
 }
 
 func TestPreviewEnvironmentDecisionAfterFinish(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "preview.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +220,7 @@ INSERT INTO import_discovery VALUES('p','products',true,''),('p','dependencies',
 }
 
 func TestNineProductsSurviveTheSavedAnswer(t *testing.T) {
+	t.Parallel()
 	req := &linkv1.AskOwnerRequest{Question: "Which products?", ImportChoice: "products"}
 	var chosen []uint32
 	for i := range 9 {

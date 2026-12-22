@@ -297,7 +297,7 @@ func (m *filesMachine) rescan(t *testing.T) {
 func (m *filesMachine) waitChoice(t *testing.T) {
 	t.Helper()
 	waitFor(t, filesWait, "the machine's description of Claude Code with a sign-in", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := m.f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -518,7 +518,7 @@ func (r levelRef) ids() (*string, *string) {
 func (f *filesFixture) level(t *testing.T, ref levelRef) *webv1.Level {
 	t.Helper()
 	project, repository := ref.ids()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.files.WatchLevel(ctx, connect.NewRequest(&webv1.WatchLevelRequest{ProjectId: project, RepositoryId: repository}))
 	if err != nil {

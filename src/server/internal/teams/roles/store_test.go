@@ -16,6 +16,7 @@ import (
 // The text of a start is stored with it, answers GetStartInstructions for that start and machine
 // only, is replaced by the agent's next start, and keeps the role for a resume.
 func TestStoredInstructions(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "roles_store"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

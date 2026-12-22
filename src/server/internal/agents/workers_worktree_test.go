@@ -16,6 +16,7 @@ import (
 // chose, keeps the lead's checkout for a worker that asks for it, and refuses a request that names
 // both a branch and the lead's checkout.
 func TestWorkerWorktreeChoice(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 5)
 	lead := f.leadReport
 
@@ -78,6 +79,7 @@ func TestWorkerWorktreeChoice(t *testing.T) {
 // read_worker return an empty folder once the worktree is gone. A resume makes the worktree again
 // on the stored branch.
 func TestWorkerWorktreeRemoved(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 

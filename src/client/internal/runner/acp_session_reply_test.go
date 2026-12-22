@@ -38,6 +38,7 @@ func (*replyBeforeWriteReturns) SetWriteDeadline(time.Time) error { return nil }
 // the reader has queued its reply and before the call reads it. The session's count must return
 // to the reader and lookahead, and the next call must receive its own reply.
 func TestSprint5CancelledCallReleasesQueuedReply(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a := newBudgetAgent(t)
 		defer a.close()
@@ -78,6 +79,7 @@ func TestSprint5CancelledCallReleasesQueuedReply(t *testing.T) {
 // readACPControl wrapper of the frozen TestSprint5ControlReplyBudget. The largest reply fits
 // exactly, and one more byte ends the session.
 func TestSprint5SessionReaderReplyBoundary(t *testing.T) {
+	t.Parallel()
 	// The reader and lookahead use 5,120 bytes. While the decoder grows the
 	// result, the original 128-byte prefix is also live.
 	const largestResult = 65_536 - 5_120 - 128
@@ -89,6 +91,7 @@ func TestSprint5SessionReaderReplyBoundary(t *testing.T) {
 		{"one_byte_over", largestResult + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				a := newBudgetAgent(t)
 				defer a.close()

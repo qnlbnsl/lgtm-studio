@@ -75,6 +75,7 @@ func startActions(t *testing.T) (*fakeStream, string, string) {
 // checkout, ReadActionLog returns a part of a step's log after its facts, and GitDiffStat counts a
 // branch against its base.
 func TestActionCallsOnTheStream(t *testing.T) {
+	t.Parallel()
 	stream, worktree, logs := startActions(t)
 	stream.call(&linkv1.MachineCall{CallId: callID(1), CheckoutPath: worktree, Kind: &linkv1.MachineCall_ListActions{ListActions: &linkv1.ListActions{}}})
 	listed := stream.next(t).GetReply().GetListActions()

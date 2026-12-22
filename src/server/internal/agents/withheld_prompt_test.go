@@ -20,6 +20,7 @@ import (
 // idle, as a possible repeat. A run-mode change finds the waiting row too, because it is no longer
 // held by a sent command.
 func TestWithheldInteractivePromptWaitsAgain(t *testing.T) {
+	t.Parallel()
 	f, _, native, _ := newChangedInteractiveAgent(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", "", "The server's prompt.")
@@ -100,6 +101,7 @@ SELECT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id = $1 AND item =
 // messageSendLimit allows, the later sends as a possible repeat. The withholding of the last send
 // settles it as not delivered, with the note that says so, and the server sends it no more.
 func TestWithheldInteractivePromptStopsAfterTheRepeatLimit(t *testing.T) {
+	t.Parallel()
 	f, _, native, _ := newChangedInteractiveAgent(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
 		sent, err := f.service.WakeAgent(ctx, tx, native.machine, native.agent, "", "", "The server's prompt.")

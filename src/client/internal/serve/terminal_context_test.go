@@ -7,6 +7,7 @@ import (
 )
 
 func TestTerminalContextUsesCallCreditWithoutOutputOffsets(t *testing.T) {
+	t.Parallel()
 	stream := newFakeStream()
 	c := &call{
 		id: callID(1), ctx: t.Context(), window: 3,

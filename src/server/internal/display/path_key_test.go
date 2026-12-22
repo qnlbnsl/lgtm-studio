@@ -15,6 +15,7 @@ import (
 // relative images and styles. A frame with its key in its path still serves them, on a plain page
 // of the network and on a plain page of loopback.
 func TestASandboxedMockupLoadsItsRelativeAssetsWithoutACookie(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"mock/index.html":   `<link rel="stylesheet" href="style.css"><img src="img/logo.png">`,
 		"mock/style.css":    "body { color: black }",
@@ -29,6 +30,7 @@ func TestASandboxedMockupLoadsItsRelativeAssetsWithoutACookie(t *testing.T) {
 	}
 	for _, origin := range []string{"http://studio.example.test:8787", "http://127.0.0.1:8787"} {
 		t.Run(origin, func(t *testing.T) {
+			t.Parallel()
 			l := New(Options{
 				Ports: []int{0}, BindHost: "127.0.0.1", HTTPS: true, PlainPorts: []int{8830},
 				Address:    func(context.Context) (string, error) { return "https://studio.example.net", nil },

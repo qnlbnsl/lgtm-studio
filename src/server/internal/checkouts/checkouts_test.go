@@ -164,6 +164,7 @@ func wantCode(t *testing.T, err error, code connect.Code, sentence string) {
 // A project's checkouts are its lead's worktree, the worktrees of its team leads and workers that
 // exist, and the main checkout of its repository, which is read-only. Each names its parent.
 func TestListCheckoutsOfAProject(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	res, err := f.files.ListCheckouts(t.Context(), connect.NewRequest(&lgtmv1.ListCheckoutsRequest{ProjectId: "p1"}))
 	if err != nil {
@@ -206,6 +207,7 @@ func TestListCheckoutsOfAProject(t *testing.T) {
 // A path is relative, uses `/`, and holds no empty, `.`, `..` or `.git` element and no zero byte.
 // A broken path and an unknown checkout are refused before any machine call.
 func TestPathsAndCheckoutsAreChecked(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, path := range []string{"../x", "a//b", "a/./b", "/etc/passwd", ".git/config", "src/.git", "a\x00b", "a/"} {
 		_, err := f.files.ListFolder(t.Context(), connect.NewRequest(&lgtmv1.ListFolderRequest{Checkout: agentRef(lead), Path: path}))
@@ -236,6 +238,7 @@ func TestPathsAndCheckoutsAreChecked(t *testing.T) {
 // The main checkout refuses every change with "The main checkout is read-only here.", before any
 // machine call.
 func TestMainCheckoutIsReadOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	const sentence = "The main checkout is read-only here."
 	_, err := f.files.WriteFile(t.Context(), keyed(f, &lgtmv1.WriteFileRequest{Checkout: folderRef(mainCheck), Path: "a.txt", BaseSha256: make([]byte, 32), Text: "x"}))
@@ -257,6 +260,7 @@ func TestMainCheckoutIsReadOnly(t *testing.T) {
 // identifier, and the agent of the worktree hears of it. A file that changed since is refused.
 // Creating, renaming and deleting tell the agent too, and their refusals have their sentences.
 func TestChangesTellTheAgentAndRefusalsMap(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.machines.answer = reply(&linkv1.CallReply{Result: &linkv1.CallReply_WriteFile{WriteFile: &linkv1.WriteFileReply{Sha256: bytes.Repeat([]byte{7}, 32)}}})
 	base := bytes.Repeat([]byte{1}, 32)
@@ -320,6 +324,7 @@ func TestChangesTellTheAgentAndRefusalsMap(t *testing.T) {
 // blocker is refused, and without one merges the team's branch into the lead's worktree without
 // fast-forward, and the lead hears of it.
 func TestIntegrationBlockers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	status := func(changes ...*linkv1.GitChange) func(machineCall) (machinecalls.Result, error) {
 		return func(call machineCall) (machinecalls.Result, error) {

@@ -35,6 +35,7 @@ func unusableKeys(t *testing.T) []unusableKey {
 }
 
 func TestMachinePublicKeyValidation(t *testing.T) {
+	t.Parallel()
 	for _, seed := range []byte{1, 2, 251} {
 		key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 		if !validMachinePublicKey(key) {
@@ -43,6 +44,7 @@ func TestMachinePublicKeyValidation(t *testing.T) {
 	}
 	for _, tc := range append(unusableKeys(t), unusableKey{"short", make([]byte, 31)}, unusableKey{"long", make([]byte, 33)}) {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if validMachinePublicKey(tc.bytes) {
 				t.Error("The unusable public-key encoding was accepted.")
 			}

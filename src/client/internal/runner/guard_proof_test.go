@@ -16,7 +16,9 @@ import (
 // a live member. The proof that a group is gone is therefore the kernel's own
 // answer that it found no member at all.
 func TestGuardProofFromKernel(t *testing.T) {
+	// Serial. This case changes the shared guardCensus setting.
 	t.Run("two matching censuses that miss a live member do not prove the group gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardCensus setting.
 		group, watch := startWatchedZombieGroup(t)
 		// The kernel refuses every signal as macOS does for a group whose
 		// collected members exited, and never answers that the group is empty:
@@ -63,6 +65,7 @@ func TestGuardProofFromKernel(t *testing.T) {
 	})
 
 	t.Run("a group that the kernel reports empty is proved gone after refused sweeps", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group, watch := startWatchedZombieGroup(t)
 		// The kernel refuses as macOS does while the group holds only zombies,
 		// and answers no such process once the group has no member at all.
@@ -89,7 +92,9 @@ func TestGuardProofFromKernel(t *testing.T) {
 // kernel whether the group still exists, and leaves a group that remains
 // unproved.
 func TestGuardNoSignalAfterReap(t *testing.T) {
+	// Serial. This case changes the shared guardKill setting.
 	t.Run("a group that remains after the leader is reaped is probed and not signalled", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group, watch := startWatchedZombieGroup(t)
 		var mu sync.Mutex
 		var afterReap []unix.Signal
@@ -125,6 +130,7 @@ func TestGuardNoSignalAfterReap(t *testing.T) {
 	// case runs the real budget, about five seconds, because it checks the
 	// proof file that the supervisor writes for the client.
 	t.Run("a group that accepts every signal after the reap stays unproved and writes no proof", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group, watch := startWatchedZombieGroup(t)
 		stubGuardKill(t, true, unix.EPERM)
 		guardKill = func(int, unix.Signal) error {

@@ -358,6 +358,7 @@ func wantTerminal(t *testing.T, err error, want, what string) {
 }
 
 func TestOpenProofFixture(t *testing.T) {
+	t.Parallel()
 	f, raw := loadProofFixture(t)
 	keys := fixtureKeysOf(t)
 	machine := credentialOf(t, keys.machineKey)
@@ -386,6 +387,7 @@ func TestOpenProofFixture(t *testing.T) {
 
 	for _, p := range protocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			var order []string
 			var mu sync.Mutex
 			note := func(s string) { mu.Lock(); order = append(order, s); mu.Unlock() }
@@ -484,6 +486,7 @@ func TestOpenProofFixture(t *testing.T) {
 	}
 
 	t.Run("nonces are fresh", func(t *testing.T) {
+		t.Parallel()
 		var mu sync.Mutex
 		var nonces [][]byte
 		_, client, server, cred := startScene(t, protocols[0], func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -527,6 +530,7 @@ func TestOpenProofFixture(t *testing.T) {
 }
 
 func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
+	t.Parallel()
 	type attempt struct {
 		name   string
 		script func(*scene, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error
@@ -673,6 +677,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 	for _, p := range protocols {
 		for _, c := range append(rejected, badAfter...) {
 			t.Run(p.name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
 				s, client, server, cred := startScene(t, p, c.script)
 				sess, err := open(t, client, server, cred)
 				if err == nil {
@@ -708,6 +713,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 	}
 
 	t.Run("a bad signature is a key mismatch", func(t *testing.T) {
+		t.Parallel()
 		_, client, server, cred := startScene(t, protocols[0], sendChallenge(signWith(otherKey, serverLabel, false, fixture.MachineID)))
 		if _, err := open(t, client, server, cred); !errors.Is(err, errServerKeyMismatch) {
 			t.Fatalf("error %v is not errServerKeyMismatch", err)
@@ -716,6 +722,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 
 	for _, p := range protocols {
 		t.Run(p.name+"/approval", func(t *testing.T) {
+			t.Parallel()
 			cases := []struct {
 				name      string
 				approval  linkv1.Approval
@@ -729,6 +736,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 			}
 			for _, c := range cases {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					w := goodWelcome()
 					w.State.Approval = c.approval
 					if c.approval == linkv1.Approval_APPROVAL_WAITING {
@@ -753,6 +761,7 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 		})
 
 		t.Run(p.name+"/the largest planned welcome fits", func(t *testing.T) {
+			t.Parallel()
 			w := goodWelcome()
 			w.ConnectionToken = string(bytes.Repeat([]byte{'t'}, 64))
 			w.LastEventNumber = 1<<63 - 1
@@ -778,12 +787,14 @@ func TestOpenRejectsWrongProofAndOrder(t *testing.T) {
 }
 
 func TestOpenExpiryAndRefusal(t *testing.T) {
+	// Serial. This case changes the shared handshakeTimeout setting.
 	if handshakeTimeout != 10*time.Second {
 		t.Fatalf("each exchange of the handshake is capped at %v, want 10 seconds", handshakeTimeout)
 	}
 
 	for _, p := range protocols {
 		t.Run(p.name+"/deadlines", func(t *testing.T) {
+			// Serial. This case changes the shared handshakeTimeout setting.
 			stalls := map[string]func(*scene, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error{
 				"no answer to the hello": func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					if _, err := s.readHello(stream); err != nil {
@@ -809,6 +820,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 			}
 			for name, script := range stalls {
 				t.Run(name, func(t *testing.T) {
+					// Serial. This case changes the shared handshakeTimeout setting.
 					useShortHandshake(t, 300*time.Millisecond)
 					_, client, server, cred := startScene(t, p, script)
 					start := time.Now()
@@ -824,6 +836,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 			}
 
 			t.Run("a cancelled context", func(t *testing.T) {
+				t.Parallel()
 				_, client, server, cred := startScene(t, p, func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					if _, err := s.readHello(stream); err != nil {
 						return err
@@ -849,6 +862,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 		})
 
 		t.Run(p.name+"/refusals", func(t *testing.T) {
+			t.Parallel()
 			// refuse builds a script. When verified is true the server proves itself first. When
 			// readProof is true it then reads the proof before it refuses. A reason may sit in the
 			// leading headers instead of the error's own metadata.
@@ -894,6 +908,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 					name += " after the proof"
 				}
 				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 					_, client, server, cred := startScene(t, p, refuse(connect.CodeFailedPrecondition, c.reason, true, c.readProf, false))
 					_, err := open(t, client, server, cred)
 					wantTerminal(t, err, c.reason, name)
@@ -931,6 +946,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 			}
 			for _, c := range retry {
 				t.Run(c.name, func(t *testing.T) {
+					t.Parallel()
 					_, client, server, cred := startScene(t, p, refuse(c.code, c.reason, c.verified, false, c.headers))
 					_, err := open(t, client, server, cred)
 					wantRetryable(t, err, c.name)
@@ -938,6 +954,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 			}
 
 			t.Run("a refusal after a bad challenge stays retryable", func(t *testing.T) {
+				t.Parallel()
 				_, client, server, cred := startScene(t, p, func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					hello, err := s.readHello(stream)
 					if err != nil {
@@ -961,6 +978,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 
 			for _, revision := range []uint32{0, 1, 2, 1 << 31} {
 				t.Run("a welcome of another revision", func(t *testing.T) {
+					t.Parallel()
 					w := goodWelcome()
 					w.LinkRevision = revision
 					_, client, server, cred := startScene(t, p, honest(w))
@@ -973,6 +991,7 @@ func TestOpenExpiryAndRefusal(t *testing.T) {
 }
 
 func TestOpenElapsedClockMoves(t *testing.T) {
+	t.Parallel()
 	a, err := elapsedClock()
 	if err != nil {
 		t.Fatalf("elapsedClock: %v", err)

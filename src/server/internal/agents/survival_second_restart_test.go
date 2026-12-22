@@ -18,6 +18,7 @@ import (
 // without a turn. Neither starts over with its original goal or task (review conform2 of full
 // survival, finding m1).
 func TestAutomaticResumeAfterASecondRestart(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	worker := f.idleSurvivalWorker(t)

@@ -25,6 +25,7 @@ func (p *signInPutterDouble) PutSignIn(_ context.Context, request *linkv1.PutSig
 // secretForms makes, PutSignIn reaches the link, and the runner of a client with calls beside the
 // stream gets the store.
 func TestSignInAttemptStoreMasksAndStores(t *testing.T) {
+	t.Parallel()
 	token := strings.Join([]string{"terminal", "printed", "token"}, "-")
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { return nil, nil })
 	putter := &signInPutterDouble{}

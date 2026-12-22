@@ -17,6 +17,7 @@ import (
 // keeper sends an agent's print of the key unmasked, the link refuses it, and the agent is ended
 // (issue 1866 and finding M3 of the review of the client's link and app).
 func TestKeeperSecretsCoverTheLinkFilter(t *testing.T) {
+	t.Parallel()
 	opts, _ := appOptions(t)
 	home := opts.Getenv("HOME")
 	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {

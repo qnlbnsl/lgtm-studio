@@ -13,6 +13,7 @@ import (
 // watch publishes as its own failure reason. A reason without a case was dropped, and the agent
 // stayed starting until the sweep: a lead whose worktree could not be made did on 2026-12-02.
 func TestStartFailureReasonCoversTheInbox(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []linkv1.AgentReportReason{
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_SIGNED_OUT,

@@ -67,6 +67,7 @@ func (f *fixture) reviewOf(taskID string) (ReviewStart, bool) {
 // holds another task. A build task names its tests task and depends on it, and the agent that wrote
 // those tests never takes the build task.
 func TestReviews(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Reviews")
 	tests := &linkv1.TaskSpec{Title: "the tests", Brief: "Write the tests of the store.", Kind: linkv1.TaskKind_TASK_KIND_TESTS,
@@ -253,6 +254,7 @@ func TestReviews(t *testing.T) {
 // the Workflow and Board migrations of this change, the team's workers claim the first and the
 // second task, the lead assigns the third, and a complete task is done without a review.
 func TestNoCapAndNoReview(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixtureAt(t, migrationsBefore(t, workflow.Migrations(), "0004_"), migrationsBefore(t, Migrations(), "0011_"))
 	old, err := os.ReadFile("../workflow/testdata/build-loop-04a905fa.json")
 	if err != nil {

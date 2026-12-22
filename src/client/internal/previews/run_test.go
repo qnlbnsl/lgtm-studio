@@ -151,6 +151,7 @@ func newRunner(t *testing.T, stateDir string) *Runner {
 const previewOne = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
 
 func TestPreviewRepeatedStopCannotFollowRestart(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		runner := newRunner(t, t.TempDir())
 		defer runner.Shutdown()
@@ -182,6 +183,7 @@ func TestPreviewRepeatedStopCannotFollowRestart(t *testing.T) {
 }
 
 func TestPreviewMissingStopPrecedesNextStartFailure(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		runner := newRunner(t, t.TempDir())
 		defer runner.Shutdown()
@@ -209,6 +211,7 @@ func TestPreviewMissingStopPrecedesNextStartFailure(t *testing.T) {
 }
 
 func TestPreviewRecoveryWaitsForCleanup(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		runner := newRunner(t, t.TempDir())
 		defer runner.Shutdown()
@@ -240,6 +243,7 @@ func TestPreviewRecoveryWaitsForCleanup(t *testing.T) {
 }
 
 func TestPreviewStopRetriesAfterReportError(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	defer runner.Shutdown()
 	line := record{ID: previewOne}
@@ -266,6 +270,7 @@ func TestPreviewStopRetriesAfterReportError(t *testing.T) {
 }
 
 func TestPreviewStopRetainsIdenticalRestartRecord(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	defer runner.Shutdown()
 	// A Windows job has no saved process group. Both runs have the same record.
@@ -292,6 +297,7 @@ func TestPreviewStopRetainsIdenticalRestartRecord(t *testing.T) {
 }
 
 func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	got := newReports()
@@ -350,6 +356,7 @@ func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
 // G2, the client's half: a preview goes from starting to running, answers on loopback, and its stop
 // ends its process group and reports it stopped.
 func TestPreviewRunsAndStops(t *testing.T) {
+	// Serial. Stopping the preview signals the server and its whole process group.
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	got := newReports()
@@ -387,6 +394,7 @@ func TestPreviewRunsAndStops(t *testing.T) {
 
 // A product that exits shows failed with its output, and the PORT of the preview reaches it.
 func TestPreviewThatExitsFailsWithItsOutput(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	got := newReports()
@@ -412,6 +420,7 @@ func TestPreviewThatExitsFailsWithItsOutput(t *testing.T) {
 
 // The error of a failed preview holds only the last 2 KiB of its output.
 func TestPreviewErrorIsTheLastOutput(t *testing.T) {
+	t.Parallel()
 	output := newRing(outputKept)
 	_, _ = output.Write([]byte(strings.Repeat("a", 100<<10) + "the end"))
 	text := output.tail(errorBytes)
@@ -422,6 +431,7 @@ func TestPreviewErrorIsTheLastOutput(t *testing.T) {
 
 // A port on which something answers already is refused, because the preview would look running.
 func TestPreviewOnATakenPortFails(t *testing.T) {
+	t.Parallel()
 	runner := newRunner(t, t.TempDir())
 	t.Cleanup(runner.Shutdown)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

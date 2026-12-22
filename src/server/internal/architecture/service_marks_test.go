@@ -53,8 +53,15 @@ func usedCard(board *lgtmv1.ArchitectureBoard, id string) *lgtmv1.ArchitectureCa
 }
 
 func TestTheAgentMarksAScannedPackageAsAnOutsideServiceOfItsOwnRepository(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { agentMarksAScannedPackage(t, realFixtureOn(newFixture(t))) })
-	t.Run("postgres", func(t *testing.T) { agentMarksAScannedPackage(t, realFixtureOn(newPostgresFixture(t))) })
+	t.Parallel()
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		agentMarksAScannedPackage(t, realFixtureOn(newFixture(t)))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		agentMarksAScannedPackage(t, realFixtureOn(newPostgresFixture(t)))
+	})
 }
 
 func agentMarksAScannedPackage(t *testing.T, f *fixture) {

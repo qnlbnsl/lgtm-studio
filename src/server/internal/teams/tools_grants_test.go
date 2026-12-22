@@ -29,6 +29,7 @@ func (a *fakeAsker) AskOwner(_ context.Context, _ *store.Tx, machineID, agentID 
 // with GRANT_DENIED. Once the owner granted it, the lead plans. ask_owner reaches the Requests
 // part for every agent with tools.
 func TestLeadGrantsInTools(t *testing.T) {
+	t.Parallel()
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 3, Item: 3}}
 	f := newBoardToolsFixture(t, workers)
 	grants := map[webv1.LeadGrantKind]projects.LeadGrantState{

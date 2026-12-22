@@ -71,6 +71,7 @@ func (f *transcriptReviewFixture) answer(id string) string {
 }
 
 func TestNativeTranscriptSkipsUnannouncedUserRecord(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.append(t, `{"type":"user","uuid":"before","message":{"content":"Internal context without a hook."}}`)
 	f.pollTranscript()
@@ -96,6 +97,7 @@ func TestNativeTranscriptSkipsUnannouncedUserRecord(t *testing.T) {
 }
 
 func TestNativeTranscriptUsesStopAnswerWhenFinalRecordIsLate(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Check the transcript."`)
 	id := f.currentTranscriptTurn().transcript.terminalID
@@ -133,6 +135,7 @@ func (s transcriptReviewScreen) ScreenOutput(raw []byte, _ bool, _ string, _ int
 }
 
 func TestNativeTranscriptFlushRetriesPausedScreening(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	ready, refreshes := false, 0
 	f.r.opts.Filter.NewText = func() TextStream { return transcriptReviewScreen{ready: &ready} }
@@ -193,6 +196,7 @@ func TestNativeTranscriptDrainWaitsForQueueSpace(t *testing.T) {
 }
 
 func TestNativeTranscriptScreensToolInputAndEditDiff(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	f.hook(t, `"hook_event_name":"UserPromptSubmit","prompt":"Check the transcript."`)
 	f.append(t, `{"type":"user","uuid":"prompt","message":{"content":"Check the transcript."}}

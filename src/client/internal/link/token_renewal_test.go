@@ -14,6 +14,7 @@ import (
 // stream closes its request side after its queued results, and the client dials again at once
 // without reporting a failure. The call then presents the token of the new stream.
 func TestApprovalOnALiveStreamRenewsTheTokenForACall(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	for _, tc := range []struct {
 		name string
 		// callFirst starts the call while the stream still waits for approval.
@@ -23,6 +24,7 @@ func TestApprovalOnALiveStreamRenewsTheTokenForACall(t *testing.T) {
 		{name: "call before approval", callFirst: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newCallLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				fake := &fakeCallServer{}

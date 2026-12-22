@@ -27,6 +27,7 @@ const proxyCaddy = "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d46
 // strips. The client trusts the proxy's certificate through the system roots, and its token has no
 // pin. The check runs the pinned Caddy image on the host network and skips without Docker.
 func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
 	proxy, roots := startTrustedProxy(t)
 	// The proxy and its root come before the server, because a process reads the system roots
@@ -37,7 +38,7 @@ func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
 	proxy.serve(t, strings.TrimPrefix(relay, "http://"))
 	t.Setenv("SSL_CERT_FILE", roots)
 	t.Setenv("SSL_CERT_DIR", filepath.Dir(roots))
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	upstream, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal("The fixture's address did not parse.")
@@ -134,7 +135,7 @@ https://localhost:%d {
 	if err := os.Mkdir(roots, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 20*time.Second))
 	for {
 		root, err := exec.Command("docker", "exec", p.container, "cat", "/tmp/caddy/pki/authorities/local/root.crt").Output()
 		if err == nil && len(root) > 0 {

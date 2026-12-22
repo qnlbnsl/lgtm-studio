@@ -33,6 +33,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -187,7 +188,7 @@ func appContext(t *testing.T) context.Context {
 
 func appFolder(t *testing.T, dir string) *state.Folder {
 	t.Helper()
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not prepare or reacquire the fixture state folder: %v", err)
 	}
@@ -196,8 +197,8 @@ func appFolder(t *testing.T, dir string) *state.Folder {
 
 func closeAppFolder(t *testing.T, f *state.Folder) {
 	t.Helper()
-	if f.Close() != nil {
-		t.Fatal("could not close the fixture state folder")
+	if err := statetest.CloseFolder(t, f); err != nil {
+		t.Fatalf("could not release the fixture state folder: %v", err)
 	}
 }
 
@@ -213,7 +214,7 @@ func seedApp(t *testing.T, opts Options, p *appPeer, mismatch bool) {
 	if mismatch {
 		machineKey = p.pub
 	}
-	store, err := link.CreateStore(f, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, f, link.StoreOptions{})
 	if err != nil || store.Close() != nil {
 		t.Fatal("could not prepare the fixture store")
 	}
@@ -320,6 +321,7 @@ func appJoinRefusal(code, text string) error {
 }
 
 func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
+	// Serial. This case changes the shared closeCreatedStore setting.
 	for _, tc := range []struct {
 		name      string
 		badCreate bool
@@ -330,6 +332,7 @@ func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
 		{name: "close failure", badClose: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared closeCreatedStore setting.
 			opts, log := appOptions(t)
 			paths := state.PathsIn(opts.StateDir)
 			requests := make(chan *linkv1.JoinRequest, 3)
@@ -407,7 +410,7 @@ func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
 			if err != nil || saved.MachineID != appMachineID || !bytes.Equal(saved.ClientPublicKey, req.GetMachinePublicKey()) {
 				t.Error("the published identity does not describe the verified enrollment")
 			}
-			store, err := link.OpenStore(f, link.StoreOptions{})
+			store, err := statetest.Store(t, link.OpenStore, f, link.StoreOptions{})
 			if err != nil || store.Close() != nil {
 				t.Error("the published identity does not have a usable store")
 			}
@@ -422,8 +425,10 @@ func TestAppJoinCreatesStoreBeforeIdentity(t *testing.T) {
 }
 
 func TestAppRunRequiresEnrollment(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	for _, name := range []string{"missing", "malformed", "key mismatch"} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared runLink setting.
 			opts, log := appOptions(t)
 			p := newAppPeer(t, nil, nil)
 			switch name {
@@ -452,6 +457,7 @@ func TestAppRunRequiresEnrollment(t *testing.T) {
 }
 
 func TestAppRunClosesState(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, nil)
 	seedApp(t, opts, p, false)
@@ -548,6 +554,7 @@ func assertAppLocked(t *testing.T, dir string) {
 }
 
 func TestAppLogRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code, reported string
 		failures             int
@@ -558,6 +565,7 @@ func TestAppLogRedactsSecrets(t *testing.T) {
 		{name: "loopback signing mismatch", reported: "server_key_mismatch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			opts, log := appOptions(t)
 			var calls atomic.Int32
 			p := newAppPeer(t, func(p *appPeer, req *linkv1.JoinRequest) (*linkv1.JoinResponse, error) {
@@ -621,6 +629,7 @@ func TestAppLogRedactsSecrets(t *testing.T) {
 }
 
 func TestAppPreservesStateOnRemoval(t *testing.T) {
+	t.Parallel()
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 		if err := p.challenge(stream); err != nil {
@@ -659,6 +668,7 @@ func TestAppPreservesStateOnRemoval(t *testing.T) {
 }
 
 func TestAppRefusesUnsyncedIdentity(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	opts, log := appOptions(t)
 	p := newAppPeer(t, nil, nil)
 	seedApp(t, opts, p, false)
@@ -686,6 +696,7 @@ func TestAppRefusesUnsyncedIdentity(t *testing.T) {
 }
 
 func TestLinkExitStatusForUnsafeStore(t *testing.T) {
+	t.Parallel()
 	logger := slog.New(slog.DiscardHandler)
 	err := errors.Join(errors.New("runner shutdown failed"), link.ErrStoreUnsafe)
 	if got := linkExitStatus(link.RunStopped, err, logger); got != 78 {
@@ -697,7 +708,9 @@ func TestLinkExitStatusForUnsafeStore(t *testing.T) {
 }
 
 func TestAppRunStoreStatus(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	t.Run("retryable local fault", func(t *testing.T) {
+		// Serial. This case changes the shared runLink setting.
 		opts, log := appOptions(t)
 		p := newAppPeer(t, nil, nil)
 		seedApp(t, opts, p, false)
@@ -711,6 +724,7 @@ func TestAppRunStoreStatus(t *testing.T) {
 		closeAppFolder(t, appFolder(t, opts.StateDir))
 	})
 	t.Run("invalid outcome", func(t *testing.T) {
+		// Serial. This case changes the shared runLink setting.
 		opts, log := appOptions(t)
 		p := newAppPeer(t, nil, nil)
 		seedApp(t, opts, p, false)
@@ -733,6 +747,7 @@ func TestAppRunStoreStatus(t *testing.T) {
 		closeAppFolder(t, appFolder(t, opts.StateDir))
 	})
 	t.Run("sequence exhaustion", func(t *testing.T) {
+		t.Parallel()
 		opts, log := appOptions(t)
 		p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 			if err := p.welcome(stream, math.MaxInt64, true); err != nil {
@@ -768,7 +783,7 @@ func TestAppRunStoreStatus(t *testing.T) {
 
 func seedExhaustedAppStore(t *testing.T, path string) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{})
 	if err != nil {
 		t.Fatal("could not open the fixture database")
 	}

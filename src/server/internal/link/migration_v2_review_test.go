@@ -10,6 +10,7 @@ import (
 )
 
 func TestLinkMigrationRejectsStageWithoutStreamAssignment(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "unassigned stage")
 	f.approve(t, machine.ID)
@@ -23,6 +24,7 @@ func TestLinkMigrationRejectsStageWithoutStreamAssignment(t *testing.T) {
 }
 
 func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "staged outcomes")
 	f.approve(t, machine.ID)
@@ -41,6 +43,7 @@ func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
 		{"standing notice done", "done", standingAction()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			command := seedClaimRow(t, f, machine.ID, tc.action, expiry)
 			tag, err := f.obs.Exec(t.Context(), `UPDATE link_commands
 				SET dispatched = true, sent_stream_id = $2, staged_outcome = $3, staged_event_number = 43
@@ -57,6 +60,7 @@ func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
 	}
 
 	t.Run("standing notice expired", func(t *testing.T) {
+		// Serial. The cases share the machine fixture and its state.
 		command := seedClaimRow(t, f, machine.ID, standingAction(), expiry)
 		outboxFixtureExec(t, f.obs, `UPDATE link_commands SET dispatched = true, sent_stream_id = $2
 			WHERE id = $1`, command.id, streamID)
@@ -66,6 +70,7 @@ func TestLinkMigrationStagedClientOutcomes(t *testing.T) {
 }
 
 func TestLinkMigrationSweepSkipsAgedStage(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	machine := f.machine(t, bytes.Repeat([]byte{1}, 32), "aged stage")
 	f.approve(t, machine.ID)

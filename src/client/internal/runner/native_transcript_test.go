@@ -13,6 +13,7 @@ import (
 )
 
 func TestNativeTranscriptClearFollowsNewFile(t *testing.T) {
+	t.Parallel()
 	const oldID = "f02739e4-93f5-4219-8dac-16950f349fe0"
 	const newID = "0b0c1a52-7a43-4c57-9d0e-3f4c5f1f2a77"
 	var events []*linkv1.Event
@@ -61,6 +62,7 @@ func TestNativeTranscriptClearFollowsNewFile(t *testing.T) {
 }
 
 func TestNativeTranscriptReportsOneOwnerShellTurn(t *testing.T) {
+	t.Parallel()
 	const session = "f02739e4-93f5-4219-8dac-16950f349fe0"
 	var events []*linkv1.Event
 	s, home := nativeTranscriptChangeFixture(t, session, &events)
@@ -108,6 +110,7 @@ func nativeTranscriptChangeFixture(t *testing.T, session string, events *[]*link
 }
 
 func TestNativeTranscriptTail(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")
 	contents, err := os.ReadFile("testdata/interactive/claude/native-transcript.jsonl")
@@ -155,6 +158,7 @@ func TestNativeTranscriptTail(t *testing.T) {
 // A program that changes its session identifier in its terminal keeps its turns. The hooks still
 // order them, and the Stop hook supplies the answer that the bound transcript does not hold.
 func TestNativeTranscriptKeepsTurnsOfAnotherSessionIdentifier(t *testing.T) {
+	t.Parallel()
 	var events []*linkv1.Event
 	filter := keeperFilter{}
 	filter.handoff([]string{"fixture-secret"})
@@ -198,6 +202,7 @@ func TestNativeTranscriptKeepsTurnsOfAnotherSessionIdentifier(t *testing.T) {
 }
 
 func TestNativeTranscriptReportsOwnerTurn(t *testing.T) {
+	t.Parallel()
 	events := nativeTranscriptTestEvents(t)
 	if !events.owner || !events.answer || !events.tool || !events.result || !events.note || !events.usage ||
 		!events.context || !events.choices || !events.progress || !events.failed {

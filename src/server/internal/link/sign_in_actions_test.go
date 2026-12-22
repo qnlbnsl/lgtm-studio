@@ -20,6 +20,7 @@ const (
 // The three commands of an attempt keep their declared fields, and a command outside the bounds of
 // the contract is refused before it is stored. Stage 2, part 6.
 func TestSignInCommandsKeepTheirFields(t *testing.T) {
+	t.Parallel()
 	folder := "/home/owner/.claude"
 	for _, accepted := range []struct {
 		kind    CommandKind
@@ -86,6 +87,7 @@ func TestSignInCommandsKeepTheirFields(t *testing.T) {
 // The two reports of an attempt reach their routes only with a valid shape: a piece of output of
 // 1 to 16,384 bytes within the first 64 KiB, and an end from the fixed list.
 func TestSignInReportsHaveTheirShape(t *testing.T) {
+	t.Parallel()
 	output := func(offset uint64, size int) *linkv1.Event {
 		return &linkv1.Event{Number: 1, Report: &linkv1.Event_SignInOutput{SignInOutput: &linkv1.SignInOutput{
 			AttemptId: signInAttempt, Offset: offset, Data: bytes.Repeat([]byte("o"), size),

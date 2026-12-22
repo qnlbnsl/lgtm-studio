@@ -163,6 +163,7 @@ func itemSevenWebDescription(t *testing.T, description *linkv1.HarnessDescriptio
 // seconds: the client describes a session of 200 models three times, and each description took about 7.5 seconds,
 // because the adapter answers one configuration request for each model. It waits for no limit of the product.
 func TestSprintFiveHarnessChoices(t *testing.T) {
+	t.Parallel()
 	t.Run("NestedBudget", parallel(testItemSevenNestedBudget))
 	t.Run("ScriptedDescription", parallel(testItemSevenScriptedDescription))
 	t.Run("CutAndUnusable", parallel(testItemSevenCutAndUnusable))
@@ -233,6 +234,7 @@ func testItemSevenScriptedDescription(t *testing.T) {
 	never := filepath.Join(dir, "never")
 
 	t.Run("Choices", func(t *testing.T) {
+		// Serial. The cases use the same session.
 		d := startItemSevenDriver(t, agent, write("describe.json", itemSevenDescribeScenario(session, never)), dir)
 		var info struct {
 			AgentInfo struct {
@@ -260,6 +262,7 @@ func testItemSevenScriptedDescription(t *testing.T) {
 		}
 	})
 	t.Run("SignedOut", func(t *testing.T) {
+		// Serial. The cases use the same session.
 		d := startItemSevenDriver(t, agent, write("signed-out.json", itemSevenSignedOutScenario(session, never)), dir)
 		d.call("initialize", map[string]int{"protocolVersion": 1})
 		notice := d.frame()

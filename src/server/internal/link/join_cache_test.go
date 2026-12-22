@@ -3,6 +3,7 @@ package link_test
 import "testing"
 
 func TestJoinSuccessAndReplaySendNoStore(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, token := e.newToken(t)
 	key := keyOf(0x31)

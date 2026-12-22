@@ -29,6 +29,7 @@ func shopCheckout(t *testing.T) string {
 // and the real client: no call before a start, an estimate, a scan without the agent, every read
 // of the graph, a correction, both exports, a refresh after an edit, and a second repository.
 func TestArchitectureShop(t *testing.T) {
+	// Serial. The stacks share the Git command log installed by TestMain.
 	s := startStack(t)
 	checkout := shopCheckout(t)
 	head := git(t, checkout, "rev-parse", "HEAD")

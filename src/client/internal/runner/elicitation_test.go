@@ -106,6 +106,7 @@ func elicitationTestQuestion(t *testing.T, harness string, params acpFields) (*l
 }
 
 func TestElicitationFormsOfPinnedAdapters(t *testing.T) {
+	t.Parallel()
 	option := func(label, description string) *linkv1.QuestionOption {
 		return &linkv1.QuestionOption{Label: label, Description: description}
 	}
@@ -157,6 +158,7 @@ func TestElicitationFormsOfPinnedAdapters(t *testing.T) {
 			"question_0": acpFields{"type": "string", "title": "A", "enum": []string{"x", "y"}}}), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			asked, held := elicitationTestQuestion(t, tc.harness, tc.params)
 			if tc.want == nil {
 				if asked != nil || held != nil {
@@ -175,6 +177,7 @@ func TestElicitationFormsOfPinnedAdapters(t *testing.T) {
 }
 
 func TestQuestionAnswerContent(t *testing.T) {
+	t.Parallel()
 	_, claude := elicitationTestQuestion(t, claudeHarness, elicitationClaudeTwo("toolu_ask"))
 	_, codex := elicitationTestQuestion(t, codexHarness, elicitationCodexInput())
 	_, single := elicitationTestQuestion(t, claudeHarness, elicitationParams("toolu_ask", "Pick one", acpFields{
@@ -217,6 +220,7 @@ func TestQuestionAnswerContent(t *testing.T) {
 			&linkv1.QuestionAnswer{Text: text(strings.Repeat("a", questionAnswerLimit+1))}, &linkv1.QuestionAnswer{}), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			content, offered := tc.held.content(tc.answers)
 			if tc.want == "" {
 				if offered {
@@ -236,6 +240,7 @@ func TestQuestionAnswerContent(t *testing.T) {
 // waits for the owner and receives the owner's answers, a form of a tool server is declined, a
 // withdrawn form closes, and a form that waits when the turn is cancelled is cancelled.
 func TestQuestionHeldUntilAnswered(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	request := func(id int, params acpFields) acpFields {
 		return acpFields{"id": id, "method": acpElicitationMethod, "params": params}

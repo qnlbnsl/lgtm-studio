@@ -7,6 +7,7 @@ import (
 )
 
 func TestClientHistoryFieldIsReserved(t *testing.T) {
+	t.Parallel()
 	client := newMessage(t, "lgtm.v1.Client").Descriptor()
 	fields := client.Fields()
 	if fields.ByNumber(19) != nil {

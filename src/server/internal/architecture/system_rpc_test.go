@@ -123,6 +123,7 @@ func procedures(link *lgtmv1.ArchitectureSystemLink) []string {
 // joins remote procedure calls across repositories. A call is linked only when the saved graph
 // names its full procedure, and exactly one other repository handles that procedure.
 func TestARemoteCallMeetsItsHandlerInAnotherRepositoryOnlyByItsFullProcedure(t *testing.T) {
+	t.Parallel()
 	website, _ := buildPart(t, "website", rpcWebsiteScan("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
 	orders, ordersGraph := buildPart(t, "orders", rpcOrdersScan("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
 
@@ -208,9 +209,11 @@ func checkCombinedRemoteCall(t *testing.T, db *store.Store) {
 }
 
 func TestCombinedViewLinksARemoteCallOfOneRepositoryToItsHandlerInAnother(t *testing.T) {
+	t.Parallel()
 	checkCombinedRemoteCall(t, openSQLite(t))
 }
 
 func TestPostgresCombinedViewLinksARemoteCallOfOneRepositoryToItsHandlerInAnother(t *testing.T) {
+	t.Parallel()
 	checkCombinedRemoteCall(t, migrated.NewStore(t, "architecture", fixtureMigrations()...))
 }

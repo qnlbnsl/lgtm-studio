@@ -20,11 +20,13 @@ import (
 )
 
 func TestReadImportExtras(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations())
 	checkReadImportExtras(t, db)
 }
 
 func TestReadImportExtrasSQLite(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +150,7 @@ func (r *importStopRecorder) StopProject(_ context.Context, _ *store.Tx, id stri
 }
 
 func TestSQLiteFinishImportReceipt(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "finish.sqlite"))
 	if err != nil {

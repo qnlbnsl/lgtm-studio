@@ -17,6 +17,7 @@ import (
 // Usage part of stage 1: discovery lists it, the account watch sends its snapshot, and a usage
 // read answers.
 func TestUsageAppRegistration(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	discovery, err := f.session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 	if err != nil || !slices.Contains(discovery.Msg.GetServices(), lgtmv1connect.UsageServiceName) {

@@ -15,6 +15,7 @@ import (
 )
 
 func TestCursorInstallUsesVerifiedArchive(t *testing.T) {
+	t.Parallel()
 	const asset = "agent-cli-package.tar.gz"
 	program, module := []byte("stand-in launcher"), []byte("stand-in runtime")
 	archive := makeAdapterFixtureArchive(t, asset, []adapterFixtureMember{
@@ -29,6 +30,7 @@ func TestCursorInstallUsesVerifiedArchive(t *testing.T) {
 	}
 	for _, scenario := range []string{"install", "archive_checksum", "member_checksum", "unsupported"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			root := filepath.Join(t.TempDir(), "adapter", "cursor")
 			t.Cleanup(func() { _ = removeAdapterTree(filepath.Dir(root)) })
 			part := pin

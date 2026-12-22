@@ -15,6 +15,7 @@ import (
 // notices, and the server delivers it, with its post's identifier, once the agent can receive it.
 // An agent that the machine does not have is not woken, and nothing waits for it.
 func TestWakeWaitsForTheAgent(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	author := f.idleLead(t, f.connected)
 	machine := f.connectedMachine(t)
@@ -80,6 +81,7 @@ SELECT EXISTS (SELECT FROM thread_items q JOIN thread_items r ON r.agent_id = q.
 }
 
 func TestWakeHeldForUsageIsNotReportedAsSent(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	slot := holdAccount(t, f, lead)
@@ -102,6 +104,7 @@ func TestWakeHeldForUsageIsNotReportedAsSent(t *testing.T) {
 }
 
 func TestRefusedPostDispatchIsNotReportedAsSent(t *testing.T) {
+	t.Parallel()
 	f, lead, report, _ := idleRegistryTeamLead(t)
 	policy := f.service.modelPolicy
 	postID := recordsID(t)

@@ -5,8 +5,10 @@ import "testing"
 // These cases close the gap of post-a 1: an HTTPS public origin never admits a
 // loopback alias, because the aliases exist for a plaintext loopback origin alone.
 func TestHTTPSPublicOriginRefusesLoopbackAliases(t *testing.T) {
+	t.Parallel()
 	for _, public := range []string{"https://app.example.test", "https://app.example.test:8443"} {
 		t.Run(public, func(t *testing.T) {
+			t.Parallel()
 			p := mustPolicy(t, public, nil)
 			runOriginCases(t, p, []originCase{
 				{name: "localhost", origin: "https://localhost", refuse: true},
@@ -27,6 +29,7 @@ func TestHTTPSPublicOriginRefusesLoopbackAliases(t *testing.T) {
 // whether these spellings should be refused instead.
 
 func TestPresentChoiceOriginPortWithLeadingZerosIsAccepted(t *testing.T) {
+	t.Parallel()
 	p := mustPolicy(t, "http://127.0.0.1:8787", nil)
 	runOriginCases(t, p, []originCase{
 		{name: "leading zero port equals the public port", origin: "http://localhost:08787", mode: plainMode},

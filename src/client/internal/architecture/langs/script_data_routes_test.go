@@ -18,6 +18,7 @@ func noEndpoint(t *testing.T, facts *architecture.FileFacts, method, address str
 // written as a text, as an object or not at all, and the verb decorators of its methods, with the
 // method that answers. A decorator of another library and a verb outside a controller give nothing.
 func TestNestControllersGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/orders/orders.controller.ts", `import { Controller, Get, Post, Delete, All, Param, UseGuards } from '@nestjs/common';
 
 @Controller('api/orders')
@@ -94,6 +95,7 @@ bootstrap();
 // TestKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path: two entries or
 // more whose values are functions are routes, and a table of other things keyed the same way is not.
 func TestKeyedTablesOfRoutesGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/server.ts", `import http from 'node:http';
 const routes = {
   "GET /api/orders": listOrders,
@@ -132,6 +134,7 @@ http.createServer((req, res) => routes[req.method + ' ' + req.url]?.(req, res)).
 // a handler, also with a regular expression as the path, and that a website's list of the
 // requests that it makes is not taken for routes.
 func TestRouteTableObjectsGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/routes.js", `export const routes = [
   { method: 'GET', path: '/api/items', handler: listItems },
   { method: "post", path: "/api/items", handle: async (req) => createItem(req) },
@@ -175,6 +178,7 @@ Bun.serve({ fetch: dispatch(table) });
 // TestBunServeRoutesGiveTheirRoutes checks the routes of Bun.serve: a route with methods, a route
 // with one handler for every method, a static response, a subtree and a route left to fetch.
 func TestBunServeRoutesGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/index.ts", `const server = Bun.serve({
   port: 3000,
   routes: {
@@ -214,6 +218,7 @@ Other.serve(config);
 // their exported names, an application that onRequest serves under the function's name, and the
 // calls of httpsCallable.
 func TestFirebaseFunctionsAndTheirCalls(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "functions/src/index.ts", `import { onCall, onRequest } from 'firebase-functions/v2/https';
 import * as functions from 'firebase-functions';
 import express from 'express';
@@ -274,6 +279,7 @@ export const other = (id: string) => notAHelper('otherItem', { id });
 // TestSupabaseEdgeFunctionsAndTheirCalls checks an Edge Function of Supabase, which answers at
 // /functions/v1 and its folder's name, a router inside a function, and supabase.functions.invoke.
 func TestSupabaseEdgeFunctionsAndTheirCalls(t *testing.T) {
+	t.Parallel()
 	plain := analyze(t, "supabase/functions/send-invite/index.ts", `Deno.serve(async (req) => {
   return new Response("sent");
 });
@@ -312,6 +318,7 @@ export async function order(id: string) {
 // Core: the file that names a pattern states its fixed prefix as a mount, a pattern of another
 // shape states nothing, and a controller without attribute routes states its public actions.
 func TestASPNETConventionalRoutingStatesItsPatternAndActions(t *testing.T) {
+	t.Parallel()
 	for pattern, want := range map[string]bool{
 		"{controller=Home}/{action=Index}/{id?}":    true,
 		"api/{controller}/{action}/{id?}":           true,
@@ -379,6 +386,7 @@ public class UsersController : Controller
 // in a pattern of conventional routing: parts in any order, an area, a required parameter, and the
 // parts that a request may leave out, which make the address answer everything below it.
 func TestConventionalAddressPutsTheNamesIntoAPattern(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ pattern, area, want string }{
 		{"{controller=Home}/{action=Index}/{id?}", "", "/orders/details/"},
 		{"api/{controller}/{action}", "", "/api/orders/details"},
@@ -405,6 +413,7 @@ func TestConventionalAddressPutsTheNamesIntoAPattern(t *testing.T) {
 // that answers its folder, and the scripts that are not pages: a name with an underscore, a file
 // outside a document root, a Blade template, a front controller and a file of routes.
 func TestPlainPHPPagesAnswerAtTheirAddress(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string]string{
 		"public/orders/save.php":             "/orders/save.php",
 		"site/public_html/contact/index.php": "/contact",
@@ -435,6 +444,7 @@ func TestPlainPHPPagesAnswerAtTheirAddress(t *testing.T) {
 // method answers it, in the forms of an array, of a text with an @, of a resource and of a list of
 // resources, and that a closure names none.
 func TestLaravelRoutesNameTheirController(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "routes/web.php", `<?php
 use App\Http\Controllers\UserController;
 Route::get('/users', [UserController::class, 'index']);
@@ -465,6 +475,7 @@ Route::resources(['posts' => PostController::class, 'tags' => TagController::cla
 // and greedy parts in their paths, and the inclusions of other files. Other events, an event http
 // without a method, a YAML file without functions and a configuration in a test folder give nothing.
 func TestServerlessFunctionsGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "services/orders/serverless.yml", `service: orders # the order service
 provider:
   name: aws
@@ -555,6 +566,7 @@ resources: ${file(./resources.yml)}
 // with a name, a lambda and a wrapped function as values, and a table of other things keyed the
 // same way.
 func TestPythonKeyedTablesOfRoutesGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "app/handler.py", `ROUTES = {
     "POST /v1/claim": claim_draft,
     "GET /v1/paths/{slug}": lambda e, s: get_path(s, e),
@@ -589,6 +601,7 @@ def handler(event, context):
 // of the map itself wins over the merged one. A map that only an anchor names, and that is no
 // function, gives nothing.
 func TestServerlessAnchorsAliasesAndMergesGiveTheirRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "serverless.yml", `custom:
   apiEvents: &apiEvents
     - httpApi: GET /anchored
@@ -627,6 +640,7 @@ functions:
 // the join step reads it with the included values in place. A function without one gives its
 // routes as before.
 func TestServerlessFunctionsWithInclusionsWaitForTheJoin(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "serverless.yml", `functions:
   orders:
     handler: src/orders.list

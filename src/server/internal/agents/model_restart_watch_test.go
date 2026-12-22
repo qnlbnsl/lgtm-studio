@@ -19,8 +19,15 @@ import (
 )
 
 func TestKeptGovernedAgentWatchRestoresContinuationAfterRestart(t *testing.T) {
-	t.Run("same-client-run", func(t *testing.T) { testKeptGovernedAgentWatch(t, true) })
-	t.Run("adopted-client-run", func(t *testing.T) { testKeptGovernedAgentWatch(t, false) })
+	t.Parallel()
+	t.Run("same-client-run", func(t *testing.T) {
+		t.Parallel()
+		testKeptGovernedAgentWatch(t, true)
+	})
+	t.Run("adopted-client-run", func(t *testing.T) {
+		t.Parallel()
+		testKeptGovernedAgentWatch(t, false)
+	})
 }
 
 func testKeptGovernedAgentWatch(t *testing.T, sameRun bool) {

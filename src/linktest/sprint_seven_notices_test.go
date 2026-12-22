@@ -17,6 +17,7 @@ import (
 // The stall case shortens the server's stall of 10 minutes through the field WorkerStall of
 // app.Limits, and its sweep through AgentSweep. No case waits for a limit of the product.
 func TestSprintSevenNotices(t *testing.T) {
+	t.Parallel()
 	t.Run("BoardSteersWorkingLead", parallel(testSprintSevenNoticeSteers))
 	t.Run("CompletionLeavesIdleLeadAlone", parallel(testSprintSevenNoticeBeginsTurn))
 	t.Run("Stall", parallel(testSprintSevenStall))

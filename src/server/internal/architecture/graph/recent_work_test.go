@@ -63,6 +63,7 @@ func recentWorkGraph(t *testing.T, since string, notes []ChangeNote) *Graph {
 // a change that no listed commit of a task touched stays without a task, and that each area names the
 // newest task that changed something inside it.
 func TestRecentWorkGroupsChangesUnderTheirTask(t *testing.T) {
+	t.Parallel()
 	c1, c2 := workC1, workC2
 	build := func(since string) *Graph { return recentWorkGraph(t, since, nil) }
 

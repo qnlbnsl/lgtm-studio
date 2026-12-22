@@ -9,10 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 func TestCIIsolationClientSockets(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TEST_CLIENT_SOCKETS") == "1" {
 		checkClientSockets(t)
 		return
@@ -65,7 +66,7 @@ func checkClientSockets(t *testing.T) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	folder, err := state.Open(filepath.Join(home, "state"))
+	folder, err := statetest.Folder(t, filepath.Join(home, "state"))
 	if err != nil {
 		t.Fatal(err)
 	}

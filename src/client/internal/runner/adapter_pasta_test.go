@@ -29,8 +29,10 @@ func pastaFixture(t *testing.T) (*adapterCache, []byte) {
 }
 
 func TestPastaInstallUsesVerifiedArchive(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"install", "archive checksum", "member checksum"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			cache, _ := pastaFixture(t)
 			if scenario == "archive checksum" {
 				cache.part.ArchiveSHA256[0] ^= 1
@@ -74,6 +76,7 @@ func TestPastaInstallUsesVerifiedArchive(t *testing.T) {
 }
 
 func TestPastaPinsCoverStaticLinuxTargets(t *testing.T) {
+	t.Parallel()
 	for _, arch := range []string{"amd64", "arm64"} {
 		// Static programs work even when neither native dynamic loader is present.
 		part, ok := pastaPinForPlatform(adapterPlatform{OS: "linux", Arch: arch})

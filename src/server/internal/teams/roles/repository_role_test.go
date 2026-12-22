@@ -17,6 +17,7 @@ import (
 // Stage 1, part 5: the repository agent composes the shipped file of the role "repository". It
 // lists its project and worker tools, carries its rules, and is stored for a resume.
 func TestRepositoryRole(t *testing.T) {
+	t.Parallel()
 	library := roles.Library{}
 	got, err := library.Compose(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent")
 	if err != nil {
@@ -102,6 +103,7 @@ func TestRepositoryChatInstructions(t *testing.T) {
 }
 
 func TestRepositoryStartsWithoutApprovalWalkthrough(t *testing.T) {
+	t.Parallel()
 	got, err := (&roles.Library{}).Compose(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent")
 	if err != nil {
 		t.Fatal(err)

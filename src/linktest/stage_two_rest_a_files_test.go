@@ -21,6 +21,7 @@ import (
 // A1 starts two scripted agents and builds the fixture executables, which can exceed 20 seconds
 // on a loaded host.
 func TestStageTwoRestA1ReadsCheckouts(t *testing.T) {
+	t.Parallel()
 	const goal, task = "Read the checkouts.", "Show the worker's file."
 	const text = "The lead edited this file.\n"
 	f := newRestAFixture(t, true)
@@ -140,6 +141,7 @@ func (f *restAFixture) read(t *testing.T, ref *webv1.CheckoutRef, path string, o
 
 // A2 builds the real client helper and stand-in before starting a project lead.
 func TestStageTwoRestA2SavesAndCommits(t *testing.T) {
+	t.Parallel()
 	const file, saved, newer = "subfolder/tracked", "The owner's edit.\n", "The agent's later edit.\n"
 	f := newRestAFixture(t, true)
 	nine := &sprintNineFixture{sprintSevenFixture: f.sprintSevenFixture, starts: make(map[string]int)}

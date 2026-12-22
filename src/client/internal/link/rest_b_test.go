@@ -11,6 +11,7 @@ import (
 // identity is checked.
 
 func TestStandingCarriesTheAgentLimit(t *testing.T) {
+	t.Parallel()
 	h := newCommandHandler(nil, nil, nil, nil, nil)
 	var applied []*uint32
 	h.setRunnerCommands(runnerCommandOptions{agentLimit: func(limit *uint32) { applied = append(applied, limit) }})
@@ -24,6 +25,7 @@ func TestStandingCarriesTheAgentLimit(t *testing.T) {
 }
 
 func TestStartIdentityIsChecked(t *testing.T) {
+	t.Parallel()
 	start := sprint5StartCommand(1, 1, "/work/repository")
 	start.GetStartAgent().GitIdentity = &linkv1.GitIdentity{Name: "Maya Okafor", Email: "1+maya@users.noreply.github.com"}
 	start.GetStartAgent().RemoveCredits = true

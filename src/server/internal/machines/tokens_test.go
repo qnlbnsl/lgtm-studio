@@ -103,6 +103,7 @@ func (e *tokEnv) tokenCount(t *testing.T) int64 {
 }
 
 func TestCreateTokenText(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{})
 
@@ -205,6 +206,7 @@ func TestCreateTokenText(t *testing.T) {
 }
 
 func TestTokenLifetime(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	before := time.Now()
 	tok, _ := e.create(t, machines.TokenOptions{})
@@ -228,6 +230,7 @@ func TestTokenLifetime(t *testing.T) {
 }
 
 func TestTokenStoresOnlyVerifier(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{})
 	secret := msg.GetSecret()
@@ -275,6 +278,7 @@ func TestTokenStoresOnlyVerifier(t *testing.T) {
 }
 
 func TestTokenAddressRules(t *testing.T) {
+	t.Parallel()
 	ok := map[string]string{
 		"HTTP://127.0.0.1:8787/": "http://127.0.0.1:8787",
 		"http://127.0.0.1:8787":  "http://127.0.0.1:8787",
@@ -352,6 +356,7 @@ func TestTokenAddressRules(t *testing.T) {
 }
 
 func TestHostsServerMark(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	marked, _ := e.create(t, machines.TokenOptions{HostsServer: true})
 	plain, _ := e.create(t, machines.TokenOptions{})
@@ -364,6 +369,7 @@ func TestHostsServerMark(t *testing.T) {
 }
 
 func TestRevoke(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	revoke := func(id string) (string, error) {
 		var usedBy string
@@ -428,6 +434,7 @@ func TestRevoke(t *testing.T) {
 
 // TestTokenCreateKeepsExpiredRows checks the decision that no pruning exists in wave 1 (decision 92).
 func TestTokenCreateKeepsExpiredRows(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	old, _ := e.create(t, machines.TokenOptions{})
 	storetest.Exec(t, e.obs,

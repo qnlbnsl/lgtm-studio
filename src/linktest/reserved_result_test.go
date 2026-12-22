@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
@@ -25,9 +24,10 @@ import (
 const reservedResultMarker = "linktest-reserved-result-canary-7c1982b1"
 
 func TestLinkReservedCommandResult(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	logs := &diagnostics{marker: reservedResultMarker}
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, Log: logs})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, Log: logs})
 	page := server.Clients(t)
 	field := protowire.AppendString(protowire.AppendTag(nil, 4, protowire.BytesType), reservedResultMarker)
 	var relayed atomic.Int32
@@ -47,7 +47,7 @@ func TestLinkReservedCommandResult(t *testing.T) {
 	transport := &http.Transport{Protocols: protocols}
 	defer transport.CloseIdleConnections()
 	peer := linkv1connect.NewLinkServiceClient(&http.Client{Transport: transport}, r.address)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	stream := peer.Open(ctx)
 	defer stream.CloseRequest()
@@ -139,7 +139,7 @@ func requireNoReservedResultMarker(t *testing.T, reply proto.Message) {
 
 func requireNoStoredResultMarker(t *testing.T, db *pgx.Conn) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	rows, err := db.Query(ctx, `
 SELECT tablename FROM pg_catalog.pg_tables

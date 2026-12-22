@@ -40,6 +40,7 @@ type interactiveToolsRecord struct {
 //
 // The case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestInteractiveLeadGetsItsTools(t *testing.T) {
+	t.Parallel()
 	const goal = "interactive lead lists its workers"
 	f := newInteractiveFixture(t)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -59,7 +60,7 @@ func TestInteractiveLeadGetsItsTools(t *testing.T) {
 	}
 
 	var record interactiveToolsRecord
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 45*time.Second))
 	for record.Call == nil {
 		if time.Now().After(deadline) {
 			agent := f.log.latest(lead)

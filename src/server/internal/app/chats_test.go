@@ -16,6 +16,7 @@ import (
 )
 
 func TestChatServiceRegistration(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	server, err := f.session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 	if err != nil || !slices.Contains(server.Msg.Services, rpc.ChatServiceName) {
@@ -49,6 +50,7 @@ func TestChatServiceRegistration(t *testing.T) {
 // Exercise the authenticated website, model selection, Link outbox and
 // machine service stream together. Only the remote machine is scripted.
 func TestChatPromotionThroughLink(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

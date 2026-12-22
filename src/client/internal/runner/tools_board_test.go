@@ -40,6 +40,7 @@ func requireToolDefinition(t *testing.T, name string) map[string]any {
 }
 
 func TestLeadCannotOfferRetiredModelAssignment(t *testing.T) {
+	t.Parallel()
 	if slices.Contains(leadToolNames, "propose_models") {
 		t.Fatal("Lead tools must not advertise a model assignment that cannot be approved.")
 	}
@@ -123,6 +124,7 @@ func listAndCall(t *testing.T, h *mcpHarness, tool string, arguments map[string]
 // the start lists only the tools of that set. A worker's call of a board tool reaches the link as
 // its typed arm.
 func TestToolSetOfStart(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_ClaimTask{ClaimTask: &linkv1.ClaimTaskResult{Task: &linkv1.ReadTaskResult{
@@ -172,6 +174,7 @@ func TestToolSetOfStart(t *testing.T) {
 // TestToolSetLists checks the list of each set through the runner's socket, and that a start
 // that ended lists nothing.
 func TestToolSetLists(t *testing.T) {
+	t.Parallel()
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: "run-1", Limit: 4, Tools: &fakeToolCaller{},
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
@@ -221,6 +224,7 @@ func TestToolSetLists(t *testing.T) {
 }
 
 func TestProjectChatToolRelay(t *testing.T) {
+	t.Parallel()
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
 		{Result: &linkv1.CallToolResponse_BrowserTab{BrowserTab: &linkv1.BrowserTabResult{Result: "page"}}},
@@ -286,6 +290,7 @@ func TestProjectChatToolRelay(t *testing.T) {
 }
 
 func TestRepositoryChatToolSet(t *testing.T) {
+	t.Parallel()
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: &fakeToolCaller{}, toolsSocket: shortRunnerSocket(t),
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil },
@@ -327,6 +332,7 @@ func TestRepositoryChatToolSet(t *testing.T) {
 // TestBoardToolRequests checks that the twelve tools of the board turn their arguments into the
 // typed requests of the contract, with words for enumerations and lists for the wrapped lists.
 func TestBoardToolRequests(t *testing.T) {
+	t.Parallel()
 	optional := func(value string) *string { return &value }
 	cases := []struct {
 		name      string
@@ -421,6 +427,7 @@ func TestBoardToolRequests(t *testing.T) {
 // TestBoardToolSchemas checks that every argument that a schema of the board offers names a field
 // of its request in the contract, and every word of an enumeration names a value.
 func TestBoardToolSchemas(t *testing.T) {
+	t.Parallel()
 	request := (&linkv1.CallToolRequest{}).ProtoReflect().Descriptor()
 	var check func(tool string, message protoreflect.MessageDescriptor, schema map[string]any)
 	check = func(tool string, message protoreflect.MessageDescriptor, schema map[string]any) {
@@ -498,6 +505,7 @@ func TestBoardToolSchemas(t *testing.T) {
 // TestBoardToolResults checks that the results of the board reach the agent as JSON with words for
 // enumerations, the time of a post, and without absent optional fields.
 func TestBoardToolResults(t *testing.T) {
+	t.Parallel()
 	sent := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
 	cases := []struct {
 		response *linkv1.CallToolResponse
@@ -548,6 +556,7 @@ func TestBoardToolResults(t *testing.T) {
 // TestCodexApprovesBoardTools checks that a Codex agent's call of a board tool of the server lgtm
 // is approved like the tools of sprint 7, and that a name outside the server's tools is not.
 func TestCodexApprovesBoardTools(t *testing.T) {
+	t.Parallel()
 	for _, tool := range append(slices.Clone(wantLeadTools), "claim_task", "finish_task") {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})

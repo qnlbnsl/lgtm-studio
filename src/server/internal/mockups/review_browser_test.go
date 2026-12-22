@@ -18,6 +18,7 @@ import (
 )
 
 func TestBundlePreviewAssets(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"screens", "components"} {
 		for _, tc := range []struct{ src, want string }{
 			{"../assets/entry.js", "design/mockups/assets/entry.js"},
@@ -46,6 +47,7 @@ func TestBundlePreviewAssets(t *testing.T) {
 }
 
 func TestPreviewSelection(t *testing.T) {
+	t.Parallel()
 	id := proto.String("login")
 	for _, req := range []*linkv1.ReadDesignRecordRequest{
 		{}, {ScreenId: id, ComponentId: id}, {ComponentId: id, State: id}, {ScreenId: id, Cursor: id}, {ScreenId: id, Viewport: id},
@@ -62,6 +64,7 @@ func TestPreviewSelection(t *testing.T) {
 
 // Set LGTM_TEST_REVIEW_BROWSER to exercise a real browser on the same host.
 func TestReviewBrowser(t *testing.T) {
+	t.Parallel()
 	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
 	if address == "" {
 		t.Skip("no review browser")
@@ -96,6 +99,7 @@ func TestReviewBrowser(t *testing.T) {
 }
 
 func TestReviewFrameIsTemporary(t *testing.T) {
+	t.Parallel()
 	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
 	defer listener.Close()
 	var frameURL string
@@ -141,6 +145,7 @@ func TestReviewFrameIsTemporary(t *testing.T) {
 }
 
 func TestLiveBrowserBoundary(t *testing.T) {
+	t.Parallel()
 	req := &linkv1.ReadDesignRecordRequest{PreviewId: proto.String("preview"), Kind: "preview"}
 	for _, raw := range []string{"https://other.invalid/", "//external", "/%2fexternal", "/a/%2e%2e/b", "/\\other", "/bad%00"} {
 		req.Route = &raw
@@ -167,6 +172,7 @@ func TestLiveBrowserBoundary(t *testing.T) {
 }
 
 func TestReviewBrowserLive(t *testing.T) {
+	t.Parallel()
 	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
 	if address == "" {
 		t.Skip("no review browser")
@@ -213,6 +219,7 @@ func TestReviewBrowserLive(t *testing.T) {
 }
 
 func TestStyleBoundary(t *testing.T) {
+	t.Parallel()
 	for _, req := range []*linkv1.ReadDesignRecordRequest{
 		{StyleProperties: []string{"bad property"}},
 		{StyleProperties: []string{"width", "width"}},
@@ -236,6 +243,7 @@ func TestStyleBoundary(t *testing.T) {
 }
 
 func TestBrowserRetriesLostReadsWithoutReplayingClicks(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		code   int
 		clicks []string

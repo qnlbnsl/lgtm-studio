@@ -61,6 +61,7 @@ func signInEnvValue(env []string, name string) (string, bool) {
 // CODEX_HOME and CLAUDE_CODE_OAUTH_TOKEN only from the client's launch, never from the service's
 // environment, not even when the environment declares them.
 func TestGuardTakesSignInNamesOnlyFromTheLaunch(t *testing.T) {
+	t.Parallel()
 	names := []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN"}
 	source := []string{"PATH=/usr/bin", "HOME=/home/owner",
 		"CLAUDE_CONFIG_DIR=/home/owner/.claude", "CODEX_HOME=/home/owner/.codex", "CLAUDE_CODE_OAUTH_TOKEN=service-token",
@@ -144,6 +145,7 @@ func TestGuardTakesSignInNamesOnlyFromTheLaunch(t *testing.T) {
 // in the state folder with mode 0700, the same folder at every start, and the client writes nothing
 // into it.
 func TestAgentHarnessHomeStaysPerAgent(t *testing.T) {
+	t.Parallel()
 	state := claimTestRoot(t)
 	home, err := agentHarnessHome(state, signInTestAgent)
 	if err != nil {
@@ -215,7 +217,9 @@ func newSignInRunner(t *testing.T, fetcher SignInFetcher) (*Runner, string) {
 // TestStartLaunchCarriesTheFetchedSignIn checks rules 15, 17, 24 and 30 for the launch that a start's
 // keeper receives: the token comes from GetSignIn and the harness folder is the agent's own.
 func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
+	t.Parallel()
 	t.Run("a Claude Code start with a sign-in", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{}
 		r, state := newSignInRunner(t, fetcher)
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
@@ -239,6 +243,7 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 	})
 
 	t.Run("a Claude Code start without a sign-in keeps the owner's folder away", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{}
 		r, state := newSignInRunner(t, fetcher)
 		l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
@@ -255,6 +260,7 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 	})
 
 	t.Run("a Codex start takes no Claude Code token since sprint B", func(t *testing.T) {
+		t.Parallel()
 		// Sprint B gives Codex its sessions (signin_codex_test.go), so a Claude Code token is not a
 		// sign-in of a Codex start.
 		fetcher := &signInFetcherDouble{}
@@ -278,6 +284,7 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 		},
 	} {
 		t.Run(name+" fails the start as signed out", func(t *testing.T) {
+			t.Parallel()
 			r, _ := newSignInRunner(t, &signInFetcherDouble{reply: reply})
 			l := &lead{agent: signInTestAgent, id: signInTestStart, run: runnerRun}
 			_, err := r.resolveLaunch(t.Context(), l, signInStartRequest(claudeHarness, proto.String(signInTestID)))
@@ -292,8 +299,10 @@ func TestStartLaunchCarriesTheFetchedSignIn(t *testing.T) {
 // token and the agent's folder, and a start whose sign-in cannot be fetched fails as signed out
 // before any process starts.
 func TestDirectStartRunsWithItsSignIn(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("the guard receives the sign-in", func(t *testing.T) {
+		t.Parallel()
 		var mu sync.Mutex
 		var launched []adapterLaunch
 		fetcher := &signInFetcherDouble{}
@@ -323,6 +332,7 @@ func TestDirectStartRunsWithItsSignIn(t *testing.T) {
 	})
 
 	t.Run("a sign-in that cannot be fetched", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
 			return nil, errors.New("permission denied")
 		}}
@@ -343,6 +353,7 @@ func TestDirectStartRunsWithItsSignIn(t *testing.T) {
 // that its command names, runs in a new harness folder of the state folder, and removes the folder
 // when it ends.
 func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
+	t.Parallel()
 	describe := func(t *testing.T, fetcher *signInFetcherDouble, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, []adapterLaunch, string) {
 		t.Helper()
 		state := claimTestRoot(t)
@@ -371,6 +382,7 @@ func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
 	}
 
 	t.Run("with a sign-in", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{}
 		_, launched, state := describe(t, fetcher, &linkv1.DescribeHarness{Harness: claudeHarness, SignInId: proto.String(signInTestID)})
 		if got := fetcher.requests(); !slices.Equal(got, []string{signInTestID}) {
@@ -389,6 +401,7 @@ func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
 	})
 
 	t.Run("without a sign-in", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{}
 		_, launched, _ := describe(t, fetcher, &linkv1.DescribeHarness{Harness: claudeHarness})
 		if len(fetcher.requests()) != 0 {
@@ -400,6 +413,7 @@ func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
 	})
 
 	t.Run("a sign-in that cannot be fetched", func(t *testing.T) {
+		t.Parallel()
 		fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
 			return nil, errors.New("permission denied")
 		}}
@@ -414,6 +428,7 @@ func TestDescriptionUsesAFreshHarnessFolder(t *testing.T) {
 }
 
 func TestClaudeDescriptionRestoresPortableCredentials(t *testing.T) {
+	t.Parallel()
 	d := describer{stateDir: claimTestRoot(t)}
 	for _, name := range []string{"", claudeHarness} {
 		credentials := []byte(`{"claudeAiOauth":{"accessToken":"fixture","refreshToken":"test"}}`)
@@ -437,6 +452,7 @@ func TestClaudeDescriptionRestoresPortableCredentials(t *testing.T) {
 // TestUsageObservationNamesTheSignIn checks rule 47: a live reading of a start that used a sign-in
 // names that sign-in.
 func TestUsageObservationNamesTheSignIn(t *testing.T) {
+	t.Parallel()
 	events := make(chan *linkv1.Event, 1)
 	state := claimTestRoot(t)
 	r, err := New(t.Context(), Options{

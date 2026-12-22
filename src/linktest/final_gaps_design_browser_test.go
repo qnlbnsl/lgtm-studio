@@ -16,8 +16,9 @@ import (
 
 // G5 reads the latest persisted mockup through the real watch after the owner refreshes.
 func TestFinalGapsG5DesignRefreshBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	db := openObserver(t, server)
 	project := newPairedID()
 	seedRecordedBrowserProject(t, db, project, "reports-repository", "reports-machine", "reports")
@@ -29,7 +30,7 @@ func TestFinalGapsG5DesignRefreshBrowser(t *testing.T) {
 	// The browser signals after the first snapshot. The second record deliberately does
 	// not emit a change event, so the old watch cannot deliver it before a fresh read.
 	ready := filepath.Join(t.TempDir(), "first-snapshot")
-	ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+	ctx, cancel := fixtureContext(t, 55*time.Second)
 	result := make(chan error, 1)
 	defer func() {
 		cancel()

@@ -27,7 +27,9 @@ var _ projects.AgentLifecycle = (*Service)(nil)
 const initialRecordsGoal = "  Keep the goal exactly.\n\tContinue with café and 🌱.  "
 
 func TestAgentsMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Manifest", func(t *testing.T) {
+		t.Parallel()
 		manifest := Migrations()
 		if manifest.Part != "agents" || manifest.Files == nil {
 			t.Fatal("The migration manifest does not supply the Agents schema.")
@@ -39,6 +41,7 @@ func TestAgentsMigration(t *testing.T) {
 	})
 
 	t.Run("BlankDatabase", func(t *testing.T) {
+		t.Parallel()
 		config := storetest.NewDatabase(t, "agents_records")
 		db := openRecordsStore(t, config)
 		requireRecordsWrite(t, db.Migrate(t.Context(), Migrations()), "Agents could not migrate its own schema in a blank database.")
@@ -58,6 +61,7 @@ func TestAgentsMigration(t *testing.T) {
 	})
 
 	t.Run("CountersAndStart", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		machineID := f.machine(t)
 		first, second := recordsLead(t, machineID), recordsLead(t, machineID)
@@ -67,6 +71,7 @@ func TestAgentsMigration(t *testing.T) {
 		requireRecordsWrite(t, f.create(t, second, initialRecordsGoal, secondStart), "The second fixture lead could not be saved and bound.")
 
 		t.Run("BindOnce", func(t *testing.T) {
+			// Serial. The cases share the same agent records.
 			err := f.write(t, machineID, func(ctx context.Context, tx *store.Tx, service projects.AgentLifecycle) error {
 				return service.BindLeadStart(ctx, tx, first.GetId(), firstStart)
 			})
@@ -102,10 +107,12 @@ func TestAgentsMigration(t *testing.T) {
 			{"ZeroThreadHead", "UPDATE agents SET thread_revision = 0, state_thread_revision = 0 WHERE id = $1", "23514", []any{first.GetId()}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the same agent records.
 				rejectRecordsSQL(t, f.observer, tc.code, tc.statement, tc.args...)
 			})
 		}
 		t.Run("WorkingTurnNeedsUserItem", func(t *testing.T) {
+			// Serial. The cases share the same agent records.
 			working := f.seedCountLead(t, machineID, "working", true)
 			_, err := f.observer.Exec(t.Context(), `
 UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
@@ -116,6 +123,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 			}
 		})
 		t.Run("NonUserItemCannotOpenWorkingTurn", func(t *testing.T) {
+			// Serial. The cases share the same agent records.
 			working := f.seedCountLead(t, machineID, "working", true)
 			_, err := f.observer.Exec(t.Context(), `
 INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text)
@@ -138,6 +146,7 @@ UPDATE agents SET active_turn = 2, last_turn = 2, last_item_number = 2,
 	})
 
 	t.Run("RestartPreservesFirstTurn", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		machineID := f.machine(t)
 		lead, start := recordsLead(t, machineID), recordsID(t)
@@ -160,6 +169,7 @@ SELECT text = $2 FROM thread_items WHERE agent_id = $1 AND number = 1 AND turn =
 }
 
 func TestLeadCreationAtomic(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	machineID := f.machine(t)
 	f.saveChoice(t, machineID)
@@ -203,6 +213,7 @@ SELECT EXISTS (SELECT FROM agents WHERE id = $1 AND coalesce(start_id::text, '')
 	}
 
 	t.Run("RollbackAfterBind", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		before := recordsFeedHead(t, f.observer)
 		aborted, abortedStart := recordsLead(t, machineID), recordsID(t)
 		abort := store.NewDomainError("The fixture interrupted the write after binding the start.")
@@ -236,6 +247,7 @@ SELECT EXISTS (
 }
 
 func TestAgentHarnessChoiceSelection(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	machineID := f.machine(t)
 	choice := f.saveChoice(t, machineID)
@@ -251,6 +263,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 		{"ExplicitModelAndEffort", "first", "first-effort", webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the same agent records.
 			lead, start := recordsLead(t, machineID), recordsID(t)
 			lead.PermissionLevel = tc.permission
 			if tc.model != "" {
@@ -272,6 +285,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 		{"UnknownEffort", "", "missing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the same agent records.
 			lead := recordsLead(t, machineID)
 			if tc.model != "" {
 				lead.ModelId = proto.String(tc.model)
@@ -284,10 +298,12 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 	}
 
 	t.Run("AnotherMachinesDescription", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		requireRecordsChoiceRefusal(t, f, recordsLead(t, f.machine(t)))
 	})
 
 	t.Run("PendingAndRemoved", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		savedChoiceDouble(t, f, choice, true, nil)
 		requireRecordsChoiceRefusal(t, f, recordsLead(t, machineID))
 		savedChoiceDouble(t, f, choice, false, nil)
@@ -295,6 +311,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 	})
 
 	t.Run("MissingAuto", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		missingAuto := proto.CloneOf(description)
 		missingAuto.Modes = []*webv1.HarnessOption{{Id: "plan", Label: "Plan"}}
 		invalid := proto.CloneOf(choice)
@@ -304,6 +321,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 	})
 
 	t.Run("CutDescriptionRemainsUsable", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		cut := proto.CloneOf(choice)
 		cut.GetDescription().Cut = true
 		savedChoiceDouble(t, f, choice, true, cut)
@@ -313,6 +331,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 	})
 
 	t.Run("SupersededBeforeWrite", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		savedChoiceDouble(t, f, choice, true, choice)
 		lead := recordsLead(t, machineID)
 		lead.ModelId = proto.String("first")
@@ -341,6 +360,7 @@ func TestAgentHarnessChoiceSelection(t *testing.T) {
 }
 
 func TestCountHeldLeads(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	first, second := f.machine(t), f.machine(t)
 	if got := f.count(t, first); got != 0 {
@@ -403,6 +423,7 @@ func TestCountHeldLeads(t *testing.T) {
 	}
 
 	t.Run("ClearedHoldCountsUntilFinal", func(t *testing.T) {
+		// Serial. The cases share the same agent records.
 		before := f.count(t, first)
 		working := f.seedCountLead(t, first, "working", false)
 		if got := f.count(t, first); got != before+1 {
@@ -421,6 +442,7 @@ func TestCountHeldLeads(t *testing.T) {
 
 // TestLeadStopIntentStorage exercises the exact-tuple writers owned by item 1.
 func TestLeadStopIntentStorage(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	first, second := f.machine(t), f.machine(t)
 	lead := f.seedCountLead(t, first, "starting", true)

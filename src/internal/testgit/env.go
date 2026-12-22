@@ -17,3 +17,19 @@ func Env() []string {
 	}
 	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
 }
+
+// WithEmptyHome gives a test process an empty Git configuration. Tests that need
+// to write a global configuration still point Git at their own temporary home.
+func WithEmptyHome(run func() int) int {
+	home, err := os.MkdirTemp("", "testgit-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(home)
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME"} {
+		if err := os.Setenv(name, home); err != nil {
+			panic(err)
+		}
+	}
+	return run()
+}

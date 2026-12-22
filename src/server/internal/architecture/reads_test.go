@@ -26,6 +26,7 @@ func (f *fixture) summary(repositoryID, graphID string) (*lgtmv1.ArchitectureGra
 }
 
 func TestEstimateMakesOneProbeAndStartsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.hub.set(func(h *fakeHub) {
 		h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "abc", Dirty: true, Files: 6000, Bytes: 80 << 20, Fingerprint: "fp", FilesCached: 3000}
@@ -80,6 +81,7 @@ func TestEstimateMakesOneProbeAndStartsNothing(t *testing.T) {
 }
 
 func TestRefreshKeepsThePlanReportsChangesAndTellsTheAgent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.startJob(true, false)
 	f.planning(first.GetId())
@@ -172,6 +174,7 @@ func TestRefreshKeepsThePlanReportsChangesAndTellsTheAgent(t *testing.T) {
 }
 
 func TestCorrectionsSurviveEveryRefresh(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	save := func(repositoryID string, correction *lgtmv1.ArchitectureCorrection) (*lgtmv1.ArchitectureCorrection, error) {
 		response, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{
@@ -279,6 +282,7 @@ func TestCorrectionsSurviveEveryRefresh(t *testing.T) {
 }
 
 func TestHistoryAndScansAreBounded(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var graphs []string
 	for i := 1; i <= 13; i++ {
@@ -319,6 +323,7 @@ func TestHistoryAndScansAreBounded(t *testing.T) {
 }
 
 func TestReadsAnswerFromTheSavedGraphWhileTheClientIsOffline(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
@@ -388,6 +393,7 @@ func TestReadsAnswerFromTheSavedGraphWhileTheClientIsOffline(t *testing.T) {
 }
 
 func TestRepositoriesNeverSeeEachOther(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
 	if state := f.state(f.other); state.GetGraph() != nil || state.GetJob() != nil || state.GetFreshness() != nil || len(state.GetAnswers()) != 0 {
@@ -446,6 +452,7 @@ func TestRepositoriesNeverSeeEachOther(t *testing.T) {
 }
 
 func TestStoredRowsHoldOnlyWhatTheClientSent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	job := f.succeed(false)
 	var scan, info []byte
@@ -465,6 +472,7 @@ func TestStoredRowsHoldOnlyWhatTheClientSent(t *testing.T) {
 
 // The mock server reads the same cases, so the two estimates of the agent step agree.
 func TestAgentMinutesMatchTheSharedCases(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../contracts/testdata/import-estimates.json")
 	if err != nil {
 		t.Fatal(err)
@@ -484,6 +492,7 @@ func TestAgentMinutesMatchTheSharedCases(t *testing.T) {
 }
 
 func TestAssignmentPreviewAndInventory(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, func(t *testing.T, f *fixture) {
 		f.hub.set(func(h *fakeHub) {
 			h.hold = true
@@ -513,6 +522,7 @@ func TestAssignmentPreviewAndInventory(t *testing.T) {
 }
 
 func TestImportBoardSurvivesNewerScans(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, func(t *testing.T, f *fixture) {
 		f.stop()
 		f.importModels = stubImportModels{}

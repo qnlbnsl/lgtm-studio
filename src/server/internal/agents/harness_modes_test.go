@@ -8,6 +8,7 @@ import (
 )
 
 func TestHarnessWithNoEffortsRequiresItsAutomaticReviewMode(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []struct {
 		name, mode, other string
 	}{
@@ -15,6 +16,7 @@ func TestHarnessWithNoEffortsRequiresItsAutomaticReviewMode(t *testing.T) {
 		{"cursor", "agent", "ask"},
 	} {
 		t.Run(harness.name, func(t *testing.T) {
+			t.Parallel()
 			description := &webv1.HarnessDescription{
 				AdapterVersion: "fixture", SignedIn: true,
 				Modes:  []*webv1.HarnessOption{{Id: harness.mode}},
@@ -35,6 +37,7 @@ func TestHarnessWithNoEffortsRequiresItsAutomaticReviewMode(t *testing.T) {
 }
 
 func TestAntigravityDescriptionUsesTheAdvertisedModelAndThinkingLevels(t *testing.T) {
+	t.Parallel()
 	report := &linkv1.HarnessDescribed{Result: &linkv1.HarnessDescribed_Description{
 		Description: &linkv1.HarnessDescription{
 			AdapterVersion: "1.5.23", SignedIn: true,

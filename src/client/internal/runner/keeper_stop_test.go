@@ -19,7 +19,9 @@ import (
 // whose AgentStarted waited, or whose start was at the checkpoint after the keeper's spawn, was
 // also ended by the stop.
 func TestKeeperClientStopWhileAReportWaits(t *testing.T) {
+	t.Parallel()
 	t.Run("OutputOfATurn", func(t *testing.T) {
+		t.Parallel()
 		script := acpAutoScript().turn(runnerGoal).frame(runnerText("a piece of the turn")).mark("first-read").
 			wait("go").mark("after-stop").reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 		testKeeperClientStopWhileAReportWaits(t, script, func(event *linkv1.Event) bool {
@@ -27,6 +29,7 @@ func TestKeeperClientStopWhileAReportWaits(t *testing.T) {
 		})
 	})
 	t.Run("AgentStarted", func(t *testing.T) {
+		t.Parallel()
 		script := acpAutoScript().turn(runnerGoal).mark("first-read").
 			wait("go").mark("after-stop").reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 		testKeeperClientStopWhileAReportWaits(t, script, func(event *linkv1.Event) bool {
@@ -34,6 +37,7 @@ func TestKeeperClientStopWhileAReportWaits(t *testing.T) {
 		})
 	})
 	t.Run("AfterKeeperSpawn", func(t *testing.T) {
+		t.Parallel()
 		script := acpAutoScript().turn(runnerGoal).mark("first-read").
 			wait("go").mark("after-stop").reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 		testKeeperClientStopAt(t, script, nil, "after-guard-spawn")

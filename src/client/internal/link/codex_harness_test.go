@@ -7,6 +7,7 @@ import (
 )
 
 func TestCodexHarnessReports(t *testing.T) {
+	t.Parallel()
 	for harness, want := range map[string]bool{"claude": true, "codex": true, "cursor": true, "unknown-harness": false} {
 		described := &linkv1.HarnessDescribed{
 			CommandId: "018f0bab-b00f-7a1c-8abc-000000000011", Harness: harness,

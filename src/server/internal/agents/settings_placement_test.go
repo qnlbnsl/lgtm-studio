@@ -14,6 +14,7 @@ import (
 )
 
 func TestNewRunsUseProjectMachine(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	installStallWatch(t, f, mockStallWatch(nil))

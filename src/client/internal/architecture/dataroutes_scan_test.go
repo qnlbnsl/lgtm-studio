@@ -38,6 +38,7 @@ func wantJoins(t *testing.T, scan *linkv1.ArchitectureScan, joins []struct{ symb
 // of an application that Firebase serves, and of a Supabase Edge Function. Requests of another
 // method or of another address reach nothing.
 func TestARequestMeetsRoutesThatNoRouterCallDeclares(t *testing.T) {
+	t.Parallel()
 	website := `export async function nestOrder(id: string) { return fetch(` + "`/v1/orders/${id}`" + `); }
 export async function nestWrongMethod(id: string) { return fetch(` + "`/v1/orders/${id}`" + `, { method: "PUT" }); }
 export async function stock() { return fetch("/stock/levels"); }
@@ -132,6 +133,7 @@ export const api = onRequest(app);
 // another script includes, a script beside a front controller, and the actions of a controller in
 // a project without a pattern reach nothing.
 func TestARequestMeetsAConventionalActionAndAPlainPHPPage(t *testing.T) {
+	t.Parallel()
 	controller := `namespace Shop.Web.Controllers;
 public class OrdersController : Controller
 {
@@ -203,6 +205,7 @@ $app->run();
 // an area exactly when its controller has one, so a controller of an area is not reached without
 // its area, and a controller without an area is not reached through the pattern of areas.
 func TestARequestMeetsConventionalActionsThroughEveryPattern(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function details(id: string) { return fetch(` + "`/orders/details/${id}`" + `); }
@@ -247,6 +250,7 @@ public class UsersController : Controller
 // with chi, in Rust with axum and in C# with extension mappers: the program mounts a router under
 // a prefix, that router mounts another under its own prefix, and the last one declares the route.
 func TestARequestMeetsARouteBehindAChainOfMountsInGoRustAndCSharp(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function goOrder(id: string) { return fetch(` + "`/go/orders/${id}`" + `); }
@@ -364,6 +368,7 @@ app.Run();
 // tell them apart goes to the first of them in path order, and a route whose method the controller
 // does not define, as when it inherits the method, goes to the line of the class.
 func TestALaravelRouteIsPlacedAtItsControllerMethod(t *testing.T) {
+	t.Parallel()
 	controller := func(space, class, methods string) string {
 		return "<?php\nnamespace " + space + ";\n\nclass " + class + " extends Controller\n{\n" + methods + "}\n"
 	}
@@ -424,6 +429,7 @@ Route::get('/users/export', [UserController::class, 'export']);
 // that answers them, and that a function whose handler file is not tracked stays in the
 // configuration. A request of another method reaches nothing.
 func TestARequestMeetsAServerlessFunctionAtItsHandler(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function create() { return fetch("/orders", { method: "POST" }); }
@@ -474,6 +480,7 @@ export async function show(event) {
 // base's actions under the base's template, with the derived controller's name for [controller].
 // The base answers nothing under its own name.
 func TestADerivedControllerTakesTheTemplateOfItsBase(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function order(id: string) { return fetch(` + "`/api/orders/${id}`" + `); }
@@ -524,6 +531,7 @@ public class StockController : CrudController<Stock>
 // absolute path, that is a symbolic link to a file outside the checkout or that names a missing
 // file gives nothing.
 func TestARequestMeetsServerlessFunctionsThatAConfigurationIncludes(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function users() { return fetch("/users"); }
@@ -635,6 +643,7 @@ events:
 // with onRequest: its routes answer under the function's name. A request without that name meets
 // nothing, and an exported application that nothing serves keeps its own addresses.
 func TestARequestMeetsAnExpressAppThatFirebaseServesFromAnotherFile(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function item(id: string) { return fetch(` + "`/api/items/${id}`" + `); }
@@ -686,6 +695,7 @@ app.listen(3000);
 // name, so a call by the new name meets it and a call by the old name meets nothing. A plain import
 // under another name renames nothing.
 func TestARequestMeetsAFirebaseFunctionUnderTheNameOfItsReexport(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true, "dependencies": {"firebase": "11.0.0"}}`,
 		"web/src/api.ts": `import { getFunctions, httpsCallable } from "firebase/functions";
@@ -718,6 +728,7 @@ export const names = [reject];
 // hands the event to a function of another file: the route goes to the file that does the work. A
 // handler that does its own work keeps the route, and a request of another method meets nothing.
 func TestAServerlessRouteFollowsItsHandlerToTheFileThatDoesTheWork(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function signUp() { return fetch("/sign-up", { method: "POST" }); }
@@ -774,6 +785,7 @@ export const ping = async () => ({ statusCode: 200 });
 // handler. A request of another method meets nothing, and an inclusion that leaves the checkout
 // gives nothing.
 func TestARequestMeetsServerlessFunctionsWithIncludedValues(t *testing.T) {
+	t.Parallel()
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
 		"web/src/api.ts": `export async function listOrders() { return fetch("/orders"); }

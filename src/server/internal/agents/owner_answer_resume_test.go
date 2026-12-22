@@ -15,8 +15,10 @@ import (
 )
 
 func TestOfflineOwnerAnswerRequiresSameSession(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"saved session resumes", "saved session is missing"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, _ := newSurvivalFixture(t)
 			lead := f.leadReport
 			requestID := recordsID(t)
@@ -106,6 +108,7 @@ FROM thread_items WHERE agent_id = $1 AND answered_request_id = $2`, lead.agent,
 }
 
 func TestAutomaticResumeKeepsAnswerReceipt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name            string
 		idle, delivered bool
@@ -115,6 +118,7 @@ func TestAutomaticResumeKeepsAnswerReceipt(t *testing.T) {
 		{"acknowledged prompt", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, _ := newSurvivalFixture(t)
 			lead := f.leadReport
 			requestID := recordsID(t)
@@ -187,6 +191,7 @@ SELECT count(*) = 1 AND bool_and(number = $2 AND delivery = 'began_turn') FROM t
 }
 
 func TestFailedRecoveryClosesRestartQuestions(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	var reasons []string
@@ -210,6 +215,7 @@ func TestFailedRecoveryClosesRestartQuestions(t *testing.T) {
 }
 
 func TestWaitingAnswerRequiresSameConversation(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	id := recordsID(t)
@@ -235,6 +241,7 @@ func TestWaitingAnswerRequiresSameConversation(t *testing.T) {
 }
 
 func TestRunModeChangeRoutesOwnerAnswerToReadyWriter(t *testing.T) {
+	t.Parallel()
 	f, client, old := newInteractiveAgent(t)
 	requestID := recordsID(t)
 	f.apply(t, old.machine, func(ctx context.Context, tx *store.Tx) error {

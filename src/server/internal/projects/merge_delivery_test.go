@@ -21,18 +21,22 @@ import (
 )
 
 func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
+	t.Parallel()
 	testDelivery(t, false, false, false)
 }
 
 func TestDirectImportDeliveryWithoutRepositoryAgent(t *testing.T) {
+	t.Parallel()
 	testDelivery(t, true, false, false)
 }
 
 func TestDirectImportDeliveryAutomatic(t *testing.T) {
+	t.Parallel()
 	testDelivery(t, true, true, false)
 }
 
 func TestDirectImportReplacementDelivery(t *testing.T) {
+	t.Parallel()
 	testDelivery(t, true, true, true)
 }
 

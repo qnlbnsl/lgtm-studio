@@ -18,6 +18,7 @@ import (
 )
 
 func TestInstallFromNodeIndex(t *testing.T) {
+	// Serial. A concurrent fork can keep the extracted Node executable open for writing during its probe.
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools inside the Linux worker on Windows.")
 	}

@@ -95,11 +95,13 @@ const (
 var lifecycleReleaseKinds = []string{"agent_ended", "agent_start_failed"}
 
 func TestSprintFiveClientProcess(t *testing.T) {
+	t.Parallel()
 	if input := os.Getenv(lifecycleProcessVariable); input != "" {
 		// The subprocess runs the real client and leaves without the test framework's output.
 		os.Exit(runLifecycleClientProcess(input))
 	}
 	t.Run("Control", func(t *testing.T) {
+		t.Parallel()
 		t.Run("FileGate", testLifecycleFileGateControl)
 		t.Run("Launch", testLifecycleLaunchControl)
 	})
@@ -108,6 +110,7 @@ func TestSprintFiveClientProcess(t *testing.T) {
 // This group of 15 paired cases took 24 to 52 seconds alone with the race detector on 2026-11-29, four cases at a
 // time (pairedParallel). Its longest case took 19 seconds. ExpiredStop uses short limits of the stop and the sweep.
 func TestSprintFiveTermination(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Scripts", parallel(testLifecycleScriptControl))
@@ -127,6 +130,7 @@ func TestSprintFiveTermination(t *testing.T) {
 // This group took 25 seconds alone with the race detector on 2026-11-29, four cases at a time (pairedParallel). Its
 // longest case, StartTimeoutUnsent, took 16 seconds with a start lifetime of three seconds and a sweep of one second.
 func TestSprintFiveClientRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("Running", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, "") })
 	t.Run("BeforeStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleBeforeStarted) })
 	t.Run("AfterStartedBuffer", func(t *testing.T) { t.Parallel(); testLifecycleRestart(t, lifecycleAfterStarted) })
@@ -634,6 +638,7 @@ func testLifecycleScriptControl(t *testing.T) {
 		{"FailsSession", lifecycleFailsSession},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (agent).
 			checkout, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -924,7 +929,7 @@ func testLifecycleUpstreamControl(t *testing.T) {
 		var ok bool
 		select {
 		case reply, ok = <-replies:
-		case <-time.After(15 * time.Second):
+		case <-time.After(fixtureWait(t, 15*time.Second)):
 			t.Fatalf("Timed out waiting for %s.", what)
 		}
 		if !ok {
@@ -1308,7 +1313,7 @@ func (p *lifecycleProcess) terminate(t *testing.T) int {
 	}
 	select {
 	case <-p.done:
-	case <-time.After(45 * time.Second):
+	case <-time.After(fixtureWait(t, 45*time.Second)):
 		t.Fatal("The client subprocess did not stop when asked.")
 	}
 	return p.cmd.ProcessState.ExitCode()
@@ -1324,7 +1329,7 @@ func (p *lifecycleProcess) finish(t *testing.T) {
 	select {
 	case <-p.done:
 		return
-	case <-time.After(30 * time.Second):
+	case <-time.After(fixtureWait(t, 30*time.Second)):
 	}
 	if p.verified {
 		_ = unix.Kill(-p.pid, unix.SIGKILL)
@@ -1372,6 +1377,7 @@ func (p *lifecycleProcess) calls(t *testing.T, checkpoint string) []lifecycleFil
 }
 
 func testLifecycleFileGateControl(t *testing.T) {
+	t.Parallel()
 	gate := &lifecycleFileGate{dir: t.TempDir(), holds: []string{lifecycleBeforeFirstDial}}
 	p := &lifecycleProcess{control: gate.dir}
 	const startID = "10000000-0000-4000-8000-000000000061"
@@ -1647,7 +1653,7 @@ func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixtu
 	if options.server != nil {
 		options.server(&serverOptions)
 	}
-	f.server = servertest.Start(t, serverOptions)
+	f.server = startPairedServer(t, serverOptions)
 	if f.send != nil {
 		db := openObserver(t, f.server)
 		f.send.mu.Lock()
@@ -1758,7 +1764,7 @@ func (f *lifecycleFixture) startProcess(t *testing.T, holds []string) *lifecycle
 // client opened while the server refused it ends without a Welcome.
 func (f *lifecycleFixture) nextWelcomed(t *testing.T, what string) *relayLeg {
 	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 60*time.Second))
 	for time.Now().Before(deadline) {
 		var leg *relayLeg
 		select {
@@ -1880,7 +1886,7 @@ func (f *lifecycleFixture) cleanupGroups(t *testing.T) {
 		if err != nil || json.Unmarshal(data, &group) != nil || group.PGID <= 1 || group.PGID == unix.Getpgrp() {
 			continue
 		}
-		deadline := time.Now().Add(15 * time.Second)
+		deadline := time.Now().Add(fixtureWait(t, 15*time.Second))
 		for sprintFiveGroupAlive(group.PGID) && time.Now().Before(deadline) {
 			time.Sleep(25 * time.Millisecond)
 		}
@@ -1896,7 +1902,7 @@ func (f *lifecycleFixture) waitChoice(t *testing.T) {
 	t.Helper()
 	f.prepareProjectAccounts(t, false)
 	waitFor(t, 45*time.Second, "a usable description of the scripted harness", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -1966,7 +1972,7 @@ func (f *lifecycleFixture) cancelReply(t *testing.T, agentID string, turn uint64
 
 func (f *lifecycleFixture) thread(t *testing.T, agentID string) []*webv1.ThreadItem {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: agentID}))
 	if err != nil {
@@ -2087,6 +2093,7 @@ func requireLifecycleHeldThroughout(t *testing.T, records []*webv1.Agent, what s
 }
 
 func testLifecycleLaunchControl(t *testing.T) {
+	t.Parallel()
 	f := newLifecycleFixture(t, lifecycleOptions{process: true})
 	first := f.leg.observe().hello
 	if first.machineID != f.id || first.runID == "" {
@@ -2671,7 +2678,7 @@ func testLifecycleStartTimeout(t *testing.T, retained bool) {
 	f.ageLead(t, lead, lifecycleStartLimit+time.Second)
 	f.log.wait(t, 45*time.Second, "the sweep to fail the lead with start timed out", lead,
 		lifecycleFailed(webv1.AgentFailureReason_AGENT_FAILURE_REASON_START_TIMED_OUT, true, true))
-	if rows, ok := snapshot(t.Context(), f.page); !ok || !slices.ContainsFunc(rows, func(row *webv1.Client) bool {
+	if rows, ok := snapshot(t, f.page); !ok || !slices.ContainsFunc(rows, func(row *webv1.Client) bool {
 		return row.GetId() == f.id && row.GetState() == webv1.ClientState_CLIENT_STATE_OFFLINE
 	}) {
 		t.Fatal("The machine was not offline when its lead timed out.")

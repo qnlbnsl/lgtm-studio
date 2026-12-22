@@ -27,6 +27,7 @@ import (
 )
 
 func TestOutgoingDirectScreeningWaitsAndResumes(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	const initial = "direct-initial-fixture"
 	const replacement = "direct.replacement.fixture"
 	ctx, cancel := context.WithCancel(appContext(t))
@@ -289,6 +290,7 @@ func (v directLogValue) LogValue() slog.Value {
 }
 
 func TestOutgoingDirectLogWaitsForReadWithoutDroppingRecord(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const value = "direct.log.fixture"
 		entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -328,6 +330,7 @@ func TestOutgoingDirectLogWaitsForReadWithoutDroppingRecord(t *testing.T) {
 }
 
 func TestOutgoingDirectRestartExitsAfterSendingQueuedResults(t *testing.T) {
+	t.Parallel()
 	ctx := appContext(t)
 	opts, _ := appOptions(t)
 	defaultOutgoingCredentials(t, opts, "direct-healthy-sign-in")

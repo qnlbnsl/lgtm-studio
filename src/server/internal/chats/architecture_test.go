@@ -71,8 +71,14 @@ func (f *fixture) StopArchitectureChat(ctx context.Context, tx *store.Tx, agentI
 // onBothStores runs a test on SQLite in the process, and on PostgreSQL when the test database is
 // configured. The PostgreSQL run is skipped without it.
 func onBothStores(t *testing.T, test func(*testing.T, *fixture)) {
-	t.Run("sqlite", func(t *testing.T) { test(t, newSQLiteFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newSQLiteFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
 }
 
 func architectureChoice() architecture.AgentChoice {
@@ -153,6 +159,7 @@ func (f *fixture) count(sql string, args ...any) int {
 // starts without a web session, it is a global chat that names its repository, and it is listed
 // only for the Architecture page of that repository.
 func TestArchitectureConversationStartAndLists(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, testArchitectureConversationStartAndLists)
 }
 
@@ -233,6 +240,7 @@ func testArchitectureConversationStartAndLists(t *testing.T, f *fixture) {
 
 // TestArchitectureConversationRefusals checks the starts that must change nothing.
 func TestArchitectureConversationRefusals(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, testArchitectureConversationRefusals)
 }
 
@@ -290,6 +298,7 @@ func testArchitectureConversationRefusals(t *testing.T, f *fixture) {
 // TestArchitectureConversationReplacesAndSends checks that a repository has one live conversation
 // and that a message reaches only a conversation that can take it.
 func TestArchitectureConversationReplacesAndSends(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, testArchitectureConversationReplacesAndSends)
 }
 
@@ -387,6 +396,7 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 // conversation behind: the chat of a deleted repository is deleted, and the sweep stops the agent
 // of a deleted or removed repository.
 func TestArchitectureConversationLeavesWithRepository(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, testArchitectureConversationLeavesWithRepository)
 }
 

@@ -24,7 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -95,6 +95,7 @@ func requireRevisionTwoReceipt(t *testing.T, raw, state string, standing bool, e
 }
 
 func TestRevisionTwoReceiptWatermarks(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		outcome   linkv1.CommandOutcome
@@ -109,6 +110,7 @@ func TestRevisionTwoReceiptWatermarks(t *testing.T) {
 		{"expired standing", commandDone, 2, `"AQ=="`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				opts := StoreOptions{MaxEvents: 1}
@@ -202,6 +204,7 @@ func TestRevisionTwoReceiptWatermarks(t *testing.T) {
 	}
 
 	t.Run("standing survives ordinary pruning", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		payload := storedReport(t, replayFacts(tNow))
@@ -252,7 +255,7 @@ const (
 )
 
 func runInterruptedReceiptChild(t *testing.T, dir string) {
-	folder, err := state.Open(dir)
+	folder, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatal("could not open the child receipt store")
 	}
@@ -309,12 +312,14 @@ func revisionTwoReceiptJSON(expiry time.Time, state, fields string) string {
 }
 
 func TestRevisionTwoReceiptMetadata(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	if dir := os.Getenv(receiptKillState); dir != "" {
 		runInterruptedReceiptChild(t, dir)
 		return
 	}
 
 	t.Run("seal the dead process before later appends", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		folder, dir := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		path := folder.Paths().Store
@@ -322,7 +327,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 			t.Fatal("could not close the initial store before the child starts")
 		}
 		killInterruptedReceiptChild(t, dir)
-		folder, err := state.Open(dir)
+		folder, err := statetest.Folder(t, dir)
 		if err != nil {
 			t.Fatal("could not reopen the store after the kill")
 		}
@@ -402,6 +407,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 	})
 
 	t.Run("torn seal rolls back both starts", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		payload := storedReport(t, replayFacts(tNow))
@@ -448,6 +454,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 	})
 
 	t.Run("empty history accepts and seals present zero", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})
 		if err := store.Close(); err != nil {
@@ -477,6 +484,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 	})
 
 	t.Run("signed run seals before startup appends", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			payload := storedReport(t, replayFacts(tNow))
@@ -543,6 +551,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 		{"revision one with revision two fields", fmt.Sprintf(`{"version":1,"expires_at":%q,"state":"finished","result":"AQ==","last_event_number":0,"standing":false}`, expiry.Format(time.RFC3339))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			appendLinkFixture(t, store, storedReport(t, replayFacts(tNow)))
@@ -556,7 +565,7 @@ func TestRevisionTwoReceiptMetadata(t *testing.T) {
 				cmd.GetId():                       tc.raw,
 			})
 			before := readBytes(t, path)
-			store, err := OpenStore(folder, StoreOptions{})
+			store, err := statetest.Store(t, OpenStore, folder, StoreOptions{})
 			if err == nil {
 				err = store.prepareRun()
 				if err == nil {
@@ -602,6 +611,7 @@ func resultOnReceiptLeg(t *testing.T, leg *wireLeg) *linkv1.CommandResult {
 }
 
 func TestRevisionTwoLegacyStore(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		source := filepath.Join("testdata", "client-v1.db")

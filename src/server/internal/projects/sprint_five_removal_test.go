@@ -16,12 +16,19 @@ import (
 )
 
 func TestSprintFiveProjectRemoval(t *testing.T) {
+	t.Parallel()
 	t.Run("HeldProject", testRemovalRetainsHeldProject)
 	t.Run("LargeMembership", testRemovalWithinFiveReferences)
 	t.Run("CreationOperations", testRemovalClosesCreationOperations)
 	t.Run("ConflictRollsBack", testRemovalRollsBackProjectCleanup)
-	t.Run("RemovalWinsLateReport", func(t *testing.T) { testRemovalAgainstLateCreation(t, false) })
-	t.Run("ReportWinsRemoval", func(t *testing.T) { testRemovalAgainstLateCreation(t, true) })
+	t.Run("RemovalWinsLateReport", func(t *testing.T) {
+		t.Parallel()
+		testRemovalAgainstLateCreation(t, false)
+	})
+	t.Run("ReportWinsRemoval", func(t *testing.T) {
+		t.Parallel()
+		testRemovalAgainstLateCreation(t, true)
+	})
 	t.Run("SharedRefreshOnce", testRemovalSharesRefresh)
 	t.Run("InspectionAndAttachmentUnstamped", testRemovalLeavesFolderOperationsUnstamped)
 }
@@ -29,6 +36,7 @@ func TestSprintFiveProjectRemoval(t *testing.T) {
 // testRemovalSharesRefresh lets an earlier part record the repository refresh in the same write,
 // and requires one refresh in the feed (issue 1765).
 func testRemovalSharesRefresh(t *testing.T) {
+	t.Parallel()
 	report := newReportFixture(t, reportControls{})
 	refresh := removalRepositoryRef("refresh", store.Saved)
 	earlierRefreshDouble := link.PartHooks{MachineRemoved: func(_ context.Context, tx *store.Tx, _ string) error {
@@ -47,6 +55,7 @@ func testRemovalSharesRefresh(t *testing.T) {
 // on creations. An inspection and an attachment that it closes start their retention when the
 // retirement pass first observes them, as before sprint 5 (issue 1765).
 func testRemovalLeavesFolderOperationsUnstamped(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	inspect := f.admit(t, "inspection open at removal", false)
 	add := f.admit(t, "attachment open at removal", true)
@@ -105,6 +114,7 @@ SELECT EXISTS (SELECT FROM projects
 }
 
 func testRemovalRetainsHeldProject(t *testing.T) {
+	t.Parallel()
 	f := newRemovalFixture(t, false)
 	project, _ := seedHeldRemovalProject(t, f.reportFixture)
 	withoutFolders := f.registerPeer(t, "Machine without a checkout")
@@ -143,6 +153,7 @@ func creationRemovalFixture(t *testing.T, f *repositoryMadeFixture) *removalFixt
 }
 
 func testRemovalWithinFiveReferences(t *testing.T) {
+	t.Parallel()
 	report := newReportFixture(t, reportControls{})
 	// The Agents double spends all three references assigned to its removal hook.
 	agentRefs := []store.ChangeRef{
@@ -191,6 +202,7 @@ func settleDeferredCreationForRemoval(t *testing.T, f *repositoryMadeFixture, op
 }
 
 func testRemovalClosesCreationOperations(t *testing.T) {
+	t.Parallel()
 	f, clock, unknown := retainedCreationFixture(t)
 	removal := creationRemovalFixture(t, f)
 	peer := f.registerPeer(t, "Machine with a surviving folder")
@@ -251,6 +263,7 @@ func testRemovalClosesCreationOperations(t *testing.T) {
 }
 
 func testRemovalRollsBackProjectCleanup(t *testing.T) {
+	t.Parallel()
 	f, _, unknown := retainedCreationFixture(t)
 	removal := creationRemovalFixture(t, f)
 	project, _ := seedHeldRemovalProject(t, f.reportFixture)

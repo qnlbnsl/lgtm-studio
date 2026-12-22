@@ -6,6 +6,7 @@ import (
 )
 
 func TestPythonPresetPreparesAPyprojectWithoutARequirementsFile(t *testing.T) {
+	t.Parallel()
 	preset, found, err := selectPreset([]string{"pyproject.toml"})
 	if err != nil || !found {
 		t.Fatalf("The Python preset was not selected: %v.", err)

@@ -37,6 +37,7 @@ func (k *missingFirstKey) Load(ctx context.Context, dir, id string) ([]byte, err
 }
 
 func TestLocalInterruptedBeforeKeySave(t *testing.T) {
+	t.Parallel()
 	dir, old := interruptedFirstSave(t)
 	keys := new(missingFirstKey)
 	local, err := OpenLocal(t.Context(), dir, keys, true)
@@ -59,8 +60,10 @@ func TestLocalInterruptedBeforeKeySave(t *testing.T) {
 }
 
 func TestLocalInterruptedSetupRefusesOtherData(t *testing.T) {
+	t.Parallel()
 	for _, extra := range []string{"account-record", "key-v1.dpapi", localHeader} {
 		t.Run(extra, func(t *testing.T) {
+			t.Parallel()
 			dir, before := interruptedFirstSave(t)
 			path := filepath.Join(dir, extra)
 			data := []byte("existing data")
@@ -80,6 +83,7 @@ func TestLocalInterruptedSetupRefusesOtherData(t *testing.T) {
 }
 
 func TestLocalInterruptedSetupPreservesLockedKey(t *testing.T) {
+	t.Parallel()
 	dir, before := interruptedFirstSave(t)
 	keys := &localTestKeys{failLoad: true}
 	if l, err := OpenLocal(t.Context(), dir, keys, true); err != ErrLocalLocked || l != nil || keys.saves != 0 {
@@ -104,6 +108,7 @@ func (k *lostSaveReply) Save(ctx context.Context, dir, id string, key []byte) er
 }
 
 func TestLocalInterruptedAfterKeySave(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "vault")
 	keys := new(lostSaveReply)
 	if l, err := OpenLocal(t.Context(), dir, keys, true); err != ErrLocalLocked || l != nil {
@@ -121,6 +126,7 @@ func TestLocalInterruptedAfterKeySave(t *testing.T) {
 }
 
 func TestLocalMissingKeyNeverReplacesPublishedIdentity(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "vault")
 	openTestLocal(t, dir, new(localTestKeys), true).Close()
 	path := filepath.Join(dir, localHeader)
@@ -137,6 +143,7 @@ func TestLocalMissingKeyNeverReplacesPublishedIdentity(t *testing.T) {
 }
 
 func TestLocalInterruptedSetupRespectsDatabasePin(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dir, pending := interruptedFirstSave(t)
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "studio.sqlite"))
@@ -176,6 +183,7 @@ func (k *unreadableBlob) Load(context.Context, string, string) ([]byte, error) {
 }
 
 func TestLocalInterruptedSetupPreservesDamagedBlob(t *testing.T) {
+	t.Parallel()
 	for _, contents := range []string{"", "truncated"} {
 		dir, before := interruptedFirstSave(t)
 		path := filepath.Join(dir, "key-v1.dpapi")
@@ -202,8 +210,10 @@ func (k *stagedBlob) Load(ctx context.Context, dir, id string) ([]byte, error) {
 }
 
 func TestLocalInterruptedBlobStaging(t *testing.T) {
+	t.Parallel()
 	for _, extra := range []string{"", "account-record", "key-v1.dpapi", "unrelated.tmp"} {
 		t.Run("beside-"+extra, func(t *testing.T) {
+			t.Parallel()
 			dir, before := interruptedFirstSave(t)
 			stage := filepath.Join(dir, userkey.BlobStageName(hex.EncodeToString(before[:localIDBytes])))
 			if err := os.WriteFile(stage, []byte("partial"), 0600); err != nil {
@@ -237,6 +247,7 @@ func TestLocalInterruptedBlobStaging(t *testing.T) {
 }
 
 func TestLocalBlobCleanupRequiresWindowsStageAndMatchingID(t *testing.T) {
+	t.Parallel()
 	for _, match := range []bool{true, false} {
 		dir, header := interruptedFirstSave(t)
 		id := hex.EncodeToString(header[:localIDBytes])
@@ -257,6 +268,7 @@ func TestLocalBlobCleanupRequiresWindowsStageAndMatchingID(t *testing.T) {
 }
 
 func TestLocalBlobCleanupRejectsLinkedStage(t *testing.T) {
+	t.Parallel()
 	dir, header := interruptedFirstSave(t)
 	stage := filepath.Join(dir, userkey.BlobStageName(hex.EncodeToString(header[:localIDBytes])))
 	target := filepath.Join(t.TempDir(), "existing")

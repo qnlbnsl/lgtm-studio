@@ -17,6 +17,7 @@ import (
 )
 
 func TestRenewSetupAfterTurn(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations()),

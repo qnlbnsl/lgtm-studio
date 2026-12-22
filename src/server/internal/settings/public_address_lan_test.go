@@ -14,6 +14,7 @@ import (
 // product. The public address of Remote access takes a plain HTTP address of the network, and an
 // https address of the owner's proxy keeps the path under which the proxy serves the product.
 func TestPublicAddressTakesPlainHTTPAndAProxyPath(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "settings_public_lan", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{FallbackAddress: "http://127.0.0.1:9000"})
 	revision := uint64(1)

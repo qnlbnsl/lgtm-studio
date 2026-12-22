@@ -18,6 +18,7 @@ import (
 // TestStartOfAChangeKeepsTheCheckout checks that a start that belongs to a change of run mode keeps
 // the worktree when it fails, and that its decision is on disk while it runs.
 func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	setup := func(t *testing.T) (*runnerFixture, string, string, string) {
 		root, err := filepath.EvalSymlinks(t.TempDir())
@@ -42,6 +43,7 @@ func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
 	}
 
 	t.Run("a failed start of a change keeps the worktree", func(t *testing.T) {
+		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		f.admit(t, command(lead, first), nil).require(t, runnerFail)
 		row := f.failedStart(t, "worker-1", "start-1", runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
@@ -52,6 +54,7 @@ func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
 	})
 
 	t.Run("the decision is on disk while the start runs", func(t *testing.T) {
+		t.Parallel()
 		f, _, lead, first := setup(t)
 		f.script(t, "start-1", acpAutoScript().turn(runnerGoal).mark("started").reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
 		f.admit(t, command(lead, first), nil).require(t, runnerDone)
@@ -65,6 +68,7 @@ func TestStartOfAChangeKeepsTheCheckout(t *testing.T) {
 // keeps the worktree when it releases the start, and that the same release without the decision
 // removes it.
 func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
+	t.Parallel()
 	boot, err := nativeGuardBoot()
 	if err != nil {
 		t.Skip("the operating system did not report its boot identity")
@@ -102,6 +106,7 @@ func TestRecoveryKeepsTheCheckoutOfAChange(t *testing.T) {
 // reports CLOSING, so a client that dies before it takes the report still keeps the checkout. The
 // keeper's own release does not remove that marker.
 func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
+	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "client-marker.keep")
 	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
 	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
@@ -125,6 +130,7 @@ func TestKeeperSavesTheDecisionBeforeTheClose(t *testing.T) {
 // decision, as on a full disk, closes nothing: it reports NOT_IDLE with the cause, and a page's keys
 // reach the program again.
 func TestCloseWhenIdleWithoutTheDecisionClosesNothing(t *testing.T) {
+	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "missing", "client-marker.keep")
 	f, _ := newNativeCloseFixture(t, func(o *Options) { o.keepMarker = marker })
 	f.admit(t, &linkv1.Command{Id: "cancel-1", Action: &linkv1.Command_CancelTurn{CancelTurn: &linkv1.CancelTurn{
@@ -156,6 +162,7 @@ func TestCloseWhenIdleWithoutTheDecisionClosesNothing(t *testing.T) {
 // reported CLOSING, starts a turn that the keeper leaves alone. It reports NOT_IDLE, takes keys
 // again and does not stop the program.
 func TestCloseWhenIdleLeavesATurnWhoseHookCameLate(t *testing.T) {
+	// Serial. This case changes the shared nativeCloseLimit setting.
 	limit, settle := nativeCloseLimit, nativeInputSettle
 	nativeCloseLimit, nativeInputSettle = 5*time.Second, 300*time.Millisecond
 	t.Cleanup(func() { nativeCloseLimit, nativeInputSettle = limit, settle })
@@ -211,6 +218,7 @@ func TestCloseWhenIdleLeavesATurnWhoseHookCameLate(t *testing.T) {
 // TestKeptStopOfAChangeIsDurable checks that the client saves the decision of a stop that keeps the
 // checkout before it hands the stop to the keeper.
 func TestKeptStopOfAChangeIsDurable(t *testing.T) {
+	t.Parallel()
 	r, link := keptRunner(t, "agent-stop", "start-stop")
 	r.dir = t.TempDir()
 	if _, kept := r.admitKept(&linkv1.Command{Id: "stop-1", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{
@@ -231,6 +239,7 @@ func TestKeptStopOfAChangeIsDurable(t *testing.T) {
 // program for idle by the state it had before the turn's hook was read. The turn runs on, and the
 // keeper reports NOT_IDLE.
 func TestCloseWhenIdleWaitsForAPageKey(t *testing.T) {
+	// Serial. This case changes the shared nativeCloseLimit setting.
 	limit, settle := nativeCloseLimit, nativeInputSettle
 	nativeCloseLimit, nativeInputSettle = 1500*time.Millisecond, 500*time.Millisecond
 	t.Cleanup(func() { nativeCloseLimit, nativeInputSettle = limit, settle })
@@ -278,6 +287,7 @@ func TestCloseWhenIdleWaitsForAPageKey(t *testing.T) {
 // empty box, the keeper reports CLOSING, erases the text, closes the program with /exit, and the
 // start's worktree and its ignored files stay.
 func TestChangeToACPDiscardsTheOwnersDraft(t *testing.T) {
+	// Serial. This case changes the shared nativeCloseLimit setting.
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

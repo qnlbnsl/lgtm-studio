@@ -15,6 +15,7 @@ import (
 // server, a client and the stand-in, and waits for no limit of the product. The two cases run
 // side by side, and each takes about 10 to 20 seconds on a loaded host.
 func TestStageTwoExtrasCompaction(t *testing.T) {
+	t.Parallel()
 	t.Run("E4ByHand", parallel(testStageTwoCompactByHand))
 	t.Run("E5ByTheHarness", parallel(testStageTwoCompactByHarness))
 }

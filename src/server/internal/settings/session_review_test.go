@@ -15,6 +15,7 @@ import (
 )
 
 func TestSessionReportsDailyReview(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reports.db"))
 	if err != nil {
@@ -90,8 +91,10 @@ func TestSessionReportsDailyReview(t *testing.T) {
 }
 
 func TestSessionReportsSuggestionPagesAndLateEvidence(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
 			if name == "SQLite" {

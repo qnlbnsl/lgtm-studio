@@ -27,6 +27,7 @@ func (f *fallbackWorkers) StartWorker(_ context.Context, _ *store.Tx, _ string, 
 // worker starts on. A retry of the call returns the stored choice, even when the next choice would
 // differ. A failed start for a changed account has a fixed sentence.
 func TestToolStartWorkerFallbacks(t *testing.T) {
+	t.Parallel()
 	workers := &fallbackWorkers{harness: "codex"}
 	f := newToolsFixture(t, "teams_usage_fallbacks", workers)
 	call := toolCall(testStart, "0190a000-0000-7000-8000-000000000301", &linkv1.StartWorkerRequest{

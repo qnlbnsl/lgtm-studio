@@ -41,6 +41,7 @@ func receiveAddon(t *testing.T, stream *fakeStream, req *linkv1.MachineCall) []b
 }
 
 func TestAddonFolderTemplateReceiptAndRefresh(t *testing.T) {
+	t.Parallel()
 	stream, _ := start(t)
 	folder := filepath.Join(t.TempDir(), "widget")
 	req := addonRequest(1, folder, "widget", "Active requests")
@@ -75,6 +76,7 @@ func TestAddonFolderTemplateReceiptAndRefresh(t *testing.T) {
 }
 
 func TestAddonFolderRejectsUnsafeRequests(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := Options{Screen: func(data []byte) ([]byte, error) {
 		return bytes.ReplaceAll(data, []byte("Sensitive"), []byte("***")), nil
@@ -115,6 +117,7 @@ func TestAddonFolderRejectsUnsafeRequests(t *testing.T) {
 }
 
 func TestAddonPathUsesMachineHomeAndRejectsPrivateAliases(t *testing.T) {
+	// Serial. This case changes the process environment.
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

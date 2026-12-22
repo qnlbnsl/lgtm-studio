@@ -80,12 +80,13 @@ func (l *s1RepoLog) holds(text string) bool {
 // the repositories, tracks one by its SSH link, and removes the account. The token appears in no
 // reply and no log line of the server.
 func TestS1RepoGitHubAccounts(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	gitHub := &s1RepoGitHub{}
 	api := httptest.NewServer(gitHub)
 	t.Cleanup(api.Close)
 	log := &s1RepoLog{}
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, GitHubAPI: api.URL, Log: log})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, GitHubAPI: api.URL, Log: log})
 	server.Clients(t) // signs in through the fixture's cookie jar
 	client := copyProjectHTTPClient(server.HTTPClient)
 	connections := lgtmv1connect.NewConnectionServiceClient(client, server.URL)

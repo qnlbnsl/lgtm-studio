@@ -22,6 +22,7 @@ const (
 )
 
 func TestSprintFiveAgentService(t *testing.T) {
+	t.Parallel()
 	d, err := protoregistry.GlobalFiles.FindDescriptorByName("lgtm.v1.AgentService")
 	if err != nil {
 		t.Fatal("lgtm.v1.AgentService is missing from the generated descriptors")
@@ -32,6 +33,7 @@ func TestSprintFiveAgentService(t *testing.T) {
 	}
 
 	t.Run("procedures and records", func(t *testing.T) {
+		t.Parallel()
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
 		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive parity design added
 		// ChangeAgentRunMode. Models added GrantModelOverride, RevokeModelOverride and
@@ -99,6 +101,7 @@ func checkAgentConnectPaths(t *testing.T, golden []string) {
 }
 
 func testAgentRecordsAndActions(t *testing.T) {
+	t.Parallel()
 	const agentID = "0193a2b4-0000-7000-8000-000000000001"
 	for _, example := range []struct {
 		name, message, fixture string
@@ -199,6 +202,7 @@ func testAgentRecordsAndActions(t *testing.T) {
 		{"stop agent response", "StopAgentResponse", ""},
 	} {
 		t.Run(example.name, func(t *testing.T) {
+			t.Parallel()
 			msg := fixtureMessage(t, "lgtm.v1."+example.message, example.fixture)
 			wireRoundTrip(t, msg)
 			webAgentJSONRoundTrip(t, msg)
@@ -223,6 +227,7 @@ func webAgentJSONRoundTrip(t *testing.T, msg protoreflect.Message) protoreflect.
 }
 
 func testAgentWrittenRules(t *testing.T) {
+	t.Parallel()
 	lines := webAgentSourceLines(t, agentSource)
 	service := normalize(commentBefore(t, lines, "service AgentService {"))
 	requireWrittenRules(t, "AgentService", service, [][2]string{
@@ -233,6 +238,7 @@ func testAgentWrittenRules(t *testing.T) {
 	})
 	for _, name := range []string{"SendMessage", "CancelReply", "StopAgent"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			const optionalKey = `(does not require|never requires|optional)[^.]*lgtm-request-key|lgtm-request-key[^.]*(is optional|is not required)`
 			comment := normalize(commentBefore(t, lines, "rpc "+name+"("))
 			requireWrittenRules(t, name, comment, [][2]string{
@@ -283,6 +289,7 @@ func checkThreadSnapshotShape(t *testing.T, list protoreflect.MessageDescriptor)
 }
 
 func TestThreadWindowCarriesItsRevision(t *testing.T) {
+	t.Parallel()
 	response := newMessage(t, "lgtm.v1.WatchThreadResponse")
 	wrapper := response.Descriptor()
 	all, saved := messageField(t, response, "all"), messageField(t, response, "saved")
@@ -304,6 +311,7 @@ func TestThreadWindowCarriesItsRevision(t *testing.T) {
 	}
 
 	t.Run("replacement snapshots", func(t *testing.T) {
+		t.Parallel()
 		empty := fixtureMessage(t, "lgtm.v1.WatchThreadResponse", `
 			all { thread_revision: 26 }
 			position { value: 501 }
@@ -325,6 +333,7 @@ func TestThreadWindowCarriesItsRevision(t *testing.T) {
 	})
 
 	t.Run("delivery revision survives a reread", func(t *testing.T) {
+		t.Parallel()
 		// Both deliveries of item 12 see the final saved text. The first delivery still
 		// represents row 31, and the note between those deliveries has revision 32.
 		for _, example := range []struct {
@@ -361,6 +370,7 @@ func TestThreadWindowCarriesItsRevision(t *testing.T) {
 	})
 
 	t.Run("written snapshot and state barrier rules", func(t *testing.T) {
+		t.Parallel()
 		common := normalize(webAgentSourceLines(t, "proto/lgtm/v1/common.proto"))
 		requireWrittenRules(t, "the common Watch contract", common, [][2]string{
 			{"that ThreadItemList carries both snapshot metadata fields",

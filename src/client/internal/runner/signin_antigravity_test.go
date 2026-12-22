@@ -21,6 +21,7 @@ const (
 )
 
 func TestAntigravitySignInPublishesOnlyCompleteAddresses(t *testing.T) {
+	t.Parallel()
 	const prompt = "Paste the authorization code: "
 	for _, test := range []struct {
 		name, screen, address string
@@ -40,6 +41,7 @@ func TestAntigravitySignInPublishesOnlyCompleteAddresses(t *testing.T) {
 		{"prompt only", prompt, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			reader, writer, err := os.Pipe()
 			if err != nil {
 				t.Fatal(err)
@@ -77,6 +79,7 @@ func TestAntigravitySignInPublishesOnlyCompleteAddresses(t *testing.T) {
 }
 
 func TestAntigravitySignInRelaysTheMaskedProgramScreen(t *testing.T) {
+	t.Parallel()
 	const code, token, scope = "fixture-authorization-code", "fixture-token-value", "fixture-scope-value"
 	home := t.TempDir()
 	if err := prepareAntigravityDirectories(home); err != nil {

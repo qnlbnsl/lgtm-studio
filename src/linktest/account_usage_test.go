@@ -23,6 +23,7 @@ import (
 // TestAccountUsageAccounts checks the readings of the accounts, the bell's warning, a changed
 // account at a start, and the reread after an exhaustion.
 func TestAccountUsageAccounts(t *testing.T) {
+	t.Parallel()
 	t.Run("Readings", parallel(testAccountUsageReadings))
 	t.Run("AccountChanged", parallel(testAccountUsageAccountChanged))
 	t.Run("Exhaustion", parallel(testAccountUsageExhaustion))
@@ -32,6 +33,7 @@ func TestAccountUsageAccounts(t *testing.T) {
 // TestAccountUsageWork checks a worker's fallback and its retry, the usage refusal of a reviewer,
 // and the ledger of turns with its breakdown.
 func TestAccountUsageWork(t *testing.T) {
+	t.Parallel()
 	t.Run("Fallback", parallel(testAccountUsageFallback))
 	t.Run("Reviewer", parallel(testAccountUsageReviewer))
 	t.Run("Ledger", parallel(testAccountUsageLedger))
@@ -555,6 +557,7 @@ func testAccountUsageLedger(t *testing.T) {
 //
 // The case runs on the fixture of sprint C of part 3, with one reviewer per lead.
 func TestAccountUsageFindings(t *testing.T) {
+	t.Parallel()
 	f := newPartThreeCFixture(t)
 	usage := lgtmv1connect.NewUsageServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	call := func(tool, result string) sprintSevenAction {

@@ -17,6 +17,8 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 // The test time is far in the future, so that the real clock never prunes a receipt by accident.
@@ -35,7 +37,7 @@ func newState(t *testing.T) (*state.Folder, string) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "state")
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("state.Open: %v", err)
 	}
@@ -45,7 +47,7 @@ func newState(t *testing.T) (*state.Folder, string) {
 
 func mustCreate(t *testing.T, f *state.Folder, opts StoreOptions) *Store {
 	t.Helper()
-	s, err := CreateStore(f, opts)
+	s, err := statetest.Store(t, CreateStore, f, opts)
 	if err != nil || s == nil {
 		t.Fatalf("CreateStore: %v", err)
 	}
@@ -55,7 +57,7 @@ func mustCreate(t *testing.T, f *state.Folder, opts StoreOptions) *Store {
 
 func mustOpen(t *testing.T, f *state.Folder, opts StoreOptions) *Store {
 	t.Helper()
-	s, err := OpenStore(f, opts)
+	s, err := statetest.Store(t, OpenStore, f, opts)
 	if err != nil || s == nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -123,7 +125,7 @@ func goodFixture(next uint64, keys ...uint64) fixture {
 
 func writeFixture(t *testing.T, path string, fx fixture) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second, NoFreelistSync: fx.noFreelistSync})
+	db, err := statetest.Bolt(t, path, bolt.Options{NoFreelistSync: fx.noFreelistSync})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +171,7 @@ func writeFixture(t *testing.T, path string, fx fixture) {
 // editStore opens the closed store file with the library and lets fn change it.
 func editStore(t *testing.T, path string, fn func(tx *bolt.Tx) error) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +203,7 @@ func putReceipts(t *testing.T, path string, receipts map[string]string) {
 func readReceipts(t *testing.T, path string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second, ReadOnly: true})
+	db, err := statetest.Bolt(t, path, bolt.Options{ReadOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,9 +221,10 @@ func readReceipts(t *testing.T, path string) map[string]string {
 }
 
 func TestOpenStoreMissingAfterJoin(t *testing.T) {
+	t.Parallel()
 	f, dir := newState(t)
 	before := names(t, dir)
-	s, err := OpenStore(f, StoreOptions{})
+	s, err := statetest.Store(t, OpenStore, f, StoreOptions{})
 	if s != nil || !errors.Is(err, ErrStoreMissing) {
 		t.Fatalf("OpenStore on a folder without a store gave %v, %v", s, err)
 	}
@@ -238,7 +241,7 @@ func TestOpenStoreMissingAfterJoin(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again, err := CreateStore(f, StoreOptions{})
+	again, err := statetest.Store(t, CreateStore, f, StoreOptions{})
 	if err != nil || again == nil {
 		t.Fatalf("CreateStore on a valid store: %v", err)
 	}
@@ -249,6 +252,7 @@ func TestOpenStoreMissingAfterJoin(t *testing.T) {
 }
 
 func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	f, dir := newState(t)
 	var mu sync.Mutex
 	var synced []string
@@ -315,10 +319,10 @@ func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
 	mu.Lock()
 	failSync = true
 	mu.Unlock()
-	if s, err := OpenStore(f, StoreOptions{}); err == nil || s != nil {
+	if s, err := statetest.Store(t, OpenStore, f, StoreOptions{}); err == nil || s != nil {
 		t.Errorf("OpenStore with a failing sync gave %v, %v", s, err)
 	}
-	if s, err := CreateStore(f2, StoreOptions{}); err == nil || s != nil {
+	if s, err := statetest.Store(t, CreateStore, f2, StoreOptions{}); err == nil || s != nil {
 		t.Errorf("CreateStore with a failing sync gave %v, %v", s, err)
 	}
 	mu.Lock()
@@ -332,6 +336,7 @@ func TestOpenStoreCreatesSyncedPrivateFile(t *testing.T) {
 }
 
 func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
+	t.Parallel()
 	f, dir := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	if _, err := s.Append([]byte("x")); err != nil {
@@ -347,7 +352,7 @@ func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, fn := range map[string]func(*state.Folder, StoreOptions) (*Store, error){"OpenStore": OpenStore, "CreateStore": CreateStore} {
-		if s, err := fn(f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
+		if s, err := statetest.Store(t, fn, f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
 			t.Errorf("%s on a link gave %v, %v", name, s, err)
 		}
 	}
@@ -362,7 +367,7 @@ func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, fn := range map[string]func(*state.Folder, StoreOptions) (*Store, error){"OpenStore": OpenStore, "CreateStore": CreateStore} {
-		if s, err := fn(f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
+		if s, err := statetest.Store(t, fn, f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
 			t.Errorf("%s on mode 0644 gave %v, %v", name, s, err)
 		}
 	}
@@ -384,6 +389,7 @@ func TestOpenStoreRefusesUnsafeFile(t *testing.T) {
 }
 
 func TestOpenStoreRefusesFileOfAnotherOwner(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() != 0 {
 		t.Skip("this test needs the superuser, to give the file to another user")
 	}
@@ -397,13 +403,14 @@ func TestOpenStoreRefusesFileOfAnotherOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, fn := range map[string]func(*state.Folder, StoreOptions) (*Store, error){"OpenStore": OpenStore, "CreateStore": CreateStore} {
-		if s, err := fn(f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
+		if s, err := statetest.Store(t, fn, f, StoreOptions{}); s != nil || !errors.Is(err, ErrStoreUnsafe) {
 			t.Errorf("%s on a file of another owner gave %v, %v", name, s, err)
 		}
 	}
 }
 
 func TestOpenStoreRefusesDamagedFile(t *testing.T) {
+	t.Parallel()
 	random := make([]byte, 64*1024)
 	rng := rand.New(rand.NewPCG(7, 11))
 	for i := range random {
@@ -439,6 +446,7 @@ func TestOpenStoreRefusesDamagedFile(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f, dir := newState(t)
 			store := f.Paths().Store
 			c.build(t, store)
@@ -449,7 +457,7 @@ func TestOpenStoreRefusesDamagedFile(t *testing.T) {
 			namesBefore := names(t, dir)
 			for round := 0; round < 2; round++ {
 				for name, fn := range map[string]func(*state.Folder, StoreOptions) (*Store, error){"OpenStore": OpenStore, "CreateStore": CreateStore} {
-					s, err := fn(f, StoreOptions{})
+					s, err := statetest.Store(t, fn, f, StoreOptions{})
 					if s != nil || !errors.Is(err, ErrStoreDamaged) {
 						t.Fatalf("%s round %d gave %v, %v", name, round, s, err)
 					}
@@ -471,6 +479,7 @@ func TestOpenStoreRefusesDamagedFile(t *testing.T) {
 	// so the check runs in a child process and a crash fails only this case.
 	for _, fn := range []string{"open", "create"} {
 		t.Run("cut in half, "+fn, func(t *testing.T) {
+			t.Parallel()
 			f, dir := newState(t)
 			store := f.Paths().Store
 			fx := goodFixture(301, seqRange(1, 300)...)
@@ -507,6 +516,7 @@ func seqRange(from, to uint64) []uint64 {
 }
 
 func TestOpenStoreWritesNothingToExistingFile(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for _, p := range []string{"one", "two", "three"} {
@@ -536,6 +546,7 @@ func TestOpenStoreWritesNothingToExistingFile(t *testing.T) {
 }
 
 func TestCommitErrorFailsStore(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	// A commit that reaches the disk and then reports an error.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
@@ -586,6 +597,7 @@ func TestCommitErrorFailsStore(t *testing.T) {
 }
 
 func TestFailureStopsWaitingWriter(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	entered := make(chan struct{}, 8)
@@ -627,6 +639,7 @@ func TestFailureStopsWaitingWriter(t *testing.T) {
 }
 
 func TestCloseKeepsSnapshot(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	for _, p := range []string{"aa", "bbb", "c"} {
@@ -662,7 +675,7 @@ drain:
 	}
 	select {
 	case <-returned:
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("a goroutine waiting on Changed did not return after Close")
 	}
 	if s.Next() != next || s.Len() != length || s.Bytes() != size {

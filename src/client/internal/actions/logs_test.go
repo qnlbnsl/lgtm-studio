@@ -16,6 +16,7 @@ const testRunID = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
 // TestReadLogReadsPartsOfAStep checks the rule "Logs stay on the machine": a log is read in parts of
 // at most 262,144 bytes, also while it grows, and a run without logs is gone.
 func TestReadLogReadsPartsOfAStep(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	plan := []*linkv1.ActionJobPlan{{Id: "a", Name: "a", Steps: []string{"one", "two"}}}
 	logs, err := openLogs(root, testRunID, plan)
@@ -53,6 +54,7 @@ func TestReadLogReadsPartsOfAStep(t *testing.T) {
 
 // TestSweepLogsKeepsSevenDays checks that the logs of a run go 7 days after their last change.
 func TestSweepLogsKeepsSevenDays(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	now := time.Now()
 	old, fresh := "1b1c2d3e-4f50-4617-8899-aabbccddeeff", "2b1c2d3e-4f50-4617-8899-aabbccddeeff"

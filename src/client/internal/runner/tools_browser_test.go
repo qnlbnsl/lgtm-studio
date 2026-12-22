@@ -8,6 +8,7 @@ import (
 )
 
 func TestBrowserTool(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		`{"action":"open","url":"https://example.org/a","focus":false}`,
 		`{"action":"read"}`, `{"action":"scroll","delta":-20}`,
@@ -39,6 +40,7 @@ func TestBrowserTool(t *testing.T) {
 }
 
 func TestBrowserToolDoesNotWaitForDisconnectedClient(t *testing.T) {
+	t.Parallel()
 	k := &keeper{}
 	req, refusal := toolRequest(browserTabTool, json.RawMessage(`{"action":"read"}`))
 	if refusal != "" {

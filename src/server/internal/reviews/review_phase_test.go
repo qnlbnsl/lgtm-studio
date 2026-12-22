@@ -10,6 +10,7 @@ import (
 // opens only in the sprint's first phase, 3 Plan, and a product review only in the phase whose move
 // needs the gate review_closed, 6 Review. Both are read from the sprint's kept workflow.
 func TestReviewSeriesFollowItsPhase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	other := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER

@@ -9,6 +9,7 @@ import (
 // Issue 1783: the release of a reserved checkout requires the .git entry, the Git folder and the
 // common folder that the start saw, and still allows new commits.
 func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
+	t.Parallel()
 	swap := func(t *testing.T, a, b string) {
 		t.Helper()
 		parked := a + "-parked"
@@ -18,6 +19,7 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 	}
 
 	t.Run("another metadata folder at the same path", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := newReservedSeparateGitCheckout(t, f, "checkout")
 		held := requireReservedCheckout(t, root, nil)
@@ -33,6 +35,7 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 	})
 
 	t.Run("an in-tree Git folder swapped", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		held := requireReservedCheckout(t, root, nil)
@@ -60,6 +63,7 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 	}
 
 	t.Run("two linked worktrees swapped", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		main, a, b := linkedPair(t, f)
 		held := requireReservedCheckout(t, a, nil)
@@ -78,6 +82,7 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 	})
 
 	t.Run("new commits in a linked worktree are allowed", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		_, a, _ := linkedPair(t, f)
 		held := requireReservedCheckout(t, a, nil)
@@ -90,6 +95,7 @@ func TestReservedCheckoutGitIdentityFromStartToRelease(t *testing.T) {
 	})
 
 	t.Run("a record without the start's identity still reads the checkout", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		opened := requireReservedCheckout(t, root, nil)

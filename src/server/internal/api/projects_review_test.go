@@ -16,6 +16,7 @@ import (
 )
 
 func TestProjectRouterUnaryRequiresProtocolVersion(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	probe := &projectRouterProbe{}
@@ -27,6 +28,7 @@ func TestProjectRouterUnaryRequiresProtocolVersion(t *testing.T) {
 			continue
 		}
 		t.Run(route.name, func(t *testing.T) {
+			// Serial. The cases share the handler and its request state.
 			request := jsonProcedure(t, route.procedure, string(route.jsonBody(t, "/checkout")))
 			request.Header.Set("Origin", projectAllowedOrigin)
 			request.Header.Set(store.RequestKeyHeader, "router protocol version test")
@@ -44,6 +46,7 @@ func TestProjectRouterUnaryRequiresProtocolVersion(t *testing.T) {
 }
 
 func TestProjectRouterWatchWriteDeadlineWithinSendBudget(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	handler := projectRouter(t, fixture, &projectRouterProbe{})

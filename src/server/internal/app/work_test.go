@@ -15,6 +15,7 @@ import (
 // and mounts WorkService: discovery lists it, a watch of a project's sprints and tasks sends its
 // snapshot, and GetWorkflow reaches the Workflow part.
 func TestWorkAppRegistration(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	discovery, err := f.session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 	if err != nil || !slices.Contains(discovery.Msg.GetServices(), lgtmv1connect.WorkServiceName) {

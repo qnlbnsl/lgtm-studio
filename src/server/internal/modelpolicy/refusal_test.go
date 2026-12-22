@@ -10,6 +10,7 @@ import (
 )
 
 func TestRefusedStartRetainsOnlyItsPolicyHistory(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	save(t, s, "empty-project", projectScope(), emptyLead())
 	cause := store.NewDomainError("The public start has no eligible choice.")

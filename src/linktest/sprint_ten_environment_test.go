@@ -32,6 +32,7 @@ type sprintTenConfig struct {
 }
 
 func TestSprintTenAgentEnvironment(t *testing.T) {
+	t.Parallel()
 	const goal, marker = "sprint ten environment goal", "environment.json"
 	f := newSprintNineFixture(t, lifecycleOptions{})
 	lifecycle := f.sprintSixFixture.lifecycleFixture

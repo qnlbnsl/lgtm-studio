@@ -13,6 +13,7 @@ import (
 // G6 drives a rejected push from the website through the real server, client and Git.
 // The paired client and its stand-in agent can take more than 20 seconds to start under load.
 func TestFinalGapsG6GitMachineBrowser(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	lead, project, path := f.lead(t, "Publish to the configured remote.")
 	remote := filepath.Join(t.TempDir(), "upstream.git")

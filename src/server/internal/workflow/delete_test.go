@@ -23,6 +23,7 @@ func (f interruptedCleanup) remove(ctx context.Context, name string) error {
 }
 
 func TestDeleteOverrideFilesInterruptedCleanup(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	f := folderFiles{dir: t.TempDir()}
 	for version := uint32(1); version <= 2; version++ {
@@ -45,6 +46,7 @@ func TestDeleteOverrideFilesInterruptedCleanup(t *testing.T) {
 }
 
 func TestDeleteGenerationDistinguishesIdenticalReplacements(t *testing.T) {
+	t.Parallel()
 	p := place{folder: "overrides"}
 	old := override{version: 1, body: []byte("same"), savedAt: time.Unix(100, 0)}
 	replacement := old
@@ -60,6 +62,7 @@ func TestDeleteGenerationDistinguishesIdenticalReplacements(t *testing.T) {
 }
 
 func TestDeleteOverrideFilesReplayOnlyChecksForAbsence(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	f := folderFiles{dir: t.TempDir()}
 	body := []byte("unchanged")

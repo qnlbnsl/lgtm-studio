@@ -13,6 +13,7 @@ import (
 )
 
 func TestUsageRetryBudgetRequiresAnEndedTurn(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(func(w *webv1.StallWatch) { w.UsageWaitMinutes, w.UsageTries = 5, 1 }))
 	lead := f.leadReport

@@ -35,6 +35,7 @@ func usageTestEvent(observed *linkv1.AccountUsageObserved) *linkv1.Event {
 
 // The link accepts a reading within the contract's bounds and refuses one beyond them.
 func TestAccountUsageReportValidation(t *testing.T) {
+	t.Parallel()
 	if !isUnnumberedReport(usageTestEvent(usageTestReading())) {
 		t.Fatal("A valid reading was refused.")
 	}
@@ -74,6 +75,7 @@ func TestAccountUsageReportValidation(t *testing.T) {
 // A description's reading is complete and names the description's harness and account. A turn's
 // end carries at most 16 rows of distinct models. Account changed is a reason of a start failure.
 func TestDescriptionTurnAndStartUsageValidation(t *testing.T) {
+	t.Parallel()
 	described := func(change func(*linkv1.HarnessDescription)) *linkv1.Event {
 		description := &linkv1.HarnessDescription{
 			AdapterVersion: "1", SignedIn: true, AccountId: proto.String(usageTestAccount), AccountUsage: usageTestReading(),
@@ -142,6 +144,7 @@ func TestDescriptionTurnAndStartUsageValidation(t *testing.T) {
 // The outgoing filter drops a window whose model holds a secret, and moves the counts of such a
 // turn row into the row without a model.
 func TestUsageOutgoingFilter(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets(usageTestSecret)
 	reading := usageTestReading()

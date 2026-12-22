@@ -13,6 +13,7 @@ import (
 //
 // The case starts a server, a client and a lead; it waits for no limit of the product.
 func TestPartThreeBNewProjectEntersDefine(t *testing.T) {
+	t.Parallel()
 	const goal = "part three b first phase goal"
 	f := newPartThreeBFixture(t)
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {

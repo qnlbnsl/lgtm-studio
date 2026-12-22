@@ -12,6 +12,7 @@ import (
 )
 
 func TestReviewContextRequiresVerifiedAuthorsAndIndependentReviewer(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer,work_area integer,required_capabilities integer[] DEFAULT '{}',complexity_reason text,classification_revision bigint DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,files text[] DEFAULT '{}',whole_flow_review boolean DEFAULT false,read_only_boundary boolean DEFAULT false,state text DEFAULT 'claimed',holder_agent_id text,outcome text,completed_by_agent_id text,depends_on text[] DEFAULT '{}');

@@ -15,8 +15,10 @@ import (
 )
 
 func TestSeatbeltManagedAccountKeychain(t *testing.T) {
+	t.Parallel()
 	for _, managed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("managed=%t", managed), func(t *testing.T) {
+			t.Parallel()
 			l := newLayoutAt(t, seatbeltRoot(t))
 			keychains := filepath.Join(l.home, "Library", "Keychains")
 			fixture := filepath.Join(keychains, "fixture")
@@ -69,8 +71,10 @@ func TestSeatbeltManagedAccountKeychain(t *testing.T) {
 }
 
 func TestSeatbeltInteractiveKeepsGitSettings(t *testing.T) {
+	t.Parallel()
 	for _, signed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("signed=%t", signed), func(t *testing.T) {
+			t.Parallel()
 			l := newLayout(t)
 			l.spec.HookSocket = filepath.Join(l.root, "run", "h.sock")
 			plan, err := NewPlan(l.spec)
@@ -118,6 +122,7 @@ func TestSeatbeltInteractiveKeepsGitSettings(t *testing.T) {
 // to 47 and 58): it allows by default, restricts file access and outbound connections, and applies
 // later rules over earlier ones.
 func TestSeatbeltProfile(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	l.spec.RelaySocket = filepath.Join(l.root, "run", "usage.sock")
 	plan, err := NewPlan(l.spec)
@@ -240,6 +245,7 @@ func TestSeatbeltProfile(t *testing.T) {
 // TestSeatbeltRefusesAPathItCannotName: a path with a control character cannot be named as a
 // literal of the profile, and the command is refused instead of a profile that names another path.
 func TestSeatbeltRefusesAPathItCannotName(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	bad := filepath.Join(l.root, "run", "bad\nname")
 	writeFile(t, bad, "x")
@@ -281,6 +287,7 @@ func seatbeltRoot(t *testing.T) string {
 // TestSeatbeltConfinesAShell runs a shell under the real Seatbelt and checks what it can read, write
 // and signal.
 func TestSeatbeltConfinesAShell(t *testing.T) {
+	t.Parallel()
 	root := seatbeltRoot(t)
 	home := filepath.Join(root, "home")
 	state := filepath.Join(home, ".local", "state", "lgtm-client")
@@ -377,6 +384,7 @@ func seatbeltProbeOptions(t *testing.T) ProbeOptions {
 // TestSeatbeltProbeWorks runs the probe under the real Seatbelt: the checks pass, the kind is
 // Seatbelt without a version, and nothing is left.
 func TestSeatbeltProbeWorks(t *testing.T) {
+	t.Parallel()
 	opts := seatbeltProbeOptions(t)
 	result := Probe(context.Background(), opts)
 	if result.State != StateWorks || result.Kind != KindSeatbelt || result.Version != "" || result.Program != SandboxExec {
@@ -393,6 +401,7 @@ func TestSeatbeltProbeWorks(t *testing.T) {
 // TestSeatbeltProbeRefusesAProgramThatDoesNotConfine: a sandbox-exec that runs the command without
 // a profile fails the checks, and the state is Refused. A machine without the program is Missing.
 func TestSeatbeltProbeRefusesAProgramThatDoesNotConfine(t *testing.T) {
+	// Serial. This case changes the shared seatbeltProgram setting.
 	opts := seatbeltProbeOptions(t)
 	saved := seatbeltProgram
 	t.Cleanup(func() { seatbeltProgram = saved })

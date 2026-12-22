@@ -19,12 +19,14 @@ import (
 // unrelated descriptor changes nothing, so the two refusals show that the default flushes both
 // the published directory and its root.
 func TestMakeRepositoryDefaultFlush(t *testing.T) {
+	// Serial. This case changes the process environment.
 	arch := map[string]uint32{"amd64": unix.AUDIT_ARCH_X86_64, "arm64": unix.AUDIT_ARCH_AARCH64}[runtime.GOARCH]
 	if arch == 0 {
 		t.Skip("the flush filter of this test knows the system call numbers of amd64 and arm64 only")
 	}
 	for _, refused := range []string{"none", "published directory", "root"} {
 		t.Run("refused flush of "+refused, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, opts := newMakeRepositoryFixture(t)
 			const name = "repo"
 			unrelated, err := os.Open(os.DevNull)

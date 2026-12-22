@@ -25,6 +25,7 @@ import (
 // the old choice with its note. A choice that the machine does not offer is refused. A replaced
 // command that is done applies its values, while the newer request still waits.
 func TestAgentChoices(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -81,6 +82,7 @@ func TestAgentChoices(t *testing.T) {
 // once, without a command and without a note, also while its machine is away, and its resume
 // carries the choice. A request that waits when the agent ends becomes its stored choice.
 func TestFinalAgentChoices(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	requireActionReply(t, f.setChoices(t, lead.agent, "second", proto.String("second-effort")))
@@ -113,6 +115,7 @@ func TestFinalAgentChoices(t *testing.T) {
 // blank model is invalid, a repeated key stores the request once, and a sign-in is not available
 // until the sign-ins of part 6 reach the agents.
 func TestSetAgentChoicesRoute(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.idleLead(t, f.connected)
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)

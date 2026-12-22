@@ -12,12 +12,14 @@ import (
 // TestGlobalChatHistory exercises the same website calls on both storage
 // profiles. Neither chat has a project or even a repository on the client.
 func TestGlobalChatHistory(t *testing.T) {
+	t.Parallel()
 	for _, local := range []bool{true, false} {
 		name := "dedicated"
 		if local {
 			name = "local"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if !local {
 				requirePostgres(t)
 			}
@@ -90,12 +92,14 @@ func TestGlobalChatHistory(t *testing.T) {
 // TestRepositoryChatPromotion follows the website calls through a real client.
 // No source edit is needed to promote a conversation about a proposed change.
 func TestRepositoryChatPromotion(t *testing.T) {
+	t.Parallel()
 	for _, local := range []bool{true, false} {
 		name := "dedicated"
 		if local {
 			name = "local"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if !local {
 				requirePostgres(t)
 			}

@@ -44,6 +44,7 @@ func checkoutTools(t *testing.T) []string {
 }
 
 func TestScanReportsAvailableVersionsAndKeepsDefaults(t *testing.T) {
+	// Serial. This case changes the process environment.
 	env := checkoutTools(t)
 	r := testRunner(t, t.TempDir(), nil, newRecorder(), func(o *Options) {
 		o.Env, o.SystemEnv = env, append(slices.Clone(env), "HOME="+os.Getenv("HOME"))
@@ -64,6 +65,7 @@ func TestScanReportsAvailableVersionsAndKeepsDefaults(t *testing.T) {
 }
 
 func TestCIIsolationAlternatesCheckouts(t *testing.T) {
+	// Serial. This case changes the process environment.
 	env := checkoutTools(t)
 	original, path := slices.Clone(env), os.Getenv("PATH")
 	checkout := func(node, pnpm string) *testSource {
@@ -128,6 +130,7 @@ esac
 }
 
 func TestCheckoutBlocksIncompatibleJobsBeforePrepare(t *testing.T) {
+	// Serial. This case changes the process environment.
 	env := checkoutTools(t)
 	for _, tc := range []struct{ pin, need, detail string }{
 		{"99.0.0", "node", "99.0.0"},
@@ -158,6 +161,7 @@ func TestCheckoutBlocksIncompatibleJobsBeforePrepare(t *testing.T) {
 }
 
 func TestScanRefusesCheckoutVersionProbes(t *testing.T) {
+	t.Parallel()
 	root := devtest.ToolDir(t)
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
 		t.Fatal(err)

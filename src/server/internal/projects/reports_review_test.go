@@ -13,9 +13,11 @@ var uncleanReportPaths = []struct {
 }
 
 func TestProjectReportResolvedPathSpelling(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, reportControls{})
 	var mark uint64
 	t.Run("Clean", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		op := f.admit(t, "inspect clean checkout", false)
 		mark++
 		sendFolderReport(t, f.stream, mark, op.facts())
@@ -24,6 +26,7 @@ func TestProjectReportResolvedPathSpelling(t *testing.T) {
 	})
 	for _, tt := range uncleanReportPaths {
 		t.Run(tt.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			op := f.admit(t, "inspect "+tt.name, false)
 			before := f.row(t, op)
 			seen := op.facts()
@@ -43,8 +46,10 @@ func TestProjectReportResolvedPathSpelling(t *testing.T) {
 }
 
 func TestProjectReportUncleanPathSkipsAttachment(t *testing.T) {
+	t.Parallel()
 	for _, tt := range uncleanReportPaths {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f := newReportFixture(t, reportControls{})
 			op := f.admit(t, "add checkout", true)
 			before := f.row(t, op)
@@ -67,6 +72,7 @@ FOR EACH ROW EXECUTE FUNCTION fixture_reject_review_attachment();`)
 }
 
 func TestProjectReportInspectPreservesOriginPortSpelling(t *testing.T) {
+	t.Parallel()
 	const origin = "ssh://example.test:02222/checkout.git"
 	f := newReportFixture(t, reportControls{})
 	op := f.admit(t, "inspect origin port spelling", false)

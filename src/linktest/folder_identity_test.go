@@ -61,6 +61,7 @@ func requireNoAttachmentFile(t *testing.T, checkout string) {
 // at the path that holds another repository refuses the next lead's start with the client's
 // sentence. Nothing is written into the folder.
 func TestALeadStartsInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
+	t.Parallel()
 	f := newSprintSixFixture(t, lifecycleOptions{})
 
 	lead, _, _ := f.createLead(t, "goal in the attached folder")
@@ -93,6 +94,7 @@ func TestALeadStartsInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
 // attached folder at its path, and a folder there that holds another repository, or none, is
 // refused with the client's sentence of the fault, apart from a missing checkout, and no shell runs.
 func TestATerminalOpensInTheAttachedRepositoryByItsGitInformation(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	f.setTerminals(t, true)
 	place := restCRepository(f.repositoryID)
@@ -155,6 +157,7 @@ UPDATE repositories SET root_commits = '{}', first_commit = NULL WHERE id IN (SE
 // roots in the folder's and the repository's rows. A shallow clone at the path starts a lead without
 // roots, and its roots are recorded by the first start after it was deepened.
 func TestAStartRecordsTheRootsOfAFolderAttachedWithoutThem(t *testing.T) {
+	t.Parallel()
 	f := newSprintSixFixture(t, lifecycleOptions{})
 	lead, _, _ := f.createLead(t, "goal in the attached folder")
 	f.idle(t, lead)

@@ -28,6 +28,7 @@ func setMachineRoles(t *testing.T, f *presenceFixture, machine string, agents, t
 }
 
 func TestDeliveryChecksRolesAfterClaim(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, make([]byte, 32), "changing roles")
 	f.approve(t, m.ID)
@@ -54,6 +55,7 @@ func TestDeliveryChecksRolesAfterClaim(t *testing.T) {
 		}}}, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			setMachineRoles(t, f, m.ID, true, true)
 			row := seedClaimRow(t, f, m.ID, tc.command, time.Now().Add(time.Minute))
 			command := claimAt(t, f, m.ID, stream.ID, cursor)
@@ -90,6 +92,7 @@ func (a assignedSource) SendTestSource(_ context.Context, machine, job, tree str
 }
 
 func TestTestOnlyLinkRejectsAgentCallsAndCanDownloadAssignedSource(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "test runner")
 	f.approve(t, m.ID)

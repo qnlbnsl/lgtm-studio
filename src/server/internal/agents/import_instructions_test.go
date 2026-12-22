@@ -40,6 +40,7 @@ func setupImportInstructions(t *testing.T, f *actionsFixture) {
 }
 
 func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	setupImportInstructions(t, f)
 	f.service.commands = resumeCommandFixture{f.commands}
@@ -113,6 +114,7 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 }
 
 func TestImportWorkerStartsAndResumes(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 10)
 	setupImportInstructions(t, f.actionsFixture)
 	lead := f.leadReport
@@ -178,6 +180,7 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 }
 
 func TestExplorerRejectsOtherAssignments(t *testing.T) {
+	t.Parallel()
 	// Invalid classifications must be refused before model selection or any database write.
 	for name, edit := range map[string]func(*WorkerStart){
 		"builder discovery": func(r *WorkerStart) { r.Role = webv1.AgentRole_AGENT_ROLE_BUILDER },
@@ -195,6 +198,7 @@ func TestExplorerRejectsOtherAssignments(t *testing.T) {
 		"review":             func(r *WorkerStart) { r.ReviewedSubjectID = "review" },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_EXPLORER, DiscoveryPart: "products", PermissionLevel: webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
 				ReadOnlyBoundary: true, InLeadCheckout: true, Task: "Read tracked paths.", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}}
 			edit(&r)
@@ -206,6 +210,7 @@ func TestExplorerRejectsOtherAssignments(t *testing.T) {
 }
 
 func TestDirectImportTurnEndReachesContinuation(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	called := 0
@@ -248,6 +253,7 @@ func sqliteImportLead(t *testing.T) (*architectureChatFixture, string) {
 }
 
 func TestSQLiteImportRegistrationUnderAsk(t *testing.T) {
+	t.Parallel()
 	f, lead := sqliteImportLead(t)
 	const ask = webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return ask, nil }})
@@ -278,6 +284,7 @@ INSERT INTO sprints VALUES
 }
 
 func TestSQLiteImportWorkerPermissions(t *testing.T) {
+	t.Parallel()
 	f, lead := sqliteImportLead(t)
 	setting := levelReadOnly
 	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
@@ -398,6 +405,7 @@ INSERT INTO sprints VALUES
 }
 
 func TestSQLiteImportWorkerModelPolicy(t *testing.T) {
+	t.Parallel()
 	f, lead := sqliteImportLead(t)
 	if err := f.db.Migrate(t.Context(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), chats.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
 		t.Fatal(err)

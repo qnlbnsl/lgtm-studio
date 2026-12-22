@@ -76,6 +76,7 @@ func setStatusExecutable(t *testing.T, path string) {
 }
 
 func TestInspectFolderFacts(t *testing.T) {
+	// Serial. This case changes the process environment.
 	for _, tc := range []struct {
 		name   string
 		change func(*testing.T, checkoutFixture, string)
@@ -93,6 +94,7 @@ func TestInspectFolderFacts(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, first := statusCheckout(t)
 			const origin = "https://example.invalid/fixture.git"
 			f.gitCommand(t, root, "config", "--local", "remote.origin.url", origin)
@@ -126,6 +128,7 @@ func TestInspectFolderFacts(t *testing.T) {
 		{"false", true},
 	} {
 		t.Run("filemode "+setting.value, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, _ := statusCheckout(t)
 			f.gitCommand(t, root, "config", "--local", "core.filemode", setting.value)
 			setStatusExecutable(t, filepath.Join(root, "tracked"))
@@ -136,6 +139,7 @@ func TestInspectFolderFacts(t *testing.T) {
 	for _, source := range []string{"worktree", "local", "configured", "service default"} {
 		for _, ignored := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s ignore matches %t", source, ignored), func(t *testing.T) {
+				// Serial. This case changes the process environment.
 				f, root, _ := statusCheckout(t)
 				gitDir := filepath.Join(root, ".git")
 				var ignorePath string
@@ -148,6 +152,7 @@ func TestInspectFolderFacts(t *testing.T) {
 					ignorePath = filepath.Join(gitDir, "configured-excludes")
 					f.gitCommand(t, root, "config", "--local", "core.excludesFile", ignorePath)
 				case "service default":
+					useCheckoutHome(t, f)
 					configDir := filepath.Join(f.home, "git")
 					makeCheckoutDir(t, configDir)
 					ignorePath = filepath.Join(configDir, "ignore")
@@ -169,7 +174,9 @@ func TestInspectFolderFacts(t *testing.T) {
 }
 
 func TestInspectFolderReadOnly(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("changed assume-unchanged file", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := statusCheckout(t)
 		f.gitCommand(t, root, "update-index", "--assume-unchanged", "tracked")
 		writeCheckoutFile(t, filepath.Join(root, "tracked"), []byte("changed while suppressed\n"), 0o600)
@@ -182,6 +189,7 @@ func TestInspectFolderReadOnly(t *testing.T) {
 
 	for _, state := range []string{"intentionally absent", "present modified", "present mode changed", "missing inside selection"} {
 		t.Run("sparse entry "+state, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, _ := statusCheckout(t)
 			for _, dir := range []string{"inside", "outside"} {
 				makeCheckoutDir(t, filepath.Join(root, dir))
@@ -219,6 +227,7 @@ func TestInspectFolderReadOnly(t *testing.T) {
 
 	for _, state := range []string{"pristine", "changed target", "dirty child"} {
 		t.Run("populated submodule "+state, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, child := statusSubmodule(t)
 			switch state {
 			case "changed target":
@@ -231,6 +240,7 @@ func TestInspectFolderReadOnly(t *testing.T) {
 	}
 
 	t.Run("linked worktree with split index", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := statusCheckout(t)
 		linked := filepath.Join(f.base, "linked")
 		f.gitCommand(t, root, "worktree", "add", "--quiet", "-b", "topic", linked)
@@ -274,7 +284,9 @@ func statusMarkerProgram(t *testing.T, path, marker string, copyInput bool) {
 }
 
 func TestInspectFolderNoSideEffects(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("checkout executable and included configuration", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := statusCheckout(t)
 		gitDir := filepath.Join(root, ".git")
 		fakeGit := filepath.Join(root, "tools")
@@ -317,6 +329,7 @@ func TestInspectFolderNoSideEffects(t *testing.T) {
 	})
 
 	t.Run("populated child avoids implicit traversal", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, child := statusSubmodule(t)
 		childGit := filepath.Join(f.base, "child-metadata")
 		marker := filepath.Join(f.base, "child-filter-ran")
@@ -349,6 +362,7 @@ func TestInspectFolderNoSideEffects(t *testing.T) {
 
 	for _, conversionRequired := range []bool{false, true} {
 		t.Run(fmt.Sprintf("conversion required %t", conversionRequired), func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, _ := statusCheckout(t)
 			name := "unused"
 			if conversionRequired {
@@ -376,6 +390,7 @@ func TestInspectFolderNoSideEffects(t *testing.T) {
 	}
 
 	t.Run("missing local object never requests transport", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := statusCheckout(t)
 		tree := f.gitCommand(t, root, "rev-parse", "HEAD^{tree}")
 		if len(tree) < 3 {
@@ -402,6 +417,7 @@ func TestInspectFolderNoSideEffects(t *testing.T) {
 	})
 
 	t.Run("cancellation with a private index", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := statusCheckout(t)
 		scratch := captureTempDir(t)
 		before := checkoutTree(t, f.base)
@@ -440,6 +456,7 @@ func (c *cancelStatusAtIndex) Err() error {
 }
 
 func TestInspectFolderRefusesWhitespaceInLinkedHead(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, root, first := statusCheckout(t)
 	const ref = "refs/heads/main"
 	scratch := captureTempDir(t)

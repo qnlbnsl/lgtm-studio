@@ -33,6 +33,7 @@ func describedLevels(t *testing.T, levels ...webv1.PermissionLevel) []byte {
 // an agent at a level that its harness's description leaves out is refused with the fixed
 // sentence before any start is created, and the same agent resumes once the level is offered.
 func TestResumeChecksTheLevelThatTheHarnessOffers(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	f.service.commands = resumeCommandFixture{f.commands}
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
@@ -83,6 +84,7 @@ func TestResumeChecksTheLevelThatTheHarnessOffers(t *testing.T) {
 // machine, the automatic resume of a lead at a level that its harness's description leaves out
 // creates no start, and the lead stays failed with the reason that names the refusal.
 func TestAutomaticResumeRefusedForItsLevel(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	_, newRun := f.restartClient(t)

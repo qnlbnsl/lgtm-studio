@@ -6,6 +6,7 @@ import (
 )
 
 func TestClientPaths(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ path, dir, base string }{
 		{"/", "/", "/"},
 		{"/workspace/back\\slash", "/workspace", "back\\slash"},

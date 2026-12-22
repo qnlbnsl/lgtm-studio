@@ -96,12 +96,14 @@ func requireQueuedAction(t *testing.T, f *stateCommandsFixture, route actionRout
 }
 
 func TestScanAndReconnectQueueCommands(t *testing.T) {
+	t.Parallel()
 	f := newStateCommandsFixture(t, nil)
 	id := f.join(t, f.issue(t, false))
 	check := func(t *testing.T, machine string, client actionClient, scan, restart bool) {
 		t.Helper()
 		for index, route := range actionRoutes {
 			t.Run(route.name, func(t *testing.T) {
+				// Serial. Each case checks the command queue at this point in the connection sequence.
 				before, count, head := f.digest(t), f.noticeCount(t, machine), f.head(t)
 				key, err := store.NewID()
 				if err != nil {
@@ -129,34 +131,57 @@ func TestScanAndReconnectQueueCommands(t *testing.T) {
 			})
 		}
 	}
-	t.Run("missing", func(t *testing.T) { check(t, unknownRecordID, f.clients, false, false) })
+	t.Run("missing", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, unknownRecordID, f.clients, false, false)
+	})
 	a, cancelA := f.admit(t, id, 1)
 	f.apply(t, id, a.ID, 1, true)
 	f.apply(t, id, a.ID, 2, false)
 	// Seed both flags so approval is the only remaining eligibility condition.
 	storetest.Exec(t, f.obs, `UPDATE link_connections SET facts_received = true, harnesses_received = true
 		WHERE machine_id = $1 AND stream_id = $2`, id, a.ID)
-	t.Run("waiting with both reports", func(t *testing.T) { check(t, id, f.clients, false, false) })
+	t.Run("waiting with both reports", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, false, false)
+	})
 	cancelA(nil)
 	if changed, err := f.presence.Disconnect(t.Context(), id, a.ID); err != nil || !changed {
 		t.Fatal("The fixture could not disconnect its waiting machine.")
 	}
 	approveActionMachine(t, f, id)
-	t.Run("offline", func(t *testing.T) { check(t, id, f.clients, false, false) })
+	t.Run("offline", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, false, false)
+	})
 
 	b, cancelB := f.admit(t, id, 2)
-	t.Run("joining", func(t *testing.T) { check(t, id, f.clients, false, true) })
+	t.Run("joining", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, false, true)
+	})
 	f.apply(t, id, b.ID, 3, true)
-	t.Run("facts only", func(t *testing.T) { check(t, id, f.clients, false, true) })
+	t.Run("facts only", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, false, true)
+	})
 	f.apply(t, id, b.ID, 4, false)
-	t.Run("online", func(t *testing.T) { check(t, id, f.clients, true, true) })
-	t.Run("no queue", func(t *testing.T) { check(t, id, f.old, false, false) })
+	t.Run("online", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, true, true)
+	})
+	t.Run("no queue", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.old, false, false)
+	})
 	t.Run("no link", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
 		svc := machines.NewService(f.s, nil, f.reg, f.tokens).WithCommands(f.queue)
 		check(t, id, svc, false, false)
 	})
 
 	t.Run("canceled with a stale row after failed deletion", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
 		storetest.Exec(t, f.obs, `CREATE FUNCTION fail_action_disconnect() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN RAISE EXCEPTION 'Fixture refused the deletion'; END $$;
 			CREATE TRIGGER fail_action_disconnect BEFORE DELETE ON link_connections
@@ -173,8 +198,12 @@ func TestScanAndReconnectQueueCommands(t *testing.T) {
 
 	c, _ := f.admit(t, id, 3)
 	f.apply(t, id, c.ID, 5, false)
-	t.Run("harnesses only", func(t *testing.T) { check(t, id, f.clients, false, true) })
+	t.Run("harnesses only", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
+		check(t, id, f.clients, false, true)
+	})
 	t.Run("replacement with only the old handle", func(t *testing.T) {
+		// Serial. Each case checks the command queue at this point in the connection sequence.
 		replacement, err := store.NewID()
 		if err != nil {
 			t.Fatal("The fixture could not allocate the replacement identifier.")
@@ -193,6 +222,7 @@ func TestScanAndReconnectQueueCommands(t *testing.T) {
 }
 
 func TestActionRequestKeyReplays(t *testing.T) {
+	t.Parallel()
 	for _, route := range actionRoutes {
 		t.Run(route.name, func(t *testing.T) {
 			t.Parallel()
@@ -253,6 +283,7 @@ func TestActionRequestKeyReplays(t *testing.T) {
 			f.apply(t, id, row.ID, 4, false)
 			const retryKey = "action-retry-after-lock"
 			t.Run("retryable registry lock", func(t *testing.T) {
+				// Serial. Each case checks the command queue at this point in the connection sequence.
 				before, head := f.digest(t), f.head(t)
 				holder, err := f.obs.Begin(t.Context())
 				if err != nil {
@@ -277,6 +308,7 @@ func TestActionRequestKeyReplays(t *testing.T) {
 }
 
 func TestDesktopChecksRequireLocalOnlineHost(t *testing.T) {
+	t.Parallel()
 	f := newStateCommandsFixture(t, nil)
 	id := f.join(t, f.issue(t, false))
 	approveActionMachine(t, f, id)

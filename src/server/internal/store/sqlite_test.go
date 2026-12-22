@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func openLocalDB(t *testing.T, path string) *Store {
@@ -24,6 +26,7 @@ func openLocalDB(t *testing.T, path string) *Store {
 }
 
 func TestSQLiteInstanceLock(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "local #1.sqlite")
 	first := openLocalDB(t, path)
@@ -55,6 +58,7 @@ func TestSQLiteInstanceLock(t *testing.T) {
 }
 
 func TestSQLiteTransactions(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := openLocalDB(t, filepath.Join(t.TempDir(), "local.sqlite"))
 	now := time.Now().UTC()
@@ -101,6 +105,7 @@ func TestSQLiteTransactions(t *testing.T) {
 }
 
 func TestSQLiteStatementFailureAbortsWrite(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := openLocalDB(t, filepath.Join(t.TempDir(), "db.sqlite"))
 	if err := s.Write(ctx, func(ctx context.Context, tx *Tx) error {
@@ -138,6 +143,7 @@ func TestSQLiteStatementFailureAbortsWrite(t *testing.T) {
 }
 
 func TestSQLiteRejectsInvalidPathsAndLostLock(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for _, path := range []string{"file::memory:?cache=shared", "relative.sqlite", t.TempDir()} {
 		if s, err := OpenSQLite(ctx, path); err != errConnection {
@@ -166,6 +172,7 @@ func TestSQLiteRejectsInvalidPathsAndLostLock(t *testing.T) {
 }
 
 func TestSQLiteTestEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s := openLocalDB(t, filepath.Join(t.TempDir(), "evidence.sqlite"))
 	type selection struct{ Tests []string }
@@ -212,6 +219,7 @@ func TestSQLiteTestEvidence(t *testing.T) {
 // Hold a snapshot on every ordinary reader before starting a follower.
 // Nesting the callbacks keeps the pool saturated without a scheduling race.
 func TestSQLiteFeedWithBusyReaders(t *testing.T) {
+	t.Parallel()
 	s := localFeed(t, filepath.Join(t.TempDir(), "busy.db"))
 	ctx := t.Context()
 	var hold func(context.Context, int) error
@@ -254,6 +262,7 @@ func TestSQLiteFeedWithBusyReaders(t *testing.T) {
 }
 
 func TestSQLiteReadDeadline(t *testing.T) {
+	t.Parallel()
 	s := localFeed(t, filepath.Join(t.TempDir(), "deadline.db"))
 	s.sqlite.readers.SetMaxOpenConns(1)
 	err := s.Read(t.Context(), func(ctx context.Context, _ *ReadTx) error {
@@ -273,12 +282,12 @@ func TestSQLiteReadDeadline(t *testing.T) {
 		}
 		select {
 		case <-read.Done():
-		case <-time.After(time.Second):
+		case <-time.After(testtime.Prompt(t, time.Second)):
 			t.Fatal("read outlived its caller deadline")
 		}
 		// The expired transaction must release its snapshot even before
 		// this idle callback returns. There is only one reader to acquire.
-		wait, release := context.WithTimeout(t.Context(), time.Second)
+		wait, release := context.WithTimeout(t.Context(), testtime.Prompt(t, time.Second))
 		defer release()
 		conn, err := s.sqlite.readers.Conn(wait)
 		if err != nil {
@@ -293,6 +302,7 @@ func TestSQLiteReadDeadline(t *testing.T) {
 }
 
 func TestSQLiteInvalidArgumentRollsBack(t *testing.T) {
+	t.Parallel()
 	s := openLocalDB(t, filepath.Join(t.TempDir(), "arguments.db"))
 	sqliteSchemaExec(t, s, "CREATE TABLE records(amount INT NOT NULL) STRICT")
 	const secret = "fixture-private-amount"

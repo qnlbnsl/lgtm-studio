@@ -14,6 +14,7 @@ import (
 // The check starts a server and client and runs the pinned runner twice. The disposable Git
 // repository supplies a tagged action without network traffic. A loaded host can take over 20 seconds.
 func TestStageTwoRestFActionCacheReusesAPinnedRepository(t *testing.T) {
+	// Serial. This case changes the process environment.
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	remote, _, _ := gitCheckout(t)

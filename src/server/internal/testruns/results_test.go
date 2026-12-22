@@ -20,6 +20,7 @@ import (
 )
 
 func TestMigrationKeepsOutstandingBudgetException(t *testing.T) {
+	t.Parallel()
 	current := Migrations()
 	names, err := fs.Glob(current.Files, "000[1-9]_*.sql")
 	if err != nil {
@@ -82,7 +83,9 @@ VALUES ('part', $1, 'unit', 'linux', 'part', $2, 'sent', 1, clock_timestamp())`,
 }
 
 func TestResultPagesUseDispatchBudget(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -90,6 +93,7 @@ func TestResultPagesUseDispatchBudget(t *testing.T) {
 		checkResultPagesUseDispatchBudget(t, newFixtureFromStore(t, s))
 	})
 	t.Run("Postgres", func(t *testing.T) {
+		t.Parallel()
 		checkResultPagesUseDispatchBudget(t, newFixture(t, "test_dispatch_budget"))
 	})
 }

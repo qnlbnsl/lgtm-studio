@@ -13,6 +13,7 @@ import (
 // the server keeps a repository's workflow overrides (sprint D). Every other write there, and a
 // write that a symbolic link carries out of .lgtm, is still refused.
 func TestMainCheckoutWritesOnlyItsLgtmFolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	main := f.open(t, f.main)
 	if !main.ReadOnly {

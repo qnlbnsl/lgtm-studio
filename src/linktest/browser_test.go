@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -85,7 +84,7 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 	site := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = site.Serve(listener) }()
 	defer site.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+	ctx, cancel := fixtureContext(t, 55*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c",
 		`ip link set lo up && exec node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e "$1"`,

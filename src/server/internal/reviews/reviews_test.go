@@ -257,6 +257,7 @@ func (f *fixture) moveSprint(sprintID, to string) error {
 // and opens for blockers and majors when one is. Round 5 is refused until the owner approves it.
 // The owner's "stop and go on" ends the series as accepted, and review_closed is met.
 func TestRoundsFollowTheBuildLoop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 
@@ -349,6 +350,7 @@ func TestRoundsFollowTheBuildLoop(t *testing.T) {
 // The owner changes E2: the end result keeps the earlier wording, the lead receives the decision,
 // and the next round opens. A statement with a blocker in three rounds is stuck as well.
 func TestStuckStatement(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	opened := f.start(sprintID, planK)
@@ -445,6 +447,7 @@ func TestStuckStatement(t *testing.T) {
 
 // The checks of a finish's findings and of a round's close.
 func TestFindingsAndCloseChecks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	opened := f.start(sprintID, planK)

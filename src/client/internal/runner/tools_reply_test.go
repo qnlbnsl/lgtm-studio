@@ -11,6 +11,7 @@ import (
 // revision it names, and the agent reads the identifier of its reply. record_mocks carries the
 // design file and the screens of each component.
 func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
+	t.Parallel()
 	const agent, start, run = "agent-lead", "start-lead", "run-lead"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{

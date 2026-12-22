@@ -123,6 +123,7 @@ func requireHeartbeatAck(t *testing.T, s *openClientStream) {
 }
 
 func TestHeartbeatIsAnswered(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "heartbeat")
 	s, _ := openSteady(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, 1)
@@ -158,8 +159,10 @@ func (c *steadyClock) controls() *streamControls {
 }
 
 func TestSilenceEndsStream(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			f.startRunner(t)
 			m, key := f.register(t, "silent stream")
@@ -239,6 +242,7 @@ func appliedDiagnostics(t *testing.T, diagnostics *handshakeLog, id string, want
 }
 
 func TestEventsAckedAfterCommit(t *testing.T) {
+	t.Parallel()
 	logs := new(handshakeLog)
 	release, resume := storetest.Signal(t)
 	defer resume()
@@ -364,9 +368,11 @@ func (b *prefixStallBody) Read(p []byte) (int, error) {
 }
 
 func TestMalformedSteadyFramesAreRefused(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		for _, mode := range []string{"malformed", "complete oversize", "stalled oversize"} {
 			t.Run(protocol.name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
 				f := newServerStreamFixture(t, handshakeFixtureOptions{})
 				m, key := f.register(t, "invalid wire report")
 				codec := malformedSteadyCodec{mode: mode}
@@ -401,8 +407,10 @@ func TestMalformedSteadyFramesAreRefused(t *testing.T) {
 }
 
 func TestReplacementWelcomeCarriesCommittedMark(t *testing.T) {
+	t.Parallel()
 	for _, admitFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("admission first %t", admitFirst), func(t *testing.T) {
+			t.Parallel()
 			locked := make(chan struct{}, 1)
 			release, resume := storetest.Signal(t)
 			defer resume()
@@ -463,6 +471,7 @@ func TestReplacementWelcomeCarriesCommittedMark(t *testing.T) {
 }
 
 func TestUnknownKindIgnored(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "unknown frame")
 	s, _ := openSteady(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, 1)
@@ -475,6 +484,7 @@ func TestUnknownKindIgnored(t *testing.T) {
 }
 
 func TestCommandResultFrameRules(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "command result rules")
 	client := steadyWire(t, f, streamTestOptions{})
@@ -501,6 +511,7 @@ func TestCommandResultFrameRules(t *testing.T) {
 }
 
 func TestRemovalRefusesNextFrame(t *testing.T) {
+	t.Parallel()
 	for _, displaced := range []bool{false, true} {
 		for name, frame := range map[string]*linkv1.OpenRequest{
 			"unknown":           unknownFrame(),
@@ -512,6 +523,7 @@ func TestRemovalRefusesNextFrame(t *testing.T) {
 			"late event":        eventFrame(factsEvent(1, "Displaced")),
 		} {
 			t.Run(fmt.Sprintf("displaced %t/%s", displaced, name), func(t *testing.T) {
+				t.Parallel()
 				f := newServerStreamFixture(t, handshakeFixtureOptions{})
 				m, key := f.register(t, "identity before frame")
 				installReportAudit(t, f.presenceFixture)
@@ -542,6 +554,7 @@ func TestRemovalRefusesNextFrame(t *testing.T) {
 		}
 	}
 	t.Run("idle removal after lag", func(t *testing.T) {
+		t.Parallel()
 		f := newServerStreamFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "idle removed stream")
 		s, _ := openSteady(t, f, steadyWire(t, f, streamTestOptions{}), m.ID, key, 1)
@@ -583,8 +596,10 @@ func testCommand(id string) *linkv1.Command {
 }
 
 func TestWriterSharesTurns(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"steady turns", "valid heartbeat refreshes", "report does not refresh", "first cause wins"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "writer turns")
 			f.approve(t, m.ID)
@@ -691,6 +706,7 @@ func TestWriterSharesTurns(t *testing.T) {
 }
 
 func TestBlockedMachineEndsStream(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "blocked response")
 	f.approve(t, m.ID)

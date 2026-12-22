@@ -28,7 +28,9 @@ const (
 )
 
 func TestRevisionFourCommands(t *testing.T) {
+	t.Parallel()
 	t.Run("StartFieldsSurviveCleaning", func(t *testing.T) {
+		t.Parallel()
 		start := &linkv1.StartAgent{
 			AgentId: revisionFourAgent, Harness: "claude", ResolvedPath: "/fixture/checkout",
 			Goal: "Continue the work.", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW,
@@ -54,6 +56,7 @@ func TestRevisionFourCommands(t *testing.T) {
 		}
 	})
 	t.Run("StartPointAndToolSetAreChecked", func(t *testing.T) {
+		t.Parallel()
 		worktree := func() *linkv1.StartAgent {
 			return &linkv1.StartAgent{
 				AgentId: revisionFourAgent, Harness: "claude", ResolvedPath: "/fixture/checkout",
@@ -86,6 +89,7 @@ func TestRevisionFourCommands(t *testing.T) {
 		}
 	})
 	t.Run("SteerKeepsItsTarget", func(t *testing.T) {
+		t.Parallel()
 		steer := &linkv1.Steer{AgentId: revisionFourAgent, StartId: revisionFourStart, Turn: 3, Item: 5, Text: " Keep this text. "}
 		action := &linkv1.Command{Action: &linkv1.Command_Steer{Steer: steer}}
 		kind, clean, err := commandAction(sprintFiveActionInput(action))
@@ -100,6 +104,7 @@ func TestRevisionFourCommands(t *testing.T) {
 }
 
 func TestRevisionFourReportRoutes(t *testing.T) {
+	t.Parallel()
 	delivery := &linkv1.Event{Report: &linkv1.Event_MessageDelivered{MessageDelivered: &linkv1.MessageDelivered{
 		AgentId: revisionFourAgent, StartId: revisionFourStart, RunId: revisionFourRun, Item: 5,
 		Outcome: linkv1.MessageDeliveryOutcome_MESSAGE_DELIVERY_OUTCOME_BEGAN_TURN,
@@ -154,6 +159,7 @@ func TestRevisionFourReportRoutes(t *testing.T) {
 }
 
 func TestRevisionFourUnaryCalls(t *testing.T) {
+	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	unary := f.route()
 	client := f.wire(t, handshakeWireOptions{wrap: func(open http.Handler) http.Handler {
@@ -244,6 +250,7 @@ func TestRevisionFourUnaryCalls(t *testing.T) {
 }
 
 func TestRevisionFourSteerSettlement(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	f.svc.streaming.options.Commands = f.state
 	agents, projects := sprintFiveRegistrationParts()

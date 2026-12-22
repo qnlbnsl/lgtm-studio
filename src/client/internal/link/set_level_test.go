@@ -9,6 +9,7 @@ import (
 // TestSetLevelShape checks the link's admission of SetLevel (s1-perm-C3): a target and one of the
 // five levels.
 func TestSetLevelShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		level *linkv1.SetLevel
@@ -22,6 +23,7 @@ func TestSetLevelShape(t *testing.T) {
 		{"no_agent", &linkv1.SetLevel{StartId: testStartID, Level: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kind, err := runnerCommandKind(&linkv1.Command{Id: testCommandID, Action: &linkv1.Command_SetLevel{SetLevel: tc.level}})
 			if tc.valid && (err != nil || kind != runnerSetLevel) {
 				t.Fatalf("a valid SetLevel was refused: kind %d, %v", kind, err)

@@ -15,6 +15,7 @@ import (
 // once or denies it, also for an agent at Read only, and the answer reaches the agent as a message
 // instead of a command.
 func TestPersonalFileRequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var told []string
 	f.service.SetAgentMessages(func(_ context.Context, _ *store.Tx, _, agentID, _, text string) error {

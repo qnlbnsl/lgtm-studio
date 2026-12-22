@@ -11,8 +11,15 @@ import (
 )
 
 func TestImportClaimTakeover(t *testing.T) {
-	t.Run("stopped before review", func(t *testing.T) { testImportTakeover(t, true) })
-	t.Run("stopped after review", func(t *testing.T) { testImportTakeover(t, false) })
+	t.Parallel()
+	t.Run("stopped before review", func(t *testing.T) {
+		t.Parallel()
+		testImportTakeover(t, true)
+	})
+	t.Run("stopped after review", func(t *testing.T) {
+		t.Parallel()
+		testImportTakeover(t, false)
+	})
 }
 
 func testImportTakeover(t *testing.T, endedBeforeReview bool) {

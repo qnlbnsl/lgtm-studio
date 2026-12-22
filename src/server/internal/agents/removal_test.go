@@ -12,6 +12,7 @@ import (
 )
 
 func TestAgentRemovalProjection(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	machine, otherMachine := f.machine(t), f.machine(t)
 	working := f.lead(t, machine, "working", true)

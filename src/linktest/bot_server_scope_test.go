@@ -15,6 +15,7 @@ import (
 // The repository agent supplies a real client session. Starting it and enrolling the second
 // machine can take more than 20 seconds on a loaded host.
 func TestGitHubPushCredentialsStayWithTheMachinesFolder(t *testing.T) {
+	t.Parallel()
 	github := httptest.NewServer(new(s1RepoGitHub))
 	t.Cleanup(github.Close)
 	f := newS1RepoFixture(t, lifecycleOptions{server: func(opts *servertest.Options) {

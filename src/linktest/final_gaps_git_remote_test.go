@@ -14,6 +14,7 @@ import (
 // G6 pairs a server and client with a disposable bare repository and a stand-in agent.
 // The fixture may take over 20 seconds while it starts and describes that agent.
 func TestFinalGapsG6GitRemote(t *testing.T) {
+	t.Parallel()
 	f := newBotPaired(t)
 	if _, err := f.connections.ConnectGitHub(t.Context(), s1RepoKeyed(&webv1.ConnectGitHubRequest{Token: s1RepoGitHubToken})); err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 // Stage 1, part 3: a worker's start offers the tools of a worker, so the runner lists the tasks
 // of the board and the posts for it.
 func TestStartWorkerOffersWorkerTools(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	builder, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER,
 		Task: workerTestTask, Harness: "claude"})

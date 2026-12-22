@@ -14,6 +14,7 @@ import (
 // Stage 2, part 9, sprint D: the notices of the stall watch, and the replaced worker's task that
 // returns to the queue.
 func TestStallWatchNotices(t *testing.T) {
+	t.Parallel()
 	task := board.TaskRef{ID: "t1", Label: "1.2", Title: "Build the parser"}
 	for _, c := range []struct {
 		name  string

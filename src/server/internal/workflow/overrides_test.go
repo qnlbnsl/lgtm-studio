@@ -297,6 +297,7 @@ func wantRefusal(t *testing.T, what string, err error, code connect.Code, senten
 
 // ValidateWorkflow returns every problem of a workflow with its place, not only the first.
 func TestValidateWorkflowListsEveryProblem(t *testing.T) {
+	t.Parallel()
 	workflows := workflow.NewWorkflows(workflow.NewService(nil, workflow.New("", nil)), nil, nil)
 	w := named("")
 	w.Moves = append(w.Moves, &webv1.WorkflowMove{
@@ -323,6 +324,7 @@ func TestValidateWorkflowListsEveryProblem(t *testing.T) {
 // names the version it edited, a newer version refuses it, a restore is an ordinary save, the
 // last 20 versions are kept, and a deletion removes the file and its versions.
 func TestServiceOverrideVersions(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_service_overrides")
 	service := webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE
 
@@ -418,6 +420,7 @@ func TestServiceOverrideVersions(t *testing.T) {
 }
 
 func TestDeleteWorkflowReplayPreservesRecreatedOverride(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_delete_replay")
 	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE
 	if _, err := f.save(t, scope, "", 0, named("Original loop")); err != nil {
@@ -457,6 +460,7 @@ func TestDeleteWorkflowReplayPreservesRecreatedOverride(t *testing.T) {
 }
 
 func TestRepositoryOverrideStaysWithRepositoryProject(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_pinned_checkout")
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -510,6 +514,7 @@ UPDATE projects SET kind = 'repository', deleted = true, folder_id = 'f1', machi
 }
 
 func TestUnpinnedRepositoryKeepsItsCheckout(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_unpinned_checkout")
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO repository_folders VALUES ('f0', 'repo-one', 'machine-0', '/work/other')`)
@@ -558,6 +563,7 @@ func TestUnpinnedRepositoryKeepsItsCheckout(t *testing.T) {
 }
 
 func TestLegacyOverrideWithAmbiguousCheckout(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_legacy_checkout")
 	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
 	if _, err := f.save(t, scope, repoOne, 0, named("Legacy")); err != nil {
@@ -582,6 +588,7 @@ INSERT INTO repository_folders VALUES ('f0', 'repo-one', 'machine-0', '/work/oth
 }
 
 func TestDeleteWorkflowInterruptedVersionCleanup(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_interrupted_cleanup")
 	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
 	if _, err := f.save(t, scope, repoOne, 0, named("Original")); err != nil {
@@ -608,6 +615,7 @@ func TestDeleteWorkflowInterruptedVersionCleanup(t *testing.T) {
 }
 
 func TestDeleteWorkflowReplayCannotChangeCheckout(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_delete_checkout")
 	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
 	if _, err := f.save(t, scope, repoOne, 0, named("Original")); err != nil {
@@ -644,6 +652,7 @@ UPDATE projects SET kind = 'repository', folder_id = 'f0', machine_id = 'machine
 }
 
 func TestDeleteWorkflowLostMachineReply(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_delete_lost_reply")
 	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
 	request := &webv1.DeleteWorkflowRequest{Scope: scope, RepositoryId: proto.String(repoOne)}
@@ -703,6 +712,7 @@ FOR UPDATE NOWAIT`, deleteRequest.Header().Get(store.RequestKeyHeader), repoOne)
 // through its machine. It wins over the service's override for that repository only. "Check again"
 // (ListWorkflows) reads the file again. A machine that refuses or is offline changes nothing.
 func TestRepositoryOverrideThroughMachine(t *testing.T) {
+	t.Parallel()
 	f := newOverridesFixture(t, "workflow_repository_overrides")
 	repository := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
 	if _, err := f.save(t, webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE, "", 0, named("Service loop")); err != nil {

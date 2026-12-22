@@ -23,8 +23,14 @@ func realOnBothStores(t *testing.T, test func(*testing.T, *fixture)) {
 		f.hub.set(func(h *fakeHub) { h.next = realScan("1111111111111111111111111111111111111111") })
 		return f
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, real(newFixture(t))) })
-	t.Run("postgres", func(t *testing.T) { test(t, real(newPostgresFixture(t))) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, real(newFixture(t)))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, real(newPostgresFixture(t)))
+	})
 }
 
 // workerScan is the real fixture's scan with 96 more files of code under server/jobs/, so that the
@@ -68,6 +74,7 @@ func describeEvery(t *testing.T, f *fixture, agent string, paths []string) {
 }
 
 func TestAPlanThatMapsLittleCodeIsRefusedThenRepairedAndStaysCompleteAfterReopen(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, aPlanThatMapsLittleCodeIsRefusedThenRepaired)
 }
 
@@ -143,6 +150,7 @@ func aPlanThatMapsLittleCodeIsRefusedThenRepaired(t *testing.T, f *fixture) {
 }
 
 func TestFourRefusedPlansEndThePlanningAndKeepTheLastGoodMap(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, fourRefusedPlansEndThePlanning)
 }
 
@@ -233,6 +241,7 @@ func fourRefusedPlansEndThePlanning(t *testing.T, f *fixture) {
 }
 
 func TestAnEarlierGraphKeepsItsOwnDescriptionsAfterEvictionAndARollback(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, earlierGraphKeepsItsOwnDescriptions)
 }
 
@@ -324,6 +333,7 @@ func earlierGraphKeepsItsOwnDescriptions(t *testing.T, f *fixture) {
 }
 
 func TestDescriptionsFollowARenameAndLeaveWithADeletedFile(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, descriptionsFollowARenameAndLeaveWithADeletedFile)
 }
 
@@ -407,6 +417,7 @@ func descriptionsFollowARenameAndLeaveWithADeletedFile(t *testing.T, f *fixture)
 }
 
 func TestTheSharedSentenceRuleFoldsCaseBeyondASCII(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, func(t *testing.T, f *fixture) {
 		scan, _ := workerScan("1111111111111111111111111111111111111111")
 		f.hub.set(func(h *fakeHub) { h.next = scan })

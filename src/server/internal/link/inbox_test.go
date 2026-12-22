@@ -75,6 +75,7 @@ func reportAudit(t *testing.T, f *presenceFixture, want ...int64) {
 }
 
 func TestEventTable(t *testing.T) {
+	t.Parallel()
 	invalid := factsEvent(43, "has\x00zero")
 	unknown := &linkv1.Event{Number: 43}
 	unknown.ProtoReflect().SetUnknown([]byte{0x62, 0x00})
@@ -127,6 +128,7 @@ func TestEventTable(t *testing.T) {
 	installReportAudit(t, f)
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			stream := f.admit(t, m.ID, int64(i+1))
 			eventSQL(t, f, "UPDATE link_machines SET event_mark = $1 WHERE machine_id = $2", int64(tc.mark), m.ID)
 			eventSQL(t, f, "UPDATE machines SET facts = NULL, harnesses = NULL, harnesses_scanned = false WHERE id = $1", m.ID)
@@ -184,6 +186,7 @@ func TestEventTable(t *testing.T) {
 }
 
 func TestApplyNextEvent(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "contact")
 	f.approve(t, m.ID)
@@ -216,6 +219,7 @@ func TestApplyNextEvent(t *testing.T) {
 type eventCommitKey struct{}
 
 func TestEffectAndMarkCommitTogether(t *testing.T) {
+	t.Parallel()
 	atCommit := make(chan uint32, 1)
 	release, resume := storetest.Signal(t)
 	f := newPresenceFixture(t, func(cfg *pgxpool.Config) {
@@ -276,6 +280,7 @@ func TestEffectAndMarkCommitTogether(t *testing.T) {
 }
 
 func TestWaitingMachineFactsAndReadiness(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "waiting reports")
 	s := f.admit(t, m.ID, 1)
@@ -302,8 +307,10 @@ func TestWaitingMachineFactsAndReadiness(t *testing.T) {
 }
 
 func TestEventFormsOneLine(t *testing.T) {
+	t.Parallel()
 	for _, admissionFirst := range []bool{false, true} {
 		t.Run(fmt.Sprintf("admission first %t", admissionFirst), func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{1}, 32), "ordered event")
 			a := f.admit(t, m.ID, 1)
@@ -344,6 +351,7 @@ func TestEventFormsOneLine(t *testing.T) {
 }
 
 func TestHundredEventsInOrder(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "ordered reports")
 	a := f.admit(t, m.ID, 1)

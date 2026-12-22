@@ -26,6 +26,7 @@ import (
 )
 
 func TestOpenFrameDebugDoesNotLogConnectionToken(t *testing.T) {
+	// Serial. This case redirects the default logger.
 	const childOrigin = "LGTM_TEST_OPEN_FRAME_DEBUG_ORIGIN"
 	if url := os.Getenv(childOrigin); url != "" {
 		keys := fixtureKeysOf(t)

@@ -18,6 +18,7 @@ import (
 // TestBotIdentityMergeReview uses the repository agent and Projects calls to drive the real
 // outbox. The stand-in records the identities that open and merge the pull request.
 func TestBotIdentityMergeReview(t *testing.T) {
+	t.Parallel()
 	pulls := &mergeReviewGitHub{botGitHub: newBotGitHub(t)}
 	server := httptest.NewUnstartedServer(pulls)
 	var protocols http.Protocols

@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +35,7 @@ import (
 // everywhere else. Its lead tries to read the worker's file. Before any start, the probe and the
 // description left nothing behind.
 func TestIsolationFilesAndWrites(t *testing.T) {
+	t.Parallel()
 	const goal, task = "isolation files goal", "isolation files builder task"
 	const homeWrite, homeContents = "isolation-escape.txt", "the worker's home write\n"
 	f := newIsolationFixture(t, isolationBubblewrap(t))
@@ -190,6 +190,7 @@ func isolationGitKeys(t *testing.T, text string) []string {
 // lists only its own processes, cannot signal its keeper, and starts a background process in a new
 // process group, which a stop ends. After both starts end, both temporary folders are gone.
 func TestIsolationTempAndProcesses(t *testing.T) {
+	t.Parallel()
 	const goalA, goalB = "isolation first temp goal", "isolation second temp goal"
 	token := isolationToken(t)
 	shared := "/tmp/" + token + ".txt"
@@ -274,6 +275,7 @@ func requireIsolationProcesses(t *testing.T, list string) {
 // private network works refuses the fetch (rule 53), and only one whose private network is
 // "Missing" returns it (rules 24 and 57).
 func TestIsolationKeepsWorking(t *testing.T) {
+	t.Parallel()
 	const goal = "isolation keeps working goal"
 	token := isolationToken(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -346,6 +348,7 @@ func TestIsolationKeepsWorking(t *testing.T) {
 // the client fails with the reason of an unavailable isolation. After the program is restored and
 // a scan, "Resume" starts the agent.
 func TestIsolationRefused(t *testing.T) {
+	t.Parallel()
 	const goal = "isolation refused goal"
 	working := isolationBubblewrap(t)
 	program := filepath.Join(t.TempDir(), "bwrap")
@@ -378,7 +381,7 @@ func TestIsolationRefused(t *testing.T) {
 		t.Errorf("The refused probe shows the kind %s, want bubblewrap.", refused.GetKind())
 	}
 	name := ""
-	rows, _ := snapshot(t.Context(), f.page)
+	rows, _ := snapshot(t, f.page)
 	for _, row := range rows {
 		if row.GetId() == f.id {
 			name = row.GetName()
@@ -394,7 +397,7 @@ func TestIsolationRefused(t *testing.T) {
 
 	// Wait for the failed description before trying Resume so this checks the order of the refusals.
 	waitFor(t, sprintSixWait, "the harness description to fail after the refused probe", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -448,6 +451,7 @@ func TestIsolationRefused(t *testing.T) {
 // file system". The start carries the missing folder. An agent of another project gets "No such
 // file or directory". / and the home folder itself are refused.
 func TestIsolationReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	const goal, other = "isolation read-only goal", "isolation other project goal"
 	f := newIsolationFixture(t, isolationBubblewrap(t))
 	planted := filepath.Join(f.home, ".cargo", "isolation-cargo.txt")
@@ -502,6 +506,7 @@ func TestIsolationReadOnlyFolders(t *testing.T) {
 // TestIsolationStandIn proves the stand-in's step of part 12 without a sandbox, so that a paired
 // check that fails names the product and not the stand-in. It needs no database.
 func TestIsolationStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	token := isolationToken(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, token) }))

@@ -107,8 +107,10 @@ SELECT EXISTS (SELECT FROM agent_stop_intents i JOIN agents a ON a.id = i.agent_
 }
 
 func TestStallWatchReportsOnceWithoutProbing(t *testing.T) {
+	t.Parallel()
 	for _, on := range []bool{true, false} {
 		t.Run(map[bool]string{true: "On", false: "Off"}[on], func(t *testing.T) {
+			t.Parallel()
 			f := newWorkersFixture(t, 4)
 			installStallWatch(t, f, mockStallWatch(func(w *webv1.StallWatch) { w.On = on }))
 			lead := f.leadReport
@@ -157,6 +159,7 @@ SELECT count(*) FROM thread_items WHERE agent_id = $1 AND origin = 'notice' AND 
 // an agent whose program waits in a dialog of its terminal is not stalled, however long the dialog
 // stays open, and the silence counts again once the program works.
 func TestStallWatchSkipsATerminalDialog(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
@@ -187,6 +190,7 @@ func TestStallWatchSkipsATerminalDialog(t *testing.T) {
 // TestStallWatchReplacesWorker covers rule "A replacement": the second stall in a row with
 // replacement at 2 stops the worker, returns its task and tells the lead.
 func TestStallWatchReplacesWorker(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	events := installStallWatch(t, f, mockStallWatch(func(w *webv1.StallWatch) { w.WakeOnce, w.ReplaceAfter = false, 2 }))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
@@ -223,6 +227,7 @@ func TestStallWatchReplacesWorker(t *testing.T) {
 // TestStallWatchTriesAfterUsageLimit covers rule "A wait after a usage limit": the agent is tried
 // again after the wait, and stops after the last try.
 func TestStallWatchTriesAfterUsageLimit(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(func(w *webv1.StallWatch) { w.UsageWaitMinutes, w.UsageTries = 5, 1 }))
 	lead := f.leadReport
@@ -253,6 +258,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND number = $2 AND 
 // TestStallWatchRestartsAfterCrash covers rule "Restarts after a crash": a harness process that
 // dies is resumed once with one restart, and not a second time within the hour.
 func TestStallWatchRestartsAfterCrash(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
@@ -289,7 +295,9 @@ func TestStallWatchRestartsAfterCrash(t *testing.T) {
 // TestStallWatchAssignedWorkAndIdleTeams covers rules "Assigned work stalls" and "An idle team is
 // closed", over the tables of the Board part.
 func TestStallWatchAssignedWorkAndIdleTeams(t *testing.T) {
+	t.Parallel()
 	t.Run("AssignedWork", func(t *testing.T) {
+		t.Parallel()
 		f := newWorkersFixture(t, 4)
 		events := installStallWatch(t, f, mockStallWatch(nil))
 		worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
@@ -308,6 +316,7 @@ func TestStallWatchAssignedWorkAndIdleTeams(t *testing.T) {
 		}
 	})
 	t.Run("IdleTeam", func(t *testing.T) {
+		t.Parallel()
 		f := newWorkersFixture(t, 4)
 		events := installStallWatch(t, f, mockStallWatch(nil))
 		teamLead := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)
@@ -372,6 +381,7 @@ INSERT INTO task_events (task_id, number, kind, agent_id, by_owner) VALUES ($1, 
 }
 
 func TestImportVerificationKeepsIdleTeam(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	team := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)

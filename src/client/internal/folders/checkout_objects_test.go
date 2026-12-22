@@ -16,6 +16,7 @@ import (
 // through. The test machine's file systems report the type, so these cases hold before and
 // after the change; the change removes the reliance on the listed type.
 func TestCheckoutObjectFolderEntriesClassified(t *testing.T) {
+	t.Parallel()
 	notReadable := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE
 	for _, tc := range []struct {
 		name  string
@@ -37,6 +38,7 @@ func TestCheckoutObjectFolderEntriesClassified(t *testing.T) {
 		}},
 	} {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newCheckoutFixture(t)
 			root := f.repo(t, "checkout", "main")
 			f.commit(t, root, "root")

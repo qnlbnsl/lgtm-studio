@@ -12,6 +12,7 @@ import (
 )
 
 func TestAdmissionCommitPanicAllowsCommandsAfterReconnect(t *testing.T) {
+	t.Parallel()
 	var armed, panicked atomic.Bool
 	var admissionConn atomic.Pointer[pgx.Conn]
 	f := newServerStreamFixture(t, handshakeFixtureOptions{configure: func(cfg *pgxpool.Config) {

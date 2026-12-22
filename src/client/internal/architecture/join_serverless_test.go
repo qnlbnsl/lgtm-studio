@@ -62,6 +62,7 @@ func serverlessAddresses(routes []endpointAt) []string {
 // each other, and the bound on depth is far above the cycle, so only the guard can stop it. Each
 // route appears once.
 func TestServerlessInclusionsStopAtACycle(t *testing.T) {
+	t.Parallel()
 	config := &FileFacts{Mounts: []Mount{
 		{Name: ServerlessConfig, Import: MountLocal},
 		{Name: ServerlessInclude + "functions", Prefix: "./a.yml", Import: MountLocal},
@@ -82,6 +83,7 @@ func TestServerlessInclusionsStopAtACycle(t *testing.T) {
 // checkout, an absolute path, a symbolic link and a private file. A file inside the checkout is
 // read.
 func TestServerlessInclusionsStayInsideTheCheckout(t *testing.T) {
+	t.Parallel()
 	config := &FileFacts{Mounts: []Mount{{Name: ServerlessConfig, Import: MountLocal}}}
 	for _, target := range []string{"../outside.yml", "/etc/x.yml", "./linked.yml", "./secret.yml", "./inside.yml"} {
 		config.Mounts = append(config.Mounts, Mount{Name: ServerlessInclude + "functions", Prefix: target, Import: MountLocal})
@@ -104,6 +106,7 @@ func TestServerlessInclusionsStayInsideTheCheckout(t *testing.T) {
 // in its own values: they are read with the same guards against cycles and paths outside the
 // checkout.
 func TestServerlessInclusionsInsideAFunctionKeepTheGuards(t *testing.T) {
+	t.Parallel()
 	docs := map[string]string{
 		"serverless.yml": `functions:
   orders:

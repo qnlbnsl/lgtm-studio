@@ -8,6 +8,7 @@ import (
 )
 
 func TestShippedTestSettings(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name    string
 		markers []string
@@ -18,6 +19,7 @@ func TestShippedTestSettings(t *testing.T) {
 		{"other lockfiles", []string{"go.mod", "requirements.txt", "package.json", "playwright", "package-lock.json"}, []string{"go", "browser", "python"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			chosen, found, err := selectPreset(tt.markers)
 			if err != nil || found != (len(tt.want) > 0) {
 				t.Fatalf("preset found = %v, error = %v", found, err)

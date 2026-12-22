@@ -14,6 +14,7 @@ import (
 // change of run mode keeps a clean worktree as it is, its ignored files included, where an ordinary
 // stop removes it.
 func TestStopOfAChangeKeepsTheCheckout(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -53,6 +54,7 @@ func TestStopOfAChangeKeepsTheCheckout(t *testing.T) {
 // page's keys at once, waits while a turn runs, and at the program's idle moment reports CLOSING
 // and then ends the start as stopped.
 func TestCloseWhenIdleWaitsForTheIdleProgram(t *testing.T) {
+	t.Parallel()
 	f, started := newNativeCloseFixture(t)
 	closing := f.admit(t, closeWhenIdle("close-1"), nil)
 	refused := func() bool {
@@ -107,6 +109,7 @@ func TestCloseWhenIdleWaitsForTheIdleProgram(t *testing.T) {
 // TestCloseWhenIdleKeepsABusyProgram checks rule 6 on the client: a program that is not idle within
 // the limit keeps running, the keeper reports NOT_IDLE, and a page's keys reach it again.
 func TestCloseWhenIdleKeepsABusyProgram(t *testing.T) {
+	// Serial. This case changes the shared nativeCloseLimit setting.
 	limit := nativeCloseLimit
 	nativeCloseLimit = 300 * time.Millisecond
 	t.Cleanup(func() { nativeCloseLimit = limit })
@@ -134,6 +137,7 @@ func TestCloseWhenIdleKeepsABusyProgram(t *testing.T) {
 // TestCloseWhenIdleFailsOnAnACPStart checks that CloseWhenIdle answers failed for a start that is
 // not interactive and leaves it running.
 func TestCloseWhenIdleFailsOnAnACPStart(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	f := newRunnerFixture(t, build, 2, func(*Options) {})
 	dir := f.repo(t, "lead")

@@ -16,6 +16,7 @@ import (
 )
 
 func TestNativeGuardTerminalReceivesWindowSizeSignal(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_NATIVE_RESIZE_FIXTURE") == "1" {
 		updates := make(chan os.Signal, 1)
 		signal.Notify(updates, syscall.SIGWINCH)

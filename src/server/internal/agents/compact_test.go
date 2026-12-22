@@ -24,6 +24,7 @@ import (
 // does. A working agent is refused. A harness without a compaction command ends the turn with the
 // note that the compaction failed, and the agent becomes idle.
 func TestCompactAgent(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.idleLead(t, f.connected)
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
@@ -88,6 +89,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id = $1 AND turn = $2 AND ki
 }
 
 func TestRefusedCompactKeepsItsNoteAfterATerminalPrompt(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.idleLead(t, f.connected)
 	var turn uint64

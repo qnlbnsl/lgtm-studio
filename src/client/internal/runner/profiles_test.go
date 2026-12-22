@@ -19,6 +19,7 @@ import (
 // Rules 1 and 2 of stage 2, part 7: each harness has one profile, the empty name is Claude Code's,
 // and a harness without a profile is refused at every entry.
 func TestHarnessProfiles(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"claude", "codex"} {
 		if harnessProfileOf(name) == nil || harnessProfileOf(name).name != name || !knownHarness(name) || !KnownHarness(name) {
 			t.Fatalf("the harness %s has no profile", name)
@@ -68,6 +69,7 @@ func TestHarnessProfiles(t *testing.T) {
 // Rule 1: a third harness gets its own profile, never Claude Code's variables or session options.
 // The cheapest wrong profile, "every harness that is not Codex is Claude Code", fails here.
 func TestHarnessProfileHasNoFallback(t *testing.T) {
+	// Serial. This case changes the shared harnessProfiles setting.
 	profile := &harnessProfile{
 		name:       "stand-in",
 		levelModes: [5]string{"plan", "default", "autoEdit", "autoEdit", "yolo"},
@@ -111,6 +113,7 @@ func TestHarnessProfileHasNoFallback(t *testing.T) {
 // Rule 19: the variables of Antigravity's and Cursor's homes, keys and browser come only from the
 // client's launch, and agent_environment refuses their prefixes.
 func TestRefusedHarnessVariables(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"AGY_HOME", "XDG_DATA_HOME", "GEMINI_API_KEY", "GEMINI_CLI_HOME", "GOOGLE_APPLICATION_CREDENTIALS",
 		"GOOGLE_CLOUD_PROJECT", "CURSOR_API_KEY", "CURSOR_CONFIG_DIR", "XAI_API_KEY", "XDG_CONFIG_HOME"} {
 		if !config.RefusedAgentEnvironmentName(name) {
@@ -142,6 +145,7 @@ func TestRefusedHarnessVariables(t *testing.T) {
 // Rule 7: a pinned part may hold several members. Every listed member is stored and verified, a
 // member that is not listed is not stored, and a missing listed member fails the installation.
 func TestPartWithSeveralMembers(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -215,6 +219,7 @@ func TestPartWithSeveralMembers(t *testing.T) {
 // a start or a change of level to it is refused: a start's configuration refuses an empty mode, and
 // a change of level returns false for it. Read only still maps to read-only.
 func TestCodexOffersNoLevelThatAsksBeforeEveryChange(t *testing.T) {
+	t.Parallel()
 	if mode := harnessPermissionMode(codexHarness, linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE); mode != "" {
 		t.Fatalf("Codex maps \"Ask before every change\" to the mode %q, want none", mode)
 	}

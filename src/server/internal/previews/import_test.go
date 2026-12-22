@@ -13,13 +13,21 @@ import (
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 func TestManagedImportPreview(t *testing.T) {
-	t.Run("Connect", func(t *testing.T) { testManagedImportPreview(t, newFixture(t)) })
-	t.Run("Personal", func(t *testing.T) { testManagedImportPreview(t, personalPreviewFixture(t)) })
+	t.Parallel()
+	t.Run("Connect", func(t *testing.T) {
+		t.Parallel()
+		testManagedImportPreview(t, newFixture(t))
+	})
+	t.Run("Personal", func(t *testing.T) {
+		t.Parallel()
+		testManagedImportPreview(t, personalPreviewFixture(t))
+	})
 }
 
 func testManagedImportPreview(t *testing.T, f *fixture) {
@@ -155,9 +163,16 @@ func testManagedImportPreview(t *testing.T, f *fixture) {
 }
 
 func TestImportTeamBrowserAccess(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []string{"prepare", "manual"} {
-		t.Run("Connect/"+policy, func(t *testing.T) { testImportTeamBrowserAccess(t, newFixture(t), policy) })
-		t.Run("Personal/"+policy, func(t *testing.T) { testImportTeamBrowserAccess(t, personalPreviewFixture(t), policy) })
+		t.Run("Connect/"+policy, func(t *testing.T) {
+			t.Parallel()
+			testImportTeamBrowserAccess(t, newFixture(t), policy)
+		})
+		t.Run("Personal/"+policy, func(t *testing.T) {
+			t.Parallel()
+			testImportTeamBrowserAccess(t, personalPreviewFixture(t), policy)
+		})
 	}
 }
 
@@ -245,7 +260,7 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture, policy string) {
 	})
 	// An intermediate read of a still-starting preview must survive the
 	// store's error sanitization and keep waiting until cancellation.
-	waitCtx, cancel := context.WithTimeout(t.Context(), 550*time.Millisecond)
+	waitCtx, cancel := context.WithTimeout(t.Context(), testtime.Prompt(t, 550*time.Millisecond))
 	defer cancel()
 	if err := WaitImportLaunch(waitCtx, f.db, id, "builder", pending); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("startup wait ended before the next status", err)

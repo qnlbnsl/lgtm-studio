@@ -17,8 +17,10 @@ import (
 )
 
 func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
+	t.Parallel()
 	for _, observation := range []string{"matching", "missing", "different"} {
 		t.Run(observation, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			f.exec("ALTER TABLE repositories ADD COLUMN removed boolean NOT NULL DEFAULT false; CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer)")
 			f.exec("INSERT INTO link_connections VALUES($1,0,2)", machine)
@@ -104,8 +106,10 @@ func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
 }
 
 func TestGeneratedCommitMessageRetriesOnlyDefinitiveRefusals(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"quota", "disconnect"} {
 		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			f.exec("ALTER TABLE repositories ADD COLUMN removed boolean NOT NULL DEFAULT false; CREATE TABLE link_connections(machine_id text PRIMARY KEY,start_agent_policy_version integer,generate_text_policy_version integer)")
 			f.exec("INSERT INTO link_connections VALUES($1,0,2)", machine)

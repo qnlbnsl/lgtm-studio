@@ -12,6 +12,7 @@ import (
 )
 
 func TestRunActionQueuesOnceInTheCallingAgentsWorktree(t *testing.T) {
+	t.Parallel()
 	const path = ".github/workflows/check.yml"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
 	db := migrated.NewStore(t, "teams_run_action", teams.Migrations(), actions.Migrations())

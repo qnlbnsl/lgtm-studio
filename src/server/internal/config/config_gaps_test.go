@@ -17,8 +17,10 @@ func gapValues(t *testing.T) map[string]string {
 }
 
 func TestRemoteDatabaseHostLoadsWithVerifiedTLS(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{"db.example.test", "localhost", "LocalHost"} {
 		t.Run(host, func(t *testing.T) {
+			t.Parallel()
 			values := gapValues(t)
 			values["LGTM_POSTGRES_HOST"] = host
 			cfg := mustLoad(t, values)
@@ -41,6 +43,7 @@ func TestRemoteDatabaseHostLoadsWithVerifiedTLS(t *testing.T) {
 }
 
 func TestPGServiceIsRefused(t *testing.T) {
+	// Serial. The test changes the process environment.
 	// A real service file makes the driver accept the service, so that only the
 	// explicit check of the loader can refuse it.
 	file := filepath.Join(t.TempDir(), "pg_service.conf")
@@ -55,8 +58,10 @@ func TestPGServiceIsRefused(t *testing.T) {
 }
 
 func TestPublicURLIsDerivedOnlyFromALoopbackListener(t *testing.T) {
+	t.Parallel()
 	for _, listen := range []string{"0.0.0.0:8080", ":8080", "[::]:8080", "192.0.2.10:8080", "app.example.test:8080"} {
 		t.Run(listen, func(t *testing.T) {
+			t.Parallel()
 			values := gapValues(t)
 			values["LGTM_LISTEN_ADDR"] = listen
 			cfg := mustLoad(t, values)
@@ -78,6 +83,7 @@ func TestPublicURLIsDerivedOnlyFromALoopbackListener(t *testing.T) {
 }
 
 func TestNamedPipeAsPasswordFileIsRefusedWithoutBlocking(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "postgres.password")
 	if err := syscall.Mkfifo(path, 0o600); err != nil {
 		t.Skipf("this file system cannot make a named pipe: %v", err)

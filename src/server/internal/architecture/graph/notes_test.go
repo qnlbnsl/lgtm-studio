@@ -11,6 +11,7 @@ import (
 // and on its change only, that a card without a note shows none, and that a note of another task
 // does not apply.
 func TestEachChangedCardCarriesItsOwnNote(t *testing.T) {
+	t.Parallel()
 	since := strings.Repeat("e", 40)
 	g := recentWorkGraph(t, since, nil)
 	done, required := g.ChangeNoteProgress()
@@ -92,6 +93,7 @@ func TestEachChangedCardCarriesItsOwnNote(t *testing.T) {
 // TestCheckChangeNote checks what the server refuses in a note: an empty, short or long note, more
 // than two sentences, a copy of the task's words, a path outside the card, a secret and source.
 func TestCheckChangeNote(t *testing.T) {
+	t.Parallel()
 	g := recentWorkGraph(t, strings.Repeat("e", 40), nil)
 	target, why := g.ChangeNoteTarget("server/orders/store.go")
 	if why != "" {

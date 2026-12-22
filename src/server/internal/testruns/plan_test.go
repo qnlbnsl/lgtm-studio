@@ -72,6 +72,7 @@ func finishMeasuredPart(t *testing.T, f *fixture, machine string, part *linkv1.R
 }
 
 func TestPoolUsesMeasuredItemTimes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_measured_pool")
 	lister := f.addMachine(t, "alpha", "linux", "amd64", true)
 	source := poolSource(t, f)
@@ -100,6 +101,7 @@ func TestPoolUsesMeasuredItemTimes(t *testing.T) {
 }
 
 func TestChangedScopeExcludesUnmatchedLeg(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_pool_changed")
 	f.addMachine(t, "alpha", "linux", "amd64", true)
 	source := poolSource(t, f)
@@ -115,6 +117,7 @@ func TestChangedScopeExcludesUnmatchedLeg(t *testing.T) {
 }
 
 func TestFullRunProposesBudgetAndAppearsInTrend(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_pool_proposed_budget")
 	lister := f.addMachine(t, "alpha", "linux", "amd64", true)
 	source := poolSource(t, f)
@@ -142,6 +145,7 @@ func TestFullRunProposesBudgetAndAppearsInTrend(t *testing.T) {
 }
 
 func TestOwnerRunWaitsForItsOwnPackedSource(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_owner_pool_pack")
 	source := poolSource(t, f)
 	source.Commit = proto.String(strings.Repeat("b", 40))
@@ -198,6 +202,7 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 // packing's bytes differ: git archive stamps the time of the packing (rule 19). The run keeps the
 // stored byte count and digest, which the runners check (rule 21).
 func TestOwnerRunTakesAHeldTreeWithOtherBytes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_owner_pool_held")
 	source := poolSource(t, f)
 	source.Commit = proto.String(strings.Repeat("b", 40))
@@ -250,6 +255,7 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 }
 
 func TestOwnerPackingLink(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_owner_link")
 	cached := poolSource(t, f)
 	runner := f.addMachine(t, "alpha", "linux", "amd64", true)
@@ -302,6 +308,7 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 	}
 
 	t.Run("RegisteredFaultReport", func(t *testing.T) {
+		// Serial. The cases share a runner and its recorded work.
 		runID := startRun(t)
 		applyPacked(t, &linkv1.TestSourcePacked{
 			RunId: runID, Result: &linkv1.TestSourcePacked_Fault{Fault: linkv1.TestJobFault_TEST_JOB_FAULT_SOURCE_UNAVAILABLE},
@@ -312,6 +319,7 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 	})
 
 	t.Run("FolderFaults", func(t *testing.T) {
+		// Serial. The cases share a runner and its recorded work.
 		// Review m1 of issue 1718 and issue 2033: a source not packed from its attached folder keeps
 		// the reason that says which fault the folder has, and the run's account gives its sentence.
 		for _, tc := range []struct {
@@ -352,6 +360,7 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 		{"Upload", strings.Repeat("c", 40), "new source", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share a runner and its recorded work.
 			runID := startRun(t)
 			data := []byte(tc.data)
 			header := f.header(tc.tree, data)
@@ -393,14 +402,19 @@ SELECT folder_id, repository_id, machine_id, '/checkout' FROM projects WHERE id 
 }
 
 func TestLearnedMemoryAcrossRunners(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkLearnedMemory(t, newFixtureFromStore(t, db))
 	})
-	t.Run("Postgres", func(t *testing.T) { checkLearnedMemory(t, newFixture(t, "test_memory_dispatch")) })
+	t.Run("Postgres", func(t *testing.T) {
+		t.Parallel()
+		checkLearnedMemory(t, newFixture(t, "test_memory_dispatch"))
+	})
 }
 func checkLearnedMemory(t *testing.T, f *fixture) {
 	a := f.addMachine(t, "alpha", "linux", "amd64", true)
@@ -433,6 +447,7 @@ func checkLearnedMemory(t *testing.T, f *fixture) {
 }
 
 func TestMemoryPressureReassignsQueuedPart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_memory_moves")
 	a := f.addMachine(t, "alpha", "linux", "amd64", true)
 	b := f.addMachine(t, "beta", "linux", "amd64", true)
@@ -450,14 +465,19 @@ func TestMemoryPressureReassignsQueuedPart(t *testing.T) {
 }
 
 func TestContinuousMemoryPressure(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkMemoryWait(t, newFixtureFromStore(t, db))
 	})
-	t.Run("Postgres", func(t *testing.T) { checkMemoryWait(t, newFixture(t, "test_memory_wait")) })
+	t.Run("Postgres", func(t *testing.T) {
+		t.Parallel()
+		checkMemoryWait(t, newFixture(t, "test_memory_wait"))
+	})
 }
 
 func checkMemoryWait(t *testing.T, f *fixture) {

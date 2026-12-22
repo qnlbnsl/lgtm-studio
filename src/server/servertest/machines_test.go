@@ -21,12 +21,14 @@ var (
 )
 
 func TestMachinesFixtureClientsAndLink(t *testing.T) {
+	t.Parallel()
 	const password = "fake-machines-fixture-password"
 	s := servertest.Start(t, servertest.Options{Password: password})
 	session := lgtmv1connect.NewSessionServiceClient(s.HTTPClient, s.URL)
 	requireGetServer(t, session, false)
 
 	t.Run("Clients signs in through the fixture jar", func(t *testing.T) {
+		// Serial. The cases share a running server and its state.
 		clients := s.Clients(t)
 		if clients == nil {
 			t.Fatal("Clients did not return a ClientService client.")
@@ -45,6 +47,7 @@ func TestMachinesFixtureClientsAndLink(t *testing.T) {
 	})
 
 	t.Run("Link leaves the website cookie in the jar", func(t *testing.T) {
+		// Serial. The cases share a running server and its state.
 		// The jar must contain a live session even if the Clients assertion failed.
 		signInFixture(t, session, password)
 		link := s.Link()

@@ -26,6 +26,7 @@ type requestHookCall struct {
 // run; the card of a request at the end of the thread; and the calls of the registered hooks at a
 // turn's end, at a start's end with the reason, and for a kept start.
 func TestRequestAgentAndHooks(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	var calls []requestHookCall
@@ -126,6 +127,7 @@ func TestRequestAgentAndHooks(t *testing.T) {
 // for a request, and does once the worker no longer waits. The sweep asks about a wait within the
 // stall, so that a request answered within it counts as a wait too.
 func TestStallSkipsWaitingWorker(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	stalls := 0
@@ -167,6 +169,7 @@ func TestStallSkipsWaitingWorker(t *testing.T) {
 }
 
 func TestOwnerAnswerKeepsItsRequestCard(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	asker := f.idleLead(t, f.connected)
 	other := f.idleLead(t, f.connected)

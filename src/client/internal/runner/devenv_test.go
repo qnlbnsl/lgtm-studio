@@ -14,6 +14,7 @@ import (
 )
 
 func TestAgentCheckoutTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	// The tool probes use TMPDIR, while testing.T.TempDir prefers GOTMPDIR.
 	// Keep the synthetic installations under the same trusted parent.
 	tools := devtest.ToolDir(t)

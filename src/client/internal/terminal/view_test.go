@@ -12,13 +12,11 @@ import (
 )
 
 func TestCurrentStudioViewLifecycle(t *testing.T) {
+	t.Parallel()
 	m := newTestManager(t, t.TempDir())
 	const id = "view-1"
-	closeAll(t, m, id)
-	a, err := m.Open(t.Context(), id, t.TempDir(), 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+
+	a := openTestShell(t, m, id, t.TempDir())
 	defer a.Close()
 	rec, err := m.find(id)
 	if err != nil {

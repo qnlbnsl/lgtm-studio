@@ -21,6 +21,7 @@ import (
 // tools gets no server. Codex gets its instructions without Claude Code's option; its tools are checked by
 // TestCodexToolsSessionOptions of sprint 8.
 func TestToolsSessionOptions(t *testing.T) {
+	t.Parallel()
 	const instructions = "the builder's instructions"
 	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}}
 	var params struct {
@@ -96,6 +97,7 @@ func TestToolsSessionOptions(t *testing.T) {
 }
 
 func TestToolTicketRedemption(t *testing.T) {
+	t.Parallel()
 	const set = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 	r, err := New(t.Context(), Options{StateDir: t.TempDir(), RunID: "run", Limit: 1, toolsSocket: shortRunnerSocket(t),
 		Emit: func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil }})
@@ -171,6 +173,7 @@ func TestToolTicketRedemption(t *testing.T) {
 // when the adapter marks the tool as one of the server lgtm that the runner gave the session. A
 // title or a tool name alone never grants it.
 func TestToolsPermission(t *testing.T) {
+	t.Parallel()
 	const (
 		marked = `"_meta":{"claudeCode":{"mcpServer":{"name":"lgtm","source":"dynamic"}}}`
 		named  = `"_meta":{"claudeCode":{"toolName":"mcp__lgtm__start_worker"}},"title":"mcp__lgtm__start_worker"`
@@ -189,6 +192,7 @@ func TestToolsPermission(t *testing.T) {
 		{"server_not_given", nil, marked, "deny"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			answer := permissionAnswer(t, tc.tools, tc.toolCall)
 			if answer != tc.want {
 				t.Fatalf("the runner answered %q, want %q", answer, tc.want)
@@ -316,6 +320,7 @@ func (h *mcpHarness) call(tool string, arguments map[string]any) (text string, i
 // runner sends it to the link with the agent, the start and the run of that secret. A refusal
 // reaches the agent as an error. A call after the start ended never reaches the link.
 func TestToolsRelay(t *testing.T) {
+	t.Parallel()
 	const agent, start = "agent-1", "start-1"
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{WorkerId: "worker-1", Name: "Builder 1"}}},

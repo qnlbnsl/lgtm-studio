@@ -50,10 +50,12 @@ func instructionsStart(text string) *linkv1.StartAgent {
 func noInstructionsGap(int) time.Duration { return time.Millisecond }
 
 func TestSprint7FetchInstructions(t *testing.T) {
+	t.Parallel()
 	const text = "You are a builder. Build the task you are given."
 	unavailable := connect.NewError(connect.CodeUnavailable, errors.New("not yet"))
 
 	t.Run("matching text after passing refusals", func(t *testing.T) {
+		t.Parallel()
 		caller := &fakeInstructions{replies: []fakeInstructionsReply{
 			{err: unavailable},
 			{err: connect.NewError(connect.CodeUnauthenticated, errors.New("waiting for welcome"))},
@@ -74,6 +76,7 @@ func TestSprint7FetchInstructions(t *testing.T) {
 	})
 
 	t.Run("no hash fetches nothing", func(t *testing.T) {
+		t.Parallel()
 		caller := &fakeInstructions{replies: []fakeInstructionsReply{{text: text}}}
 		got, err := fetchInstructions(t.Context(), caller, &linkv1.StartAgent{AgentId: "agent-1"}, "start-1", noInstructionsGap)
 		if err != nil || got != "" || caller.calls() != 0 {
@@ -95,6 +98,7 @@ func TestSprint7FetchInstructions(t *testing.T) {
 	}
 	for name, tc := range failures {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			caller := &fakeInstructions{replies: []fakeInstructionsReply{tc.reply}}
 			_, err := fetchInstructions(t.Context(), caller, tc.request, "start-1", noInstructionsGap)
 			if startupReason(err) != linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING {
@@ -107,6 +111,7 @@ func TestSprint7FetchInstructions(t *testing.T) {
 	}
 
 	t.Run("no caller", func(t *testing.T) {
+		t.Parallel()
 		_, err := fetchInstructions(t.Context(), nil, instructionsStart(text), "start-1", noInstructionsGap)
 		if startupReason(err) != linkv1.AgentReportReason_AGENT_REPORT_REASON_INSTRUCTIONS_MISSING {
 			t.Fatal("a start with a hash and no caller must fail with instructions missing")
@@ -114,6 +119,7 @@ func TestSprint7FetchInstructions(t *testing.T) {
 	})
 
 	t.Run("start limit ends the attempts", func(t *testing.T) {
+		t.Parallel()
 		caller := &fakeInstructions{replies: []fakeInstructionsReply{{err: unavailable}}}
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
@@ -128,6 +134,7 @@ func TestSprint7FetchInstructions(t *testing.T) {
 }
 
 func TestSprint7InstructionsGap(t *testing.T) {
+	t.Parallel()
 	if instructionsGap(0) != instructionsFirstGap || instructionsGap(1) != 2*instructionsFirstGap ||
 		instructionsGap(100) != instructionsLastGap {
 		t.Fatal("the gaps must double from the first gap up to the last gap")

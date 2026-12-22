@@ -32,6 +32,7 @@ import (
 //     agents are failed with "machine restarted" and carry lost_at, and the failure remains on
 //     the board, as in sprint 9.
 func TestSurvivalMachineRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("Resumed", parallel(func(t *testing.T) { testSurvivalMachineRestart(t, true) }))
 	t.Run("SignedOut", parallel(func(t *testing.T) { testSurvivalMachineRestart(t, false) }))
 }

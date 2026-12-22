@@ -47,6 +47,7 @@ func get(t *testing.T, handler http.Handler, method, path string) *http.Response
 }
 
 func TestRoutesServeTheScriptAndTheProgramsItChecks(t *testing.T) {
+	t.Parallel()
 	folder := fillFolder(t)
 	installer, err := Load(folder, nil)
 	if err != nil {
@@ -117,6 +118,7 @@ func TestRoutesServeTheScriptAndTheProgramsItChecks(t *testing.T) {
 }
 
 func TestLoadRefusesAnIncompleteFolder(t *testing.T) {
+	t.Parallel()
 	for _, missing := range []string{Programs[1], Templates[0], ScriptSource} {
 		folder := fillFolder(t)
 		if err := os.Remove(filepath.Join(folder, missing)); err != nil {
@@ -136,6 +138,7 @@ func TestLoadRefusesAnIncompleteFolder(t *testing.T) {
 }
 
 func TestInstallerVersionPinsTheFilledScript(t *testing.T) {
+	t.Parallel()
 	folder := fillFolder(t)
 	load := func() *Installer {
 		t.Helper()
@@ -187,6 +190,7 @@ func TestInstallerVersionPinsTheFilledScript(t *testing.T) {
 // The server serves the bytes it checked at start, and never a file that a link names (review
 // round 1 of issue 1661).
 func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
+	t.Parallel()
 	folder := fillFolder(t)
 	elsewhere := filepath.Join(t.TempDir(), "secret")
 	if err := os.WriteFile(elsewhere, []byte("not for download\n"), 0o644); err != nil {

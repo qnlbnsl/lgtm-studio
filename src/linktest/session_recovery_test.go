@@ -52,6 +52,7 @@ func (r *relay) GetSessionBackup(ctx context.Context, req *connect.Request[linkv
 }
 
 func TestNativeRecoveryAfterDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	src, dst := f.addMachine(t, "Travel", false), f.addMachine(t, "Desk", false)
 	f.setAccepted(t, signInTokenA)

@@ -35,6 +35,7 @@ func revisionFourStart() *linkv1.Command {
 }
 
 func TestRevisionFourCommandShapes(t *testing.T) {
+	t.Parallel()
 	if linkRevision != 6 {
 		t.Fatalf("the client speaks revision %d, want 6", linkRevision)
 	}
@@ -126,6 +127,7 @@ func revisionFourReports(run string) map[string]*linkv1.Event {
 }
 
 func TestRevisionFourReportShapes(t *testing.T) {
+	t.Parallel()
 	valid := revisionFourReports(sprint5ID(12))
 	for name, event := range valid {
 		if !isUnnumberedReport(event) {
@@ -169,6 +171,7 @@ func TestRevisionFourReportShapes(t *testing.T) {
 }
 
 func TestRevisionFourFilter(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets(sprint5ScreeningValue)
 	reports := revisionFourReports(sprint5ID(12))
@@ -200,6 +203,7 @@ func TestRevisionFourFilter(t *testing.T) {
 // A Steer reaches the runner like a prompt, and its MessageDelivered is numbered before the
 // command's result.
 func TestRevisionFourSteerDispatch(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newSprint5Peer(t)
 		store := mustCreate(t, f.opts.Folder, StoreOptions{})

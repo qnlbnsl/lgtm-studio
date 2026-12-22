@@ -15,6 +15,7 @@ import (
 )
 
 func TestEditsPreserveOverridesAndLegacySettings(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	v := view(t, s, serviceScope())
 	lead := proto.CloneOf(v.SuggestedUpdates[0])
@@ -51,6 +52,7 @@ func TestEditsPreserveOverridesAndLegacySettings(t *testing.T) {
 	}
 }
 func TestPreviewEvidenceChangesAndFillRace(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, serviceScope())
 	inventory := s.options.Inventory
@@ -95,6 +97,7 @@ func TestPreviewEvidenceChangesAndFillRace(t *testing.T) {
 	s.options.Inventory = inventory
 }
 func TestDependentWatchUpdatesAfterRepositoryEdit(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -139,6 +142,7 @@ func TestDependentWatchUpdatesAfterRepositoryEdit(t *testing.T) {
 	<-done
 }
 func TestRepositoryPreviewRejectsUnrelatedProject(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	err := db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
 		_, e := s.View(ctx, tx, &v1.WatchModelDefaultsRequest{Scope: scopePB("repository", "other"), PreviewProjectId: proto.String("project")})
@@ -150,6 +154,7 @@ func TestRepositoryPreviewRejectsUnrelatedProject(t *testing.T) {
 }
 
 func TestModelDefaultsReplayDoesNotWriteTwice(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, projectScope())
 	r := connect.NewRequest(&v1.SetModelDefaultsRequest{
@@ -168,8 +173,10 @@ func TestModelDefaultsReplayDoesNotWriteTwice(t *testing.T) {
 }
 
 func TestChangedInheritedListAndProfileEvidence(t *testing.T) {
+	t.Parallel()
 	for _, which := range []string{"inherited", "list", "profile"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
 			s, _ := fixture(t)
 			v := view(t, s, projectScope())
 			r := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: projectScope(), BaseRevision: v.Local.Revision, PreviewSources: v.Sources, Edits: []*v1.ModelDefaultsEdit{emptyLead()}})
@@ -194,6 +201,7 @@ func TestChangedInheritedListAndProfileEvidence(t *testing.T) {
 	}
 }
 func TestDirectCallsRequireUserAuthority(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, serviceScope())
 	s.options.Authorize = nil

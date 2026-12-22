@@ -20,6 +20,7 @@ import (
 // repository with its own file uses that file, a project of another repository uses the server's
 // file, and GetWorkflow names the source and the file of each.
 func TestWorkflowsFolderReachesProjects(t *testing.T) {
+	t.Parallel()
 	cfg, obs := appConfig(t)
 	cfg.WorkflowsFolder = t.TempDir()
 	own, other := projectTestID(t), projectTestID(t)

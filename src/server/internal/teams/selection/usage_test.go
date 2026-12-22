@@ -18,6 +18,7 @@ func (b blockedModels) Blocks(_ time.Time, model string) bool { return slices.Co
 // The candidates of a harness are the registry's entries in order, a named effort in place of each
 // entry's effort, and the adapter's default last. A named model is the only candidate.
 func TestCandidates(t *testing.T) {
+	t.Parallel()
 	registry, err := Parse([]byte(testRegistry))
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestCandidates(t *testing.T) {
 // an offered candidate makes the walk usage-limited; with nothing offered it is unavailable. An
 // unknown account excludes nothing.
 func TestChoose(t *testing.T) {
+	t.Parallel()
 	candidates := []Candidate{{"claude", "opus", "xhigh"}, {"claude", "sonnet", "high"}, {"claude", "", ""}}
 	all := func(Candidate) bool { return true }
 	notSonnet := func(c Candidate) bool { return c.Model != "sonnet" }
@@ -63,6 +65,7 @@ func TestChoose(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, outcome := Choose(candidates, now, c.offered, c.account)
 			if got != c.want || outcome != c.outcome {
 				t.Fatalf("Choose returned %v (%d), want %v (%d).", got, outcome, c.want, c.outcome)
@@ -74,6 +77,7 @@ func TestChoose(t *testing.T) {
 // A fallback list holds at most eight supported harnesses without repeats and without the named
 // one, and never comes with a named model or effort.
 func TestValidFallbacks(t *testing.T) {
+	t.Parallel()
 	supported := func(h string) bool { return h == "claude" || h == "codex" }
 	cases := []struct {
 		name      string

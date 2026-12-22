@@ -13,6 +13,7 @@ import (
 // This follows the runner's launch into the sandbox's actual home mount. No sandbox program
 // needs to run to reproduce two agents reading and changing the same backing file.
 func TestAgentSandboxHomesArePrivateAndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	checkout := filepath.Join(layout.home, "work")
 	if err := os.Mkdir(checkout, 0o700); err != nil {
@@ -55,6 +56,7 @@ func TestAgentSandboxHomesArePrivateAndSurviveRestart(t *testing.T) {
 	}
 	for _, harness := range []string{codexHarness, claudeHarness, cursorHarness, antigravityHarness, "other-harness"} {
 		t.Run(harness, func(t *testing.T) {
+			// Serial. The parent closes the checkout when it returns.
 			_, other := launchHome("agent-2-"+harness, "start-2-"+harness, harness, linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
 			if data, err := os.ReadFile(filepath.Join(other, "conversation")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("another agent sees agent one's home file: %q, %v", data, err)
@@ -76,6 +78,7 @@ func TestAgentSandboxHomesArePrivateAndSurviveRestart(t *testing.T) {
 }
 
 func TestCodexAgentHomesKeepSignInLinksAndConversationAfterRestart(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	fetcher := &signInFetcherDouble{reply: codexSessionReply(codexTestSession("initial"), 1)}
 	newRunner := func() *Runner { return &Runner{opts: Options{StateDir: state, SignIns: fetcher}} }

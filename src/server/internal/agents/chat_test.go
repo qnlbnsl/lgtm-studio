@@ -51,8 +51,10 @@ func (f *workersFixture) chatStart(t *testing.T, req *webv1.CreateChatRequest, i
 }
 
 func TestChatLaunchAndResume(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_REPOSITORY, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_GLOBAL} {
 		t.Run(scope.String(), func(t *testing.T) {
+			t.Parallel()
 			f, account := chatFixture(t, 8)
 			parent := f.leadReport
 			req := &webv1.CreateChatRequest{Scope: scope, Text: "What are the available checks?"}
@@ -132,6 +134,7 @@ func TestChatLaunchAndResume(t *testing.T) {
 }
 
 func TestChatCapacityAndIsolation(t *testing.T) {
+	t.Parallel()
 	f, account := chatFixture(t, 1)
 	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Hello"}
 	if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatCapacity) {
@@ -156,13 +159,21 @@ func TestChatCapacityAndIsolation(t *testing.T) {
 // Use the production account revision and dispatch checks. The only account
 // data here is a synthetic harness description. No token material is needed.
 func TestChatManagedAccountDispatch(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_GLOBAL, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_REPOSITORY} {
-		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope, false, false) })
-		t.Run(scope.String()+"_explicit", func(t *testing.T) { testOwnerDefaultChat(t, scope, true, false) })
+		t.Run(scope.String(), func(t *testing.T) {
+			t.Parallel()
+			testOwnerDefaultChat(t, scope, false, false)
+		})
+		t.Run(scope.String()+"_explicit", func(t *testing.T) {
+			t.Parallel()
+			testOwnerDefaultChat(t, scope, true, false)
+		})
 	}
 }
 
 func TestStudioWorkspaceChat(t *testing.T) {
+	t.Parallel()
 	testOwnerDefaultChat(t, webv1.ChatScope_CHAT_SCOPE_REPOSITORY, true, true)
 }
 
@@ -290,6 +301,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspa
 }
 
 func TestChatScopeBoundaries(t *testing.T) {
+	t.Parallel()
 	f, account := chatFixture(t, 4)
 	req := &webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Hello", ProjectId: f.leadReport.project}
 	if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errGlobalChatAction) {
@@ -325,10 +337,12 @@ func TestChatScopeBoundaries(t *testing.T) {
 // The inventory is synthetic. A chat gets a fresh policy assignment even when
 // the parent predates the policy, and the replacement must keep the same model.
 func TestChatGovernedProject(t *testing.T) {
+	t.Parallel()
 	testGovernedChatResume(t, false)
 }
 
 func TestChatGovernedRepositoryReauthentication(t *testing.T) {
+	t.Parallel()
 	testGovernedChatResume(t, true)
 }
 
@@ -509,6 +523,7 @@ func (f *workersFixture) checkChatMissingAuthority(t *testing.T, id, start strin
 		{"empty selection", "UPDATE model_policy_agent_selections SET selection='' WHERE agent_id=$1 AND start_id=$2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			starts := len(f.resumeStarts(t, f.connected))
 			err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 				tag, err := tx.Exec(ctx, tc.query, id, start)

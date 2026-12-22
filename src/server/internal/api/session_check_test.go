@@ -125,6 +125,7 @@ func requireOriginResponse(t *testing.T, header http.Header, origin string) {
 }
 
 func TestBrowserOriginGate(t *testing.T) {
+	t.Parallel()
 	const browserOrigin = "http://localhost:18787"
 	probe := &sessionProbe{}
 	handler := api.NewHandler(api.Options{
@@ -149,6 +150,7 @@ func TestBrowserOriginGate(t *testing.T) {
 		{"unknown procedure", browserOrigin, "/lgtm.v1.SessionService/Missing", "POST", "content-type", http.StatusForbidden},
 	} {
 		t.Run("preflight/"+tc.name, func(t *testing.T) {
+			// Serial. The cases share the session handler and its probes.
 			req := httptest.NewRequest(http.MethodOptions, tc.procedure, nil)
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Access-Control-Request-Method", tc.method)
@@ -190,6 +192,7 @@ func TestBrowserOriginGate(t *testing.T) {
 	}
 
 	t.Run("denied actual calls", func(t *testing.T) {
+		// Serial. The cases share the session handler and its probes.
 		for _, tc := range []struct {
 			name, contentType, version string
 			origins                    []string
@@ -204,6 +207,7 @@ func TestBrowserOriginGate(t *testing.T) {
 			{"missing protocol version", "application/json", "", []string{"https://outside.example.test"}, "", false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the session handler and its probes.
 				body := `{"password":"unused"}`
 				if tc.name == "denial before decoding" {
 					body = "{"
@@ -241,6 +245,7 @@ func TestBrowserOriginGate(t *testing.T) {
 	}
 
 	t.Run("allowed actual calls", func(t *testing.T) {
+		// Serial. The cases share the session handler and its probes.
 		for _, procedure := range []string{webrpc.SessionServiceSignInProcedure, webrpc.SessionServiceSignOutProcedure} {
 			req := jsonProcedure(t, procedure, "{}")
 			req.Header.Set("Origin", browserOrigin)
@@ -263,6 +268,7 @@ func TestBrowserOriginGate(t *testing.T) {
 	})
 
 	t.Run("public Connect unary requires version", func(t *testing.T) {
+		// Serial. The cases share the session handler and its probes.
 		req := jsonProcedure(t, webrpc.SessionServiceSignInProcedure, "{}")
 		req.Header.Del("Connect-Protocol-Version")
 		res := serveRequest(handler, req)
@@ -304,6 +310,7 @@ func (p *clientProbe) WatchClients(ctx context.Context, _ *connect.Request[webv1
 }
 
 func TestProtectedStreamAndProtocolCodes(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	verifier := verifierOf(t, token)
@@ -324,6 +331,7 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 		{"gRPC-Web", []connect.ClientOption{connect.WithGRPCWeb()}},
 	} {
 		t.Run(transport.name, func(t *testing.T) {
+			// Serial. The cases share the session handler and its probes.
 			client := webrpc.NewClientServiceClient(server.Client(), server.URL, transport.options...)
 			for _, tc := range []struct {
 				name    string
@@ -337,6 +345,7 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 				{"valid", []string{cookie}, true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					// Serial. The cases share the session handler and its probes.
 					beforeUnary, beforeWatch := probe.unaryCalls.Load(), probe.watchCalls.Load()
 					unary := connect.NewRequest(&webv1.ApproveClientRequest{})
 					unary.Header()["Cookie"] = tc.cookies
@@ -385,6 +394,7 @@ func TestProtectedStreamAndProtocolCodes(t *testing.T) {
 	}
 
 	t.Run("store errors are sanitized", func(t *testing.T) {
+		// Serial. The cases share the session handler and its probes.
 		breakSessionReads(t, fixture.observer)
 		client := webrpc.NewClientServiceClient(server.Client(), server.URL, connect.WithProtoJSON())
 		req := connect.NewRequest(&webv1.ApproveClientRequest{})

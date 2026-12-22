@@ -43,6 +43,7 @@ jobs:
 // The check starts a server and a client and runs the pinned runner once, so it can take longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestStageTwoRestFCheckoutUsesTheLocalWorktree(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 

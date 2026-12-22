@@ -173,6 +173,7 @@ func clonedRefusal(operation, command string, refusal linkv1.CloneRefusal) *link
 // TestTrackAndUntrackRepository checks tracking by link, the match of an equal remote, and the
 // refusals of untracking.
 func TestTrackAndUntrackRepository(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 
 	repository := f.track(t, "https://example.test/owner/notes.git", "track-notes")
@@ -233,6 +234,7 @@ SELECT EXISTS (SELECT FROM repositories WHERE id = $1)
 // TestSetUpRepository checks a set-up from its call through the clone's report to the start of
 // the repository's agent, and the refusals and failures on the way.
 func TestSetUpRepository(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-tool").GetId()
 
@@ -317,6 +319,7 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 // is stored, and the set-up stays failed with the reason until the agent starts on the folder (m6
 // of the conformance review of repositories in full).
 func TestSetUpRepositoryAgentRefused(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-refused").GetId()
 	f.setUp(t, repository, "setup-refused")
@@ -347,6 +350,7 @@ func TestSetUpRepositoryAgentRefused(t *testing.T) {
 // agent, and the repository's agent starts later on the folder with CreateProject of the kind
 // repository.
 func TestSetUpRepositoryWithoutAnAgent(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-agentless").GetId()
 	bare := func(key string, edit func(*webv1.SetUpRepositoryRequest)) operationResult {
@@ -415,6 +419,7 @@ SELECT lead_agent_id FROM projects WHERE repository_id = $1 AND kind = 'reposito
 // TestTrackedRepositoryRemoval checks that a machine's removal keeps a tracked repository, fails
 // its running set-up, and archives the repository project of a main checkout on the machine.
 func TestTrackedRepositoryRemoval(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	repository := f.track(t, setupLink, "track-removal").GetId()
 	f.setUp(t, repository, "setup-removal")
@@ -452,6 +457,7 @@ func TestTrackedRepositoryRemoval(t *testing.T) {
 // whose agent is refused for its level still stores its folder and fails the set-up with the
 // reason, so that its report is never stuck.
 func TestSetUpRepositoryChecksTheLevelBeforeTheClone(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}, "claude": {1, 2, 3, 4, 5}}
 	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE

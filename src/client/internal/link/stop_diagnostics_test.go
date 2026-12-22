@@ -16,6 +16,7 @@ import (
 // An unsafe client.db ends the client with a line that names what is wrong with the file, not
 // with the bare line of a plain store failure (issue 1696).
 func TestRunNamesAnUnsafeStoreFile(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		dials := countRecoveryDials(t)
@@ -52,6 +53,7 @@ func TestRunNamesAnUnsafeStoreFile(t *testing.T) {
 // A failed runner shutdown does not hide the store's fault of the same stop: the log names both,
 // and the returned error keeps both (issue 1792).
 func TestRunnerStopFailureKeepsTheStoreFault(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newSprint5InventoryFixture(t, nil)
 		f.seed(t, fixtureFactsPayload(t, "saved"))

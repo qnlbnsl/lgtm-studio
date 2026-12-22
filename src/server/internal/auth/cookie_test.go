@@ -13,6 +13,7 @@ import (
 const cookieToken = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" // 43 characters
 
 func TestCookieAttributes(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name     string
 		mode     CookieMode
@@ -27,6 +28,7 @@ func TestCookieAttributes(t *testing.T) {
 	}
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
 			if m.mode.Name != m.wantName || m.mode.Secure != m.secure || m.mode.SameSite != m.sameSite {
 				t.Fatalf("the fixture mode %+v does not match the specified names", m.mode)
 			}
@@ -116,6 +118,7 @@ func TestCookieAttributes(t *testing.T) {
 	}
 
 	t.Run("emits only the named cookie", func(t *testing.T) {
+		t.Parallel()
 		if a, b := SessionCookie(cookieToken, secureMode), SessionCookie(cookieToken, crossSiteMode); a == nil || b == nil || a.Name == b.Name {
 			t.Errorf("the two HTTPS modes share one cookie name")
 		}
@@ -131,6 +134,7 @@ func cookieRequest(lines ...string) *http.Request {
 }
 
 func TestReadsOneCanonicalCookie(t *testing.T) {
+	t.Parallel()
 	const other = "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	cases := []struct {
 		name  string
@@ -174,6 +178,7 @@ func TestReadsOneCanonicalCookie(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, ok := ReadCookie(cookieRequest(c.lines...), c.mode)
 			if ok != c.ok || got != c.want {
 				t.Errorf("ReadCookie = %q, %v, want %q, %v", got, ok, c.want, c.ok)
@@ -182,6 +187,7 @@ func TestReadsOneCanonicalCookie(t *testing.T) {
 	}
 
 	t.Run("cross-site cookie on an Origin-less native call", func(t *testing.T) {
+		t.Parallel()
 		policy := mustPolicy(t, "http://127.0.0.1:8787", nil)
 		r := cookieRequest("__Host-lgtm_cross_site_session=" + cookieToken)
 		mode, err := policy.Check(r)

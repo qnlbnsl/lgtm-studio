@@ -12,6 +12,7 @@ import (
 )
 
 func TestWorkflowCompatibilityQueuesCancelsAndRetries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pl := place{repositoryID: "r1"}
 	files := []*linkv1.ActionFile{
@@ -89,6 +90,7 @@ func TestWorkflowCompatibilityQueuesCancelsAndRetries(t *testing.T) {
 }
 
 func TestWorkflowCompatibilityCarriesPullRequestChanges(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pl := place{projectID: "p1"}
 	f.step(f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
