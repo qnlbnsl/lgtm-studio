@@ -3324,6 +3324,15 @@ The check now opens that branch in a temporary worktree for the owner's edit.
 It checks that the refreshed lead receives the edited drawing before capturing the screens again.
 It does not block the move.
 
+## 2524. The chat permissions check failed before the project lead could plan a sprint
+
+Found on 2026-12-21 by the PostgreSQL teams tests. State: fixed in `src/server/internal/teams/chat_tool_boundaries_test.go`.
+The test enabled repository tools with stand-in tables that lacked `projects.import_status` and `agents.session_id`.
+The archived Import lead check reads both columns before dispatching a tool.
+The fixture now includes both columns.
+In Personal and Connect modes, only the project lead can plan a sprint for a work project.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
