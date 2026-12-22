@@ -25,6 +25,7 @@ func requestAskedEvent(permission *linkv1.PermissionAsked) *linkv1.Event {
 // reports RequestAsked and RequestClosed within the contract's bounds (s1-int-client, item 1). The
 // filter masks a display text and leaves out a key that holds a secret.
 func TestRequestReportsPassTheLink(t *testing.T) {
+	t.Parallel()
 	const secret = "sk-test-0123456789abcdef"
 	filter := NewOutgoingFilter()
 	filter.AddSecrets(secret)
@@ -42,6 +43,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 	}
 
 	t.Run("a command with its folder", func(t *testing.T) {
+		t.Parallel()
 		report := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
 			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Title: "Run the tests", Preview: "go test",
 			Subject: &linkv1.PermissionAsked_Command{Command: "TOKEN=" + secret + " go test ./..."},
@@ -54,6 +56,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		}
 	})
 	t.Run("a command that screening changed is not whole", func(t *testing.T) {
+		t.Parallel()
 		// Review round 2 of issue 1904: the runner marked both commands whole, and only the one
 		// that screening left unchanged stays whole.
 		changed := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
@@ -72,6 +75,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		}
 	})
 	t.Run("keys that hold a secret are left out", func(t *testing.T) {
+		t.Parallel()
 		report := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
 			Action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, Title: "Run",
 			Subject: &linkv1.PermissionAsked_Command{Command: "make"}, Folder: proto.String("/work/" + secret),
@@ -95,6 +99,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		}
 	})
 	t.Run("a long title is cut", func(t *testing.T) {
+		t.Parallel()
 		permission := screened(t, requestAskedEvent(&linkv1.PermissionAsked{
 			Action: linkv1.RequestAction_REQUEST_ACTION_TOOL, Title: strings.Repeat("t", 600),
 			Subject: &linkv1.PermissionAsked_Tool{Tool: &linkv1.RequestTool{Server: "github", Name: "create_issue"}},
@@ -104,6 +109,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		}
 	})
 	t.Run("a mode request and a question", func(t *testing.T) {
+		t.Parallel()
 		screened(t, requestAskedEvent(&linkv1.PermissionAsked{
 			Action: linkv1.RequestAction_REQUEST_ACTION_MODE, Title: "Leave plan mode", Preview: "1. Build it.",
 			Choices: []*linkv1.RequestChoice{
@@ -119,6 +125,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		screened(t, question)
 	})
 	t.Run("a withdrawal", func(t *testing.T) {
+		t.Parallel()
 		closed := screened(t, &linkv1.Event{HappenedAt: timestamppb.New(tNow), Report: &linkv1.Event_RequestClosed{
 			RequestClosed: &linkv1.RequestClosed{AgentId: testAgentID, StartId: testStartID, RunId: testRunID, Request: 4},
 		}}).GetRequestClosed()
@@ -156,6 +163,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 		}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if tc.event.GetRequestAsked() != nil && tc.event.GetRequestAsked().GetPermission() == nil &&
 				tc.event.GetRequestAsked().GetQuestion() == nil {
 				tc.event.GetRequestAsked().Body = nil
@@ -170,6 +178,7 @@ func TestRequestReportsPassTheLink(t *testing.T) {
 // TestResumeWithoutTurnIsAdmitted checks that the link admits a start with an empty goal only as a
 // resume that writes no message (s1-int-client, item 7).
 func TestResumeWithoutTurnIsAdmitted(t *testing.T) {
+	t.Parallel()
 	start := func(goal string, resume *string, opening uint64) *linkv1.Command {
 		return &linkv1.Command{Id: testCommandID, Action: &linkv1.Command_StartAgent{StartAgent: &linkv1.StartAgent{
 			AgentId: testAgentID, Harness: "claude", ResolvedPath: "/work/repo", Goal: goal, ResumeSessionId: resume,
@@ -189,6 +198,7 @@ func TestResumeWithoutTurnIsAdmitted(t *testing.T) {
 		{"a blank goal on a resume", start("  ", session, 0), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kind, err := runnerCommandKind(tc.cmd)
 			if tc.valid && (err != nil || kind != runnerStart) {
 				t.Fatalf("a valid start was refused: kind %d, %v", kind, err)

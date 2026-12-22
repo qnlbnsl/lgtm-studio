@@ -11,6 +11,7 @@ import (
 )
 
 func TestContinuationRetainsAuthorityAndChecksActualAccount(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	var binding *v1.ModelContinuationBinding
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -55,6 +56,7 @@ func TestContinuationRetainsAuthorityAndChecksActualAccount(t *testing.T) {
 }
 
 func TestObservationBlocksAndMatchingReportCannotRecover(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	var r *v1.ModelResolution
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -86,6 +88,7 @@ func TestObservationBlocksAndMatchingReportCannotRecover(t *testing.T) {
 }
 
 func TestCompletionRequiresObservationAndExactTask(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	var r *v1.ModelResolution
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -118,6 +121,7 @@ func TestCompletionRequiresObservationAndExactTask(t *testing.T) {
 }
 
 func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	_ = s
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -145,6 +149,7 @@ func TestClientPolicyCapabilitiesAreIndependent(t *testing.T) {
 }
 
 func TestContinuationRequiresVerifiedProcess(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		r, err := s.ResolveInTx(ctx, tx, ResolveRequest{Request: md.Request{ProjectID: "project", Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, RunMode: "acp"}, LaunchID: "launch", AssignmentID: "assignment"})
@@ -169,6 +174,7 @@ func TestContinuationRequiresVerifiedProcess(t *testing.T) {
 }
 
 func TestGovernedNativePlacement(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	s.options.RequireClientPolicy = true
 	s.options.Inventory = func(context.Context, Querier) (Inventory, error) {
@@ -193,6 +199,7 @@ func TestGovernedNativePlacement(t *testing.T) {
 }
 
 func TestNativeObservationAcceptsOnlyVerifiedHarnessAliases(t *testing.T) {
+	t.Parallel()
 	s := New(Options{})
 	for i, m := range s.list.Models {
 		if m.Canonical == "gpt-6.1-sol" {
@@ -212,6 +219,7 @@ func TestNativeObservationAcceptsOnlyVerifiedHarnessAliases(t *testing.T) {
 }
 
 func TestVersionedAliasObservation(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	r := &v1.ModelResolution{Id: "resolution", AttemptId: "attempt", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: &v1.ModelPlacement{MachineId: "machine", SignInId: "account", CredentialRevision: 1, RunMode: "acp"}}
 	approved, ok := s.catalog().AdvertisedIdentity(r.Selection.Harness, "", r.Selection.ModelId)

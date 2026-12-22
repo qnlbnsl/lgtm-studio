@@ -13,6 +13,7 @@ import (
 // The tests of this file close points 1 to 3 of issue 1649.
 
 func TestOriginWrapperRefusesAnotherOrigin(t *testing.T) {
+	t.Parallel()
 	first, second := &probe{}, &probe{}
 	firstOrigin := startPlain(t, "tcp4", "127.0.0.1:0", first)
 	secondOrigin := startPlain(t, "tcp4", "127.0.0.1:0", second)
@@ -49,6 +50,7 @@ func TestOriginWrapperRefusesAnotherOrigin(t *testing.T) {
 // A redirect inside the same origin is returned, not followed, so the redirect rule holds without
 // the origin wrapper.
 func TestRedirectInsideTheOriginIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	var targets atomic.Int32
 	origin := startPlain(t, "tcp4", "127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/target" {
@@ -79,6 +81,7 @@ func TestRedirectInsideTheOriginIsNotFollowed(t *testing.T) {
 }
 
 func TestTransportHasNoProxy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		origin string
 		pin    []byte
@@ -99,6 +102,7 @@ func TestTransportHasNoProxy(t *testing.T) {
 
 // A party that has the server's certificate and not its private key does not pass the pin.
 func TestStolenCertificateSendsNothing(t *testing.T) {
+	t.Parallel()
 	key, thief := newKey(t), newKey(t)
 	p := &probe{}
 	origin := startTLS(t, [][]byte{selfSigned(t, validSpec(key))}, thief, p)
@@ -106,6 +110,7 @@ func TestStolenCertificateSendsNothing(t *testing.T) {
 }
 
 func TestLeafWithoutHTTP2IsRefused(t *testing.T) {
+	t.Parallel()
 	key := newKey(t)
 	leaf, err := x509.ParseCertificate(selfSigned(t, validSpec(key)))
 	if err != nil {
@@ -125,6 +130,7 @@ func TestLeafWithoutHTTP2IsRefused(t *testing.T) {
 }
 
 func TestHostNamesAreBounded(t *testing.T) {
+	t.Parallel()
 	label := strings.Repeat("a", 63)
 	long := strings.Repeat(label+".", 4)[:253]
 	accepted := map[string]string{

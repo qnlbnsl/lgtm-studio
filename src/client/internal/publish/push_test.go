@@ -17,6 +17,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+func TestMain(m *testing.M) {
+	os.Exit(testgit.WithEmptyHome(m.Run))
+}
+
 func fixtureGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -37,9 +41,6 @@ func fixtureGit(t *testing.T, dir string, args ...string) string {
 
 func pushFixture(t *testing.T) (string, string) {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home)
 	checkout := t.TempDir()
 	remote := t.TempDir()
 	fixtureGit(t, remote, "init", "--bare")
@@ -52,6 +53,7 @@ func pushFixture(t *testing.T) (string, string) {
 }
 
 func TestMachinePushAndNonFastForward(t *testing.T) {
+	t.Parallel()
 	checkout, remote := pushFixture(t)
 	request := &linkv1.PushBranch{Branch: "main", RemoteBranch: "topic"}
 	credentials := &linkv1.GetPushTokenResponse{MachineCredentials: true}
@@ -76,6 +78,7 @@ func TestMachinePushAndNonFastForward(t *testing.T) {
 }
 
 func TestConfiguredSSHSigningAndPublishedMapping(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("GIT_AUTHOR_DATE", "2002-03-04T05:06:07-06:00")
 	t.Setenv("GIT_COMMITTER_DATE", "2003-04-05T06:07:08+02:00")
 	checkout, remote := pushFixture(t)
@@ -112,6 +115,7 @@ func TestConfiguredSSHSigningAndPublishedMapping(t *testing.T) {
 }
 
 func TestGitHubRateLimitWaitEndsThePush(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-push-token" {
 			t.Error("The request did not use the installation token.")
@@ -135,6 +139,7 @@ func TestGitHubRateLimitWaitEndsThePush(t *testing.T) {
 }
 
 func TestGitHubRawChangesKeepModesAndDeletion(t *testing.T) {
+	t.Parallel()
 	checkout, _ := pushFixture(t)
 	if err := os.WriteFile(filepath.Join(checkout, "remove"), []byte("old"), 0600); err != nil {
 		t.Fatal(err)
@@ -167,6 +172,7 @@ func fixtureGitPath(t *testing.T) string {
 }
 
 func TestGitHubGitPushUsesTheStandInAndBasicAuthorization(t *testing.T) {
+	// Serial. This case changes the process environment.
 	checkout, _ := pushFixture(t)
 	fixtureGit(t, checkout, "remote", "set-url", "origin", "https://github.com/owner/repo.git")
 	var delivered = make(chan string, 1)
@@ -212,6 +218,7 @@ func TestGitHubGitPushUsesTheStandInAndBasicAuthorization(t *testing.T) {
 }
 
 func TestGitHubPublishesTheTreeAndMappedParents(t *testing.T) {
+	t.Parallel()
 	checkout, _ := pushFixture(t)
 	parent := fixtureGit(t, checkout, "rev-parse", "HEAD")
 	tree := fixtureGit(t, checkout, "rev-parse", "HEAD^{tree}")
@@ -233,6 +240,7 @@ func TestGitHubPublishesTheTreeAndMappedParents(t *testing.T) {
 		{"unverified", tipTree, "GitHub did not sign the commit: unsigned.", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (blob, checkout).
 			requests := make(chan string, 3)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]json.RawMessage
@@ -305,6 +313,7 @@ func TestGitHubPublishesTheTreeAndMappedParents(t *testing.T) {
 // only the Git command that reaches the remote, through a pipe, and never an argument, the
 // environment or the remote's address.
 func TestScopedCredentialStaysOutOfTheEnvironment(t *testing.T) {
+	t.Parallel()
 	checkout, _ := pushFixture(t)
 	fixtureGit(t, checkout, "remote", "set-url", "origin", "https://github.com/owner/repo.git")
 	const token = "ghu_scopedTokenForOnePush"

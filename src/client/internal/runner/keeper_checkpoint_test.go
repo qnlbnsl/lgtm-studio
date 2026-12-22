@@ -15,6 +15,7 @@ import (
 // the step of its own runner before the keeper. Issue 1865: the keeper gave its runner no
 // checkpoint, so a held before-prompt-write never reached the test and the prompt went out at once.
 func TestKeeperRelaysCheckpointToClient(t *testing.T) {
+	t.Parallel()
 	f := newKeeperFixture(t, acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay"))
 	type reached struct {
 		agent, start string

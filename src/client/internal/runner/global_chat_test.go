@@ -26,6 +26,7 @@ func globalChatRequest() *linkv1.StartAgent {
 }
 
 func TestGlobalChatRequiresIsolationBeforeSignIn(t *testing.T) {
+	t.Parallel()
 	for _, iso := range []*Isolation{nil, NewIsolation(t.Context(), IsolationOptions{StandIn: true})} {
 		r := &Runner{opts: Options{Isolation: iso, StateDir: t.TempDir()}}
 		for _, id := range []string{"first", "resume"} {
@@ -46,8 +47,10 @@ func TestGlobalChatRequiresIsolationBeforeSignIn(t *testing.T) {
 }
 
 func TestGlobalChatRejectsRedirectedOrOccupiedScratch(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"parent", "directory", "repository", "instructions"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			state := t.TempDir()
 			scratch := globalScratchPath(state, runnerAgent, testGlobalChatID)
 			switch kind {
@@ -79,6 +82,7 @@ func TestGlobalChatRejectsRedirectedOrOccupiedScratch(t *testing.T) {
 }
 
 func TestGlobalChatSandboxExcludesOwnerAndRepository(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home, ClientProgram: "/usr/bin/true"})
 	iso.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Program: "/bin/sh", Nested: []string{codexHarness}})
@@ -158,6 +162,8 @@ func TestGlobalChatSandboxExcludesOwnerAndRepository(t *testing.T) {
 	}
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestGlobalChatLaunchAndResume(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the fixture uses Linux bubblewrap")
@@ -238,6 +244,7 @@ func TestGlobalChatLaunchAndResume(t *testing.T) {
 }
 
 func TestGlobalChatExpiredBeforeAdmission(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home})
 	iso.record(sandbox.Result{State: sandbox.StateWorks, Program: "/bin/sh", Kind: sandbox.KindBubblewrap})
@@ -254,6 +261,7 @@ func TestGlobalChatExpiredBeforeAdmission(t *testing.T) {
 }
 
 func TestGlobalChatCannotChangeScopeAtHandover(t *testing.T) {
+	t.Parallel()
 	start := globalChatRequest()
 	record := guardJournal{AgentID: start.AgentId, GlobalChatID: start.ChatId}
 	if !record.matchesChatScope(start) {
@@ -288,6 +296,7 @@ func architectureChatRequest() *linkv1.StartAgent {
 // of 2026-12-15): the Architecture tool set is accepted. Every other tool set is refused, and so
 // is every change that would give the agent a folder, a level above read-only or a terminal.
 func TestArchitectureChatStartValidation(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{claudeHarness, codexHarness} {
 		request := architectureChatRequest()
 		request.Harness = harness
@@ -352,6 +361,7 @@ func TestArchitectureChatStartValidation(t *testing.T) {
 // TestArchitectureChatKeepsScopeAtHandover checks that a replayed start or a handover cannot give
 // an ordinary global chat the Architecture tools, and cannot take them from the dedicated agent.
 func TestArchitectureChatKeepsScopeAtHandover(t *testing.T) {
+	t.Parallel()
 	plain, architecture := globalChatRequest(), architectureChatRequest()
 	plainRecord := guardJournal{AgentID: plain.AgentId, GlobalChatID: plain.ChatId}
 	architectureRecord := guardJournal{AgentID: plain.AgentId, GlobalChatID: plain.ChatId, ArchitectureTools: true}
@@ -381,6 +391,7 @@ func TestArchitectureChatKeepsScopeAtHandover(t *testing.T) {
 // server. The dedicated Architecture agent's chat has exactly the tool server of its start: the
 // client program in the role tools on the socket that the sandbox shows.
 func TestArchitectureChatGuardLaunch(t *testing.T) {
+	t.Parallel()
 	if !nativeAgentExecution {
 		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
 	}
@@ -480,6 +491,7 @@ func TestArchitectureChatGuardLaunch(t *testing.T) {
 // runner, directly and in a keeper: the start is admitted, its tool server is granted, the guard
 // accepts the launch, and the system sandbox shows the tool socket to the read-only chat.
 func TestArchitectureChatLaunch(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the fixture uses Linux bubblewrap")
 	}
@@ -492,6 +504,7 @@ func TestArchitectureChatLaunch(t *testing.T) {
 	for _, kept := range []bool{false, true} {
 		name := map[bool]string{false: "direct", true: "keeper"}[kept]
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			fetcher := &signInFetcherDouble{}
 			home := t.TempDir()
 			f := newRunnerFixture(t, build, 1, func(opts *Options) {

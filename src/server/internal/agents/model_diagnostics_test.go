@@ -6,6 +6,7 @@ import (
 )
 
 func TestWorkerDiagnosticsCoverEveryRejection(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for value, name := range webv1.ModelRejectionCode_name {
 		if value == 0 {

@@ -27,6 +27,7 @@ import (
 // as the automatic merge of fix sprints and the nightly full run on. The lead's start carries the
 // account that pushes for the project.
 func TestProjectSettingsOfSprintB(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -59,6 +60,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	branch := f.projectRecord(t, s, id).GetBranch()
 
 	t.Run("NameAndGoal", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := &webv1.UpdateProjectRequest{ProjectId: id, Name: proto.String("  Billing export  "), Goal: proto.String("Export invoices as CSV.")}
 		result := runProjectCall(t.Context(), s.UpdateProject, msg, "rename")
 		reply, ok := result.reply.(*webv1.UpdateProjectResponse)
@@ -91,6 +93,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	})
 
 	t.Run("Settings", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		as := webv1.GithubAs_GITHUB_AS_BOT
 		want := &webv1.ProjectSettings{
 			AgentReview: proto.Bool(false), FullRounds: proto.Uint32(2), StuckPoints: proto.Uint32(40),
@@ -119,6 +122,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	// The owner's choice of "As you go" in the Extras step of the Import center is a setting of an import
 	// project, and no other kind of project can hold it.
 	t.Run("ImportAsYouGo", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		on := &webv1.ProjectSettings{AutoMergeFix: true, NightlyFullRun: true, ImportExtras: &webv1.ImportExtras{}}
 		requireOperationRefusal(t, runProjectCall(t.Context(), s.SetProjectSettings,
 			&webv1.SetProjectSettingsRequest{ProjectId: id, Settings: on}, "as-you-go-work"), connect.CodeInvalidArgument,
@@ -141,6 +145,7 @@ func TestProjectSettingsOfSprintB(t *testing.T) {
 	})
 
 	t.Run("RestoreAndDelete", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		requireOperationRefusal(t, runProjectCall(t.Context(), s.DeleteProject, &webv1.DeleteProjectRequest{ProjectId: id}, "delete-active"),
 			connect.CodeFailedPrecondition, "Only an archived project can be deleted.")
 		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET archived = true WHERE id = $1", id)

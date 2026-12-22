@@ -34,6 +34,7 @@ const (
 // from an answer that also answers the project's waiting requests and later ones, the refusal of
 // a command with a shell operator, the switch of standing rules, and a denying rule that wins.
 func TestRequestGateAndRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	worker := f.agent(t, lead.id, levelReadOnly)
@@ -109,6 +110,7 @@ func TestRequestGateAndRules(t *testing.T) {
 // sweep counts a worker's silence is a wait as well, and one that closed before it is not. The
 // sweep then counts a worker's silence from the owner's answer.
 func TestWaitingAfterAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	id := f.ask(t, lead, 1, command("make release"))
@@ -128,6 +130,7 @@ func TestWaitingAfterAnswer(t *testing.T) {
 // within the level, a question's answers, the refusals of AnswerRequest, and the settlement of
 // the command.
 func TestAnswerRequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 
@@ -214,6 +217,7 @@ func TestAnswerRequest(t *testing.T) {
 // end of a start after a restart of the client, a kept start, and the removal of a machine. The
 // watch's snapshot holds the open requests and the closed ones.
 func TestClosingRequests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	withdrawn := f.ask(t, lead, 1, command("a 1"))
@@ -263,6 +267,7 @@ func TestClosingRequests(t *testing.T) {
 }
 
 func TestRequestWithdrawalRejectsLateCardAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	id := f.ask(t, lead, 1, command("make check"))
@@ -286,6 +291,7 @@ func TestRequestWithdrawalRejectsLateCardAnswer(t *testing.T) {
 // request as allowed by the owner, with no command for the runner, and a card's answer after it is
 // refused as an answer to a request that no longer waits. A report of another run changes nothing.
 func TestTerminalAnswerClosesTheRequestAsTheOwnersAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	for _, tc := range []struct {

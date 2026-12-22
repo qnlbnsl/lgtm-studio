@@ -10,6 +10,7 @@ import (
 // superuser, and no other account can change it. A folder that another account can write lets that
 // account rename the journal's folder and put a record of its own in its place.
 func TestGuardJournalChecksEveryFolderAbove(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	stateDir := filepath.Join(root, "state")
 	if err := os.Mkdir(stateDir, 0o700); err != nil {
@@ -30,6 +31,7 @@ func TestGuardJournalChecksEveryFolderAbove(t *testing.T) {
 		{"folder above the state folder", root},
 	} {
 		t.Run(exposed.name, func(t *testing.T) {
+			// Serial. Each case changes permissions above the same journal.
 			// The mode is set here, after the umask, so that the group and others can write.
 			if err := os.Chmod(exposed.folder, 0o777); err != nil {
 				t.Fatal("expose the folder of the fixture")

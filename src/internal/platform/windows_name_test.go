@@ -6,6 +6,7 @@ import (
 )
 
 func TestWindowsName(t *testing.T) {
+	t.Parallel()
 	// A non-BMP character uses two units of the Windows name limit.
 	pairs := strings.Repeat("🙂", 127)
 	for _, name := range []string{"entry", "My Docs", ".github", "é.txt", "auxiliary", "COM10", pairs + "x"} {

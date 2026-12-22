@@ -16,11 +16,13 @@ import (
 )
 
 func TestReadImportExtras(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "teams_import_extras", projects.Migrations(), agents.Migrations(), teams.Migrations())
 	checkReadImportExtras(t, db)
 }
 
 func TestReadImportExtrasSQLite(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
 	if err != nil {
 		t.Fatal(err)

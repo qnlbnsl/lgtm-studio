@@ -25,6 +25,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sysinfo"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
@@ -38,6 +39,7 @@ const (
 )
 
 func TestLookAtFolderLifecycle(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	t.Run("waiting_then_approved_and_retried_on_new_stream", testFolderRetryAcrossStreams)
 	t.Run("second_expiry_check", testFolderExpiryBeforeWorker)
 	t.Run("busy_folder_does_not_block_scan", testFolderSlotAlongsideScan)
@@ -50,14 +52,18 @@ func TestLookAtFolderLifecycle(t *testing.T) {
 }
 
 func TestLookAtFolderEventBudget(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	limits := readFolderLinkLimits(t)
 	t.Run("numbered_exact_limit_with_full_send_window", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		testNumberedFolderEvent(t, limits, 0)
 	})
 	t.Run("numbered_one_byte_over", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		testNumberedFolderEvent(t, limits, 1)
 	})
 	t.Run("full_buffer_keeps_watermark", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		testFullFolderBuffer(t, false)
 	})
 	for _, extra := range []int{0, 1} {
@@ -65,9 +71,13 @@ func TestLookAtFolderEventBudget(t *testing.T) {
 		if extra == 1 {
 			name = "command_one_byte_over"
 		}
-		t.Run(name, func(t *testing.T) { testFolderCommandSize(t, limits, extra) })
+		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
+			testFolderCommandSize(t, limits, extra)
+		})
 	}
 	t.Run("outer_read_and_send_cap", func(t *testing.T) {
+		t.Parallel()
 		testFolderOuterMessageSize(t, limits.messageBytes)
 	})
 }
@@ -400,6 +410,7 @@ func watchFolderDataHandoffs(t *testing.T) <-chan struct{} {
 }
 
 func testFolderRetryAcrossStreams(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		f := newFolderPeer(t, 1, 1)
 		starts := observeFolderStarts(f)
@@ -486,6 +497,7 @@ func testFolderRetryAcrossStreams(t *testing.T) {
 }
 
 func testFolderExpiryBeforeWorker(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		// Move the authenticated clock to the expiry during the start-receipt write.
 		folder, _ := newState(t)
@@ -547,6 +559,7 @@ func testFolderExpiryBeforeWorker(t *testing.T) {
 }
 
 func testFolderSlotAlongsideScan(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		f := newFolderPeer(t, 1, 0)
 		// Let the startup scan block. The concurrent command scan can complete.
@@ -588,6 +601,7 @@ func testFolderSlotAlongsideScan(t *testing.T) {
 }
 
 func testFolderTimeoutOffline(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		f := newFolderPeer(t, 1, 0)
 		expiring, running := folderTestCommand(1), folderTestCommand(2)
@@ -649,7 +663,10 @@ func testFolderTimeoutOffline(t *testing.T) {
 	})
 }
 
-func testFolderTimeoutWhenFull(t *testing.T) { testFullFolderBuffer(t, true) }
+func testFolderTimeoutWhenFull(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
+	testFullFolderBuffer(t, true)
+}
 
 func testFullFolderBuffer(t *testing.T, timeout bool) {
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
@@ -704,6 +721,7 @@ func testFullFolderBuffer(t *testing.T, timeout bool) {
 }
 
 func testFolderRetiredReadLimit(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		f := newFolderPeer(t, 1, 0)
 		starts := observeFolderStarts(f)
@@ -748,6 +766,7 @@ func testFolderRetiredReadLimit(t *testing.T) {
 }
 
 func testFolderUncertainCommit(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		f := newFolderPeer(t, 1, 0)
 		cmd := folderTestCommand(1)
@@ -775,6 +794,7 @@ func testFolderUncertainCommit(t *testing.T) {
 }
 
 func TestAfterFolderReport(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 		const oldInventory = "1.0.0"
 		const newInventory = "2.0.0"
@@ -900,7 +920,7 @@ func TestAfterFolderReport(t *testing.T) {
 
 func readInterruptedFolderWatermark(t *testing.T, path string, cmd *linkv1.Command, reportNumber uint64, version string) uint64 {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{ReadOnly: true})
 	if err != nil {
 		t.Fatal("the stopped run did not release its database")
 	}
@@ -939,6 +959,7 @@ func folderInventoryHasVersion(event *linkv1.Event, version string) bool {
 }
 
 func testFolderRefusalsAndFilter(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, tc := range []struct {
 		name   string
 		secret string
@@ -967,6 +988,7 @@ func testFolderRefusalsAndFilter(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 				f := newFolderPeer(t, 1, 0)
 				starts := observeFolderStarts(f)
@@ -1013,8 +1035,10 @@ func testFolderRefusalsAndFilter(t *testing.T) {
 }
 
 func testInvalidFolderOperation(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, mode := range []string{"invalid", "known_unsafe", "operation_becomes_unsafe", "command_becomes_unsafe"} {
 		t.Run(mode, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			withFolderInspector(t, func(t *testing.T, calls <-chan *folderReadCall) {
 				f := newFolderPeer(t, 1, 0)
 				f.opts.Filter = NewOutgoingFilter()

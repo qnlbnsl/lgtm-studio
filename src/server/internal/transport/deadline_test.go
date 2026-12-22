@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func deadlineServer(t *testing.T, handler http.Handler, window int) (*http.Client, string) {
@@ -112,6 +114,7 @@ func awaitBlockedSend(t *testing.T, done <-chan blockedSendResult, within time.D
 }
 
 func TestDeadlineEndsBlockedStream(t *testing.T) {
+	t.Parallel()
 	const timeout = 200 * time.Millisecond
 	res, done := blockedDeadlineServer(t, timeout, t.Context())
 	result := awaitBlockedSend(t, done, 2*time.Second)
@@ -124,6 +127,7 @@ func TestDeadlineEndsBlockedStream(t *testing.T) {
 }
 
 func TestDeadlineClearedAfterSend(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -132,6 +136,7 @@ func TestDeadlineClearedAfterSend(t *testing.T) {
 		{"callback error", errors.New("The first callback failed after writing.")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			next := make(chan struct{})
 			finished := make(chan [2]error, 1)
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +196,7 @@ func TestDeadlineClearedAfterSend(t *testing.T) {
 }
 
 func TestSendNeedsTheMiddleware(t *testing.T) {
+	t.Parallel()
 	called := false
 	err := Send(t.Context(), func() error { called = true; return nil })
 	if !errors.Is(err, ErrNoDeadline) || called {
@@ -216,6 +222,7 @@ func (w *callbackWriter) SetWriteDeadline(deadline time.Time) error {
 }
 
 func TestSendWaitsForCallback(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		w := &callbackWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{}), make(chan time.Time, 8)}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -272,14 +279,16 @@ func TestSendWaitsForCallback(t *testing.T) {
 }
 
 func TestSendEndsOnCancel(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	_, done := blockedDeadlineServer(t, 10*time.Second, ctx)
 	start := time.Now()
 	cancel()
-	result := awaitBlockedSend(t, done, 300*time.Millisecond)
-	if elapsed := result.ended.Sub(start); elapsed < 0 || elapsed > 300*time.Millisecond {
-		t.Fatalf("The send returned %v after cancellation, want within 300 milliseconds.", elapsed)
+	limit := testtime.Prompt(t, 300*time.Millisecond)
+	result := awaitBlockedSend(t, done, limit)
+	if elapsed := result.ended.Sub(start); elapsed < 0 || elapsed > limit {
+		t.Fatalf("The send returned %v after cancellation, want within %v.", elapsed, limit)
 	}
 
 	if !errors.Is(result.laterErr, context.Canceled) || result.laterCalled {

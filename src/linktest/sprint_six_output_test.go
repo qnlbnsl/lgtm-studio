@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,6 +24,7 @@ import (
 // OlderPages carries 1,300 items through the link. On 2026-11-30 with the race detector it reached
 // its first page after 28 seconds, most of them spent by 1,298 tool calls crossing the link.
 func TestSprintSixOutput(t *testing.T) {
+	t.Parallel()
 	t.Run("LongToolOutput", parallel(testSprintSixLongToolOutput))
 	t.Run("OlderPages", parallel(testSprintSixOlderPages))
 	t.Run("FolderReplaced", parallel(testSprintSixFolderReplaced))
@@ -124,7 +124,7 @@ func testSprintSixLongToolOutput(t *testing.T) {
 		t.Fatal("The tool call did not record the size of its whole output.")
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := fixtureContext(t, 30*time.Second)
 	defer cancel()
 	whole, err := f.agents.GetToolOutput(ctx, connect.NewRequest(&webv1.GetToolOutputRequest{AgentId: lead, Item: call.GetNumber()}))
 	if err != nil {
@@ -161,7 +161,7 @@ func testSprintSixOlderPages(t *testing.T) {
 		return sprintFiveIdle(agent) && agent.ActiveTurn == nil
 	})
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := fixtureContext(t, 30*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: lead}))
 	if err != nil || !watch.Receive() || watch.Msg().GetAll() == nil {

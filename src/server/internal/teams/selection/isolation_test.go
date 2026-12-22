@@ -8,6 +8,7 @@ import (
 
 // A Seatbelt probe must explicitly support external isolation to replace Codex's nested sandbox.
 func TestIsolationAllows(t *testing.T) {
+	t.Parallel()
 	notNested := &linkv1.Isolation{State: linkv1.IsolationState_ISOLATION_STATE_WORKS}
 	nested := &linkv1.Isolation{State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}
 	external := func(kind linkv1.IsolationKind, state linkv1.IsolationState) *linkv1.Isolation {

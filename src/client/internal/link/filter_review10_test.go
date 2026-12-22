@@ -11,6 +11,7 @@ import (
 )
 
 func TestOutgoingFilterScreensTextDuringOverlappingSignInRefreshes(t *testing.T) {
+	t.Parallel()
 	const first, replacement = "review10-synthetic-first", "review10-synthetic-replacement"
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {

@@ -28,6 +28,7 @@ const (
 // A resume with a session and no goal resumes the session and writes no message. The agent's next
 // message is answered in the same session.
 func TestSurvivalResumeWithoutTurn(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	f := newRunnerFixture(t, build, 1)
 	dir := f.repo(t, "lead")
@@ -109,6 +110,7 @@ func keptRecord(t *testing.T, r *Runner, agent, start, checkout, boot, socket st
 // After a restart of the machine, the client reports "machine restarted": AgentEnded for an agent
 // that had started, AgentStartFailed for a start that had not. The worktree stays for the resume.
 func TestSurvivalMachineRestartReports(t *testing.T) {
+	t.Parallel()
 	w := newWorktreeFixture(t)
 	worktree := w.worktreeOf(t, "worker-kept", "lgtm/builder-1-cccccc")
 	root := claimTestRoot(t)
@@ -145,6 +147,7 @@ func TestSurvivalMachineRestartReports(t *testing.T) {
 // A keeper that speaks another version of the keeper protocol gets EndNow. Its agent is reported
 // ended with "client updated".
 func TestSurvivalOtherKeeperProtocolEnds(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	checkout := filepath.Join(root, "checkout")
 	if os.Mkdir(checkout, 0o700) != nil {
@@ -254,6 +257,7 @@ func keeperOf(r *Runner, start string) *keeperLink {
 // keeper of the current build resumes the same session without a turn and reports nothing. A
 // message that arrives during the handover waits, and the resumed session answers it.
 func TestSurvivalHandoverToCurrentBuild(t *testing.T) {
+	t.Parallel()
 	older := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		reply(acpFields{"stopReason": "end_turn"}).
 		// The handover closes the input. The read then fails, and the agent exits.

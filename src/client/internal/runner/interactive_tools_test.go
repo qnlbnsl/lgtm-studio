@@ -15,6 +15,7 @@ import (
 )
 
 func TestClaudeNativeManagedSettingsAndServers(t *testing.T) {
+	t.Parallel()
 	files := []*linkv1.AgentFile{
 		{Path: "mcp.json", Content: []byte(`{"mcpServers":{"docs":{"command":"docs","env":{"KEY":"${LGTM_SECRET_DOCS}"}}}}`)},
 		{Path: "settings.json", Content: []byte(`{"language":"French"}`)},
@@ -67,6 +68,7 @@ func TestClaudeNativeManagedSettingsAndServers(t *testing.T) {
 // start without tools names no server. The pinned resolver names no companion, so the launch finds
 // it among the verified members.
 func TestClaudeNativeToolServer(t *testing.T) {
+	t.Parallel()
 	home := filepath.Join(t.TempDir(), "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -195,6 +197,7 @@ _list_tools()
 // that redeems, lists exactly the tools of a worker, and its claim of a task reaches the link as the
 // start's call.
 func TestInteractiveWorkerUsesItsTools(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}

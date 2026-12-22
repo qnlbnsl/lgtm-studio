@@ -16,6 +16,7 @@ import (
 )
 
 func TestStoredMockupRevisionsAndRepositoryUses(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "mockup_check", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations())
 	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'Repo', 'main', true)"); err != nil {
@@ -134,10 +135,12 @@ VALUES ('project', 'repo', 'design', $1, true, true, $2)`, make([]byte, 32), rev
 }
 
 func TestImportComponentLinks(t *testing.T) {
+	t.Parallel()
 	checkImportComponentLinks(t, migrated.NewStore(t, "import_links", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportComponentLinks(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "components.db"))
 	if err != nil {
 		t.Fatal(err)

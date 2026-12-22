@@ -13,6 +13,7 @@ import (
 )
 
 func TestReadActionRunScopeAndLogBudget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var ids []string
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

@@ -21,6 +21,7 @@ func inWorktree() *linkv1.FolderTarget {
 // folder target, or whose attached folder holds another repository, ends errored with the client's
 // sentence, makes no worktree from the folder and runs no Git there, also not to clean up.
 func TestRunUsesOnlyTheFolderThatItNames(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)

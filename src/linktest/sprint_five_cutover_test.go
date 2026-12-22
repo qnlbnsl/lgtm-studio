@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
@@ -206,6 +205,7 @@ func cutoverLookup(record map[string]any, path string) any {
 // today and is a control: the example fits, and each broken variant names the
 // broken field without its value.
 func TestSprintFiveCutoverShape(t *testing.T) {
+	t.Parallel()
 	shape := readCutoverShape(t)
 	if err := checkCutoverRecord(shape, shape.Example); err != nil {
 		t.Fatalf("The example of the shared shape does not fit the shape: %v.", err)
@@ -256,7 +256,7 @@ func openCutoverTarget(t *testing.T) cutoverTarget {
 	origin := os.Getenv(cutoverOriginVariable)
 	if origin == "" {
 		requirePostgres(t)
-		server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+		server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 		return cutoverTarget{page: server.Clients(t), link: server.Link(), server: server, db: openObserver(t, server)}
 	}
 	if !strings.HasPrefix(origin, "http://127.0.0.1:") {
@@ -291,7 +291,7 @@ func signedOldRevisionExchange(t *testing.T, link linkv1connect.LinkServiceClien
 	opts clienttest.Options, id string, revision uint32, first uint64,
 ) linkRefusal {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	stream := link.Open(ctx)
 	defer stream.CloseRequest()
@@ -407,6 +407,7 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 // client gets a revision 5 Welcome, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
+	t.Parallel()
 	shape := readCutoverShape(t)
 	target := openCutoverTarget(t)
 	record := runCutoverAdmission(t, target)

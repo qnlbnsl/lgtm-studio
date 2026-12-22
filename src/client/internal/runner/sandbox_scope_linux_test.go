@@ -15,6 +15,7 @@ import (
 )
 
 func TestGuardRecordsScopeMemoryLimit(t *testing.T) {
+	// Serial. This test triggers a memory kill through the systemd user manager.
 	layout := newSandboxTestLayout(t)
 	requireIsolationTestGuardState(t, layout.state)
 	limiter := sandbox.NewLimiter()

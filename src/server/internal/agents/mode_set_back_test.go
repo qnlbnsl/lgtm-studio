@@ -10,6 +10,7 @@ import (
 // TestModeSetBackNote checks that the runner's note "mode set back" is kept in the thread as its
 // note, stage 1, part 2, and that a note of an unknown kind is still dropped.
 func TestModeSetBackNote(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	subject := "bypassPermissions"
 	note := func(kind linkv1.OutputNoteKind) *linkv1.ThreadOutput {

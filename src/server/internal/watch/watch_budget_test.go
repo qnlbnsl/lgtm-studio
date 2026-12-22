@@ -13,6 +13,7 @@ const budgetWatches = 36
 // snapshot, although one snapshot is admitted at a time. One matching change then reaches every watch, although
 // each watch reads it with a connection of the main pool.
 func TestWatchLoadBudget(t *testing.T) {
+	t.Parallel()
 	const smallestPool = 8
 	x := newFixSized(t, smallestPool)
 	x.save("before", "budget", "v1")

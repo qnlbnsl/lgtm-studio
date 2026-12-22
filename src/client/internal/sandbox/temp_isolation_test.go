@@ -8,6 +8,7 @@ import (
 )
 
 func TestSandboxTempRejectsARedirectedParent(t *testing.T) {
+	t.Parallel()
 	layout := newLayout(t)
 	const start = "start"
 	folder := TempFolder(layout.state, start)
@@ -37,6 +38,7 @@ func TestSandboxTempRejectsARedirectedParent(t *testing.T) {
 }
 
 func TestNestedCodexProbeGetsATemporaryHome(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the scripted wrapper uses the Linux command line")
 	}

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -32,6 +31,7 @@ const (
 // T7. The serial baseline alone takes about 24 seconds. The second run must actually
 // finish in less than half that wall time and must return all 60 distinct results.
 func TestTestingPoolThreeRunners(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 1)
 	items := testingPoolItems(60, "80ms")
@@ -83,6 +83,7 @@ func TestTestingPoolThreeRunners(t *testing.T) {
 // T8. A real client reports macOS through the fixture option. Both Linux runners
 // run Linux items and the macOS runner runs the macOS leg.
 func TestTestingPoolRoutesOperatingSystems(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 1)
 	mac := f.startRunner(t, "macOS runner", testingRunnerOptions{env: map[string]string{"LGTM_CLIENT_TEST_OS": "macos"}})
@@ -109,6 +110,7 @@ func TestTestingPoolRoutesOperatingSystems(t *testing.T) {
 // T9. Keep a completed result, move the unfinished item as the real client stops,
 // then replay a contradictory result through that client's authenticated link.
 func TestTestingPoolMovesOfflinePart(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 1)
 	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
@@ -171,6 +173,7 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 // Hold the old job open until the runner demonstrably stops it. Only then
 // release the replacement. Both clients stay connected throughout the move.
 func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 1)
 	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
@@ -207,6 +210,7 @@ func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
 // T10. This test can take more than 20 seconds because the Go runner starts
 // with an empty compiler cache and compiles three packages in separate processes.
 func TestTestingPoolSelectsAffectedGoPackages(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	// The version probe inherits the working directory of the paired test. Fix
 	// the toolchain so that the surrounding module cannot make Go download one.
@@ -261,6 +265,7 @@ func TestTestingPoolSelectsAffectedGoPackages(t *testing.T) {
 // T11. This test can take more than 20 seconds because it opens a project,
 // starts a builder and reviewer, runs the tests, and opens the verdict in Chromium.
 func TestTestingPoolGatesTheBuildTree(t *testing.T) {
+	t.Parallel()
 	const reviewGoal = "Review the test-gated build."
 	f := newTestingFixtureWithReviewer(t, true)
 	board := &partThreeBFixture{partThreeAFixture: &partThreeAFixture{
@@ -386,6 +391,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 // T12. The browser starts the run. The main checkout has a staged file, an
 // unstaged edit and a different checked-out branch to catch packing the worktree.
 func TestTestingPoolOwnerRunsTheBaseBranch(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("base", map[string][]testingStep{"base-item": {{Print: "Base branch item."}}}, nil))
 	agent, start := f.repositoryAgent(t, "Approve the base branch definition", testingPropose())
@@ -424,6 +430,7 @@ func TestTestingPoolOwnerRunsTheBaseBranch(t *testing.T) {
 
 // T13. The dependent item fails only while its neighbor holds the lock.
 func TestTestingPoolReportsFailuresBesideOthers(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 2)
 	suite := f.suiteOf("parallel", map[string][]testingStep{
@@ -450,6 +457,7 @@ func TestTestingPoolReportsFailuresBesideOthers(t *testing.T) {
 // T16. This test can take more than 20 seconds because it launches Chromium
 // for the proposal and both outcomes of the owner's runs.
 func TestTestingPoolBellFollowsOwnerRuns(t *testing.T) {
+	t.Parallel()
 	const builderGoal = "Propose a test definition and fail a check"
 	f := newTestingFixture(t)
 	suite := f.suiteOf("bell", map[string][]testingStep{"item": {{Fail: "The fixture asks this item to fail."}}}, nil)
@@ -489,6 +497,7 @@ func TestTestingPoolBellFollowsOwnerRuns(t *testing.T) {
 // T18. Three full runs use real test times. The first measures about 40 seconds
 // of test time, and the next two measure over 60 seconds each. They run in parallel.
 func TestTestingPoolProposesAndAcceptsABudget(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 4)
 	budget := f.suiteOf("budget", testingPoolItems(16, "2400ms"), nil)
@@ -697,7 +706,7 @@ func testingPoolBudget(t *testing.T, f *testingFixture, suite string) *webv1.Tes
 
 func requireTestingPoolBell(t *testing.T, f *testingFixture, proposalID, runID string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.tests.WatchTestBell(ctx, connect.NewRequest(&webv1.WatchTestBellRequest{}))
 	if err != nil {

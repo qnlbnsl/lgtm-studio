@@ -13,6 +13,7 @@ import (
 // existing archive entry is not replaced, and no temporary file is left (narrow look at the scratch
 // sweep, issue 2033).
 func TestTheCopyIntoTheArchiveNeverOverwrites(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "draft.txt")
 	if err := os.WriteFile(target, []byte("archived first\n"), 0o600); err != nil {

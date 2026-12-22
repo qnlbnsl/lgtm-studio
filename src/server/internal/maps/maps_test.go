@@ -169,6 +169,7 @@ func wantCode(t *testing.T, err error, code connect.Code, sentence string) {
 // "Draw" sends the lead the message from LGTM Studio, and the watched map shows "being built" until
 // the turn of that message ends. Then the map shows with its facts.
 func TestBuildShowsBuildingUntilTheTurnEnds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -234,6 +235,7 @@ func TestBuildShowsBuildingUntilTheTurnEnds(t *testing.T) {
 }
 
 func TestRepositoryMapUsesTheBuildersAttachment(t *testing.T) {
+	t.Parallel()
 	const repoAgent = "0190a000-0000-7000-8000-000000000002"
 	f := newFixture(t)
 	f.exec(`INSERT INTO repository_folders VALUES ('f2', 'r1', '` + desk + `', '/work/shop-agent');
@@ -294,6 +296,7 @@ INSERT INTO agents VALUES ('` + repoAgent + `', '` + desk + `', NULL, NULL, NULL
 }
 
 func TestProjectMapMatchesTheLeadsCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.exec(`INSERT INTO repository_folders VALUES ('f2', 'r1', '` + desk + `', '/work/other-shop');
 INSERT INTO repository_folders VALUES ('f3', 'r1', 'other-machine', '/work/remote-shop');
@@ -323,6 +326,7 @@ INSERT INTO repository_folders VALUES ('f4', 'r2', '` + desk + `', '/work/unrela
 // The frame serves only floorplan/index.html, with a policy that blocks background requests. A
 // page that is a symbolic link or missing is refused.
 func TestOpenMapServesOnlyThePage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	open := func() (*lgtmv1.MapFrame, error) {
 		res, err := f.service.OpenMap(t.Context(), connect.NewRequest(&lgtmv1.OpenMapRequest{ProjectId: "p1"}))

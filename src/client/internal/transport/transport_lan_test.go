@@ -18,6 +18,7 @@ import (
 // The owner decided on 2026-12-06 that plain HTTP on the local network is a normal way to host the
 // product. The plain client reaches a server at an address of the network over cleartext HTTP/2.
 func TestPlainClientReachesANetworkAddress(t *testing.T) {
+	t.Parallel()
 	p := &probe{}
 	origin := servePlain(t, testnet.ListenLAN(t), p)
 	wantServed(t, origin, nil, p)
@@ -46,6 +47,7 @@ func testCA(t *testing.T) (*x509.Certificate, *ecdsa.PrivateKey) {
 // An https address without a pin is the owner's proxy, whose certificate the system trusts. The client
 // verifies the chain and the host in the standard way, and the proxy's path prefix stays in the address.
 func TestHTTPSWithoutPinTrustsTheSystemRoots(t *testing.T) {
+	t.Parallel()
 	// Replacing the default trust pool affects the whole process, so give this test its own.
 	const fixture = "LGTM_TEST_TRANSPORT_DEFAULT_ROOTS"
 	if os.Getenv(fixture) != "1" {

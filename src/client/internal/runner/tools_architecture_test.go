@@ -26,6 +26,7 @@ var wantArchitectureTools = []string{
 // TestArchitectureToolSet checks that the Architecture set has exactly its ten tools and that no
 // other set, and no repository chat, lists one of them.
 func TestArchitectureToolSet(t *testing.T) {
+	t.Parallel()
 	scope := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
 	if !slices.Equal(scope.names(), wantArchitectureTools) {
 		t.Fatalf("the Architecture set names %q, want %q", scope.names(), wantArchitectureTools)
@@ -76,6 +77,7 @@ func TestArchitectureToolSet(t *testing.T) {
 // the five reading tools, the limit of a source read, the words of each enumeration, and the whole
 // shape of a plan with an example that the contract accepts.
 func TestArchitectureToolSchemas(t *testing.T) {
+	t.Parallel()
 	schemas := map[string]map[string]any{}
 	descriptions := map[string]string{}
 	for _, definition := range toolsOfSet(linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE) {
@@ -204,6 +206,7 @@ func TestArchitectureToolSchemas(t *testing.T) {
 
 // TestArchitectureToolRequests checks the typed request of each tool.
 func TestArchitectureToolRequests(t *testing.T) {
+	t.Parallel()
 	convert := func(name, arguments string) *linkv1.ArchitectureToolRequest {
 		t.Helper()
 		request, refusal := toolRequest(name, json.RawMessage(arguments))
@@ -303,6 +306,7 @@ func TestArchitectureToolRequests(t *testing.T) {
 // its short word and by its full name, and a plan that cannot be read is refused with a sentence
 // that names the field.
 func TestArchitecturePlanConversion(t *testing.T) {
+	t.Parallel()
 	plan := func(arguments string) (*webv1.ArchitecturePlan, string) {
 		request, refusal := toolRequest("architecture_submit_plan", json.RawMessage(arguments))
 		return request.GetArchitecture().GetSubmitPlan(), refusal
@@ -402,6 +406,7 @@ func TestArchitecturePlanConversion(t *testing.T) {
 // TestArchitectureToolResults checks what the agent reads: the server's text as it is, an error
 // for a plan that was not accepted, and a refusal with its sentence.
 func TestArchitectureToolResults(t *testing.T) {
+	t.Parallel()
 	read := func(result map[string]any) (string, bool) {
 		t.Helper()
 		content, _ := result["content"].([]map[string]string)
@@ -443,6 +448,7 @@ func TestArchitectureToolResults(t *testing.T) {
 // call asks for the next items, a batch keeps every field, and a batch above the bound or with an
 // unknown field is refused before the server sees it.
 func TestArchitectureDescribeRequest(t *testing.T) {
+	t.Parallel()
 	request, refusal := architectureToolRequest(architectureDescribeTool, json.RawMessage(`{}`))
 	if refusal != "" || request.GetArchitecture().GetDescribe() == nil || len(request.GetArchitecture().GetDescribe().GetDescriptions()) != 0 {
 		t.Fatalf("an empty call was read as %v, %q", request, refusal)
@@ -487,6 +493,7 @@ func TestArchitectureDescribeRequest(t *testing.T) {
 // kind of a finding is read from its short word, every field is kept, and a review without a
 // summary or with an unknown field is refused before the server sees it.
 func TestArchitectureReviewRequest(t *testing.T) {
+	t.Parallel()
 	request, refusal := architectureToolRequest(architectureReviewTool, json.RawMessage(
 		`{"summary":"Sound, but the day list is missing.","findings":[{"kind":"risky_dependency","item_id":"orders","to_item_id":"records",`+
 			`"title":"One store","detail":"A slow store stops the shop."},{"kind":"missing-part","item_id":"web","title":"No day list","detail":"The bakery sees nothing."}]}`))
@@ -519,6 +526,7 @@ func TestArchitectureReviewRequest(t *testing.T) {
 // call are the ones that the link contract states, 40 descriptions and 15 notes, and that the text
 // the agent reads keeps the guidance for both the descriptions and the notes.
 func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
 	if err != nil {
 		t.Fatal(err)

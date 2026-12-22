@@ -29,6 +29,7 @@ func requireMachineLinkRows(t *testing.T, f *streamRecordsFixture, id string, wa
 }
 
 func TestRemoveClearsLinkRowsAtomically(t *testing.T) {
+	t.Parallel()
 	f := newStreamRecordsFixture(t)
 	id := f.join(t, f.issue(t, false))
 	a, _ := f.admit(t, id, 1)
@@ -79,12 +80,14 @@ func TestRemoveClearsLinkRowsAtomically(t *testing.T) {
 }
 
 func TestRevokeClearsOnlyWaitingLinkRows(t *testing.T) {
+	t.Parallel()
 	for _, approved := range []bool{false, true} {
 		name := "waiting"
 		if approved {
 			name = "approval wins"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newStreamRecordsFixture(t)
 			token := f.issue(t, false)
 			id := f.join(t, token)

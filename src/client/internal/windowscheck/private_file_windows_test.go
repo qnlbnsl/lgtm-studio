@@ -11,6 +11,7 @@ import (
 )
 
 func TestDesktopPrivateFileHandle(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	client := filepath.Join(dir, "lgtm-client.exe")
 	if output, err := exec.Command("go", "build", "-o", client, "../../cmd/lgtm-client").CombinedOutput(); err != nil {

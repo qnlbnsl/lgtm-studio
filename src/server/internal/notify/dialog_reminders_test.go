@@ -32,6 +32,7 @@ WHERE id = $1`, id)
 // of its program counts in the owner's reminders with the times of a request, an agent with an
 // open request counts by the request alone, and the reminders end when the dialog closes.
 func TestOwnerRemindersCountDialogs(t *testing.T) {
+	t.Parallel()
 	f := newLimitedFixture(t, "notify_dialog_reminders", true, 15*time.Minute, time.Hour)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.waitAtDialog("dialog-agent")
@@ -66,6 +67,7 @@ func TestOwnerRemindersCountDialogs(t *testing.T) {
 // dialog of another agent make one reminder, on the times of issue 1904, as the question that the
 // request makes it, with both counts.
 func TestDialogKeepsTheReminderOfARequest(t *testing.T) {
+	t.Parallel()
 	f := newLimitedFixture(t, "notify_dialog_with_request", true, 15*time.Minute, time.Hour)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_APPROVAL, lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.askQuestion("q1", "Which colour?")

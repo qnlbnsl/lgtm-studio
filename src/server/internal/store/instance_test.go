@@ -80,13 +80,16 @@ func requireInstanceBackendGone(t *testing.T, obs *pgx.Conn, pid int32) {
 }
 
 func TestServerInstanceLock(t *testing.T) {
+	t.Parallel()
 	t.Run("reserved identifiers", func(t *testing.T) {
+		t.Parallel()
 		if feedLockID == migrationLockID || feedLockID == serverInstanceLockID || migrationLockID == serverInstanceLockID {
 			t.Error("The feed, migration and server instance need distinct advisory keys.")
 		}
 	})
 
 	t.Run("wait, release and reopen on another backend", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		// An inherited statement timeout must not end the admission query.
 		cfg.ConnConfig.RuntimeParams["statement_timeout"] = "100ms"
@@ -122,6 +125,7 @@ func TestServerInstanceLock(t *testing.T) {
 	})
 
 	t.Run("admission deadline", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		s := storeTestOpen(t, cfg)
 		obs := poolObserver(t, cfg)
@@ -137,6 +141,7 @@ func TestServerInstanceLock(t *testing.T) {
 	})
 
 	t.Run("parent cancellation", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		s := storeTestOpen(t, cfg)
 		obs := poolObserver(t, cfg)
@@ -155,6 +160,7 @@ func TestServerInstanceLock(t *testing.T) {
 	})
 
 	t.Run("dedicated dial error", func(t *testing.T) {
+		t.Parallel()
 		cfg := storetest.NewDatabase(t, "public")
 		const privateDetail = "fake-private-dial-detail"
 		failedDial := make(chan struct{}, 1)

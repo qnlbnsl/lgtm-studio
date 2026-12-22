@@ -10,6 +10,7 @@ import (
 )
 
 func TestTerminalTranscriptReportScreening(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	const secret = "terminal-fixture-secret"
 	filter.AddSecrets(secret)

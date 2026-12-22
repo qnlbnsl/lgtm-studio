@@ -54,6 +54,7 @@ func collector(t *testing.T, opts ...func(*Limits)) *Collector {
 	return c
 }
 func TestCollectorDurabilityAndValidation(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	b := wire(t, record(1, "uncatalogued\nλ"))
 	if w := post(c, b, "wrong"); w.Code != 401 {
@@ -81,6 +82,7 @@ func TestCollectorDurabilityAndValidation(t *testing.T) {
 	}
 }
 func TestCollectorRotationPartialWritesAndCaps(t *testing.T) {
+	t.Parallel()
 	c := collector(t, func(l *Limits) { l.FileBytes = 1800; l.SessionBytes = 4000; l.TotalBytes = 8000 })
 	for i := 1; i < 8; i++ {
 		r := record(uint64(i), strings.Repeat("a", 700))
@@ -102,6 +104,7 @@ func TestCollectorRotationPartialWritesAndCaps(t *testing.T) {
 	}
 }
 func TestCollectorRejectsSymlinks(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	os.Mkdir(filepath.Join(c.dir, "sender"), 0700)
 	os.Symlink(t.TempDir(), filepath.Join(c.dir, "sender", sid))
@@ -110,6 +113,7 @@ func TestCollectorRejectsSymlinks(t *testing.T) {
 	}
 }
 func TestFragmentRedactionAndLateSecrets(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"abc/+=", "overlap", "lapping"})
 	text := strings.Repeat("λ\n", 33000) + "abc%2F%2B%3D overlapping new-credential\n"
@@ -133,6 +137,7 @@ func TestFragmentRedactionAndLateSecrets(t *testing.T) {
 	}
 }
 func TestQueueOutageExpiryAndGeneration(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	for i := range 12000 {
 		f.Capture(Input{Process: pid, Component: "desktop", MessageID: fmt.Sprintf("%032x", i), Message: strings.Repeat("x", 900), Final: true, Stream: "stdout", Level: "info"})
@@ -152,6 +157,7 @@ func TestQueueOutageExpiryAndGeneration(t *testing.T) {
 	}
 }
 func TestDuplicateChurnAndExpiration(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	now := time.Now()
 	c.mu.Lock()
@@ -187,6 +193,7 @@ func TestDuplicateChurnAndExpiration(t *testing.T) {
 	t.Logf("collector high-water: %+v", s)
 }
 func TestDestinationAndPinnedTLS(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{":1", "host:0", "host:65536", "user@host:4", "host:3/path", "[::]:4", "8.8.8.8:443"} {
 		if _, e := Destination(context.Background(), v, false); e == nil {
 			t.Fatal(v)
@@ -216,6 +223,7 @@ func TestDestinationAndPinnedTLS(t *testing.T) {
 	}
 }
 func TestInputChunkRedaction(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"abc/+=", "overlap", "lapping"})
 	for i, p := range []string{"plain abc%2", "F%2B%3D over", "lapping end"} {
@@ -233,6 +241,7 @@ func TestInputChunkRedaction(t *testing.T) {
 }
 
 func TestExpiredActiveFileCannotEscapeStorageAccounting(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	now := time.Now()
 	c.mu.Lock()
@@ -254,6 +263,7 @@ func TestExpiredActiveFileCannotEscapeStorageAccounting(t *testing.T) {
 }
 
 func TestFullMessagesSurviveRetryAndRotation(t *testing.T) {
+	t.Parallel()
 	c := collector(t, func(l *Limits) { l.FileBytes = 32 << 10 })
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"abc/+=", "overlap", "lapping"})
@@ -321,6 +331,7 @@ func TestFullMessagesSurviveRetryAndRotation(t *testing.T) {
 }
 
 func TestRestartSealsPartialAppend(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "logs")
 	c, e := NewCollector(dir, map[string]string{"sender": "test-token"}, DefaultLimits())
 	if e != nil {
@@ -355,6 +366,7 @@ func TestRestartSealsPartialAppend(t *testing.T) {
 }
 
 func TestEvictedRangesAndProcessesAreDurableAgain(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	for n := uint64(1); n <= 79; n += 2 {
 		if w := post(c, wire(t, record(n, "range")), "test-token"); w.Code != 200 {
@@ -400,6 +412,7 @@ type heldBody struct{ release <-chan struct{} }
 
 func (r heldBody) Read([]byte) (int, error) { <-r.release; return 0, io.EOF }
 func TestOpenRequestsThrottleWithoutSideTables(t *testing.T) {
+	t.Parallel()
 	c := collector(t)
 	release := make(chan struct{})
 	var done sync.WaitGroup

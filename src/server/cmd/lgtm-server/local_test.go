@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestDesktopPipeLifetime(t *testing.T) {
+	t.Parallel()
 	input, parent := io.Pipe()
 	defer input.Close()
 	defer parent.Close()
@@ -28,12 +31,13 @@ func TestDesktopPipeLifetime(t *testing.T) {
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("The server did not stop after its desktop parent closed the pipe.")
 	}
 }
 
 func TestLocalCommandsRejectMixedSettingsBeforeOpening(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "unused")
 	env := map[string]string{
 		"LGTM_SERVER_PROFILE":          "local",

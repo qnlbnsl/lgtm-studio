@@ -27,6 +27,7 @@ const (
 
 // TestJoinMatchesItsDescription holds the Join call and its messages to their description (item 5).
 func TestJoinMatchesItsDescription(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/join.txt")
 }
 
@@ -41,6 +42,7 @@ func mustHex(t *testing.T, s string) []byte {
 
 // TestJoinTokenExampleDecodes checks the worked example of a join token (item 5).
 func TestJoinTokenExampleDecodes(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/join-token.json")
 	if err != nil {
 		t.Fatalf("the worked example is missing: %v", err)

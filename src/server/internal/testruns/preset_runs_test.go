@@ -19,6 +19,7 @@ import (
 )
 
 func TestAgentPresetCanBeReplacedByAnApprovedFile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_agent_preset")
 	source := uploadPresetSource(t, f, "a", "go.mod", "go-darwin")
 	run := runWithPreset(t, f, source)
@@ -53,6 +54,7 @@ func TestAgentPresetCanBeReplacedByAnApprovedFile(t *testing.T) {
 }
 
 func TestPresetSettingsFollowSourceMarkers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_latest_preset")
 	first := runWithPreset(t, f, uploadPresetSource(t, f, "a", "go.mod"))
 	assertPresetSettings(t, getPresetSettings(t, f), first, "go")
@@ -81,6 +83,7 @@ func TestPresetSettingsFollowSourceMarkers(t *testing.T) {
 }
 
 func TestOwnerRunSelectsPresetFromPackedBase(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_owner_preset")
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
@@ -196,6 +199,7 @@ func assertPresetSettings(t *testing.T, settings *lgtmv1.GetTestSettingsResponse
 }
 
 func TestCommandBudgets(t *testing.T) {
+	t.Parallel()
 	def, err := ParseDefinition(`{"suites":[{"key":"web","kind":"command","command":{"whole":"pnpm test"}},{"key":"browser","kind":"command","command":{"list":"list","run":"check {item}"}},{"key":"unit","kind":"go"}]}`)
 	if err != nil {
 		t.Fatal(err)

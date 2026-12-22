@@ -515,11 +515,13 @@ func revisionThreeFeedHead(t *testing.T, observer *pgx.Conn) int64 {
 }
 
 func TestServerLinkRevisionThreeWiring(t *testing.T) {
+	t.Parallel()
 	t.Run("SignedWelcome", testRevisionThreeSignedWelcome)
 	t.Run("CleanupDeferredCreationAndRestart", testRevisionThreeAssembledInventory)
 }
 
 func TestServerLinkRevisionThreeRequiresLeadPolicy(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
@@ -545,6 +547,7 @@ func TestServerLinkRevisionThreeRequiresLeadPolicy(t *testing.T) {
 
 // testRevisionThreeSignedWelcome runs today. It is red at the base only because the server speaks revision 2.
 func testRevisionThreeSignedWelcome(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	observer := fixtureLinkObserver(t, server)
@@ -560,6 +563,7 @@ func testRevisionThreeSignedWelcome(t *testing.T) {
 }
 
 func testRevisionThreeAssembledInventory(t *testing.T) {
+	t.Parallel()
 	var faultAt, holdAckAt atomic.Uint64
 	ackHeld := make(chan uint64, 1)
 	ackRelease, releaseAck := storetest.Signal(t)
@@ -729,12 +733,14 @@ func testRevisionThreeAssembledInventory(t *testing.T) {
 }
 
 func TestServerLinkRevisionThreeRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	t.Run("FreshRootToCommandAndRefusals", testRevisionThreeRootToCommand)
 	t.Run("KeyedReplayAfterRootLoss", testRevisionThreeRootReplay)
 }
 
 // testRevisionThreeRootToCommand runs today against the real Machines writer and Projects reader.
 func testRevisionThreeRootToCommand(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	observer := fixtureLinkObserver(t, server)
@@ -802,6 +808,7 @@ func testRevisionThreeRootToCommand(t *testing.T) {
 }
 
 func testRevisionThreeRootReplay(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)
@@ -927,6 +934,7 @@ func gzipSize(t *testing.T, raw []byte) int {
 }
 
 func TestSprintFiveLinkFrameBudgets(t *testing.T) {
+	t.Parallel()
 	t.Run("OuterLimits", parallelCase(testRevisionThreeOuterLimits))
 	t.Run("InnerLimits", parallelCase(testRevisionThreeInnerLimits))
 	t.Run("InventoryAtInnerLimit", parallelCase(testRevisionThreeInventoryBudget))
@@ -1186,6 +1194,7 @@ type revisionThreeLead struct {
 }
 
 func TestServerLinkRevisionThreeFeedBudget(t *testing.T) {
+	t.Parallel()
 	server := servertest.Start(t, servertest.Options{Password: revisionThreePassword})
 	machine, clients := joinFixtureWiringMachine(t, server)
 	approveFixtureWiringMachine(t, clients, machine.ID)

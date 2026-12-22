@@ -8,6 +8,7 @@ import (
 )
 
 func TestJoinPlainForbiddenIsNotTokenRefusal(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	useFakeClock(t)
 	f := newFolder(t)
 	var attempts atomic.Int32
@@ -28,6 +29,7 @@ func TestJoinPlainForbiddenIsNotTokenRefusal(t *testing.T) {
 }
 
 func TestJoinPlainSuccessStopsAsInvalidReply(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	clock := useFakeClock(t)
 	f := newFolder(t)
 	var attempts atomic.Int32

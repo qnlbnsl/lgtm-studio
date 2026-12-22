@@ -170,7 +170,9 @@ func frozenSessionResult(t *testing.T) []byte {
 // TestSprint5AgentReplyBudget is the test of issue 1802. One count of the agent covers the read
 // buffer, the lookahead, the growing record and every reply that is still being read.
 func TestSprint5AgentReplyBudget(t *testing.T) {
+	t.Parallel()
 	t.Run("reader_and_lookahead_are_charged", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -196,6 +198,7 @@ func TestSprint5AgentReplyBudget(t *testing.T) {
 	})
 
 	t.Run("reply_beyond_the_buffers_is_refused", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -216,6 +219,7 @@ func TestSprint5AgentReplyBudget(t *testing.T) {
 	})
 
 	t.Run("reply_is_charged_until_its_last_reader_is_done", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -242,6 +246,7 @@ func TestSprint5AgentReplyBudget(t *testing.T) {
 	})
 
 	t.Run("second_reply_is_refused_before_it_is_kept", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -292,6 +297,7 @@ func TestSprint5AgentReplyBudget(t *testing.T) {
 // a control reply instead asks for 61,440 bytes beside the reader and the record, and the output
 // sender refuses the frame.
 func TestSprint5OutputRecordKeepsFrameLimit(t *testing.T) {
+	t.Parallel()
 	const text = "text after a long tool identifier"
 	identifier := strings.Repeat("i", 40_000)
 	frame := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"fixture-session","update":{"toolCallId":"` +

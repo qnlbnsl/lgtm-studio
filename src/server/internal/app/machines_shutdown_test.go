@@ -26,6 +26,7 @@ import (
 )
 
 func TestShutdownDrainsMachineApproval(t *testing.T) {
+	t.Parallel()
 	cfg, observer := appConfig(t)
 	order := &machineShutdownOrder{
 		listening:         make(chan struct{}, 1),

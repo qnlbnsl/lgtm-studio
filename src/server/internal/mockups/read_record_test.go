@@ -19,6 +19,7 @@ import (
 )
 
 func TestRecordPageDoesNotMixRevisions(t *testing.T) {
+	t.Parallel()
 	record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Name: strings.Repeat("é☀", 4100)}}}
 	req := &linkv1.ReadDesignRecordRequest{Kind: "mockups"}
 	var full strings.Builder
@@ -49,6 +50,7 @@ func TestRecordPageDoesNotMixRevisions(t *testing.T) {
 }
 
 func TestVerifyDesignUsesCommittedFileAndRejectsMissingSource(t *testing.T) {
+	t.Parallel()
 	const file = "design/drawing.fig"
 	commit := strings.Repeat("1", 40)
 	saved := designRevision{place: place{machine: "client", checkout: "main"}, number: 2, record: &linkv1.RecordDesignRequest{Commit: commit, File: file, SourcePaths: []string{"design/briefs"}}}

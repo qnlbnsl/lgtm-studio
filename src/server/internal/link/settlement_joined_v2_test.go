@@ -22,6 +22,7 @@ import (
 )
 
 func TestStagedResultsSettleInReplayOrder(t *testing.T) {
+	t.Parallel()
 	var refuseReady atomic.Bool
 	before := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := before.register(t, "ordered settlement after restart")
@@ -211,8 +212,15 @@ func sendJoinedResult(t *testing.T, peer *openClientStream, result *linkv1.Comma
 }
 
 func TestStagedResultsAndWriterTurns(t *testing.T) {
-	t.Run("StagedScanReleasesDeferredScan", func(t *testing.T) { testJoinedDeferredScans(t, 9) })
-	t.Run("ImmediateScanUsesNextTurnWithoutWake", func(t *testing.T) { testJoinedDeferredScans(t, 5) })
+	t.Parallel()
+	t.Run("StagedScanReleasesDeferredScan", func(t *testing.T) {
+		t.Parallel()
+		testJoinedDeferredScans(t, 9)
+	})
+	t.Run("ImmediateScanUsesNextTurnWithoutWake", func(t *testing.T) {
+		t.Parallel()
+		testJoinedDeferredScans(t, 5)
+	})
 	t.Run("ReconnectSkipsStagedWork", testJoinedResend)
 	t.Run("SendRecheckPreservesStagedAssignment", testJoinedSendRecheck)
 }
@@ -250,6 +258,7 @@ func testJoinedDeferredScans(t *testing.T, watermark uint64) {
 }
 
 func testJoinedResend(t *testing.T) {
+	t.Parallel()
 	before := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := before.register(t, "resend staged work")
 	before.approve(t, m.ID)
@@ -284,6 +293,7 @@ func readJoinedCommand(t *testing.T, peer *openClientStream, row claimFixtureRow
 }
 
 func testJoinedSendRecheck(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, make([]byte, 32), "send recheck with a staged result")
 	f.approve(t, m.ID)
@@ -304,8 +314,15 @@ func testJoinedSendRecheck(t *testing.T) {
 }
 
 func TestResultAndRunAdmissionUseOneMachineLock(t *testing.T) {
-	t.Run("StageWins", func(t *testing.T) { testJoinedAdmissionRace(t, true) })
-	t.Run("AdmissionWins", func(t *testing.T) { testJoinedAdmissionRace(t, false) })
+	t.Parallel()
+	t.Run("StageWins", func(t *testing.T) {
+		t.Parallel()
+		testJoinedAdmissionRace(t, true)
+	})
+	t.Run("AdmissionWins", func(t *testing.T) {
+		t.Parallel()
+		testJoinedAdmissionRace(t, false)
+	})
 }
 
 func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
@@ -406,12 +423,25 @@ func testJoinedAdmissionRace(t *testing.T, stageFirst bool) {
 }
 
 func TestLinkRemovalSettlesAndCallsParts(t *testing.T) {
+	t.Parallel()
 	t.Run("StagedMachineRollsBackAndRetries", testJoinedRemoval)
 	t.Run("NoCommands", testJoinedRemovalWithoutCommands)
-	t.Run("WaitingTokenRevocation", func(t *testing.T) { testJoinedTokenRevocation(t, false) })
-	t.Run("ApprovedTokenRevocation", func(t *testing.T) { testJoinedTokenRevocation(t, true) })
-	t.Run("ResultWinsRemovalRace", func(t *testing.T) { testJoinedRemovalRace(t, true) })
-	t.Run("RemovalWinsResultRace", func(t *testing.T) { testJoinedRemovalRace(t, false) })
+	t.Run("WaitingTokenRevocation", func(t *testing.T) {
+		t.Parallel()
+		testJoinedTokenRevocation(t, false)
+	})
+	t.Run("ApprovedTokenRevocation", func(t *testing.T) {
+		t.Parallel()
+		testJoinedTokenRevocation(t, true)
+	})
+	t.Run("ResultWinsRemovalRace", func(t *testing.T) {
+		t.Parallel()
+		testJoinedRemovalRace(t, true)
+	})
+	t.Run("RemovalWinsResultRace", func(t *testing.T) {
+		t.Parallel()
+		testJoinedRemovalRace(t, false)
+	})
 }
 
 func testJoinedRemovalRace(t *testing.T, resultFirst bool) {
@@ -518,6 +548,7 @@ func testJoinedRemovalRace(t *testing.T, resultFirst bool) {
 }
 
 func testJoinedRemoval(t *testing.T) {
+	t.Parallel()
 	var fail atomic.Bool
 	var acks atomic.Int32
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: Seams{
@@ -581,6 +612,7 @@ func testJoinedRemoval(t *testing.T) {
 }
 
 func testJoinedRemovalWithoutCommands(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, _ := f.register(t, "removal with no commands")
 	f.approve(t, m.ID)

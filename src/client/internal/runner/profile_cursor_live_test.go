@@ -18,6 +18,7 @@ import (
 // Authentication stays with the installed command; the test never opens, copies,
 // or logs credentials, and never logs the command's account or response output.
 func TestCursorLiveReadsTheComposedInstructionsFile(t *testing.T) {
+	t.Parallel()
 	program, err := exec.LookPath("cursor-agent")
 	if err != nil {
 		program, err = exec.LookPath("agent")

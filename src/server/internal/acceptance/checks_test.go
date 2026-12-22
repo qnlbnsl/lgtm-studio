@@ -8,6 +8,7 @@ import (
 )
 
 func TestChecklist(t *testing.T) {
+	t.Parallel()
 	text := "Capture every state.\n- [screen:settings] Preferences open\n  including long names\n- [screen:search] Search empty state"
 	checks := Checks("sprint/1", text, "")
 	if len(checks) != 2 || Tag(checks[0], "screen") != "settings" || !strings.Contains(checks[0].ExpectedResult, "including long names") || Tag(checks[1], "screen") != "search" {

@@ -30,6 +30,7 @@ func newTerminalTranscriptFixture(t *testing.T) *threadOutputFixture {
 }
 
 func TestTerminalTranscriptStorage(t *testing.T) {
+	t.Parallel()
 	f := newTerminalTranscriptFixture(t)
 	write := func(op func(context.Context, *store.Tx) error) {
 		t.Helper()

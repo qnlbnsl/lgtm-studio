@@ -25,6 +25,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -218,8 +219,10 @@ func requireDispatch(t *testing.T, f *presenceFixture, row claimFixtureRow, stre
 }
 
 func TestCommandSendRechecksBeforeWrite(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"removed", "replaced", "past cutoff", "dispatched", "failed flush", "lost marker commit reply"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			probe := newCommandWireProbe()
 			probe.failFlush = mode == "failed flush"
 			claim, resumeClaim := storetest.Signal(t)
@@ -522,12 +525,14 @@ func (p *commandPeer) readEnvelope(t *testing.T) *linkv1.OpenResponse {
 }
 
 func TestCommandSendDeadline(t *testing.T) {
+	t.Parallel()
 	for _, cutoff := range []bool{false, true} {
 		name := "store cap and next attempt"
 		if cutoff {
 			name = "earlier send cutoff"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "command write deadline")
 			f.approve(t, m.ID)
@@ -567,7 +572,7 @@ func TestCommandSendDeadline(t *testing.T) {
 			default:
 			}
 			if err := storetest.Receive(t, "the flow-controlled flush ending", flush.done); err == nil ||
-				time.Now().Before(flush.deadline) || time.Since(flush.deadline) > time.Second {
+				time.Now().Before(flush.deadline) || time.Since(flush.deadline) > testtime.Prompt(t, time.Second) {
 				t.Error("The flow-controlled flush did not fail when its shorter deadline elapsed.")
 			}
 			storetest.Receive(t, "Open closing after the write deadline", probe.closed)
@@ -591,6 +596,7 @@ func TestCommandSendDeadline(t *testing.T) {
 }
 
 func TestCommandBacklogYieldsToHeartbeats(t *testing.T) {
+	t.Parallel()
 	const prefixPages = 20
 	probe := newCommandWireProbe()
 	received := make(chan struct{}, 20)
@@ -677,6 +683,7 @@ func TestCommandBacklogYieldsToHeartbeats(t *testing.T) {
 }
 
 func TestCommandSendPoolHeadroom(t *testing.T) {
+	t.Parallel()
 	probes := map[string]*commandWireProbe{}
 	for _, label := range []string{"first", "second", "third", "healthy", "canceled waiter", "live waiter", "cleanup"} {
 		probes[label] = newCommandWireProbe()

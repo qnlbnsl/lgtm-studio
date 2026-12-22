@@ -10,6 +10,7 @@ import (
 )
 
 func TestJavaReleaseLookup(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name, os, apiOS    string
 		status, unfiltered int
@@ -21,6 +22,7 @@ func TestJavaReleaseLookup(t *testing.T) {
 		{"route lookup failed", "linux", "linux", 404, 404, errSourceNotFound},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			sum := strings.Repeat("a", 64)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				q := r.URL.Query()
@@ -68,6 +70,7 @@ func TestJavaReleaseLookup(t *testing.T) {
 }
 
 func TestDenoSelectsVerifiablePlatformArchive(t *testing.T) {
+	t.Parallel()
 	const filename = "deno-aarch64-apple-darwin.zip"
 	sum := strings.Repeat("b", 64)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

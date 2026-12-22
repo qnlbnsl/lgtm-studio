@@ -261,15 +261,23 @@ func claimedDelivery(action *linkv1.Command, id string, attempt uint32) *linkv1.
 }
 
 func TestSprintFiveQueuedStartOrder(t *testing.T) {
+	t.Parallel()
 	t.Run("Order", testQueuedStartOrder)
 	t.Run("DirectSendBeforeInventory", testQueuedStartDirectSend)
 	t.Run("ClaimBarrier", testQueuedStartClaimBarrier)
 	// The start case also needs the successor's inventory. In the prompt case the stream check alone fences the send.
-	t.Run("HandoffBarrier", func(t *testing.T) { testQueuedHandoffBarrier(t, sprintFiveActionCases()[0], "queued start", true) })
-	t.Run("HandoffBarrierOrdinary", func(t *testing.T) { testQueuedHandoffBarrier(t, sprintFiveActionCases()[1], "queued prompt", false) })
+	t.Run("HandoffBarrier", func(t *testing.T) {
+		t.Parallel()
+		testQueuedHandoffBarrier(t, sprintFiveActionCases()[0], "queued start", true)
+	})
+	t.Run("HandoffBarrierOrdinary", func(t *testing.T) {
+		t.Parallel()
+		testQueuedHandoffBarrier(t, sprintFiveActionCases()[1], "queued prompt", false)
+	})
 }
 
 func testQueuedStartOrder(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "queued start order")
 	f.approve(t, m.ID)
@@ -310,6 +318,7 @@ func testQueuedStartOrder(t *testing.T) {
 }
 
 func testQueuedStartDirectSend(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "direct start send")
 	f.approve(t, m.ID)
@@ -343,6 +352,7 @@ func testQueuedStartDirectSend(t *testing.T) {
 }
 
 func testQueuedStartClaimBarrier(t *testing.T) {
+	t.Parallel()
 	var target atomic.Value
 	target.Store("")
 	var inventorySent, early atomic.Bool
@@ -512,11 +522,13 @@ func testQueuedHandoffBarrier(t *testing.T, action sprintFiveActionCase, label s
 }
 
 func TestSprintFiveInventoryWhilePermitsBusy(t *testing.T) {
+	t.Parallel()
 	t.Run("SaturatedReplay", testInventoryPermitsSaturated)
 	t.Run("DirectBlockedClaim", testInventoryDirectBlockedClaim)
 }
 
 func testInventoryPermitsSaturated(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	holds := make(map[string]chan struct{})
 	arrived := make(chan string, commandSlotLimit)
@@ -604,6 +616,7 @@ func testInventoryPermitsSaturated(t *testing.T) {
 }
 
 func testInventoryDirectBlockedClaim(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "direct blocked claim")
 	f.approve(t, m.ID)
@@ -708,6 +721,7 @@ func (s *lostWelcomeScenario) requireOneReset(t *testing.T) {
 }
 
 func TestSprintFiveFirstFrameAfterLostWelcome(t *testing.T) {
+	t.Parallel()
 	t.Run("IgnoredFramesKeepWait", testFirstFrameIgnoredFrames)
 	for _, tc := range []struct {
 		name   string
@@ -739,6 +753,7 @@ func TestSprintFiveFirstFrameAfterLostWelcome(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := newLostWelcomeScenario(t, true)
 			peer, _ := s.admit(t, s.wire, 1)
 			// A consumed invalid report does not qualify. The second acknowledgement follows the writer turn of the first.
@@ -763,6 +778,7 @@ func TestSprintFiveFirstFrameAfterLostWelcome(t *testing.T) {
 }
 
 func testFirstFrameIgnoredFrames(t *testing.T) {
+	t.Parallel()
 	s := newLostWelcomeScenario(t, true)
 	f := s.f
 	// The notice is stored after the lost stream ended, so its attempts count only the streams below.
@@ -826,6 +842,7 @@ func testFirstFrameIgnoredFrames(t *testing.T) {
 }
 
 func testFirstFrameDirectEntryPoints(t *testing.T) {
+	t.Parallel()
 	s := newLostWelcomeScenario(t, false)
 	f := s.f
 	_, stream := s.admit(t, s.wire, 1)
@@ -869,6 +886,7 @@ func awaitFirstFrameCleared(t *testing.T, f *presenceFixture, machineID, when st
 // the first-frame wait and of the fresh inventory hold it. Neither entry point may claim it or reach
 // the transport under the stored wait, and the start may not before its inventory.
 func testFirstFramePriorHandoff(t *testing.T) {
+	t.Parallel()
 	s := newLostWelcomeScenario(t, false)
 	f := s.f
 	actions := sprintFiveActionCases()
@@ -940,7 +958,9 @@ func testFirstFramePriorHandoff(t *testing.T) {
 // an outcome outside 1 to 5, a watermark above the bound and a result from a waiting machine. Each
 // keeps the stored wait, and an eligible result or a heartbeat afterwards clears it.
 func testFirstFrameResultsKeepWait(t *testing.T) {
+	t.Parallel()
 	t.Run("OutcomeOutsideRange", func(t *testing.T) {
+		t.Parallel()
 		s := newLostWelcomeScenario(t, true)
 		peer, _ := s.admit(t, s.wire, 1)
 		mark := uint64(1)
@@ -958,6 +978,7 @@ func testFirstFrameResultsKeepWait(t *testing.T) {
 		requireFirstFramePending(t, s.f.presenceFixture, s.machine, false, "after an eligible result")
 	})
 	t.Run("WatermarkAboveBound", func(t *testing.T) {
+		t.Parallel()
 		// Without the command writer the stream does not settle results, so only the qualifying check reads the watermark.
 		s := newLostWelcomeScenario(t, false)
 		peer, _ := s.admit(t, s.wire, 1)
@@ -969,6 +990,7 @@ func testFirstFrameResultsKeepWait(t *testing.T) {
 		awaitFirstFrameCleared(t, s.f.presenceFixture, s.machine, "after a result at the bound")
 	})
 	t.Run("WaitingMachine", func(t *testing.T) {
+		t.Parallel()
 		f := newServerStreamFixture(t, handshakeFixtureOptions{})
 		m, key := f.register(t, "waiting machine first frame")
 		enableDeliveryWriter(f)

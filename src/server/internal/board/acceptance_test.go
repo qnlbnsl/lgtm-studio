@@ -14,6 +14,7 @@ import (
 )
 
 func TestTaskNeedsAllAssignedChecks(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Verify")
 	task := build("Store and retrieve", []string{"store.go"})
@@ -51,6 +52,7 @@ func TestTaskNeedsAllAssignedChecks(t *testing.T) {
 }
 
 func TestSQLiteImportDrawingTargets(t *testing.T) {
+	t.Parallel()
 	const original = "- [design:app.fig] The original opens unchanged."
 	const edit = "- [design-edit:app.fig] The drawing includes the new states."
 	for _, draft := range []struct{ old, next string }{
@@ -94,6 +96,7 @@ func TestSQLiteImportDrawingTargets(t *testing.T) {
 }
 
 func TestImportIndependentInventory(t *testing.T) {
+	t.Parallel()
 	checks := acceptance.Checks("sprint/37", strings.Repeat("- An agreed screen\n", 37), "")
 	one := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Observed the expected state"}],"findings":[]}`, checks[0].Id)
 	if pass, _, retry := reviewVerdict(checks, one); pass || !retry {
@@ -187,6 +190,7 @@ func TestImportIndependentInventory(t *testing.T) {
 }
 
 func TestScheduledReviewWaitsForOneSubmission(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Scheduled review").GetSprintId()
 	id := f.add(sprint, build("Save", []string{"store.go"}))[0].TaskId
@@ -213,6 +217,7 @@ func TestScheduledReviewWaitsForOneSubmission(t *testing.T) {
 }
 
 func TestImportImpactVerdict(t *testing.T) {
+	t.Parallel()
 	if ok, reason, retry := reviewVerdict(acceptance.Checks("s", "- Show live video.", ""), `{"pass":false,"checks":[],"findings":[],"unavailable":"No video decoder"}`); ok || !retry || !strings.Contains(reason, "No video decoder") {
 		t.Fatal(ok, retry, reason)
 	}
@@ -228,6 +233,7 @@ func TestImportImpactVerdict(t *testing.T) {
 		{"blocker", 400, false, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			checks := acceptance.Checks("s", "- Open dialog.", "")
 			id := checks[0].Id
 			results := ""

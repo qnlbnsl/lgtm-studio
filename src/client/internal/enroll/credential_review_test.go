@@ -18,6 +18,7 @@ import (
 // A key that is placed but whose folder sync failed is reported with ErrPlacedNotSynced and no
 // credential, and the placed file holds a key that loads.
 func TestCreateReportsPlacedNotSynced(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	path := filepath.Join(privateDir(t), "machine.key")
 	restore := state.SetSyncFolderForTest(func(string) error { return errors.New("injected folder sync failure") })
 	c, err := Create(path)
@@ -32,6 +33,7 @@ func TestCreateReportsPlacedNotSynced(t *testing.T) {
 
 // Load reads no more than the size limit of a key file, also when the file is far larger.
 func TestLoadReadsAtMostTheKeyLimit(t *testing.T) {
+	t.Parallel()
 	_, goodPath := mustCreate(t)
 	good, err := os.ReadFile(goodPath)
 	if err != nil {
@@ -58,6 +60,7 @@ func TestLoadReadsAtMostTheKeyLimit(t *testing.T) {
 // Only the one form of the key file loads: line feeds only, no headers, nothing inside the block
 // after the encoded key.
 func TestLoadRefusesOtherKeyForms(t *testing.T) {
+	t.Parallel()
 	_, goodPath := mustCreate(t)
 	good, err := os.ReadFile(goodPath)
 	if err != nil {

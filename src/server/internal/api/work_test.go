@@ -15,6 +15,7 @@ import (
 // GetServer lists WorkService once it is mounted. Each of its calls needs a session, and a browser
 // may send each of them.
 func TestWorkServiceRoutes(t *testing.T) {
+	t.Parallel()
 	for _, mounted := range []bool{false, true} {
 		options := agentRouterOptions(t, sessionDatabase{})
 		if mounted {

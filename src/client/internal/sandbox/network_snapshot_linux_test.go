@@ -45,8 +45,10 @@ func replacePasta(path string, rename bool) error {
 }
 
 func TestPinnedPastaLaunchUsesVerifiedBytes(t *testing.T) {
+	// Serial. This case changes the shared pastaArgs setting.
 	for _, rename := range []bool{true, false} {
 		t.Run(fmt.Sprintf("rename=%t", rename), func(t *testing.T) {
+			// Serial. This case changes the shared pastaArgs setting.
 			path, digest, output := pinnedPastaStandIn(t)
 			l := newLayout(t)
 			plan, err := NewPlan(l.spec)
@@ -81,8 +83,10 @@ func TestPinnedPastaLaunchUsesVerifiedBytes(t *testing.T) {
 }
 
 func TestPinnedPastaProbeUsesVerifiedBytes(t *testing.T) {
+	// Serial. This case changes the shared pastaArgs setting.
 	for _, rename := range []bool{true, false} {
 		t.Run(fmt.Sprintf("rename=%t", rename), func(t *testing.T) {
+			// Serial. This case changes the shared pastaArgs setting.
 			path, digest, output := pinnedPastaStandIn(t)
 			// This stand-in implements only bubblewrap's network handshake. It lets the
 			// production probe path exercise the race without host namespace privileges.

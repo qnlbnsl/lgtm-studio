@@ -17,6 +17,7 @@ import (
 // The shipped file holds the phases, moves, steps and settings of the build loop. TestShippedGates
 // checks its gates.
 func TestShippedBuildLoop(t *testing.T) {
+	t.Parallel()
 	shipped := workflow.Shipped()
 	w := shipped.Workflow
 	if shipped.Source != webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED || shipped.File != "" {
@@ -165,6 +166,7 @@ func TestShippedBuildLoop(t *testing.T) {
 // 2026-12-06, issue 1635). The shipped design phase sizes so, and a workflow file that still sets
 // a cap is not a workflow.
 func TestSizedLowMediumOrHigh(t *testing.T) {
+	t.Parallel()
 	w := workflow.Shipped().Workflow
 	design := workflow.Phase(w, "design").GetSteps()
 	for _, want := range []string{
@@ -202,6 +204,7 @@ func TestSizedLowMediumOrHigh(t *testing.T) {
 }
 
 func TestInvalidFiles(t *testing.T) {
+	t.Parallel()
 	base := workflow.Shipped().Workflow
 	encode := func(w *webv1.Workflow) []byte {
 		data, err := protojson.Marshal(w)
@@ -285,6 +288,7 @@ func TestInvalidFiles(t *testing.T) {
 // Plan checks follow the bounded plan policy even when a product workflow
 // specifies several full rounds or needs approval sooner.
 func TestShippedPlanStepsFollowTheSettings(t *testing.T) {
+	t.Parallel()
 	w := workflow.Shipped().Workflow
 	steps := workflow.Phase(w, "plan").GetSteps()
 	for _, obsolete := range []string{"Full rounds done?", "count restarts", "Blockers, majors review"} {

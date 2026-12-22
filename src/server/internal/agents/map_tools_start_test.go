@@ -57,6 +57,7 @@ func shareMapWith(t *testing.T, db *store.Store, service *Service, migrated []st
 // of the Projects, Agents and Architecture parts.
 func mapStartStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 	t.Run("SQLite", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "map-start.sqlite"))
 		if err != nil {
 			t.Fatal(err)
@@ -68,6 +69,7 @@ func mapStartStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 		run(t, db)
 	})
 	t.Run("PostgreSQL", func(t *testing.T) {
+		t.Parallel()
 		db := openRecordsStore(t, storetest.NewDatabase(t, "agents_map_start"))
 		if err := db.Migrate(t.Context(), mapStartParts()...); err != nil {
 			t.Fatalf("The schema could not migrate on PostgreSQL: %v", err)
@@ -84,6 +86,7 @@ func mapStartStores(t *testing.T, run func(t *testing.T, db *store.Store)) {
 // writer, a chat, any agent of the repository agent's own project, and any agent of an archived or
 // deleted project never get them, and nobody gets them while the consent is off.
 func TestMapToolsAtStartFollowTheProjectAndTheConsent(t *testing.T) {
+	t.Parallel()
 	mapStartStores(t, func(t *testing.T, db *store.Store) {
 		service := NewService(db, nil, machines.NewRegistry(), nil, nil, nil, t.Context())
 		decide := func(projectID, role string) bool {
@@ -187,6 +190,7 @@ VALUES ($1, $2, $3, $1, 'claude', 1, 'idle', false, $4, 'run', NULL, 1, 1, 1, 1,
 // builder and a team lead of a work project list them, and a reviewer and a test writer do not. A
 // builder that the repository agent starts in its own project never lists them.
 func TestMapToolsOfAWorkerFollowTheProjectAndTheConsent(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 16)
 	lead := f.leadReport
 	share := shareMapWith(t, f.db, f.service, workersParts())
@@ -224,6 +228,7 @@ func TestMapToolsOfAWorkerFollowTheProjectAndTheConsent(t *testing.T) {
 // when the consent was turned on since the last start, and disappear when it was turned off. The
 // repository agent never lists them, also with the consent on.
 func TestMapToolsOfAResumeFollowTheConsentAtTheResume(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	share := shareMapWith(t, f.db, f.service, workersParts())

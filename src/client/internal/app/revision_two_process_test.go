@@ -23,10 +23,12 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 func TestRevisionTwoExecutableStop(t *testing.T) {
+	// Serial. This case changes the shared runLink setting.
 	binaryPath := filepath.Join(t.TempDir(), "lgtm-client")
 	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)
 	defer cancelBuild()
@@ -37,6 +39,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 
 	for _, name := range []string{"invalid counter", "invalid required event", "verified revision refusal"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			const peerDetail = "private fixture transport detail"
 			var opens atomic.Int32
 			p := newAppPeer(t, nil, func(p *appPeer, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
@@ -84,7 +87,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 				before = appFile(t, paths.Store)
 			case "invalid required event":
 				folder := appFolder(t, opts.StateDir)
-				store, err := link.OpenStore(folder, link.StoreOptions{})
+				store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 				if err != nil {
 					t.Fatal("could not open the process fixture store")
 				}
@@ -143,6 +146,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	}
 
 	t.Run("missing history resumes", func(t *testing.T) {
+		t.Parallel()
 		var opens atomic.Int32
 		announcements := make(chan [3]uint64, 1)
 		reports := make(chan error, 1)
@@ -255,7 +259,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		}
 		folder := appFolder(t, opts.StateDir)
 		defer closeAppFolder(t, folder)
-		store, err := link.OpenStore(folder, link.StoreOptions{})
+		store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 		if err != nil {
 			t.Fatal("the recreated history did not reopen")
 		}
@@ -266,12 +270,14 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("missing history without usable enrollment", func(t *testing.T) {
+		t.Parallel()
 		for _, mismatch := range []bool{false, true} {
 			name := "missing identity"
 			if mismatch {
 				name = "mismatched key"
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				var opens atomic.Int32
 				p := newAppPeer(t, nil, func(*appPeer, *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					opens.Add(1)
@@ -296,6 +302,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("unreadable store", func(t *testing.T) {
+		t.Parallel()
 		if os.Geteuid() == 0 {
 			t.Skip("root can read the fixture despite its file mode")
 		}
@@ -338,6 +345,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("requested restart", func(t *testing.T) {
+		t.Parallel()
 		const commandID = "0195977c-0000-7000-8000-000000000010"
 		const outcome = linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 		var opens atomic.Int32
@@ -424,7 +432,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 			t.Error("the client exited without handing off its restart result")
 		}
 
-		db, err := bolt.Open(paths.Store, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+		db, err := statetest.Bolt(t, paths.Store, bolt.Options{ReadOnly: true})
 		if err != nil {
 			t.Fatal("could not inspect the restarted process's closed database")
 		}
@@ -449,6 +457,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 	})
 
 	t.Run("cleanup error preserves recovery status", func(t *testing.T) {
+		// Serial. This case changes the shared runLink setting.
 		opts, log := appOptions(t)
 		p := newAppPeer(t, nil, nil)
 		seedApp(t, opts, p, false)
@@ -498,7 +507,7 @@ func runRecoveryProcess(t *testing.T, binaryPath string, opts Options) (*bytes.B
 
 func editRecoveryProcessStore(t *testing.T, path string, update func(*bolt.Tx) error) {
 	t.Helper()
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+	db, err := statetest.Bolt(t, path, bolt.Options{})
 	if err != nil {
 		t.Fatal("could not open the process fixture database")
 	}

@@ -21,6 +21,7 @@ import (
 // the watch of requests with its snapshot and the change that an answer makes, the refusal of an
 // answer to a closed request, and the settings with their watch.
 func TestRequestRoutes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	open := f.ask(t, lead, 1, command("go test ./src/x"))

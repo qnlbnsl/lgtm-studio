@@ -34,6 +34,7 @@ func interceptScanAppend(t *testing.T, intercept func(*bolt.DB, func(*bolt.Tx) e
 }
 
 func TestCommandScanCancellationAtReportCommit(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, tc := range []struct {
 		name          string
 		cancelBefore  bool
@@ -46,6 +47,7 @@ func TestCommandScanCancellationAtReportCommit(t *testing.T) {
 		{name: "after successful commit", wantOutcome: commandDone, wantNext: 2, wantLength: 1, wantWatermark: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) {
 				folder, _ := newState(t)
 				store := mustCreate(t, folder, StoreOptions{})
@@ -99,6 +101,7 @@ func TestCommandScanCancellationAtReportCommit(t *testing.T) {
 }
 
 func TestCommandScanAppendFailureRedactsStatePath(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		folder, dir := newState(t)
 		store := mustCreate(t, folder, StoreOptions{})

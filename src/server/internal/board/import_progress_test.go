@@ -17,6 +17,7 @@ import (
 // The owner's answers leave out the unchecked products, a skipped interface and discovery-only testing,
 // and they do so from the durable request records.
 func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	options := func(labels ...string) []*linkv1.QuestionOption {
 		var out []*linkv1.QuestionOption
@@ -88,6 +89,7 @@ func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
 }
 
 func TestProgressInventoryCompletion(t *testing.T) {
+	t.Parallel()
 	checks := acceptance.Checks("s", "- [screens:2] Both.", "")
 	for _, tc := range []struct {
 		text     string
@@ -109,6 +111,7 @@ func TestProgressInventoryCompletion(t *testing.T) {
 }
 
 func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
+	t.Parallel()
 	suite := func(key string) testdefinition.Suite {
 		return testdefinition.Suite{Key: key, OS: []string{"linux", "macos"}, Index: []testdefinition.Entry{{Items: []string{"Smoke"}}}}
 	}
@@ -142,6 +145,7 @@ func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
 }
 
 func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
@@ -189,6 +193,7 @@ func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
 // The full definition and its resolved map can contain more suites than
 // Finish authorized. Neither a shared path nor an unindexed peer expands it.
 func TestProgressSavedSuiteScope(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
@@ -240,6 +245,7 @@ func TestProgressSavedSuiteScope(t *testing.T) {
 }
 
 func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
+	t.Parallel()
 	d, err := testdefinition.Parse(`{"suites":[
  {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
  {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
@@ -261,6 +267,7 @@ func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
 }
 
 func TestProgressDocumentsUnrunnableCells(t *testing.T) {
+	t.Parallel()
 	f := personalWorkflow(t)
 	f.plan(lead, "Repository guide")
 	f.write("read documentation and baseline together", func(ctx context.Context, tx *store.Tx) error {
@@ -309,6 +316,7 @@ func TestProgressDocumentsUnrunnableCells(t *testing.T) {
 }
 
 func TestProgressSkipPreviews(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) { testProgressSkipPreviews(t, personalWorkflow(t)) })
 	t.Run("PostgreSQL", func(t *testing.T) { testProgressSkipPreviews(t, newFixture(t)) })
 }
@@ -355,6 +363,7 @@ func testProgressSkipPreviews(t *testing.T, f *fixture) {
 }
 
 func TestProgressRetainedScreens(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) { testProgressRetainedScreens(t, personalWorkflow(t)) })
 	t.Run("PostgreSQL", func(t *testing.T) { testProgressRetainedScreens(t, newFixture(t)) })
 }
@@ -405,6 +414,7 @@ func testProgressRetainedScreens(t *testing.T, f *fixture) {
 }
 
 func TestProgressSharedPageAssignment(t *testing.T) {
+	t.Parallel()
 	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
 		{Component: "apps/web", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
@@ -440,6 +450,7 @@ func TestProgressSharedPageAssignment(t *testing.T) {
 }
 
 func TestScreenPathInventory(t *testing.T) {
+	t.Parallel()
 	f := personalWorkflow(t)
 	f.write("check selected screen paths", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[
@@ -470,6 +481,7 @@ func TestScreenPathInventory(t *testing.T) {
 }
 
 func TestProgressSharedGoSuite(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) { testProgressSharedGoSuite(t, personalWorkflow(t)) })
 	t.Run("PostgreSQL", func(t *testing.T) { testProgressSharedGoSuite(t, newFixture(t)) })
 }

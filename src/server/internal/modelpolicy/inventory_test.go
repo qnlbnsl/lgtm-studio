@@ -22,6 +22,7 @@ import (
 )
 
 func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "model_inventory", projects.Migrations(), settings.Migrations(), harnesssettings.Migrations(), agents.Migrations(), machines.Migrations(), signins.Migrations(), usage.Migrations(), Migrations())
 	const machine = "019b0000-0000-7000-8000-000000000001"
 	const first = "019b0000-0000-7000-8000-000000000002"

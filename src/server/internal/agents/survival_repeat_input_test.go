@@ -19,6 +19,7 @@ import (
 // the whole message, as one input, into the eight places of the queue. The machine restarts again
 // before any delivery: the message is sent again with the line once, still as one input.
 func TestRepeatLineStaysWithItsMessage(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	const ending = "Wait for my approval before making the change."

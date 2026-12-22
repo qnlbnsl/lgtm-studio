@@ -38,6 +38,7 @@ func reviewDeadlineRequest(t *testing.T, ctx context.Context, set func(time.Time
 }
 
 func TestSendReportsCancellationWhileClearingDeadline(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cleared := false
@@ -73,6 +74,7 @@ func (ctx reviewDeadlineContext) Err() error {
 }
 
 func TestSendReportsCancellationWhileJoiningDeadlineExpiry(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -129,6 +131,7 @@ func TestSendReportsCancellationWhileJoiningDeadlineExpiry(t *testing.T) {
 }
 
 func TestSendPreservesCallbackErrorDuringDeadlineCleanup(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	errWrite := errors.New("The fixture response callback failed.")
@@ -160,8 +163,10 @@ func (w *reviewFlushWriter) SetWriteDeadline(deadline time.Time) error {
 }
 
 func TestSendPreservesFirstFlushErrorDuringDeadlineCleanup(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range wireProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			first := errors.New("The first fixture flush failed.")
 			second := errors.New("The second fixture flush failed.")
 			writer := &reviewFlushWriter{commandFlushWriter: &commandFlushWriter{
@@ -208,6 +213,7 @@ func TestSendPreservesFirstFlushErrorDuringDeadlineCleanup(t *testing.T) {
 }
 
 func TestSendSkipsCallbackWhenDeadlineArmingCancels(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	armed := false

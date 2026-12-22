@@ -13,6 +13,7 @@ import (
 // changed, an older revision reads as it was, and a restore saves it as the next revision (rules
 // 38a to 38d).
 func TestHistoryListsReadsAndRestores(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_history")
 	p := f.addProject(t, "", HarnessClaude)
 	repository := LevelRef{RepositoryID: p.repository}
@@ -66,6 +67,7 @@ func TestHistoryListsReadsAndRestores(t *testing.T) {
 // The global level before any save is the level that LGTM Studio ships, at revision 0, which has
 // no entry in the history.
 func TestGlobalLevelStartsAsShipped(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_history_shipped")
 	reply, err := f.service.GetLevelRevision(t.Context(), request(f, &lgtmv1.GetLevelRevisionRequest{}))
 	requireCode(t, err, connect.CodeNotFound)

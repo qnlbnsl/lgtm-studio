@@ -79,7 +79,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 		BufferBytes: 256 << 10,
 		Checkpoint:  checkpoint,
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../client/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -101,7 +101,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 func buildItemSevenAgent(t *testing.T, dir string) string {
 	t.Helper()
 	agent := filepath.Join(dir, "scripted-agent")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../client/clienttest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -541,7 +541,7 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 	if options.server != nil {
 		options.server(&serverOptions)
 	}
-	f.server = servertest.Start(t, serverOptions)
+	f.server = startPairedServer(t, serverOptions)
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -733,7 +733,7 @@ type itemSevenResult[T any] struct {
 func beginItemSeven[T any](t *testing.T, call func(context.Context) (T, error)) <-chan itemSevenResult[T] {
 	t.Helper()
 	results := make(chan itemSevenResult[T], 1)
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	ctx, cancel := fixtureContext(t, 40*time.Second)
 	t.Cleanup(cancel)
 	go func() {
 		defer cancel()
@@ -748,7 +748,7 @@ func finishItemSeven[T any](t *testing.T, results <-chan itemSevenResult[T]) ite
 	select {
 	case got := <-results:
 		return got
-	case <-time.After(45 * time.Second):
+	case <-time.After(fixtureWait(t, 45*time.Second)):
 		t.Fatal("The protected call did not return within its fixture deadline.")
 	}
 	return itemSevenResult[T]{}
@@ -1163,6 +1163,7 @@ func itemSevenCategory(config []itemSevenACPConfig, category string) (itemSevenA
 // This group of 14 paired cases took 23 seconds alone with the race detector on 2026-11-29, four cases at a time
 // (pairedParallel). Its longest case took 17 seconds with a folder wait of six seconds.
 func TestSprintFiveRepository(t *testing.T) {
+	t.Parallel()
 	t.Run("FixtureControls", parallel(testItemSevenFixtureControls))
 	t.Run("CreateAndFirstCommit", parallel(testItemSevenCreateAndFirstCommit))
 	t.Run("LostReport", parallel(testItemSevenLostReport))
@@ -1182,6 +1183,7 @@ func TestSprintFiveRepository(t *testing.T) {
 // paired scenarios rely on.
 func testItemSevenFixtureControls(t *testing.T) {
 	t.Run("Sentinels", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		if os.WriteFile(filepath.Join(dir, "file"), []byte("one"), 0o600) != nil || os.Symlink("/target", filepath.Join(dir, "link")) != nil {
 			t.Fatal("Could not prepare the sentinel folder.")
@@ -1206,6 +1208,7 @@ func testItemSevenFixtureControls(t *testing.T) {
 		}
 	})
 	t.Run("UnbornMain", func(t *testing.T) {
+		t.Parallel()
 		parent, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -1247,6 +1250,7 @@ func testItemSevenFixtureControls(t *testing.T) {
 }
 
 func testItemSevenCheckpointControl(t *testing.T) {
+	t.Parallel()
 	var gate itemSevenCheckpoints
 	const command = "10000000-0000-4000-8000-000000000021"
 	hold := gate.hold(t, itemSevenCreated, func(call itemSevenCall) bool { return call.id == command })
@@ -1316,6 +1320,7 @@ func (p *itemSevenWirePeer) Open(ctx context.Context, stream *connect.BidiStream
 }
 
 func testItemSevenWireControl(t *testing.T) {
+	t.Parallel()
 	const (
 		makeID     = "10000000-0000-4000-8000-000000000031"
 		describeID = "10000000-0000-4000-8000-000000000032"
@@ -1413,6 +1418,7 @@ func testItemSevenWireControl(t *testing.T) {
 }
 
 func testItemSevenStartScriptControl(t *testing.T) {
+	t.Parallel()
 	agent := buildItemSevenAgent(t, t.TempDir())
 	checkout, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

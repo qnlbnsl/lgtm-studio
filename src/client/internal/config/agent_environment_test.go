@@ -11,6 +11,7 @@ import (
 // TestAgentEnvironmentSetting checks item C10-1: the setting agent_environment is an object of
 // names and values, which the client keeps in the order of the names.
 func TestAgentEnvironmentSetting(t *testing.T) {
+	t.Parallel()
 	got, err := LoadSettings(writeSettings(t, `{"version":1,"agent_environment":{"SSH_AUTH_SOCK":"/run/user/1000/ssh-agent.socket","GIT_SSH_COMMAND":"ssh -o BatchMode=yes","EMPTY":""}}`), "/home/u")
 	if err != nil {
 		t.Fatalf("a valid agent_environment was refused: %v", err)
@@ -39,6 +40,7 @@ func TestAgentEnvironmentSetting(t *testing.T) {
 // TestAgentEnvironmentRefusals checks that a refused name, a malformed name and a pair past
 // the limits stop the settings from loading, and that the error names the refused name.
 func TestAgentEnvironmentRefusals(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{
 		"PATH", "HOME", "LGTM_TOOLS_SECRET", "LGTM_CLIENT_STATE_DIR",
 		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
@@ -73,6 +75,7 @@ func TestAgentEnvironmentRefusals(t *testing.T) {
 
 // TestAgentEnvironmentNameRule checks the rule that the runner's guard shares with the settings.
 func TestAgentEnvironmentNameRule(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"SSH_AUTH_SOCK", "GIT_SSH_COMMAND", "_X", "lower_case", "LGTMX", "CLAUDE"} {
 		if RefusedAgentEnvironmentName(name) {
 			t.Errorf("the name %s was refused", name)

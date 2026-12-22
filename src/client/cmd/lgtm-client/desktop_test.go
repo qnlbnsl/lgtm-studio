@@ -5,9 +5,12 @@ import (
 	"io"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestDesktopStopsOnlyWhenInputCloses(t *testing.T) {
+	t.Parallel()
 	input, writer := io.Pipe()
 	defer input.Close()
 	ctx, stop := context.WithCancel(t.Context())
@@ -22,7 +25,7 @@ func TestDesktopStopsOnlyWhenInputCloses(t *testing.T) {
 	writer.Close()
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("desktop quit did not stop the client")
 	}
 }

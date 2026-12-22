@@ -55,6 +55,7 @@ func pageOf(t *testing.T, contents *lgtmv1.ArchitectureExportContents, changes .
 }
 
 func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
+	t.Parallel()
 	all := &lgtmv1.ArchitectureExportContents{Flows: true, Notes: true, RecentWork: true, Health: true}
 	page, data := pageOf(t, all)
 
@@ -179,6 +180,7 @@ func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
 // address, and the policy of the page allows exactly that script to run. A definition of a private
 // file stays out with its file.
 func TestAnExportedPageCarriesTheControlsOfTheBoard(t *testing.T) {
+	t.Parallel()
 	technical := "Preact screens built with Vite that call the server over fetch with JSON."
 	page, data := pageOf(t, &lgtmv1.ArchitectureExportContents{Flows: true}, func(_ *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) {
 		for _, a := range plan.GetAreas() {

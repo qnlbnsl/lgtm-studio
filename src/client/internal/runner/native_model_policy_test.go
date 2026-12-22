@@ -24,6 +24,7 @@ func nativePolicyStart() *linkv1.StartAgent {
 }
 
 func TestGovernedNativeStartVerifiesBeforeGoal(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("The native adapter is proven on Linux.")
 	}
@@ -62,6 +63,7 @@ func TestGovernedNativeStartVerifiesBeforeGoal(t *testing.T) {
 }
 
 func TestNativePolicyRequiresObservationsAndRetainsDrift(t *testing.T) {
+	t.Parallel()
 	s := &nativeSession{policy: newNativeModelPolicy(nativePolicyStart())}
 	if s.checkModelPolicy() == nil {
 		t.Fatal("Requested values were treated as observations.")

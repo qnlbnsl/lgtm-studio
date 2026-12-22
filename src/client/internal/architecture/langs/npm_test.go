@@ -65,6 +65,7 @@ func workspaceFiles() map[string]string {
 }
 
 func TestNpmResolverResolvesImports(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(workspaceFiles())
 	npm.Prepare(repo)
 	cases := []struct {
@@ -113,6 +114,7 @@ func TestNpmResolverResolvesImports(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got := npm.Resolve(repo, c.from, architecture.Import{Spec: c.spec})
 			if !slices.Equal(got.Files, c.files) || got.External != c.external || got.Unresolved != c.unresolved {
 				t.Errorf("%s from %s leads to %+v, want the files %v, the package %q, unresolved %v", c.spec, c.from, got, c.files, c.external, c.unresolved)
@@ -122,6 +124,7 @@ func TestNpmResolverResolvesImports(t *testing.T) {
 }
 
 func TestNpmResolverDescribesPackages(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(workspaceFiles())
 	facts := npm.Prepare(repo)
 	byFolder := map[string]architecture.PackageFact{}
@@ -185,6 +188,7 @@ func TestNpmResolverDescribesPackages(t *testing.T) {
 }
 
 func TestNpmResolverKeepsRepositoriesApart(t *testing.T) {
+	t.Parallel()
 	first := newRepo(map[string]string{"package.json": `{"name": "one"}`, "a.ts": "export {};\n", "b.ts": "import './a';\n"})
 	second := newRepo(map[string]string{"package.json": `{"name": "two"}`, "b.ts": "import './a';\n"})
 	npm.Prepare(first)
@@ -203,6 +207,7 @@ func TestNpmResolverKeepsRepositoriesApart(t *testing.T) {
 }
 
 func TestNpmResolverToleratesBrokenManifests(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(map[string]string{
 		"package.json":        `{"name": 7, "exports": [1, {"a": null}], "workspaces": {"packages": ["apps/*", 3]}, "bin": "cli.js", "main": {"x": 1}`,
 		"apps/a/package.json": `not json at all`,

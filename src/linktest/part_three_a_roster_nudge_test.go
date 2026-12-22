@@ -15,6 +15,7 @@ import (
 // covers transport loss, and this check discards the first receipt after the real server
 // accepts the write. The replay arrives while the first question's turn is still open.
 func TestPartThreeARosterNudge(t *testing.T) {
+	t.Parallel()
 	const question = "Status check: what are you on, and is anything in your way?"
 	const answer = "The parser is ready for review."
 	f := newPartThreeAFixture(t)

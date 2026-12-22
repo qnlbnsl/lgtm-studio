@@ -67,6 +67,7 @@ func (f *workersFixture) stopProject(t *testing.T, projectID string) error {
 // worktree: a worker with a branch of its own starts from it, and a worker in the lead's checkout
 // shares it without a hold on the repository's folder, also after a resume.
 func TestWorkersOfLeadInWorktree(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 6)
 	lead := f.leadReport
 	worktree := "/workspace/worktrees/" + lead.agent
@@ -153,6 +154,7 @@ WHERE a.id = $1`, lead.agent)
 // TestLeadInWorktreeResume makes a lead's removed worktree again on the project's branch, from the
 // project's merge target, without a hold on the folder, and runs a resumed lead in a kept worktree.
 func TestLeadInWorktreeResume(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	worktree := "/workspace/worktrees/" + lead.agent
@@ -203,6 +205,7 @@ SELECT EXISTS (SELECT FROM folder_holds WHERE agent_id = $1)
 // repository agent and resumes it with the repository agent's tools, and refuses to resume an
 // agent of an archived project.
 func TestRepositoryAgentRoleAndArchivedProject(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 6)
 	agent := f.leadReport
 	f.apply(t, agent.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -242,6 +245,7 @@ func TestRepositoryAgentRoleAndArchivedProject(t *testing.T) {
 // of the repository agent's worker tools, passes the lead's changes to the repository agent's
 // notices, and stops the lead with its living workers through StopProject.
 func TestProjectLeadsAreNoWorkers(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	agent := f.leadReport
 	f.apply(t, agent.machine, func(ctx context.Context, tx *store.Tx) error {

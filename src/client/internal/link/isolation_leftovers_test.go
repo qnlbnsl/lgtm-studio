@@ -12,6 +12,7 @@ import (
 )
 
 func TestMemoryLimitReportsSurviveLinkReplay(t *testing.T) {
+	t.Parallel()
 	const reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT
 	failed := &linkv1.AgentStartFailed{AgentId: testAgentID, StartId: testStartID, RunId: testRunID, Reason: reason}
 	ended := &linkv1.AgentEnded{AgentId: testAgentID, StartId: testStartID, RunId: testRunID, Reason: reason}
@@ -37,6 +38,7 @@ func TestMemoryLimitReportsSurviveLinkReplay(t *testing.T) {
 }
 
 func TestSkippedReadOnlyFoldersSurviveLinkReplay(t *testing.T) {
+	t.Parallel()
 	const secret = "example-outgoing-secret"
 	filter := NewOutgoingFilter()
 	filter.addSecrets([]string{secret})

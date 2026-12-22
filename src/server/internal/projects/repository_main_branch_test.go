@@ -14,6 +14,7 @@ import (
 // main branch is corrected by the owner, and a merge into the corrected main branch then waits
 // for the owner's approval.
 func TestUpdateRepositoryMainBranch(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	// The checkout was added while the working branch was checked out.
 	f.exec(t, "UPDATE repositories SET main_branch = 'sprint-0' WHERE id = $1", f.repository)

@@ -36,6 +36,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -60,6 +61,7 @@ func TestMain(m *testing.M) {
 // TestLinkCommandProcess enters main in a subprocess so exit status, signals
 // and standard input cross the same boundary as they do in the installer.
 func TestLinkCommandProcess(t *testing.T) {
+	// Serial. This case replaces the process arguments.
 	mode := os.Getenv("LGTM_TEST_LINK_COMMAND_PROCESS")
 	if mode == "" {
 		t.Skip("subprocess entry")
@@ -356,12 +358,12 @@ func commandStateDir(t *testing.T) string {
 
 func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongServerKey bool) {
 	t.Helper()
-	f, err := state.Open(dir)
+	f, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not open the private command state fixture: %v", err)
 	}
 	defer func() {
-		if f.Close() != nil {
+		if statetest.CloseFolder(t, f) != nil {
 			t.Error("could not close the command state fixture")
 		}
 	}()
@@ -369,7 +371,7 @@ func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongS
 	if err != nil {
 		t.Fatal("could not create the command fixture machine key")
 	}
-	store, err := link.CreateStore(f, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, f, link.StoreOptions{})
 	if err != nil {
 		t.Fatal("could not create the command fixture database")
 	}
@@ -441,6 +443,7 @@ func (p *commandProcess) checkOutput(t *testing.T, peer *commandPeer) {
 }
 
 func TestRunJoinTokenInput(t *testing.T) {
+	t.Parallel()
 	attempts := make(chan *linkv1.JoinRequest, 4)
 	reply := make(chan struct{}, 1)
 	peer := newCommandPeer(t)
@@ -461,6 +464,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 
 	for _, mode := range []string{"stdin", "positional"} {
 		t.Run(mode, func(t *testing.T) {
+			// Serial. The cases check requests against the same peer.
 			dir := commandStateDir(t)
 			r, w := commandStdinPipe(t)
 			tokenArg := peer.token
@@ -493,6 +497,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 		{"oversized", peer.token + strings.Repeat("x", 4097-len(peer.token)) + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases check requests against the same peer.
 			dir := commandStateDir(t)
 			process := startLinkCommand(t, dir, "normal", strings.NewReader(tc.input), "join", peer.server.URL, "-")
 			process.exit(t, 2)
@@ -509,6 +514,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 		})
 	}
 	t.Run("oversized before end of input", func(t *testing.T) {
+		// Serial. The cases check requests against the same peer.
 		r, w := commandStdinPipe(t)
 		dir := commandStateDir(t)
 		process := startLinkCommand(t, dir, "normal", r, "join", peer.server.URL, "-")
@@ -579,6 +585,7 @@ func (p *commandPeer) assertProcessTitle(t *testing.T, pid int, fromStdin bool) 
 }
 
 func TestRunCommandUnsafeStoreExitStatus(t *testing.T) {
+	t.Parallel()
 	peer := newCommandPeer(t)
 	peer.server = &httptest.Server{URL: "http://127.0.0.1:1"}
 	dir := commandStateDir(t)
@@ -595,7 +602,9 @@ func TestRunCommandUnsafeStoreExitStatus(t *testing.T) {
 }
 
 func TestRunCommandExitStatus(t *testing.T) {
+	t.Parallel()
 	t.Run("version and invalid arguments", func(t *testing.T) {
+		t.Parallel()
 		dir := commandStateDir(t)
 		valid := startLinkCommand(t, dir, "normal", nil, "version")
 		valid.exit(t, 0)
@@ -619,6 +628,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 
 	for _, code := range []string{"token_used", "token_expired"} {
 		t.Run(code, func(t *testing.T) {
+			t.Parallel()
 			peer := newCommandPeer(t)
 			peer.join = func(_ context.Context, req *linkv1.JoinRequest) (*linkv1.JoinResponse, error) {
 				remoteText := peer.token + " " + base64.StdEncoding.EncodeToString(req.GetTokenSecret())
@@ -638,6 +648,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 	}
 
 	t.Run("verified removal", func(t *testing.T) {
+		t.Parallel()
 		peer := newCommandPeer(t)
 		peer.open = func(_ context.Context, stream *commandStream) error {
 			if err := peer.challenge(stream); err != nil {
@@ -662,6 +673,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 		}
 	})
 	t.Run("mismatched saved server key", func(t *testing.T) {
+		t.Parallel()
 		peer := newCommandPeer(t)
 		proof := make(chan bool, 1)
 		peer.open = func(_ context.Context, stream *commandStream) error {
@@ -688,6 +700,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 		p.checkOutput(t, peer)
 	})
 	t.Run("failed commit", func(t *testing.T) {
+		t.Parallel()
 		peer := newCommandPeer(t)
 		welcomed := make(chan struct{}, 1)
 		peer.open = func(ctx context.Context, stream *commandStream) error {
@@ -719,6 +732,7 @@ func TestRunCommandExitStatus(t *testing.T) {
 	})
 
 	t.Run("accepted restart", func(t *testing.T) {
+		t.Parallel()
 		peer := newCommandPeer(t)
 		outcome := make(chan *linkv1.CommandResult, 1)
 		const restartID = "0195977c-0000-7000-8000-000000000010"
@@ -789,6 +803,7 @@ func stopLinkCommand(t *testing.T, p *commandProcess, sig os.Signal) {
 }
 
 func TestRunCommandReportsAndReconnects(t *testing.T) {
+	t.Parallel()
 	type eventObservation struct {
 		facts     *linkv1.Facts
 		harnesses *linkv1.HarnessesFound

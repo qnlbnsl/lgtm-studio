@@ -20,6 +20,7 @@ func childrenOf(plan *lgtmv1.ArchitecturePlan) map[string]int {
 }
 
 func TestDefaultPlanFollowsTheFoldersAndSaysSo(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	plan := DefaultPlan(scan)
 	if plan.GetName() == "" || !strings.Contains(plan.GetSummary(), "no agent has reviewed") {
@@ -122,6 +123,7 @@ func TestDefaultPlanFollowsTheFoldersAndSaysSo(t *testing.T) {
 func idsOf(b *lgtmv1.ArchitectureBoard) []string { return ids(b.GetCards()) }
 
 func TestDerivedPlanNeverChangesWhatTheScanSaysAboutAFile(t *testing.T) {
+	t.Parallel()
 	// A folder with two files of code and many test files looks like a test folder. A derived
 	// plan must not turn its code into test code, and a use that was matched by its name alone
 	// must not raise a finding.
@@ -196,6 +198,7 @@ func TestDerivedPlanNeverChangesWhatTheScanSaysAboutAFile(t *testing.T) {
 }
 
 func TestDefaultPlanOfALargeRepositoryStaysReadable(t *testing.T) {
+	t.Parallel()
 	scan := largeScan(40, 12, 4, 3)
 	plan := DefaultPlan(scan)
 	kids := childrenOf(plan)
@@ -246,6 +249,7 @@ func TestDefaultPlanOfALargeRepositoryStaysReadable(t *testing.T) {
 }
 
 func TestCheckPlanNamesTheFieldAndTheNearestPath(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	problem := func(problems []Problem, field string) *Problem {
 		for i := range problems {
@@ -404,6 +408,7 @@ func wants(t *testing.T, what, text string, parts ...string) {
 }
 
 func TestLookupAnswersTheAgentOnAGraphWithoutAPlan(t *testing.T) {
+	t.Parallel()
 	// The agent reads the scan before any plan exists, so every lookup works on a derived graph.
 	g, err := Build(Input{Scan: shopScan()})
 	if err != nil {
@@ -478,6 +483,7 @@ func TestLookupAnswersTheAgentOnAGraphWithoutAPlan(t *testing.T) {
 }
 
 func TestLookupPagesALongAnswer(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{Scan: largeScan(30, 10, 6, 2)})
 	if err != nil {
 		t.Fatal(err)
@@ -531,6 +537,7 @@ func TestLookupPagesALongAnswer(t *testing.T) {
 }
 
 func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
+	t.Parallel()
 	g := shopGraph(t, &lgtmv1.ArchitectureCorrection{Id: "note", Kind: correctNote, ItemId: "a:web", Text: "A note of a person."})
 	name, media, data, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, nil)
 	if err != nil {

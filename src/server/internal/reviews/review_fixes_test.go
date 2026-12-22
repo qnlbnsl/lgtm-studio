@@ -39,6 +39,7 @@ func (f *fixture) approveRound(seriesID string, round uint32) {
 // Review finding M1: the owner's keep restarts the stuck count of a statement, and it does not
 // settle the blocker that the reviewers found. The review goes on, and the sprint stays held.
 func TestKeepLeavesTheFindingsOpen(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	for _, to := range []string{"build", "verify", "review"} {
@@ -91,6 +92,7 @@ func TestKeepLeavesTheFindingsOpen(t *testing.T) {
 // Review finding M2: a round that the owner approved after a change of scope opens, as a full
 // round, when the lead starts it without the scope again.
 func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	for _, to := range []string{"build", "verify", "review"} {
@@ -130,6 +132,7 @@ func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
 
 // Review finding m1: a finding names a line of the plan that exists.
 func TestFindingNamesAPlanLineThatExists(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	f.start(sprintID, planK)
@@ -150,6 +153,7 @@ func TestFindingNamesAPlanLineThatExists(t *testing.T) {
 // The usage hooks: a close reports the series in its own write, and the guardrail of a repository
 // makes a round above its limit wait for the owner.
 func TestUsageHooks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var closed []string
 	failClose := false

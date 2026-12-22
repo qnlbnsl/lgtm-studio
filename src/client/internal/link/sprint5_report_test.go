@@ -85,19 +85,26 @@ func sprint5ReportCases() map[string]*linkv1.Event {
 }
 
 func TestSprint5ReportShapes(t *testing.T) {
-	valid := sprint5ReportCases()
+	// Serial. This case changes the shared commit setting.
 	for _, name := range []string{"start", "start failure", "text", "tool", "note", "turn end", "agent end", "description refusal", "repository", "empty inventory", "populated inventory"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
-			sprint5RequireAppend(t, store, NewOutgoingFilter(), valid[name], 1)
+			sprint5RequireAppend(t, store, NewOutgoingFilter(), sprint5ReportCases()[name], 1)
 		})
 	}
-	t.Run("invalid reports leave next unchanged", func(t *testing.T) { testSprint5InvalidReports(t, valid) })
+	t.Run("invalid reports leave next unchanged", func(t *testing.T) {
+		t.Parallel()
+		testSprint5InvalidReports(t, sprint5ReportCases())
+	})
 	t.Run("safe optional fields", testSprint5SafeOptionals)
 	t.Run("exact encoded description size", testSprint5DescriptionBudget)
 	t.Run("proposed number counts toward the whole event", testSprint5WholeEventBudget)
-	t.Run("retained screening", func(t *testing.T) { synctest.Test(t, testSprint5RetainedScreening) })
+	t.Run("retained screening", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testSprint5RetainedScreening)
+	})
 	t.Run("adoption validates covered rows", testSprint5AdoptionValidation)
 	t.Run("fixed screening diagnostic", testSprint5ScreenedReplayDiagnostic)
 }
@@ -182,6 +189,7 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 		{"too many starts", "populated inventory", func(e *linkv1.Event) { e.Report = sprint5Inventory(sprint5ID(12), agentcapacity.Max+1).Report }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases update the same store.
 			candidate := proto.CloneOf(valid[tc.report])
 			tc.change(candidate)
 			if _, err := encodeReport(candidate); err == nil {
@@ -199,6 +207,7 @@ func testSprint5InvalidReports(t *testing.T, valid map[string]*linkv1.Event) {
 }
 
 func testSprint5SafeOptionals(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	filter := NewOutgoingFilter()
@@ -231,6 +240,7 @@ func testSprint5SafeOptionals(t *testing.T) {
 }
 
 func testSprint5DescriptionBudget(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	filter := NewOutgoingFilter()
@@ -274,6 +284,7 @@ func testSprint5DescriptionBudget(t *testing.T) {
 }
 
 func testSprint5WholeEventBudget(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	if changed, err := store.adoptWelcomeMark(t.Context(), 126, nil, nil); !changed || err != nil {
@@ -384,6 +395,7 @@ func testSprint5RetainedScreening(t *testing.T) {
 }
 
 func testSprint5AdoptionValidation(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	event := sprint5TextEvent(sprint5ID(12))
@@ -414,6 +426,7 @@ func checkSprint5Diagnostics(t *testing.T, f *sprint5Peer) {
 }
 
 func testSprint5ScreenedReplayDiagnostic(t *testing.T) {
+	t.Parallel()
 	// A screening fault must carry no dynamic credential text.
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})

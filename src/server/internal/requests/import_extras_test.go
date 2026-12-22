@@ -18,6 +18,7 @@ import (
 )
 
 func TestExtrasPathsAndAnswers(t *testing.T) {
+	t.Parallel()
 	e := &web.ImportExtras{}
 	msg := &web.FinishImportExtrasRequest{Extras: e}
 	if !validExtras(msg) || extrasAnswer("testing", e).Options[0] != 0 || extrasAnswer("coverage", e).Options[0] != 3 {
@@ -64,6 +65,7 @@ func TestExtrasPathsAndAnswers(t *testing.T) {
 }
 
 func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
@@ -148,6 +150,7 @@ func TestFinishImportExtrasRollsBackAndSettlesSerialQuestions(t *testing.T) {
 }
 
 func TestSingleProductExtrasInventory(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	storetest.Exec(t, f.observer, `CREATE TABLE project_stages(project_id text PRIMARY KEY, phase_id text NOT NULL)`)
@@ -182,6 +185,7 @@ func TestSingleProductExtrasInventory(t *testing.T) {
 }
 
 func TestExtrasInventoryRequiresEveryCell(t *testing.T) {
+	t.Parallel()
 	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{{Name: "packages/widgets", HasInterfaceComponents: true}}}
 	cell := &web.ImportExtraChoice{Component: "packages/widgets", Part: web.ImportPart_IMPORT_PART_INTERFACE, Timing: web.ImportExtraChoice_TIMING_SKIP}
 	offer := &web.GetImportExtrasInventoryResponse{Inventory: inv, AllowedParts: []web.ImportPart{web.ImportPart_IMPORT_PART_INTERFACE}}
@@ -196,6 +200,7 @@ func TestExtrasInventoryRequiresEveryCell(t *testing.T) {
 }
 
 func TestConfirmedPaths(t *testing.T) {
+	t.Parallel()
 	options := []*web.QuestionOption{
 		{ComponentPaths: []string{"apps/web", "packages/widgets"}},
 		{ComponentPaths: []string{"apps/old", "packages/widgets"}},
@@ -216,6 +221,7 @@ func TestConfirmedPaths(t *testing.T) {
 }
 
 func TestNestedProductSelectionUsesOnlyTheChosenSibling(t *testing.T) {
+	t.Parallel()
 	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{
 		{Name: "clients", Tests: 7, Screens: 3, Subpaths: []*web.ImportSubpath{
 			{Name: "clients/web", Tests: 2}, {Name: "clients/mobile", Tests: 5, Screens: 3},
@@ -245,6 +251,7 @@ func TestNestedProductSelectionUsesOnlyTheChosenSibling(t *testing.T) {
 }
 
 func TestProductsDirectAndNestedGroups(t *testing.T) {
+	t.Parallel()
 	inv := &web.RepositoryInventory{Components: []*web.ArchitectureComponent{
 		{Name: "src", Tests: 2},
 		{Name: "src/web", Tests: 5, Subpaths: []*web.ImportSubpath{
@@ -286,6 +293,7 @@ func TestProductsDirectAndNestedGroups(t *testing.T) {
 }
 
 func TestTargetedExtrasFinish(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "extras.sqlite"))
 	if err != nil {
 		t.Fatal(err)

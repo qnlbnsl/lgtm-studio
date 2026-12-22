@@ -61,6 +61,7 @@ func buildReviewed(t *testing.T, scan *linkv1.ArchitectureScan, plan *lgtmv1.Arc
 // percent or more of the product code outside every area is refused, and a graph is complete only
 // when its code is placed and every file and route of code has a current description.
 func TestCoverageDecidesThePlanAndTheCompletion(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		covered    int
 		accepted   bool
@@ -92,6 +93,7 @@ func TestCoverageDecidesThePlanAndTheCompletion(t *testing.T) {
 }
 
 func TestCoverageWithoutCodeAndWithAPartialScan(t *testing.T) {
+	t.Parallel()
 	// A repository without product code has nothing to place and nothing to describe.
 	docs := &linkv1.ArchitectureScan{Version: 1, Revision: "r1", Files: []*linkv1.ArchitectureScanFile{
 		{Path: "docs/guide.md", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION, Hash: "a"},
@@ -114,6 +116,7 @@ func TestCoverageWithoutCodeAndWithAPartialScan(t *testing.T) {
 }
 
 func TestCoverageCountsUnsupportedCodeAndKeepsRealExclusions(t *testing.T) {
+	t.Parallel()
 	// A file of code that the scan could not parse is still code that the map must place.
 	scan := coverageScan(91)
 	for _, f := range scan.Files[91:] {
@@ -140,6 +143,7 @@ func TestCoverageCountsUnsupportedCodeAndKeepsRealExclusions(t *testing.T) {
 }
 
 func TestCoverageCannotBeHiddenByIgnoreOrByStatus(t *testing.T) {
+	t.Parallel()
 	// A broad ignore pattern does not hide product code: it stays unassigned and the plan is refused.
 	scan := coverageScan(1)
 	plan := coveragePlan()
@@ -164,6 +168,7 @@ func TestCoverageCannotBeHiddenByIgnoreOrByStatus(t *testing.T) {
 // TestPlanDescriptionsPassTheSameChecksAsBatches gives the descriptions written inline in a plan
 // the duplicate rule of architecture_describe, and tells the agent which did not count and why.
 func TestPlanDescriptionsPassTheSameChecksAsBatches(t *testing.T) {
+	t.Parallel()
 	scan := coverageScan(100)
 	plan := coveragePlan()
 	same := "Handles one kind of background work for the shop."

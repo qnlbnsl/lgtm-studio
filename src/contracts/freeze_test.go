@@ -29,6 +29,7 @@ type frozenRevision struct {
 
 // TestLinkIsFrozenAtItsRevision holds every file in the link source directory to the last revision of the record.
 func TestLinkIsFrozenAtItsRevision(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(frozenRecord)
 	if err != nil {
 		t.Fatalf("the record of the frozen link is missing: %v", err)
@@ -213,6 +214,7 @@ func newFreezeCheck(t *testing.T) (
 
 // TestFreezeCheckFailsClosed checks that a missing or invalid baseline cannot bypass the freeze.
 func TestFreezeCheckFailsClosed(t *testing.T) {
+	t.Parallel()
 	write, git, expect := newFreezeCheck(t)
 	before := git("rev-parse", "HEAD")
 
@@ -257,6 +259,7 @@ func TestFreezeCheckFailsClosed(t *testing.T) {
 }
 
 func TestLinkFreezeAppendIsDocumented(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
@@ -287,6 +290,7 @@ func TestLinkFreezeAppendIsDocumented(t *testing.T) {
 }
 
 func TestLinkFreezeAppendAgainstPriorBaseline(t *testing.T) {
+	t.Parallel()
 	write, git, expect := newFreezeCheck(t)
 	path := "src/contracts/" + frozenRecord
 	one := `  {"revision": 1, "files": {"link.proto": "` + strings.Repeat("a", 64) + `"}}`

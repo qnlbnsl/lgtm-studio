@@ -8,6 +8,7 @@ import (
 )
 
 func TestIsolationReportsSkippedReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t, isolationBubblewrap(t))
 	lead, _, project := f.leadOn(t, f.homeID, "isolation skipped folders goal")
 	f.log.wait(t, sprintSixWait, "the lead to finish its first turn", lead, sprintFiveIdle)

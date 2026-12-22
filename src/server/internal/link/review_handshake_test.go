@@ -44,8 +44,10 @@ func (w *handshakeFlushErrorWriter) FlushError() error {
 }
 
 func TestFailedWelcomeFlushDoesNotOpenStream(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			var welcome atomic.Bool
 			failedFlush := make(chan bool, 1)
 			handlerDone := make(chan struct{})
@@ -113,6 +115,7 @@ func (b *proofCloseBody) Close() error {
 }
 
 func TestProofRequestClosureAtCutoff(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		for _, tc := range []struct {
 			name      string
@@ -124,6 +127,7 @@ func TestProofRequestClosureAtCutoff(t *testing.T) {
 			{"receive interrupted by timer", false, connect.CodeDeadlineExceeded, openTimeout},
 		} {
 			t.Run(protocol.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				var readingProof atomic.Bool
 				readStarted := make(chan struct{})
 				bodyClosed := make(chan struct{})

@@ -12,6 +12,7 @@ import (
 // The paired checks P1 and P2 of stage 1, part 5: several projects run on one repository, each lead
 // in a worktree of its own, and the workers of a lead that works in a worktree.
 func TestS1RepoWorktrees(t *testing.T) {
+	t.Parallel()
 	t.Run("SeveralProjects", parallel(testS1RepoSeveralProjects))
 	t.Run("WorkersOfWorktreeLead", parallel(testS1RepoWorkersOfWorktreeLead))
 }

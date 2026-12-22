@@ -103,6 +103,7 @@ if __name__ == "__main__":
 `
 
 func TestPythonService(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "app/api/main.py", pythonService)
 	checkFacts(t, "main.py", facts)
 	if facts.Doc != "The orders service." {
@@ -183,6 +184,7 @@ func TestPythonService(t *testing.T) {
 }
 
 func TestPythonDjangoAndTasks(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "shop/urls.py", `from django.urls import path, re_path, include
 from . import views
 from celery import shared_task
@@ -219,6 +221,7 @@ def send_mail(to):
 }
 
 func TestPythonHintsAndTests(t *testing.T) {
+	t.Parallel()
 	test := analyze(t, "tests/test_api.py", "import pytest\nfrom app.api.main import app\ndef test_it():\n    assert app\nif __name__ == \"__main__\":\n    pytest.main()\n")
 	wantHint(t, test, "test")
 	if len(test.Entries) != 0 {
@@ -239,6 +242,7 @@ func TestPythonHintsAndTests(t *testing.T) {
 }
 
 func TestPythonResolver(t *testing.T) {
+	t.Parallel()
 	repo := newRepo(map[string]string{
 		"pyproject.toml":                           "[project]\nname = \"shop-service\"\n\n[project.scripts]\nshop = \"shop.cli:main\"\n",
 		"shop/__init__.py":                         "",
@@ -277,6 +281,7 @@ func TestPythonResolver(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got := python.Resolve(repo, c.from, architecture.Import{Spec: c.spec})
 			if !slices.Equal(got.Files, c.files) || got.External != c.external || got.Unresolved != c.unresolved {
 				t.Errorf("%s from %s leads to %+v, want the files %v, the package %q, unresolved %v", c.spec, c.from, got, c.files, c.external, c.unresolved)
@@ -317,6 +322,7 @@ func TestPythonResolver(t *testing.T) {
 // so that the join step can compose a chain: a FastAPI router included into another router, a
 // router included into the application, and a Django module that includes another module.
 func TestPythonMountsNameTheRouterTheyAreMadeOn(t *testing.T) {
+	t.Parallel()
 	api := analyze(t, "app/api/api.py", `from fastapi import APIRouter
 
 from app.api.endpoints import users

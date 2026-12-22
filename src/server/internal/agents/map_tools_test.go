@@ -15,6 +15,7 @@ import (
 // reviewer and a test writer do not. On each call, MapToolRepository admits a live lead, team lead
 // or builder of a work project with the repository of that project, and refuses every other caller.
 func TestMapToolsBelongToLeadsAndBuildersOnly(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	shareMapWith(t, f.db, f.service, workersParts())(lead.repository, true)

@@ -71,6 +71,7 @@ VALUES ($1, $2, $3, 1, 'Build', 'Build it.', $4, '{}', '{}', '', 1, 'claimed', $
 }
 
 func TestBuildFinishRequiresPassedTree(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
 	var refusal *board.Refusal
 	if err := finish(); !errors.As(err, &refusal) || refusal.Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED {
@@ -99,6 +100,7 @@ func TestBuildFinishRequiresPassedTree(t *testing.T) {
 // A run belongs to a tree, not to the agent that requested it. A different task
 // can have the same tree but a different worktree base and different changed files.
 func TestTaskGateMatchesTheChange(t *testing.T) {
+	t.Parallel()
 	const definition = `{"suites":[
 		{"key":"unit","kind":"go","paths":["**/*.go"],"os":["linux","macos"]},
 		{"key":"store","kind":"go","paths":["store",":!store/docs"]},
@@ -189,8 +191,10 @@ VALUES ($1, $2, $3, $4, $5, 20000)`, id, suite, os, i, state); err != nil {
 }
 
 func TestOtherAndTestsTaskEvidence(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []linkv1.TaskKind{linkv1.TaskKind_TASK_KIND_OTHER, linkv1.TaskKind_TASK_KIND_TESTS} {
 		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
 			f, source, req, finish := newTaskGate(t, kind)
 			req.FilesChanged = []string{"pkg/data_test.go"}
 			source.ChangedPathsKnown, source.ChangedPaths = true, req.FilesChanged

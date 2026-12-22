@@ -17,6 +17,7 @@ import (
 )
 
 func TestScanReportsRestoredIsolationBeforeHarnesses(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the test uses a stand-in for bubblewrap")
 	}
@@ -86,6 +87,7 @@ fi
 }
 
 func TestIsolationRefusalCanBeEncodedAndReplayed(t *testing.T) {
+	t.Parallel()
 	const reason = linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE
 	event := &linkv1.Event{
 		HappenedAt: timestamppb.New(tNow),
@@ -107,6 +109,7 @@ func TestIsolationRefusalCanBeEncodedAndReplayed(t *testing.T) {
 }
 
 func TestCodexExternalSandboxFactReplay(t *testing.T) {
+	t.Parallel()
 	probe := sandbox.Result{Kind: sandbox.KindSeatbelt, State: sandbox.StateWorks, CodexExternalSandbox: true}
 	event := &linkv1.Event{
 		HappenedAt: timestamppb.New(tNow),

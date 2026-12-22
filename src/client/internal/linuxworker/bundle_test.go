@@ -51,6 +51,7 @@ func bundleDigest(image []byte) io.Reader {
 }
 
 func TestBundledClientChecksEntireImage(t *testing.T) {
+	t.Parallel()
 	original := bundleFixture(t,
 		tar.Header{Name: "usr/local/bin/", Typeflag: tar.TypeDir, Mode: 0o755},
 		tar.Header{Name: fixtureClientName, Typeflag: tar.TypeReg, Mode: 0o755, Size: 17},
@@ -73,6 +74,7 @@ func TestBundledClientChecksEntireImage(t *testing.T) {
 }
 
 func TestBundledClientRefusesUntrustedEntries(t *testing.T) {
+	t.Parallel()
 	good := tar.Header{Name: fixtureClientName, Typeflag: tar.TypeReg, Mode: 0o755, Size: 17}
 	image := bundleFixture(t, good)
 	cases := map[string][]byte{
@@ -108,6 +110,7 @@ func TestBundledClientRefusesUntrustedEntries(t *testing.T) {
 	}
 	for name, image := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if got, err := bundledClient(bytes.NewReader(image), bundleDigest(image)); got != nil || err == nil {
 				t.Fatal("accepted a malformed worker image with a matching checksum")
 			}

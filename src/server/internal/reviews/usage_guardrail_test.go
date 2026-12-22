@@ -13,6 +13,7 @@ import (
 // usage guardrail of its repository, round 2 of a plan review waits for the lead's decision. The
 // lead opens it with over_usage_guardrail, and the round counts as automated, not approved.
 func TestUsageGuardrailAsksTheLead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.reviews.SetRoundLimit(func(context.Context, *store.Tx, string, linkv1.ReviewSeriesKind) (uint32, bool, error) {
 		return 1, true, nil

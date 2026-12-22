@@ -11,6 +11,7 @@ import (
 )
 
 func TestCheckoutPushResultBindsAcceptedHead(t *testing.T) {
+	t.Parallel()
 	accepted := strings.Repeat("a", 40)
 	remote := strings.Repeat("c", 40)
 	cmd := &linkv1.Command{Action: &linkv1.Command_PushCheckout{PushCheckout: &linkv1.PushCheckout{

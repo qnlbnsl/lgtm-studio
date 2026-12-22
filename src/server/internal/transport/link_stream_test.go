@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -109,13 +110,17 @@ func (w *welcomeTransportWriter) SetWriteDeadline(at time.Time) error {
 }
 
 func TestLinkFirstWriteGate(t *testing.T) {
+	t.Parallel()
 	for _, p := range wireProtocols {
 		for _, blocked := range []bool{true, false} {
 			name := "entered"
 			if blocked {
 				name = "refused"
 			}
-			t.Run(p.name+"/"+name, func(t *testing.T) { testLinkFirstWrite(t, p, blocked) })
+			t.Run(p.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				testLinkFirstWrite(t, p, blocked)
+			})
 		}
 	}
 }
@@ -241,8 +246,10 @@ func (r *linkReadObserver) Read(b []byte) (int, error) {
 }
 
 func TestLinkReadCanFinishBeforeTerminalStatus(t *testing.T) {
+	t.Parallel()
 	for _, p := range wireProtocols {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			readerEntered := make(chan struct{})
 			observe := make(chan *linkReadObserver, 1)
 			receiveEnded := make(chan error, 1)
@@ -274,7 +281,7 @@ func TestLinkReadCanFinishBeforeTerminalStatus(t *testing.T) {
 				select {
 				case err := <-done:
 					receiveEnded <- err
-				case <-time.After(time.Second):
+				case <-time.After(testtime.Prompt(t, time.Second)):
 					receiveEnded <- nil
 					return connect.NewError(connect.CodeInternal, errors.New("The reader did not leave the handler."))
 				}
@@ -330,7 +337,9 @@ func (w *boundedEndWriter) Write([]byte) (int, error) {
 }
 
 func TestLinkTerminalWriteBounded(t *testing.T) {
+	t.Parallel()
 	t.Run("terminal write", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			const limit = 100 * time.Millisecond
 			w := &boundedEndWriter{ResponseRecorder: httptest.NewRecorder()}
@@ -347,6 +356,7 @@ func TestLinkTerminalWriteBounded(t *testing.T) {
 		})
 	})
 	t.Run("send cancellation and terminal deadline", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			const limit = 100 * time.Millisecond
 			w := &boundedEndWriter{ResponseRecorder: httptest.NewRecorder()}
@@ -407,6 +417,7 @@ func (b *openPrefixBody) Read(p []byte) (int, error) {
 func (*openPrefixBody) Close() error { return nil }
 
 func TestOpenOversizeStopsAtPrefix(t *testing.T) {
+	t.Parallel()
 	const limit = openFrameLimit
 	// An unknown length-delimited field gives an otherwise valid OpenRequest an exact decoded length.
 	valid := protowire.AppendBytes(protowire.AppendTag(nil, 15, protowire.BytesType), make([]byte, limit-4))
@@ -438,6 +449,7 @@ func TestOpenOversizeStopsAtPrefix(t *testing.T) {
 			{"compressed decoded oversize", 1, false, false, true},
 		} {
 			t.Run(p.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 				wire := bytes.Repeat(short, tc.prior)

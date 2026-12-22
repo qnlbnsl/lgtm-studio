@@ -15,6 +15,7 @@ import (
 )
 
 func TestHEICAttachments(t *testing.T) {
+	// Serial. This case changes the process environment.
 	// The copied test binary implements the actual guard and keeps its fixture files separate.
 	const child = "LGTM_TEST_HEIC_CHILD=1"
 	if os.Getenv("LGTM_TEST_HEIC_CHILD") == "" {
@@ -44,6 +45,7 @@ fi
 exit 1`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			bin := t.TempDir()
 			t.Setenv("PATH", bin)
 			tool, checkArgs := "heif-convert", `test "$#" -eq 2 || exit 2; input=$1; output=$2`

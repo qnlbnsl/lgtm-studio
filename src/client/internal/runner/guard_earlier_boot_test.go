@@ -15,6 +15,7 @@ import (
 // lease that it holds is still the lease that the journal names. When a newer client replaced the
 // named lease, the record is that client's to settle, and recovery leaves it without proof.
 func TestGuardEarlierBootProofNeedsTheNamedLease(t *testing.T) {
+	t.Parallel()
 	boot, err := nativeGuardBoot()
 	if err != nil {
 		t.Fatal("read the identity of the current boot")
@@ -25,6 +26,7 @@ func TestGuardEarlierBootProofNeedsTheNamedLease(t *testing.T) {
 			name = "named lease was replaced"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := filepath.Join(claimTestRoot(t), "runner")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal("make the private runner folder")

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 // The owner's terminal answers a pending permission, clears the conversation and starts a model
 // turn from a shell command. The card, the saved session and the thread all follow the terminal.
 func TestInteractiveTerminalAnswerAndClear(t *testing.T) {
+	t.Parallel()
 	f := newInteractiveFixture(t)
 	runModeSaveInteractive(t, f)
 	lead, _, _ := f.createLead(t, "The first conversation.")
@@ -26,7 +26,7 @@ func TestInteractiveTerminalAnswerAndClear(t *testing.T) {
 	http := *f.server.HTTPClient
 	http.Timeout = 0
 	terminal := lgtmv1connect.NewTerminalServiceClient(&http, f.server.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	page, err := terminal.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{TerminalId: start.GetTerminalId()}))
 	if err != nil {

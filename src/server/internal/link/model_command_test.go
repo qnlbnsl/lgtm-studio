@@ -8,6 +8,7 @@ import (
 )
 
 func TestStartCommandPreservesModelPolicy(t *testing.T) {
+	t.Parallel()
 	start := &linkv1.StartAgent{AgentId: "019b0000-0000-7000-8000-000000000001", Harness: "codex", ResolvedPath: "/repo", Goal: "Build the boundary.", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, LaunchPolicy: &v1.ModelLaunchPolicy{Version: 1, ResolutionId: "resolution", AttemptId: "attempt", CanonicalModel: "gpt-6.1-sol"}}
 	_, command, err := agentCommandAction(&linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}})
 	if err != nil {

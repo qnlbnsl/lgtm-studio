@@ -49,6 +49,8 @@ func holdGuardLeaseCopy(t *testing.T, path string, hold time.Duration) {
 
 // TestGuardLeaseOutlivedByForkedCopy covers issue 1823. A start failed at random with the reason other
 // when a process forked at the wrong moment still held the lock of the start's lease.
+// Serial: each case forks a copy that holds a lease for a measured time; under parallel load the copy
+// outlives the production wait, which is the failure this test exists to catch.
 func TestGuardLeaseOutlivedByForkedCopy(t *testing.T) {
 	t.Run("StartWaitsForTheCopy", func(t *testing.T) {
 		dir := t.TempDir()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestImportTaskTitle(t *testing.T) {
+	t.Parallel()
 	proposal := []string{"Record design sources: file, contract, tokens and flows", "Mockups project: website screens with sample data"}
 	for _, tc := range []struct {
 		number     int
@@ -37,6 +38,7 @@ func TestImportTaskTitle(t *testing.T) {
 }
 
 func TestImportTaskKeepsRenameAfterRequirementEdit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("prepare an import and change a queued requirement", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_deliverables text;
@@ -77,8 +79,10 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"local", "publishing", "fast-forward", "retry-local", "github", "github-offline", "personal", "personal-fast-forward", "personal-retry-local"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			delivery := scenario
 			var f *fixture
 			if strings.HasPrefix(delivery, "personal") {
@@ -440,6 +444,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 }
 
 func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"all good", `{"pass":true}`, `{"pass":true,"evidence":"yes","findings":[]}`, `{"pass":true,"required":1,"passed":1,"findings":["missing"],"evidence":"oops"}`, `{"pass":true,"required":1,"passed":1,"findings":[],"evidence":"checked","unchecked":4}`} {
 		if pass, _, _ := reviewVerdict(acceptance.Checks("s", "Check all", ""), s); pass {
 			t.Errorf("accepted %q", s)
@@ -448,6 +453,7 @@ func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
 }
 
 func TestImportRegistrationStatements(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ item, tag, seed, outcome string }{
 		{importscope.Design, "[design:*]", "The design record includes", "Studio lists the agreed design source."},
 		{importscope.Screens, "[screens:1]", "The inventory covers", "Studio lists the agreed screens with realistic sample data."},
@@ -462,6 +468,7 @@ func TestImportRegistrationStatements(t *testing.T) {
 }
 
 func TestImportRetainsConcreteRegistration(t *testing.T) {
+	t.Parallel()
 	old := "Design and screens.\n- [design:app.fig] Record the file.\n- [screens:37] Include each screen.\n- [screen:home] Include Home."
 	changed := preserveRegistration(old, "Use the current app.")
 	for _, tag := range []string{"[design:app.fig]", "[screens:37]", "[screen:home]"} {
@@ -475,6 +482,7 @@ func TestImportRetainsConcreteRegistration(t *testing.T) {
 }
 
 func TestComponentCoverage(t *testing.T) {
+	t.Parallel()
 	if !strings.Contains(preserveRegistration("- [components:linked] Reuse controls.", "Record the screen."), "[components:linked]") {
 		t.Fatal("the component check disappeared from the draft")
 	}
@@ -503,6 +511,7 @@ func TestComponentCoverage(t *testing.T) {
 }
 
 func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("import handoff", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `

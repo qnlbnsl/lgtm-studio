@@ -10,6 +10,7 @@ import (
 )
 
 func TestSignInHomesKeepFiveAccountsIndependent(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	var writers sync.WaitGroup
 	for i := range 5 {
@@ -46,6 +47,7 @@ func TestSignInHomesKeepFiveAccountsIndependent(t *testing.T) {
 }
 
 func TestSignInHomeRejectsRedirectedDirectory(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	const id = "00000000-0000-0000-0000-000000000001"
 	other := t.TempDir()

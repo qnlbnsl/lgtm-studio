@@ -10,6 +10,7 @@ import (
 // start_worker takes a complexity of low, medium or high, refuses any other word before the
 // link, and its answer names the model and the effort that the worker starts with.
 func TestStartWorkerComplexity(t *testing.T) {
+	t.Parallel()
 	for word, want := range map[string]linkv1.WorkerComplexity{
 		"low": linkv1.WorkerComplexity_WORKER_COMPLEXITY_LOW, "medium": linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
 		"high": linkv1.WorkerComplexity_WORKER_COMPLEXITY_HIGH, "": linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED,

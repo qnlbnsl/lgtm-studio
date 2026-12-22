@@ -10,6 +10,7 @@ import (
 // offers the mode of the level "Automatic review" on its own harness: auto on Claude Code, and agent
 // on the Codex adapter, which offers no mode auto.
 func TestCodexDescriptionMode(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		harness, mode string
 		kept          bool

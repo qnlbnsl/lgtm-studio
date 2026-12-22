@@ -10,6 +10,7 @@ import (
 )
 
 func TestReadPromotedChatTool(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{`{}`, `{"before":"9007199254740993"}`} {
 		request, refusal := toolRequest(readPromotedChatTool, json.RawMessage(raw))
 		read := request.GetReadPromotedChat()

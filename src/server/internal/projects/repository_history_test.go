@@ -16,7 +16,9 @@ import (
 const repositoryCreationRetention = 24 * time.Hour
 
 func TestMakeRepositoryDeferredHistory(t *testing.T) {
+	t.Parallel()
 	t.Run("SettlementThroughCutoff", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		clock := useRepositoryHistoryClock(t, f)
 		cases := []struct {
@@ -100,6 +102,7 @@ func TestMakeRepositoryDeferredHistory(t *testing.T) {
 
 	// A deferred settlement marks a creation only when its command matches too (issue 1758).
 	t.Run("AnotherCreationsCommand", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		clock := useRepositoryHistoryClock(t, f)
 		op, other := f.admitCreation(t), f.admitCreation(t)
@@ -124,6 +127,7 @@ func TestMakeRepositoryDeferredHistory(t *testing.T) {
 	})
 
 	t.Run("CutoffOnStoredMarker", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		clock := useRepositoryHistoryClock(t, f)
 		op := f.admitCreation(t)
@@ -145,7 +149,9 @@ func TestMakeRepositoryDeferredHistory(t *testing.T) {
 }
 
 func TestRepositoryMadeRetention(t *testing.T) {
+	t.Parallel()
 	t.Run("LateSuccessReusesAttachedFolder", func(t *testing.T) {
+		t.Parallel()
 		f, clock, op := retainedCreationFixture(t)
 		_, attached := applyRepositoryAdd(t, f.reportFixture, f.machine, f.streamID, &f.mark, nil, op.resolved(), repositoryOrigin{})
 		clock.set(t, f.operationFixture, clock.now.Add(repositoryCreationRetention-time.Microsecond))
@@ -162,6 +168,7 @@ func TestRepositoryMadeRetention(t *testing.T) {
 	})
 
 	t.Run("LateRefusalAfterFreshCutoff", func(t *testing.T) {
+		t.Parallel()
 		f := newRepositoryMadeFixture(t)
 		clock := useRepositoryHistoryClock(t, f)
 		op := f.admitCreation(t)
@@ -186,6 +193,7 @@ func TestRepositoryMadeRetention(t *testing.T) {
 		{"AfterExpiry", time.Microsecond},
 	} {
 		t.Run(boundary.name, func(t *testing.T) {
+			t.Parallel()
 			f, clock, op := retainedCreationFixture(t)
 			clock.set(t, f.operationFixture, clock.now.Add(repositoryCreationRetention+boundary.after))
 			head, before := repositoryFeedHead(t, f.reportFixture), f.row(t, op.row)
@@ -352,6 +360,7 @@ func startCreationHistoryReport(t *testing.T, f *repositoryMadeFixture, op madeO
 }
 
 func testCreationReportWaitsAcrossExpiry(t *testing.T) {
+	t.Parallel()
 	f, clock, op := retainedCreationFixture(t)
 	cutoff := clock.now.Add(repositoryCreationRetention)
 	clock.set(t, f.operationFixture, cutoff.Add(-time.Microsecond))
@@ -381,6 +390,7 @@ func testCreationReportWaitsAcrossExpiry(t *testing.T) {
 }
 
 func testCreationReportWinsRetirement(t *testing.T) {
+	t.Parallel()
 	f, clock, op := retainedCreationFixture(t)
 	pair := retireOperation{call: operationCall{key: op.call.key}, id: op.row.id}
 	head := repositoryFeedHead(t, f.reportFixture)
@@ -432,6 +442,7 @@ SELECT repository_id FROM repository_folders WHERE machine_id = $1 AND resolved_
 }
 
 func testCreationRetirementWinsReport(t *testing.T) {
+	t.Parallel()
 	f, clock, op := retainedCreationFixture(t)
 	pair := retireOperation{call: operationCall{key: op.call.key}, id: op.row.id}
 	clock.set(t, f.operationFixture, clock.now.Add(repositoryCreationRetention))

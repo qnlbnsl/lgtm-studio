@@ -8,6 +8,7 @@ import (
 )
 
 func TestReadActionRunToolArgumentsAndApproval(t *testing.T) {
+	t.Parallel()
 	for _, set := range []linkv1.AgentToolSet{
 		linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,

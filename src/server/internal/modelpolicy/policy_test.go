@@ -67,6 +67,7 @@ func emptyLead() *v1.ModelDefaultsEdit {
 	return &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_GroupSlot{GroupSlot: &v1.ModelGroupSlot{Group: v1.ModelDefaultGroup_MODEL_DEFAULT_GROUP_LEADS, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_ANY, Complexity: v1.ModelComplexity_MODEL_COMPLEXITY_NONE, Ladder: &v1.ModelLadder{}}}}
 }
 func TestInitialFillAndScopeIsolation(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	before := view(t, s, serviceScope())
 	if len(before.SuggestedUpdates) != 35 || len(before.SignedInHarnesses) != 1 {
@@ -101,6 +102,7 @@ func TestInitialFillAndScopeIsolation(t *testing.T) {
 	}
 }
 func TestRevisionReplayAndAuthority(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	v := view(t, s, repoScope())
 	r := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: repoScope(), BaseRevision: 0, PreviewSources: v.Sources, Edits: []*v1.ModelDefaultsEdit{emptyLead()}})
@@ -124,6 +126,7 @@ func TestRevisionReplayAndAuthority(t *testing.T) {
 }
 
 func TestPickerAliasBoundToPlacement(t *testing.T) {
+	t.Parallel()
 	placement := func(machine, account, model string) md.Placement {
 		return md.Placement{MachineID: machine, SignInID: account, Harness: "agent", EligibleMachine: true, SignedIn: true, Authorized: true,
 			Models: []md.AdvertisedModel{{AdvertisedAlias: "latest", ModelID: model}}}
@@ -144,6 +147,7 @@ func TestPickerAliasBoundToPlacement(t *testing.T) {
 }
 
 func TestAdvertisedNamesFollowMachineAndAccount(t *testing.T) {
+	t.Parallel()
 	placement := func(machine, account, label string) md.Placement {
 		return md.Placement{MachineID: machine, SignInID: account, Harness: "agent", Authorized: true, SignedIn: true,
 			Models: []md.AdvertisedModel{{ModelID: "series-v1", AdvertisedAlias: "series", Label: label}}}
@@ -164,6 +168,7 @@ func TestAdvertisedNamesFollowMachineAndAccount(t *testing.T) {
 }
 
 func TestTeamModelApproval(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	base := s.options.Inventory
 	const id = "provider/next"

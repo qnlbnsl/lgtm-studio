@@ -94,7 +94,9 @@ func (w *permitWatch) requireRefused(t *testing.T, what string) {
 // TestWatchFrameAfterSessionEnded covers issue 1705.
 // A session that ends while a frame's record loads refuses the frame before its first write.
 func TestWatchFrameAfterSessionEnded(t *testing.T) {
+	t.Parallel()
 	t.Run("sign-out while a change loads", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, time.Now().UTC())
 		s := cheapSessions(t, f)
 		_, verifiers := issueN(t, s, 1)
@@ -121,6 +123,7 @@ func TestWatchFrameAfterSessionEnded(t *testing.T) {
 	})
 
 	t.Run("eviction while the snapshot loads", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, time.Now().UTC())
 		s := cheapSessions(t, f)
 		_, verifiers := issueN(t, s, 1)
@@ -137,6 +140,7 @@ func TestWatchFrameAfterSessionEnded(t *testing.T) {
 	})
 
 	t.Run("expiry while the snapshot loads", func(t *testing.T) {
+		t.Parallel()
 		f := newSessionFixture(t, fixtureNow)
 		s := cheapSessions(t, f)
 		_, verifiers := issueN(t, s, 1)
@@ -151,6 +155,7 @@ func TestWatchFrameAfterSessionEnded(t *testing.T) {
 // sign-in that ends no session does not hold back the frames of other sessions while its write
 // waits in the database.
 func TestSignInWithoutRemovalAdmitsFrames(t *testing.T) {
+	t.Parallel()
 	f := newSessionFixture(t, time.Now().UTC())
 	s := cheapSessions(t, f)
 	_, verifiers := issueN(t, s, 1)

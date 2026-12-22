@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func privateDir(t *testing.T) string {
@@ -63,6 +65,7 @@ func parseKey(t *testing.T, data []byte) ed25519.PrivateKey {
 }
 
 func TestCreateWritesPrivateKeyFile(t *testing.T) {
+	t.Parallel()
 	c, path := mustCreate(t)
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -96,6 +99,7 @@ func fingerprintOf(pub ed25519.PublicKey) string {
 }
 
 func TestLoadReturnsSameKey(t *testing.T) {
+	t.Parallel()
 	c, path := mustCreate(t)
 	l, err := Load(path)
 	if err != nil {
@@ -135,6 +139,7 @@ func TestLoadReturnsSameKey(t *testing.T) {
 }
 
 func TestCreateRefusesExistingKey(t *testing.T) {
+	t.Parallel()
 	_, path := mustCreate(t)
 	before, _ := os.ReadFile(path)
 	if c, err := Create(path); !errors.Is(err, ErrKeyExists) || c != nil {
@@ -157,6 +162,7 @@ func TestCreateRefusesExistingKey(t *testing.T) {
 }
 
 func TestLoadRefusesExposedKey(t *testing.T) {
+	t.Parallel()
 	_, path := mustCreate(t)
 	for _, mode := range []fs.FileMode{0o640, 0o604, 0o660} {
 		if err := os.Chmod(path, mode); err != nil {
@@ -169,6 +175,7 @@ func TestLoadRefusesExposedKey(t *testing.T) {
 }
 
 func TestLoadRefusesNonRegular(t *testing.T) {
+	t.Parallel()
 	_, path := mustCreate(t)
 	dir := filepath.Dir(path)
 
@@ -195,13 +202,14 @@ func TestLoadRefusesNonRegular(t *testing.T) {
 			if !errors.Is(err, ErrKeyNotRegular) {
 				t.Errorf("%s: Load error %v, want ErrKeyNotRegular", name, err)
 			}
-		case <-time.After(time.Second):
-			t.Errorf("%s: Load did not return within 1 second", name)
+		case <-time.After(testtime.Prompt(t, time.Second)):
+			t.Errorf("%s: Load did not return before the deadline", name)
 		}
 	}
 }
 
 func TestLoadRefusesBadContent(t *testing.T) {
+	t.Parallel()
 	dir := privateDir(t)
 	if _, err := Load(filepath.Join(dir, "nothing")); !errors.Is(err, ErrKeyMissing) {
 		t.Errorf("missing path: %v, want ErrKeyMissing", err)
@@ -300,6 +308,7 @@ func leaks(text string, key ed25519.PrivateKey) (string, bool) {
 }
 
 func TestCredentialNeverPrintsKey(t *testing.T) {
+	t.Parallel()
 	c, path := mustCreate(t)
 	data, err := os.ReadFile(path)
 	if err != nil {

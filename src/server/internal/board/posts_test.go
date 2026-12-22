@@ -86,6 +86,7 @@ func texts(posts []*linkv1.PostView) []string {
 }
 
 func TestRepositoryProjectPostAcrossMachines(t *testing.T) {
+	t.Parallel()
 	f := personalWorkflow(t)
 	var wakes wakeRecorder
 	wakes.install(f)
@@ -128,6 +129,7 @@ UPDATE agents SET role='repository_chat' WHERE id='builder-1'`)
 // LA4's server half: a question that needs a reply wakes the lead, and the lead's reply answers it
 // and wakes the worker. A team note without a reply wakes no agent, and read_posts returns it once.
 func TestPostWakeRule(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var wakes wakeRecorder
 	wakes.install(f)
@@ -193,6 +195,7 @@ func TestPostWakeRule(t *testing.T) {
 
 // The reach of a post and the limit of open posts.
 func TestPostReachAndOpenLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	question := func(callerID string, req *linkv1.PostRequest) error {
 		req.Kind, req.NeedsReply = linkv1.PostKind_POST_KIND_QUESTION, true
@@ -248,6 +251,7 @@ func TestPostReachAndOpenLimit(t *testing.T) {
 // owner's reply answers it and wakes the worker. The owner marks posts answered and reopens them,
 // and pages through older posts of a channel.
 func TestOwnerPosts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var wakes wakeRecorder
 	wakes.install(f)
@@ -374,6 +378,7 @@ func isOwnerCode(err error, code connect.Code) bool {
 }
 
 func TestImportOwnerQuestionsGoThroughLead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var wakes wakeRecorder
 	wakes.install(f)
@@ -395,6 +400,7 @@ func TestImportOwnerQuestionsGoThroughLead(t *testing.T) {
 }
 
 func TestOnlyAnAddressedAnswerClosesItsOwnRequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var wakes wakeRecorder
 	wakes.install(f)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestActionRequestKeyConflictsAcrossRoutes(t *testing.T) {
+	t.Parallel()
 	f := newStateCommandsFixture(t, nil)
 	id := f.join(t, f.issue(t, false))
 	approveActionMachine(t, f, id)

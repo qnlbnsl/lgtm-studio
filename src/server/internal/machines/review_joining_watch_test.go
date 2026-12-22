@@ -20,6 +20,7 @@ import (
 )
 
 func TestWatchClientsShowsJoiningWithoutMachineTraffic(t *testing.T) {
+	t.Parallel()
 	f := newStreamRecordsFixture(t)
 	admitted := make(chan string, 1)
 	releaseWelcome, resumeWelcome := storetest.Signal(t)

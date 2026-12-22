@@ -11,6 +11,7 @@ import (
 // Exercise the real lead tool, link, server assignment and client Git operation.
 // The worker stays in its folder while a sibling prunes the legacy registration.
 func TestLeadRepairCheckout(t *testing.T) {
+	t.Parallel()
 	const goal, task = "check the worker checkout", "work in a separate folder"
 	f := newSprintNineFixture(t, lifecycleOptions{})
 	f.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {
@@ -60,6 +61,7 @@ func pruneLegacyRegistration(t *testing.T, main, path string) {
 
 // The lead cannot make a tool call until its checkout is open.
 func TestResumeRepairsLeadCheckout(t *testing.T) {
+	t.Parallel()
 	f := newSprintSixFixture(t, lifecycleOptions{})
 	configureGovernedLead(t, f, false)
 	lead, _, _ := f.createLead(t, "continue after a registration was lost")

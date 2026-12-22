@@ -26,6 +26,7 @@ import (
 const demoLink = "https://git.example.invalid/team/demo.git"
 
 func TestCloneIntoAParentFolder(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, repositories, state, source := cloneFixture(t)
 	opts := CloneOptions{SafeKey: safeEverything, Home: f.home, StateDir: state}
 	parent := filepath.Join(f.home, "work")
@@ -56,6 +57,7 @@ func TestCloneIntoAParentFolder(t *testing.T) {
 }
 
 func TestCloneIntoAParentFolderRefusals(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f, repositories, state, _ := cloneFixture(t)
 	opts := CloneOptions{SafeKey: safeEverything, Home: f.home, StateDir: state}
 	parent := filepath.Join(f.base, "parent")
@@ -137,6 +139,7 @@ func newTokenGitServer(t *testing.T, f checkoutFixture, root, token string) *tok
 }
 
 func TestCloneOfAGitHubLinkUsesTheToken(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const token = "ghu_cloneTokenOfThePersonsSignIn42"
 	const link = "https://github.com/Owner/Repo.git"
 	f, repositories, state, source := cloneFixture(t)
@@ -189,11 +192,13 @@ func TestCloneOfAGitHubLinkUsesTheToken(t *testing.T) {
 }
 
 func TestCloneOfAGitHubLinkWithMachineCredentials(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const link = "https://github.com/owner/demo.git"
 	f, repositories, state, source := cloneFixture(t)
 	// The machine's own settings lead the link to the local copy, as its own keys would reach GitHub.
 	remote := filepath.Join(f.base, "remote.git")
 	config := "[url \"" + remote + "\"]\n\tinsteadOf = " + link + "\n"
+	useCheckoutHome(t, f)
 	if err := os.WriteFile(filepath.Join(f.home, ".gitconfig"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +233,7 @@ func TestCloneOfAGitHubLinkWithMachineCredentials(t *testing.T) {
 }
 
 func TestGitHubRepositoryOfALink(t *testing.T) {
+	t.Parallel()
 	for link, want := range map[string]string{
 		"https://github.com/o/r.git":     "o/r",
 		"https://GitHub.com/o/r":         "o/r",

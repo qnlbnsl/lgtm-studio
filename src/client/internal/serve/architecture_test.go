@@ -105,6 +105,7 @@ func architectureRead(t *testing.T, stream *fakeStream, id, worktree, job string
 }
 
 func TestArchitectureCallMeasuresScansAndServesTheResult(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := Options{Screen: func(text []byte) ([]byte, error) {
 		return bytes.ReplaceAll(text, []byte("one web address"), []byte("[masked]")), nil
@@ -245,6 +246,7 @@ func TestArchitectureCallMeasuresScansAndServesTheResult(t *testing.T) {
 }
 
 func TestArchitectureCallWithoutAStateFolder(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	architectureCheckout(t, worktree)
 	// A client without a state folder still measures a checkout.
@@ -260,6 +262,7 @@ func TestArchitectureCallWithoutAStateFolder(t *testing.T) {
 }
 
 func TestNoScanStartsBeforeACall(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	opts := Options{}
 	opts.Locator.StateDir = state

@@ -144,6 +144,7 @@ func ended(t *testing.T, stream *connect.ServerStreamForClient[webv1.OpenStreams
 // of the server's lifetime ends a shared stream at once with `unavailable`, and OpenStreams returns
 // only after the watches that it carries have returned, so the server's join covers them.
 func TestSharedStreamEndsWithTheServer(t *testing.T) {
+	t.Parallel()
 	clients := &lingeringClientsProbe{}
 	shutdown, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -215,6 +216,7 @@ func (l *lockedBuffer) String() string {
 // s1-review-today-server: the server's log records the panic and its stack, as it records the
 // panic of a direct call.
 func TestSharedStreamSurvivesAPanickingWatch(t *testing.T) {
+	t.Parallel()
 	var logged lockedBuffer
 	b := newStreamBench(t, api.Options{Projects: panickingProjects{}, Logger: slog.New(slog.NewJSONHandler(&logged, nil))}, nil)
 	stream, id, err := b.open()
@@ -254,6 +256,7 @@ func TestSharedStreamSurvivesAPanickingWatch(t *testing.T) {
 // holds as many shared streams as the contract allows, and the next is refused; a shared stream
 // holds 512 watches, and the next is refused.
 func TestSharedStreamBounds(t *testing.T) {
+	t.Parallel()
 	b := newStreamBench(t, api.Options{Projects: panickingProjects{}}, nil)
 	var first string
 	for n := 1; n <= contractSharedStreams; n++ {
@@ -300,6 +303,7 @@ func TestSharedStreamBounds(t *testing.T) {
 // TestSharedStreamEndsWhenItsSessionEnds covers finding m6 of review s1-review-server-usage-api. An
 // idle shared stream checks its session, and ends with `unauthenticated` once the session ends.
 func TestSharedStreamEndsWhenItsSessionEnds(t *testing.T) {
+	t.Parallel()
 	b := newStreamBench(t, api.Options{StreamSessionCheck: 50 * time.Millisecond}, nil)
 	stream, _, err := b.open()
 	if err != nil {

@@ -22,6 +22,7 @@ const (
 )
 
 func TestAutomaticResumeReasons(t *testing.T) {
+	t.Parallel()
 	ended := func(reason linkv1.AgentReportReason) bool {
 		return validAgentEnded(&linkv1.AgentEnded{AgentId: resumeAgent, StartId: resumeStart, RunId: resumeRun, Reason: reason})
 	}
@@ -54,6 +55,7 @@ func resumeWithoutMessage() *linkv1.Command {
 }
 
 func TestResumeWithoutMessage(t *testing.T) {
+	t.Parallel()
 	if _, clean, err := commandAction(resumeWithoutMessage()); err != nil || clean.GetStartAgent().GetGoal() != "" ||
 		clean.GetStartAgent().GetResumeSessionId() != "session-fixture" {
 		t.Errorf("The outbox refused a resume that writes no message: %v.", err)
@@ -80,6 +82,7 @@ func TestResumeWithoutMessage(t *testing.T) {
 // TestInventoryOpensGateBeforeHooks enqueues an automatic resume from the Agents inventory hook,
 // in the write that applies the inventory, and sees the start reach the client.
 func TestInventoryOpensGateBeforeHooks(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	f.svc.streaming.options.Commands = f.state
 	var mu sync.Mutex
@@ -120,6 +123,7 @@ func TestInventoryOpensGateBeforeHooks(t *testing.T) {
 }
 
 func TestDefinitiveModelRefusalReportsReachTheOwner(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []linkv1.AgentReportReason{linkv1.AgentReportReason_AGENT_REPORT_REASON_QUOTA_EXHAUSTED, linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_BLOCKED} {
 		event := &linkv1.Event{Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{AgentId: resumeAgent, StartId: resumeStart, RunId: resumeRun, Reason: reason}}}
 		if ordinaryReportKind(event) != ReportAgentStartFailed {

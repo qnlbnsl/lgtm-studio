@@ -28,6 +28,7 @@ const (
 )
 
 func TestJobWithoutAgentScansTransfersAndSavesAGraph(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.hub.set(func(h *fakeHub) { h.progress = 3 })
 	started := f.startJob(false, false)
@@ -76,6 +77,7 @@ func TestJobWithoutAgentScansTransfersAndSavesAGraph(t *testing.T) {
 }
 
 func TestJobWithAgentWaitsForAnAcceptedPlan(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -133,6 +135,7 @@ func TestJobWithAgentWaitsForAnAcceptedPlan(t *testing.T) {
 }
 
 func TestAgentThatEndsWithoutAPlanIsRemindedOnceAndThenTheFoldersDecide(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -170,6 +173,7 @@ func TestAgentThatEndsWithoutAPlanIsRemindedOnceAndThenTheFoldersDecide(t *testi
 }
 
 func TestAgentThatSubmitsAfterTheReminderIsAccepted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())
@@ -184,7 +188,9 @@ func TestAgentThatSubmitsAfterTheReminderIsAccepted(t *testing.T) {
 }
 
 func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
+	t.Parallel()
 	t.Run("time limit", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, func(l *Limits) { l.PlanningLimit = 60 * time.Millisecond })
 		job := f.ended(f.startJob(true, false).GetId())
 		if job.state != jobSucceeded || !slices.Contains(job.warnings, warnLate) {
@@ -192,6 +198,7 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		}
 	})
 	t.Run("agent cannot start", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		f.chats.startErr = store.NewDomainError("The account has no session.")
 		job := f.ended(f.startJob(true, false).GetId())
@@ -200,6 +207,7 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		}
 	})
 	t.Run("older client refuses the agent", func(t *testing.T) {
+		t.Parallel()
 		// The start is accepted, and the client then refuses the Architecture tool set, so the
 		// agent fails without a turn. The job must not wait for the planning limit.
 		f := newFixture(t, func(l *Limits) { l.PlanningLimit = 10 * time.Minute })
@@ -211,6 +219,7 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		}
 	})
 	t.Run("agent refused with a public error", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		f.chats.startErr = connect.NewError(connect.CodeFailedPrecondition, store.NewDomainError("The harness is not installed."))
 		job := f.ended(f.startJob(true, false).GetId())
@@ -219,6 +228,7 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 		}
 	})
 	t.Run("server without agents", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		f.svc.SetConversations(nil)
 		job := f.ended(f.startJob(true, false).GetId())
@@ -229,6 +239,7 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 }
 
 func TestStartValidatesAndRefusesWithSentences(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	start := func(change func(*lgtmv1.StartArchitectureAnalysisRequest)) error {
 		request := f.startRequest(true, false)
@@ -266,6 +277,7 @@ func TestStartValidatesAndRefusesWithSentences(t *testing.T) {
 }
 
 func TestSecondStartReturnsTheRunningJob(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.hub.set(func(h *fakeHub) { h.hold = true })
 	request := connect.NewRequest(f.startRequest(false, false))
@@ -315,6 +327,7 @@ func TestSecondStartReturnsTheRunningJob(t *testing.T) {
 }
 
 func TestCancelWorksInEveryStep(t *testing.T) {
+	t.Parallel()
 	check := func(t *testing.T, f *fixture, id string) {
 		t.Helper()
 		f.idle()
@@ -340,6 +353,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		}
 	}
 	t.Run("scanning", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		f.hub.set(func(h *fakeHub) { h.hold = true })
 		started := f.startJob(false, false)
@@ -350,6 +364,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		check(t, f, started.GetId())
 	})
 	t.Run("transferring", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		gate := make(chan struct{})
 		f.hub.set(func(h *fakeHub) { h.readGate = gate })
@@ -360,6 +375,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		check(t, f, started.GetId())
 	})
 	t.Run("planning", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		started := f.startJob(true, false)
 		f.planning(started.GetId())
@@ -388,6 +404,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		check(t, f, started.GetId())
 	})
 	t.Run("building", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		gate := make(chan struct{})
 		f.engine.gate = gate
@@ -398,6 +415,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		check(t, f, started.GetId())
 	})
 	t.Run("unknown and invalid jobs", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t)
 		_, err := f.svc.CancelArchitectureAnalysis(t.Context(), connect.NewRequest(&lgtmv1.CancelArchitectureAnalysisRequest{JobId: newID(t)}))
 		if code(err) != connect.CodeNotFound {
@@ -411,6 +429,7 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 }
 
 func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
+	t.Parallel()
 	// Each case starts with a saved graph, which must stay readable.
 	run := func(t *testing.T, tweak func(*Limits), arrange func(f *fixture), kind lgtmv1.ArchitectureFailureKind, sentence string) *fixture {
 		t.Helper()
@@ -434,37 +453,40 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 	}
 	none := func(*Limits) {}
 	t.Run("client goes offline", func(t *testing.T) {
+		t.Parallel()
 		f := run(t, none, func(f *fixture) {
-			f.hub.set(func(h *fakeHub) { h.hold = true })
-			go func() {
-				time.Sleep(40 * time.Millisecond)
-				f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
-			}()
+			f.hub.set(func(h *fakeHub) {
+				h.hold = true
+				h.afterStart = func() { h.offline[f.machine] = true }
+			})
 		}, failOffline, sentenceOffline)
 		if fresh := f.state(f.repo).GetFreshness(); fresh.GetClientOnline() || fresh.GetChecked() {
 			t.Fatalf("The state does not say that the client is offline: %v", fresh)
 		}
 	})
 	t.Run("client restarts and answers unknown", func(t *testing.T) {
+		t.Parallel()
 		run(t, none, func(f *fixture) {
-			f.hub.set(func(h *fakeHub) { h.hold = true })
-			go func() {
-				time.Sleep(40 * time.Millisecond)
-				f.hub.set(func(h *fakeHub) { h.forget = true })
-			}()
+			f.hub.set(func(h *fakeHub) {
+				h.hold = true
+				h.afterStart = func() { h.forget = true }
+			})
 		}, failOffline, sentenceRestarted)
 	})
 	t.Run("scan fails on the client", func(t *testing.T) {
+		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.scanError = "The checkout has no commit." })
 		}, failScan, "The checkout has no commit.")
 	})
 	t.Run("client is too old", func(t *testing.T) {
+		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.refuse = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED} })
 		}, failScan, sentenceOldClient)
 	})
 	t.Run("transfer arrives damaged", func(t *testing.T) {
+		t.Parallel()
 		f := run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.corrupt = true })
 		}, failOther, sentenceDamaged)
@@ -475,6 +497,7 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		f.until("the client is told to drop the scan", func() bool { return f.hub.count("cancel") == 1 })
 	})
 	t.Run("result is larger than the server accepts", func(t *testing.T) {
+		t.Parallel()
 		f := run(t, none, func(f *fixture) {
 			f.hub.set(func(h *fakeHub) { h.claimBytes = 65 << 20 })
 		}, failTooLarge, sentenceTooLarge)
@@ -483,6 +506,7 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		}
 	})
 	t.Run("scan is larger than the server accepts after decompression", func(t *testing.T) {
+		t.Parallel()
 		var f *fixture
 		f = run(t, func(l *Limits) { l.MaxScanBytes = 400 }, func(f *fixture) {
 			files := map[string]string{}
@@ -494,6 +518,7 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		_ = f
 	})
 	t.Run("scan of an unknown version", func(t *testing.T) {
+		t.Parallel()
 		run(t, none, func(f *fixture) {
 			scan := makeScan("rev2", map[string]string{"a.go": "1"})
 			scan.Version = 9
@@ -501,6 +526,7 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 		}, failOther, sentenceVersion)
 	})
 	t.Run("graph cannot be built", func(t *testing.T) {
+		t.Parallel()
 		run(t, none, func(f *fixture) {
 			f.engine.mu.Lock()
 			f.engine.fail = true
@@ -511,8 +537,10 @@ func TestClientFailuresEndTheJobWithASentenceAndKeepTheGraph(t *testing.T) {
 }
 
 func TestRunningJobSurvivesARestartOfTheServer(t *testing.T) {
+	t.Parallel()
 	lease := func(l *Limits) { l.Lease = 250 * time.Millisecond }
 	t.Run("the next server picks the job up by its identifier", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, lease)
 		f.hub.set(func(h *fakeHub) { h.hold = true })
 		started := f.startJob(false, false)
@@ -533,6 +561,7 @@ func TestRunningJobSurvivesARestartOfTheServer(t *testing.T) {
 		}
 	})
 	t.Run("a client that lost the scan meanwhile interrupts the job", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, lease)
 		f.hub.set(func(h *fakeHub) { h.hold = true })
 		started := f.startJob(false, false)
@@ -546,6 +575,7 @@ func TestRunningJobSurvivesARestartOfTheServer(t *testing.T) {
 		}
 	})
 	t.Run("the agent's step goes on after a restart", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, lease)
 		started := f.startJob(true, false)
 		f.planning(started.GetId())
@@ -567,6 +597,7 @@ func TestRunningJobSurvivesARestartOfTheServer(t *testing.T) {
 		}
 	})
 	t.Run("of several servers exactly one drives the job", func(t *testing.T) {
+		t.Parallel()
 		f := newFixture(t, lease)
 		f.hub.set(func(h *fakeHub) { h.hold = true })
 		started := f.startJob(false, false)

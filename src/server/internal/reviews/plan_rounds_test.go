@@ -18,6 +18,7 @@ import (
 )
 
 func TestUpgradeExistingPlanRounds(t *testing.T) {
+	t.Parallel()
 	part := board.Migrations()
 	before := fstest.MapFS{}
 	files, err := fs.ReadDir(part.Files, ".")
@@ -60,6 +61,7 @@ VALUES ('a', 'plan1', 2, 1, 't1', 'E1', 2, 'A major.', 2), ('b', 'plan2', 2, 1, 
 }
 
 func TestPlanApprovalRespectsEarlierWorkflowLimits(t *testing.T) {
+	t.Parallel()
 	for _, from := range []uint32{0, 1, 2, 3, 5} {
 		settings := &webv1.WorkflowSettings{ApprovalFromRound: from}
 		for round := 1; round <= 6; round++ {
@@ -75,6 +77,7 @@ func TestPlanApprovalRespectsEarlierWorkflowLimits(t *testing.T) {
 }
 
 func TestPlanRepeatGroupsKeepTheStrongestFindingOnOneStatement(t *testing.T) {
+	t.Parallel()
 	findings := []finding{
 		{ID: "a", Statement: "E1", Settled: severityBlockr},
 		{ID: "b", Statement: "E1", Settled: severityMajor},
@@ -101,6 +104,7 @@ func (f *fixture) updatePlan(sprintID, text, path string) {
 }
 
 func TestPlanFollowupsAndGrowth(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	f.updatePlan(sprintID, "é", "")
@@ -170,6 +174,7 @@ func TestPlanFollowupsAndGrowth(t *testing.T) {
 }
 
 func TestFilePlanSizeIsUnknown(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	f.updatePlan(sprintID, "Summary.", "plans/sprint.md")
@@ -189,6 +194,7 @@ func TestFilePlanSizeIsUnknown(t *testing.T) {
 }
 
 func TestAcceptedPlanCannotRestartThroughScopeChange(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprintID := f.plan()
 	var id string

@@ -11,6 +11,7 @@ import (
 // and deliver its frame. A cancellation that waits for the lifecycle lock past that bound
 // writes no frame, and its agent ends with the reason other before the cancellation is done.
 func TestCancelDeadlineCountsFromAdmission(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	f := newRunnerFixture(t, build, 2)
 	dir := f.repo(t, "lead")

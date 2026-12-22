@@ -32,6 +32,7 @@ import (
 // therefore kills the agents' keepers with the client, as a crash of both does. A kill of the
 // client's process group alone now keeps the agents, and the next client adopts them.
 func TestSprintNineRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("LostAgentsNamed", parallel(testSprintNineLostAgents))
 	t.Run("ClientGroupKilled", parallel(testSprintNineClientGroupKilled))
 	t.Run("EverythingKilled", parallel(testSprintNineEverythingKilled))

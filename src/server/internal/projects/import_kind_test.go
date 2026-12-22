@@ -16,6 +16,7 @@ import (
 // TestOneImportProjectForARepository holds the database rule behind the owner's import action: a
 // repository has at most one import project that is neither archived nor deleted.
 func TestOneImportProjectForARepository(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	insert := func(project, lead string) error {
 		_, err := f.observer.Exec(t.Context(), `
@@ -42,6 +43,7 @@ VALUES ($1, $2, $3, $4, $5, 'Import', 'Document the repository.', 'import', 'lgt
 // two live imports for one repository. The newest stays live as an import project and the older
 // one is archived, so the unique index can exist.
 func TestImportKindMigrationKeepsTheNewestLiveImport(t *testing.T) {
+	t.Parallel()
 	db, observer, _ := authtest.ClockStore(t, time.Now(), projectMigrationsBefore(t, "0037_"))
 	// The fixture needs no machine, folder or agent, so the references of the table are dropped.
 	storetest.Exec(t, observer, `

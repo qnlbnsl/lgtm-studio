@@ -16,6 +16,7 @@ import (
 // held for the start that sent it, and run_tests refuses a tree that the server does not hold for
 // the agent.
 func TestSourceRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_sources")
 	data := []byte(strings.Repeat("x", 3<<20/2))
 	tree := strings.Repeat("c", 40)

@@ -18,6 +18,7 @@ import (
 )
 
 func TestRemoveOwnValues(t *testing.T) {
+	t.Parallel()
 	table := map[string]any{
 		"model": "private-model",
 		"env":   map[string]any{"TOKEN": "private-root-value"},
@@ -44,6 +45,7 @@ func TestRemoveOwnValues(t *testing.T) {
 type ownSettingsMachine func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 
 func TestAntigravityImportListsIgnoredSettings(t *testing.T) {
+	t.Parallel()
 	table := map[string]any{"theme": "dark", "colorScheme": "dark", "agentMode": "plan", "vimMode": true}
 	got := removeOwnValues("antigravity", table, agentfiles.ImportDocuments{}.ReservedKey)
 	if !reflect.DeepEqual(got, []string{"agentMode", "theme"}) || !reflect.DeepEqual(table, map[string]any{"colorScheme": "dark", "vimMode": true}) {
@@ -56,6 +58,7 @@ func (call ownSettingsMachine) Call(ctx context.Context, machineID string, req m
 }
 
 func TestReadOwnSettingsUsesGlobalAgentFiles(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "harness_import_agent_files")
 	const revision = 12
 	saved, err := proto.Marshal(&webv1.Level{Documents: []*webv1.HarnessDocument{

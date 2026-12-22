@@ -8,6 +8,7 @@ import (
 )
 
 func TestSnapshotAndRestore(t *testing.T) {
+	t.Parallel()
 	const agent = "11111111-1111-7111-8111-111111111111"
 	const session = "22222222-2222-4222-8222-222222222222"
 	for _, tc := range []struct{ harness, dir, name string }{
@@ -15,6 +16,7 @@ func TestSnapshotAndRestore(t *testing.T) {
 		{"codex", "sessions/2026/12/12", "rollout-2026-12-12T01-02-03-" + session + ".jsonl"},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
 			source, dest := t.TempDir(), t.TempDir()
 			if tc.harness == "claude" {
 				tc.dir = filepath.Join("projects", projectChar.ReplaceAllString(filepath.VolumeName(source)+"/old/checkout", "-"))

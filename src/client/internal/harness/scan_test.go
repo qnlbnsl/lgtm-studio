@@ -58,6 +58,7 @@ func exists(path string) bool {
 }
 
 func TestScanFindsFakePrograms(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	claude := writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code)'")
 	codex := writeFake(t, dir, "codex", "echo 'codex-cli 0.98.0'")
@@ -87,6 +88,7 @@ func TestScanFindsFakePrograms(t *testing.T) {
 }
 
 func TestScanEmptySearchPathFindsNothing(t *testing.T) {
+	// Serial. This case changes the process environment.
 	dir := t.TempDir()
 	writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code)'")
 	t.Setenv("PATH", dir)
@@ -102,6 +104,7 @@ func TestScanEmptySearchPathFindsNothing(t *testing.T) {
 }
 
 func TestScanRefusesExtraText(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFake(t, dir, "claude", "echo '2.1.325 (Claude Code) token=sk-planted-secret'")
 	writeFake(t, dir, "codex", "echo 'warning: key 1.2.3-sk-planted'\necho 'codex-cli 0.98.0'")
@@ -123,6 +126,7 @@ func TestScanRefusesExtraText(t *testing.T) {
 }
 
 func TestScanGivesOnlyVersionAndCleanEnvironment(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_PLANTED_SECRET", "planted")
 	dir := t.TempDir()
 	home := t.TempDir()
@@ -195,6 +199,7 @@ echo '2.1.325 (Claude Code)'`)
 }
 
 func TestScanNeverUsesShell(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := filepath.Join(root, "bin $(touch INJECTED);x")
 	home := t.TempDir()
@@ -212,6 +217,7 @@ func TestScanNeverUsesShell(t *testing.T) {
 }
 
 func TestScanTimesOut(t *testing.T) {
+	t.Parallel()
 	sleep := absSleep(t)
 	dir := t.TempDir()
 	agy := writeFake(t, dir, "agy", fmt.Sprintf(`: > "$0.started"
@@ -246,6 +252,7 @@ func TestScanTimesOut(t *testing.T) {
 }
 
 func TestScanDoesNotWaitForGrandchild(t *testing.T) {
+	t.Parallel()
 	sleep := absSleep(t)
 	dir := t.TempDir()
 	agy := writeFake(t, dir, "agy", fmt.Sprintf(`%s 30 &
@@ -277,6 +284,7 @@ echo 1.5.23`, sleep))
 }
 
 func TestScanSharesOneBudget(t *testing.T) {
+	t.Parallel()
 	sleep := absSleep(t)
 
 	// One budget of 500 milliseconds is spent by the first candidate.
@@ -321,6 +329,7 @@ func TestScanSharesOneBudget(t *testing.T) {
 }
 
 func TestScanReportsFailureAndNoVersion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFake(t, dir, "claude", "exit 1")
 	writeFake(t, dir, "agy", "echo 1.5.23\nexit 1")
@@ -348,6 +357,7 @@ func TestScanReportsFailureAndNoVersion(t *testing.T) {
 // TestScanRetriesFailedProbe checks issue 1848: a probe that fails once, as a busy executable or
 // a slow machine can make it, is tried again with a fresh budget, so the harness is still found.
 func TestScanRetriesFailedProbe(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	claude := writeFake(t, dir, "claude", `if [ -e "$0.ran" ]; then echo '2.1.325 (Claude Code)'; else : > "$0.ran"; exit 1; fi`)
 	env := map[string]string{"PATH": dir, "HOME": t.TempDir()}

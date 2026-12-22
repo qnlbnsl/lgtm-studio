@@ -9,6 +9,7 @@ import (
 // The deployment shares the database password with the database container by group,
 // so screening must accept a group-readable file that ReadCredential refuses.
 func TestReadMaskValueAcceptsSharedGroupReadableFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "postgres.password")
 	if err := os.WriteFile(path, []byte("shared-db-password\n"), 0o600); err != nil {
@@ -37,6 +38,7 @@ func TestReadMaskValueAcceptsSharedGroupReadableFile(t *testing.T) {
 }
 
 func TestReadMaskValueRefusesLinksAndEmptyFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
 	if err := os.WriteFile(target, []byte("value"), 0o600); err != nil {

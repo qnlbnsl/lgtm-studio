@@ -9,6 +9,7 @@ import (
 )
 
 func TestNativeWindowsRefusesPromotionWithoutState(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if reply, refusal := StageChatPromotion(t.Context(), dir, dir, dir, nil); reply != nil || refusal.GetKind() != linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED {
 		t.Fatal("staging did not refuse unsupported promotion")

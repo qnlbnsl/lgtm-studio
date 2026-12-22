@@ -21,9 +21,11 @@ const (
 )
 
 func TestSprint5Description(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("ordered_screened_choices", func(t *testing.T) {
+		t.Parallel()
 		longLabel := strings.Repeat("x", 124) + acpFixturePrivate + "éé"
 		screened := strings.Repeat("x", 124) + "*é"
 		unsafe := "opaque-" + acpFixturePrivate
@@ -61,6 +63,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("refused_model_is_left_out", func(t *testing.T) {
+		t.Parallel()
 		// A Claude Code account may be refused one model, for example with a rate limit, and the adapter
 		// answers its change with an internal error. The other models are still described.
 		modes := acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"))
@@ -81,6 +84,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("exact_inner_budget", func(t *testing.T) {
+		t.Parallel()
 		const firstModelEfforts, secondModelEfforts = 70, 53
 		longOptions := func(prefix string, count int) []*linkv1.HarnessOption {
 			result := make([]*linkv1.HarnessOption, 0, count)
@@ -146,6 +150,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("cut_in_middle_group_ends_the_prefix", func(t *testing.T) {
+		t.Parallel()
 		// The default model's efforts do not all fit. The description is one prefix, so the default
 		// model and the remaining models are left out, and no model is probed (issue 1780).
 		efforts := make([]*linkv1.HarnessOption, 0, 140)
@@ -180,6 +185,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("large_session_new_reply", func(t *testing.T) {
+		t.Parallel()
 		const retainedAlternatives = 123
 		choices, alternatives := largeDescriptionModels(200)
 		defaultModel := &linkv1.HarnessModel{Id: "local", Label: "Local", Efforts: []*linkv1.HarnessOption{
@@ -232,6 +238,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("usable_without_optional_lists", func(t *testing.T) {
+		t.Parallel()
 		modes := acpSelect("mode", "mode", "auto", acpChoice("auto", "Auto"))
 		f := build.describe(t, describeACPChoices("fixture", true, modes), nil, "fixture")
 		report, err := f.run()
@@ -243,6 +250,7 @@ func TestSprint5Description(t *testing.T) {
 	})
 
 	t.Run("signed_out_with_choices", func(t *testing.T) {
+		t.Parallel()
 		modes := acpSelect("mode", "mode", "plan", acpChoice("plan", "Read only"))
 		f := build.describe(t, describeACPChoices("fixture", false, modes), nil, "fixture")
 		report, err := f.run()
@@ -266,6 +274,7 @@ func TestSprint5Description(t *testing.T) {
 			linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := build.describe(t, tc.script, nil, "fixture")
 			report, err := f.run()
 			requireDescriptionFailure(t, report, err, tc.reason)
@@ -274,6 +283,7 @@ func TestSprint5Description(t *testing.T) {
 	}
 
 	t.Run("missing_adapter", func(t *testing.T) {
+		t.Parallel()
 		f := build.describe(t, nil, nil, "fixture")
 		f.describer.resolve = func(_ context.Context, install bool) (adapterLaunch, error) {
 			f.install = install

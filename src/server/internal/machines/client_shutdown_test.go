@@ -22,12 +22,14 @@ import (
 // Keep certificate and authority verification pointed at the selected address.
 // Only the TCP dial goes to an ephemeral port on loopback.
 func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
+	t.Parallel()
 	for _, force := range []bool{false, true} {
 		name := "finish"
 		if force {
 			name = "deadline"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			type requestKey struct{}
@@ -124,6 +126,7 @@ func TestClientAccessDrainsEncryptedRequests(t *testing.T) {
 }
 
 func TestClientAccessCurlTrustsOnlyGeneratedCertificateAndPin(t *testing.T) {
+	t.Parallel()
 	curl, err := exec.LookPath("curl")
 	if err != nil {
 		t.Skip("curl unavailable")

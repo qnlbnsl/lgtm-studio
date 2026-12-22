@@ -104,6 +104,7 @@ func sweepNow(t *testing.T, f *actionsFixture) {
 // queue still waits for the recorded deadline. Once it has passed, the sweep sends the first
 // message with its file, once.
 func TestUsageHoldSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	worker := f.idleSurvivalWorker(t)
 	slot := holdAccount(t, f.actionsFixture, worker)
@@ -212,6 +213,7 @@ INSERT INTO usage_starts (start_id, agent_id, machine_id, harness, account_id) V
 // each turn's end opens the next in the accepted order A, B, C, N, D, E. Nothing is steered into
 // the turns of the queue.
 func TestUsageQueueKeepsTheAcceptedOrder(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	slot := holdAccount(t, f, lead)
@@ -248,6 +250,7 @@ func TestUsageQueueKeepsTheAcceptedOrder(t *testing.T) {
 // the first says that the account works, every later one that it is out again. One reading
 // decides: the waiting message opens its turn, and the new message queues behind it.
 func TestUsageQueueTakesOneDecision(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	holdAccount(t, f, lead)
@@ -278,6 +281,7 @@ func TestUsageQueueTakesOneDecision(t *testing.T) {
 // TestUsageReleaseHonoursOwnerStop checks finding 5. The owner's message waits for the reset, and the
 // owner then asks the agent to stop. After the reset, the sweep opens no queued turn.
 func TestUsageReleaseHonoursOwnerStop(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	slot := holdAccount(t, f, lead)
@@ -300,6 +304,7 @@ VALUES ($1, $2, $3, false, 'owner', now())`, lead.machine, lead.agent, lead.star
 // windows, and later signed out: the queue still waits for the recorded deadline, and nothing is
 // thrown away. Once the deadline has passed, the sweep sends the message once.
 func TestUsageHoldFollowsTheStartsAccount(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	slot := holdAccount(t, f, lead)
@@ -342,6 +347,7 @@ func TestUsageHoldFollowsTheStartsAccount(t *testing.T) {
 // without usage windows, and the Usage part stored its denial a moment ago. The owner's message
 // waits while the denial lasts, and the sweep sends it once the denial's hour has passed.
 func TestUsageHoldHonoursWindowlessDenial(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
@@ -379,6 +385,7 @@ VALUES ($1, $2, $3, 'claude', encode(sha256(convert_to($4::text, 'UTF8')), 'hex'
 // Its windows have reset. The fixed hour applies only to the synthetic account of a sign-in without
 // windows, so the owner's message opens its turn at once.
 func TestWindowedSignInDenialHoldsNoHour(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
@@ -416,6 +423,7 @@ INSERT INTO usage_starts (start_id, agent_id, machine_id, harness, account_id) V
 // TestIdleTeamWithHeldWorkStaysOpen checks finding 4. A team lead has been idle past the idle time,
 // and a message waits in its queue for the account's reset. The idle-team watch keeps the team open.
 func TestIdleTeamWithHeldWorkStaysOpen(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	teamLead := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)
@@ -444,6 +452,7 @@ INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, 1, 
 // start and resumes the conversation without a turn: the waiting message is not marked as not
 // delivered, and it waits at the new start.
 func TestRenewalKeepsWaitingMessages(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), roles.Migrations(), agentfiles.Migrations()),

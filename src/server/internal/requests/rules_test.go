@@ -12,6 +12,7 @@ import (
 // TestShellWords checks the parser of shell words: quoting joins words, and a command with a shell
 // operator, an expansion or a line break is not simple.
 func TestShellWords(t *testing.T) {
+	t.Parallel()
 	simple := map[string][]string{
 		"go test ./src/x":           {"go", "test", "./src/x"},
 		"  go   test\t-run 'A B'  ": {"go", "test", "-run", "A B"},
@@ -43,6 +44,7 @@ func TestShellWords(t *testing.T) {
 // TestRuleOptionsAndMatching checks the choices of "always" that each action offers, and which
 // requests a rule made from them answers.
 func TestRuleOptionsAndMatching(t *testing.T) {
+	t.Parallel()
 	const folder = "/work/project"
 	execute := func(command string) subject {
 		return subject{action: linkv1.RequestAction_REQUEST_ACTION_EXECUTE, command: &command, folder: folder}
@@ -160,6 +162,7 @@ func TestRuleOptionsAndMatching(t *testing.T) {
 
 // TestLevelGate checks which requests the effective level refuses without asking.
 func TestLevelGate(t *testing.T) {
+	t.Parallel()
 	readOnly := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	ask := webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE
 	full := webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
@@ -200,6 +203,7 @@ func TestLevelGate(t *testing.T) {
 // simple command, while the whole command chains another one after the cut. No rule answers it,
 // it offers no rule, and an uncut command of the same text still does both.
 func TestCutCommandHasNoRule(t *testing.T) {
+	t.Parallel()
 	const folder = "/work/project"
 	kept := "go test " + strings.Repeat("./x ", 2100)
 	kept = kept[:8192]

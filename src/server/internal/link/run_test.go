@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -95,6 +96,7 @@ func drainRunnerWake(h *Handle) {
 }
 
 func TestFollowWakesAndEnds(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	runnerReady(t, f, nil)
 	first, firstCtx, _ := runnerHandle(t, f, fixtureStreamID(t), fixtureStreamID(t), 1)
@@ -118,6 +120,7 @@ func TestFollowWakesAndEnds(t *testing.T) {
 }
 
 func TestFollowResubscribes(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	first, firstCtx, _ := runnerHandle(t, f, fixtureStreamID(t), fixtureStreamID(t), 1)
 	second, secondCtx, _ := runnerHandle(t, f, fixtureStreamID(t), fixtureStreamID(t), 1)
@@ -182,6 +185,7 @@ func TestFollowResubscribes(t *testing.T) {
 }
 
 func TestFollowRecoversAfterSnapshotError(t *testing.T) {
+	t.Parallel()
 	ready := make(chan *store.Subscription, 8)
 	subscribed := make(chan *store.Subscription, 8)
 	query := make(chan uint32, 1)
@@ -239,8 +243,10 @@ func runnerConnection(t *testing.T, f *handshakeFixture, id, stream string) bool
 }
 
 func TestFailedDisconnectIsRetried(t *testing.T) {
+	t.Parallel()
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replacement %t", replace), func(t *testing.T) {
+			t.Parallel()
 			var oldStream atomic.Value
 			retried := make(chan struct{}, 4)
 			var deleteAttempts atomic.Int32
@@ -294,6 +300,7 @@ func TestFailedDisconnectIsRetried(t *testing.T) {
 }
 
 func TestFreshDisconnectBypassesCleanupBacklog(t *testing.T) {
+	t.Parallel()
 	var firstLocked atomic.Value
 	var attempts atomic.Int32
 	retryEntered := make(chan struct{}, 1)
@@ -369,6 +376,7 @@ func TestFreshDisconnectBypassesCleanupBacklog(t *testing.T) {
 }
 
 func TestLifecycleCancellationDoesNotWaitForCleanup(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	life, shutdown := context.WithCancel(t.Context())
 	defer shutdown()
@@ -403,7 +411,7 @@ func TestLifecycleCancellationDoesNotWaitForCleanup(t *testing.T) {
 	for i, ctx := range streams {
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(testtime.Prompt(t, time.Second)):
 			t.Fatalf("Phase %d did not receive shutdown while cleanup was held.", i)
 		}
 		got := context.Cause(ctx)
@@ -419,6 +427,7 @@ func TestLifecycleCancellationDoesNotWaitForCleanup(t *testing.T) {
 }
 
 func TestPeerAddress(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		address string
 		private bool
@@ -436,8 +445,10 @@ func TestPeerAddress(t *testing.T) {
 }
 
 func TestOpenUsesTransportPeerPolicy(t *testing.T) {
+	t.Parallel()
 	for _, private := range []bool{false, true} {
 		t.Run(fmt.Sprintf("private stack %t", private), func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{privateStack: private})
 			m, key := f.register(t, "transport peer")
 			wrap := func(next http.Handler) http.Handler {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestImportScanRejectsChangedCheckoutBeforePlanning(t *testing.T) {
+	t.Parallel()
 	for _, scan := range []*linkv1.ArchitectureScan{
 		{}, {Revision: "other"}, {Revision: "base", Dirty: true}, {Revision: "base", DirtyPaths: []string{"edit"}},
 	} {
@@ -26,6 +27,7 @@ func TestImportScanRejectsChangedCheckoutBeforePlanning(t *testing.T) {
 }
 
 func TestImportReusesOnlyReviewedMapsOfTheSameCleanRevision(t *testing.T) {
+	t.Parallel()
 	info, err := proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: "base", AgentReviewed: true})
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +66,7 @@ func TestImportReusesOnlyReviewedMapsOfTheSameCleanRevision(t *testing.T) {
 // TestAnImportSaysWhatAGraphLacks checks the sentence of an import that a graph does not complete.
 // A partial analysis with reviewed boundaries reports its own sentence, not a missing boundary.
 func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
+	t.Parallel()
 	info, _ := proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: "base", AgentReviewed: true})
 	partial := graphRow{revision: "base", agentReviewed: true, hasScan: true, hasPlan: true, info: info,
 		analysis: lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL, incompleteSentence: "The agent described 250 of 450 files."}

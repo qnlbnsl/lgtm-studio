@@ -12,6 +12,7 @@ import (
 )
 
 func TestDotenvSandbox(t *testing.T) {
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program, ok := Choose("")
 	if runtime.GOOS == "linux" {
 		program = testBubblewrap(t)
@@ -79,8 +80,10 @@ done`
 }
 
 func TestDotenvRefusesAmbiguousFiles(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symlink", "hardlink"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			l := newLayout(t)
 			path := filepath.Join(l.worktree, "private")
 			writeFile(t, path, "secret")
@@ -100,6 +103,7 @@ func TestDotenvRefusesAmbiguousFiles(t *testing.T) {
 }
 
 func TestDotenvSearchPath(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	file := filepath.Join(l.home, ".local", "bin", ".env")
 	writeFile(t, file, "private")
@@ -114,6 +118,7 @@ func TestDotenvSearchPath(t *testing.T) {
 }
 
 func TestDotenvRecheckOnNextStart(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	plan, err := NewPlan(l.spec)
 	if err != nil {

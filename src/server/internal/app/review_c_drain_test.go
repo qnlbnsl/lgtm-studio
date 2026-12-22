@@ -23,6 +23,7 @@ import (
 )
 
 func TestShutdownWaitsForHandlerAfterDrainTimeout(t *testing.T) {
+	t.Parallel()
 	cfg, _ := appConfig(t)
 	order := &reviewDrainOrder{Handler: slog.NewTextHandler(io.Discard, nil)}
 	cfg.Postgres.ConnConfig.Tracer = order

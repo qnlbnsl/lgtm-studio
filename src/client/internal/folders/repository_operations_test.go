@@ -35,6 +35,7 @@ func (f checkoutFixture) commitFile(t *testing.T, root, name, content, message s
 func mergeCheckout(t *testing.T) (checkoutFixture, string, string) {
 	t.Helper()
 	f := newCheckoutFixture(t)
+	useCheckoutHome(t, f)
 	// The client's own Git settings name the author of a merge commit.
 	if err := os.WriteFile(filepath.Join(f.home, ".gitconfig"), []byte("[user]\n\tname = Owner\n\temail = owner@example.invalid\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -64,7 +65,9 @@ func runMerge(t *testing.T, workspace string, command *linkv1.MergeBranch) Merge
 }
 
 func TestMergeBranch(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("a held full run pins the branch and its base", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		command := mergeCommand(root, first, "main", "work")
 		command.ExpectedHead = first
@@ -84,6 +87,7 @@ func TestMergeBranch(t *testing.T) {
 		}
 	})
 	t.Run("into a branch that no checkout holds, in a temporary worktree", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		workspace := filepath.Join(f.base, "workspace")
 		makeCheckoutDir(t, workspace)
@@ -125,6 +129,7 @@ func TestMergeBranch(t *testing.T) {
 	})
 
 	t.Run("into the branch of the main checkout, with the given message", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		command := mergeCommand(root, first, "main", "work")
 		command.Message = "Merge the project"
@@ -142,6 +147,7 @@ func TestMergeBranch(t *testing.T) {
 	})
 
 	t.Run("refusals", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		workspace := f.base
 		missing := mergeCommand(filepath.Join(f.base, "absent"), first, "dev", "work")
@@ -186,6 +192,7 @@ func TestMergeBranch(t *testing.T) {
 	})
 
 	t.Run("a conflict is undone and its files are listed", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		f.gitCommand(t, root, "switch", "--quiet", "dev")
 		f.commitFile(t, root, "work.txt", "dev\n", "Dev changes the same file")
@@ -223,6 +230,7 @@ func TestMergeBranch(t *testing.T) {
 	})
 
 	t.Run("a merge over its limit is refused", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := mergeCheckout(t)
 		devBefore := f.gitCommand(t, root, "rev-parse", "dev")
 		result, err := MergeBranch(t.Context(), mergeCommand(root, first, "dev", "work"), MergeOptions{
@@ -263,7 +271,9 @@ func slowMergeCheckout(t *testing.T) (checkoutFixture, string, string) {
 // in a temporary worktree, which is removed without force, and is reported unknown in the main
 // checkout, where its index lock stays (M3 of the conformance review of repositories in full).
 func TestMergeCutOffInsideGit(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("in a temporary worktree", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := slowMergeCheckout(t)
 		workspace := filepath.Join(f.base, "workspace")
 		makeCheckoutDir(t, workspace)
@@ -291,6 +301,7 @@ func TestMergeCutOffInsideGit(t *testing.T) {
 	})
 
 	t.Run("in the main checkout", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, first := slowMergeCheckout(t)
 		f.gitCommand(t, root, "switch", "--quiet", "dev")
 		result, err := MergeBranch(t.Context(), mergeCommand(root, first, "dev", "slow"), MergeOptions{
@@ -302,6 +313,7 @@ func TestMergeCutOffInsideGit(t *testing.T) {
 	})
 
 	t.Run("the next start removes the temporary worktree of a merge that was cut off", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := slowMergeCheckout(t)
 		workspace := filepath.Join(f.base, "workspace")
 		makeCheckoutDir(t, workspace)
@@ -339,6 +351,7 @@ func TestMergeCutOffInsideGit(t *testing.T) {
 func cloneFixture(t *testing.T) (checkoutFixture, string, string, string) {
 	t.Helper()
 	f := newCheckoutFixture(t)
+	useCheckoutHome(t, f)
 	source := f.repo(t, "source", "trunk")
 	f.commitFile(t, source, "readme.txt", "hello\n", "First")
 	remote := filepath.Join(f.base, "remote.git")
@@ -368,7 +381,9 @@ func cloneEntries(t *testing.T, dir string) []string {
 }
 
 func TestCloneRepository(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("a clone is renamed into place and leaves no note", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, repositories, state, source := cloneFixture(t)
 		command := &linkv1.CloneRepository{
 			OperationId: testOperation, CloneLink: "https://git.example.invalid/team/demo.git",
@@ -403,6 +418,7 @@ func TestCloneRepository(t *testing.T) {
 	})
 
 	t.Run("refusals remove the temporary folder and its note", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, repositories, state, _ := cloneFixture(t)
 		opts := CloneOptions{SafeKey: safeEverything, Home: f.home, StateDir: state}
 		for name, check := range map[string]struct {
@@ -459,6 +475,7 @@ func TestCloneRepository(t *testing.T) {
 	})
 
 	t.Run("the next start removes the temporary folder of a clone that was cut off", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		_, repositories, state, _ := cloneFixture(t)
 
 		// A stop of the client between the note and the end of the clone leaves both behind.
@@ -487,6 +504,7 @@ func TestCloneRepository(t *testing.T) {
 }
 
 func TestValidCloneLink(t *testing.T) {
+	t.Parallel()
 	for link, want := range map[string]bool{
 		"https://github.com/team/demo.git":       true,
 		"ssh://git@github.com/team/demo.git":     true,
@@ -511,6 +529,7 @@ func TestValidCloneLink(t *testing.T) {
 }
 
 func TestReadBranchLog(t *testing.T) {
+	t.Parallel()
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "log-checkout", "main")
 	first := f.commitFile(t, root, "a.txt", "a\n", "First commit")

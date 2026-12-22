@@ -13,6 +13,7 @@ import (
 // a repeat and is carried as it was written. A message held for its account's reset is not
 // carried at all: it stays held (issue 134).
 func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	f.waitingMessage(t, lead)
@@ -45,6 +46,7 @@ func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
 }
 
 func TestCarriedMessagesKeepAttachmentsForPrompt(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	first := f.waitingMessage(t, lead)

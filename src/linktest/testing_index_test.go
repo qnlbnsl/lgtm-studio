@@ -14,6 +14,7 @@ import (
 // A separate client lists the complete catalog. The server narrows the
 // assigned items only for the changed run, using the owner's approved text.
 func TestTestingPoolApprovedIndex(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	suite := f.suiteOf("indexed", nil, map[string]any{
 		"env":     map[string]string{},
@@ -45,6 +46,7 @@ func TestTestingPoolApprovedIndex(t *testing.T) {
 // Run real TypeScript in a test-only client's sandbox, including the server's
 // isolated modified archive. Only the disposable runner receives the binary.
 func TestTestingPoolTypeScriptProof(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil || exec.CommandContext(t.Context(), node, "-e", "process.exit(Number(process.versions.node.split('.')[0]) >= 24 ? 0 : 1)").Run() != nil {
 		t.Skip("This fixture uses Node.js 24 or later for TypeScript.")

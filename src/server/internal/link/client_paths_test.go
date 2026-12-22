@@ -10,6 +10,7 @@ import (
 )
 
 func TestWindowsFolderCommandsAndFacts(t *testing.T) {
+	t.Parallel()
 	root, repo := "D:\\My Projects", "D:\\My Projects\\repo"
 	if !validRepositoryRoot(&root) || !ValidCreationRoot(root, "repo", false) || !ValidCloneParent(root, "repo") {
 		t.Fatal("a native repository root was refused")
@@ -40,6 +41,7 @@ func TestWindowsFolderCommandsAndFacts(t *testing.T) {
 }
 
 func TestWindowsRelativeRepositoryFiles(t *testing.T) {
+	t.Parallel()
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "C:\\repo", Commit: strings.Repeat("b", 40),
 		WorkflowSha256: strings.Repeat("c", 64)}
 	label := &linkv1.LabeledPath{Label: linkv1.FileLabel_FILE_LABEL_PERSONAL}

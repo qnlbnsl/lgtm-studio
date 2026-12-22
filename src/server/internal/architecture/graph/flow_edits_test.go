@@ -11,6 +11,7 @@ import (
 // TestAnEditOfAWalkthroughStepIsDrawnOnTheScreen checks that the walkthrough of a screen takes the
 // person's edit of a step, and that an edit finds its step by its item when the step moved.
 func TestAnEditOfAWalkthroughStepIsDrawnOnTheScreen(t *testing.T) {
+	t.Parallel()
 	g, err := Build(Input{Scan: shopScan(), Plan: shopPlan()})
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +39,7 @@ func TestAnEditOfAWalkthroughStepIsDrawnOnTheScreen(t *testing.T) {
 }
 
 func TestStepAtPrefersThePositionAndElseTheOnlyMatch(t *testing.T) {
+	t.Parallel()
 	items := []string{"a", "b", "c", "b"}
 	for _, test := range []struct {
 		position uint32

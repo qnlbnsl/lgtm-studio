@@ -8,6 +8,7 @@ import (
 // The scan looks for pinned parts in the cache of the state folder that the client opened, also
 // when Options.StateDir names a folder apart from the environment's (stage 2, part 10, rule 51).
 func TestScanOptionsUseTheOpenedStateFolder(t *testing.T) {
+	t.Parallel()
 	home, state := t.TempDir(), t.TempDir()
 	env := map[string]string{"HOME": home, "PATH": filepath.Join(home, "bin")}
 	options := scanOptions(func(name string) string { return env[name] }, state)

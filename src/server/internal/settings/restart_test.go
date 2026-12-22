@@ -8,6 +8,7 @@ import (
 
 // A restart stops the server once, and ends the process with status 75 no earlier than its delay.
 func TestRestarterEndsOnce(t *testing.T) {
+	t.Parallel()
 	var stops atomic.Int32
 	exits := make(chan int, 2)
 	r := NewRestarter(func() { stops.Add(1) }, func(code int) { exits <- code })

@@ -136,6 +136,7 @@ func startWithOptions(t *testing.T, opts Options) (*fakeStream, string) {
 
 // The client sends at most 8 chunks of a call that the server has not credited.
 func TestBytesWaitForCredit(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	id := callID(1)
 	stream.call(&linkv1.MachineCall{CallId: id, CheckoutPath: worktree,
@@ -164,6 +165,7 @@ func TestBytesWaitForCredit(t *testing.T) {
 // A repeated changing call gets its first reply and runs nothing, and a save takes the server's
 // bytes with credit.
 func TestChangingCallsKeepReceipts(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	create := func(id string) *linkv1.CallReply {
 		stream.call(&linkv1.MachineCall{CallId: id, Changes: true, CheckoutPath: worktree,
@@ -215,6 +217,7 @@ func sha(data []byte) []byte {
 
 // A8: a machine has at most 64 open calls, and another is refused as busy.
 func TestSixtyFifthCallIsBusy(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	for n := range 64 {
 		stream.call(&linkv1.MachineCall{CallId: callID(n), CheckoutPath: worktree,
@@ -235,6 +238,7 @@ func TestSixtyFifthCallIsBusy(t *testing.T) {
 
 // A text file passes the outgoing filter, and a picture is shown as it is.
 func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +287,7 @@ func TestTextIsScreenedAndPicturesAreNot(t *testing.T) {
 }
 
 func TestUnsupportedPromotionSkipsCheckout(t *testing.T) {
+	t.Parallel()
 	server := New(Options{})
 	reply := server.change(t.Context(), &linkv1.MachineCall{
 		CallId: callID(1), Changes: true, CheckoutPath: "",
@@ -294,6 +299,7 @@ func TestUnsupportedPromotionSkipsCheckout(t *testing.T) {
 }
 
 func TestPromotionStageIsAChangingRepositoryCall(t *testing.T) {
+	t.Parallel()
 	var called int
 	stream, worktree := startWithOptions(t, Options{StageChatPromotion: func(_ context.Context, state, workspace, path string, stage *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError) {
 		called++

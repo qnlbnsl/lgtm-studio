@@ -7,6 +7,7 @@ import (
 )
 
 func TestSourcesKeepOneSequenceAcrossStreams(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	for _, s := range []string{"stdout", "stderr", "runtime_error", "stdout"} {
 		f.Capture(Input{Process: pid, Component: "desktop", MessageID: RandomID(), Message: s, Final: true, Level: "info", Stream: s})
@@ -19,6 +20,7 @@ func TestSourcesKeepOneSequenceAcrossStreams(t *testing.T) {
 	}
 }
 func TestLateSecretAcrossRecordBoundary(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	message := strings.Repeat("x", 11996) + "a/b+=credential\n"
 	f.Capture(Input{Process: pid, Component: "renderer", MessageID: sid, Message: message, Final: true, Level: "error", Stream: "console"})
@@ -33,6 +35,7 @@ func TestLateSecretAcrossRecordBoundary(t *testing.T) {
 }
 
 func TestUnicodeAtFinalFragment(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	text := strings.Repeat("λ", 49152)
 	f.Capture(Input{Process: pid, Component: "renderer", MessageID: sid, Message: text, Final: true, Level: "info", Stream: "console"})
@@ -46,6 +49,7 @@ func TestUnicodeAtFinalFragment(t *testing.T) {
 }
 
 func TestScreeningLimitsFailClosed(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Capture(Input{Process: pid, Component: "desktop", MessageID: sid, Message: "unsent output", Final: true, Stream: "stdout", Level: "info"})
 	f.Register([]string{strings.Repeat("x", 16385)})
@@ -55,6 +59,7 @@ func TestScreeningLimitsFailClosed(t *testing.T) {
 	}
 }
 func TestDiscardedMessageCannotBeRescreenedAsWhole(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Capture(Input{Process: pid, Component: "desktop", MessageID: sid, Message: strings.Repeat("x", 30000) + "later-secret\n", Final: true, Stream: "stdout", Level: "info"})
 	f.mu.Lock()
@@ -67,6 +72,7 @@ func TestDiscardedMessageCannotBeRescreenedAsWhole(t *testing.T) {
 }
 
 func TestShortSecretsDoNotExpandTransientOutput(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"a"})
 	text := strings.Repeat("a", 128<<10)
@@ -81,6 +87,7 @@ func TestShortSecretsDoNotExpandTransientOutput(t *testing.T) {
 }
 
 func TestExpiredRedactionHoldbackCountsInputLoss(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	f.Register([]string{"synthetic-password"})
 	f.Capture(Input{Component: "desktop", Process: pid, MessageID: sid, Message: "synthetic-", Final: false})
@@ -92,6 +99,7 @@ func TestExpiredRedactionHoldbackCountsInputLoss(t *testing.T) {
 }
 
 func TestPipeDelayDoesNotRestartRetention(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	ticks, err := monotonicNanos()
 	if err != nil {

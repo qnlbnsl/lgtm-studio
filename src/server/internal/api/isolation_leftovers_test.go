@@ -10,6 +10,7 @@ import (
 )
 
 func TestLinkOpenDecodesStartWithSkippedFolders(t *testing.T) {
+	t.Parallel()
 	started := &linkv1.AgentStarted{
 		WorktreePath:           proto.String("/" + strings.Repeat("w", 8191)),
 		RepositoryFile:         &linkv1.RepositoryFile{Text: proto.String(strings.Repeat("x", 32768))},

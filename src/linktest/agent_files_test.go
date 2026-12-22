@@ -37,6 +37,7 @@ const (
 // lead and a new Codex worker have it in their system prompt after the role instructions, and the
 // owner's .claude and .codex folders are unchanged.
 func TestAgentFilesGuardrailReachesEveryAgent(t *testing.T) {
+	t.Parallel()
 	const goal, task = "guardrail goal", "guardrail codex task"
 	const rule = "H1 global rule: every agent writes plain sentences."
 	f := newFilesFixture(t, true)
@@ -82,6 +83,7 @@ func TestAgentFilesGuardrailReachesEveryAgent(t *testing.T) {
 // documents merged. With "Replace global", it holds only the project's. An agent of another project
 // gets only the global level.
 func TestAgentFilesProjectAddsOrReplaces(t *testing.T) {
+	t.Parallel()
 	const global, own = "H2 global rule.", "H2 project rule."
 	f := newFilesFixture(t, false)
 	m := f.m
@@ -151,6 +153,7 @@ func filesSettings(t *testing.T, report filesReport) map[string]any {
 // agent's config.toml, which also holds cli_auth_credentials_store. A document with model is
 // refused, and the refusal names model.
 func TestAgentFilesSettingsReachTheHarness(t *testing.T) {
+	t.Parallel()
 	f := newFilesFixture(t, true)
 	m := f.m
 	hookMarker := filepath.Join(m.markers, "h3-global-hook")
@@ -230,6 +233,7 @@ func strconvQuote(text string) string {
 // An agent of another project, on Codex, has the global version. A removed skill is gone from the
 // next start's folder.
 func TestAgentFilesSkillsReachBothHarnesses(t *testing.T) {
+	t.Parallel()
 	const globalBody, projectBody = "The global version of the skill.", "The project's version of the skill."
 	f := newFilesFixture(t, true)
 	m := f.m
@@ -269,6 +273,7 @@ func TestAgentFilesSkillsReachBothHarnesses(t *testing.T) {
 // H5. The first start and restarts use the current instructions without
 // loading checkout settings, running hooks, or asking the owner for a decision.
 func TestAgentFilesRepositoryFileAutomaticImport(t *testing.T) {
+	t.Parallel()
 	const global = "H5 global rule."
 	const agents = "H5 repository rule from AGENTS.md."
 	const changed = "H5 repository rule, changed."
@@ -338,6 +343,7 @@ func TestAgentFilesRepositoryFileAutomaticImport(t *testing.T) {
 // lead's harness folder is unchanged, and its Setup shows "Changed since this start". After "Stop
 // agent" and "Resume", the lead has the new text, and the mark is gone.
 func TestAgentFilesChangeWaitsForTheNextStart(t *testing.T) {
+	t.Parallel()
 	const before, after = "H6 rule before the change.", "H6 rule after the change."
 	f := newFilesFixture(t, false)
 	m := f.m
@@ -380,6 +386,7 @@ func TestAgentFilesChangeWaitsForTheNextStart(t *testing.T) {
 // byte, what the stand-in received. A start whose files the server cannot serve fails with
 // "instructions missing".
 func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
+	t.Parallel()
 	const rule = "H7 global rule."
 	const unserved = "unserved files goal"
 	f := newFilesFixture(t, false)
@@ -450,6 +457,7 @@ func TestAgentFilesSetupShowsWhatTheStartReceived(t *testing.T) {
 // H8. The owner edits a role. The owner saves a builder's text. The next builder gets it. After
 // "Restore shipped text", the next builder gets the shipped text.
 func TestAgentFilesOwnerEditsARole(t *testing.T) {
+	t.Parallel()
 	const goal = "role text goal"
 	const custom = "H8 builder text of the owner."
 	f := newFilesFixture(t, false)
@@ -498,7 +506,7 @@ func TestAgentFilesOwnerEditsARole(t *testing.T) {
 // roleText reads the text of a role as a new watch shows it.
 func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleText {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.files.WatchRoleTexts(ctx, connect.NewRequest(&webv1.WatchRoleTextsRequest{}))
 	if err != nil {
@@ -530,6 +538,7 @@ func (f *filesFixture) roleText(t *testing.T, role webv1.AgentRole) *webv1.RoleT
 // Antigravity half is not here: no stand-in plays Antigravity in this check. The Gemini half left
 // with the Gemini CLI: the Antigravity CLI build of 2026-12-03 replaced its entries and checks.
 func TestAgentFilesRepositoryLevel(t *testing.T) {
+	t.Parallel()
 	const global, repoText, own = "H13 global rule.", "H13 repository rule.", "H13 project rule."
 	f := newFilesFixture(t, true)
 	m := f.m
@@ -606,6 +615,7 @@ func TestAgentFilesRepositoryLevel(t *testing.T) {
 // environment, and no file of its folder, no reply of the public interface, no log and no table
 // holds it. Setup shows the reference. A reference outside env and headers is refused.
 func TestAgentFilesSkillFilesAndSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "h14-secret-value-0123456789abcdefghijklmnop"
 	f := newFilesFixture(t, false)
 	m := f.m
@@ -680,7 +690,7 @@ func (f *fileSeen) modeOrZero() uint32 {
 // toolSecrets reads the secrets as a new watch shows them.
 func (f *filesFixture) toolSecrets(t *testing.T) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.files.WatchToolSecrets(ctx, connect.NewRequest(&webv1.WatchToolSecretsRequest{}))
 	if err != nil {
@@ -704,6 +714,7 @@ func (f *filesFixture) toolSecrets(t *testing.T) []byte {
 // H15. Large compositions. A composition of 600 KiB arrives in three pages of GetStartFiles and
 // matches its hash, so the start runs. A save that would pass 1 MiB is refused.
 func TestAgentFilesLargeComposition(t *testing.T) {
+	t.Parallel()
 	f := newFilesFixture(t, false)
 	m := f.m
 	part := func(skill string, index int) *webv1.SkillFile {
@@ -760,6 +771,7 @@ func TestAgentFilesLargeComposition(t *testing.T) {
 // differ in their changed line. "Restore" of the first revision makes a fifth revision with its
 // content, and a new agent gets that text. A restore from an older base revision is refused.
 func TestAgentFilesLevelHistory(t *testing.T) {
+	t.Parallel()
 	const first = "H17 line one.\nH17 line two.\n"
 	const second = "H17 line one.\nH17 line two, changed.\n"
 	const third = "H17 line one.\nH17 line three.\n"
@@ -823,6 +835,7 @@ func strconvUint(value uint64) string {
 // finishes its turn first and then starts again the same way. Both threads hold the note of the
 // restart, the stopped agent is not counted, and the count returns to 0.
 func TestAgentFilesRestartChangedAgents(t *testing.T) {
+	t.Parallel()
 	const goal, task = "restart goal", "restart worker task"
 	const before, after = "H18 rule before.", "H18 rule after."
 	f := newFilesFixture(t, false)

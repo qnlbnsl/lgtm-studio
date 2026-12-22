@@ -14,14 +14,17 @@ import (
 )
 
 func TestSQLiteFullImportInventory(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{32, 64} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			t.Parallel()
 			testFullImportInventory(t, personalWorkflow(t), width)
 		})
 	}
 }
 
 func TestFullImportInventory(t *testing.T) {
+	t.Parallel()
 	testFullImportInventory(t, newFixture(t), 64)
 }
 
@@ -176,6 +179,7 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 }
 
 func TestScreenInventoryByteBudget(t *testing.T) {
+	t.Parallel()
 	// A count may include unnamed screens alongside a named one.
 	required := map[string]bool{"home": true}
 	paths := map[string]bool{"apps/界": true, "packages/ui": true}
@@ -198,6 +202,7 @@ func TestScreenInventoryByteBudget(t *testing.T) {
 }
 
 func TestCompactScreenReferences(t *testing.T) {
+	t.Parallel()
 	const screens = "Screens: 2,home,1\n"
 	paths, err := inventoryScreenPaths(screens + "Screen path: * = web\nScreen path: #1, 1 = shared")
 	if err != nil || strings.Join(paths["2"], ",") != "web,shared" || strings.Join(paths["1"], ",") != "web,shared" || strings.Join(paths["home"], ",") != "web" {

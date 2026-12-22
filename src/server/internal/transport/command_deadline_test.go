@@ -36,6 +36,7 @@ func (w *commandDeadlineWriter) Write(p []byte) (int, error) {
 }
 
 func TestSendUsesEarlierContextDeadline(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		callerTimeout time.Duration
@@ -46,6 +47,7 @@ func TestSendUsesEarlierContextDeadline(t *testing.T) {
 		{"later context deadline", time.Minute, transport.SendTimeout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				w := &commandDeadlineWriter{ResponseRecorder: httptest.NewRecorder()}
 				ctx := t.Context()
@@ -81,6 +83,7 @@ func TestSendUsesEarlierContextDeadline(t *testing.T) {
 	}
 
 	t.Run("canceled before entry", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		w := &commandDeadlineWriter{ResponseRecorder: httptest.NewRecorder()}
@@ -104,6 +107,7 @@ func TestSendUsesEarlierContextDeadline(t *testing.T) {
 	})
 
 	t.Run("canceled during a held write", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -171,8 +175,10 @@ func (w *commandFlushWriter) FlushError() error {
 }
 
 func TestLinkSendReportsFlushFailure(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range wireProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				firstFlushError := errors.New("The first fixture flush failed.")
 				laterFlushError := errors.New("A later fixture flush failed.")

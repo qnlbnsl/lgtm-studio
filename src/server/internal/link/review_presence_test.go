@@ -23,6 +23,7 @@ type currentReadObserverKey struct{}
 type currentReadSQLKey struct{}
 
 func TestCheckCurrentUsesRegistrySnapshot(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, func(cfg *pgxpool.Config) {
 		cfg.ConnConfig.Tracer = streamReviewQueryTrace{
 			handshakeQueryTrace: func(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
@@ -109,6 +110,7 @@ func TestCheckCurrentUsesRegistrySnapshot(t *testing.T) {
 }
 
 func TestCurrentHeartbeatRejectsCPUAboveLimit(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{7}, 32), "station reporting load")
 	stream := f.admit(t, m.ID, 1)

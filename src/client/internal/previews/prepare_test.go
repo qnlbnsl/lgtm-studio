@@ -8,6 +8,7 @@ import (
 )
 
 func TestImportPreparation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ names, step string }{
 		{"package.json pnpm-lock.yaml", "pnpm install --frozen-lockfile --ignore-scripts"},
 		{"package.json package-lock.json", "npm ci --ignore-scripts"},

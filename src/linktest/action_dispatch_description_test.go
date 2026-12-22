@@ -9,6 +9,7 @@ import (
 )
 
 func TestActionDispatchDescriptionCrossesTheClientLink(t *testing.T) {
+	t.Parallel()
 	f := newRestFFixture(t, false)
 	const path = ".github/workflows/dispatch.yml"
 	const workflow = `on:

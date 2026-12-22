@@ -23,6 +23,7 @@ import (
 //
 // The case starts a server, a client, a lead and a worker; it waits for no limit of the product.
 func TestPartThreeAPurgePost(t *testing.T) {
+	t.Parallel()
 	const (
 		leadMarker  = "purge-marker-4c1d9a70b2"
 		ownerMarker = "purge-marker-e83f05a6d1"

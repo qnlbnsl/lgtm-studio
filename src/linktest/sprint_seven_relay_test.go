@@ -119,6 +119,7 @@ func (p *sprintSevenSidePeer) CallTool(_ context.Context, call *connect.Request[
 // beside the stream with the client's token, returns the server's answer and code, and keeps each
 // call. It needs no database.
 func TestSprintSevenRelaySideCalls(t *testing.T) {
+	t.Parallel()
 	peer := new(sprintSevenSidePeer)
 	_, handler := linkv1connect.NewLinkServiceHandler(peer)
 	upstream := httptest.NewUnstartedServer(handler)

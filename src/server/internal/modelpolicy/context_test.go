@@ -10,6 +10,7 @@ import (
 )
 
 func TestContextOverridesRoundTrip(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	edit := func(p *v1.ContextPolicy) *v1.ModelDefaultsEdit {
 		return &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_ContextPolicy{ContextPolicy: p}}
@@ -46,6 +47,7 @@ func TestContextOverridesRoundTrip(t *testing.T) {
 }
 
 func TestContextRejectsAmbiguousRules(t *testing.T) {
+	t.Parallel()
 	m := &v1.ModelContextOverride{Harness: "claude", ModelId: "opus", Tokens: 400000}
 	for _, p := range []*v1.ContextPolicy{nil, {Tokens: new(uint32(10))}, {Tokens: new(uint32(10000001))}, {Models: []*v1.ModelContextOverride{m, m}}, {Models: []*v1.ModelContextOverride{{Harness: "cursor", ModelId: "x", Tokens: 300000}}}} {
 		if validContextPolicy(p) {

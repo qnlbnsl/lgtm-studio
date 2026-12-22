@@ -13,6 +13,7 @@ import (
 // another account can write, and a folder inside a checkout, leave the agent's search path; the
 // order of the others stays.
 func TestRunnerEnvironmentSearchPathIsTrusted(t *testing.T) {
+	t.Parallel()
 	root := privateScanRoot(t)
 	tools := filepath.Join(root, "tools")
 	open := filepath.Join(root, "open")

@@ -13,6 +13,7 @@ import (
 )
 
 func TestDeferredPackageTouchWithBothProducts(t *testing.T) {
+	t.Parallel()
 	paths := map[string]bool{"src": true, "src/web": true}
 	direct := Suite{Kind: "go", GoPackages: []string{"./src"}}
 	if matchesDeferredSuite(direct, []string{"src/web/main.go"}, paths, false) {
@@ -21,6 +22,7 @@ func TestDeferredPackageTouchWithBothProducts(t *testing.T) {
 }
 
 func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
+	t.Parallel()
 	const candidate = `{"suites":[
 		{"key":"direct","kind":"go","go":{"packages":["./src"]}},
 		{"key":"nested","kind":"go","go":{"packages":["./src/web/..."]}},
@@ -36,6 +38,7 @@ func TestSQLiteDirectAndNestedImportSuites(t *testing.T) {
 		{"src/web", "nested", "src/web/pages/App.tsx", "src/main.go"},
 	} {
 		t.Run(tc.component, func(t *testing.T) {
+			t.Parallel()
 			db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "groups.db"))
 			if err != nil {
 				t.Fatal(err)

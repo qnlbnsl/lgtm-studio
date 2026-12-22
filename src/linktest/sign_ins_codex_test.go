@@ -426,7 +426,7 @@ func (f *signInFixture) deviceSignIn(t *testing.T, signInID string, m *codexMach
 func (f *signInFixture) waitAttempt(t *testing.T, signInID, attemptID string, want webv1.SignInAttemptState) *webv1.SignInAttempt {
 	t.Helper()
 	var last *webv1.SignInAttempt
-	deadline := time.Now().Add(signInWait)
+	deadline := time.Now().Add(fixtureWait(t, signInWait))
 	for {
 		last = f.signIn(t, signInID).GetAttempt()
 		if last.GetId() == attemptID && last.GetState() == want && (want != attemptWaiting || last.GetUserCode() != "") {
@@ -575,6 +575,7 @@ func (m *codexMachine) codexLog(method string) int {
 // second machine shows "No session" until its own device sign-in. A cancelled attempt and an
 // expired attempt leave no session.
 func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	first, second := codexTokensFor("studio"), codexTokensFor("laptop")
 	f.setAccepted(t, first.Access, second.Access)
@@ -679,6 +680,7 @@ func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
 // one tool server, lgtm, with the runner's keys. The owner's .codex folder is unchanged after a
 // turn.
 func TestCodexOwnerFolderStaysApart(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	session := codexTokensFor("studio")
 	f.setAccepted(t, session.Access)
@@ -740,6 +742,7 @@ func TestCodexOwnerFolderStaysApart(t *testing.T) {
 // copy of the session, with the same machine: a new state folder would be a new machine, which has
 // no session of its own (rule 5).
 func TestCodexSignInRenewalReachesTheServer(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	session, renewed := codexTokensFor("studio"), codexTokensFor("renewed")
 	f.setAccepted(t, session.Access, renewed.Access)

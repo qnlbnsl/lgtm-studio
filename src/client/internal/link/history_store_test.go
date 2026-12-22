@@ -36,6 +36,7 @@ func historySeedStore(t *testing.T, s *Store, reports [][]byte, ack uint64) {
 }
 
 func TestHistoryStoreAdoptsHigherMark(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	folder, _ := newState(t)
 	path := folder.Paths().Store
 	payload := fixtureFactsPayload(t, "old")
@@ -75,12 +76,14 @@ func TestHistoryStoreAdoptsHigherMark(t *testing.T) {
 }
 
 func TestHistoryStoreAdoptionRollsBack(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, durable := range []bool{false, true} {
 		name := "aborted commit"
 		if durable {
 			name = "uncertain return after commit"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			folder, _ := newState(t)
 			path := folder.Paths().Store
 			payload := fixtureFactsPayload(t, "old")
@@ -157,7 +160,9 @@ func TestHistoryStoreAdoptionRollsBack(t *testing.T) {
 }
 
 func TestHistoryStoreWelcomeBoundaries(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	t.Run("inclusive bounds and rejected marks make no writes", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		for _, empty := range []bool{false, true} {
 			folder, _ := newState(t)
 			payload := fixtureFactsPayload(t, "old")
@@ -210,6 +215,7 @@ func TestHistoryStoreWelcomeBoundaries(t *testing.T) {
 		{"damage in the second validation batch leaves the file alone", 33, 43},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			folder, _ := newState(t)
 			path := folder.Paths().Store
 			payload := fixtureFactsPayload(t, "valid retained row")
@@ -235,6 +241,7 @@ func TestHistoryStoreWelcomeBoundaries(t *testing.T) {
 	}
 
 	t.Run("last legal mark remains exhausted after reopen", func(t *testing.T) {
+		t.Parallel()
 		folder, _ := newState(t)
 		s := mustCreate(t, folder, StoreOptions{})
 		if adopted, err := s.adoptWelcomeMark(t.Context(), math.MaxInt64, NewOutgoingFilter(), nil); !adopted || err != nil {

@@ -3,7 +3,6 @@ package linktest
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -244,7 +243,7 @@ func (f *accountUsageFixture) rescan(t *testing.T) {
 // accounts reads one snapshot of the account watch.
 func (f *accountUsageFixture) accounts(t *testing.T) []*webv1.AccountUsage {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.usage.WatchAccountUsage(ctx, connect.NewRequest(&webv1.WatchAccountUsageRequest{}))
 	if err != nil {
@@ -358,7 +357,7 @@ func (f *accountUsageFixture) toolRefusal(agentID string, match func(*linkv1.Cal
 // and returns its output lines.
 func usageStandIn(t *testing.T, program string, args []string, requests ...any) []map[string]any {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, args...)
 	var input bytes.Buffer
@@ -393,6 +392,7 @@ func usageStandIn(t *testing.T, program string, args []string, requests ...any) 
 // TestAccountUsageStandIn proves the stand-in's companion of Claude Code and its Codex app-server,
 // so that a paired check that fails names the product and not the stand-in. It needs no database.
 func TestAccountUsageStandIn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	standIn, err := os.ReadFile(buildSprintSixStandIn(t, t.TempDir()))
 	if err != nil {

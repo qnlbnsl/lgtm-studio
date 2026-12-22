@@ -26,6 +26,7 @@ func installScanTree(t *testing.T, c *Checkout, root string) string {
 // Reuse one subtree under 90 names so Git lists 90,000 paths without
 // creating that many files on disk. Only the final test needs a worktree.
 func TestImportSnapshotLargeTree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	blob := scanObject(t, c, "func TestLast() {}\n", "hash-object", "-w", "--stdin")
@@ -59,6 +60,7 @@ func TestImportSnapshotLargeTree(t *testing.T) {
 }
 
 func TestScanPathBudget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	blob := scanObject(t, c, "func TestOne() {}\n", "hash-object", "-w", "--stdin")
@@ -91,6 +93,7 @@ func TestScanPathBudget(t *testing.T) {
 }
 
 func TestImportSnapshotBlobLimitKeepsLaterPaths(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	blob := scanObject(t, c, "func TestOne() {}\n", "hash-object", "-w", "--stdin")
@@ -114,6 +117,7 @@ func TestImportSnapshotBlobLimitKeepsLaterPaths(t *testing.T) {
 }
 
 func TestScanGitRecords(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.main)
 	var records []string

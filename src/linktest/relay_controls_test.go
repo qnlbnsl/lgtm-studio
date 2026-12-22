@@ -123,7 +123,9 @@ func pairedResult(id string, attempt uint32, number uint64) *linkv1.OpenRequest 
 }
 
 func TestRelaySprintFourControls(t *testing.T) {
+	t.Parallel()
 	t.Run("FolderIdentity", func(t *testing.T) {
+		t.Parallel()
 		const commandID, operationID = "folder-command", "folder-operation"
 		command := &linkv1.Command{Id: commandID, Attempt: 2, Action: &linkv1.Command_LookAtFolder{
 			LookAtFolder: &linkv1.LookAtFolder{OperationId: operationID},
@@ -150,6 +152,7 @@ func TestRelaySprintFourControls(t *testing.T) {
 	})
 
 	t.Run("RunPair", func(t *testing.T) {
+		t.Parallel()
 		r, peer, client := startRelayControlFixture(t, relayControls{}, nil)
 		for _, pair := range []helloObservation{{"machine", "run-old", 2, 5}, {"machine", "run-new", 2, 8}} {
 			stream := openPairedStream(t, client)
@@ -166,6 +169,7 @@ func TestRelaySprintFourControls(t *testing.T) {
 	})
 
 	t.Run("SendOrder", func(t *testing.T) {
+		t.Parallel()
 		r, _, client := startRelayControlFixture(t, relayControls{}, nil)
 		stream := openPairedStream(t, client)
 		sendPairedFrame(t, stream, pairedEvent(pairedFacts(11, "send order")))
@@ -183,6 +187,7 @@ func TestRelaySprintFourControls(t *testing.T) {
 	})
 
 	t.Run("DroppedResultWatermark", func(t *testing.T) {
+		t.Parallel()
 		input := make(chan uint64, 1)
 		type observedDecision struct {
 			result     noticeResult
@@ -218,8 +223,10 @@ func TestRelaySprintFourControls(t *testing.T) {
 	})
 
 	t.Run("SelectiveHold", func(t *testing.T) {
+		t.Parallel()
 		for _, mode := range []string{"ReleaseInOrder", "DiscardOnCut"} {
 			t.Run(mode, func(t *testing.T) {
+				t.Parallel()
 				release, held := make(chan struct{}), make(chan struct{})
 				var armed atomic.Bool
 				armed.Store(true)

@@ -15,8 +15,10 @@ import (
 )
 
 func TestPromotionWaitsForReleaseAcrossHandover(t *testing.T) {
+	t.Parallel()
 	for _, result := range []string{"released", "failed", "unproven", "cancelled"} {
 		t.Run(result, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -69,6 +71,7 @@ func TestPromotionWaitsForReleaseAcrossHandover(t *testing.T) {
 }
 
 func TestPromotionKeeperLedger(t *testing.T) {
+	t.Parallel()
 	update := func(fields acpFields) acpFields {
 		return acpFields{"method": "session/update", "params": acpFields{"sessionId": acpFixtureSession, "update": fields}}
 	}
@@ -79,9 +82,11 @@ func TestPromotionKeeperLedger(t *testing.T) {
 		mark("tracked").
 		frame(update(acpFields{"sessionUpdate": "tool_call_update", "toolCallId": "edit", "status": "completed"}))
 	t.Run("live edit", func(t *testing.T) {
+		t.Parallel()
 		testPromotionKeeper(t, edit, true)
 	})
 	t.Run("closed clean chat after interruption", func(t *testing.T) {
+		t.Parallel()
 		testPromotionKeeper(t, acpAutoScript().turn(runnerGoal), false)
 	})
 }

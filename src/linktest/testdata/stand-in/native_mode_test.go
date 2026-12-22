@@ -9,6 +9,7 @@ import (
 // arguments, also when a string of the arguments holds a brace and a semicolon (finding 7 of the
 // review of x6).
 func TestNativeModeCalls(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		Tool      string
 		Arguments map[string]any

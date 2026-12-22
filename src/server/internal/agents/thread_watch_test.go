@@ -25,6 +25,7 @@ import (
 )
 
 func TestAgentThreadSnapshot(t *testing.T) {
+	t.Parallel()
 	t.Run("synthetic empty sender", func(t *testing.T) {
 		t.Parallel()
 		// Stored leads have positive revisions and always open with a user item.
@@ -135,6 +136,7 @@ func TestAgentThreadSnapshot(t *testing.T) {
 }
 
 func TestAgentThreadOrderedRevision(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	other := recordsLead(t, f.machine)
 	requireRecordsWrite(t, f.create(t, other, "Another thread", recordsID(t)), "The fixture could not create a second thread.")
@@ -180,6 +182,7 @@ func TestAgentThreadOrderedRevision(t *testing.T) {
 // TestAgentThreadLiveRefusalSubject requires the subject of a refusal note in the live frame that a
 // real refusal report produces, and keeps the replacement snapshot as a control (issue 1751).
 func TestAgentThreadLiveRefusalSubject(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	watch := serveThreadWatch(t, f.leadRecordsFixture, nil, nil)
 	stream := watch.open(t, f.agentID, watch.credential)

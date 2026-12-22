@@ -14,6 +14,7 @@ import (
 )
 
 func TestManagedWorktreeSurvivesPrune(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	path := f.worktreeOf(t, "lead", "lgtm/import")
 	team := f.worktreeOf(t, "team", "lgtm/team")
@@ -46,9 +47,11 @@ func TestManagedWorktreeSurvivesPrune(t *testing.T) {
 }
 
 func TestRecoverManagedCheckout(t *testing.T) {
-	f := newWorktreeFixture(t)
+	t.Parallel()
 	for _, scenario := range []string{"clean", "dirty", "untracked", "wrong attachment", "other branch owner", "wrong pointer", "foreign lock", "legacy"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f := newWorktreeFixture(t)
 			agent := strings.ReplaceAll(scenario, " ", "-")
 			branch := "lgtm/" + agent
 			path := f.worktreeOf(t, agent, branch)
@@ -130,6 +133,7 @@ func TestRecoverManagedCheckout(t *testing.T) {
 }
 
 func TestRepairCheckoutScope(t *testing.T) {
+	t.Parallel()
 	for _, role := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT} {
 		scope := startToolScope(&linkv1.StartAgent{ToolSet: role, TeamLead: true, ImportLead: true})
 		if slices.Contains(scope.names(), "repair_checkout") != (role == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD) {
@@ -146,6 +150,7 @@ func TestRepairCheckoutScope(t *testing.T) {
 }
 
 func TestResumeAndRepairToolRestoreCleanCheckout(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	const agent, branch = "lead", "lgtm/import"
 	path := f.worktreeOf(t, agent, branch)
@@ -185,6 +190,7 @@ func TestResumeAndRepairToolRestoreCleanCheckout(t *testing.T) {
 }
 
 func TestKeeperRepairCheckout(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	path := f.worktreeOf(t, "worker", "lgtm/worker")
 	if err := os.Rename(filepath.Join(f.lead, ".git", "worktrees", "worker"), filepath.Join(t.TempDir(), "removed")); err != nil {
@@ -213,6 +219,7 @@ func TestKeeperRepairCheckout(t *testing.T) {
 }
 
 func TestHealthyWorktreeResumeKeepsLocalChanges(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	const agent, branch = "lead", "lgtm/import"
 	path := f.worktreeOf(t, agent, branch)

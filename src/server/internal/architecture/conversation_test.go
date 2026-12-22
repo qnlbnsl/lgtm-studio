@@ -12,6 +12,7 @@ import (
 )
 
 func TestRefreshHonorsChangedChoice(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(*lgtmv1.StartArchitectureAnalysisRequest){
 		"harness": func(r *lgtmv1.StartArchitectureAnalysisRequest) { r.Harness = "codex" },
 		"account": func(r *lgtmv1.StartArchitectureAnalysisRequest) { r.SignInId = "sign-in-2" },
@@ -19,6 +20,7 @@ func TestRefreshHonorsChangedChoice(t *testing.T) {
 		"effort":  func(r *lgtmv1.StartArchitectureAnalysisRequest) { r.EffortId = "high" },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, _ := withAgent(t)
 			req := f.startRequest(true, true)
 			change(req)
@@ -37,6 +39,7 @@ func TestRefreshHonorsChangedChoice(t *testing.T) {
 }
 
 func TestUnsupportedArchitectureHarnessRefusedBeforeStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.succeed(false)
 	for _, h := range []string{"cursor", "antigravity"} {
@@ -55,6 +58,7 @@ func TestUnsupportedArchitectureHarnessRefusedBeforeStart(t *testing.T) {
 }
 
 func TestTimedOutPlanCannotRedrawFinishedGraph(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(l *Limits) { l.PlanningLimit = 70 * time.Millisecond })
 	original := f.ended(f.startJob(true, false).GetId())
 	if original.state != jobSucceeded || !slices.Contains(original.warnings, warnLate) || len(f.chats.interrupted()) != 1 {
@@ -70,6 +74,7 @@ func TestTimedOutPlanCannotRedrawFinishedGraph(t *testing.T) {
 }
 
 func TestQuestionAfterCancellationOffersNewAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.succeed(false)
 	job := f.startJob(true, true)
@@ -88,6 +93,7 @@ func TestQuestionAfterCancellationOffersNewAccount(t *testing.T) {
 }
 
 func TestQuestionStaysOnSelectedGraph(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.succeed(false)
 	f.hub.set(func(h *fakeHub) {
@@ -127,6 +133,7 @@ func TestQuestionStaysOnSelectedGraph(t *testing.T) {
 }
 
 func TestAgentRefreshCannotRedirectAnActiveQuestion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.succeed(false)
 	reply, err := f.svc.AskArchitecture(t.Context(), connect.NewRequest(&lgtmv1.AskArchitectureRequest{

@@ -57,6 +57,7 @@ func installVoice(t *testing.T, s *Service, id string) {
 
 // Unlike the in-memory vault, the OpenBao fixture checks the server's policy.
 func TestVoiceKeyWithScopedStorage(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	addr, file := vaulttest.Start(t, [32]byte{})
 	client, err := vault.Open(addr, file, false)
@@ -90,8 +91,10 @@ func TestVoiceKeyWithScopedStorage(t *testing.T) {
 }
 
 func TestVoiceCatalogAndRevocation(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"studio-chatgpt-voice", "studio-grok-voice"} {
 		t.Run(id, func(t *testing.T) {
+			t.Parallel()
 			s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
 			ctx := t.Context()
 			vault := voiceVault{}
@@ -141,6 +144,7 @@ func TestVoiceCatalogAndRevocation(t *testing.T) {
 }
 
 func TestVoiceAssignmentPersistsByLead(t *testing.T) {
+	t.Parallel()
 	const id = "studio-chatgpt-voice"
 	path := filepath.Join(t.TempDir(), "voice.db")
 	s := openCatalog(t, path)
@@ -183,6 +187,7 @@ func TestVoiceAssignmentPersistsByLead(t *testing.T) {
 }
 
 func TestVoiceReplacement(t *testing.T) {
+	t.Parallel()
 	var choices voiceChoices
 	pick := func(names []string, id, previous, expected string) {
 		t.Helper()
@@ -203,6 +208,7 @@ func TestVoiceReplacement(t *testing.T) {
 }
 
 func TestVoiceConcurrentFirstUse(t *testing.T) {
+	t.Parallel()
 	const id = "studio-grok-voice"
 	ctx := t.Context()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
@@ -250,6 +256,7 @@ func (v revokeDuringVoiceRead) ReadSecret(ctx context.Context, ref string) ([]by
 }
 
 func TestVoiceRevocationDuringFirstKeyRead(t *testing.T) {
+	t.Parallel()
 	const id = "studio-chatgpt-voice"
 	ctx := t.Context()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))

@@ -25,6 +25,7 @@ func interactiveRequest() *linkv1.StartAgent {
 }
 
 func TestNativeProfileNeverFollowsAnEarlierStartsLinks(t *testing.T) {
+	t.Parallel()
 	home, checkout, outside := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "owner")
 	const original = `{"theme":"light"}`
 	if err := os.WriteFile(outside, []byte(original), 0o600); err != nil {
@@ -54,6 +55,7 @@ func TestNativeProfileNeverFollowsAnEarlierStartsLinks(t *testing.T) {
 // Linux and macOS; never Codex before its preflight; a terminal that is a lowercase
 // UUID; a resumed session that is one; and no terminal on an ACP start.
 func TestInteractiveStartsOnlyProvenHarnesses(t *testing.T) {
+	t.Parallel()
 	supported := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 	if got, want := InteractiveHarness(claudeHarness), supported; got != want {
 		t.Fatalf("InteractiveHarness(claude) = %v on %s", got, runtime.GOOS)
@@ -101,6 +103,7 @@ func TestInteractiveStartsOnlyProvenHarnesses(t *testing.T) {
 // resumed session, the hooks and the settings on the command line, the first-run answers merged
 // into the profile, the model, mode and instructions, and an API key under its own variable.
 func TestClaudeNativeLaunch(t *testing.T) {
+	t.Parallel()
 	home := filepath.Join(t.TempDir(), "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -235,6 +238,7 @@ func TestClaudeNativeLaunch(t *testing.T) {
 
 // TestClaudeNativeSignals reads the hook records that the preflight observed.
 func TestClaudeNativeSignals(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]nativeSignal{
 		`{"hook_event_name":"SessionStart","session_id":"s","source":"resume"}`: {kind: nativeSignalReady, session: "s", source: "resume"},
 		`{"hook_event_name":"UserPromptSubmit","session_id":"s","prompt":"Hi"}`: {kind: nativeSignalPrompt, session: "s", prompt: "Hi"},
@@ -254,6 +258,7 @@ func TestClaudeNativeSignals(t *testing.T) {
 // TestNativeInputTypesOnlyText checks that a prompt cannot press keys: control characters are
 // dropped, and the text alone is pasted, with nothing added.
 func TestNativeInputTypesOnlyText(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"Say hello":             "Say hello",
 		"Say hello\n":           "Say hello",
@@ -273,6 +278,7 @@ func TestNativeInputTypesOnlyText(t *testing.T) {
 // TestWriterFenceRefusesALowerFence checks that the client keeps the highest fence of each agent
 // and refuses a lower one, also after a restart of the runner.
 func TestWriterFenceRefusesALowerFence(t *testing.T) {
+	t.Parallel()
 	r := &Runner{dir: t.TempDir()}
 	for _, step := range []struct {
 		fence uint64

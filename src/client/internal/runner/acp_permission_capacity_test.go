@@ -17,6 +17,7 @@ import (
 // the permission room is still held when the note is recorded. An escaped title fails while the
 // title is charged inside the note's record.
 func TestSprint5PermissionAtFullToolTable(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, title string
 		startTitle  func(int) string
@@ -26,6 +27,7 @@ func TestSprint5PermissionAtFullToolTable(t *testing.T) {
 		{"untitled_starts", strings.Repeat("t", 1024), func(int) string { return "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				var recorded outputEventRecorder
 				var full, stops int

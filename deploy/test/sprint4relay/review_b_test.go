@@ -21,6 +21,7 @@ import (
 )
 
 func TestSprintFourRelayArmsAfterMalformedControl(t *testing.T) {
+	t.Parallel()
 	upstream := newRelayPeer(t, false)
 	dir := t.TempDir()
 	relay := startReviewRelay(t, upstream.address, dir)
@@ -51,6 +52,7 @@ func TestSprintFourRelayArmsAfterMalformedControl(t *testing.T) {
 }
 
 func TestSprintFourRelayPreservesEventGapTrailer(t *testing.T) {
+	t.Parallel()
 	serverPublic, serverKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal("Could not generate the fixture server's signing key.")

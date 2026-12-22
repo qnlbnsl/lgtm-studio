@@ -22,8 +22,14 @@ import (
 // onBothStores runs a test on SQLite and, with LGTM_TEST_POSTGRES, on PostgreSQL, because the
 // new columns and queries must hold on both.
 func onBothStores(t *testing.T, test func(*testing.T, *fixture)) {
-	t.Run("sqlite", func(t *testing.T) { test(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newPostgresFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newPostgresFixture(t))
+	})
 }
 
 // largeScan has count server files that need a description, beside the files of goodPlan.
@@ -68,6 +74,7 @@ func (f *fixture) retry() (*lgtmv1.StartArchitectureAnalysisResponse, error) {
 }
 
 func TestDescriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, descriptionsOfALargeRepositoryResumeWithoutDuplicateWork)
 }
 
@@ -174,6 +181,7 @@ func descriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T, f *f
 }
 
 func TestAgentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, agentWithoutBoundariesNeverReplacesAGoodMap)
 }
 
@@ -230,6 +238,7 @@ func agentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T, f *fixture) {
 }
 
 func TestFirstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap)
 }
 
@@ -263,6 +272,7 @@ func firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T, f *fixt
 }
 
 func TestCancelWhileDescribingKeepsThePartialGraph(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, cancelWhileDescribingKeepsThePartialGraph)
 }
 
@@ -295,6 +305,7 @@ func cancelWhileDescribingKeepsThePartialGraph(t *testing.T, f *fixture) {
 }
 
 func TestGraphsSavedBeforeTheAnalysisStillWork(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, graphsSavedBeforeTheAnalysisStillWork)
 }
 
@@ -336,6 +347,7 @@ func graphsSavedBeforeTheAnalysisStillWork(t *testing.T, f *fixture) {
 }
 
 func TestScanWithoutTheAgentIsAScanOnlyMap(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, scanWithoutTheAgentIsAScanOnlyMap)
 }
 
@@ -351,6 +363,7 @@ func scanWithoutTheAgentIsAScanOnlyMap(t *testing.T, f *fixture) {
 }
 
 func TestRetryScansAgainWhenTheCheckoutChanged(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, retryScansAgainWhenTheCheckoutChanged)
 }
 

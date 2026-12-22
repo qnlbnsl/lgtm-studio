@@ -9,6 +9,7 @@ import (
 )
 
 func TestSelectedSuites(t *testing.T) {
+	t.Parallel()
 	e := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
 		{Component: "apps/web", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_NOW},
 		{Component: "services/api", Part: web.ImportPart_IMPORT_PART_TESTS, Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
@@ -45,6 +46,7 @@ func TestSelectedSuites(t *testing.T) {
 }
 
 func TestSelectedPackageBoundaries(t *testing.T) {
+	t.Parallel()
 	paths := map[string]bool{"apps": true, "apps/web": true, "apps/web/admin": false, "Root": true}
 	for _, pattern := range []string{"./...", "./apps/...", "./apps/excluded", "./apps/web/...", "./apps/web/admin", "./apps/web-admin/...", "apps/web", "./apps/web/../../api", "./apps/web/.../x", "./apps/web/..", "./apps/web/../other", "./apps/web/./other"} {
 		if selectedPackage(pattern, paths) {

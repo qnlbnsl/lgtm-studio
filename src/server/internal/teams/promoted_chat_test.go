@@ -16,6 +16,7 @@ import (
 )
 
 func TestReadPromotedChat(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "teams_promoted_chat", projects.Migrations(), agents.Migrations(), teams.Migrations())
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	exec := func(sql string) {

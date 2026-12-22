@@ -10,6 +10,7 @@ import (
 )
 
 func TestGitRemoteFetchAndPull(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := t.Context()
 	worktree := f.open(t, f.worktree)

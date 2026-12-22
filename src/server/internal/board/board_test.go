@@ -246,6 +246,7 @@ func lastEvent(task *webv1.Task) *webv1.TaskEvent {
 }
 
 func TestWorkRecordsCarryProjectIdentifiers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Work")
 	refs := f.add(sprint.GetSprintId(), build("the first task", []string{"first.go"}))
@@ -265,6 +266,7 @@ func TestWorkRecordsCarryProjectIdentifiers(t *testing.T) {
 // task of its role. A task whose dependency is open, or that names a file of a claimed task, is
 // not ready. A lead's claim is refused as "not a worker".
 func TestPlanAndClaim(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Board")
 	if sprint.GetLabel() != "1" || sprint.GetPhaseId() != "plan" {
@@ -369,6 +371,7 @@ func isRefusal(err error, kind linkv1.ToolRefusalKind) bool {
 // its claim: a claim without a named task passes it over, and the lead gives it to another worker.
 // A blocked task keeps its holder, and the lead drops it.
 func TestFinishHandoffAndEndedHolder(t *testing.T) {
+	t.Parallel()
 	f := newReviewFixture(t)
 	sprint := f.plan(lead, "Finishing")
 	storeTask := build("the store", []string{"a.go"})
@@ -451,6 +454,7 @@ func TestFinishHandoffAndEndedHolder(t *testing.T) {
 // a lane, and adds a task to an open sprint. The lead hears of the move and the task. The lead
 // makes only the moves that the workflow gives the lead.
 func TestOwnerAndLeadMoves(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	one := f.plan(lead, "One").GetSprintId()
 	two := f.plan(lead, "Two").GetSprintId()

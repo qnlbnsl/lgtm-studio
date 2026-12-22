@@ -20,8 +20,9 @@ import (
 // TestWebsiteConnectionSettingsBrowser exercises the real settings watch and authenticated
 // reconnects through Chromium. It starts a browser but no harness.
 func TestWebsiteConnectionSettingsBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	read := openSettingsBrowser(t, server)
 	runPairedBrowser(t, server.URL, "save website settings and restore the connection", websiteConnectionSettingsBrowser)
 	view := read()
@@ -120,8 +121,9 @@ const websiteConnectionSettingsBrowser = openSettingsBrowserScript + `
 ` + closeSettingsBrowserScript
 
 func TestSettingsAccountClearBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	openSettingsBrowser(t, server)
 	clients := server.Clients(t)
 	wire, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(issueToken(t, clients, server.URL), "lgtm1_"))
@@ -169,10 +171,11 @@ VALUES ($1, $2, 'claude', repeat('a', 64), true, clock_timestamp(), false)`, row
 }
 
 func TestSettingsEmailBrowser(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	const username, password = "fixture-mail-user", "fixture-mail-password"
 	relay := carriers.NewSMTP(t, true, username, password)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword, NotifySMTPRoots: relay.Roots})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword, NotifySMTPRoots: relay.Roots})
 	openSettingsBrowser(t, server)
 	runPairedBrowser(t, server.URL, "save and clear mail credentials and send a test", openSettingsBrowserScript+`
   await signIn(page, '/notifications');

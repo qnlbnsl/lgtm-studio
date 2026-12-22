@@ -8,6 +8,7 @@ import (
 )
 
 func TestActionListingScreensDispatchDescriptions(t *testing.T) {
+	t.Parallel()
 	server := New(Options{Screen: func(text []byte) ([]byte, error) {
 		return bytes.ReplaceAll(text, []byte("SECRET"), []byte("***")), nil
 	}})

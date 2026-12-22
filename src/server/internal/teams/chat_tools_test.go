@@ -35,10 +35,12 @@ func (w *chatWrites) SetAgentReadUp(_ context.Context, _ *store.Tx, repositoryID
 }
 
 func TestRepositoryChatTools(t *testing.T) {
+	t.Parallel()
 	checkRepositoryChatTools(t, newToolsFixture(t, "teams_chat_tools", &fakeWorkers{}))
 }
 
 func TestRepositoryChatToolsSQLite(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chat.sqlite"))
 	if err != nil {
 		t.Fatal(err)

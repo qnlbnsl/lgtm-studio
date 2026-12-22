@@ -32,7 +32,9 @@ func revisionFourLimits(t *testing.T) map[string]int {
 }
 
 func TestCurrentLinkSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("record and revision", func(t *testing.T) {
+		t.Parallel()
 		raw, err := os.ReadFile(frozenRecord)
 		if err != nil {
 			t.Fatal(err)
@@ -65,9 +67,11 @@ func TestCurrentLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("descriptions", func(t *testing.T) {
+		t.Parallel()
 		matchDescription(t, "testdata/golden/link-current.txt")
 	})
 	t.Run("arms", func(t *testing.T) {
+		t.Parallel()
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Command"), "action", linkV3Arm{"steer", "Steer", 24})
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Event"), "report", linkV3Arm{"message_delivered", "MessageDelivered", 24})
 		linkV3ArmField(t, newMessage(t, linkV3Package+"ThreadOutput"), "part", linkV3Arm{"tool_output", "OutputToolOutput", 10})
@@ -86,6 +90,7 @@ func TestCurrentLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("calls beside the stream", func(t *testing.T) {
+		t.Parallel()
 		d, err := protoregistry.GlobalFiles.FindDescriptorByName("lgtm.link.v1.LinkService")
 		if err != nil {
 			t.Fatal(err)
@@ -111,6 +116,7 @@ func TestCurrentLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("optional fields", func(t *testing.T) {
+		t.Parallel()
 		for _, row := range []struct {
 			message string
 			fields  []string
@@ -129,6 +135,7 @@ func TestCurrentLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("unassigned tags", func(t *testing.T) {
+		t.Parallel()
 		for _, name := range []string{"Command", "Event"} {
 			desc := newMessage(t, linkV3Package+name).Descriptor()
 			for n := protowire.Number(25); n <= 39; n++ {
@@ -151,6 +158,7 @@ func measure(t *testing.T, msg protoreflect.Message) int {
 }
 
 func TestRevisionFourLinkBudgets(t *testing.T) {
+	t.Parallel()
 	limits := revisionFourLimits(t)
 	producer := linkV3Producer()
 	item := fmt.Sprintf("%s turn: %s item_id: %q", producer, widestNumber, linkV3Item)
@@ -178,6 +186,7 @@ func TestRevisionFourLinkBudgets(t *testing.T) {
 				strings.Repeat("m", 128), strings.Repeat("w", limits["worktree_path_bytes"]))},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			payload := fixtureMessage(t, linkV3Package+row.arm.message, row.payload)
 			linkV3RawRoundTrip(t, row.env, row.arm, payload)
 			inner, outer := linkV3Wrap(t, row.env, row.arm, payload)
@@ -191,6 +200,7 @@ func TestRevisionFourLinkBudgets(t *testing.T) {
 	}
 
 	t.Run("start agent stays within its budget", func(t *testing.T) {
+		t.Parallel()
 		examples := linkV3Examples()["start_agent"]
 		widest := fixtureMessage(t, linkV3Package+"StartAgent", examples[0].text)
 		before := measure(t, widest)
@@ -212,6 +222,7 @@ func TestRevisionFourLinkBudgets(t *testing.T) {
 	})
 
 	t.Run("calls beside the stream", func(t *testing.T) {
+		t.Parallel()
 		correlation := fmt.Sprintf("%s call_id: %q", producer, linkV3Item)
 		optional := `model_id: "` + strings.Repeat("m", 128) + `" effort_id: "` + strings.Repeat("m", 128) + `"`
 		var list strings.Builder
@@ -238,6 +249,7 @@ func TestRevisionFourLinkBudgets(t *testing.T) {
 }
 
 func TestRevisionFourRulesAreWritten(t *testing.T) {
+	t.Parallel()
 	agents := normalize(readLines(t, "agents.proto"))
 	requireWrittenRules(t, "agents.proto", agents, [][2]string{
 		{"that Steer expires after 2 minutes", `steer puts a message[^.]*\. the command expires after 2 minutes`},
@@ -258,6 +270,7 @@ func TestRevisionFourRulesAreWritten(t *testing.T) {
 }
 
 func TestSprintSixSevenAgentService(t *testing.T) {
+	t.Parallel()
 	lines := webAgentSourceLines(t, agentSource)
 	for _, name := range []string{"ResumeAgent"} {
 		comment := normalize(commentBefore(t, lines, "rpc "+name+"("))
@@ -321,6 +334,7 @@ func TestSprintSixSevenAgentService(t *testing.T) {
 		{"tool output response", "GetToolOutputResponse", `text: "ok\n" cut: true`},
 	} {
 		t.Run(example.name, func(t *testing.T) {
+			t.Parallel()
 			msg := fixtureMessage(t, "lgtm.v1."+example.message, example.fixture)
 			wireRoundTrip(t, msg)
 			webAgentJSONRoundTrip(t, msg)
@@ -328,6 +342,7 @@ func TestSprintSixSevenAgentService(t *testing.T) {
 	}
 
 	t.Run("an absent resume message stays absent", func(t *testing.T) {
+		t.Parallel()
 		msg := fixtureMessage(t, "lgtm.v1.ResumeAgentRequest", `agent_id: "`+agentID+`"`)
 		if wireRoundTrip(t, msg).Has(messageField(t, msg, "text")) {
 			t.Error("ResumeAgentRequest.text must keep its absence")

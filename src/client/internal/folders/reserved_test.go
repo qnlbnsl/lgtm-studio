@@ -11,12 +11,14 @@ import (
 )
 
 func TestSprint5ReservedCheckout(t *testing.T) {
+	t.Parallel()
 	const (
 		changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 		missing = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_MISSING
 	)
 
 	t.Run("committed branch", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		first := f.commit(t, root, "first")
@@ -29,6 +31,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("detached head", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "topic")
 		first := f.commit(t, root, "first")
@@ -40,6 +43,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	// The folder's roots are those of all its local references, so a saved root of any branch
 	// matches it (review 2 of issue 2033).
 	t.Run("takes the roots of all local references", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "default branch root")
@@ -56,6 +60,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("unborn branch", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		held := requireReservedCheckout(t, root, nil)
@@ -66,6 +71,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("first commit at release", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		held := requireReservedCheckout(t, root, nil)
@@ -79,6 +85,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("no commit evidence from replacement", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		held := requireReservedCheckout(t, root, nil)
@@ -91,6 +98,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("Git metadata during verification", func(t *testing.T) {
+		t.Parallel()
 		for _, check := range []struct {
 			name       string
 			substitute bool
@@ -99,7 +107,9 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 			{name: "substituted", substitute: true},
 		} {
 			t.Run(check.name, func(t *testing.T) {
+				t.Parallel()
 				t.Run("start", func(t *testing.T) {
+					t.Parallel()
 					f := newCheckoutFixture(t)
 					root := newReservedSeparateGitCheckout(t, f, "checkout")
 					first := f.commit(t, root, "original first commit")
@@ -122,6 +132,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 				})
 
 				t.Run("release", func(t *testing.T) {
+					t.Parallel()
 					f := newCheckoutFixture(t)
 					root := newReservedSeparateGitCheckout(t, f, "checkout")
 					held := requireReservedCheckout(t, root, nil)
@@ -144,6 +155,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("descriptor survives same commit replacement", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "first")
@@ -169,6 +181,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("same commit symlink redirect", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "first")
@@ -178,6 +191,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("changed first commit in place", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "original root")
@@ -190,6 +204,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	// Under the rule of identity of issue 2033, a saved set or a folder's set that is empty or
 	// unknown accepts the other side, so these three checkouts open.
 	t.Run("committed checkout saved without a commit", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "first")
@@ -197,6 +212,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("unborn checkout saved with a commit", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		committed := f.repo(t, "committed", "main")
 		first := f.commit(t, committed, "first")
@@ -205,6 +221,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("shallow history with saved roots", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		f.commit(t, root, "unavailable root")
@@ -215,6 +232,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("missing checkout", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "first")
@@ -223,6 +241,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("nested directory is not the checkout root", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		first := f.commit(t, root, "first")
@@ -232,11 +251,13 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("unusable path", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), "invalid\x00path")
 		requireReservedRefusal(t, path, nil, changed)
 	})
 
 	t.Run("canonical creation root", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		configured := filepath.Join(f.base, "configured")
 		root := filepath.Join(f.base, "root")
@@ -256,6 +277,7 @@ func TestSprint5ReservedCheckout(t *testing.T) {
 	})
 
 	t.Run("creation root must be a directory", func(t *testing.T) {
+		t.Parallel()
 		f := newCheckoutFixture(t)
 		root := filepath.Join(f.base, "configured")
 		writeCheckoutFile(t, root, nil, 0o600)

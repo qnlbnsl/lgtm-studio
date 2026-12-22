@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -29,6 +30,7 @@ const (
 )
 
 func TestSprint5SessionSetup(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
 		level linkv1.PermissionLevel
@@ -41,6 +43,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 		{linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, "bypassPermissions"},
 	} {
 		t.Run("mode_"+tc.mode, func(t *testing.T) {
+			t.Parallel()
 			initial := "default"
 			if tc.mode == initial {
 				initial = "plan"
@@ -64,6 +67,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 	}
 
 	t.Run("effort_without_model", func(t *testing.T) {
+		t.Parallel()
 		script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
 			config("mode", "auto", acpFixtureConfig("auto", "local", "medium")).
 			config("effort", "low", acpFixtureConfig("auto", "local", "low")).
@@ -81,15 +85,18 @@ func TestSprint5SessionSetup(t *testing.T) {
 	})
 
 	t.Run("unpublished_refusal", func(t *testing.T) {
+		t.Parallel()
 		// No link or outbox receives this description. The starts below represent
 		// commands already admitted against the previous applied description.
 		refusal := acpScript{}.initialize().expect("session/new", nil).failure(-32603)
 		desc, err := build.describe(t, refusal, nil, "fixture").run()
 		t.Run("description_not_applied", func(t *testing.T) {
+			t.Parallel()
 			requireDescriptionFailure(t, desc, err, linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
 		})
 
 		t.Run("choices_still_offered", func(t *testing.T) {
+			t.Parallel()
 			// A model reply introduces high effort. The effort reply resets the
 			// mode. The next frame must restore the mode before the goal.
 			script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
@@ -110,6 +117,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 		})
 
 		t.Run("model_disappeared", func(t *testing.T) {
+			t.Parallel()
 			script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
 				config("mode", "auto", acpFixtureConfig("auto", "local", "medium"))
 			f := build.start(t, script)
@@ -128,6 +136,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 		})
 
 		t.Run("effort_disappeared_on_model_switch", func(t *testing.T) {
+			t.Parallel()
 			script := acpScript{}.open(acpFixtureConfig("default", "remote", "medium")).
 				config("mode", "auto", acpFixtureConfig("auto", "remote", "medium")).
 				config("model", "local", acpFixtureConfig("auto", "local", "medium"))
@@ -148,6 +157,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 	})
 
 	t.Run("mismatched_reply_and_unapplied_mode", func(t *testing.T) {
+		t.Parallel()
 		script := acpScript{}.open(acpFixtureConfig("default", "local", "medium")).
 			expect("session/set_config_option", acpSelection("mode", "auto")).
 			frame(acpFields{"id": "unsolicited-config-id", "result": acpConfigResult(acpFixtureConfig("auto", "local", "medium"))}).
@@ -165,6 +175,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 	})
 
 	t.Run("setup_sign_in_refusal", func(t *testing.T) {
+		t.Parallel()
 		f := build.start(t, acpScript{}.initialize().expect("session/new", nil).failure(-32000))
 		session, err := openSession(f.ctx, f.guard, f.dir)
 		if err == nil && session != nil {
@@ -180,6 +191,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 			name = "checkout_replaced_after_launch"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			script := acpScript{}.mark("adapter-running").open(acpFixtureConfig("default", "local", "medium")).
 				config("mode", "auto", acpFixtureConfig("auto", "local", "medium")).
 				turn(acpFixtureGoal).mark("goal-read").reply(acpFields{"stopReason": "end_turn"})
@@ -216,6 +228,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 	}
 
 	t.Run("terminal", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
 			name    string
 			result  acpFields
@@ -235,6 +248,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 			{"normal_refusal", acpFields{"stopReason": "refusal"}, 0, linkv1.TurnOutcome_TURN_OUTCOME_REFUSED},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				script := acpAutoScript().turn(acpFixtureGoal).
 					frame(acpFields{"id": "stale-turn", "result": acpFields{"stopReason": "end_turn"}})
 				if tc.failure != 0 {
@@ -250,6 +264,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 		}
 
 		t.Run("warning_is_not_terminal", func(t *testing.T) {
+			t.Parallel()
 			script := acpAutoScript().turn(acpFixtureGoal).frame(acpFields{
 				"method": "session/update",
 				"params": acpFields{"sessionId": acpFixtureSession, "update": acpFields{
@@ -276,6 +291,7 @@ func TestSprint5SessionSetup(t *testing.T) {
 }
 
 func TestSprint5PermissionRefusal(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
 		name    string
@@ -293,6 +309,7 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 		{"without_title", []acpFields{acpPermissionOption("deny", "reject_once")}, "deny", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			script := acpAutoScript().turn(acpFixtureGoal).frame(acpFields{
 				"method": "session/update",
 				"params": json.RawMessage(`{"sessionId":"a-different-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Wrong session."}}}`),
@@ -314,6 +331,7 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 	// adapter marks the server in the request. Before issue 2399 the runner allowed the call and
 	// still wrote the note "permission refused".
 	t.Run("allowed_tool_leaves_no_note", func(t *testing.T) {
+		t.Parallel()
 		script := acpAutoScript().turn(acpFixtureGoal).frame(acpFields{"id": 74, "method": "session/request_permission", "params": acpFields{
 			"sessionId": acpFixtureSession, "toolCall": acpFields{"toolCallId": "call-a", "title": "architecture_overview",
 				"_meta": acpFields{"claudeCode": acpFields{"mcpServer": acpFields{"name": "lgtm"}}}},
@@ -336,6 +354,7 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 	})
 
 	t.Run("cancelled_turn_retires_request_and_reuses_session", func(t *testing.T) {
+		t.Parallel()
 		const nextPrompt = "Second prompt in the same session."
 		script := acpAutoScript().turn(acpFixtureGoal).mark("first-goal").
 			expect("session/cancel", acpFields{"sessionId": acpFixtureSession}).
@@ -519,10 +538,38 @@ type acpFixtureBuild struct {
 	digest        [32]byte
 }
 
+// Only the two read-only executables are shared. Each scenario, journal and
+// checkout stays in its test's own folder. TestMain owns the executables
+// until all parallel tests and their cleanups have finished.
+var fixturePrograms func() (acpFixtureBuild, error)
+
+func runWithFixturePrograms(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "runner-build-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	fixturePrograms = sync.OnceValues(func() (acpFixtureBuild, error) {
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return acpFixtureBuild{}, err
+		}
+		return compileFixturePrograms(root)
+	})
+	return m.Run()
+}
+
 func buildACPFixture(t *testing.T) acpFixtureBuild {
 	t.Helper()
-	root := claimTestRoot(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	build, err := fixturePrograms()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return build
+}
+
+func compileFixturePrograms(root string) (acpFixtureBuild, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	build := acpFixtureBuild{helper: filepath.Join(root, "client-guard"), agent: filepath.Join(root, "scripted-agent")}
 	for _, target := range []struct{ path, pkg string }{
@@ -532,18 +579,18 @@ func buildACPFixture(t *testing.T) acpFixtureBuild {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("could not build %s: %v: %.600s", target.pkg, err, output)
+			return acpFixtureBuild{}, fmt.Errorf("could not build %s: %w: %.600s", target.pkg, err, output)
 		}
 		if err := os.Chmod(target.path, 0o500); err != nil {
-			t.Fatal("could not make the fixture executable owner-controlled")
+			return acpFixtureBuild{}, fmt.Errorf("set fixture permissions: %w", err)
 		}
 	}
 	data, err := os.ReadFile(build.agent)
 	if err != nil {
-		t.Fatal("could not verify the scripted agent executable")
+		return acpFixtureBuild{}, fmt.Errorf("read the scripted agent: %w", err)
 	}
 	build.digest = sha256.Sum256(data)
-	return build
+	return build, nil
 }
 
 type acpFixture struct {
@@ -940,9 +987,11 @@ var acpFixtureBuiltins = acpBuiltins{
 }
 
 func TestSprint5CleanSession(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 
 	t.Run("session_new_recipe", func(t *testing.T) {
+		t.Parallel()
 		f := build.startReported(t, acpAutoScript())
 		f.autoSession(t)
 		frames := f.wire.frames(t)
@@ -955,6 +1004,7 @@ func TestSprint5CleanSession(t *testing.T) {
 	})
 
 	t.Run("adapter_environment", func(t *testing.T) {
+		t.Parallel()
 		root := claimTestRoot(t)
 		program, digest := acpEnvironmentProgram(t, root)
 		dir := newClaimTestDirectory(t, filepath.Join(root, "checkout"))
@@ -1008,6 +1058,7 @@ func TestSprint5CleanSession(t *testing.T) {
 	})
 
 	t.Run("start_report", func(t *testing.T) {
+		t.Parallel()
 		const refused = linkv1.AgentReportReason_AGENT_REPORT_REASON_START_REPORT_REFUSED
 		for _, tc := range []struct {
 			name     string
@@ -1036,6 +1087,7 @@ func TestSprint5CleanSession(t *testing.T) {
 				report: func(r acpStartReport) acpStartReport { return r }},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				script := acpAutoScript().turn(acpFixtureGoal).
 					startReport(acpFixtureSession, tc.report(acpCleanReport(acpHeldPlaceholder))).
 					text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
@@ -1056,6 +1108,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		}
 
 		t.Run("tool_server_on_a_later_turn", func(t *testing.T) {
+			t.Parallel()
 			report := acpCleanReport(acpHeldPlaceholder)
 			report.Servers = []acpFields{{"name": "user-tools", "status": "connected"}}
 			script := acpFirstCleanTurn().turn(acpLaterPrompt).startReport(acpFixtureSession, report).
@@ -1071,6 +1124,7 @@ func TestSprint5CleanSession(t *testing.T) {
 }
 
 func TestSprint5FolderProof(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	const changed = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
 	held := func(cwd string) acpStartReport { return acpCleanReport(cwd) }
@@ -1119,8 +1173,10 @@ func TestSprint5FolderProof(t *testing.T) {
 			name, prompt, turn = "later_turn", acpLaterPrompt, 2
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					script := acpAutoScript()
 					if later {
 						script = acpFirstCleanTurn()
@@ -1169,7 +1225,9 @@ func TestSprint5FolderProof(t *testing.T) {
 	}
 
 	t.Run("report_limits", func(t *testing.T) {
+		t.Parallel()
 		t.Run("large_skipped_field", func(t *testing.T) {
+			t.Parallel()
 			report := held(acpHeldPlaceholder)
 			report.Tools = make([]string, 0, 20000)
 			for i := range 20000 {
@@ -1186,6 +1244,7 @@ func TestSprint5FolderProof(t *testing.T) {
 		})
 
 		t.Run("overlong_working_directory", func(t *testing.T) {
+			t.Parallel()
 			report := held("/" + strings.Repeat("x", 2*maxPendingOutput))
 			script := acpAutoScript().turn(acpFixtureGoal).startReport(acpFixtureSession, report).
 				text(acpCleanText).reply(acpFields{"stopReason": "end_turn"})
@@ -1220,6 +1279,7 @@ func TestSprint5FolderProof(t *testing.T) {
 	// than the folder, keeps its own cause. The case absent_report above still
 	// covers a turn that ends normally with no report, which stays folder changed.
 	t.Run("ending_before_report", func(t *testing.T) {
+		t.Parallel()
 		endings := []struct {
 			name   string
 			frames func(acpScript) acpScript
@@ -1247,8 +1307,10 @@ func TestSprint5FolderProof(t *testing.T) {
 				name, prompt, turn = "later_turn", acpLaterPrompt, 2
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				for _, tc := range endings {
 					t.Run(tc.name, func(t *testing.T) {
+						t.Parallel()
 						script := acpAutoScript()
 						if later {
 							script = acpFirstCleanTurn()

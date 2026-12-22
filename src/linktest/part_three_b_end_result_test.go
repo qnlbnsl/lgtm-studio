@@ -16,6 +16,7 @@ import (
 //
 // The case starts a server, a client and a lead; it waits for no limit of the product.
 func TestPartThreeBEndResult(t *testing.T) {
+	t.Parallel()
 	const (
 		firstWording = "The parser reads every statement."
 		newWording   = "The parser reads every statement and expression."

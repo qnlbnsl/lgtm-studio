@@ -16,6 +16,7 @@ import (
 )
 
 func TestSandboxShowsCodexRelayAndSignIn(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	socketDir, err := os.MkdirTemp(os.TempDir(), "lgtm-relay-")
 	if err != nil {
@@ -69,6 +70,7 @@ func TestSandboxShowsCodexRelayAndSignIn(t *testing.T) {
 }
 
 func TestRecoverDescriptionRemovesSandboxTemp(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	requireIsolationTestGuardState(t, layout.state)
 	r := &Runner{dir: filepath.Join(layout.state, "runner"), opts: Options{StateDir: layout.state}}
@@ -106,6 +108,7 @@ func TestRecoverDescriptionRemovesSandboxTemp(t *testing.T) {
 }
 
 func TestRefusedIsolationWinsBeforeSignIn(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: layout.state, Home: layout.home})
 	iso.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateRefused})
@@ -123,6 +126,7 @@ func TestRefusedIsolationWinsBeforeSignIn(t *testing.T) {
 }
 
 func TestSandboxStartReportsSkippedReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the fixture uses bubblewrap's argument layout")
 	}
@@ -153,6 +157,7 @@ func TestSandboxStartReportsSkippedReadOnlyFolders(t *testing.T) {
 }
 
 func TestSandboxMemoryLimitReportsStartupFailure(t *testing.T) {
+	// Serial. A concurrent fork can retain the write descriptor of the fake scope controller until exec.
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux starts a systemd scope")
 	}
@@ -180,6 +185,7 @@ func TestSandboxMemoryLimitReportsStartupFailure(t *testing.T) {
 }
 
 func TestSandboxScopeAttributesItsOwnKill(t *testing.T) {
+	// Serial. A concurrent fork can retain the write descriptor of the fake scope controller until exec.
 	root := t.TempDir()
 	ctl := isolationTestScript(t, root, "systemctl", `
 case "$2" in
@@ -229,6 +235,7 @@ func isolationTestScript(t *testing.T, dir, name, body string) string {
 }
 
 func TestCodexStartExplainsMissingNestedSandbox(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		state sandbox.State
@@ -238,6 +245,7 @@ func TestCodexStartExplainsMissingNestedSandbox(t *testing.T) {
 		{"outer sandbox failed", sandbox.StateRefused, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			iso := NewIsolation(t.Context(), IsolationOptions{})
 			iso.record(sandbox.Result{Kind: sandbox.KindSeatbelt, State: tc.state, Program: "/bin/sh"})
 			r := &Runner{opts: Options{Isolation: iso, Refresh: func() error {

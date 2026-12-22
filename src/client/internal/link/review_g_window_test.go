@@ -9,6 +9,7 @@ import (
 )
 
 func TestReviewGUnacknowledgedEventWindow(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		const wantEvents = 32
 		f := newRunPeerFixture(t, protocols[0])

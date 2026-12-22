@@ -13,6 +13,7 @@ import (
 // TestConnectionsAppRegistration checks that the assembled server mounts the Connections part
 // with the vault client: discovery lists it, and the list of GitHub accounts answers.
 func TestConnectionsAppRegistration(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	discovery, err := f.session.GetServer(t.Context(), connect.NewRequest(&webv1.GetServerRequest{}))
 	if err != nil || !slices.Contains(discovery.Msg.GetServices(), lgtmv1connect.ConnectionServiceName) {

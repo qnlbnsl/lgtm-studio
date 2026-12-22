@@ -31,6 +31,7 @@ import (
 // the ACP writer with its checkout kept, and resumes the same session in the program with a grown
 // fence. A message during the change is refused, and the agent's terminal takes keys at once.
 func TestRunModeChangeToInteractive(t *testing.T) {
+	t.Parallel()
 	f, client, acp := newInteractiveAgent(t)
 	key := actionKey(t)
 	request := &webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}
@@ -86,6 +87,7 @@ func TestRunModeChangeToInteractive(t *testing.T) {
 // silence of a turn counts from the moment at which a dialog of the program closes, and not from
 // the last progress before it.
 func TestClosedDialogRestartsTheStallClock(t *testing.T) {
+	t.Parallel()
 	f, _, native, start := newChangedInteractiveAgent(t)
 	before := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	storetest.Exec(t, f.observer, "UPDATE agents SET state = 'working', active_turn = last_turn, last_output_at = $2 WHERE id = $1",
@@ -108,6 +110,7 @@ func TestClosedDialogRestartsTheStallClock(t *testing.T) {
 // idle and sends no stop, and only the program's end opens the ACP start, idle and without a turn.
 // Rule 10: a post and a message reach the interactive agent as they reach an ACP agent.
 func TestRunModeChangeToACP(t *testing.T) {
+	t.Parallel()
 	f, client, native, start := newChangedInteractiveAgent(t)
 	postID := recordsID(t)
 	f.apply(t, native.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -160,6 +163,7 @@ func TestRunModeChangeToACP(t *testing.T) {
 // idle keeps running, the change fails with its cause, and the agent takes messages and another
 // change.
 func TestRunModeChangeKeepsTheProgramWhenItIsNotIdle(t *testing.T) {
+	t.Parallel()
 	f, client, native, start := newChangedInteractiveAgent(t)
 	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: native.agent, RunMode: modeACP}, actionKey(t)); err != nil {
@@ -191,6 +195,7 @@ func TestRunModeChangeKeepsTheProgramWhenItIsNotIdle(t *testing.T) {
 // TestRunModeChangeStartsTheEarlierModeAgain checks rule 6 when the start in the new mode fails:
 // the earlier mode starts again on the session, and when that start fails too, the agent fails.
 func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
+	t.Parallel()
 	f, client, acp := newInteractiveAgent(t)
 	if _, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent, RunMode: modeInteractive}, actionKey(t)); err != nil {
@@ -255,6 +260,7 @@ func TestRunModeChangeStartsTheEarlierModeAgain(t *testing.T) {
 
 // TestRunModeChangeOnlyWhereProven checks rule 8 and the shape of the call.
 func TestRunModeChangeOnlyWhereProven(t *testing.T) {
+	t.Parallel()
 	f, client, acp := newInteractiveAgent(t)
 	_, err := callAction(t, f.actionsFixture, client.ChangeAgentRunMode,
 		&webv1.ChangeAgentRunModeRequest{AgentId: acp.agent}, actionKey(t))
@@ -280,6 +286,7 @@ func TestRunModeChangeOnlyWhereProven(t *testing.T) {
 // TestNewLeadRunMode checks rule 7 for a lead: the requested mode wins, an absent one reads the
 // saved run mode of the harness, and the interactive mode needs a proven machine.
 func TestNewLeadRunMode(t *testing.T) {
+	t.Parallel()
 	f, _, lead := newInteractiveAgent(t)
 	mode := func(requested webv1.RunMode) (webv1.RunMode, error) {
 		var got webv1.RunMode
@@ -317,6 +324,7 @@ func TestNewLeadRunMode(t *testing.T) {
 // TestNewWorkerStartsInACP checks rule 7 for a worker: it starts in the ACP mode even when the
 // saved run mode of its harness is interactive.
 func TestNewWorkerStartsInACP(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	settings, err := proto.Marshal(&webv1.HarnessSettings{Harnesses: []*webv1.HarnessDefault{
 		{Harness: "claude", RunMode: modeInteractive},

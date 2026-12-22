@@ -17,6 +17,7 @@ import (
 // TestHeldPortStaysTaken checks the three promises of a held port: no other socket can claim it, a connection to
 // it is refused while nothing listens, and the program under test can still listen on it.
 func TestHeldPortStaysTaken(t *testing.T) {
+	t.Parallel()
 	held := porttest.Hold(t)
 
 	// A socket without address reuse is refused the held port, as a request for any free port skips it.

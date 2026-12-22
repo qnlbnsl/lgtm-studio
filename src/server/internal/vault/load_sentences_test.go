@@ -46,6 +46,7 @@ func replyWith(status int, body string) func(http.ResponseWriter) {
 
 // Issue 1648, point 1: under a pin, only a key that is gone or differs asks for a restore.
 func TestPinnedLoadNamesItsCause(t *testing.T) {
+	t.Parallel()
 	other := [32]byte{9, 8, 7}
 	for _, scenario := range []struct {
 		name  string
@@ -80,6 +81,7 @@ func TestPinnedLoadNamesItsCause(t *testing.T) {
 
 // Issue 1648, point 2: each failure of a first load has its own sentence, and a database error is kept.
 func TestFirstLoadNamesItsCause(t *testing.T) {
+	t.Parallel()
 	t.Run("pin_read", func(t *testing.T) {
 		t.Parallel()
 		// The store lacks the vault part, so the pin cannot be read.
@@ -142,6 +144,7 @@ CREATE TRIGGER refuse_pin BEFORE INSERT ON server_link_identity FOR EACH ROW EXE
 
 // Issue 1648, point 4: a token that OpenBao refused is not used again, and Close drops the token.
 func TestRefusedTokenIsForgotten(t *testing.T) {
+	t.Parallel()
 	t.Run("refused", func(t *testing.T) {
 		t.Parallel()
 		s, _ := pinDatabase(t)

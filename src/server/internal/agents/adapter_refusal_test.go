@@ -8,6 +8,7 @@ import (
 )
 
 func TestHarnessChoiceCarriesAdapterRefusal(t *testing.T) {
+	t.Parallel()
 	const cause = "The guard could not verify or execute the adapter."
 	report := &linkv1.HarnessDescribed{
 		Result: &linkv1.HarnessDescribed_Failure{

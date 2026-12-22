@@ -16,6 +16,7 @@ import (
 )
 
 func TestCursorTerminalLoginStoresTheMachineSession(t *testing.T) {
+	t.Parallel()
 	const access = "fixture-login-access"
 	const document = `{"accessToken":"` + access + `","refreshToken":"fixture-login-refresh"}`
 	const prompt = "Complete sign-in in the browser."
@@ -95,6 +96,7 @@ func TestCursorTerminalLoginStoresTheMachineSession(t *testing.T) {
 }
 
 func TestCursorQuestionAndPlanAnswers(t *testing.T) {
+	t.Parallel()
 	session, _ := requestTestSession(t, "cursor")
 	for _, tc := range []struct {
 		method, params, question, reply, dismissal string
@@ -109,6 +111,7 @@ func TestCursorQuestionAndPlanAnswers(t *testing.T) {
 			"Run the unit tests.", `{"outcome":{"outcome":"accepted"}}`, "rejected", false, []uint32{0}},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
+			// Serial. The cases use the same session.
 			var params cursorQuestionParams
 			if err := json.Unmarshal([]byte(tc.params), &params); err != nil {
 				t.Fatal(err)
@@ -146,6 +149,7 @@ func TestCursorQuestionAndPlanAnswers(t *testing.T) {
 }
 
 func TestCursorSessionRenewalUsesTheMachineCopy(t *testing.T) {
+	t.Parallel()
 	const id = "55555555-5555-4555-8555-555555555555"
 	const first = `{"accessToken":"fixture-access","refreshToken":"fixture-refresh"}`
 	const renewed = `{"accessToken":"fixture-new-access"}`

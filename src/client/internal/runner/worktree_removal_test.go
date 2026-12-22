@@ -43,6 +43,7 @@ func requireFolder(t *testing.T, path string, want bool) {
 // goes, with its ignored files, and its branch keeps the commits. A worktree with an untracked
 // file stays. A folder that is not the agent's worktree is never touched.
 func TestSprint9WorktreeRemoval(t *testing.T) {
+	// Serial. This case changes the shared worktreeGit setting.
 	f := newWorktreeFixture(t)
 	exclude := filepath.Join(f.lead, ".git", "info", "exclude")
 	if os.MkdirAll(filepath.Dir(exclude), 0o700) != nil || os.WriteFile(exclude, []byte("build/\n"), 0o600) != nil {
@@ -50,6 +51,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	}
 
 	t.Run("a clean worktree is removed and its branch stays", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-clean", "lgtm/builder-1-aaaaaa")
 		f.run(t, path, "commit", "--quiet", "--allow-empty", "-m", "the worker's work")
 		commit := f.run(t, path, "rev-parse", "HEAD")
@@ -70,6 +72,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("an untracked file keeps the worktree", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-untracked", "lgtm/builder-2-bbbbbb")
 		if os.WriteFile(filepath.Join(path, "notes.txt"), []byte("draft"), 0o600) != nil {
 			t.Fatal("write an untracked file")
@@ -81,6 +84,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("only the agent's own folder", func(t *testing.T) {
+		// Serial. Each case updates the same repository and its worktree list.
 		path := f.worktreeOf(t, "worker-own", "lgtm/builder-3-cccccc")
 		if removeWorktree(f.workspace, "worker-other", path) {
 			t.Fatal("the worktree of another agent must not be removed")
@@ -107,6 +111,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 	})
 
 	t.Run("a removal past its limit is abandoned", func(t *testing.T) {
+		// Serial. This case changes the shared worktreeGit setting.
 		path := f.worktreeOf(t, "worker-slow", "lgtm/builder-4-dddddd")
 		sleep, err := exec.LookPath("sleep")
 		if err != nil {
@@ -134,6 +139,7 @@ func TestSprint9WorktreeRemoval(t *testing.T) {
 // TestSprint9WorktreeRepositoryOrder checks that the worktrees of one repository are made and
 // removed one at a time, keyed by the repository's common Git folder.
 func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	lead := f.openLead(t)
 	common := f.run(t, f.lead, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -180,6 +186,8 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 
 // TestSprint9WorktreeEndsOfStarts checks that the runner removes a worker's worktree when a start
 // ends, by a failure, by a stop or in the recovery, and says so in the report.
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	build := buildACPFixture(t)
 	setup := func(t *testing.T) (*runnerFixture, string, string, string) {

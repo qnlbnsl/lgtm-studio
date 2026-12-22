@@ -24,6 +24,7 @@ import (
 // Issue 1656, point 1: a procedure without a handler checks the session within the call's time limit,
 // so a held lookup answers `deadline_exceeded` and not a late `unimplemented`.
 func TestFallbackSessionLookupHonoursProtocolDeadline(t *testing.T) {
+	t.Parallel()
 	millis := strconv.FormatInt(sessionLookupTimeout.Milliseconds(), 10)
 	for _, protocol := range []deadlineProtocol{
 		{"Connect", "Connect-Timeout-Ms", millis, connect.WithProtoJSON()},
@@ -67,6 +68,7 @@ func (b *countingBody) Close() error { return nil }
 
 // Issue 1656, point 2: a refused origin reaches no read of the body, on a registered route and on the fallback.
 func TestRefusedOriginReadsNoBody(t *testing.T) {
+	t.Parallel()
 	for _, route := range []struct {
 		name    string
 		clients webrpc.ClientServiceHandler
@@ -75,6 +77,7 @@ func TestRefusedOriginReadsNoBody(t *testing.T) {
 		{"Fallback", nil},
 	} {
 		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
 			handler := api.NewHandler(api.Options{
 				Origins: testOriginPolicy(t, loopbackOrigin),
 				Clients: route.clients,
@@ -99,6 +102,7 @@ func TestRefusedOriginReadsNoBody(t *testing.T) {
 // Issue 1708, point 3: a signed-in sender that pauses after the read limit gets the refusal at once,
 // before it has finished the body.
 func TestOversizedBodyRefusedBeforeItEnds(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	probe := &projectRouterProbe{}
@@ -107,6 +111,7 @@ func TestOversizedBodyRefusedBeforeItEnds(t *testing.T) {
 	const sent = projectReadLimit + 8<<10
 	for _, route := range []projectRoute{projectRoutes[0], projectRoutes[2]} {
 		t.Run(route.name, func(t *testing.T) {
+			// Serial. The cases share the handler and its request state.
 			payload := make([]byte, sent)
 			contentType := "application/proto"
 			if route.watch {

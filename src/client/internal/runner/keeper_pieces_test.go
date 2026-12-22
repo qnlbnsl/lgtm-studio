@@ -66,6 +66,7 @@ func keeperTextPiece(text string, position uint32) *keeperv1.Report {
 // and its sender cut the text inside the value. No part of the value reaches the link, the pieces
 // keep their byte counts, and the keeper gets the value at once.
 func TestKeeperPiecesSplitAValueTheKeeperLacked(t *testing.T) {
+	t.Parallel()
 	const fresh = "fresh-sign-in-value-7d0e5c91b2"
 	f := newKeeperPiecesFixture(t, fresh)
 	first, second := "the agent printed "+fresh[:9], fresh[9:]+" and went on"
@@ -94,6 +95,7 @@ func TestKeeperPiecesSplitAValueTheKeeperLacked(t *testing.T) {
 // Issue 1876: a piece that the keeper screened with the value keeps an end that only looks like the
 // value's start, so text around values is not masked by mistake.
 func TestKeeperPiecesKeepTextTheKeeperScreened(t *testing.T) {
+	t.Parallel()
 	const known = "known-sign-in-value-0b5e2f"
 	f := newKeeperPiecesFixture(t, known)
 	f.link.frames = [][]string{{known}}
@@ -117,6 +119,7 @@ func TestKeeperPiecesKeepTextTheKeeperScreened(t *testing.T) {
 // arrives after the screening is not named, even when the piece is numbered after it, and a client
 // that attaches later gets the frames of its own numbering.
 func TestKeeperNamesTheFramesThatScreened(t *testing.T) {
+	t.Parallel()
 	var f keeperFilter
 	f.handoff([]string{"handoff-value"})
 	if continued := f.attach([][]byte{[]byte("attach-value")}, true); !continued {

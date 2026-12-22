@@ -12,6 +12,7 @@ import (
 // every living agent of the project, on each of their machines, and of no other agent. The removal
 // of a repository stops the agents of the repository's own project with it (issue 1537).
 func TestStopProjectAgents(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	lead := f.lead(t, f.machine(t), "idle", true)
 	worker := f.lead(t, f.machine(t), "working", true)

@@ -10,6 +10,7 @@ import (
 // The fixture pins the editor to row 3. Its answer preview must stay on row 1,
 // even when a governed start_worker call makes the opening goal longer than a row.
 func TestNativeScreenLongAnswerKeepsTheEditorAtItsCursor(t *testing.T) {
+	t.Parallel()
 	for _, cols := range []int{80, 120} {
 		var output bytes.Buffer
 		display := &nativeScreen{output: &output, cols: cols, rows: 24}

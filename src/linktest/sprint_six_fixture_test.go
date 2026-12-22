@@ -126,7 +126,7 @@ func (f sprintSixFrame) text(t *testing.T) string {
 func buildSprintSixStandIn(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "stand-in")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", path, "./testdata/stand-in")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -154,7 +154,7 @@ func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Contex
 		BufferBytes: 1 << 20,
 		Checkpoint:  checkpoint,
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../client/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -195,7 +195,7 @@ func newSprintSixFixture(t *testing.T, options lifecycleOptions) *sprintSixFixtu
 	if options.server != nil {
 		options.server(&serverOptions)
 	}
-	f.server = servertest.Start(t, serverOptions)
+	f.server = startPairedServer(t, serverOptions)
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -366,7 +366,7 @@ func (s *sprintSixFixture) describe(t *testing.T, signedIn bool) {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "the rescanned description of the harness", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := s.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -517,7 +517,7 @@ func startSprintSixDriver(t *testing.T, standIn string, config sprintSixConfig) 
 		_ = d.stdin.Close()
 		select {
 		case <-d.done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(fixtureWait(t, 10*time.Second)):
 			t.Error("The stand-in did not exit when its input closed.")
 		}
 		cancel()
@@ -688,6 +688,7 @@ func sprintSixControlConfig() sprintSixConfig {
 // TestSprintSixStandIn proves the stand-in's own behaviour, so that a paired check that fails
 // names the product and not the stand-in. It needs no database.
 func TestSprintSixStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("Steering", parallel(func(t *testing.T) { testSprintSixStandInSteering(t, standIn) }))
 	t.Run("EndOnSteer", parallel(func(t *testing.T) { testSprintSixStandInEndOnSteer(t, standIn) }))

@@ -39,6 +39,7 @@ func (serveRelayPeer) Serve(_ context.Context, stream *connect.BidiStream[linkv1
 }
 
 func TestPairedRelayForwardsMachineCalls(t *testing.T) {
+	t.Parallel()
 	_, handler := linkv1connect.NewLinkServiceHandler(serveRelayPeer{})
 	server := httptest.NewUnstartedServer(handler)
 	protocols := new(http.Protocols)

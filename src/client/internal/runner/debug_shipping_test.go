@@ -7,6 +7,7 @@ import (
 )
 
 func TestTemporaryDebugOutputRetainsAgentTextAndIdentity(t *testing.T) {
+	t.Parallel()
 	var agent, text string
 	r := &Runner{opts: Options{DebugOutput: func(e *linkv1.Event, snapshot func() ([]string, bool)) {
 		agent = e.GetThreadOutput().GetAgentId()

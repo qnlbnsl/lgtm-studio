@@ -157,7 +157,9 @@ func agentRouterOptions(t *testing.T, fixture sessionDatabase) api.Options {
 }
 
 func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
+	t.Parallel()
 	t.Run("Discovery", func(t *testing.T) {
+		t.Parallel()
 		const projectService = "lgtm.v1.ProjectService"
 		const agentService = "lgtm.v1.AgentService"
 		for _, tc := range []struct {
@@ -171,6 +173,7 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 			{"Both", true, true, []string{agentService, projectService}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				options := agentRouterOptions(t, sessionDatabase{})
 				if tc.projects {
 					options.Projects = &projectRouterProbe{}
@@ -197,12 +200,14 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 	})
 
 	t.Run("Preflight", func(t *testing.T) {
+		t.Parallel()
 		options := agentRouterOptions(t, sessionDatabase{})
 		options.Agents = agentRouterProbe{}
 		options.Projects = &projectRouterProbe{}
 		handler := api.NewHandler(options)
 		for _, route := range agentRouterRoutes {
 			t.Run(route.name, func(t *testing.T) {
+				t.Parallel()
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, route.procedure, nil)
 				req.Header.Set("Origin", projectAllowedOrigin)
 				req.Header.Set("Access-Control-Request-Method", http.MethodPost)
@@ -220,6 +225,7 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 	})
 
 	t.Run("AuthenticatedDispatch", func(t *testing.T) {
+		t.Parallel()
 		at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 		fixture, setClock := clockSessionDatabase(t, at)
 		expired := issueTestSession(t, fixture.sessions)
@@ -247,6 +253,7 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 		sentinel := protowire.AppendBytes(protowire.AppendTag(nil, protowire.MaxValidNumber, protowire.BytesType), nil)
 		for _, route := range agentRouterRoutes {
 			t.Run(route.name, func(t *testing.T) {
+				// Serial. The cases share the router and its call counters.
 				before := calls.count.Load()
 				for _, credential := range []string{"", expired} {
 					reply := sendProjectRequest(t, server, route, []byte("{}"), "json", false, projectAllowedOrigin, credential)
@@ -256,6 +263,7 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 				denied.requireError(t, route, connect.CodePermissionDenied, "This website origin is not allowed.")
 				for _, bad := range malformed {
 					t.Run(bad.codec, func(t *testing.T) {
+						// Serial. The cases share the router and its call counters.
 						for _, credential := range []string{"", expired} {
 							reply := sendProjectRequest(t, server, route, bad.body, bad.codec, false, projectAllowedOrigin, credential)
 							reply.requireError(t, route, connect.CodeUnauthenticated, sessionRequired)
@@ -301,6 +309,7 @@ func TestAgentRouterRoutesAndDiscovery(t *testing.T) {
 }
 
 func TestAgentRouterBodies(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	live := issueTestSession(t, fixture.sessions)
 	options := agentRouterOptions(t, fixture)
@@ -312,6 +321,7 @@ func TestAgentRouterBodies(t *testing.T) {
 
 	for _, route := range agentRouterRoutes {
 		t.Run(route.name, func(t *testing.T) {
+			// Serial. The cases share the router and its call counters.
 			limit := projectReadLimit
 			request := agentRouterTextRequest(route.procedure, "A goal or follow-up")
 			if request != nil {
@@ -324,6 +334,7 @@ func TestAgentRouterBodies(t *testing.T) {
 					{"EscapedBrowserJSON", "json", "\x01"},
 				} {
 					t.Run(encoding.name, func(t *testing.T) {
+						// Serial. The cases share the router and its call counters.
 						for _, size := range []int{agentRouterTextLimit, agentRouterTextLimit + 1} {
 							want := strings.Repeat(encoding.unit, size/len(encoding.unit)) + strings.Repeat("x", size%len(encoding.unit))
 							body := marshalAgentRouterRequest(t, encoding.codec, agentRouterTextRequest(route.procedure, want))
@@ -351,8 +362,10 @@ func TestAgentRouterBodies(t *testing.T) {
 	}
 
 	t.Run("ExistingFolderCaps", func(t *testing.T) {
+		// Serial. The cases share the router and its call counters.
 		for _, route := range projectRoutes {
 			t.Run(route.name, func(t *testing.T) {
+				// Serial. The cases share the router and its call counters.
 				requireAgentRouterTransportLimit(t, server, route, nil, projectReadLimit, live, &folders.calls)
 			})
 		}

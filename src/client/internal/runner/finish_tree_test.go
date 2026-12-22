@@ -16,6 +16,7 @@ import (
 // is not its head gets no tree, so the server's gate refuses the finish, even when that older tree
 // passed its tests.
 func TestFinishTreeOnlyForTheHead(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()

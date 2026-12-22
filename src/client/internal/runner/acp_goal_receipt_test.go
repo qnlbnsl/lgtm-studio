@@ -10,6 +10,7 @@ import (
 // writes began its opening turn, and the runner reports that receipt once, after the numbered
 // AgentStarted and before the opening turn's output, as it does for a Prompt (announceMessage).
 func TestACPOpeningGoalReceipt(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	requireReceipt := func(t *testing.T, rows []*linkv1.Event, item uint64) {
 		t.Helper()
@@ -35,6 +36,7 @@ func TestACPOpeningGoalReceipt(t *testing.T) {
 	}
 
 	t.Run("a fresh goal", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).
@@ -46,6 +48,7 @@ func TestACPOpeningGoalReceipt(t *testing.T) {
 	})
 
 	t.Run("a resume with a goal", func(t *testing.T) {
+		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		opened := acpFields{"configOptions": acpFixtureConfig("default", "local", "medium")}
@@ -67,6 +70,7 @@ func TestACPOpeningGoalReceipt(t *testing.T) {
 // Since the merge of x6 on 2026-12-05 the server marks such a message as begun only on that receipt
 // (settleOwnTurnMessage), so without it the message read as sent for ever.
 func TestACPIdlePromptReceipt(t *testing.T) {
+	t.Parallel()
 	f := newRunnerFixture(t, buildACPFixture(t), 1)
 	dir := f.repo(t, "lead")
 	f.scriptReported(t, runnerStart, acpAutoScript().turn(runnerGoal).

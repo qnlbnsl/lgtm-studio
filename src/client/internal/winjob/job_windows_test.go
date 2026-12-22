@@ -12,6 +12,7 @@ import (
 // Both the parent and its child are this test executable. No external
 // program or interactive session is required.
 func TestWindowsJobOwnsDescendants(t *testing.T) {
+	// Serial. This test kills the descendants in a Windows job.
 	const helper = "STUDIO_JOB_TEST_ROLE"
 	executable, err := os.Executable()
 	if err != nil {

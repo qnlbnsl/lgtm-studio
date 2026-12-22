@@ -15,10 +15,12 @@ const selectedUnitExtras = `{"cells":[{"component":"apps/web","part":"IMPORT_PAR
 const selectedUnitDefinition = `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]},"needs":{"tools":["go>=1.22"]}}]}`
 
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
+	t.Parallel()
 	testImportBaselineIsPrivateAndPinned(t, newFixture(t, "candidate"))
 }
 
 func TestSQLiteImportBaselineIsPrivateAndPinned(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "candidate.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +128,7 @@ VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'R
 }
 
 func TestImportBaselineOutcomes(t *testing.T) {
+	t.Parallel()
 	if baselineState("passed", 1, 0, 0, 1, 0) != "not run" ||
 		baselineState("failed", 4, 2, 1, 0, 1) != "partial" ||
 		baselineState("failed", 4, 2, 1, 1, 0) != "executed" ||
@@ -136,8 +139,10 @@ func TestImportBaselineOutcomes(t *testing.T) {
 }
 
 func TestImportBaselinePreparationRecovery(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"SQLite", "PostgreSQL"} {
 		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
 			var f *fixture
 			if engine == "SQLite" {
 				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
@@ -219,10 +224,12 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 }
 
 func TestImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	t.Parallel()
 	checkImportPromotion(t, newFixture(t, "promotion"))
 }
 
 func TestSQLiteImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "promotion.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +297,7 @@ func checkImportPromotion(t *testing.T, f *fixture) {
 }
 
 func TestImportSuiteMergeWithoutPriorSettings(t *testing.T) {
+	t.Parallel()
 	candidate := `{"suites":[{"key":"web","kind":"go"},{"key":"mobile","kind":"go"}],"full_run":"before_merge"}`
 	got, err := mergeImportSuites("", candidate, []string{"web"})
 	if err != nil || got != `{"suites":[{"key":"web","kind":"go"}]}` {

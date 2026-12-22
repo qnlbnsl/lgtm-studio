@@ -186,6 +186,7 @@ func (f *fixture) plan(t *testing.T, projectID, harness string) *StartPlan {
 // The text of the levels adds or replaces in the order global, repository, project, and a save
 // reaches the next start's composition (rules 11, 12 and 17).
 func TestLevelsAddAndReplaceTheirTexts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_levels_text")
 	p := f.addProject(t, "", HarnessClaude)
 	global := LevelRef{}
@@ -214,6 +215,7 @@ func TestLevelsAddAndReplaceTheirTexts(t *testing.T) {
 // A save names the revision it read; a save over a newer revision is refused, and a level of an
 // unknown project or repository is not found.
 func TestLevelSavesCheckRevisionAndOwner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_levels_stale")
 	p := f.addProject(t, "", HarnessCodex)
 	own := LevelRef{ProjectID: p.id}
@@ -237,6 +239,7 @@ func TestLevelSavesCheckRevisionAndOwner(t *testing.T) {
 // A document that sets a key of LGTM Studio is refused with the key's path, and a valid one is
 // merged into the agent files of the harness, with LGTM Studio's keys shown read-only.
 func TestDocumentsAreCheckedAndMerged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_levels_documents")
 	p := f.addProject(t, "", HarnessClaude)
 	own := LevelRef{ProjectID: p.id}
@@ -277,6 +280,7 @@ func TestDocumentsAreCheckedAndMerged(t *testing.T) {
 
 // A level whose agent files would pass 1 MiB for a project is refused (rule 22).
 func TestCompositionLargerThanOneMebibyteIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_levels_size")
 	p := f.addProject(t, "", HarnessClaude)
 	projectID, repositoryID := p.id, p.repository
@@ -308,6 +312,7 @@ func TestCompositionLargerThanOneMebibyteIsRefused(t *testing.T) {
 }
 
 func TestSkillIsSentOnlyToAssignedWorkers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_skill_roles")
 	p := f.addProject(t, "", HarnessClaude)
 	const reviewer = lgtmv1.AgentRole_AGENT_ROLE_REVIEWER

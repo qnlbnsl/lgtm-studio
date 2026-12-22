@@ -17,7 +17,9 @@ import (
 )
 
 func TestAgentStartDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("ControlledBoundary", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		atDeadline := f.lead(t, machine, "starting", true)
@@ -87,6 +89,7 @@ VALUES ($1, $2, 'start_agent', $3, $4, $4::timestamptz + interval '5 minutes')
 	// service has no setting for its interval, so a shorter pass is proven through app.Limits.AgentSweep in
 	// servertest.TestLimitsAgentStopAndSweep instead.
 	t.Run("RealTick", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		startup, target := f.lead(t, machine, "starting", true), f.lead(t, machine, "starting", true)
@@ -127,6 +130,7 @@ VALUES ($1, $2, 'start_agent', $3, $4, $4::timestamptz + interval '5 minutes')
 	})
 
 	t.Run("ContinuesAfterMachineFailure", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		failedMachine, otherMachine := f.machine(t), f.machine(t)
 		f.service.commands = &stopPresenceDouble{
@@ -198,7 +202,9 @@ func awaitDeadlineFailure(t *testing.T, f *leadReportsFixture, lead reportLead, 
 }
 
 func TestAgentStopReplacement(t *testing.T) {
+	t.Parallel()
 	t.Run("WaitingApproval", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		var waiting machines.Machine
 		requireRecordsWrite(t, f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -230,6 +236,7 @@ SELECT count(*) FROM link_commands WHERE machine_id = $1 AND action = 'stop_agen
 }
 
 func testStopReplacementOnPromotion(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine, oldRun, run := f.machine(t), recordsID(t), recordsID(t)
 	lead := f.lead(t, machine, "starting", true)
@@ -285,6 +292,7 @@ func replayCleanupIntentDouble(service *Service, lead reportLead) func(context.C
 }
 
 func testStopReplacementSameRun(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine := f.machine(t)
 	run := recordsID(t)
@@ -337,6 +345,7 @@ SELECT count(*) FROM feed WHERE position > $1 AND topic = 'machine_outbox' AND k
 	previous := first
 	for _, outcome := range []link.SettlementOutcome{link.OutcomeExpired, link.OutcomeHistoryRestored, link.OutcomeDone} {
 		t.Run(string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			result := agentSettlement(t, lead, link.CommandStopAgent, outcome, 0)
 			result.Command.Id = previous
 			// Link owns the ledger write. This double delivers the exact attempt it settled.

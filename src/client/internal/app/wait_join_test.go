@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 // A client that waits for its join leaves the state folder's lock to lgtm-client join, logs one
 // line, and starts once the identity is saved and the join has let go of the folder (issue 1661).
 func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
+	// Serial. This case changes the shared joinCheckInterval setting.
 	previous := joinCheckInterval
 	joinCheckInterval = 5 * time.Millisecond
 	t.Cleanup(func() { joinCheckInterval = previous })
@@ -36,7 +38,7 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 	}
 	quiet("without an identity")
 	// The join takes the folder while the client waits.
-	join, err := state.Open(opts.StateDir)
+	join, err := statetest.Folder(t, opts.StateDir)
 	if err != nil {
 		t.Fatalf("the join could not take the state folder while the client waited: %v", err)
 	}
@@ -61,6 +63,7 @@ func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 }
 
 func TestWaitForJoinEndsWithItsContext(t *testing.T) {
+	// Serial. This case changes the shared joinCheckInterval setting.
 	previous := joinCheckInterval
 	joinCheckInterval = 5 * time.Millisecond
 	t.Cleanup(func() { joinCheckInterval = previous })

@@ -16,6 +16,7 @@ import (
 )
 
 func TestAgentCommandOutcomeMatrix(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine, otherMachine := f.machine(t), f.machine(t)
 	failedNote := webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED
@@ -27,6 +28,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 	}
 	for _, outcome := range outcomes {
 		t.Run("Start/"+string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			lead := f.lead(t, machine, "starting", true)
 			if outcome == link.OutcomeRemoved {
 				f.unchanged(t, lead, func(ctx context.Context, tx *store.Tx) error {
@@ -53,6 +55,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 			}
 		})
 		t.Run("Prompt/"+string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			// The active turn is above 1, so a note with a constant turn fails (issue 1763).
 			lead := f.lead(t, machine, "working", true)
 			settlementLaterTurnDouble(t, f, lead, lead.run, 3)
@@ -74,6 +77,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 			f.requireCheckout(t, lead, true, nil)
 		})
 		t.Run("Cancel/"+string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			lead := f.lead(t, machine, "working", true)
 			before := f.snapshot(t, lead)
 			settleAgentDouble(t, f, agentSettlement(t, lead, link.CommandCancelTurn, outcome, 1))
@@ -94,6 +98,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 	choice := f.saveChoice(t, machine)
 	for _, outcome := range append(outcomes, link.OutcomeHistoryRestored) {
 		t.Run("Stop/"+string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			lead := f.lead(t, machine, "working", true)
 			intent := f.installIntentCommand(t, f.intent(t, lead, false, true))
 			before := f.snapshot(t, lead)
@@ -109,6 +114,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 			f.requireSnapshot(t, lead, before)
 		})
 		t.Run("Describe/"+string(outcome), func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			result := agentSettlement(t, reportLead{machine: machine}, link.CommandDescribeHarness, outcome, 0)
 			f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, "UPDATE harness_choices SET describe_command_id = $2 WHERE id = $1", choice.GetId(), result.Command.GetId())
@@ -125,6 +131,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 	}
 
 	t.Run("CorrelationAndAppliedReports", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		lead := f.lead(t, machine, "starting", true)
 		stale := lead
 		stale.start = recordsID(t)
@@ -168,6 +175,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 	})
 
 	t.Run("TerminalEvidenceBeforeCoveredFailure", func(t *testing.T) {
+		// Serial. The cases share the agent fixture and its state.
 		for _, ownerStop := range []bool{true, false} {
 			testSettlementTerminalPrecedence(t, f, ownerStop)
 		}
@@ -177,6 +185,7 @@ func TestAgentCommandOutcomeMatrix(t *testing.T) {
 // TestAgentSettlementQueuesStopAtOnce requires the stop that the settling write itself queues
 // when a held start or a prompt settles as failed, without waiting for the sweep (issue 1762).
 func TestAgentSettlementQueuesStopAtOnce(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name               string
 		approved, attached bool
@@ -187,6 +196,7 @@ func TestAgentSettlementQueuesStopAtOnce(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newSettlementFixture(t)
 			var machine string
 			if tc.approved {
@@ -489,8 +499,10 @@ func requireSettlementEvent(t *testing.T, state *link.State, machine, streamID s
 }
 
 func TestAgentWatermarkFanout(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"SameRun", "PromotedRun"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f := newSettlementFixture(t)
 			machine := f.machine(t)
 			oldRun := recordsID(t)

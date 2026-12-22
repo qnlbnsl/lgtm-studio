@@ -17,6 +17,7 @@ import (
 )
 
 func TestDirectScreeningWaitsBeforeHeartbeat(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)
@@ -67,6 +68,7 @@ func TestDirectScreeningWaitsBeforeHeartbeat(t *testing.T) {
 }
 
 func TestDirectScreeningOverlappingReportsDoNotWaitForHeartbeat(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)
@@ -120,8 +122,10 @@ func TestDirectScreeningOverlappingReportsDoNotWaitForHeartbeat(t *testing.T) {
 }
 
 func TestDirectScreeningLeavesStoreAvailableDuringRead(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"report admission", "retained replay"} {
 		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			event := replayFacts(tNow)
@@ -173,6 +177,7 @@ func TestDirectScreeningLeavesStoreAvailableDuringRead(t *testing.T) {
 }
 
 func TestDirectScreeningRestartDrainsQueuedResults(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)

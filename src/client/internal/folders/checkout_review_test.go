@@ -140,6 +140,7 @@ func privateViewIgnored(t *testing.T, f checkoutFixture, snapshot statusSnapshot
 // folders. It refuses with the fixed not-readable refusal instead. Independently selected
 // service defaults and sources inside the checkout keep working.
 func TestCheckoutReviewOutsideFiles(t *testing.T) {
+	// Serial. This case changes the process environment.
 	notReadable := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE
 	type setup func(t *testing.T, f checkoutFixture, root, outside string) string
 
@@ -203,6 +204,7 @@ func TestCheckoutReviewOutsideFiles(t *testing.T) {
 		}},
 	} {
 		t.Run("capture refuses "+tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, outside := outsideCheckout(t)
 			reads := newOutsideReads(t, f.base)
 			source := tc.setup(t, f, root, outside)
@@ -278,6 +280,7 @@ func TestCheckoutReviewOutsideFiles(t *testing.T) {
 		}},
 	} {
 		t.Run("discovery and capture refuse "+tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, outside := outsideCheckout(t)
 			reads := newOutsideReads(t, f.base)
 			source := tc.setup(t, f, root, outside)
@@ -294,6 +297,7 @@ func TestCheckoutReviewOutsideFiles(t *testing.T) {
 
 	// Controls: a repair that refuses every ignore source fails these.
 	t.Run("excludes file inside the worktree is kept", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := outsideCheckout(t)
 		writeCheckoutFile(t, filepath.Join(root, "inside-rules"), []byte("inside-ignored\n"), 0o600)
 		f.gitCommand(t, root, "config", "--local", "core.excludesFile", "inside-rules")
@@ -307,8 +311,9 @@ func TestCheckoutReviewOutsideFiles(t *testing.T) {
 	})
 
 	t.Run("service default excludes file is kept", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, _ := outsideCheckout(t)
-		// The fixture sets the service's XDG_CONFIG_HOME to its home.
+		useCheckoutHome(t, f)
 		makeCheckoutDir(t, filepath.Join(f.home, "git"))
 		writeCheckoutFile(t, filepath.Join(f.home, "git", "ignore"), []byte("service-ignored\n"), 0o600)
 		scratch := captureTempDir(t)
@@ -326,6 +331,7 @@ func TestCheckoutReviewOutsideFiles(t *testing.T) {
 // inside the object folder. Discovery gives the fixed not-readable refusal and the status
 // capture refuses. Packed objects in the checkout's own folder keep working.
 func TestCheckoutReviewObjectStores(t *testing.T) {
+	// Serial. This case changes the process environment.
 	notReadable := linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE
 	looseObject := func(objects, id string) string { return filepath.Join(objects, id[:2], id[2:]) }
 
@@ -373,6 +379,7 @@ func TestCheckoutReviewObjectStores(t *testing.T) {
 		}},
 	} {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f := newCheckoutFixture(t)
 			reads := newOutsideReads(t, f.base)
 			root, object := tc.setup(t, f)
@@ -385,6 +392,7 @@ func TestCheckoutReviewObjectStores(t *testing.T) {
 
 	// Control: a repair that refuses a packed object folder fails this.
 	t.Run("packed objects are kept", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
 		root := f.repo(t, "checkout", "main")
 		head := f.commit(t, root, "root")
@@ -441,6 +449,7 @@ func requireLinkedHead(t *testing.T, root, target string) {
 // reference names that branch as checked out, in discovery and in the private view. A link
 // to a reference that is not a branch gets the same refusal as a textual one.
 func TestCheckoutReviewSymbolicHead(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const topic = "refs/heads/topic"
 	for _, tc := range []struct {
 		name   string
@@ -450,6 +459,7 @@ func TestCheckoutReviewSymbolicHead(t *testing.T) {
 		{"packed branch", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the process environment.
 			f, root, _, _, topicTip := symbolicHeadCheckout(t)
 			if tc.packed {
 				f.gitCommand(t, root, "pack-refs", "--all")
@@ -474,6 +484,7 @@ func TestCheckoutReviewSymbolicHead(t *testing.T) {
 	}
 
 	t.Run("link to a tag", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f, root, mainRoot, _, _ := symbolicHeadCheckout(t)
 		f.gitCommand(t, root, "tag", "v1", mainRoot)
 		linkCheckoutHead(t, f, root, "refs/tags/v1")
@@ -506,6 +517,7 @@ func multibyteResolvedPath(length int) string {
 // TestCheckoutReviewResolvedPathLimit sends both edges of the resolved-path
 // limit through discovery without a folder of that depth (issue 1678).
 func TestCheckoutReviewResolvedPathLimit(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "topic")
 	first := f.commit(t, root, "root")
@@ -518,6 +530,7 @@ func TestCheckoutReviewResolvedPathLimit(t *testing.T) {
 	checkoutBranches(t, facts, "topic", "topic", first)
 
 	t.Run("resolved discovery agrees with discovery", func(t *testing.T) {
+		// Serial. The parent changes the process environment.
 		gotPaths, gotFacts, gotRefusal := readResolvedCheckout(t.Context(), paths, root)
 		if gotRefusal != refusal || gotPaths != paths || !proto.Equal(gotFacts, facts) {
 			t.Error("discovery after resolution did not return discovery's own paths and facts")
@@ -532,6 +545,7 @@ func TestCheckoutReviewResolvedPathLimit(t *testing.T) {
 		resolved := paths
 		resolved.root = long
 		t.Run(fmt.Sprintf("resolved path of %d bytes", length), func(t *testing.T) {
+			// Serial. The parent changes the process environment.
 			gotPaths, gotFacts, gotRefusal := readResolvedCheckout(t.Context(), resolved, long)
 			if length > testResolvedPathBytes {
 				if gotRefusal != linkv1.FolderRefusal_FOLDER_REFUSAL_PATH_NOT_USABLE || gotFacts != nil {

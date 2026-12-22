@@ -33,10 +33,12 @@ var _ func(context.Context, config.Config, *slog.Logger) (*app.Server, error) = 
 const machinesFixturePassword = "fake-machines-owner-password"
 
 func TestServerServesMachines(t *testing.T) {
+	t.Parallel()
 	s := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	unsigned := &http.Client{Transport: s.HTTPClient.Transport, Timeout: 10 * time.Second}
 
 	t.Run("watch needs a session", func(t *testing.T) {
+		// Serial. The cases share the running server and its machine state.
 		client := lgtmv1connect.NewClientServiceClient(unsigned, s.URL)
 		stream, err := client.WatchClients(t.Context(), connect.NewRequest(&webv1.WatchClientsRequest{}))
 		if err == nil {
@@ -52,6 +54,7 @@ func TestServerServesMachines(t *testing.T) {
 	})
 
 	t.Run("oversized join", func(t *testing.T) {
+		// Serial. The cases share the running server and its machine state.
 		client := linkv1connect.NewLinkServiceClient(unsigned, s.URL)
 		req := connect.NewRequest(&linkv1.JoinRequest{HostName: strings.Repeat("x", (64<<10)+1)})
 		_, err := client.Join(t.Context(), req)
@@ -61,6 +64,7 @@ func TestServerServesMachines(t *testing.T) {
 	})
 
 	t.Run("open refuses an empty first frame", func(t *testing.T) {
+		// Serial. The cases share the running server and its machine state.
 		client := linkv1connect.NewLinkServiceClient(unsigned, s.URL, connect.WithGRPC())
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -76,6 +80,7 @@ func TestServerServesMachines(t *testing.T) {
 	})
 
 	t.Run("the website issues a token and the machine joins without a cookie", func(t *testing.T) {
+		// Serial. The cases share the running server and its machine state.
 		clients := s.Clients(t)
 		if clients == nil {
 			t.Fatal("The fixture did not provide a signed-in ClientService client.")
@@ -96,6 +101,7 @@ func TestServerServesMachines(t *testing.T) {
 }
 
 func TestRestartKeepsMachines(t *testing.T) {
+	t.Parallel()
 	s := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	originalKey := bytes.Clone(s.SigningPublicKey)
 	clients := s.Clients(t)

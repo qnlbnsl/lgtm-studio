@@ -19,6 +19,7 @@ import (
 // command again under that lock, so the frame that leaves carries the stored text and never the
 // copy that the claim read.
 func TestCommandSendCarriesTheStoredMessage(t *testing.T) {
+	t.Parallel()
 	const before, after = "The text that the claim read.", "The text that the store holds."
 	probe := newCommandWireProbe()
 	claim, resumeClaim := storetest.Signal(t)

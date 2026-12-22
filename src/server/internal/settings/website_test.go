@@ -18,6 +18,7 @@ import (
 )
 
 func TestWebsiteAccessAppliesOnlyTheCurrentRequest(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "website_access", settings.Migrations(), auth.Migrations())
 	password, err := auth.NewPassword("test website password")
 	if err != nil {
@@ -134,6 +135,7 @@ func TestWebsiteAccessAppliesOnlyTheCurrentRequest(t *testing.T) {
 }
 
 func TestWebsiteAdminChecksTheDeploymentCredential(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "website_credential", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{FallbackAddress: "http://127.0.0.1:8787"})
 	handler, err := service.WebsiteAdminHandler(settings.WebsiteAdminDigest("fixture-only key"))

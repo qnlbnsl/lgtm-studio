@@ -92,6 +92,7 @@ func stopWorkerCall() *linkv1.CallToolRequest {
 
 // A call waits for the Welcome of a current stream, and presents its token.
 func TestCallsWaitForTheCurrentStream(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeCallServer{}
 		calls, _ := boundCalls(t, fake, nil)
@@ -122,6 +123,7 @@ func TestCallsWaitForTheCurrentStream(t *testing.T) {
 // After `unauthenticated` the caller waits for the next stream's token, and `unavailable` is
 // tried again with the same call identifier and this run's identifier.
 func TestCallsRetryUnauthenticatedAndUnavailable(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeCallServer{answer: func(n int) error {
 			switch n {
@@ -164,6 +166,7 @@ func TestCallsRetryUnauthenticatedAndUnavailable(t *testing.T) {
 
 // A final code ends the call at once and keeps the server's code.
 func TestCallsStopOnAFinalCode(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeCallServer{answer: func(int) error {
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("not the current start"))
@@ -179,6 +182,7 @@ func TestCallsStopOnAFinalCode(t *testing.T) {
 
 // A tool call that stays unavailable gives up after 30 seconds.
 func TestCallToolGivesUpAfterThirtySeconds(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeCallServer{answer: func(int) error {
 			return connect.NewError(connect.CodeUnavailable, errors.New("database"))
@@ -195,6 +199,7 @@ func TestCallToolGivesUpAfterThirtySeconds(t *testing.T) {
 
 // A tool call that holds a known secret never leaves the machine.
 func TestCallToolKeepsSecretsOnTheMachine(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		fake := &fakeCallServer{}
 		filter := NewOutgoingFilter()
@@ -212,6 +217,7 @@ func TestCallToolKeepsSecretsOnTheMachine(t *testing.T) {
 }
 
 func TestBrowserToolDoesNotRetryALostReply(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	fake := &fakeCallServer{answer: func(n int) error {
 		if n == 0 {
 			return connect.NewError(connect.CodeUnavailable, errors.New("lost reply"))
@@ -228,6 +234,7 @@ func TestBrowserToolDoesNotRetryALostReply(t *testing.T) {
 }
 
 func TestCallToolScreensStyleAttributes(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	fake := &fakeCallServer{}
 	filter := NewOutgoingFilter()
 	filter.AddSecrets(sprint5ScreeningValue)
@@ -249,6 +256,7 @@ func TestCallToolScreensStyleAttributes(t *testing.T) {
 }
 
 func TestPreviewLostReply(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	for _, tc := range []struct {
 		name     string
 		clicks   []string
@@ -258,6 +266,7 @@ func TestPreviewLostReply(t *testing.T) {
 		{"read", nil, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. This case changes the shared newCallLinkClient setting.
 			fake := &fakeCallServer{answer: func(n int) error {
 				if n == 0 {
 					return connect.NewError(connect.CodeUnavailable, errors.New("lost reply"))

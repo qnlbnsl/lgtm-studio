@@ -17,6 +17,7 @@ import (
 // leading ! or / an ordinary prompt. No character that the program drops can expose a command, and
 // the text that the keeper types holds none of them.
 func TestNativeInputNeverExposesACommand(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"\uFEFF/exit":           "\\/exit",
 		"\u200B!echo hi":        " !echo hi",
@@ -52,6 +53,7 @@ Steps:
 // own in the form in which the pinned program names it, wrapped and with the tag escaped.
 // The unescaped tag and a different body fail the comparison.
 func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
+	t.Parallel()
 	keeper := &nativeTurn{t: newRunnerTurn(1), text: nativeOpening}
 	keeperReturned(t, keeper)
 	escaped := strings.Replace(keeper.prompt.text, `<pasted_content id="ab12">`, `<\pasted_content id="ab12">`, 1)
@@ -68,6 +70,7 @@ func TestNativeOpeningPasteIsTheKeepers(t *testing.T) {
 // holds the literal word and a tag begins and ends as the keeper's own turn, with no turn of the
 // owner.
 func TestInteractiveKeeperOwnsItsOpeningPaste(t *testing.T) {
+	t.Parallel()
 	if !InteractiveHarness(claudeHarness) {
 		t.Skip("the interactive keeper is unavailable on this operating system")
 	}
@@ -99,6 +102,7 @@ func TestInteractiveKeeperOwnsItsOpeningPaste(t *testing.T) {
 // next Prompt, and the queued turn's tool hook does not take it. A message that waits for a turn
 // other than the running one goes back to the server at the next hook.
 func TestNativeSteerDuringAHeldStopStaysWithTheServer(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	h := reviewHookState(f)

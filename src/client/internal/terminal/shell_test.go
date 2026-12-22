@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 // TestMain runs the terminal keeper or the foreground interrupt probe when the test starts them.
@@ -44,13 +46,35 @@ func newTestManager(t *testing.T, state string) *Manager {
 	})
 }
 
-// closeAll ends every terminal of a manager when a test ends.
-func closeAll(t *testing.T, manager *Manager, ids ...string) {
+// openTestShell registers cleanup after the home, state and working folders.
+// Close acknowledges a request before the shell has finished writing history.
+// Remember both process IDs now, since explicit exits can remove the record.
+func openTestShell(t *testing.T, manager *Manager, id, folder string) *Attachment {
+	t.Helper()
+	a, err := manager.Open(t.Context(), id, folder, 80, 24)
+	rec, findErr := manager.find(id)
+	if findErr != nil {
+		t.Fatalf("open %s: %v", id, errors.Join(err, findErr))
+	}
+	var group int
 	t.Cleanup(func() {
-		for _, id := range ids {
-			_ = manager.Close(context.Background(), id)
+		ctx, cancel := context.WithTimeout(context.Background(), testtime.Wait(t, 10*time.Second))
+		defer cancel()
+		_ = manager.Close(ctx, id)
+		for alive(rec.PID) || (group > 1 && alive(-group)) {
+			select {
+			case <-ctx.Done():
+				t.Errorf("terminal %s still has keeper %d or shell group %d", id, rec.PID, group)
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
 		}
 	})
+	group = shellGroup(t, rec.PID)
+	if err != nil {
+		t.Fatalf("open %s: %v", id, err)
+	}
+	return a
 }
 
 // reader collects the events of an attachment.
@@ -81,7 +105,7 @@ func read(a *Attachment) *reader {
 // until waits for output that contains want and returns everything seen so far.
 func (r *reader) until(t *testing.T, want string) string {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(testtime.Wait(t, 10*time.Second))
 	for !strings.Contains(r.seen.String(), want) {
 		select {
 		case event := <-r.events:
@@ -98,7 +122,7 @@ func (r *reader) until(t *testing.T, want string) string {
 // exit waits for the end of the shell and returns its exit code.
 func (r *reader) exit(t *testing.T) int32 {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(testtime.Wait(t, 10*time.Second))
 	for {
 		select {
 		case event := <-r.events:
@@ -119,16 +143,14 @@ func (r *reader) exit(t *testing.T) int32 {
 // COLORTERM, sizes from 10 to 500 columns and 5 to 300 rows, Control and C, and the exit code at
 // the end.
 func TestShellRunsInAPseudoTerminal(t *testing.T) {
+	t.Parallel()
 	manager := newTestManager(t, t.TempDir())
 	folder := t.TempDir()
-	closeAll(t, manager, "t-1")
+
 	if _, err := manager.Open(context.Background(), "t-1", folder, 9, 24); !errors.Is(err, ErrSize) {
 		t.Fatalf("an open with 9 columns returned %v, want ErrSize", err)
 	}
-	attachment, err := manager.Open(context.Background(), "t-1", folder, 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+	attachment := openTestShell(t, manager, "t-1", folder)
 	defer attachment.Close()
 	if attachment.Oldest != 0 {
 		t.Fatalf("a new terminal starts at %d", attachment.Oldest)
@@ -160,10 +182,11 @@ func TestShellRunsInAPseudoTerminal(t *testing.T) {
 	// The foreground process announces readiness only after it can receive the interrupt.
 	write(`"$TERMINAL_TEST_HELPER" --terminal-interrupt-probe; printf 'interrupt-status=%s\n' "$?"` + "\n")
 	out.until(t, "interrupt-ready")
+	limit := testtime.Wait(t, 5*time.Second)
 	started := time.Now()
 	write("\x03")
 	out.until(t, "interrupt-status=130")
-	if time.Since(started) > 5*time.Second {
+	if time.Since(started) > limit {
 		t.Fatal("Control and C did not stop the command")
 	}
 	write("echo after-$((40+2))\n")
@@ -178,9 +201,9 @@ func TestShellRunsInAPseudoTerminal(t *testing.T) {
 // waitGone waits until the machine no longer holds a terminal.
 func waitGone(t *testing.T, manager *Manager, id string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testtime.Wait(t, 10*time.Second))
 	for {
-		_, err := manager.Attach(context.Background(), id, 0)
+		_, err := manager.find(id)
 		if errors.Is(err, ErrNotFound) {
 			return
 		}
@@ -193,15 +216,13 @@ func waitGone(t *testing.T, manager *Manager, id string) {
 
 // TestEightTerminalsAtMost checks the rule "A machine runs at most 8 terminals."
 func TestEightTerminalsAtMost(t *testing.T) {
+	t.Parallel()
 	manager := newTestManager(t, t.TempDir())
 	folder := t.TempDir()
 	ids := []string{"a-1", "a-2", "a-3", "a-4", "a-5", "a-6", "a-7", "a-8", "a-9"}
-	closeAll(t, manager, ids...)
+
 	for _, id := range ids[:8] {
-		attachment, err := manager.Open(context.Background(), id, folder, 80, 24)
-		if err != nil {
-			t.Fatalf("open %s: %v", id, err)
-		}
+		attachment := openTestShell(t, manager, id, folder)
 		_ = attachment.Close()
 	}
 	if _, err := manager.Open(context.Background(), "a-9", folder, 80, 24); !errors.Is(err, ErrLimit) {
@@ -211,10 +232,7 @@ func TestEightTerminalsAtMost(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGone(t, manager, "a-3")
-	attachment, err := manager.Open(context.Background(), "a-9", folder, 80, 24)
-	if err != nil {
-		t.Fatalf("a terminal after a close: %v", err)
-	}
+	attachment := openTestShell(t, manager, "a-9", folder)
 	_ = attachment.Close()
 }
 
@@ -223,13 +241,11 @@ func TestEightTerminalsAtMost(t *testing.T) {
 // shell with its kept output. A newer attachment ends the older one, and nothing of the terminal's
 // bytes is written into the state folder.
 func TestKeeperHoldsTheShellAcrossARestart(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	first := newTestManager(t, state)
-	closeAll(t, first, "r-1")
-	attachment, err := first.Open(context.Background(), "r-1", t.TempDir(), 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
+
+	attachment := openTestShell(t, first, "r-1", t.TempDir())
 	out := read(attachment)
 	_ = attachment.Write([]byte("cd / && echo first-$((2+3))\n"))
 	out.until(t, "first-5")
@@ -261,7 +277,7 @@ func TestKeeperHoldsTheShellAcrossARestart(t *testing.T) {
 		if !errors.Is(err, ErrTaken) {
 			t.Fatalf("the older attachment ended with %v, want ErrTaken", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testtime.Wait(t, 5*time.Second)):
 		t.Fatal("the older attachment was not ended")
 	}
 	latest := read(newest)

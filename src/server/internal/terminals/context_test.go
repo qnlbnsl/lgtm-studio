@@ -11,6 +11,7 @@ import (
 )
 
 func TestOwnerContextIsBoundToTheLiveCallAndReplayed(t *testing.T) {
+	t.Parallel()
 	call := &machinecalls.Long{}
 	old := &machinecalls.Long{}
 	terminal := &live{call: call, synced: true, wake: make(chan struct{})}

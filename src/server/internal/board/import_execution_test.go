@@ -15,16 +15,22 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable", "library", "shared"} {
-		t.Run(scenario, func(t *testing.T) { testImportInventory(t, newFixture(t), scenario) })
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testImportInventory(t, newFixture(t), scenario)
+		})
 	}
 }
 
 func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
+	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "automatic")
 }
 
 func TestSQLiteSharedScreenProgress(t *testing.T) {
+	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "shared")
 }
 
@@ -520,6 +526,7 @@ func testImportInventory(t *testing.T, f *fixture, scenario string) {
 }
 
 func TestImportCapacityBeforeApproval(t *testing.T) {
+	t.Parallel()
 	items := map[int]statementRow{}
 	for i := range 65 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
@@ -538,6 +545,7 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 }
 
 func TestInventoryWithoutScreens(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{"Screens: none", "Screens: None.", "Screens: none (this assignment records no screens)."} {
 		text := "Document the repository.\n" + line
 		if got := inventoryScreens(text); len(got) != 0 {
@@ -561,6 +569,7 @@ func TestInventoryWithoutScreens(t *testing.T) {
 const libraryGoal = "- [components:standalone] Each control has a source and a working demo."
 
 func TestStandaloneComponentInventory(t *testing.T) {
+	t.Parallel()
 	if got := preserveRegistration(importStatement(importscope.Screens), libraryGoal); got != libraryGoal {
 		t.Fatal("the default page minimum survived a library-only selection", got)
 	}
@@ -582,6 +591,7 @@ func TestStandaloneComponentInventory(t *testing.T) {
 }
 
 func TestSQLiteImportStandaloneComponents(t *testing.T) {
+	t.Parallel()
 	testImportInventory(t, personalWorkflow(t), "library")
 }
 

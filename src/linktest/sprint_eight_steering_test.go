@@ -17,6 +17,7 @@ import (
 //
 // Each case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintEightCodexSteering(t *testing.T) {
+	t.Parallel()
 	t.Run("RunningTurn", parallel(testSprintEightCodexSteered))
 	t.Run("WithoutSteering", parallel(testSprintEightCodexHeld))
 }

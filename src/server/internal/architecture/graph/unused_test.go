@@ -11,6 +11,7 @@ import (
 // no other file imports, and that is no entry point, gives one unused-file finding. Entry points,
 // the other files of a used Go package, type declarations and files marked as scripts never do.
 func TestAFileThatNothingUsesIsReported(t *testing.T) {
+	t.Parallel()
 	code := linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE
 	main := scanFile("web/src/main.tsx", code, "tsx", "web", 20)
 	main.Imports = []*linkv1.ArchitectureScanImport{scanImport("./cart", 1, "web/src/cart.ts")}

@@ -20,6 +20,7 @@ func (w *timedWrites) Write(p []byte) (int, error) {
 
 // Claude Code 2.1.322 keeps the Enter key of a long code as text when both arrive in one read.
 func TestAuthorizationCodeEnterIsWrittenAlone(t *testing.T) {
+	t.Parallel()
 	code := bytes.Repeat([]byte("A1b2C3d4"), 11)
 	var w timedWrites
 	if err := writeAuthorizationCode(&w, append(bytes.Clone(code), '\r'), make(chan struct{})); err != nil {
@@ -34,6 +35,7 @@ func TestAuthorizationCodeEnterIsWrittenAlone(t *testing.T) {
 }
 
 func TestAuthorizationCodeEnterIsNotWrittenAfterStop(t *testing.T) {
+	t.Parallel()
 	stop := make(chan struct{})
 	close(stop)
 	var w timedWrites

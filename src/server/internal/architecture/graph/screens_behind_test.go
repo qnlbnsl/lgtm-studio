@@ -16,6 +16,7 @@ import (
 // through one file. Both requests, the code that answers each, the data where they end and the
 // form are behind the screen, and the library is one item instead of 60.
 func TestEverythingBehindAScreenKeepsEveryRequestAheadOfASharedLibrary(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	var orders *linkv1.ArchitectureScanFile
 	for _, f := range scan.Files {
@@ -84,6 +85,7 @@ func TestEverythingBehindAScreenKeepsEveryRequestAheadOfASharedLibrary(t *testin
 // of a screen opens without a walkthrough. The about screen draws two components and makes no
 // request and reads no data, so it has no walkthrough, and both components are behind it.
 func TestAScreenWithoutARequestStillListsItsComponents(t *testing.T) {
+	t.Parallel()
 	scan := shopScan()
 	about := scanFile("web/src/screens/about.tsx", catCode, "tsx", "web", 24)
 	about.Symbols = []*linkv1.ArchitectureScanSymbol{scanSymbol("AboutScreen", "component", 3, 22, true, "The page about the shop.")}

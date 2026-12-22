@@ -21,10 +21,12 @@ import (
 )
 
 func TestImportOpenPencil(t *testing.T) {
+	t.Parallel()
 	checkImportOpenPencil(t, migrated.NewStore(t, "import_pencil", projects.Migrations(), agents.Migrations(), Migrations()))
 }
 
 func TestSQLiteImportOpenPencil(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "import.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 
 // A long turn retains task history without forwarding a final.
 func TestFinishedTasksRemainSilentAndExplorerHandsOffOnce(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "teams_notice_bound"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal("The fixture store could not open.")

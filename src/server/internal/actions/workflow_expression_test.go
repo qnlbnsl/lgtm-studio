@@ -5,6 +5,7 @@ import "testing"
 // An expression that a block of YAML spreads over several lines is evaluated, with its line breaks
 // read as spaces, in a run's name, its concurrency group and its cancel-in-progress.
 func TestExpressionsSpanLineBreaks(t *testing.T) {
+	t.Parallel()
 	values := map[string]any{
 		"github": map[string]any{"event_name": "workflow_dispatch", "ref": "refs/heads/main", "ref_name": "main"},
 		"inputs": map[string]any{"mode": "quick"},

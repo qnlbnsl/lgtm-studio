@@ -10,6 +10,7 @@ import (
 )
 
 func TestRequestAnswerRetainsItsSource(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	lead := f.agent(t, "", levelAsk)
 	for _, decision := range []linkv1.RequestDecision{

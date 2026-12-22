@@ -15,6 +15,7 @@ import (
 )
 
 func TestRevisionTwoReceiptRejectsDuplicateWatermark(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	for want := uint64(1); want <= 2; want++ {
@@ -46,6 +47,7 @@ func TestRevisionTwoReceiptRejectsDuplicateWatermark(t *testing.T) {
 }
 
 func TestRevisionTwoReceiptRunValidatesBeforeTransport(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	f := newRunPeerFixture(t, protocols[0])
 	f.seed(t)
 	path := f.file()
@@ -72,6 +74,7 @@ func TestRevisionTwoReceiptRunValidatesBeforeTransport(t *testing.T) {
 }
 
 func TestRevisionTwoReceiptPruningPreservesDamage(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	requireReceiptPreparation(t, store)
@@ -107,6 +110,7 @@ func TestRevisionTwoReceiptPruningPreservesDamage(t *testing.T) {
 }
 
 func TestRevisionTwoReceiptRejectsResultOnStarted(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	if err := store.Close(); err != nil {
@@ -131,6 +135,7 @@ func TestRevisionTwoReceiptRejectsResultOnStarted(t *testing.T) {
 }
 
 func TestRevisionTwoReceiptFirstDeclineDecision(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	var commits int

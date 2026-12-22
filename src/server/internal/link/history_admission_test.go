@@ -69,6 +69,7 @@ func historyLogCount(log *handshakeLog, msg, id string) int {
 }
 
 func TestAdmissionRaisesHistoryMark(t *testing.T) {
+	t.Parallel()
 	logger, logs := historyLogger()
 	var failAdmission atomic.Bool
 	checked := make(chan int64, 2)
@@ -183,6 +184,7 @@ func TestAdmissionRaisesHistoryMark(t *testing.T) {
 	requireOpenEnd(t, incumbent, connect.CodeAborted, openReplaced, "")
 
 	t.Run("first admission and raised mark exception", func(t *testing.T) {
+		// Serial. The cases share the machine fixture and its state.
 		machine, private := f.register(t, "first history admission")
 		firstRun := fixtureStreamID(t)
 		s := submitHistoryAdmission(t, f, idle, machine.ID, private, firstRun, 5, 8, 12, nil)
@@ -196,6 +198,7 @@ func TestAdmissionRaisesHistoryMark(t *testing.T) {
 }
 
 func TestAdmissionResetsUnreachableHistory(t *testing.T) {
+	t.Parallel()
 	for _, fence := range []string{"pending boundary", "waiting result"} {
 		for _, tc := range []struct {
 			name                                                 string
@@ -215,6 +218,7 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 				continue
 			}
 			t.Run(fence+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				logger, logs := historyLogger()
 				f := newServerStreamFixture(t, handshakeFixtureOptions{logger: logger})
 				f.svc.streaming.options.Commands = f.state
@@ -280,6 +284,7 @@ func TestAdmissionResetsUnreachableHistory(t *testing.T) {
 }
 
 func TestAdmissionResetsOlderClientHistory(t *testing.T) {
+	t.Parallel()
 	logger, logs := historyLogger()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{logger: logger})
 	f.svc.streaming.options.Commands = f.state
@@ -377,6 +382,7 @@ func TestAdmissionResetsOlderClientHistory(t *testing.T) {
 }
 
 func TestHistoryRestoredSurvivesCommandSweep(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "sweep restored command")
 	f.approve(t, m.ID)

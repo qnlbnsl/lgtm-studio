@@ -15,6 +15,7 @@ import (
 // The two checks share one project, because H2 reads what H1 recorded. A real client, a lead and
 // two recorded revisions take more than 20 seconds on a loaded host.
 func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
+	t.Parallel()
 	f := newRestHFixture(t)
 	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{
 		linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD: {{
@@ -29,6 +30,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 	var second *webv1.MockupState
 
 	t.Run("H1", func(t *testing.T) {
+		// Serial. The cases change files in the same directory.
 		restHCopy(t, "screens", worktree, restHMockFolder)
 		first := sprintNineCommit(t, worktree, "Draw Home and Settings")
 		f.writeArguments(t, start, "mocks-1", restHMocks(first))
@@ -98,6 +100,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 	}
 
 	t.Run("H2", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (f, project).
 		home, settings := restHScreen(second, "home"), restHScreen(second, "settings")
 		if home.GetKind() != webv1.ScreenKind_SCREEN_KIND_PHONE || settings.GetKind() != webv1.ScreenKind_SCREEN_KIND_DESKTOP {
 			t.Errorf("Home opens at %s and Settings at %s, want a phone and a desktop.", home.GetKind(), settings.GetKind())
@@ -152,6 +155,7 @@ func TestStageTwoRestHMockupsRecordedAndRead(t *testing.T) {
 // shows under the comment, and the approved design moves the project to Plan with the lead's notice.
 // A real client, a lead, a record and two replies take more than 20 seconds on a loaded host.
 func TestStageTwoRestHApprovalAndFeedback(t *testing.T) {
+	t.Parallel()
 	f := newRestHFixture(t)
 	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{
 		linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD: {{

@@ -14,6 +14,7 @@ import (
 // where a repository's design file lives. A save of Files there is still refused, and a design
 // save still needs the content that the editor read.
 func TestDesignFileSaveWritesBinaryIntoTheMainCheckout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	main := f.open(t, f.main)
 	if !main.ReadOnly {

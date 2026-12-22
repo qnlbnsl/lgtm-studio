@@ -61,6 +61,7 @@ func (f *fixture) scheduled(t *testing.T, branch string) string {
 }
 
 func TestFullRunSchedule(t *testing.T) {
+	t.Parallel()
 	f := newFullFixture(t, `{"full_run":"scheduled","interval_hours":1,"suites":[{"key":"unit","kind":"go"}]}`)
 	settings := getPresetSettings(t, f)
 	if settings.FullRun != "scheduled" || settings.IntervalHours != 1 {
@@ -84,6 +85,7 @@ func TestFullRunSchedule(t *testing.T) {
 }
 
 func TestFullRunGatesProjectMerge(t *testing.T) {
+	t.Parallel()
 	f := newFullFixture(t, `{"full_run":"before_merge","suites":[{"key":"unit","kind":"go"}]}`)
 	runner := f.addMachine(t, "runner", "Linux", "amd64", true)
 	service := projects.NewService(f.store, nil, f.part.registry, f.commands, nil, t.Context())
@@ -196,6 +198,7 @@ VALUES ($1,'main',$2,'previous',clock_timestamp())`, f.repository, f.project); e
 }
 
 func TestFullRunIndexGapsAndMergeCount(t *testing.T) {
+	t.Parallel()
 	const definition = `{"suites":[{"key":"unit","kind":"go","index":[{"paths":["a.go"],"items":["pkg TestA"]}]}]}`
 	f := newFullFixture(t, definition)
 	f.scheduled(t, "")

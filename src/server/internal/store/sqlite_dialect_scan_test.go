@@ -16,6 +16,7 @@ import (
 // EXPLAIN asks SQLite to resolve the SQL without executing the statements.
 // The service integration tests exercise dynamically composed queries.
 func TestSQLiteServerQueries(t *testing.T) {
+	t.Parallel()
 	db := openLocalDB(t, filepath.Join(t.TempDir(), "queries.db"))
 	if err := db.Migrate(t.Context(), sqliteParts(t)...); err != nil {
 		t.Fatal(err)

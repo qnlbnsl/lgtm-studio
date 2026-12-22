@@ -22,6 +22,7 @@ import (
 // A lead lowered to that level lowers a Codex worker to Read only, the next level that Codex
 // offers, so no agent runs above its lead's level. Claude Code keeps the level.
 func TestCodexIsNeverAtAskBeforeEveryChange(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 32)
 	lead := f.leadReport
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")
@@ -94,6 +95,7 @@ func TestCodexIsNeverAtAskBeforeEveryChange(t *testing.T) {
 // already at "Ask before every change". No agent is above its immediate lead in its stored or
 // requested level, in its effective level, or in the level that SetLevel sends to its harness.
 func TestEachLeadsLevelBoundsItsOwnWorkers(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")
@@ -149,6 +151,7 @@ func TestEachLeadsLevelBoundsItsOwnWorkers(t *testing.T) {
 // command expires is stopped. A later raising of the project lead does not cancel a worker's
 // outstanding lowering, and no worker widens without its own request.
 func TestALeadSettlesItsLoweringAfterItsWorkers(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
 	f.selectionDescription(t, "claude", map[string][]string{"sonnet": {"medium"}}, "sonnet")

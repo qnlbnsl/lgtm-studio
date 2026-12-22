@@ -24,6 +24,7 @@ type golden struct {
 
 // The mock server reads the same file, so the two estimators agree.
 func TestEstimateMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../contracts/testdata/import-estimates.json")
 	if err != nil {
 		t.Fatal(err)

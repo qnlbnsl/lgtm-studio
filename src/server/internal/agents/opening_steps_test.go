@@ -13,6 +13,7 @@ import (
 // the lead heard after it apart from the goal, with the phase's name. The window and a single save
 // both carry them, and the window counts their bytes.
 func TestLeadFirstItemKeepsStepsApart(t *testing.T) {
+	t.Parallel()
 	f := newLeadRecordsFixture(t)
 	machineID := f.machine(t)
 	f.saveChoice(t, machineID)

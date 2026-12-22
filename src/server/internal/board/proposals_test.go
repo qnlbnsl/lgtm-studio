@@ -25,6 +25,7 @@ func (f *fixture) decideProposals(revision uint32, accept, drop []uint32) error 
 }
 
 func TestProposalRequiresRationale(t *testing.T) {
+	t.Parallel()
 	for _, edit := range []func(*linkv1.StatementSpec){
 		func(s *linkv1.StatementSpec) { s.CanDefer = nil },
 		func(s *linkv1.StatementSpec) { s.Exclusion = true },
@@ -40,6 +41,7 @@ func TestProposalRequiresRationale(t *testing.T) {
 }
 
 func TestProposalDecisionSurvivesReopenAndFreshReviewer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	_, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
 		{Text: "Export reports."}, addition("Add another approval."), addition("Archive reports."),
@@ -139,6 +141,7 @@ func TestProposalDecisionSurvivesReopenAndFreshReviewer(t *testing.T) {
 }
 
 func TestProposalAfterAgreementNeedsFreshDecision(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.plan(lead, "Baseline").GetSprintId()
 	_, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
@@ -195,6 +198,7 @@ func TestProposalAfterAgreementNeedsFreshDecision(t *testing.T) {
 }
 
 func TestProposalScopePages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	req := &linkv1.WriteEndResultRequest{}
 	for n := 1; n <= 40; n++ {

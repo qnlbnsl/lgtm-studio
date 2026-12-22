@@ -194,6 +194,7 @@ func code(err error) connect.Code {
 // breakdown, updates its evidence at the fourth round, and lists, dismisses, reopens and applies
 // it for one repository and for all repositories.
 func TestUsageFindings(t *testing.T) {
+	t.Parallel()
 	f := newFindingsFixture(t)
 	alpha := f.seedAgent(t, "claude", "Alpha")
 	beta := f.seedAgent(t, "claude", "Beta")
@@ -382,6 +383,7 @@ func TestUsageFindings(t *testing.T) {
 // automated round. A series whose third round waited for the owner, under the guardrail or the
 // workflow's approval rule, records no finding, so an applied rule does not propose itself again.
 func TestUsageFindingCountsAutomatedRounds(t *testing.T) {
+	t.Parallel()
 	f := newFindingsFixture(t)
 	alpha := f.seedAgent(t, "claude", "Alpha")
 	opened := time.Now().Add(-6 * time.Hour).UTC().Truncate(time.Second)
@@ -418,6 +420,7 @@ func TestUsageFindingCountsAutomatedRounds(t *testing.T) {
 // task that the lead added and a reviewer worked before the first round opened, and still leaves
 // out the reviewer's turns from before the task existed.
 func TestUsageFindingEvidenceBeforeTheFirstRound(t *testing.T) {
+	t.Parallel()
 	f := newFindingsFixture(t)
 	alpha := f.seedAgent(t, "claude", "Alpha")
 	opened := time.Now().Add(-6 * time.Hour).UTC().Truncate(time.Second)
@@ -450,6 +453,7 @@ func TestUsageFindingEvidenceBeforeTheFirstRound(t *testing.T) {
 // TestFindingRefusalsAreStatements checks that the refusals of an owner's action on a finding state
 // the finding's state and instruct no one.
 func TestFindingRefusalsAreStatements(t *testing.T) {
+	t.Parallel()
 	for err, want := range map[error]string{
 		errFindingDismissd: "The finding is dismissed, so its guardrail is not applied.",
 		errFindingApplied:  "The finding's guardrail is applied, so the finding is not dismissed.",

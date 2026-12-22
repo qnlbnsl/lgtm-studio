@@ -20,6 +20,7 @@ import (
 )
 
 func TestLeadOutputText(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	item := recordsID(t)
 	prefix := strings.Repeat("a", 16383)
@@ -69,6 +70,7 @@ func TestLeadOutputText(t *testing.T) {
 }
 
 func TestLeadOutputIdentity(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	a, b := recordsID(t), recordsID(t)
 	at := f.apply(t, f.machine, textOutput(a, 9, "missing"))
@@ -157,6 +159,7 @@ FROM agents WHERE id = $1`, f.agentID) {
 }
 
 func TestLeadOutputToolAndNote(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	f := newThreadOutputFixture(t)
 	var logs bytes.Buffer
 	previous := slog.Default()
@@ -214,6 +217,7 @@ func TestLeadOutputToolAndNote(t *testing.T) {
 // identity and a gap note each need one number, and a full counter refuses the report with the
 // fixed error before it submits a wrapped value. The write rolls back at both boundaries.
 func TestLeadOutputItemNumberCapacity(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	known := recordsID(t)
 	f.apply(t, f.machine, textOutput(known, 0, "A"))

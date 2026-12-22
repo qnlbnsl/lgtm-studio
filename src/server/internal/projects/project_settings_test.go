@@ -79,6 +79,7 @@ func runProjectCall[Req, Res any](ctx context.Context, call func(context.Context
 // branch and a worktree of their own, made from the merge target, while the repository's agent
 // holds the main checkout.
 func TestProjectsInWorktrees(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -112,12 +113,14 @@ SELECT EXISTS (
 		t.Error("The repository agent must start in the main checkout itself, with the repository's tool set.")
 	}
 	t.Run("SecondRepositoryAgentRefused", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		before := f.snapshot(t)
 		requireOperationRefusal(t, runCreateProject(t.Context(), s, repositoryMsg, "repository-agent-again"),
 			connect.CodeAlreadyExists, settingsHasAgent)
 		f.requireUnchanged(t, before)
 	})
 	t.Run("RepositoryProjectTakesNoMergeTarget", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := proto.CloneOf(repositoryMsg)
 		msg.MergeTarget = new("main")
 		requireOperationRefusal(t, runCreateProject(t.Context(), s, msg, "repository-target"),
@@ -143,6 +146,7 @@ SELECT EXISTS (
 	}
 
 	t.Run("MergeTargetIsTheStartPoint", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := createProjectRequest(f.machine, repo)
 		msg.MergeTarget = new("release/1")
 		// A project carries only an open line of its repository's plan, so the line comes first.
@@ -176,6 +180,7 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 		}
 	})
 	t.Run("InvalidMergeTarget", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		for _, target := range []string{"a..b", "", strings.Repeat("b", 256)} {
 			msg := createProjectRequest(f.machine, repo)
 			msg.MergeTarget = new(target)
@@ -186,6 +191,7 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 		}
 	})
 	t.Run("UnusableMainBranch", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		// The main branch comes from the folder's facts. A work project without a target of its
 		// own takes it as its merge target and its lead's start point.
 		defer execProjectMigrationSQL(t, f.observer, "UPDATE repositories SET main_branch = 'main' WHERE id = $1", repo)
@@ -198,6 +204,7 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 		}
 	})
 	t.Run("InvalidKindAndPlanLine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		kind := createProjectRequest(f.machine, repo)
 		kind.Kind = webv1.ProjectKind(7)
 		line := createProjectRequest(f.machine, repo)
@@ -211,6 +218,7 @@ SELECT EXISTS (SELECT FROM (SELECT topic, key FROM feed ORDER BY position DESC L
 
 // TestProjectSettingsAndArchive checks UpdateProject and ArchiveProject with their refusals.
 func TestProjectSettingsAndArchive(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -227,6 +235,7 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 	branch := wantProjectBranch(createName, work.GetProjectId())
 
 	t.Run("UpdateMergeTarget", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := &webv1.UpdateProjectRequest{ProjectId: work.GetProjectId(), MergeTarget: "develop"}
 		requireOperationRefusal(t, runProjectCall(t.Context(), s.UpdateProject, msg), connect.CodeInvalidArgument)
 		result := runProjectCall(t.Context(), s.UpdateProject, msg, "update-develop")
@@ -247,6 +256,7 @@ func TestProjectSettingsAndArchive(t *testing.T) {
 	// The reply carries the project's merge, as the watch does (m10 of the conformance review of
 	// repositories in full).
 	t.Run("UpdateReplyCarriesTheMerge", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		execProjectMigrationSQL(t, f.observer, `
 INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1, 'waiting', 'develop', now())`, work.GetProjectId())
 		defer execProjectMigrationSQL(t, f.observer, "DELETE FROM project_merges WHERE project_id = $1", work.GetProjectId())
@@ -258,6 +268,7 @@ INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1,
 		}
 	})
 	t.Run("UpdateRefusals", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		for _, tc := range []struct {
 			msg      *webv1.UpdateProjectRequest
 			code     connect.Code
@@ -273,6 +284,7 @@ INSERT INTO project_merges (project_id, state, target, requested_at) VALUES ($1,
 		}
 	})
 	t.Run("Archive", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := &webv1.ArchiveProjectRequest{ProjectId: work.GetProjectId()}
 		execProjectMigrationSQL(t, f.observer, "INSERT INTO agents (id, project_id, state) VALUES ($1, $2, 'idle'), ($3, $2, 'failed')",
 			work.GetLeadAgentId(), work.GetProjectId(), projectMigrationID(t))
@@ -320,6 +332,7 @@ FROM projects p WHERE p.id = $1`, work.GetProjectId()) {
 	// An import project is archived and restored like a work project. Archiving one that never
 	// finished releases the pending import state, and restoring one beside a live import is refused.
 	t.Run("ImportArchiveAndRestore", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		execProjectMigrationSQL(t, f.observer, "CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)")
 		first := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "settings-import-first"))
 		second := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "settings-import-second"))

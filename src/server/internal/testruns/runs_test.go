@@ -240,6 +240,7 @@ const goDefinition = `{"suites":[{"key":"unit","kind":"go","needs":{"tools":["go
 // machine fits" with its need, the other leg is listed and run as one part on the lister, and the
 // run's end reaches the agent.
 func TestRunToNotice(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_flow")
 	runnerID := f.addMachine(t, "runner", "Linux", "amd64", true)
 	data := []byte(strings.Repeat("source", 1000))
@@ -349,6 +350,7 @@ func TestRunToNotice(t *testing.T) {
 // TestChecksBeforeFullRuns proves rule 40: a queued job of a check goes before a queued job of a
 // full run, even when the full run is older.
 func TestChecksBeforeFullRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_order")
 	runnerID := f.addMachine(t, "runner", "Linux", "amd64", true)
 	data := []byte("source")
@@ -391,6 +393,7 @@ VALUES ($1, $2, 'full', 2, $3, false, 6, $4, $5, $6, false, 'queued', clock_time
 // Tool calls run inside a savepoint. The agent must see a refusal while the
 // owner gets one proposal, even if a later call submits the same tree again.
 func TestFirstToolSubmissionKeepsProposal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_first_submission")
 	tree := strings.Repeat("b", 40)
 	data := []byte("source")

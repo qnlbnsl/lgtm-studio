@@ -16,6 +16,7 @@ var wantSprintCLeadTools = []string{"start_review_round", "close_review_round"}
 // TestSprintCToolRequests checks that the review rounds' tools and the findings of finish_task turn
 // their arguments into the typed requests of the contract.
 func TestSprintCToolRequests(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		arguments string
@@ -84,6 +85,7 @@ func TestSprintCToolRequests(t *testing.T) {
 // TestSprintCToolSchemas checks that the schemas offer the arguments of sprint C under the
 // contract's names, with the design's limits on a finding.
 func TestSprintCToolSchemas(t *testing.T) {
+	t.Parallel()
 	schemas := map[string]map[string]any{}
 	for _, definition := range toolDefinitions() {
 		name, _ := definition["name"].(string)
@@ -127,6 +129,7 @@ func TestSprintCToolSchemas(t *testing.T) {
 // a worker does not, and that a lead's call of each reaches the link as its typed arm and its result
 // reaches the agent under the contract's names with words for the enumerations.
 func TestSprintCToolSets(t *testing.T) {
+	t.Parallel()
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_StartReviewRound{StartReviewRound: &linkv1.StartReviewRoundResult{
 			SeriesId: "r-1", Round: 4, Mode: linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_AND_MAJORS}}},
@@ -199,6 +202,7 @@ func TestSprintCToolSets(t *testing.T) {
 }
 
 func TestPlanReviewToolResult(t *testing.T) {
+	t.Parallel()
 	round := &linkv1.StartReviewRoundResult{
 		SeriesId: "r-2", Round: 2, Mode: linkv1.ReviewRoundMode_REVIEW_ROUND_MODE_BLOCKERS_ONLY,
 		PlanBytes: proto.Uint32(2049), PlanGrowthWarning: proto.Bool(true),
@@ -220,6 +224,7 @@ func TestPlanReviewToolResult(t *testing.T) {
 
 // TestCodexApprovesSprintCTools checks that a Codex lead's call of a new tool is approved.
 func TestCodexApprovesSprintCTools(t *testing.T) {
+	t.Parallel()
 	for _, tool := range wantSprintCLeadTools {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})

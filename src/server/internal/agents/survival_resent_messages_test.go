@@ -22,6 +22,7 @@ import (
 // Each begins with the line that says it may be a repeat, as one input with its whole message: the
 // large message keeps its last bytes, and the server's line comes on top of the size limit.
 func TestAutomaticResumeResendsLargeMessages(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	const ending = "Wait for my approval before making the change."

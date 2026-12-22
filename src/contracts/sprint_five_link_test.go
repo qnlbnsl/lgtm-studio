@@ -112,7 +112,9 @@ func linkV3RawRoundTrip(t *testing.T, env linkV3Envelope, arm linkV3Arm, payload
 }
 
 func TestSprintFiveLinkSchema(t *testing.T) {
+	t.Parallel()
 	t.Run("revision", func(t *testing.T) {
+		t.Parallel()
 		raw, err := os.ReadFile(frozenRecord)
 		if err != nil {
 			t.Fatal(err)
@@ -134,6 +136,7 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("descriptions", func(t *testing.T) {
+		t.Parallel()
 		matchDescription(t, "testdata/golden/link-agents.txt")
 	})
 
@@ -147,6 +150,7 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 	} {
 		for _, arm := range row.arms {
 			t.Run(arm.message, func(t *testing.T) {
+				t.Parallel()
 				// Look up the arm first so a revision 2 build fails on the missing field.
 				linkV3ArmField(t, newMessage(t, linkV3Package+row.env.inner), row.env.oneof, arm)
 				for _, example := range examples[arm.name] {
@@ -164,6 +168,7 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 	}
 
 	t.Run("optional strings", func(t *testing.T) {
+		t.Parallel()
 		for _, example := range []struct {
 			env    linkV3Envelope
 			arm    linkV3Arm
@@ -177,6 +182,7 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 			{linkV3Event, linkV3Arm{"facts", "Facts", 10}, `os: "Linux" cores: 1`, []string{"repository_root"}},
 		} {
 			t.Run(example.arm.message, func(t *testing.T) {
+				t.Parallel()
 				linkV3ArmField(t, newMessage(t, linkV3Package+example.env.inner), example.env.oneof, example.arm)
 				payload := fixtureMessage(t, linkV3Package+example.arm.message, example.body)
 				absent := linkV3RawRoundTrip(t, example.env, example.arm, payload)
@@ -201,6 +207,7 @@ func TestSprintFiveLinkSchema(t *testing.T) {
 		}
 	})
 	t.Run("unassigned tags", func(t *testing.T) {
+		t.Parallel()
 		for _, row := range []struct {
 			env  linkV3Envelope
 			free []protowire.Number
@@ -297,6 +304,7 @@ func linkV3Inventory(count int) string {
 }
 
 func TestSprintFiveLinkBudgets(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("testdata/link-v3-limits.json")
 	if err != nil {
 		t.Fatal(err)
@@ -327,6 +335,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 	} {
 		for _, arm := range row.arms {
 			t.Run(arm.message, func(t *testing.T) {
+				t.Parallel()
 				linkV3ArmField(t, newMessage(t, linkV3Package+row.env.inner), row.env.oneof, arm)
 				for _, example := range examples[arm.name] {
 					payload := fixtureMessage(t, linkV3Package+arm.message, example.text)
@@ -341,6 +350,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 	}
 
 	t.Run("facts root", func(t *testing.T) {
+		t.Parallel()
 		arm := linkV3Arm{"facts", "Facts", 10}
 		for _, tc := range []struct {
 			limit uint32
@@ -358,6 +368,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 		}
 	})
 	t.Run("nested description", func(t *testing.T) {
+		t.Parallel()
 		arm := linkV3Reports[5]
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Event"), "report", arm)
 		nestedCap := limits["harness_description_bytes"]
@@ -382,6 +393,7 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 		}
 	})
 	t.Run("independent envelope caps", func(t *testing.T) {
+		t.Parallel()
 		arm := linkV3Reports[2]
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Event"), "report", arm)
 		payload := fixtureMessage(t, linkV3Package+arm.message, examples[arm.name][0].text)
@@ -404,9 +416,11 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 		}
 	})
 	t.Run("field boundaries", func(t *testing.T) {
+		t.Parallel()
 		linkV3FieldBoundaries(t, limits)
 	})
 	t.Run("joined repository path", func(t *testing.T) {
+		t.Parallel()
 		arm := linkV3Actions[5]
 		linkV3ArmField(t, newMessage(t, linkV3Package+"Command"), "action", arm)
 		payload := fixtureMessage(t, linkV3Package+arm.message, examples[arm.name][0].text)
@@ -425,12 +439,15 @@ func TestSprintFiveLinkBudgets(t *testing.T) {
 		}
 	})
 	t.Run("multibyte output", func(t *testing.T) {
+		t.Parallel()
 		linkV3TextBoundaries(t, limits)
 	})
 	t.Run("inventory correlations", func(t *testing.T) {
+		t.Parallel()
 		linkV3InventoryBoundaries(t, limits["held_agent_starts"])
 	})
 	t.Run("size rules", func(t *testing.T) {
+		t.Parallel()
 		linkV3SizeRules(t)
 	})
 }
@@ -475,6 +492,7 @@ func linkV3FieldBoundaries(t *testing.T, limits map[string]int) {
 		{"OutputNote", "subject", "note_bytes", ""},
 	} {
 		t.Run(row.message+"."+row.field, func(t *testing.T) {
+			t.Parallel()
 			msg := newMessage(t, linkV3Package+row.message)
 			field := messageField(t, msg, row.field)
 			limit := limits[row.limit]
@@ -510,6 +528,7 @@ func linkV3TextBoundaries(t *testing.T, limits map[string]int) {
 			[]uint64{0, 16384, 0}, []string{linkV3Item, linkV3Item, linkV3Start}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			var joined strings.Builder
 			for i, text := range row.pieces {
 				arm := linkV3Reports[2]
@@ -557,6 +576,7 @@ func linkV3InventoryBoundaries(t *testing.T, max int) {
 		{"invalid producer", strings.Replace(full, linkV3Run, "not a UUID", 1), false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			payload := fixtureMessage(t, linkV3Package+arm.message, row.data)
 			got := linkV3RawRoundTrip(t, linkV3Event, arm, payload)
 			if valid := linkV3InventoryFixtureIsValid(t, got, max); valid != row.valid {
@@ -589,7 +609,9 @@ func linkV3InventoryFixtureIsValid(t *testing.T, got protoreflect.Message, max i
 }
 
 func TestSprintFiveLinkRules(t *testing.T) {
+	t.Parallel()
 	t.Run("lost Welcome", func(t *testing.T) {
+		t.Parallel()
 		open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))
 		const carryover = "After a reset, when its Welcome is lost, the server carries the pending first-frame wait to the succeeding stream until it has received a qualifying client frame after that stream's Welcome. SetState retains its standing exception."
 		if !strings.Contains(open, carryover) {
@@ -629,6 +651,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 			`original key[^.]*subsequent matching report|late report[^.]*open or unknown[^.]*retained`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			lines := readLines(t, row.source)
 			unit := "minutes"
 			if row.name == "MakeRepository" {
@@ -648,6 +671,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 	}
 
 	t.Run("settlement and folder release", func(t *testing.T) {
+		t.Parallel()
 		commands := normalize(readLines(t, "commands.proto"))
 		agents := normalize(readLines(t, "agents.proto"))
 		requireWrittenRules(t, "start settlement", commands+" "+agents, [][2]string{
@@ -682,6 +706,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		})
 	})
 	t.Run("checkout and reports", func(t *testing.T) {
+		t.Parallel()
 		agents := readLines(t, "agents.proto")
 		agentText := normalize(agents)
 		requireWrittenRules(t, "StartAgent", normalize(commentBefore(t, agents, "message StartAgent {")), [][2]string{
@@ -730,6 +755,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		})
 	})
 	t.Run("fresh inventory", func(t *testing.T) {
+		t.Parallel()
 		agents := readLines(t, "agents.proto")
 		inventory := normalize(commentBefore(t, agents, "message AgentStarts {"))
 		requireWrittenRules(t, "AgentStarts", inventory, [][2]string{
@@ -760,6 +786,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		})
 	})
 	t.Run("first-turn report order", func(t *testing.T) {
+		t.Parallel()
 		agents := readLines(t, "agents.proto")
 		started := normalize(commentBefore(t, agents, "message AgentStarted {"))
 		requireWrittenRules(t, "AgentStarted", started, [][2]string{
@@ -793,6 +820,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		}
 	})
 	t.Run("output rules", func(t *testing.T) {
+		t.Parallel()
 		agentText := normalize(readLines(t, "agents.proto"))
 		requireWrittenRules(t, "thread output", agentText, [][2]string{
 			{"the client numbers output before TurnEnded and AgentEnded and buffers evidence before the command result",
@@ -826,6 +854,7 @@ func TestSprintFiveLinkRules(t *testing.T) {
 		})
 	})
 	t.Run("repository evidence", func(t *testing.T) {
+		t.Parallel()
 		folders := normalize(readLines(t, "folders.proto"))
 		requireWrittenRules(t, "repository creation", folders, [][2]string{
 			{"the client compares the expected root to the opened configured root before mutation",

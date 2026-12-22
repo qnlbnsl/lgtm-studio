@@ -34,6 +34,7 @@ func (f *fixture) teams(projectID string) []*webv1.Team {
 // and none of its tasks is queued or claimed; its channel is archived, and its sprint returns to
 // the project lead's team.
 func TestTeams(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.write("The stand-in columns could not be added", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -160,6 +161,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 }
 
 func TestReplacementTeamKeepsName(t *testing.T) {
+	t.Parallel()
 	if len(kindsOf("explorer")) != 0 {
 		t.Fatal("explorers must not take board work")
 	}

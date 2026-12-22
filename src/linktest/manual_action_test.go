@@ -47,6 +47,7 @@ func (f *restFFixture) approveWorkflow(t *testing.T, project, repository, path s
 // Exercise the real manual dispatch, local artifact server and step log reader.
 // This fixture uses no remote actions and no account.
 func TestManualActionApprovalAndArtifacts(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	const path = ".github/workflows/manual.yml"

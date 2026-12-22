@@ -12,12 +12,14 @@ import (
 )
 
 func TestReviewFreshFirstRunSettingsWrite(t *testing.T) {
+	t.Parallel()
 	for _, filled := range []bool{false, true} {
 		name := "empty"
 		if filled {
 			name = "existing-lead-default"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s, db := fixture(t)
 			if filled {
 				save(t, s, "lead", serviceScope(), emptyLead())

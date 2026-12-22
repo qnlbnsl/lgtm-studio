@@ -49,10 +49,11 @@ type ackGate struct {
 // This test is one ordered flow that stops and restarts the server three times. It took 35 to 37 seconds alone with
 // the race detector on 2026-11-29, because each restart opens the database, migrates it and reaches the vault again.
 func TestLinkOutboxReplayAfterServerFailure(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	var activeGate atomic.Pointer[ackGate]
 	serverLog := &diagnostics{marker: unknownMarker}
-	server := servertest.Start(t, servertest.Options{
+	server := startPairedServer(t, servertest.Options{
 		Password: fixturePassword,
 		Log:      serverLog,
 		LinkSeams: servertest.LinkSeams{
@@ -364,7 +365,7 @@ func checkPending(t *testing.T, logs *diagnostics, pending []pendingReport, base
 
 func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, opts clienttest.Options, id string, base, current uint64, inventories []uint64, logs *diagnostics) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	stream := server.Link().Open(ctx)
 	defer stream.CloseRequest()
@@ -446,13 +447,14 @@ func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, 
 }
 
 func TestLinkRevisionOneRefusal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	testRevisionOneRefusal(t)
 }
 
 func testRevisionOneRefusal(t *testing.T) {
 	t.Helper()
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	opts := newClient(t, new(diagnostics))
 	id := join(t, server.Clients(t), opts, server.URL)
 	db := openObserver(t, server)
@@ -460,7 +462,7 @@ func testRevisionOneRefusal(t *testing.T) {
 	execute(t, db, "INSERT INTO link_machines (machine_id, event_mark) VALUES ($1, $2)", id, priorMark)
 	priorGeneration := scalar[uint64](t, db, "SELECT stream_generation FROM link_machines WHERE machine_id=$1", id)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	stream := server.Link().Open(ctx)
 	defer stream.CloseRequest()
@@ -490,8 +492,9 @@ func testRevisionOneRefusal(t *testing.T) {
 // Proof after the Challenge verified, and requires the revision refusal with
 // no change to admission or event state. A revision 5 control is admitted.
 func TestLinkRevisionTwoRefusal(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	opts := newClient(t, new(diagnostics))
 	id := join(t, server.Clients(t), opts, server.URL)
 	db := openObserver(t, server)
@@ -508,7 +511,7 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 		t.Fatal("The refused revision 2 stream changed admission or event state.")
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 	stream := server.Link().Open(ctx)
 	defer stream.CloseRequest()

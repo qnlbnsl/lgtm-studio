@@ -15,10 +15,12 @@ import (
 )
 
 func TestAsYouGoSuites(t *testing.T) {
+	t.Parallel()
 	checkDeferredSuites(t, newFixture(t, "go_suites"))
 }
 
 func TestSQLiteAsYouGoSuites(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "suites.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +121,7 @@ func checkDeferredSuites(t *testing.T, f *fixture) {
 }
 
 func TestDeferredProposals(t *testing.T) {
+	t.Parallel()
 	for name, check := range map[string]func(*testing.T, *fixture){
 		"unit_first":      func(t *testing.T, f *fixture) { checkCompetingSuites(t, f, "unit") },
 		"lint_first":      func(t *testing.T, f *fixture) { checkCompetingSuites(t, f, "lint") },
@@ -132,7 +135,9 @@ func TestDeferredProposals(t *testing.T) {
 		"byte_limit":      checkDeferredByteLimit,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			t.Run("SQLite", func(t *testing.T) {
+				t.Parallel()
 				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "suites.db"))
 				if err != nil {
 					t.Fatal(err)

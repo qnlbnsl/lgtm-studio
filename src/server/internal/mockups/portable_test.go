@@ -20,6 +20,7 @@ import (
 )
 
 func TestPortableInteractiveImport(t *testing.T) {
+	t.Parallel()
 	head := strings.Repeat("d", 40)
 	original := &link.RecordMocksRequest{Commit: head, Note: "private", Screens: []*link.MockScreenRecord{{Id: "one", Name: "Phone", Kind: link.ScreenKind_SCREEN_KIND_PHONE, Path: "design/main.html", States: []*link.MockStateRecord{{Name: "Open", Path: "design/open.html"}}}}, Components: []*link.MockComponentRecord{{Id: "button", Name: "Button", Real: true, DemoPath: "design/button.html", SourcePath: "src/button.tsx", ScreenIds: []string{"one"}}}}
 	data, err := portableIndex(nil, original)
@@ -40,10 +41,12 @@ type portableMachine struct{ designMachineFunc }
 func (portableMachine) Online(string) bool { return true }
 
 func TestPortableComponentRestore(t *testing.T) {
+	t.Parallel()
 	checkPortableComponentRestore(t, migrated.NewStore(t, "portable_components", agents.Migrations(), projects.Migrations(), board.Migrations(), Migrations()))
 }
 
 func TestSQLitePortableComponentRestore(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "portable.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +67,7 @@ func checkPortableComponentRestore(t *testing.T, db *store.Store) {
 	}
 	for _, repo := range []string{"library", "drawing"} {
 		t.Run(repo, func(t *testing.T) {
+			// Serial. Both repositories use the same restore database.
 			ctx := t.Context()
 			if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 				if _, err := tx.Exec(ctx, `INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ($1,$1,'main',true)`, repo); err != nil {

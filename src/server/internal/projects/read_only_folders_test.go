@@ -4,6 +4,7 @@ import "testing"
 
 // TestCleanReadOnlyFolder checks the forms of rules 51a and 51b of part 12 without a database.
 func TestCleanReadOnlyFolder(t *testing.T) {
+	t.Parallel()
 	for folder, want := range map[string]string{
 		"~/.cargo":       "~/.cargo",
 		"~/.cargo/":      "~/.cargo",

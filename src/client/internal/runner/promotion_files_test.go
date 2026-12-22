@@ -74,6 +74,7 @@ func requirePromotionImage(t *testing.T, dir, path string, data []byte, mode os.
 }
 
 func TestPromotionFilesTransferAndReplay(t *testing.T) {
+	t.Parallel()
 	f, target, edits := promotionTree(t)
 	ctx := t.Context()
 	putPromotionFile(t, f.lead, "owner", []byte("staged"), 0o644)
@@ -121,11 +122,13 @@ func TestPromotionFilesTransferAndReplay(t *testing.T) {
 }
 
 func TestPromotionFilesPreflightConflicts(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{
 		"owner", "permissions", "staged", "assumed", "head", "ignored", "target",
 		"target staged", "target head", "hard link", "link", "nested", "wrong project",
 	} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			f, target, edits := promotionTree(t)
 			ctx := t.Context()
 			switch reason {
@@ -176,6 +179,7 @@ func TestPromotionFilesPreflightConflicts(t *testing.T) {
 }
 
 func TestPromotionFilesSHA256ModeChange(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	f.lead = filepath.Join(filepath.Dir(f.lead), "sha256")
 	if err := os.Mkdir(f.lead, 0o700); err != nil {
@@ -201,8 +205,10 @@ func TestPromotionFilesSHA256ModeChange(t *testing.T) {
 }
 
 func TestPromotionFilesLateConflict(t *testing.T) {
+	t.Parallel()
 	for _, side := range []string{"source", "target"} {
 		t.Run(side, func(t *testing.T) {
+			t.Parallel()
 			f, target, edits := promotionTree(t)
 			ctx := t.Context()
 			if err := stagePromotion(ctx, f.lead, target, edits); err != nil {
@@ -227,6 +233,7 @@ func TestPromotionFilesLateConflict(t *testing.T) {
 }
 
 func TestPromotionFilesPublicationRace(t *testing.T) {
+	t.Parallel()
 	root, err := os.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +253,7 @@ func TestPromotionFilesPublicationRace(t *testing.T) {
 }
 
 func TestPromotionFilesRejectInvalidRecords(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"", ".", "./x", "../other", "dir//x", "/absolute", ".Git/index", "a/.git", "a/../b", "a\x00b", "x\ny", "a\\b"} {
 		if validPromotionPath(path) {
 			t.Fatalf("accepted %q", path)

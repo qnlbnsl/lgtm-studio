@@ -19,6 +19,7 @@ import (
 // version 3 without the cap: a file that differs from the record only by the removed setting is not
 // a change by hand.
 func TestCappedOverrideAfterTheUpgrade(t *testing.T) {
+	t.Parallel()
 	first := withSetting(t, named("Capped loop"), "lead_cap_points", 4)
 	second := withSetting(t, named("Capped loop, second"), "lead_cap_points", 6)
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

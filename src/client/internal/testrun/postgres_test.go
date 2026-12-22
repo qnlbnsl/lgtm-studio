@@ -35,6 +35,7 @@ func postgresTools(t *testing.T) map[string]string {
 // gone when the part ends (rule 46). A suite in a namespace with only loopback reaches it through a
 // socket in a folder.
 func TestPartDatabase(t *testing.T) {
+	t.Parallel()
 	tools := postgresTools(t)
 	env := append(testEnv(t), "HOME=/nonexistent")
 	starter := postgresStarter{launch: &launcher{}, env: env, tools: tools}
@@ -99,6 +100,7 @@ func TestPartDatabase(t *testing.T) {
 
 // A suite that asks for PostgreSQL reads the database's address in the variable that it names.
 func TestSuiteReadsItsDatabaseVariable(t *testing.T) {
+	t.Parallel()
 	postgresTools(t)
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()

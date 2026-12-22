@@ -16,6 +16,7 @@ var wantSprintBLeadTools = []string{"write_end_result", "move_project"}
 // TestSprintBToolRequests checks that the new tools and the new fields of sprint B turn their
 // arguments into the typed requests of the contract.
 func TestSprintBToolRequests(t *testing.T) {
+	t.Parallel()
 	number := func(value uint32) *uint32 { return &value }
 	fix := true
 	cases := []struct {
@@ -108,6 +109,7 @@ func TestSprintBToolRequests(t *testing.T) {
 // TestSprintBToolSchemas checks that the schemas offer the arguments of sprint B under the
 // contract's names, and that start_worker no longer requires a harness.
 func TestSprintBToolSchemas(t *testing.T) {
+	t.Parallel()
 	offered := map[string][]string{
 		"write_end_result": {"statements", "remove_numbers", "next_steps", "screens_change"},
 		"move_project":     {"to_phase_id", "output", "output_url"},
@@ -163,6 +165,7 @@ func TestSprintBToolSchemas(t *testing.T) {
 // TestSprintBToolSets checks that a lead and the agent of a repository list the two new tools,
 // that a worker does not, and that a lead's call of each reaches the link as its typed arm.
 func TestSprintBToolSets(t *testing.T) {
+	t.Parallel()
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_WriteEndResult{WriteEndResult: &linkv1.WriteEndResultResult{Revision: 2, Numbers: []uint32{1, 2}}}},
 		{Result: &linkv1.CallToolResponse_MoveProject{MoveProject: &linkv1.MoveProjectResult{PhaseId: "design"}}},
@@ -239,6 +242,7 @@ func TestSprintBToolSets(t *testing.T) {
 // TestSprintBStartWorkerResult checks that start_worker's answer says when a review runs on the
 // vendor of its subject.
 func TestSprintBStartWorkerResult(t *testing.T) {
+	t.Parallel()
 	result := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartWorker{StartWorker: &linkv1.StartWorkerResult{
 		WorkerId: "w-2", Name: "Reviewer 1", Harness: "claude", TaskLabel: proto.String("1.2"), SameVendor: true}}})
 	content, _ := result["content"].([]map[string]string)
@@ -250,6 +254,7 @@ func TestSprintBStartWorkerResult(t *testing.T) {
 
 // TestCodexApprovesSprintBTools checks that a Codex lead's call of a new tool is approved.
 func TestCodexApprovesSprintBTools(t *testing.T) {
+	t.Parallel()
 	for _, tool := range wantSprintBLeadTools {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
@@ -263,6 +268,7 @@ func TestCodexApprovesSprintBTools(t *testing.T) {
 // new branch starts from its subject's commit, or from the head of the holder's branch, while the
 // holder's worktree still holds that branch.
 func TestSprintBReviewerWorktreeStartPoint(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	builder, reason := openWorktree(t.Context(), f.workspace, "builder-1", f.request("lgtm/builder-aaaaaa"))
 	if builder == nil {

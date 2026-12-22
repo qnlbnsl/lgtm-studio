@@ -15,6 +15,7 @@ import (
 )
 
 func TestServerLogsOneSafeSignInOutcome(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_outcome_log")
 	var output bytes.Buffer
 	f.service = NewService(Options{
@@ -50,6 +51,7 @@ func TestServerLogsOneSafeSignInOutcome(t *testing.T) {
 }
 
 func TestExpiredAttemptWritesItsOutcomeWithoutClientFinish(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_expired_attempt_outcome")
 	var output bytes.Buffer
 	f.service = NewService(Options{
@@ -84,6 +86,7 @@ func TestExpiredAttemptWritesItsOutcomeWithoutClientFinish(t *testing.T) {
 }
 
 func TestExpirySweepEndsMoreAttemptsThanOneWriteCanChange(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_expired_attempt_batches")
 	const count = store.MaxWriteChanges + 1
 	if err := f.store.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -124,6 +127,7 @@ count(*) FILTER (WHERE state = 'expired' AND ended_at IS NOT NULL) FROM sign_in_
 }
 
 func TestRolledBackAttemptEndDoesNotLogOrDeduplicateOutcome(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_rolled_back_attempt_outcome")
 	var output bytes.Buffer
 	f.service = NewService(Options{

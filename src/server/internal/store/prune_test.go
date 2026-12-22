@@ -83,7 +83,9 @@ func pruneCheckFloor(t *testing.T, obs *pgx.Conn, want int64) {
 }
 
 func TestPruneCutoffAndWatermark(t *testing.T) {
+	t.Parallel()
 	t.Run("multiple pages", func(t *testing.T) {
+		t.Parallel()
 		s, obs, raw, now := pruneFixture(t)
 		cutoff := now.Add(-24 * time.Hour)
 		old, fresh := cutoff.Add(-time.Microsecond), cutoff.Add(time.Microsecond)
@@ -126,6 +128,7 @@ func TestPruneCutoffAndWatermark(t *testing.T) {
 	})
 
 	t.Run("empty feed keeps its sequence", func(t *testing.T) {
+		t.Parallel()
 		s, obs, raw, now := pruneFixture(t)
 		old := now.Add(-25 * time.Hour)
 		tx := pruneFixtureTx(t, raw)
@@ -147,6 +150,7 @@ func TestPruneCutoffAndWatermark(t *testing.T) {
 }
 
 func TestPrunePreservesFeedPrefix(t *testing.T) {
+	t.Parallel()
 	s, obs, raw, now := pruneFixture(t)
 	old, stale, future := now.Add(-25*time.Hour), now.Add(-73*time.Hour), now.Add(24*time.Hour)
 	tx := pruneFixtureTx(t, raw)
@@ -182,6 +186,7 @@ func TestPrunePreservesFeedPrefix(t *testing.T) {
 }
 
 func TestPruneStartsAgeAfterCommit(t *testing.T) {
+	t.Parallel()
 	s, obs, raw, now := pruneFixture(t)
 	cutoff := now.Add(-24 * time.Hour)
 	backdated := now.Add(-72 * time.Hour)
@@ -241,6 +246,7 @@ type pruneTestResult struct {
 }
 
 func TestPruneWaitsForReplayOfSameKey(t *testing.T) {
+	t.Parallel()
 	s, obs, raw, now := pruneFixture(t)
 	cutoff := now.Add(-24 * time.Hour)
 	old := cutoff.Add(-time.Hour)
@@ -336,12 +342,14 @@ func pruneAssertNoTimer(t *testing.T, clock *pruneTestClock) {
 }
 
 func TestRunPrunerLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, failFirst := range []bool{false, true} {
 		name := "held sweep"
 		if failFirst {
 			name = "failed sweep recovers"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s, obs, raw, now := pruneFixture(t)
 			const gate int64 = 841941100906
 			storetest.Exec(t, obs, `
@@ -441,6 +449,7 @@ FOR EACH ROW EXECUTE FUNCTION prune_test_gate();`)
 }
 
 func TestPruneCountsOnlyCommittedFeedBatches(t *testing.T) {
+	t.Parallel()
 	s, obs, raw, now := pruneFixture(t)
 	cutoff := now.Add(-24 * time.Hour)
 	old := cutoff.Add(-time.Hour)
@@ -480,6 +489,7 @@ const (
 
 // TestPruneAndReplayWaitForReceiptRowLock proves the receipt row lock in both orders through the public WriteOnce.
 func TestPruneAndReplayWaitForReceiptRowLock(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, tracer *feedTestTracer) (*Store, *pgx.Conn, Request, time.Time) {
 		s, _, obs := feedFixture(t, tracer)
 		req := receiptRequest()
@@ -497,6 +507,7 @@ func TestPruneAndReplayWaitForReceiptRowLock(t *testing.T) {
 	}
 
 	t.Run("replay locks first", func(t *testing.T) {
+		t.Parallel()
 		var armed atomic.Bool
 		tracer := &feedTestTracer{before: func(ctx context.Context, tx pgx.Tx) error {
 			if armed.Load() {
@@ -537,6 +548,7 @@ func TestPruneAndReplayWaitForReceiptRowLock(t *testing.T) {
 	})
 
 	t.Run("deletion locks first", func(t *testing.T) {
+		t.Parallel()
 		s, obs, req, future := setup(t, nil)
 		storetest.Exec(t, obs, fmt.Sprintf(`
 CREATE FUNCTION prune_test_delete_gate() RETURNS trigger LANGUAGE plpgsql AS $$

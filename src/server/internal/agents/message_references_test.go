@@ -22,6 +22,7 @@ import (
 // agent receives each task's label, title, state and holder after the message. A reference to a
 // task of no such project, or more than 16 references, is refused before anything is written.
 func TestSendMessageTaskReferences(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), Migrations(), workflow.Migrations(), board.Migrations()), "The Board schema could not migrate.")
@@ -95,6 +96,7 @@ func TestSendMessageTaskReferences(t *testing.T) {
 // cannot, or whose machine is not connected, is not woken now and nothing fails. Its wake waits,
 // which TestWakeWaitsForTheAgent proves.
 func TestWakeAgent(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {

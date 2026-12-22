@@ -25,6 +25,7 @@ func browserRequest(agent, start, call string) *linkv1.CallToolRequest {
 }
 
 func TestBrowserRequiresOwnerAndLiveAgent(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "browser.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +79,7 @@ INSERT INTO agents VALUES ('chat', 'current', 'project_chat', 'idle', false), ('
 }
 
 func TestBrowserServiceRoutes(t *testing.T) {
+	t.Parallel()
 	origins, err := auth.NewOriginPolicy("http://localhost", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +107,7 @@ func TestBrowserServiceRoutes(t *testing.T) {
 }
 
 func TestBrowserExchange(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := NewBrowserService(nil)
 		session := auth.Verifier{1}
@@ -174,6 +177,7 @@ func TestBrowserExchange(t *testing.T) {
 }
 
 func TestBrowserTimeoutAndExpiry(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := NewBrowserService(nil)
 		ctx := withVerifier(t.Context(), auth.Verifier{1})
@@ -194,6 +198,7 @@ func TestBrowserTimeoutAndExpiry(t *testing.T) {
 }
 
 func TestBrowserLeadWaitsForApproval(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := NewBrowserService(nil)
 		session := auth.Verifier{3}

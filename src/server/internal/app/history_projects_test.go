@@ -48,7 +48,9 @@ func requireHistoryFolderFailure(t *testing.T, f *projectApp, machineID string, 
 }
 
 func TestProjectCallEndsAfterHistoryRestore(t *testing.T) {
+	t.Parallel()
 	t.Run("waiting calls and rollback", func(t *testing.T) {
+		t.Parallel()
 		f := startProjectApp(t)
 		m := f.join(t)
 		peer := f.online(t, m)
@@ -146,8 +148,14 @@ func TestProjectCallEndsAfterHistoryRestore(t *testing.T) {
 		}
 	})
 
-	t.Run("applied report", func(t *testing.T) { testHistoryAppliedFolderReport(t, true) })
-	t.Run("ordinary settlement control", func(t *testing.T) { testHistoryAppliedFolderReport(t, false) })
+	t.Run("applied report", func(t *testing.T) {
+		t.Parallel()
+		testHistoryAppliedFolderReport(t, true)
+	})
+	t.Run("ordinary settlement control", func(t *testing.T) {
+		t.Parallel()
+		testHistoryAppliedFolderReport(t, false)
+	})
 }
 
 func testHistoryAppliedFolderReport(t *testing.T, restore bool) {

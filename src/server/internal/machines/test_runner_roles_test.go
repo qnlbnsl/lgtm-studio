@@ -16,6 +16,7 @@ import (
 )
 
 func TestLiveTestRunnerRescansWithoutHarnessAccess(t *testing.T) {
+	t.Parallel()
 	f := newStateCommandsFixture(t, nil)
 	storetest.Exec(t, f.obs, "CREATE TABLE repository_folders (machine_id text)")
 	storetest.Exec(t, f.obs, "CREATE TABLE agents (machine_id text, state text)")

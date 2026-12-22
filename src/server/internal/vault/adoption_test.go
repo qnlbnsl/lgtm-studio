@@ -11,7 +11,9 @@ import (
 )
 
 func TestLinkIdentityReportsKeyAdoption(t *testing.T) {
+	t.Parallel()
 	t.Run("adopted before the first pin", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		address, file := vaulttest.Start(t, fixtureSeed)
 		adopted, err := vault.LoadLinkIdentity(t.Context(), s, openClient(t, address, file), true)
@@ -26,6 +28,7 @@ func TestLinkIdentityReportsKeyAdoption(t *testing.T) {
 		}
 	})
 	t.Run("created then pinned", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		state := &persistedKey{}
 		wire := startWireVault(t, nil, state.key)
@@ -39,6 +42,7 @@ func TestLinkIdentityReportsKeyAdoption(t *testing.T) {
 		assertMethods(t, wire.calls(), loginRequest, readRequest, createRequest, readRequest)
 	})
 	t.Run("adopted a competing create", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		var reads atomic.Int32
 		wire := startWireVault(t, nil, func(w http.ResponseWriter, r *http.Request, _ wireRequest) {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestLinkIdentityRefusesConflictingPinWrite(t *testing.T) {
+	t.Parallel()
 	s, observer := pinDatabase(t)
 	winner := fingerprint([32]byte{1})
 	state := &persistedKey{seed: fixtureSeed, version: 1}

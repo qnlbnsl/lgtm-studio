@@ -8,6 +8,7 @@ import (
 )
 
 func TestChatValidation(t *testing.T) {
+	t.Parallel()
 	const id = "0190a000-0000-7000-8000-000000000001"
 	if !validTitle(strings.Repeat("界", 100)) || validTitle(strings.Repeat("x", 101)) || validTitle("   ") || validTitle("one\ntwo") {
 		t.Fatal("The title must be one nonblank line of at most 100 characters.")

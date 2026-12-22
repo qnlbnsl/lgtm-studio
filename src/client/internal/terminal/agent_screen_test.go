@@ -15,6 +15,7 @@ import (
 )
 
 func TestAgentAttachmentStartsWithTheCurrentScreen(t *testing.T) {
+	// Serial. This case changes the process environment.
 	state := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", os.TempDir())
 	master, program, err := pty.Open()
@@ -68,6 +69,7 @@ func TestAgentAttachmentStartsWithTheCurrentScreen(t *testing.T) {
 }
 
 func TestAgentSubmitsOnlyAfterTheOwnersDraftClears(t *testing.T) {
+	// Serial. This case changes the process environment.
 	state := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", os.TempDir())
 	master, program, err := pty.Open()
@@ -139,6 +141,7 @@ func TestAgentSubmitsOnlyAfterTheOwnersDraftClears(t *testing.T) {
 }
 
 func TestOnlyTerminalReportsLeaveTheDraftCheckToTheScreen(t *testing.T) {
+	t.Parallel()
 	for data, want := range map[string]bool{
 		// Keys that the page gathered into one write still hold the owner's text.
 		"\x1b[Dabcm":   true,

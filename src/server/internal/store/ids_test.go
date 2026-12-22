@@ -36,6 +36,7 @@ func idMillis(raw []byte) int64 {
 }
 
 func TestNewIDVersionAndTime(t *testing.T) {
+	t.Parallel()
 	// Ten bytes are the 80 bits of which 74 stay after the version and variant.
 	random := []byte{0xF5, 0xA6, 0xFB, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}
 	const base = int64(0x0123456789AB)
@@ -128,6 +129,7 @@ func TestNewIDVersionAndTime(t *testing.T) {
 }
 
 func TestUUIDv7EntropyFailure(t *testing.T) {
+	t.Parallel()
 	at := time.UnixMilli(0x0123456789AB)
 	readers := map[string]func() *bytes.Reader{
 		"nine bytes": func() *bytes.Reader { return bytes.NewReader(make([]byte, 9)) },
@@ -135,6 +137,7 @@ func TestUUIDv7EntropyFailure(t *testing.T) {
 	}
 	for name, reader := range readers {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			id, err := uuidV7(at, reader())
 			if err == nil {
 				t.Fatalf("a short random source returned no error and identifier %q", id)
@@ -145,6 +148,7 @@ func TestUUIDv7EntropyFailure(t *testing.T) {
 		})
 	}
 	t.Run("reader error", func(t *testing.T) {
+		t.Parallel()
 		id, err := uuidV7(at, iotest.ErrReader(errors.New("entropy source failed")))
 		if err == nil || id != "" {
 			t.Fatalf("a failing random source returned identifier %q and error %v", id, err)

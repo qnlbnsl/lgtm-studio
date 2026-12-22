@@ -15,6 +15,7 @@ import (
 )
 
 func TestDirectImportDiscoveryAssignments(t *testing.T) {
+	t.Parallel()
 	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "discovery_assignments"), store.ConnectionPolicy{})
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ INSERT INTO projects(id) VALUES('p')`); err != nil {
 }
 
 func TestDirectImportRejectsReadOnlyLead(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "import.db"))
 	if err != nil {
 		t.Fatal(err)

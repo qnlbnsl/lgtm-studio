@@ -19,6 +19,7 @@ import (
 // notice. Both are settled as not delivered, with the note that says so. A third message, which was
 // sent once, is carried as before.
 func TestAutomaticResumeKeepsTheSendBudget(t *testing.T) {
+	t.Parallel()
 	f, _ := newSurvivalFixture(t)
 	lead := f.leadReport
 	const ending = "Wait for my approval before making the change."

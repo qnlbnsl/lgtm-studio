@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"maps"
 	"testing"
@@ -17,12 +16,13 @@ import (
 
 // Two signed peers exercise the protobuf transport and machine isolation of the Google pair.
 func TestAntigravitySessionAcrossMachineLinks(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	page := server.Clients(t)
 	signIns := lgtmv1connect.NewSignInServiceClient(server.HTTPClient, server.URL)
 	link := server.Link()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
 
 	const initial = `{"oauth_token":"Zmlyc3Q=","credential_user_scope":"c2NvcGU="}`

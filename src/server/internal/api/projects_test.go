@@ -117,6 +117,7 @@ func projectRouter(t *testing.T, fixture sessionDatabase, projects webrpc.Projec
 }
 
 func TestProjectRouterPreflight(t *testing.T) {
+	t.Parallel()
 	fixture, setClock := clockSessionDatabase(t, time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 	expired := issueTestSession(t, fixture.sessions)
 	setClock(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
@@ -126,6 +127,7 @@ func TestProjectRouterPreflight(t *testing.T) {
 	server := startHTTP2(t, handler)
 	for _, route := range projectRoutes {
 		t.Run(route.name+"/Preflight", func(t *testing.T) {
+			// Serial. The cases share the project router and its probes.
 			for _, origin := range []string{projectAllowedOrigin, projectDeniedOrigin} {
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, route.procedure, nil)
 				req.Header.Set("Origin", origin)
@@ -159,6 +161,7 @@ func TestProjectRouterPreflight(t *testing.T) {
 			}
 		})
 		t.Run(route.name+"/Dispatch", func(t *testing.T) {
+			// Serial. The cases share the project router and its probes.
 			before := probe.calls.Load()
 			body := route.jsonBody(t, "/checkout")
 			for _, credential := range []string{"", expired} {
@@ -180,6 +183,7 @@ func TestProjectRouterPreflight(t *testing.T) {
 }
 
 func TestProjectRouterMalformedJSON(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	probe := &projectRouterProbe{}
@@ -189,6 +193,7 @@ func TestProjectRouterMalformedJSON(t *testing.T) {
 	malformed := []byte(`{"path":"ok","path":` + marker + `}`)
 	for _, route := range projectRoutes {
 		t.Run(route.name, func(t *testing.T) {
+			// Serial. The cases share the project router and its probes.
 			anonymous := sendProjectRequest(t, server, route, malformed, "json", false, "", "")
 			anonymous.requireError(t, route, connect.CodeUnauthenticated, sessionRequired)
 			signedIn := sendProjectRequest(t, server, route, malformed, "json", false, "", token)
@@ -202,6 +207,7 @@ func TestProjectRouterMalformedJSON(t *testing.T) {
 		})
 	}
 	t.Run("BinaryWatch", func(t *testing.T) {
+		// Serial. The cases share the project router and its probes.
 		var installed, cleared atomic.Int32
 		observed := startHTTP2(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			handler.ServeHTTP(projectDeadlineWriter{w, &installed, &cleared}, req)
@@ -249,6 +255,7 @@ func (w projectDeadlineWriter) SetWriteDeadline(at time.Time) error {
 }
 
 func TestProjectRouterDiscovery(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	for _, tc := range []struct {
@@ -260,6 +267,7 @@ func TestProjectRouterDiscovery(t *testing.T) {
 		{"Absent", nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project router and its probes.
 			server := startHTTP2(t, projectRouter(t, fixture, tc.projects))
 			session := webrpc.NewSessionServiceClient(server.Client(), server.URL)
 			for _, signedIn := range []bool{false, true} {
@@ -287,6 +295,7 @@ func TestProjectRouterDiscovery(t *testing.T) {
 			if tc.projects == nil {
 				for _, route := range projectRoutes {
 					t.Run(route.name, func(t *testing.T) {
+						// Serial. The cases share the project router and its probes.
 						body := route.jsonBody(t, "/checkout")
 						anonymous := sendProjectRequest(t, server, route, body, "json", false, "", "")
 						anonymous.requireError(t, route, connect.CodeUnauthenticated, sessionRequired)
@@ -300,6 +309,7 @@ func TestProjectRouterDiscovery(t *testing.T) {
 }
 
 func TestProjectRouterReadLimit(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	probe := &projectRouterProbe{}
@@ -316,8 +326,10 @@ func TestProjectRouterReadLimit(t *testing.T) {
 	atLimit, tooLarge := messageOfSize(projectReadLimit), messageOfSize(projectReadLimit+1)
 	for _, route := range projectRoutes {
 		t.Run(route.name, func(t *testing.T) {
+			// Serial. The cases share the project router and its probes.
 			for _, encoding := range []string{"Plain", "Gzip"} {
 				t.Run(encoding, func(t *testing.T) {
+					// Serial. The cases share the project router and its probes.
 					before := probe.calls.Load()
 					compressed := encoding == "Gzip"
 					denied := sendProjectRequest(t, server, route, tooLarge, "proto", compressed, projectDeniedOrigin, token)
@@ -340,6 +352,7 @@ func TestProjectRouterReadLimit(t *testing.T) {
 				return
 			}
 			t.Run("EscapedPath", func(t *testing.T) {
+				// Serial. The cases share the project router and its probes.
 				before := probe.calls.Load()
 				const pathBytes = 4096
 				path := "/" + strings.Repeat("<", pathBytes-2) + " "

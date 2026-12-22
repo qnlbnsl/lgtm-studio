@@ -53,6 +53,7 @@ func (e *restHEditor) seen() []*http.Request {
 // starts the server and runs no case beside it in its process. A real client, two agents and three
 // records take more than 20 seconds on a loaded host.
 func TestStageTwoRestHRepositoryDesign(t *testing.T) {
+	// Serial. This case changes the process environment.
 	editor := new(restHEditor)
 	editorServer := httptest.NewServer(editor)
 	t.Cleanup(editorServer.Close)
@@ -80,6 +81,7 @@ func TestStageTwoRestHRepositoryDesign(t *testing.T) {
 	var mainCommit string
 
 	t.Run("H4", func(t *testing.T) {
+		// Serial. The parent changes the process environment.
 		restHCopy(t, "screens", f.checkout, restHMockFolder)
 		if err := os.MkdirAll(filepath.Join(f.checkout, "design"), 0o700); err != nil {
 			t.Fatal(err)
@@ -160,6 +162,7 @@ func TestStageTwoRestHRepositoryDesign(t *testing.T) {
 	}
 
 	t.Run("H5", func(t *testing.T) {
+		// Serial. The parent changes the process environment.
 		frame := restARPC(t, "open the design editor", f.mockups.OpenDesignEditor,
 			&webv1.OpenDesignEditorRequest{RepositoryId: f.repositoryID}).GetFrame().GetUrl()
 		address, err := url.Parse(frame)

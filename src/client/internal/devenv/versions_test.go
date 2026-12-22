@@ -3,6 +3,7 @@ package devenv
 import "testing"
 
 func TestEngineRanges(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		expr, match, miss string
 	}{
@@ -34,6 +35,7 @@ func TestEngineRanges(t *testing.T) {
 }
 
 func TestNormalizedVersion(t *testing.T) {
+	t.Parallel()
 	if !validVersion("1.26.11") {
 		t.Error("rejected stable version")
 	}

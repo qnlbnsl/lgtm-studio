@@ -32,6 +32,7 @@ func (f *fakePreviewRunner) Stop(stop *linkv1.StopPreviewCommand, emit previews.
 // The shape of RunPreview and StopPreviewCommand is checked, and each reaches the runner of
 // previews; a client without one answers them unsupported.
 func TestPreviewCommandsReachTheRunner(t *testing.T) {
+	t.Parallel()
 	valid := &linkv1.RunPreview{PreviewId: testPreviewID, CheckoutPath: "/work/repo", Command: "pnpm dev", Port: 5173}
 	run := func(change func(*linkv1.RunPreview)) *linkv1.Command {
 		request := &linkv1.RunPreview{PreviewId: valid.PreviewId, CheckoutPath: valid.CheckoutPath, Command: valid.Command, Port: valid.Port}
@@ -85,6 +86,7 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 // The error of a failed preview leaves the machine masked, a report that breaks its rules is
 // refused, and a numbered report is valid on replay.
 func TestPreviewReportsAreScreened(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("sk-preview-secret-value")
 	report := func(state linkv1.PreviewRunState, detail string) *linkv1.Event {

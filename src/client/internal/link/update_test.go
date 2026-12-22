@@ -9,6 +9,7 @@ import (
 )
 
 func TestServerSelectedArtifactIsInstalledAtomically(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "client")
 	if err := os.WriteFile(path, []byte("original"), 0750); err != nil {

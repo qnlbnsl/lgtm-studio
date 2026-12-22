@@ -9,6 +9,7 @@ import (
 // TestAgentSearchPathFallsBackToSystemFolders checks issue 1841: a service whose search path holds
 // no trusted folder gives its agents the trusted system folders, never an empty search path.
 func TestAgentSearchPathFallsBackToSystemFolders(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	open := filepath.Join(root, "open")
 	if err := os.Mkdir(open, 0o755); err != nil || os.Chmod(open, 0o777) != nil {

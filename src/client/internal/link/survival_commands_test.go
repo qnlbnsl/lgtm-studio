@@ -14,6 +14,7 @@ import (
 // this process attached that keeper. It is answered interrupted when the keeper is gone, or when
 // the earlier process never wrote its start, and a later process can hand it over once more.
 func TestKeptCommandIsHandedToItsKeeperAgain(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	kept, gone := uid(101), uid(102)
@@ -79,6 +80,7 @@ func TestKeptCommandIsHandedToItsKeeperAgain(t *testing.T) {
 // A report of a kept start waits until this process numbered its first AgentStarts, and the
 // waiting report is woken then. A report of another start is numbered at once.
 func TestKeptReportsWaitForTheFirstInventory(t *testing.T) {
+	t.Parallel()
 	f, _ := newState(t)
 	s := mustCreate(t, f, StoreOptions{})
 	t.Cleanup(func() { _ = s.Close() })
@@ -120,6 +122,7 @@ func TestKeptReportsWaitForTheFirstInventory(t *testing.T) {
 
 // A tool call is held for 10 minutes, so that a restart of the server does not fail it.
 func TestToolCallBudgetCoversAnOutage(t *testing.T) {
+	t.Parallel()
 	if NewCalls().toolBudget != 10*time.Minute {
 		t.Fatal("a tool call is not held for 10 minutes")
 	}

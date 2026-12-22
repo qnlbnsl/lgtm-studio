@@ -13,6 +13,7 @@ import (
 // part's restart in the same write, and the renewal that follows finds its mark once (rules 38e
 // to 38h).
 func TestRestartMarksTheLivingChangedAgents(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "agentfiles_restart")
 	first := f.addProject(t, "", HarnessClaude)
 	second := f.addProject(t, first.repository, HarnessClaude)

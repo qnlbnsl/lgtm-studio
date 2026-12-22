@@ -12,6 +12,7 @@ const runnerProductionGuardLimit = 120 * time.Second
 // zero keeps the production limit. The scripted adapter reads the initialize request and never answers it, so the
 // start never reports. The fixture's own deadline is 18 seconds.
 func TestGuardStartupLimitSetting(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	silent := acpScript{}.expect("initialize", nil).wait("stay")
 

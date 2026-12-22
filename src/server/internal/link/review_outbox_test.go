@@ -26,6 +26,7 @@ func reviewStateNotice(approval linkv1.Approval, name string, revision uint64) *
 }
 
 func TestEnqueuePreservesDeclaredNoticeAndRestart(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	machine, _ := f.register(t, "enqueue fixture")
 	f.approve(t, machine.ID)
@@ -51,6 +52,7 @@ func TestEnqueuePreservesDeclaredNoticeAndRestart(t *testing.T) {
 	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 40, protowire.VarintType), 1)
 
 	t.Run("declared notice", func(t *testing.T) {
+		// Serial. The cases share the machine fixture and its state.
 		notice := reviewStateNotice(approved, "  Bench station  ", 17)
 		notice.GetSetState().GetState().ProtoReflect().SetUnknown(unknown)
 		if enqueue(notice) != nil {
@@ -66,6 +68,7 @@ func TestEnqueuePreservesDeclaredNoticeAndRestart(t *testing.T) {
 	})
 
 	t.Run("declared restart", func(t *testing.T) {
+		// Serial. The cases share the machine fixture and its state.
 		restart := &linkv1.Restart{}
 		restart.ProtoReflect().SetUnknown(unknown)
 		if enqueue(&linkv1.Command{Action: &linkv1.Command_Restart{Restart: restart}}) != nil {
@@ -91,6 +94,7 @@ func TestEnqueuePreservesDeclaredNoticeAndRestart(t *testing.T) {
 		{"overlong name", reviewStateNotice(approved, strings.Repeat("n", 65), 17)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			count, head := outboxCount(t, f.presenceFixture), f.head(t)
 			if !errors.Is(enqueue(tc.notice), ErrInvalidMessage) {
 				t.Error("Enqueue did not reject an invalid state notice.")
@@ -119,8 +123,10 @@ func reviewRemoveWatchdogMachine(t *testing.T, f *handshakeFixture, id string) {
 }
 
 func TestWatchdogAbortsDisplacedStreamBeforeReplacementPublication(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			var armCommit atomic.Bool
 			var admissionConn atomic.Pointer[pgx.Conn]
 			committed := make(chan struct{}, 1)
@@ -182,8 +188,10 @@ func TestWatchdogAbortsDisplacedStreamBeforeReplacementPublication(t *testing.T)
 }
 
 func TestWatchdogReportsDatabaseUnavailableWhenIdentityReadTimesOut(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			machine, key := f.register(t, "idle before identity timeout")
 			f.approve(t, machine.ID)

@@ -41,6 +41,7 @@ func FixtureClientAccess(t *testing.T, folder string, endpoint *atomic.Value) *C
 }
 
 func TestRemoteEnrollmentAddresses(t *testing.T) {
+	t.Parallel()
 	for _, address := range []string{
 		"http://192.168.1.10:18879", "https://proxy.example.test:4443/studio/ui-1",
 		"http://[fd00::1]:8888", "http://host.local", "http://studio",
@@ -71,6 +72,7 @@ func TestRemoteEnrollmentAddresses(t *testing.T) {
 }
 
 func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, folder, &endpoint)
@@ -142,6 +144,7 @@ func TestClientAccessRequiresConsentAndRestoresOnlyTheSelectedInterface(t *testi
 }
 
 func TestClientAccessFailsClosed(t *testing.T) {
+	t.Parallel()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
@@ -164,6 +167,7 @@ func TestClientAccessFailsClosed(t *testing.T) {
 }
 
 func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
+	t.Parallel()
 	var endpoint atomic.Value
 	folder := t.TempDir()
 	a := FixtureClientAccess(t, folder, &endpoint)
@@ -232,6 +236,7 @@ func TestClientAccessUpgradesOnlyToTLSAndKeepsItsIdentity(t *testing.T) {
 }
 
 func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
+	t.Parallel()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
 	if err := os.WriteFile(a.path, []byte(testClientAddress+"\n"), 0600); err != nil {
@@ -275,6 +280,7 @@ func TestClientAccessRefusesMissingOrExposedIdentity(t *testing.T) {
 }
 
 func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
+	t.Parallel()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, t.TempDir(), &endpoint)
 	if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {
@@ -310,6 +316,7 @@ func TestClientAccessSyncsKeyBeforeAddress(t *testing.T) {
 }
 
 func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	var endpoint atomic.Value
 	a := FixtureClientAccess(t, folder, &endpoint)
@@ -351,12 +358,14 @@ func TestClientAccessFailedAddressSyncDoesNotEnableOnRestart(t *testing.T) {
 }
 
 func TestClientAccessReportsUncertainRemoval(t *testing.T) {
+	t.Parallel()
 	for _, rollback := range []bool{false, true} {
 		name := "disable"
 		if rollback {
 			name = "rollback"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var endpoint atomic.Value
 			a := FixtureClientAccess(t, t.TempDir(), &endpoint)
 			if err := a.Start(t.Context(), http.NotFoundHandler()); err != nil {

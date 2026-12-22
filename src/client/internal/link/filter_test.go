@@ -26,7 +26,9 @@ import (
 )
 
 func TestOutgoingFilterText(t *testing.T) {
+	t.Parallel()
 	t.Run("whole text and overlapping prefixes", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets("", "雪豹", "雪豹-开", "lk-lk-X")
 		input := "before 雪豹-开 / lk-lk-lk-X / 雪豹 after"
@@ -37,6 +39,7 @@ func TestOutgoingFilterText(t *testing.T) {
 	})
 
 	t.Run("split secret and UTF-8 character", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets("雪豹", "雪豹-开", "lk-lk-X")
 		stream := filter.NewTextStream()
@@ -52,6 +55,7 @@ func TestOutgoingFilterText(t *testing.T) {
 	})
 
 	t.Run("new registration while a suffix is held", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets("雨天-旧")
 		stream := filter.NewTextStream()
@@ -68,12 +72,15 @@ func TestOutgoingFilterText(t *testing.T) {
 }
 
 func TestOutgoingFilterReports(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, workspace := range []string{"safe workspace", "normalized workspace", "abbreviated workspace"} {
 		t.Run(workspace, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) { testFilteredMachineReports(t, workspace) })
 		})
 	}
 	t.Run("typed and expanded paths", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets("~/typed-fixture", "/service/home-fixture")
 		if !filter.folderPathUnsafe("~/typed-fixture", "/service/safe") ||
@@ -84,14 +91,17 @@ func TestOutgoingFilterReports(t *testing.T) {
 	})
 	t.Run("folder append", testFilteredFolderAppend)
 	t.Run("pending inventory learns verified token", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) { testFilteredPendingInventory(t) })
 	})
 	for _, action := range []string{"standing", "ordinary", "unsupported", "replayed", "unreadable receipt"} {
 		t.Run("unsafe "+action+" command", func(t *testing.T) {
+			// Serial. This case changes the shared commit setting.
 			synctest.Test(t, func(t *testing.T) { testFilteredCommand(t, action) })
 		})
 	}
 	t.Run("queued result learns secret", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		synctest.Test(t, func(t *testing.T) { testFilteredQueuedResult(t) })
 	})
 }
@@ -186,6 +196,7 @@ func filteredInventoryMatches(report *linkv1.HarnessesFound, want map[string]str
 }
 
 func testFilteredFolderAppend(t *testing.T) {
+	t.Parallel()
 	token := "fixture-origin-credential"
 	keyForm := hex.EncodeToString([]byte("fixture-key"))
 	safe := &linkv1.FolderFacts{
@@ -216,6 +227,7 @@ func testFilteredFolderAppend(t *testing.T) {
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			filter := NewOutgoingFilter()
@@ -547,19 +559,23 @@ func requireFilterInvalidFrame(t *testing.T, f *runPeerFixture) {
 }
 
 func TestOutgoingFilterLegacyReplay(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, standing := range []struct {
 		name     string
 		approval linkv1.Approval
 	}{{"approved", approvedApproval}, {"waiting", waitingApproval}} {
 		t.Run(standing.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			for _, scenario := range []string{"safe", "display", "exact", "unclassifiable"} {
 				t.Run(scenario, func(t *testing.T) {
+					// Serial. This case changes the shared newRunLinkClient setting.
 					synctest.Test(t, func(t *testing.T) { testFilteredLegacy(t, standing.approval, scenario) })
 				})
 			}
 		})
 	}
 	t.Run("registration after preflight", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			token := "fixture-retained-late-credential"
@@ -689,6 +705,7 @@ func requireFilteredDiagnostics(t *testing.T, f *runPeerFixture, secrets ...stri
 }
 
 func TestFailureDiagnosticsAreScreenedAtTheLink(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	const credential = "fixture-credential-with-a-sensitive-value"
 	filter.AddSecrets(credential)
@@ -713,6 +730,7 @@ func TestFailureDiagnosticsAreScreenedAtTheLink(t *testing.T) {
 }
 
 func TestActionInputsScreenBothNamesAndValues(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("synthetic-secret")
 	unlock := filter.lockSecrets()

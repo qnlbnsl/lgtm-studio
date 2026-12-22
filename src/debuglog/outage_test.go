@@ -57,6 +57,7 @@ func recoverableFixture(t *testing.T) *Forwarder {
 	return f
 }
 func TestRecoverableQueueOutage(t *testing.T) {
+	t.Parallel()
 	f := recoverableFixture(t)
 	start := time.Now()
 	s := f.Stats()
@@ -76,6 +77,7 @@ func TestRecoverableQueueOutage(t *testing.T) {
 	t.Logf("recoverable queue high-water: %+v", s)
 }
 func TestTenMinuteForwarderOutage(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_DEBUG_OUTAGE") != "1" {
 		t.Skip("set LGTM_DEBUG_OUTAGE=1 for ten real minutes")
 	}
@@ -110,6 +112,7 @@ func TestTenMinuteForwarderOutage(t *testing.T) {
 	t.Logf("ten-minute outage: duration=%s source-bytes=%d high=%+v final=%+v", time.Since(start), 4800*(32<<10), high, f.Stats())
 }
 func TestInFlightReferencesStayInsideQueueCap(t *testing.T) {
+	t.Parallel()
 	f := NewForwarder(sid, "test")
 	for i := range 9000 {
 		f.Capture(Input{Process: pid, Component: "desktop", MessageID: fmt.Sprintf("%032x", i), Message: strings.Repeat("x", 1000), Final: true, Stream: "stdout", Level: "info"})
@@ -140,6 +143,7 @@ func TestInFlightReferencesStayInsideQueueCap(t *testing.T) {
 // This wall-clock check combines the exact encoded queue fixture with real
 // synchronized collector appends. Electron responsiveness is checked separately.
 func TestThirtySecondDurableRecovery(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("LGTM_DEBUG_RECOVERY") != "1" {
 		t.Skip("set LGTM_DEBUG_RECOVERY=1 for the real thirty-second recovery check")
 	}

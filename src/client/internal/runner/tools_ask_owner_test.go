@@ -14,6 +14,7 @@ import (
 // TestAskOwnerInEverySet checks that a lead, a worker and the agent of a repository each list
 // ask_owner with the arguments of sprint I, and that Codex approves its calls.
 func TestAskOwnerInEverySet(t *testing.T) {
+	t.Parallel()
 	for _, set := range []linkv1.AgentToolSet{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY} {
 		var properties map[string]any
@@ -75,6 +76,7 @@ func TestAskOwnerInEverySet(t *testing.T) {
 // contract, that an empty optional text is absent, and that a wrong argument is refused before it
 // reaches the server.
 func TestAskOwnerRequest(t *testing.T) {
+	t.Parallel()
 	optional := func(value string) *string { return &value }
 	statement := uint32(3)
 	cases := []struct {
@@ -129,6 +131,7 @@ func TestAskOwnerRequest(t *testing.T) {
 
 // TestAskOwnerResult checks that the agent reads the request's identifier.
 func TestAskOwnerResult(t *testing.T) {
+	t.Parallel()
 	result := toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_AskOwner{
 		AskOwner: &linkv1.AskOwnerResult{RequestId: "request-7"}}})
 	content, _ := result["content"].([]map[string]string)

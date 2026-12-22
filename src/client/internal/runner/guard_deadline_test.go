@@ -19,7 +19,9 @@ import (
 // seconds, because the case is the relation between the supervisor's budget
 // and the client's wait.
 func TestGuardFinalObservationDeadline(t *testing.T) {
+	// Serial. This case changes the shared guardFinalCensusForTest setting.
 	t.Run("a final observation that ends after the budget is not accepted", func(t *testing.T) {
+		// Serial. This case changes the shared guardFinalCensusForTest setting.
 		group := startSignalTestGroup(t, false)
 		deadline := time.Now().Add(guardCleanupLimit)
 		release := delayFinalObservation(t, func(live bool, err error) (bool, error) {
@@ -40,6 +42,7 @@ func TestGuardFinalObservationDeadline(t *testing.T) {
 	})
 
 	t.Run("a final observation that outlasts the client's wait ends unproved within the budget", func(t *testing.T) {
+		// Serial. This case changes the shared guardFinalCensusForTest setting.
 		group := startSignalTestGroup(t, false)
 		release := delayFinalObservation(t, func(live bool, err error) (bool, error) {
 			return live, err
@@ -57,7 +60,9 @@ func TestGuardFinalObservationDeadline(t *testing.T) {
 // observation starts after the deadline, a slow one ends at the deadline, and
 // a result that arrives after the deadline is not accepted.
 func TestGuardObservationBound(t *testing.T) {
+	// Serial. This case changes the process scheduler limit.
 	t.Run("no observation starts after the deadline", func(t *testing.T) {
+		t.Parallel()
 		started := make(chan struct{}, 1)
 		_, err := observeGuardBy(time.Now().Add(-time.Millisecond), func() (bool, error) {
 			started <- struct{}{}
@@ -74,6 +79,7 @@ func TestGuardObservationBound(t *testing.T) {
 	})
 
 	t.Run("a slow observation ends at the deadline", func(t *testing.T) {
+		t.Parallel()
 		release := make(chan struct{})
 		defer close(release)
 		begun := time.Now()
@@ -96,6 +102,7 @@ func TestGuardObservationBound(t *testing.T) {
 	// observation runs, so its result reaches the waiting supervisor first,
 	// as on a host that is too busy to run the supervisor on time.
 	t.Run("a result that arrives after the deadline is not accepted", func(t *testing.T) {
+		// Serial. This case changes the process scheduler limit.
 		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 		for range 5 {
 			deadline := time.Now().Add(5 * time.Millisecond)

@@ -25,6 +25,7 @@ import (
 // moved out of wave 1: a join over https to a server that presents a self-signed certificate whose
 // key the token pins, and the refusal of a wrong pin before the token leaves the machine.
 func TestJoinOverPinnedHTTPS(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	useFakeClock(t)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -69,6 +70,7 @@ func TestJoinOverPinnedHTTPS(t *testing.T) {
 	url := srv.URL
 
 	t.Run("a wrong pin sends nothing", func(t *testing.T) {
+		// Serial. The parent changes shared process state.
 		spec := goodSpec(url)
 		spec.CertSHA = pinOf(other)
 		token := spec.text(t)
@@ -81,6 +83,7 @@ func TestJoinOverPinnedHTTPS(t *testing.T) {
 	})
 
 	t.Run("a pinned self-signed certificate joins", func(t *testing.T) {
+		// Serial. The parent changes shared process state.
 		f := newFolder(t)
 		spec := goodSpec(url)
 		spec.CertSHA = pinOf(key)

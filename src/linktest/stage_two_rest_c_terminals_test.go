@@ -65,7 +65,7 @@ func newRestCFixture(t *testing.T, idle time.Duration, shell ...string) *restCFi
 	options := servertest.Options{Password: fixturePassword, Log: serverLog}
 	options.Limits.TerminalIdle = idle
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
-	life.server = servertest.Start(t, options)
+	life.server = startPairedServer(t, options)
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)
@@ -162,7 +162,7 @@ func (f *restCFixture) setTerminals(t *testing.T, on bool) {
 
 func (f *restCFixture) open(t *testing.T, place *webv1.TerminalPlace, name string) (*webv1.Terminal, error) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), restCWait)
+	ctx, cancel := fixtureContext(t, restCWait)
 	defer cancel()
 	reply, err := f.terminals.OpenTerminal(ctx, s1RepoKeyed(&webv1.OpenTerminalRequest{
 		Place: place, Name: name, Cols: restCCols, Rows: restCRows}))
@@ -186,7 +186,7 @@ func (f *restCFixture) mustOpen(t *testing.T, place *webv1.TerminalPlace, name s
 
 func (f *restCFixture) list(t *testing.T) []*webv1.Terminal {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.terminals.WatchTerminals(ctx, connect.NewRequest(&webv1.WatchTerminalsRequest{}))
 	if err != nil {
@@ -514,7 +514,7 @@ func (p *restCPage) ended() (*webv1.TerminalEnd, bool) {
 
 func (p *restCPage) wait(t *testing.T, text, what string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), restCWait)
+	ctx, cancel := fixtureContext(t, restCWait)
 	defer cancel()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
@@ -568,6 +568,7 @@ func (p *restCPage) prompt(t *testing.T) {
 // It starts a scripted lead and builds the fixture executables, which can exceed 20 seconds on a
 // loaded host.
 func TestStageTwoRestC1RealShell(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	_, project, worktree := f.lead(t, "Work in a terminal.")
 	worktree, err := filepath.EvalSymlinks(worktree)
@@ -624,12 +625,16 @@ func TestStageTwoRestC1RealShell(t *testing.T) {
 	_, err = f.open(t, restCProject(project), "")
 	restARequireError(t, err, connect.CodeFailedPrecondition, "Terminals are turned off in Settings.")
 
-	t.Run("C4NothingStored", func(t *testing.T) { f.requireNothingStored(t) })
+	t.Run("C4NothingStored", func(t *testing.T) {
+		// Serial. The parent changes the process environment.
+		f.requireNothingStored(t)
+	})
 }
 
 // C2: several terminals in different places, names, a close and the limit of 8 on a machine.
 // It starts a scripted lead and eight shells, which can exceed 20 seconds on a loaded host.
 func TestStageTwoRestC2Sessions(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	_, project, worktree := f.lead(t, "Work in several terminals.")
 	f.setTerminals(t, true)
@@ -700,6 +705,7 @@ func TestStageTwoRestC2Sessions(t *testing.T) {
 // a dropped service stream and a restart of the client. It restarts both programs, which can
 // exceed 20 seconds on a loaded host.
 func TestStageTwoRestC3ReattachAndTakeOver(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	f.setTerminals(t, true)
 	terminal := f.mustOpen(t, restCRepository(f.repositoryID), "")
@@ -775,12 +781,16 @@ func TestStageTwoRestC3ReattachAndTakeOver(t *testing.T) {
 		t.Error("The terminal is not open after the restarts.")
 	}
 
-	t.Run("C4NothingStored", func(t *testing.T) { f.requireNothingStored(t) })
+	t.Run("C4NothingStored", func(t *testing.T) {
+		// Serial. The parent changes the process environment.
+		f.requireNothingStored(t)
+	})
 }
 
 // C3, its last sentence: a shell without a page ends after the idle limit, here under a
 // controlled clock of 1.5 seconds instead of five minutes. A page keeps it.
 func TestStageTwoRestC3ShellWithoutPageEnds(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, restCIdle)
 	f.setTerminals(t, true)
 	terminal := f.mustOpen(t, restCRepository(f.repositoryID), "")
@@ -803,7 +813,7 @@ func TestStageTwoRestC3ShellWithoutPageEnds(t *testing.T) {
 // restCMarker.
 func (f *restCFixture) requireNothingStored(t *testing.T) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := fixtureContext(t, 30*time.Second)
 	defer cancel()
 	rows, err := f.db.Query(ctx, `SELECT quote_ident(table_schema) || '.' || quote_ident(table_name)
 		FROM information_schema.tables
@@ -870,6 +880,7 @@ func containsString(names []string, suffix string) bool {
 // half of the check; here the page does what the button does, and the shell shows the result.
 // It starts a scripted lead, which can exceed 20 seconds on a loaded host.
 func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
+	// Serial. This case changes the process environment.
 	const goal, command = "Suggest a command.", "touch c5-pasted"
 	f := newRestCFixture(t, 0)
 	f.setPlan(func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
@@ -912,6 +923,7 @@ func TestStageTwoRestC5PasteFromAMessage(t *testing.T) {
 
 // The browser, database and real client build can take longer than 20 seconds on the host.
 func TestFinalGapsG11OwnerTerminalBrowser(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0, "/bin/bash")
 	f.setTerminals(t, true)
 	term := f.mustOpen(t, &webv1.TerminalPlace{
@@ -983,6 +995,7 @@ try {
 // minimum rate would end a quiet stream, and a rule that disables the idle write limit would keep
 // a page that stopped reading.
 func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
+	t.Parallel()
 	config, err := os.ReadFile("../../deploy/Caddyfile")
 	if err != nil {
 		t.Fatal(err)
@@ -1000,6 +1013,7 @@ func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
 }
 
 func TestSuperChatClipboardImage(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newRestCFixture(t, 0)
 	f.setTerminals(t, true)
 	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_ClientId{ClientId: f.id}}

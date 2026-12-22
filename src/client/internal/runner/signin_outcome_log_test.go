@@ -13,6 +13,7 @@ import (
 )
 
 func TestClientLogsOneSafeSignInOutcome(t *testing.T) {
+	t.Parallel()
 	var output bytes.Buffer
 	r := &Runner{opts: Options{Logger: slog.New(slog.NewJSONHandler(&output, nil))}}
 	request := &linkv1.BeginSignIn{
@@ -42,6 +43,7 @@ func TestClientLogsOneSafeSignInOutcome(t *testing.T) {
 }
 
 func TestClientLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, rule string
 		prepare    func(*Runner)
@@ -61,6 +63,7 @@ func TestClientLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var output bytes.Buffer
 			r := &Runner{opts: Options{
 				Logger: slog.New(slog.NewJSONHandler(&output, nil)), SignInStore: &signInStoreDouble{},
@@ -85,6 +88,7 @@ func TestClientLogsAttemptsRefusedBeforeTheyBegin(t *testing.T) {
 }
 
 func TestClaudeScreenNamesItsRefusalRule(t *testing.T) {
+	t.Parallel()
 	scanner := new(claudeTokenScanner)
 	defer scanner.close()
 	scanner.push([]byte("wide glyph: 界"), false)

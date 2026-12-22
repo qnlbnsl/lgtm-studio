@@ -19,6 +19,7 @@ import (
 // shortened through the server's limits. The six cases run side by side, and each takes about 10
 // to 15 seconds on a loaded host, so the whole test can take more than 20 seconds.
 func TestStageOnePermissions(t *testing.T) {
+	t.Parallel()
 	t.Run("P1AnswerOnce", parallel(testStageOneAnswerOnce))
 	t.Run("P2StandingRules", parallel(testStageOneStandingRules))
 	t.Run("P3WorkerWithinLead", parallel(testStageOneWorkerWithinLead))

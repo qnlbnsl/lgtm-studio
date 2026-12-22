@@ -16,12 +16,14 @@ import (
 )
 
 func TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit(t *testing.T) {
+	t.Parallel()
 	for _, finishFirst := range []bool{true, false} {
 		name := "drift-first"
 		if finishFirst {
 			name = "finish-first"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixtureAt(t, workflow.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
 			sprint := f.plan(lead, "Completion race")
 			id := f.add(sprint.SprintId, &linkv1.TaskSpec{Title: "Build the parser", Brief: "Keep the parser bounded.", Kind: linkv1.TaskKind_TASK_KIND_BUILD, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, WorkArea: v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "A bounded parser change."})[0].TaskId
@@ -145,6 +147,7 @@ func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, strin
 }
 
 func TestAutomaticClaimBindsTheSelectedTaskOnce(t *testing.T) {
+	t.Parallel()
 	f, policy, id := verifiedBuilderFixture(t)
 	claim, err := f.claim(builder2, nil)
 	if err != nil {
@@ -161,12 +164,14 @@ func TestAutomaticClaimBindsTheSelectedTaskOnce(t *testing.T) {
 }
 
 func TestReviewChangesRequireTheOriginalVerifiedAssignment(t *testing.T) {
+	t.Parallel()
 	for _, changed := range []bool{false, true} {
 		name := "same assignment"
 		if changed {
 			name = "changed classification"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, policy, id := verifiedBuilderFixture(t)
 			claim, err := f.claim(builder2, &id)
 			if err != nil {

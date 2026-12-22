@@ -21,7 +21,9 @@ import (
 const harnessChoicesTopic = "harness_choices"
 
 func TestAgentHarnessChoiceReports(t *testing.T) {
+	t.Parallel()
 	t.Run("InventoryAndNewestResult", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
@@ -128,6 +130,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 	})
 
 	t.Run("FourInstalledHarnesses", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		requireRecordsWrite(t, f.db.Migrate(t.Context(), machines.Migrations(), Migrations(), projects.Migrations(), link.Migrations()), "The fixture could not migrate the Link schema.")
 		f.service.commands = link.NewState(f.db, f.registry, nil)
@@ -145,6 +148,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 	})
 
 	t.Run("AcceptedCutDescription", func(t *testing.T) {
+		t.Parallel()
 		f := newLeadRecordsFixture(t)
 		machine := f.machine(t)
 		pending := &webv1.HarnessChoice{Id: recordsID(t), ClientId: machine, Harness: "claude"}
@@ -167,6 +171,7 @@ func TestAgentHarnessChoiceReports(t *testing.T) {
 		{"SignedInWithoutBase", &linkv1.HarnessDescription{SignedIn: true, Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "Automatic"}}}, webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newLeadRecordsFixture(t)
 			machine := f.machine(t)
 			usable := f.saveChoice(t, machine)
