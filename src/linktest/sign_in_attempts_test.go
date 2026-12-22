@@ -25,8 +25,8 @@ import (
 // sign-in's token without appearing in the relayed output, the database or the client's log.
 
 // pairedSignInToken is the token that the scripted program prints. It has the form that the
-// client's scanner reads.
-const pairedSignInToken = "sk-ant-oat01-PairedCheckTokenThatMustNeverLeave_0123456789"
+// client's scanner reads: the versioned prefix and at least 78 characters.
+const pairedSignInToken = "sk-ant-oat01-PairedCheckTokenThatMustNeverLeave_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // pairedSetupToken is the scripted `claude`: it answers the harness scan with a version, and
 // plays `claude setup-token` on a terminal.

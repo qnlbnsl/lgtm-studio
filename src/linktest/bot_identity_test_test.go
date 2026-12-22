@@ -632,6 +632,7 @@ func TestBotIdentityG4OwnerSigning(t *testing.T) {
 	projectWorktree := f.leadWorktree(t, lead)
 	head := botCommit(t, projectWorktree, "merge.txt", "A change for the signed merge")
 	_, _, mergeStart := f.repositoryAgent(t, "Merge the signed work")
+	f.waitMarker(t, mergeStart, "journal")
 	f.writeArguments(t, mergeStart, "merge-arguments", map[string]any{"project_id": project, "message": "Merge with owner signing"})
 	if outcome := s1RepoText(f.fields(t, mergeStart, "merge"), "outcome"); outcome != "sent" {
 		t.Fatalf("The merge tool answered %q, want sent.", outcome)
@@ -733,17 +734,37 @@ func botWriteExecutable(t *testing.T, path, body string) {
 func (f *botPaired) useAgentSandbox(t *testing.T, program string) {
 	t.Helper()
 	f.run.stop(t)
-	home := filepath.Join(f.opts.StateDir, "sandbox", "home")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
+	// The client mounts a start's script when its folder lies beside the adapter, and each agent
+	// has a private home, which its sandbox shows at the owner's home path.
+	scripts := filepath.Join(filepath.Dir(f.tools.AdapterPath), "scripts")
+	if err := os.Rename(f.scripts, scripts); err != nil {
+		t.Fatalf("Could not move the scripts beside the stand-in: %v", err)
 	}
-	for _, folder := range []string{f.scripts, f.markers} {
-		inside := filepath.Join(home, filepath.Base(folder))
-		if os.Rename(folder, inside) != nil || os.Symlink(inside, folder) != nil {
-			t.Fatal("Could not expose the harness scripts and markers inside the agent sandbox.")
-		}
-	}
+	f.scripts, f.tools.ScriptDirectory, f.opts.Runner.ScriptDirectory = scripts, scripts, scripts
+	f.agentHomes = filepath.Join(f.opts.StateDir, "sandbox", "homes")
 	getenv := f.opts.Getenv
+	home := getenv("HOME")
+	f.mu.Lock()
+	scenario := f.lifecycleFixture.scenario
+	f.lifecycleFixture.scenario = func(id string, start *linkv1.StartAgent) []byte {
+		var cfg map[string]json.RawMessage
+		if err := json.Unmarshal(scenario(id, start), &cfg); err != nil {
+			panic(err)
+		}
+		for name, path := range map[string]string{"marks": id + "-", "journal": id + "-journal"} {
+			value, err := json.Marshal(filepath.Join(home, path))
+			if err != nil {
+				panic(err)
+			}
+			cfg[name] = value
+		}
+		body, err := json.Marshal(cfg)
+		if err != nil {
+			panic(err)
+		}
+		return body
+	}
+	f.mu.Unlock()
 	f.opts.Getenv = func(name string) string {
 		if name == "PATH" {
 			return getenv(name) + ":/usr/bin:/bin"

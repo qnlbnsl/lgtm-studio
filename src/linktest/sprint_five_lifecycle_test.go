@@ -1619,6 +1619,7 @@ type lifecycleFixture struct {
 	root         string
 	scripts      string
 	markers      string
+	agentHomes   string // The folder of the agents' private homes, when a sandbox confines them.
 	checkout     string
 	repositoryID string
 	run          *runningClient
@@ -1832,6 +1833,12 @@ func (f *lifecycleFixture) useScenario(kind lifecycleKind) {
 }
 
 func (f *lifecycleFixture) marker(startID, name string) string {
+	if f.agentHomes != "" {
+		// A confined agent writes its markers in its own home.
+		if start := f.upstream.command(startID).GetStartAgent(); start != nil {
+			return filepath.Join(f.agentHomes, isolationHomeName(start.GetAgentId()), startID+"-"+name)
+		}
+	}
 	return filepath.Join(f.markers, startID+"-"+name)
 }
 

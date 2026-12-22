@@ -101,11 +101,18 @@ func TestPartThreeABoard(t *testing.T) {
 		t.Fatalf("GetWorkflow did not name the shipped build loop as the project's workflow (%s).", connect.CodeOf(err))
 	}
 
-	// LA2. A lead's claim_task is refused as "not a worker".
-	if kind := f.refused(t, leadStart, lead, "lead-claim", func(request *linkv1.CallToolRequest) bool {
-		return request.GetClaimTask() != nil
-	}); kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_WORKER {
-		t.Fatalf("The lead's claim_task was refused as %s, want not a worker.", kind)
+	// LA2. A lead's claim_task is refused, because a lead does not have the tool. The client refuses
+	// a tool outside the start's set before the call leaves the machine (2026-12-19). The server's
+	// own refusal, "not a worker", is a check of its board and teams packages.
+	claim := f.called(t, leadStart, "lead-claim")
+	if !claim.refused() || !strings.Contains(claim.text(), "This tool is not available to this agent.") {
+		t.Fatalf("The lead's claim_task returned %s, want the refusal of a tool that a lead does not have.", claim.Result)
+	}
+	if slices.ContainsFunc(f.relay.sideCalls(), func(call sprintSevenSideCall) bool {
+		request, ok := call.request.(*linkv1.CallToolRequest)
+		return ok && request.GetAgentId() == lead && request.GetClaimTask() != nil
+	}) {
+		t.Fatal("The lead's claim_task reached the server, want the client to refuse it.")
 	}
 
 	// LA2. start_worker with task 1.1 starts a builder that holds it, and whose first message is the

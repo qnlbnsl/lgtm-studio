@@ -26,9 +26,16 @@ const proxyCaddy = "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d46
 // shows the proxy: Caddy forwards over h2c, once at the root and once under a path prefix that it
 // strips. The client trusts the proxy's certificate through the system roots, and its token has no
 // pin. The check runs the pinned Caddy image on the host network and skips without Docker.
+//
+// A process reads the system roots once, and the client of any earlier case can cause that read.
+// The check therefore runs in a process of its own.
 func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
 	// Serial. This case changes the process environment.
 	requirePostgres(t)
+	if os.Getenv(trustedProxyProcessVariable) == "" {
+		runTrustedProxyProcess(t)
+		return
+	}
 	proxy, roots := startTrustedProxy(t)
 	// The proxy and its root come before the server, because a process reads the system roots
 	// once. A relay stands between the proxy and the server, whose address comes later.
@@ -56,6 +63,29 @@ func TestMachineOnlineThroughTrustedProxy(t *testing.T) {
 		run := startClient(t, opts)
 		waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
 		run.stop(t)
+	}
+}
+
+// trustedProxyProcessVariable marks the process that runs the check itself.
+const trustedProxyProcessVariable = "LGTM_LINKTEST_TRUSTED_PROXY"
+
+// runTrustedProxyProcess runs this check alone in a new process, and takes over its result.
+func runTrustedProxyProcess(t *testing.T) {
+	t.Helper()
+	args := []string{"-test.run=^" + t.Name() + "$", "-test.v", "-test.count=1"}
+	if deadline, ok := t.Deadline(); ok {
+		args = append(args, "-test.timeout="+time.Until(deadline).String())
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
+	cmd.Env = append(os.Environ(), trustedProxyProcessVariable+"=1")
+	output, err := cmd.CombinedOutput()
+	switch {
+	case err != nil:
+		t.Fatalf("The check failed in its own process (%v):\n%s", err, output)
+	case strings.Contains(string(output), "--- SKIP: "+t.Name()):
+		t.Skipf("The check skipped in its own process:\n%s", output)
+	case !strings.Contains(string(output), "--- PASS: "+t.Name()):
+		t.Fatalf("The check did not run in its own process:\n%s", output)
 	}
 }
 
