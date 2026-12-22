@@ -153,8 +153,8 @@ try {
   page.setDefaultTimeout(15_000);
   const check = expect.configure({ timeout: 15_000 });
   await signIn(page);
-  // Enter Personal before leaving setup on this empty server.
-  await page.getByRole('region', { name: 'Personal', ...exact }).getByRole('button').click();
+  // This server is fixed for the page, so setup opens at the agent step without the welcome.
+  await check(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
   await check(page).toHaveURL(/#\/home$/);
   await check(page.getByRole('heading', { name: 'Recent repositories', ...exact })).toBeVisible();

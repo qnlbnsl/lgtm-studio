@@ -108,6 +108,9 @@ type cursorFixture struct {
 	repo      string
 	ownerAuth string
 	keyID     string
+	// sessionID is the account that the terminal signed in. A lead starts on it by the owner's own
+	// choice, because Models approves no Cursor lead (issue 2138).
+	sessionID string
 }
 
 func newCursorFixture(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSevenAction) *cursorFixture {
@@ -223,7 +226,7 @@ func (f *cursorFixture) storeConfig(id string, turns [][]sprintSevenAction) erro
 		KeyDigest  string           `json:"cursor_key_sha256"`
 		CheckLogin bool             `json:"cursor_check_login"`
 		AgentFiles filesStandInPart `json:"agent_files"`
-	}{KeyDigest: signInDigest(cursorKey), CheckLogin: id == "describe"}
+	}{KeyDigest: signInDigest(cursorKey), CheckLogin: true}
 	cfg.Options = f.recording.options
 	cfg.Version, cfg.SessionID = cursorVersion, "cursor-"+id
 	cfg.Journal = f.machine.marker(id, "journal")
@@ -254,6 +257,30 @@ func (f *cursorFixture) addKey(t *testing.T) *webv1.HarnessDescription {
 	}
 	f.keyID = reply.Msg.GetSignIn().GetId()
 	return f.waitChoices(t, f.keyID)
+}
+
+// addSession adds a Cursor account that the stand-in's terminal signs in.
+func (f *cursorFixture) addSession(t *testing.T) {
+	t.Helper()
+	added, err := f.signIns.AddSignIn(t.Context(), keyed(&webv1.AddSignInRequest{Harness: "cursor", Name: "Cursor fixture terminal", SyncSession: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sessionID = added.Msg.GetSignIn().GetId()
+	started, err := f.signIns.StartMachineSignIn(t.Context(), keyed(&webv1.StartMachineSignInRequest{
+		SignInId: f.sessionID, ClientId: f.machine.id, Method: webv1.SignInMethod_SIGN_IN_METHOD_TERMINAL}))
+	if err != nil {
+		t.Fatalf("The Cursor terminal did not start (%v).", err)
+	}
+	attempt := started.Msg.GetAttempt().GetId()
+	if _, err := f.signIns.SendSignInInput(t.Context(), keyed(&webv1.SendSignInInputRequest{
+		AttemptId: attempt, Sequence: 1, Data: []byte("\r")})); err != nil {
+		t.Fatalf("The Cursor terminal did not take the owner's input (%v).", err)
+	}
+	waitFor(t, signInWait, "the Cursor terminal to sign in", func() bool {
+		return f.signIn(t, f.sessionID).GetAttempt().GetState() == attemptSignedIn
+	})
+	seedOwnerProfile(t, f.db, f.sessionID, f.machine.id)
 }
 
 func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.HarnessDescription {
@@ -316,7 +343,10 @@ func (f *cursorFixture) createProject(t *testing.T, goal string, level webv1.Per
 	t.Helper()
 	var project *webv1.CreateProjectResponse
 	waitFor(t, signInWait, "the machine to accept the Cursor project", func() bool {
-		reply, err := f.projects.CreateProject(t.Context(), keyed(f.projectRequest(goal, "", level)))
+		request := f.projectRequest(goal, "", level)
+		mode := webv1.RunMode_RUN_MODE_ACP
+		request.SignInId, request.OwnerHarnessDefault, request.RunMode = &f.sessionID, true, &mode
+		reply, err := f.projects.CreateProject(t.Context(), keyed(request))
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false
 		}
@@ -425,6 +455,12 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
 	t.Parallel()
 	f := newCursorFixture(t, nil)
 	f.browser(t, "Add a Cursor key and run agent login from the terminal", `
+  // The registry of agents is on the public network. A registry without Cursor leaves the account
+  // to Studio's own dialog, with its key and its terminal.
+  await page.route('**/lgtm.v1.SignInService/ListRegistryAgents', (route) => {
+    const contentType = route.request().headers()['content-type'];
+    return route.fulfill({ contentType, body: contentType.includes('json') ? '{}' : '' });
+  });
   await page.goto('/#/harnesses');
   const cursor = page.getByRole('region', { name: 'Cursor', ...exact });
   const add = cursor.getByRole('button', { name: 'Add account', ...exact });
@@ -440,7 +476,6 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
   await dialog.getByLabel('Kind', exact).selectOption({ label: 'Subscription' });
   await dialog.getByLabel('Name', exact).fill('Cursor fixture terminal');
   await dialog.getByLabel('Machine', exact).selectOption(process.env.CURSOR_FIXTURE_MACHINE);
-  await expect(dialog.getByText('agent login', exact)).toBeVisible();
   const started = page.waitForResponse(
     response => new URL(response.url()).pathname === '/lgtm.v1.SignInService/StartMachineSignIn',
     { timeout: 15000 },
@@ -470,18 +505,21 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
 	if terminalID == "" || f.keyID == "" {
 		t.Fatal("The server did not expose both Cursor accounts after sign-in.")
 	}
-	sessions := scalar[int64](t, f.db, `SELECT count(*) FROM sign_in_machines
-WHERE sign_in_id = $1 AND has_session`, terminalID)
-	revision := scalar[int64](t, f.db, `SELECT session_revision FROM sign_in_machines
-WHERE sign_in_id = $1 AND machine_id = $2 AND has_session`, terminalID, f.machine.id)
-	if sessions != 1 || revision != 1 {
-		t.Fatalf("Cursor terminal sign-in stored %d machine sessions at revision %d on its machine.", sessions, revision)
+	// The website stores a subscription as one session that the server hands to its machines.
+	stored := scalar[int64](t, f.db, `SELECT count(*) FROM sign_ins
+WHERE id = $1 AND sync_session AND has_token AND document_revision = 1`, terminalID)
+	delivered := scalar[int64](t, f.db, `SELECT count(*) FROM sign_in_machines
+WHERE sign_in_id = $1 AND machine_id = $2 AND session_revision = 1`, terminalID, f.machine.id)
+	if stored != 1 || delivered != 1 {
+		t.Fatalf("Cursor terminal sign-in stored %d shared sessions at revision 1 and recorded %d on its machine.", stored, delivered)
 	}
 
 	f.prefer(t, terminalID, f.machine.id, true)
 	f.waitChoices(t, terminalID)
 	f.prefer(t, f.keyID, f.machine.id, true)
 	f.waitChoices(t, f.keyID)
+	f.sessionID = terminalID
+	seedOwnerProfile(t, f.db, terminalID, f.machine.id)
 	project := f.createProject(t, "Check the Cursor launch settings.", webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
 	lead := project.GetLeadAgentId()
 	start, _ := f.machine.latestStart(t, lead, 0)
@@ -494,8 +532,9 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND has_session`, terminalID, f.machin
 		CredentialStore string `json:"credential_store"`
 		AuthFileAbsent  bool   `json:"auth_file_absent"`
 	}](t, f.machine.marker(start, "cursor-launch.json"))
-	if observation.KeyDigest != signInDigest(cursorKey) || observation.CredentialStore != "memory" || !observation.AuthFileAbsent {
-		t.Fatal("The lead did not use the server's key with an empty, memory-backed credential store.")
+	// The runner's TestCursor tests cover a launch with a key, because no Cursor lead starts on one.
+	if observation.KeyDigest != signInDigest("") || observation.CredentialStore != "file" || observation.AuthFileAbsent {
+		t.Fatalf("The lead did not use the terminal's session from its private file store without the key: %+v.", observation)
 	}
 	home := f.machine.agentHome(lead)
 	requireInside(t, observation.ConfigDir, f.machine.opts.StateDir, "The Cursor configuration directory")
@@ -576,7 +615,7 @@ func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
 			sevenText("Cursor finished its first turn."),
 		}, {sevenText("Cursor received the queued message.")}}
 	})
-	f.addKey(t)
+	f.addSession(t)
 	project := f.createProject(t, "Check the Cursor thread.", webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)
 	lead := project.GetLeadAgentId()
 	start, _ := f.machine.latestStart(t, lead, 0)
@@ -592,7 +631,7 @@ func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
   await plan.getByRole('radio', { name: 'Accept plan', ...exact }).check();
   await page.getByRole('region', { name: 'Question: Run the selected checks.', ...exact }).getByRole('button', { name: 'Send answer', ...exact }).click();
   // Closing the browser can abort the answer request before the server commits it.
-  const answered = page.getByRole('region', { name: 'Answered: Run the selected checks.', ...exact }).getByRole('status');
+  const answered = page.getByRole('region', { name: 'Answered: Run the selected checks.', ...exact }).getByRole('status').filter({ hasText: 'Accept plan' });
   await expect(answered, 'The server must save the browser’s plan acceptance before the browser closes.').toHaveText('Answered: Accept plan');
 `, "CURSOR_FIXTURE_PROJECT="+project.GetProjectId())
 
@@ -689,124 +728,93 @@ func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
 	}
 }
 
-// The review scenario starts a lead, a builder and a reviewer on the real client.
-// The owner prepares one committed change and sets the sprint's review rule.
-func TestCursorPairedReviewerVendor(t *testing.T) {
+// Models approves Cursor only for a supplementary review on Grok, in an interactive session
+// (docs/specs/2026-12-08-models-step-design.md). So Cursor cannot give a change a builder on one
+// vendor's model and a reviewer on another's: the owner cannot grant either model, and a lead that
+// names one for a worker is refused before any review exists. TestPartThreeBOneVendor checks the vendor rule on the harnesses that can
+// review, and the selection package checks the vendor of a model that Cursor passes on.
+func TestCursorPairedWorkersNeedAnApprovedModel(t *testing.T) {
 	t.Parallel()
 	tool := func(name, result, file string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Server: "stand-in-cursor-tool", Tool: name, Result: result, ArgumentsFile: file})
 	}
-	f := newCursorFixture(t, func(start *linkv1.StartAgent) [][]sprintSevenAction {
-		switch start.GetToolSet() {
-		case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
-			return [][]sprintSevenAction{{
-				tool("write_end_result", "no-screen-changes", "screens"),
-				tool("plan_sprint", "sprint", "plan-sprint"),
-				tool("add_tasks", "tasks", "add-task"),
-				tool("start_worker", "builder", "start-builder"),
-				tool("start_worker", "same-vendor", "same-vendor-args"),
-				tool("start_worker", "other-vendor", "other-vendor-args"),
-			}}
-		case linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER:
-			if strings.HasPrefix(start.GetModelId(), "claude-") {
-				return [][]sprintSevenAction{{
-					{Where: "worktree"},
-					tool("finish_task", "finished", "finish-builder"),
-				}}
-			}
-		}
-		return nil
+	f := newCursorFixture(t, func(*linkv1.StartAgent) [][]sprintSevenAction {
+		return [][]sprintSevenAction{{
+			tool("write_end_result", "no-screen-changes", "screens"),
+			tool("plan_sprint", "sprint", "plan-sprint"),
+			tool("add_tasks", "tasks", "add-task"),
+			tool("start_worker", "claude", "start-claude"),
+			tool("start_worker", "openai", "start-openai"),
+			sevenText("The lead has its answers."),
+		}}
 	})
-	f.addKey(t)
+	f.addSession(t)
 	project := f.createProject(t, "Review a change with a different model vendor.", webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW)
 	projectID, lead := project.GetProjectId(), project.GetLeadAgentId()
 	leadStart, _ := f.machine.latestStart(t, lead, 0)
-
 	work := lgtmv1connect.NewWorkServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
-	board := &partThreeBFixture{partThreeAFixture: &partThreeAFixture{
-		sprintSevenFixture: &sprintSevenFixture{sprintSixFixture: &sprintSixFixture{
-			lifecycleFixture: &lifecycleFixture{db: f.db},
-		}}, work: work,
-	}}
 	if _, err := work.AgreeEndResult(t.Context(), keyed(&webv1.AgreeEndResultRequest{ProjectId: projectID})); err != nil {
 		t.Fatalf("The owner did not agree the end result (%v).", err)
 	}
-	writeArguments := func(start, name string, args map[string]any) {
-		writeCursorFixtureFile(t, f.machine.marker(start, name), []byte(cursorJSON(t, args)))
+	writeArguments := func(name string, args map[string]any) {
+		writeCursorFixtureFile(t, f.machine.marker(leadStart, name), []byte(cursorJSON(t, args)))
 	}
-	readResult := func(start, name string) map[string]any {
-		f.machine.waitMarker(t, start, name)
-		record := readSprintSevenFile[sprintSevenRecord](t, f.machine.marker(start, name))
+	readResult := func(name string) map[string]any {
+		f.machine.waitMarker(t, leadStart, name)
+		record := readSprintSevenFile[sprintSevenRecord](t, f.machine.marker(leadStart, name))
 		var result map[string]any
 		if !record.succeeded() || json.Unmarshal([]byte(record.text()), &result) != nil {
 			t.Fatalf("Cursor tool %q did not succeed: %s %s.", name, record.Result, record.Error)
 		}
 		return result
 	}
-
-	writeArguments(leadStart, "screens", map[string]any{"screens_change": false})
-	writeArguments(leadStart, "plan-sprint", map[string]any{"name": "Vendor check", "goal": "Review the parser."})
-	sprintID := partThreeAText(readResult(leadStart, "sprint"), "sprint_id")
-	board.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
-		workflow["settings"].(map[string]any)["tests"] = false
-		partThreeBSetReviewVendor(t, workflow, webv1.ReviewVendorRule_REVIEW_VENDOR_RULE_OTHER_REQUIRED)
-	})
-
-	writeArguments(leadStart, "add-task", map[string]any{"sprint_id": sprintID, "tasks": []any{
+	writeArguments("screens", map[string]any{"screens_change": false})
+	writeArguments("plan-sprint", map[string]any{"name": "Vendor check", "goal": "Review the parser."})
+	sprintID := partThreeAText(readResult("sprint"), "sprint_id")
+	writeArguments("add-task", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Parser", "build", []string{"parser.txt"}),
 	}})
-	task := partThreeATaskIDs(t, readResult(leadStart, "tasks"))["1.1"]
-	writeArguments(leadStart, "start-builder", map[string]any{
-		"role": "builder", "harness": "cursor", "model_id": f.recording.claude, "task_id": task,
-	})
-	builder := partThreeAText(readResult(leadStart, "builder"), "worker_id")
-	builderStart, start := f.machine.latestStart(t, builder, 0)
-	if start.GetModelId() != f.recording.claude {
-		t.Fatalf("The Cursor builder started with model %q.", start.GetModelId())
+	task := partThreeATaskIDs(t, readResult("tasks"))["1.1"]
+
+	grant := func(model, canonical string) error {
+		_, err := f.agents.GrantModelOverride(t.Context(), keyed(&webv1.GrantModelOverrideRequest{
+			Scope: &webv1.ModelGrantScope{
+				PolicyScope: &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ProjectId{ProjectId: projectID}},
+				TaskId:      task,
+			},
+			Selection: &webv1.ModelSelection{Harness: "cursor", ModelId: model, CanonicalModel: canonical, EffortId: "high",
+				Effort: webv1.ModelEffort_MODEL_EFFORT_HIGH, LaunchTier: webv1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD},
+			AuthoritySurface: webv1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD,
+		}))
+		return err
 	}
-	f.machine.waitMarker(t, builderStart, "worktree")
-	if cursorToolName(t, f.machine.agentHome(lead)) == cursorToolName(t, f.machine.agentHome(builder)) {
-		t.Fatal("The Cursor lead and builder received the same tool server name.")
+	if err := grant("grok-4.7-high", "grok-4.7"); err != nil {
+		t.Fatalf("The owner could not grant Cursor's approved model (%v).", err)
 	}
-	where := readSprintSevenFile[sprintSevenWhere](t, f.machine.marker(builderStart, "worktree"))
-	if where.Error != "" || where.Folder == "" {
-		t.Fatalf("The builder did not report its worktree (%s).", where.Error)
-	}
-	writeCursorFixtureFile(t, filepath.Join(where.Folder, "parser.txt"), []byte("Parser fixture.\n"))
-	commit := sprintNineCommit(t, where.Folder, "Add the parser fixture")
-	writeArguments(builderStart, "finish-builder", map[string]any{
-		"task_id": task, "outcome": "complete", "summary": "Added the parser fixture.", "commit": commit,
-	})
-	readResult(builderStart, "finished")
-	review := board.reviewOf(t, projectID, task)
-	writeArguments(leadStart, "same-vendor-args", map[string]any{
-		"role": "reviewer", "harness": "cursor", "model_id": f.recording.claude, "task_id": review.GetId(),
-	})
-	f.machine.waitMarker(t, leadStart, "same-vendor")
-	refusal := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNSPECIFIED
-	for _, call := range f.machine.relay.sideCalls() {
-		request, requestOK := call.request.(*linkv1.CallToolRequest)
-		response, responseOK := call.reply.(*linkv1.CallToolResponse)
-		if requestOK && responseOK && request.GetAgentId() == lead && request.GetStartWorker().GetRole() ==
-			linkv1.WorkerRole_WORKER_ROLE_REVIEWER && request.GetStartWorker().GetModelId() == f.recording.claude {
-			refusal = response.GetRefusal().GetKind()
+	for _, worker := range []struct{ name, model string }{{"claude", f.recording.claude}, {"openai", f.recording.openAI}} {
+		if err := grant(worker.model, worker.model); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("The owner's grant of the unapproved Cursor model %q returned %v, want invalid_argument.", worker.model, err)
+		}
+		arguments := modelPolicyWorkerArguments("builder", "Work on the parser.")
+		arguments["harness"], arguments["model_id"] = "cursor", worker.model
+		writeArguments("start-"+worker.name, arguments)
+		f.machine.waitMarker(t, leadStart, worker.name)
+		refusal := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNSPECIFIED
+		for _, call := range f.machine.relay.sideCalls() {
+			request, requestOK := call.request.(*linkv1.CallToolRequest)
+			response, responseOK := call.reply.(*linkv1.CallToolResponse)
+			if requestOK && responseOK && request.GetAgentId() == lead && request.GetStartWorker().GetModelId() == worker.model {
+				refusal = response.GetRefusal().GetKind()
+			}
+		}
+		if refusal != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE {
+			t.Fatalf("The Cursor builder on %q got refusal %s, want CHOICE_UNAVAILABLE.", worker.model, refusal)
 		}
 	}
-	if refusal != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR {
-		t.Fatalf("The named Cursor reviewer from the builder's vendor got refusal %s.", refusal)
+	f.idle(t, lead, "the lead to finish its turn")
+	if count := f.machine.startCount(); count != 1 {
+		t.Fatalf("The machine received %d starts, want only the lead's.", count)
 	}
-
-	writeArguments(leadStart, "other-vendor-args", map[string]any{
-		"role": "reviewer", "harness": "cursor", "model_id": f.recording.openAI, "task_id": review.GetId(),
-	})
-	checked := readResult(leadStart, "other-vendor")
-	reviewer := partThreeAText(checked, "worker_id")
-	reviewerStart, command := f.machine.latestStart(t, reviewer, 0)
-	if command.GetHarness() != "cursor" || command.GetModelId() != f.recording.openAI || checked["same_vendor"] == true {
-		t.Fatal("The Cursor reviewer with the other model vendor did not start as such.")
-	}
-	f.machine.waitMarker(t, reviewerStart, "cursor-launch.json")
-	f.idle(t, reviewer, "the reviewer on the other Cursor model to finish")
 }
 
 // This fixture check runs only the stand-in, with no client, server or browser.
