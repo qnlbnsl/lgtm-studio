@@ -235,7 +235,9 @@ type lead struct {
 	// replacedKeeper is the record of the keeper that handed over. Its files go with the release
 	// when no keeper of the current build took its place.
 	replacedKeeper guardJournal
-	checkout       *folders.Reserved
+	// abortHandover ends the preparation of the keeper that takes over. Runner.mu guards it.
+	abortHandover context.CancelFunc
+	checkout      *folders.Reserved
 	// roots are the root commits of the attached folder that the start opened, which its start
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
@@ -1713,6 +1715,9 @@ func (r *Runner) EndAgents(ctx context.Context) error {
 			// The removal ends the agent as a stop does. The mark also keeps a handover that is
 			// under way from starting a keeper of the current build for it.
 			l.endReason, l.beforeStart = reasonStopped, l.preparing
+		}
+		if l.abortHandover != nil {
+			l.abortHandover()
 		}
 		if !l.keeper.alive() {
 			continue

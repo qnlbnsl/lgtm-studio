@@ -108,6 +108,30 @@ func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
 	}
 }
 
+// handoverLead returns a lead whose old keeper is gone and left its files, with request as the saved start.
+func handoverLead(t *testing.T, r *Runner, request *linkv1.StartAgent) *lead {
+	t.Helper()
+	encoded, err := proto.Marshal(request)
+	record := guardJournal{AgentID: signInTestAgent, StartID: signInTestStart, RunID: runnerRun, KeeperPID: 1 << 30,
+		KeeperStartTime: 1, KeeperBoot: "boot", KeeperDir: r.keeperDir(signInTestStart),
+		KeeperSocket: filepath.Join(os.TempDir(), keeperSocketPrefix+"none", keeperSocketName)}
+	if err := os.MkdirAll(record.KeeperDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err != nil || r.writeStartRequest(signInTestStart, encoded) != nil ||
+		writeGuardJournal(r.journalPath(signInTestStart), record) != nil {
+		t.Fatal("could not write the start's files")
+	}
+	folder, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = folder.Close() })
+	l := newLead(signInTestAgent, signInTestStart, runnerRun)
+	l.record, l.checkout = record, &folders.Reserved{Dir: folder, Path: folder.Name()}
+	return l
+}
+
 // A client that restarted for an update holds neither the sign-in nor the agent files of a start whose
 // keeper hands over. It prepares both for the keeper of the current build, whose launch is refused
 // without the receipt of the files. It does not restore the backup of the start over the live session.
@@ -128,24 +152,8 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 	r.opts.HelperExecutable = "no-client"
 	request := filesStart(claudeHarness, files)
 	request.RestoreSessionBackup = true
-	encoded, err := proto.Marshal(request)
-	record := guardJournal{AgentID: signInTestAgent, StartID: signInTestStart, RunID: runnerRun, KeeperPID: 1 << 30,
-		KeeperStartTime: 1, KeeperBoot: "boot", KeeperDir: r.keeperDir(signInTestStart),
-		KeeperSocket: filepath.Join(os.TempDir(), keeperSocketPrefix+"none", keeperSocketName)}
-	if err := os.MkdirAll(record.KeeperDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err != nil || r.writeStartRequest(signInTestStart, encoded) != nil ||
-		writeGuardJournal(r.journalPath(signInTestStart), record) != nil {
-		t.Fatal("could not write the start's files")
-	}
-	folder, err := os.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = folder.Close() })
-	l := newLead(signInTestAgent, signInTestStart, runnerRun)
-	l.record, l.checkout = record, &folders.Reserved{Dir: folder, Path: folder.Name()}
+	l := handoverLead(t, r, request)
+	record := l.record
 	session := "session-moving"
 	if _, err := r.respawnKeeper(l, &keeperLink{handed: &session}); !errors.Is(err, errKeeperStart) {
 		t.Fatalf("the handover ended with %v before it started the keeper of the current build", err)
@@ -162,4 +170,67 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 			t.Errorf("the failed handover left %s behind (%v)", filepath.Base(path), err)
 		}
 	}
+}
+
+// The owner stops an agent, for example by removing its sign-in, while its handover waits for the
+// server to adopt the new run. The handover gives up at once and starts no keeper. A client that
+// restarts then removes the old keeper's files, which it knows by the start alone.
+func TestStopEndsAHandoverThatWaits(t *testing.T) {
+	t.Parallel()
+	files := []*linkv1.AgentFile{{Path: "settings.json", Content: []byte(`{}`)}}
+	r, _ := newSignInRunner(t, &signInFetcherDouble{})
+	waiting := &unadoptedFiles{called: make(chan struct{}, 1)}
+	r.opts.StartFiles, r.opts.Keepers = waiting, true
+	r.opts.HelperExecutable = "no-client"
+	l := handoverLead(t, r, filesStart(claudeHarness, files))
+	old := l.record
+	session := "session-moving"
+	link := &keeperLink{handed: &session, handover: make(chan struct{})}
+	l.keeper = link
+	r.mu.Lock()
+	r.leads[l.id] = l
+	r.mu.Unlock()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := r.respawnKeeper(l, link)
+		ended <- err
+	}()
+	<-waiting.called
+	stop := &linkv1.Command{Id: "stop", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: l.agent, StartId: l.id}}}
+	if _, err := r.Admit(stop, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ended:
+		if err == nil || errors.Is(err, errKeeperStart) {
+			t.Fatalf("the stopped handover ended with %v, want no launch", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stop waited for the handover")
+	}
+	if l.endReason != reasonStopped {
+		t.Errorf("the agent ends with %v, want stopped", l.endReason)
+	}
+	restarted := newLead(l.agent, l.id, runnerRun)
+	restarted.record = l.record
+	r.removeLeadKeeperFiles(restarted)
+	for _, path := range []string{old.KeeperDir, r.startPath(l.id), r.takenPath(l.id)} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the restarted client left %s behind (%v)", filepath.Base(path), err)
+		}
+	}
+}
+
+// unadoptedFiles refuses every call as the server does before it adopts the run.
+type unadoptedFiles struct {
+	startFilesDouble
+	called chan struct{}
+}
+
+func (d *unadoptedFiles) GetStartFiles(context.Context, *linkv1.GetStartFilesRequest) (*linkv1.GetStartFilesResponse, error) {
+	select {
+	case d.called <- struct{}{}:
+	default:
+	}
+	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the run is not adopted yet"))
 }
