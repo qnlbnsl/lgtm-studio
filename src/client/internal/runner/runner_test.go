@@ -416,6 +416,8 @@ func runnerTurnText(rows []*linkv1.Event, turn uint64) string {
 	return joined.String()
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint5StopBeforeSpawn(t *testing.T) {
 	// Serial. The first case recovers a guard lease that a concurrent fork can retain after shutdown.
 	build := buildACPFixture(t)
@@ -469,7 +471,6 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("startup failure waits for the living child and durable release", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpScript{}.expect("initialize", nil).
@@ -506,7 +507,6 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("expiry has no side effect and its exact stop can confirm cleanup", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.script(t, runnerStart, acpAutoScript().mark("unexpected-launch").wait("stay"), false)
@@ -527,7 +527,6 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 
 	t.Run("a same-commit substitution before session setup receives no goal", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "The reserved checkout's commit.")
@@ -553,11 +552,11 @@ func TestSprint5StopBeforeSpawn(t *testing.T) {
 	})
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint5UnbornRelease(t *testing.T) {
-	t.Parallel()
 	build := buildACPFixture(t)
 	t.Run("commit is sealed and the checkout remains held until numbering", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 3)
 		dir := f.repo(t, "unborn")
 		f.running(t, dir)
@@ -623,7 +622,6 @@ func TestSprint5UnbornRelease(t *testing.T) {
 
 	for _, name := range []string{"uncommitted", "missing path", "replaced path"} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			f := newRunnerFixture(t, build, 2)
 			dir := f.repo(t, "unborn")
 			f.running(t, dir)
@@ -644,7 +642,6 @@ func TestSprint5UnbornRelease(t *testing.T) {
 	}
 
 	t.Run("shutdown with a full buffer preserves release evidence for recovery", func(t *testing.T) {
-		t.Parallel()
 		f := newRunnerFixture(t, build, 1)
 		dir := f.repo(t, "lead")
 		f.running(t, dir)

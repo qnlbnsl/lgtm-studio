@@ -186,8 +186,9 @@ func TestSprint9WorktreeRepositoryOrder(t *testing.T) {
 
 // TestSprint9WorktreeEndsOfStarts checks that the runner removes a worker's worktree when a start
 // ends, by a failure, by a stop or in the recovery, and says so in the report.
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
-	t.Parallel()
 	build := buildACPFixture(t)
 	setup := func(t *testing.T) (*runnerFixture, string, string, string) {
 		t.Helper()
@@ -212,7 +213,6 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	}
 
 	t.Run("a failed start removes the worktree it made", func(t *testing.T) {
-		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		f.admit(t, command("worker-1", "start-1", lead, first, "lgtm/builder-1-aaaaaa"), nil).require(t, runnerFail)
 		row := f.failedStart(t, "worker-1", "start-1", runnerRun, linkv1.AgentReportReason_AGENT_REPORT_REASON_ADAPTER_MISSING)
@@ -226,7 +226,6 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	})
 
 	t.Run("a stop removes a clean worktree and keeps a changed one", func(t *testing.T) {
-		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		clean, changed := filepath.Join(workspace, worktreesFolder, "worker-1"), filepath.Join(workspace, worktreesFolder, "worker-2")
 		for i, agent := range []string{"worker-1", "worker-2"} {
@@ -264,7 +263,6 @@ func TestSprint9WorktreeEndsOfStarts(t *testing.T) {
 	})
 
 	t.Run("the recovery removes the worktree of a start that the restart ended", func(t *testing.T) {
-		t.Parallel()
 		f, workspace, lead, first := setup(t)
 		branch := "lgtm/builder-1-aaaaaa"
 		request := &linkv1.StartAgent{AgentId: "worker-1", ResolvedPath: lead, FirstCommit: &first, WorktreeBranch: &branch,

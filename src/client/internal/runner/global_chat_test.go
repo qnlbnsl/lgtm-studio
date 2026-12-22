@@ -162,8 +162,9 @@ func TestGlobalChatSandboxExcludesOwnerAndRepository(t *testing.T) {
 	}
 }
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestGlobalChatLaunchAndResume(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the fixture uses Linux bubblewrap")
 	}
@@ -176,7 +177,6 @@ func TestGlobalChatLaunchAndResume(t *testing.T) {
 	for _, kept := range []bool{false, true} {
 		name := map[bool]string{false: "direct", true: "keeper"}[kept]
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			fetcher := &signInFetcherDouble{}
 			home := t.TempDir()
 
