@@ -27029,6 +27029,7 @@ A client that restarted for an update did not prepare the agent's sign-in and fi
 The launch refuses a start without the receipt of its files, so the agent ended and resumed under a new start.
 A handover must keep the start, and it must not restore the start's session backup over the newer session.
 The fix is in `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
+The handover also waits until the server adopts the new run, because the server refuses the agent's files before that.
 `TestHandoverPreparesTheAgentFilesAgain` checks it.
 
 ## 2527. Ordinary team leads were told to use tools that only import teams have
@@ -27036,3 +27037,12 @@ The fix is in `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
 Found on 2026-12-22 by `TestRoleToolAgreement`. State: closed on 2026-12-22.
 A change of wording on 2026-12-21 removed the words that limit the interface drawing instructions to an import.
 The line in `src/server/internal/teams/roles/shipped/team-lead.md` names the import again.
+
+## 2528. A Git message could not be generated with an account that Studio holds
+
+Found on 2026-12-22 by `TestStageTwoRestBGeneratedMessage`. State: closed on 2026-12-22.
+The server chose the account and sent the generation to the machine, and then refused to hand that account's sign-in to the machine.
+A generation is a machine call, so no stored command named the account.
+A machine may now fetch the account while a generation sent to it is unresolved, for at most one minute.
+This extends rule 16 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
+The code is `GenerationHolds` in `src/server/internal/modelpolicy/generation.go`.
