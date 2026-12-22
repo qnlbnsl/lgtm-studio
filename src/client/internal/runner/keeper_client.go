@@ -1449,6 +1449,16 @@ func keeperProcessGone(record guardJournal) bool {
 	return err != nil || process.start != record.KeeperStartTime || process.exited
 }
 
+// removeLeadKeeperFiles removes the files of the lead's keeper, or of the keeper that handed over
+// when the handover failed before a keeper of the current build wrote its record.
+func (r *Runner) removeLeadKeeperFiles(l *lead) {
+	if l.record.kept() {
+		r.removeKeeperFiles(l.record)
+	} else if l.replacedKeeper.kept() {
+		r.removeKeeperFiles(l.replacedKeeper)
+	}
+}
+
 // removeKeeperFiles removes the keeper's folder and the client's record of the reports it took,
 // after the start's release is numbered.
 func (r *Runner) removeKeeperFiles(record guardJournal) {
@@ -1707,7 +1717,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	r.mu.Lock()
 	err = r.saveJournal(pending)
 	if err == nil {
-		l.record = pending
+		l.record, l.replacedKeeper = pending, record
 	}
 	r.mu.Unlock()
 	if err != nil {
@@ -1732,6 +1742,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	}
 	// A client that restarted holds neither the sign-in nor the agent files of the start, and the
 	// launch is refused without the receipt of the files.
+	ctx = awaitAdoption(ctx)
 	if reason := r.prepareSignIn(ctx, l, request); reason != startPrepared {
 		return nil, acpStartError(reason)
 	}

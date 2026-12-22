@@ -232,7 +232,10 @@ type lead struct {
 	promotionRelease chan struct{}
 	held             bool
 	record           guardJournal
-	checkout         *folders.Reserved
+	// replacedKeeper is the record of the keeper that handed over. Its files go with the release
+	// when no keeper of the current build took its place.
+	replacedKeeper guardJournal
+	checkout       *folders.Reserved
 	// roots are the root commits of the attached folder that the start opened, which its start
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
@@ -1602,9 +1605,7 @@ func (r *Runner) CommitRelease(event *linkv1.Event, commit func() (uint64, error
 		// as soon as the event reaches the peer, while the release worker is still returning.
 		l.keeper.endNow()
 	}
-	if l.record.kept() {
-		r.removeKeeperFiles(l.record)
-	}
+	r.removeLeadKeeperFiles(l)
 	_ = os.Remove(r.keepPath(start))
 	delete(r.leads, start)
 	return number, nil

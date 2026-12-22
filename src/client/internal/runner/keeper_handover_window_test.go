@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
@@ -110,11 +111,15 @@ func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
 // A client that restarted for an update holds neither the sign-in nor the agent files of a start whose
 // keeper hands over. It prepares both for the keeper of the current build, whose launch is refused
 // without the receipt of the files. It does not restore the backup of the start over the live session.
+// The server refuses the first call, because it has not applied the inventory of the new run yet. The
+// failed handover leaves no files of the old keeper behind.
 func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 	t.Parallel()
 	files := []*linkv1.AgentFile{{Path: "settings.json", Content: []byte(`{"language":"French"}`)}}
 	r, _ := newSignInRunner(t, &signInFetcherDouble{})
-	r.opts.StartFiles = &startFilesDouble{pages: onePage(files...)}
+	r.opts.StartFiles = &startFilesDouble{pages: onePage(files...), fail: map[uint32]error{
+		0: connect.NewError(connect.CodeFailedPrecondition, errors.New("the run is not adopted yet")),
+	}}
 	r.opts.RestoreSession = func(context.Context, string, string, string, string, string) error {
 		t.Error("the handover restored the start's backup")
 		return nil
@@ -124,7 +129,12 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 	request := filesStart(claudeHarness, files)
 	request.RestoreSessionBackup = true
 	encoded, err := proto.Marshal(request)
-	record := guardJournal{AgentID: signInTestAgent, StartID: signInTestStart, RunID: runnerRun, KeeperPID: 1 << 30}
+	record := guardJournal{AgentID: signInTestAgent, StartID: signInTestStart, RunID: runnerRun, KeeperPID: 1 << 30,
+		KeeperStartTime: 1, KeeperBoot: "boot", KeeperDir: r.keeperDir(signInTestStart),
+		KeeperSocket: filepath.Join(os.TempDir(), keeperSocketPrefix+"none", keeperSocketName)}
+	if err := os.MkdirAll(record.KeeperDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err != nil || r.writeStartRequest(signInTestStart, encoded) != nil ||
 		writeGuardJournal(r.journalPath(signInTestStart), record) != nil {
 		t.Fatal("could not write the start's files")
@@ -145,5 +155,11 @@ func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
 	}
 	if content, err := os.ReadFile(filepath.Join(l.signIn.Home, "settings.json")); err != nil || !strings.Contains(string(content), "French") {
 		t.Fatalf("the agent's harness folder holds %q (%v)", content, err)
+	}
+	r.removeLeadKeeperFiles(l)
+	for _, path := range []string{record.KeeperDir, r.startPath(signInTestStart), r.takenPath(signInTestStart)} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the failed handover left %s behind (%v)", filepath.Base(path), err)
+		}
 	}
 }

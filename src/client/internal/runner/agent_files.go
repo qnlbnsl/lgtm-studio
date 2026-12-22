@@ -220,7 +220,7 @@ func retryStartCall[T any](ctx context.Context, gap func(int) time.Duration, cal
 		if err == nil {
 			return reply, nil
 		}
-		if ctx.Err() != nil || finalInstructionsRefusal(err) {
+		if ctx.Err() != nil || finalStartRefusal(ctx, err) {
 			return zero, errInstructionsMissing
 		}
 		timer := time.NewTimer(gap(attempt))
