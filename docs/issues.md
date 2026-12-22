@@ -3315,6 +3315,15 @@ The registration rule stays the same in Personal and Connect modes.
 The fix is in `src/linktest/sprint_seven_relay_test.go`, `src/linktest/ui_import_fixture_test.go` and `src/linktest/ui_import_test.go`.
 It does not block the move.
 
+## 2522. The import check tried to edit the drawing in a stopped lead's worktree
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in `src/linktest/ui_import_test.go`.
+In Personal and Connect modes, the client can remove the lead's clean worktree after `finish_import` stops the lead.
+The committed drawing stays on the import branch.
+The check now opens that branch in a temporary worktree for the owner's edit.
+It checks that the refreshed lead receives the edited drawing before capturing the screens again.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

@@ -81,17 +81,34 @@ func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label strin
 	}
 }
 
-func (d *orderDrawing) editor(a *uiActor, mode string) {
-	t := a.t
+func (d *orderDrawing) editor(f *uiFixture, dir, mode string) {
+	t := f.t
 	t.Helper()
 	script := uiRead(t, "../../deploy/test", "ui-import-editor.mjs")
-	data := a.editor(uiRead(t, a.dir, drawing), uiArgs{"mode": mode, "master": d.master.NodeId, "home": d.home.NodeId, "instance": d.instance, "receipt": d.receipt.NodeId}, string(script))
+	data := f.editor(uiRead(t, dir, drawing), uiArgs{"mode": mode, "master": d.master.NodeId, "home": d.home.NodeId, "instance": d.instance, "receipt": d.receipt.NodeId}, string(script))
 	if mode == "edit" {
 		if len(data) == 0 {
 			t.Fatal("empty editor save")
 		}
-		restAWrite(t, a.dir, drawing, data)
+		restAWrite(t, dir, drawing, data)
 	}
+}
+
+// Finishing releases the lead's clean worktree. The owner edits the committed
+// drawing on the retained branch and releases that branch before the refresh.
+func (d *orderDrawing) editKeptBranch(f *uiFixture, approved []byte) string {
+	t := f.t
+	t.Helper()
+	branch := scalar[string](t, f.db, "SELECT branch FROM projects WHERE id=$1", f.project)
+	dir := filepath.Join(t.TempDir(), "owner")
+	sprintSevenGit(t, f.checkout, "worktree", "add", "--quiet", dir, branch)
+	defer sprintSevenGit(t, f.checkout, "worktree", "remove", dir)
+	if !bytes.Equal(uiRead(t, dir, drawing), approved) {
+		t.Fatalf("the committed %s on %s differs from the approved drawing", drawing, branch)
+	}
+	d.editor(f, dir, "edit")
+	commit := sprintNineCommit(t, dir, "Owner edits the order instance")
+	return sprintSevenGit(t, f.checkout, "rev-parse", commit+":"+drawing)
 }
 
 // Compare the website's totals AND its rows against independent expectations
@@ -284,7 +301,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 		t.Fatal("prototype", flow)
 	}
 	lead.register("Draw order and receipt")
-	d.editor(lead, "initial")
+	d.editor(f, lead.dir, "initial")
 	lead.refused("check_ui_item", uiArgs{"key": d.home.Key}, "fresh instance")
 	lead.check(d.master, main, true)
 	team.reviewColor(d.receipt, failed)
@@ -342,8 +359,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 
 	// Save a real editor override and a separate canvas rename. The base
 	// checkout changes only the source of the imported master.
-	d.editor(lead, "edit")
-	sprintNineCommit(t, lead.dir, "Owner edits the order instance")
+	editedBlob := d.editKeptBranch(f, original)
 	source := strings.Replace(string(uiRead(t, f.checkout, masterPath)), `label = "1"`, `label = "2"`, 1)
 	restAWrite(t, f.checkout, masterPath, []byte(source))
 	external := sprintNineCommit(t, f.checkout, "Change the default order count")
@@ -352,6 +368,9 @@ func TestUIImportEndToEnd(t *testing.T) {
 		t.Fatal("refresh scope", left)
 	}
 	lead = f.startImport()
+	if got := sprintSevenGit(t, lead.dir, "rev-parse", "HEAD:"+drawing); got != editedBlob {
+		t.Fatalf("refresh changed the owner's %s before capture: got %s, want %s", drawing, got, editedBlob)
+	}
 	if string(uiRead(t, lead.dir, masterPath)) != source {
 		t.Fatal("refresh did not bring the changed source into the checkout")
 	}
@@ -365,7 +384,7 @@ func TestUIImportEndToEnd(t *testing.T) {
 	d.capture(lead, d.master, refreshed, "2", false)
 	d.capture(lead, d.home, refreshed, "", true)
 	d.capture(lead, d.receipt, refreshed, "", false)
-	d.editor(lead, "inspect")
+	d.editor(f, lead.dir, "inspect")
 	f.deferredEdit()
 }
 
