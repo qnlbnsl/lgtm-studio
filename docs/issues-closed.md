@@ -27013,7 +27013,7 @@ It does not block the move.
 
 Fixed on 2026-12-22: `pairedSite` in `src/linktest/browser_test.go` builds the website once per process when `LGTM_TEST_POOL_SITE` is empty.
 
-## 2525. A request to read a personal file never reached the owner
+## 2529. A request to read a personal file never reached the owner
 
 Found on 2026-12-22 by `TestStageTwoRestJ1PersonalFile`. State: closed on 2026-12-22.
 An agent that called `request_personal_file` was told that the owner had been asked, but no request appeared in the owner's list.
@@ -27022,7 +27022,7 @@ The answer that the owner was asked is such a refusal, so the saved request was 
 `requestPersonalFile` in `src/server/internal/teams/tools.go` now returns the refusal as a reply, as review rounds already did.
 `TestPersonalFileRefusalKeepsTheRequest` checks it.
 
-## 2526. A client update ended every agent that has agent files
+## 2530. A client update ended every agent that has agent files
 
 Found on 2026-12-22 by `TestSurvivalUpdate/NextIdleMoment`. State: closed on 2026-12-22.
 A client that restarted for an update did not prepare the agent's sign-in and files before it started the new keeper.
@@ -27032,13 +27032,13 @@ The fix is in `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
 The handover also waits until the server adopts the new run, because the server refuses the agent's files before that.
 `TestHandoverPreparesTheAgentFilesAgain` checks it.
 
-## 2527. Ordinary team leads were told to use tools that only import teams have
+## 2531. Ordinary team leads were told to use tools that only import teams have
 
 Found on 2026-12-22 by `TestRoleToolAgreement`. State: closed on 2026-12-22.
 A change of wording on 2026-12-21 removed the words that limit the interface drawing instructions to an import.
 The line in `src/server/internal/teams/roles/shipped/team-lead.md` names the import again.
 
-## 2528. A Git message could not be generated with an account that Studio holds
+## 2532. A Git message could not be generated with an account that Studio holds
 
 Found on 2026-12-22 by `TestStageTwoRestBGeneratedMessage`. State: closed on 2026-12-22.
 The server chose the account and sent the generation to the machine, and then refused to hand that account's sign-in to the machine.
