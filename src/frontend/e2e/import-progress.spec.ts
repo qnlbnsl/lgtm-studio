@@ -60,13 +60,13 @@ test('the Import step lists questions and discovery without inventing measuremen
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step).toBeVisible();
 
-    // The open questions of the project are the items that need the owner, and each opens its request.
+    // The open questions of the project are the items that need the owner, and each opens its conversation.
     const needs = step.getByRole('list', { name: 'Needs you', exact: true });
     await expect(needs.getByRole('listitem')).toHaveCount(2);
     await expect(needs.getByRole('listitem').first()).toContainText('Blocked');
     for (const id of ['database', 'font']) {
       const row = needs.locator(`[data-item="request:q-import-${id}"]`);
-      await expect(row.getByRole('link', { name: 'Request' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/questions/q-import-${id}$`));
+      await expect(row.getByRole('link', { name: 'Answer in the conversation' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/center/import[?]req=q-import-${id}$`));
     }
 
     // The discovery parts that reported are done, and a group without items is not drawn.
@@ -80,6 +80,9 @@ test('the Import step lists questions and discovery without inventing measuremen
     await expect(step).not.toContainText('%');
     await expect(step).not.toContainText(/tokens?\b/i);
     await page.screenshot({ path: info.outputPath('import-progress.png') });
+    await needs.locator('[data-item="request:q-import-database"]').getByRole('link').click();
+    await expect(page.locator('.mc-dock').getByText('A disposable database', { exact: true })).toBeVisible();
+    await expect(step).toBeVisible();
   } finally {
     await web.stop();
   }
@@ -108,6 +111,8 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('60%');
+    await expect(step.locator('.ip-row')).toContainText('0 of 1 extra done');
     const running = step.getByRole('list', { name: 'Running', exact: true });
     await page.locator('.mc-dock-head').click();
     await page.locator('.mc-dock').getByText('The server tests need a database.', { exact: true }).click();
@@ -119,6 +124,43 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await expect(running.getByRole('progressbar', { name: /Tests run on at least one platform/ })).toHaveAttribute('aria-valuenow', '60');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Test suites · Client');
     await expect(step.getByRole('list', { name: 'Not in this import' })).toContainText('Included as work reaches it.');
+  } finally {
+    await web.stop();
+  }
+});
+
+test('a pending inventory withholds the percentage in the Import step and project tree', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    const open = await openDiscovery(page, web.origin);
+    const done = { count: 1, total: 1, totalKnown: true };
+    await page.evaluate(({ project, extras, parts }) => {
+      const state = window.lgtm.store.state;
+      const sample = state.projects.find(p => p.id === project)!;
+      sample.importExtras = extras;
+      sample.sampleImportParts = parts;
+      state.sprints.push({ id: 'login', project, name: 'Sign-in', phaseId: 'inventory', phase: 'Inventory',
+        label: 'Login', goal: 'Sign-in', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'todo', dependsOn: [] });
+    }, {
+      project: PROJECT,
+      extras: { suites: [], cells: [{ component: 'web', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
+      parts: [
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, component: 'web', componentId: 'button',
+          componentsRecorded: done, componentsVerified: done }),
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, sprintId: 'login', inventoryPending: true,
+          screensRecorded: {}, screensVerified: {} }),
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, screenId: 'outside',
+          screensRecorded: done, screensVerified: done }),
+      ],
+    });
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    const overall = step.getByRole('group', { name: 'Import progress' });
+    await expect(overall).toContainText('The total work is still unknown.');
+    await expect(overall.getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Import in progress');
+    await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
+    await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
   } finally {
     await web.stop();
   }

@@ -335,7 +335,7 @@ siteTest('sample mode keeps the products, the answer and the map on the sample p
     await page.getByRole('button', { name: 'Use sample data' }).click();
     await page.getByRole('button', { name: /Products$/ }).click();
     const step = page.getByRole('region', { name: 'Products' });
-    await expect(step.getByRole('heading', { name: 'Products available for import' })).toBeVisible();
+    await expect(step.getByRole('heading', { name: 'Which products should Studio import?' })).toBeVisible();
     await expect(step.getByRole('checkbox')).toHaveCount(3);
     await expect(step.getByRole('region', { name: 'Map of the repository' })).toBeVisible();
     await expect(step.locator('.icp-role')).toHaveCount(5);

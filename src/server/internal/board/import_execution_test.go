@@ -690,16 +690,18 @@ func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id str
 	if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Parts) != 3 || out.ScreensRecorded.GetCount() != recorded || out.ScreensVerified.GetTotal() != 1 ||
-		!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Count != verified || out.ComponentsVerified.GetTotal() != 1 || out.ComponentsVerified.Count != verified {
-		t.Fatal("expected one shared screen and one demo", &out)
+	// The inventory maps Home to both cells immediately. The demo has no
+	// owner until the record supplies the component's source path.
+	if len(out.Parts) != 2+int(recorded) || out.ScreensRecorded.GetCount() != recorded || out.ScreensVerified.GetTotal() != 1 ||
+		!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Count != verified || out.ComponentsVerified.GetTotal() != recorded || out.ComponentsVerified.Count != verified {
+		t.Fatal("expected one shared screen and only mapped demos", &out)
 	}
 	owners := map[string]bool{}
 	for _, part := range out.Parts {
 		if part.SprintId != id || part.AcceptanceStale != stale {
 			t.Fatal("wrong assignment or review", part)
 		}
-		if part.ComponentId == "button" && (recorded == 0 || part.Component == "packages/buttons") {
+		if part.ComponentId == "button" && recorded == 1 && part.Component == "packages/buttons" {
 			continue
 		}
 		if part.ScreenId != "home" || part.ScreensVerified.GetCount() != verified || part.ScreensRecorded.GetCount() != recorded {

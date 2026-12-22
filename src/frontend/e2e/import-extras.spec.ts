@@ -68,7 +68,8 @@ test.describe('Extras step', () => {
       await expect(panel.getByRole('radio', { name: /^As you go/ })).toBeChecked();
       await page.getByRole('button', { name: 'Import 3 now and start work', ...exact }).click();
       await expectImport(page);
-      await expect(page.locator('.ip-decision')).toHaveText('Now 3 · As you go 1 · Skip 2');
+      await expect(page.locator('.ic-progress')).not.toContainText('Now 3 · As you go 1 · Skip 2');
+      await expect(page.locator('[data-group="left"] li')).toHaveCount(3);
       await page.locator('.ic-steps').getByRole('button', { name: /Extras/ }).click();
       await expect(service).toBeChecked();
       await expect(service).toBeDisabled();
@@ -107,7 +108,9 @@ test.describe('Extras step', () => {
         await expect(page.locator('.ex-foot')).toContainText('Nothing up front');
         await page.getByRole('button', { name: skip ? 'Start work without extras' : 'Start work and import as you go', ...exact }).click();
         await expectImport(page);
-        await expect(page.locator('.ip-decision')).toHaveText(skip ? 'Now 0 · As you go 0 · Skip 6' : 'Now 0 · As you go 6 · Skip 0');
+        const left = page.locator('[data-group="left"] li');
+        await expect(left).toHaveCount(6);
+        await expect(left.filter({ hasText: skip ? 'Skipped.' : 'Included as work reaches it.' })).toHaveCount(6);
       } finally { await web.stop(); }
     });
   }

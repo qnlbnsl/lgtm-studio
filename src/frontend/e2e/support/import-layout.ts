@@ -1,7 +1,7 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
 const regions = {
-  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-parts', '.dc-log'],
+  discover: ['.dc-map', '.dc-panel', '.dc-head', '.dc-found', '.dc-product:first-of-type .dc-tag', '.dc-log'],
   products: ['.icp-left', '.icp-map', '.topbar .badge.success', '.icp-cards', '.icp-foot', '.icp-foot .primary'],
   extras: ['.ex-main', '.ex-side', '.ex-done', '.ex-table thead', '.ex-options', '.ex-foot', '.ex-actions .primary'],
   import: ['.mc-talk .mc-box', '.ic-body', '.mc-cols', '.mc-talk .mc-thread', '.mc-dock', '.ip-overall', '[data-group="needs"] .ip-head', '[data-group="running"] .ip-head'],

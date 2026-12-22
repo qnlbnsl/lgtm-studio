@@ -27,6 +27,7 @@ const uiBytes = 16 << 20
 
 var uiProperty = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{0,47}$")
 var errUIMaster = store.NewDomainError("The component master and a fresh instance must pass before the screen check.")
+var errUISave = store.NewDomainError("Studio cannot save the shared drawing at the current permission level. Pause the edit until the owner allows edits without a prompt.")
 var errUIScope = store.NewDomainError("The interface item, assignment or drawing is unavailable. The item must belong to the selected import and its components must be drawn first.")
 
 type uiCapture struct {
@@ -189,7 +190,7 @@ func uiPlan(ctx context.Context, tx *store.Tx, c caller, role string, req *pb.Ca
 			return nil, err
 		}
 		if !agents.CanSaveDrawing(level) {
-			return nil, errDesignRole
+			return nil, errUISave
 		}
 		if failure, err := previews.AssignmentFailure(ctx, tx, c.projectID, c.agent); err != nil {
 			return nil, err
@@ -586,7 +587,7 @@ func uiRefusal(err error) (*pb.CallToolResponse, error) {
 		return previewBlocked(failed.failure), nil
 	}
 	switch err {
-	case errUIMaster, errUIScope, errPencilChanged, errInvalid, errDesignRole, errMachineReply, previews.ErrImportStarting:
+	case errUIMaster, errUIScope, errPencilChanged, errInvalid, errUISave, errMachineReply, previews.ErrImportStarting:
 		return pencilRefusal(err)
 	}
 	var db *store.Error

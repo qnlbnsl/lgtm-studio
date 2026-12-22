@@ -183,6 +183,7 @@ fixture('skips, cancellations and gaps use the project snapshot after old reques
   for (const state of ['partial', 'failed', 'blocked', 'interrupted']) {
     await page.goto(base + 'map-' + state + '/center/discover');
     await expect(page.getByRole('heading', { name: 'The map of Demo is incomplete' })).toBeVisible();
+    await page.locator('.dc-panel summary').click();
     await expect(page.locator('.dc-parts [data-state="' + state + '"]')).toBeVisible();
     await expect(page.getByText('Basic import complete')).toHaveCount(0);
   }
@@ -228,6 +229,7 @@ fixture('Discover retries the same board and summary and retires the link when h
   const graph = { id: 'manual', jobId: 'other', rootId: 'sys', repositoryId: 'repo' };
   const own = { ...graph, id: 'retry', jobId: 'scan' };
   const saved = page.getByText('Basic import complete', { exact: true });
+  await page.locator('.dc-panel summary').click();
   const link = page.locator('.dc-parts').getByRole('link', { name: 'Architecture', exact: true });
   watch.send({ change: { case: 'all', value: { states: [{ repositoryId: 'repo', graph, history: [own] }] } } });
   await expect(page.locator('.dc-map')).toContainText('Checkout server');

@@ -305,6 +305,7 @@ message lgtm.v1.ImportProgressPart
   16 components_verified lgtm.v1.ImportMeasure
   17 shared_components string repeated
   18 suite_components string repeated
+  19 inventory_pending bool
 message lgtm.v1.GetImportProgressResponse
   1 screens_recorded lgtm.v1.ImportMeasure
   2 screens_verified lgtm.v1.ImportMeasure

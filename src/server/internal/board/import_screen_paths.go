@@ -91,7 +91,7 @@ func inventoryScreenPaths(text string) (map[string][]string, error) {
 		list, component, ok := strings.Cut(value, " = ")
 		component = strings.TrimSpace(component)
 		if !ok || component == "" {
-			return nil, invalid("Use a line like Screen path: home, settings = apps/web for each selected interface path.")
+			return nil, invalid("Use a line like Screen path: home, settings = apps/web for each interface cell set to Now.")
 		}
 		keys := strings.Split(list, ",")
 		if strings.TrimSpace(list) == "*" {
@@ -154,14 +154,14 @@ func checkScreenPaths(ctx context.Context, q querier, project, text string) erro
 	for _, components := range paths {
 		for _, component := range components {
 			if !selected[component] {
-				return invalid("Each Screen path: line needs an exact selected interface path from Extras.")
+				return invalid("Each Screen path: line needs the exact path of an interface cell set to Now in Extras.")
 			}
 		}
 	}
 	if len(selected) > 0 {
 		for _, id := range ids {
 			if len(paths[id]) == 0 {
-				return invalid("Include every screen on a Screen path: line, for example Screen path: home, settings = apps/web. Repeat shared identifiers for each applicable selected interface path.")
+				return invalid("Screen " + id + " is unmapped. Include every screen on a Screen path: line, for example Screen path: home, settings = apps/web. Repeat shared identifiers for each applicable interface cell set to Now.")
 			}
 		}
 	}

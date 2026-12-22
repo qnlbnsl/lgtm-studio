@@ -8,7 +8,7 @@ export interface Cell { kind: Capability; component: string; timing: Timing }
 export interface Estimate { kind: Capability; component: string; low: number; high: number }
 export interface Part {
   kind?: Capability; component?: string; testingStage?: string; runState?: string; acceptanceStale?: boolean;
-  sharedComponents?: readonly string[];
+  sharedComponents?: readonly string[]; inventoryPending?: boolean;
   sprintId: string; directory: string; suite: string; screenId?: string; componentId?: string;
   screensRecorded?: MeasureInput; screensVerified?: MeasureInput;
   componentsRecorded?: MeasureInput; componentsVerified?: MeasureInput;
@@ -22,7 +22,7 @@ export interface Scope {
 }
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
-  pending?: boolean; stale?: boolean; testingStage?: string; runState?: string;
+  reason?: 'pending' | 'unmapped'; stale?: boolean; testingStage?: string; runState?: string;
   sharedSuites?: Map<string, { mapped?: number; run?: number }>;
   repeated?: MeasureInput;
   measures?: Partial<Record<MeasureId, MeasureInput>>;
@@ -149,9 +149,15 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         owners.forEach((owner, index) => addSharedSuite(ensure(owner.component, sp), part, index === 0));
         continue;
       }
+      if (part.inventoryPending) {
+        // An unfinished inventory keeps the assignment pending even if
+        // another part of the same assignment has no mapped owner.
+        ensure(undefined, sp, part.sprintId).reason = 'pending';
+        continue;
+      }
       if (saved && (!component || !now.has(component))) {
-        const pending = ensure(undefined, sp, part.suite || part.sprintId);
-        pending.pending = true;
+        const row = ensure(undefined, sp, part.suite || part.sprintId || part.screenId || part.componentId);
+        row.reason ??= kind === 'interface' ? 'unmapped' : 'pending';
         continue;
       }
       const asset = part.screenId ? 'screen:' + part.screenId : part.componentId && 'component:' + part.componentId;
@@ -196,7 +202,7 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
       if (documentation.has(component) || (documentation.size && !component && !decision?.suites.length)) continue;
       if (skipped || excluded(component)) { accounted.add(sp.id); continue; }
       const row = ensure(component, sp);
-      if (!row.measures || (saved && !component)) row.pending = true;
+      if (!row.measures || (saved && !component)) row.reason = 'pending';
     }
   }
   const rows: Work[] = [...work.values()];

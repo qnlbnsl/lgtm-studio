@@ -13,13 +13,17 @@ func newComponentProgress() componentProgress {
 	return componentProgress{inventory: map[string]bool{}, saved: map[string]bool{}, missing: map[string]bool{}, complete: true}
 }
 
+func pendingComponents(sprint string, stale bool) *webv1.ImportProgressPart {
+	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE,
+		InventoryPending: true, AcceptanceStale: stale, ComponentsRecorded: measure(0, 0, false), ComponentsVerified: measure(0, 0, false)}
+}
+
 func (p *componentProgress) add(out *webv1.GetImportProgressResponse, extras *webv1.ImportExtras, sprint string, ids []string, sources map[string]string, verified map[string]bool, stale bool) {
 	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 	p.selected = true
 	if len(ids) == 0 {
 		p.complete = false
-		out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sprint, Capability: kind, AcceptanceStale: stale,
-			ComponentsRecorded: measure(0, 0, false), ComponentsVerified: measure(0, 0, false)})
+		out.Parts = append(out.Parts, pendingComponents(sprint, stale))
 	}
 	for _, id := range ids {
 		dir, ok := sources[id]

@@ -21,13 +21,16 @@ type Deferred struct {
 	cells              []*web.ImportExtraChoice
 }
 
+// Project IDs are time ordered. Keep registrations and original captures
+// on the newest live import with a decision, even if it defers nothing.
 func ForWork(ctx context.Context, q machines.Querier, project string) (Deferred, error) {
 	var d Deferred
 	var raw string
 	err := q.QueryRow(ctx, `SELECT i.id,i.repository_id,i.import_extras
  FROM projects w JOIN projects i ON i.repository_id=w.repository_id
  WHERE w.id=$1 AND w.kind='work' AND w.import_request_id IS NULL AND NOT w.archived AND NOT w.deleted
- AND i.kind='import' AND NOT i.archived AND NOT i.deleted AND i.import_extras<>''`, project).Scan(&d.Import, &d.Repository, &raw)
+ AND i.kind='import' AND NOT i.archived AND NOT i.deleted AND i.import_extras<>''
+ ORDER BY i.id DESC LIMIT 1`, project).Scan(&d.Import, &d.Repository, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deferred{}, nil
 	}

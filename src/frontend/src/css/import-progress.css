@@ -9,7 +9,8 @@
 .ip-tag.unresolved { color: var(--color-warn); background: var(--color-warn-soft); }
 .ip-item.unresolved .st { color: var(--color-warn); }
 .ip-pc { font-size: 34px; font-weight: var(--weight-strong); letter-spacing: -.02em; line-height: 1; grid-row: span 2; font-variant-numeric: tabular-nums; }
-.ip-row { display: flex; gap: 8px; align-items: baseline; }
+.ip-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.ip-pc + .ip-row { grid-column: 2; }
 .ip-bar { height: 10px; background: var(--color-sunken); border-radius: var(--radius-pill); overflow: hidden; display: flex; }
 .ip-bar i { display: block; height: 100%; background: var(--color-primary); }
 .ip-bar i.ok { background: var(--color-success); }

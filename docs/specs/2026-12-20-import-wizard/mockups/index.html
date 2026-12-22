@@ -17,7 +17,7 @@ li b { color: var(--color-text); font-weight: 500; }
 .mono { font-family: var(--font-mono); font-size: .92em; }
 </style></head><body>
 <h1>Import wizard and progress dashboard, round 2<span class="illus">Illustrative figures</span></h1>
-<p>Changed after the review of 2026-12-20. The import is now a project like any other: it sits in the repository tree, it has an Import lead as other projects have a project lead, and its conversation opens beside the view. The import project's Command center is replaced by the Import center; the other views stay. The Extras step is variation C, with a side panel written for each cell. Every page is clickable.</p>
+<p>The import project has an Import lead and a conversation beside the current view. Its Import center replaces the Command center. The decision of 2026-12-21 gives each row in <a href="extras-mix.html">Extras</a> its own timing.</p>
 
 <section><h2>0. Before anything is imported</h2>
 <div class="grid">
@@ -30,7 +30,7 @@ li b { color: var(--color-text); font-weight: 500; }
 <section><h2>What changed in this round</h2>
 <ul>
   <li><b>The shell is Studio's own.</b> The repository tree, the row of views and the conversation toggle copy today's project page. The import shows in the tree as a project named Import, with a state word such as "Discovering" or "46%".</li>
-  <li><b>Extras is C.</b> Hovering any cell, including a cell without screens, fills the side panel for that one piece: how Studio imports it, what changes in orbit-notes, what you get while you work, the upkeep, what happens if you wait, and how sure the estimate is. The panel's button adds or removes that piece.</li>
+  <li><b>Extras uses variant C.</b> On 2026-12-21, the owner chose a separate timing for each component and extra. Only Now counts toward this import.</li>
   <li><b>The running import is the project's Import center.</b> The Import lead's conversation sits beside it and carries the reports and the one question, answered in place. The floating dock and its chat page are gone, along with "Work while this runs": you leave the project like any other.</li>
   <li><b>No "Selected extras" heading.</b> The work is grouped by state: Needs you, Running, Done, and Not in this import.</li>
   <li><b><span class="mono">/import</span> opens the same grid.</b> Imported cells say "Imported 12 Dec · Current", because every pull request updates the records of the files it changes. The "changed since the last import" section is gone. What is left to import, such as the 4 sign-in screens, is an ordinary cell with its own estimate.</li>
@@ -46,17 +46,12 @@ li b { color: var(--color-text); font-weight: 500; }
     <div class="links"><a href="products.html">Open</a></div></div>
 </div></section>
 
-<section><h2>2. Start work now, or import more</h2>
+<section><h2>2. Extras by component or by extra</h2>
 <div class="grid">
-  <div class="card"><h3>With 4 extras selected</h3><a href="c.html#sel=web:tests,web:ui,ui:ui,api:tests"><img src="c.png" alt="Extras grid with four selected"></a>
-    <p>Hover a cell to fill the panel. Click a cell or the panel's button to add or remove it. The combined estimate sits under the grid, and the totals and buttons stay at the foot of the panel.</p>
-    <div class="links"><a href="c.html#sel=web:tests,web:ui,ui:ui,api:tests">Open with 4 selected</a></div></div>
-  <div class="card"><h3>As you go</h3><a href="c.html#go"><img src="c-go.png" alt="Import as you go"></a>
-    <p>The third path. Nothing is imported up front. When an agent runs a test that is not indexed, or changes a screen that has no record, Studio adds it, in the pull request of that work. The panel explains each capability the same way as a cell, and the cost is shown per first touch.</p>
-    <div class="links"><a href="c.html#go">Open</a></div></div>
-  <div class="card"><h3>Nothing selected</h3><a href="c.html"><img src="c-empty.png" alt="Extras grid with nothing selected"></a>
-    <p>The main button stays disabled until something is selected. Skip extras sits small at the bottom right on both paths; the basic import itself has no skip.</p>
-    <div class="links"><a href="c.html">Open empty</a></div></div>
+  <div class="card"><h3>Variant C</h3><a href="extras-mix.html"><img src="extras-mix.png" alt="Extras grouped by component with Now, As you go and Skip columns"></a>
+    <p>Each row has one choice. The side panel shows the same choice and its effect. A group heading sets the timing for its rows. A column heading sets it for all available rows.</p>
+    <p>Now adds the work to the estimate. As you go defers test proposals until first use and records screens before their first edit. Skip leaves the row out of both workflows.</p>
+    <div class="links"><a href="extras-mix.html">Open Extras</a></div></div>
 </div>
 <p class="refs">References: a row that opens its own detail panel in <a href="https://mobbin.com/screens/fdec8d89-17fe-4b04-b1d1-eeffa639acfe">Intercom</a>, <a href="https://mobbin.com/screens/c4dc0ad1-ab48-4960-972b-4ff3d9620454">Mixpanel</a> and <a href="https://mobbin.com/screens/1bd4bb62-7e4a-471f-b734-05f6ae56c39d">Greptile</a>. The first round's <a href="https://mobbin.com/screens/ddb6e909-526f-418f-b998-21e2a3dd97f8">Amplitude</a> and <a href="https://mobbin.com/screens/2083f41e-c037-41ad-986c-1c11d813c67b">Leonardo</a> references still hold for the grid and its estimate.</p>
 </section>
@@ -99,5 +94,4 @@ li b { color: var(--color-text); font-weight: 500; }
   <li><b>The conversation is closed during the wizard steps</b> to leave room for the map and the grid, and open while the import runs. The toggle works on every step.</li>
 </ul></section>
 
-<p class="refs" style="margin-top:32px">Earlier variations, kept for reference: <a href="a.html">A, ready with optional extras</a> · <a href="b.html">B, two doors</a>.</p>
 </body></html>

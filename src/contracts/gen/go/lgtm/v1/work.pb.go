@@ -4925,8 +4925,11 @@ type ImportProgressPart struct {
 	SharedComponents []string `protobuf:"bytes,17,rep,name=shared_components,json=sharedComponents,proto3" json:"shared_components,omitempty"`
 	// A shared suite counts once and supplies evidence for each of these components.
 	SuiteComponents []string `protobuf:"bytes,18,rep,name=suite_components,json=suiteComponents,proto3" json:"suite_components,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// This part represents an assignment awaiting its inventory. Its total
+	// remains unknown even when all recorded items have been verified.
+	InventoryPending bool `protobuf:"varint,19,opt,name=inventory_pending,json=inventoryPending,proto3" json:"inventory_pending,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ImportProgressPart) Reset() {
@@ -5083,6 +5086,13 @@ func (x *ImportProgressPart) GetSuiteComponents() []string {
 		return x.SuiteComponents
 	}
 	return nil
+}
+
+func (x *ImportProgressPart) GetInventoryPending() bool {
+	if x != nil {
+		return x.InventoryPending
+	}
+	return false
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.
@@ -8766,7 +8776,7 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\rImportLeftOut\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
-	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xca\b\n" +
+	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xf7\b\n" +
 	"\x12ImportProgressPart\x12\x1b\n" +
 	"\tsprint_id\x18\x01 \x01(\tR\bsprintId\x12\x14\n" +
 	"\x05suite\x18\x02 \x01(\tR\x05suite\x12\x1c\n" +
@@ -8788,7 +8798,8 @@ const file_lgtm_v1_work_proto_rawDesc = "" +
 	"\x13components_recorded\x18\x0f \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsRecorded\x12G\n" +
 	"\x13components_verified\x18\x10 \x01(\v2\x16.lgtm.v1.ImportMeasureR\x12componentsVerified\x12+\n" +
 	"\x11shared_components\x18\x11 \x03(\tR\x10sharedComponents\x12)\n" +
-	"\x10suite_components\x18\x12 \x03(\tR\x0fsuiteComponents\"\xc1\x01\n" +
+	"\x10suite_components\x18\x12 \x03(\tR\x0fsuiteComponents\x12+\n" +
+	"\x11inventory_pending\x18\x13 \x01(\bR\x10inventoryPending\"\xc1\x01\n" +
 	"\fTestingStage\x12\x1d\n" +
 	"\x19TESTING_STAGE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TESTING_STAGE_CONFIGURE\x10\x01\x12\x1a\n" +

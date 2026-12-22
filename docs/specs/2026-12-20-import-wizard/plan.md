@@ -153,7 +153,7 @@ This unit touches the contract and the server.
 
 - Add `PROJECT_KIND_IMPORT` to `src/contracts/proto`, with a database migration.
 - `StartImport` creates a project of that kind.
-- The server refuses a second import project for the same repository.
+- The server refuses a second import while the repository has an unfinished import that has not been archived or deleted.
 - The Repository agent's role gains the project actions, except creating an import project.
 - Remove the old Import-agent path in `create_project.go` and its branch in the website.
 
@@ -225,6 +225,13 @@ This unit is the least defined, so it starts with a short design inside the unit
 - When a task is about to change a screen that is not in the design file, the capture program copies it in first.
 - Both additions land in that task's own pull request.
 - The import project keeps the count of what was added.
+
+In every deployment mode, ordinary work uses the newest import of the repository that has saved its Extras choices.
+Archived and deleted imports are excluded.
+The choices from a completed import still apply while the next import waits for a decision.
+Once the new import saves its choices, ordinary work reads original screen captures only from that import.
+The earlier captures stay with the earlier import.
+If the new import also defers a screen, the team must capture it again before its first edit under the new choices.
 
 **Unit 9. The progress view.**
 

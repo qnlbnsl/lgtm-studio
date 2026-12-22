@@ -24,7 +24,12 @@ async function sample(page: Page, web: string, path: string) {
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  await page.evaluate((to) => { location.hash = '#' + to; }, path);
+  await page.evaluate((to) => {
+    const s = window.lgtm.store.state;
+    const project = s.projects.find(p => to.startsWith('/p/' + p.id + '/'));
+    if (project) s.expanded['repo:' + project.repo] = true;
+    location.hash = '#' + to;
+  }, path);
 }
 
 const steps = (page: Page) => page.getByRole('list', { name: 'Import steps', ...exact });
@@ -44,6 +49,7 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(/#\/p\/p-[^/]+\/center$/);
     const center = page.url();
     await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('.dc-product .dc-tag')).toHaveText(['Reading', 'Reading']);
     await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
     await page.locator('.icp-head').getByText('Server', exact).click();
     await page.getByRole('button', { name: 'Continue with 1 product', ...exact }).click();
@@ -84,7 +90,10 @@ wizard.describe('Import center', () => {
     await expect(page).toHaveURL(/#\/p\/importbilling\/center/);
     await expect(step(page, 'Discover')).toHaveAttribute('aria-current', 'step');
     for (const later of ['Products', 'Extras', 'Import']) await expect(step(page, later)).toBeDisabled();
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Discovering');
+    await expect(page.locator('.dc-parts')).toBeHidden();
     const parts = page.locator('.dc-parts');
+    await page.locator('.dc-panel summary').click();
     await expect(parts.getByRole('listitem')).toHaveCount(5);
     await expect(parts.getByRole('listitem').filter({ hasText: 'Dependencies' })).toContainText('Working');
     await expect(parts.getByRole('listitem').filter({ hasText: 'Test suites' })).toContainText('Errored');
@@ -95,8 +104,10 @@ wizard.describe('Import center', () => {
     await expect(page.locator('.dc-progress')).toContainText(/of 1,?180 files read/);
     await expect(page.locator('.dc-count b')).toHaveText(['2', '2', '3']);
     await expect(page.locator('.dc-map [data-card]')).toHaveCount(5);
-    await expect(page.locator('.dc-product')).toHaveText(['Billing API', 'Invoice worker']);
+    await expect(page.locator('.dc-product .dc-tag')).toHaveText(['Certain', 'Certain']);
+    await page.locator('.dc-panel summary').click();
     if (test.info().project.name === 'desktop') await checkImportLayout(page, test.info(), 'discover');
+    await page.locator('.dc-panel summary').click();
     await parts.getByRole('link', { name: 'Products', ...exact }).click();
     await expect(page).toHaveURL(/conversation\/importbilling-s1/);
     await expect(page.getByText('Explorer 1', exact).first()).toBeVisible();
@@ -106,6 +117,9 @@ wizard.describe('Import center', () => {
     await sample(page, web, '/p/importatlas/center');
     await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
     await expect(step(page, 'Extras')).toBeDisabled();
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Choosing products');
+    await expect(page.getByRole('heading', { name: 'Which products should Studio import?' })).toBeVisible();
+    await expect(page.locator('.icp-left')).toContainText('docs/archive belongs to no product and stays out.');
     // Discover stays open as a completed step.
     await step(page, 'Discover').click();
     await expect(page).toHaveURL(/#\/p\/importatlas\/center\/discover/);
@@ -120,6 +134,7 @@ wizard.describe('Import center', () => {
     await expect(step(page, 'Extras')).toHaveAttribute('aria-current', 'step');
     await step(page, 'Products').click();
     await expect(page).toHaveURL(/center\/products/);
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Choosing extras');
     await expect(step(page, 'Products')).toHaveAttribute('aria-current', 'step');
     await step(page, 'Discover').click();
     await expect(page).toHaveURL(/center\/discover/);

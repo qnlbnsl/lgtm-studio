@@ -102,16 +102,27 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 	for _, sp := range sprints {
 		checks := acceptance.Checks("sprint/"+sp.ID, sp.Goal, "")
 		selected, known := screenInventory(checks, sp.Inventory)
+		_, standalone := acceptance.ComponentChecks(checks)
+		if standalone && len(acceptance.InventoryComponents(sp.Inventory)) == 0 {
+			out.Parts = append(out.Parts, pendingComponents(sp.ID, false))
+			clearTotals(out.ComponentsRecorded, out.ComponentsVerified)
+		}
 		if !selected {
+			continue
+		}
+		if !known {
+			out.Parts = append(out.Parts, pendingScreens(sp.ID, false))
+			clearTotals(out.ScreensRecorded, out.ScreensVerified)
+			empty = false
 			continue
 		}
 		ids, err := assignedScreens(ctx, q, project, sp.ID, sp.Inventory, checks)
 		if err != nil {
 			return err
 		}
-		if !known || len(ids) > 0 {
+		if len(ids) > 0 {
 			empty = false
-		} else if _, standalone := acceptance.ComponentChecks(checks); !standalone {
+		} else if !standalone {
 			out.EmptyScreenSprintIds = append(out.EmptyScreenSprintIds, sp.ID)
 		}
 	}
@@ -120,6 +131,19 @@ func drawingAssignments(ctx context.Context, q querier, project string, out *web
 		out.ScreensVerified.TotalKnown = true
 	}
 	return nil
+}
+
+// The drawing can already contain verified items from another assignment.
+// Keep those counts, but wait for every inventory before reporting a total.
+func clearTotals(measures ...*webv1.ImportMeasure) {
+	for _, m := range measures {
+		m.Total, m.TotalKnown = 0, false
+	}
+}
+
+func pendingScreens(sprint string, stale bool) *webv1.ImportProgressPart {
+	return &webv1.ImportProgressPart{SprintId: sprint, Capability: webv1.ImportPart_IMPORT_PART_INTERFACE,
+		InventoryPending: true, AcceptanceStale: stale, ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)}
 }
 
 func measure(count, total int, known bool) *webv1.ImportMeasure {
@@ -166,11 +190,14 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
-// Unknown ownership stays pending until the inventory identifies the source.
-// A known deferred or skipped source cannot contribute to the import totals.
+// Only a mapped Now cell counts toward a saved grid. Without a grid,
+// screenMeasures reports the assignment inventory independently of Extras.
 func importInterfaceOwner(extras *webv1.ImportExtras, owner string) bool {
-	if extras == nil || owner == "" {
+	if extras == nil {
 		return true
+	}
+	if owner == "" {
+		return false
 	}
 	return slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
 		return c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && c.Component == owner && c.Timing == webv1.ImportExtraChoice_TIMING_NOW
@@ -198,7 +225,7 @@ func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, 
 		}
 	}
 	if len(owners) == 0 {
-		return "", []string{""}
+		return "", filter([]string{""})
 	}
 	return "", filter(owners)
 }
@@ -337,8 +364,7 @@ func screenMeasures(ctx context.Context, q querier, project string, extras *webv
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
 		if !known && len(ids) == 0 {
-			out.Parts = append(out.Parts, &webv1.ImportProgressPart{SprintId: sp.id, Capability: kind, AcceptanceStale: stale,
-				ScreensRecorded: measure(0, 0, false), ScreensVerified: measure(0, 0, false)})
+			out.Parts = append(out.Parts, pendingScreens(sp.id, stale))
 		}
 		paths, err := inventoryScreenPaths(sp.inventory)
 		if err != nil {

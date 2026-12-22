@@ -228,4 +228,33 @@ VALUES ('another',1,1,transaction_timestamp(),1,'user','Work.'), ('builder',1,1,
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// A completed import stays live. Its captures belong to that decision
+	// until a new import saves its own grid.
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_status=2 WHERE id='import';
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target)
+VALUES ('newer','repo','folder','machine','new-lead','Import again','Goal','import','again','main')`); err != nil {
+			return err
+		}
+		if d, err := importscope.ForWork(ctx, tx, "work"); err != nil || d.Import != "import" {
+			t.Fatal("undecided successor replaced the saved grid", d, err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_TESTS","timing":2},
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":2}]}' WHERE id='newer'`); err != nil {
+			return err
+		}
+		if d, err := importscope.ForWork(ctx, tx, "work"); err != nil || d.Import != "newer" || !d.TestComponents()["apps/web"] {
+			t.Fatal("wrong import after a second decision", d, err)
+		}
+		reply, err := readOriginal(ctx, tx, work, &link.ReadDesignRecordRequest{Kind: "original", ScreenId: req.ScreenId})
+		if err != nil || reply.GetRefusal().GetKind() != link.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING {
+			t.Fatal("the newer import reused an earlier original", reply, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("work", true)
 }
