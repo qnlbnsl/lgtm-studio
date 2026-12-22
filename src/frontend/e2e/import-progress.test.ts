@@ -1,0 +1,460 @@
+import { create } from '@bufbuild/protobuf';
+import { ImportPart } from '@lgtm/api/checkouts';
+import { ImportExtraChoice_Timing as Timing, ProjectSettingsSchema } from '@lgtm/api/projects';
+import { decisionOf } from '../src/screens/import-center/progress-decision';
+import { expect, test } from '@playwright/test';
+import { buildProgress, type ProgressInput } from '../src/screens/import-center/progress-model';
+import { GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
+import { GetImportProgressResponseSchema } from '@lgtm/api/work';
+import { pollProgress, progressReader } from '../src/screens/import-center/progress-poll';
+import { SAMPLE_PROGRESS } from '../src/screens/import-center/progress-sample';
+
+const model = buildProgress(SAMPLE_PROGRESS);
+const group = (id: string) => model.groups.find(g => g.id === id)!.items;
+const empty: ProgressInput = { discovery: [], sprints: [], requests: [], parts: [], estimates: [], cells: [], leftOut: [], agentsWorking: 0, loaded: true };
+
+test('paused work keeps every question, and a finished sprint does not hide an open request', () => {
+  expect(model.groups.map(g => g.id)).toEqual(['needs', 'running', 'unresolved', 'done', 'left']);
+  const paused = group('needs').find(x => x.title === 'Api server')!;
+  expect(paused).toMatchObject({ state: 'blocked', primary: 'tests_run', done: 0, total: 162, pct: 0 });
+  expect(paused.requests?.map(x => x.id)).toEqual(['rq-db', 'rq-db2']);
+  expect(group('needs').find(x => x.request)).toMatchObject({ id: 'request:rq-ui', route: '/p/sample/conversation/lead?req=rq-ui' });
+  expect(group('running').map(x => x.title)).toEqual(['tests', 'Frontend', 'Frontend']);
+  expect(group('unresolved')[0]).toMatchObject({ state: 'unresolved', detail: 'Two packages were not read.' });
+  expect(group('done').map(x => x.title)).toEqual(['products', 'Ui kit']);
+  const noRequest = buildProgress({ ...empty, sprints: ['paused', 'blocked'].map(phaseId => ({ id: phaseId, name: 'Guide', phaseId, stage: '' })) });
+  expect(noRequest.groups.map(g => g.id)).toEqual(['needs']);
+  expect(noRequest.groups[0].items).toHaveLength(2);
+});
+
+test('a failed preview pauses only its unfinished interface row and preserves the counts', () => {
+  const blocked = buildProgress(SAMPLE_PROGRESS, ['sp-fe-ui']);
+  const rows = (id: string) => blocked.groups.find(g => g.id === id)!.items;
+  expect(rows('needs').find(x => x.capability === 'interface')).toMatchObject({ state: 'blocked', done: 12, total: 38 });
+  expect(rows('running').filter(x => x.capability)).toEqual(group('running').filter(x => x.capability === 'tests'));
+  expect(rows('done')).toEqual(group('done'));
+  expect(rows('left')).toEqual(group('left'));
+  expect(blocked.overall).toEqual(model.overall);
+  expect(buildProgress(SAMPLE_PROGRESS, ['sp-ui-kit', 'sp-fe-tests', ''])).toEqual(model);
+  const both = { ...SAMPLE_PROGRESS, requests: [], sprints: SAMPLE_PROGRESS.sprints.map(sp => sp.id === 'sp-ui-kit' ? { ...sp, phaseId: 'execute' } : sp) };
+  const separate = buildProgress(both, ['sp-fe-ui']);
+  expect(separate.groups.find(g => g.id === 'running')!.items.find(x => x.title === 'Ui kit')).toBeDefined();
+});
+
+test('selected component rows use both stages and weight the overall bar by elapsed estimates', () => {
+  const [discovery, screens, tests] = group('running');
+  expect(discovery.estimate).toBeUndefined();
+  expect(group('done')[1]).toMatchObject({ primary: 'components_verified', done: 46, total: 46, pct: 100, measures: [
+    { id: 'components_recorded', count: 46, total: 46 },
+    { id: 'components_verified', count: 46, total: 46 },
+  ] });
+  expect(screens).toMatchObject({ primary: 'screens_verified', done: 12, total: 38, pct: 32, estimate: { low: 60, high: 120 } });
+  expect(screens.measures).toEqual([
+    { id: 'screens_recorded', count: 38, total: 38, pct: 100 },
+    { id: 'screens_verified', count: 12, total: 38, pct: 32 },
+  ]);
+  expect(tests.measures).toEqual([{ id: 'tests_mapped', count: 232 }, { id: 'tests_run', count: 142, total: 232, pct: 61 }]);
+  expect(model.overall).toMatchObject({ basis: 'estimated', pct: 50, deliverablesDone: 1, deliverables: 4, agents: 3 });
+  const unweighted = buildProgress({ ...SAMPLE_PROGRESS, estimates: [] });
+  expect(unweighted.overall).toMatchObject({ basis: 'selected', done: 200, total: 478, pct: 42 });
+});
+
+test('mixed selections and both defer paths retain products and exclude unchecked cells exactly once', () => {
+  expect(group('left').map(x => x.title)).toEqual(['iOS app', 'SDK']);
+  for (const asYouGo of [true, false]) {
+    const skipped = buildProgress({ ...SAMPLE_PROGRESS, cells: SAMPLE_PROGRESS.cells.map(x => ({ ...x, timing: asYouGo ? Timing.AS_YOU_GO : Timing.SKIP })) });
+    expect(skipped.overall).toBeNull();
+    const left = skipped.groups.find(g => g.id === 'left')!.items;
+    expect(left).toHaveLength(6);
+    expect(left.filter(x => x.component).every(x => x.asYouGo === asYouGo)).toBe(true);
+  }
+});
+
+test('pending inventories and unindexed executions have no percentage, and a complete zero stays zero', () => {
+  const known = { count: 4, total: 4, totalKnown: true };
+  const pending = { count: 0, total: 0, totalKnown: false };
+  const part = { sprintId: 'web', directory: '', suite: '', screensRecorded: known, screensVerified: known };
+  const sprints = ['web', 'phone'].map(id => ({ id, name: 'Screens · ' + id, stage: 'Inventory', phaseId: 'inventory' }));
+  const partial = buildProgress({ ...empty, sprints, parts: [part, { ...part, sprintId: 'phone', screensRecorded: pending, screensVerified: pending }] });
+  expect(partial.overall?.pct).toBeUndefined();
+  const zero = { ...pending, totalKnown: true };
+  const none = buildProgress({ ...empty, sprints: sprints.slice(0, 1), parts: [{ ...part, screensRecorded: zero, screensVerified: zero }] });
+  expect(none.groups[0].items[0].measures?.[0]).toEqual({ id: 'screens_recorded', count: 0, total: 0 });
+  expect(none.overall?.pct).toBeUndefined();
+  const unindexed = buildProgress({ ...empty, parts: [{ sprintId: '', directory: '', suite: 'Smoke', testsMapped: pending, testsRun: { ...pending, count: 7 } }] });
+  expect(unindexed.groups[0].items[0].measures?.at(-1)).toEqual({ id: 'tests_run', count: 7 });
+  expect(unindexed.overall?.pct).toBeUndefined();
+});
+
+test('only work with no capability uses task counts, once the board loads', () => {
+  const sprint = { id: 'one', name: 'Guide', stage: 'Writing', phaseId: 'execute', counts: { done: 1, total: 4 } };
+  expect(buildProgress({ ...empty, sprints: [sprint] }).overall).toMatchObject({ basis: 'tasks', pct: 25 });
+  expect(buildProgress({ ...empty, sprints: [{ ...sprint, counts: { done: 0, total: 0 } }] }).overall?.pct).toBeUndefined();
+  const early = buildProgress({ ...SAMPLE_PROGRESS, loaded: false });
+  expect(early.overall).toBeNull();
+  expect(early.loading).toBe(true);
+  expect(early.groups.flatMap(g => g.items).some(x => x.id.startsWith('sprint:'))).toBe(false);
+  expect(buildProgress(empty)).toEqual({ groups: [], overall: null, loading: false });
+});
+
+test('the open step refreshes evidence without changing the board and stops on unmount', async () => {
+  const snapshots: number[] = [];
+  let reads = 0;
+  const stop = pollProgress(async () => {
+    const n = ++reads;
+    if (n === 2) throw new Error('transient');
+    return SAMPLE_PROGRESS.parts.map(p => p.screensVerified && p.sprintId === 'sp-fe-ui'
+      ? { ...p, screensVerified: { ...p.screensVerified, count: n === 1 ? 12 : 38 } } : p);
+  }, parts => {
+    snapshots.push(buildProgress({ ...SAMPLE_PROGRESS, parts }).overall!.pct!);
+    if (snapshots.length === 2) stop();
+  }, 5);
+  try {
+    await expect.poll(() => snapshots).toEqual([50, 89]);
+    expect(reads).toBe(3);
+  } finally { stop(); }
+});
+
+test('a shared screen uses its linked source directory once and requires both reviews', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'combined', screenId: 'home', directory: 'apps/web/src', suite: '', screensRecorded: measure, screensVerified: measure };
+  const projected = buildProgress({
+    ...empty,
+    cells: [{ kind: 'interface', component: 'apps/web', timing: Timing.NOW }, { kind: 'interface', component: 'apps/mobile', timing: Timing.SKIP }],
+    parts: [part, { ...part, sprintId: 'second', screensVerified: { ...measure, count: 0 } },
+      { ...part, screenId: 'mobile', directory: 'apps/mobile/src' }],
+  });
+  expect(projected.overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+  expect(projected.groups[0].items[0].title).toBe('Web');
+});
+
+test('a confirmed empty grid settles Extras without adding work', () => {
+  const settings = create(ProjectSettingsSchema, { importExtras: {} });
+  const noCells = buildProgress({ ...empty, leftOut: SAMPLE_PROGRESS.leftOut, ...decisionOf(settings) });
+  expect(noCells.decision).toEqual({ suites: [] });
+  expect(noCells.groups[0].items.map(x => x.title)).toEqual(['iOS app']);
+});
+
+test('only Now contributes to the total for a mixed decision, even with recorded deferred work', () => {
+  const settings = create(ProjectSettingsSchema, { importExtras: { suites: ['web'], cells: [
+    { component: 'apps/frontend', part: ImportPart.TESTS, timing: Timing.NOW },
+    { component: 'apps/frontend', part: ImportPart.INTERFACE, timing: Timing.AS_YOU_GO },
+    { component: 'api-server', part: ImportPart.TESTS, timing: Timing.AS_YOU_GO },
+    { component: 'ui-kit', part: ImportPart.INTERFACE, timing: Timing.SKIP },
+    { component: 'SDK', part: ImportPart.TESTS, timing: Timing.SKIP },
+  ] } });
+  const result = buildProgress({ ...SAMPLE_PROGRESS, ...decisionOf(settings) });
+  expect(result.overall).toMatchObject({ done: 142, total: 232, deliverables: 1 });
+  const left = result.groups.find(g => g.id === 'left')!.items.filter(i => i.component);
+  expect(left.filter(i => i.asYouGo)).toHaveLength(2);
+  expect(left.filter(i => !i.asYouGo)).toHaveLength(2);
+});
+
+test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {
+  const m = { count: 1, totalKnown: true, total: 1 };
+  const selected = ['apps/web', 'apps/phone'];
+  const sprints = [...selected, 'Sign-in'].map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } }));
+  const projected = buildProgress({ ...empty, sprints,
+    cells: selected.map(component => ({ component, kind: 'interface', timing: Timing.NOW })),
+    parts: sprints.map((s, i) => ({ sprintId: s.id, suite: '', directory: '', component: selected[i], screensRecorded: m, screensVerified: m })),
+  });
+  expect(projected.overall).toMatchObject({ deliverables: 3, deliverablesDone: 2 });
+  expect(projected.overall?.pct).toBeUndefined();
+  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'pending' });
+  const testSprint = buildProgress({ ...empty, sprints: [{ ...sprints[0], name: 'Tests · Server' }] });
+  expect(testSprint.overall?.pct).toBeUndefined();
+  expect(testSprint.overall?.deliverablesDone).toBe(0);
+});
+
+test('a standalone test row follows the authorized stage and run status independently of coverage', () => {
+  const mapped = { count: 20, totalKnown: false, total: 0 };
+  const common = { sprintId: '', directory: '', suite: 'web', testsMapped: mapped };
+  const projected = (testingStage: string, runState: string, testsRun?: typeof mapped) =>
+    buildProgress({ ...empty, parts: [{ ...common, testingStage, runState, testsRun }] }).groups[0].items[0];
+  expect(projected('configure', '')).toMatchObject({ state: 'done' });
+  expect(projected('baseline', 'passed', mapped)).toMatchObject({ state: 'done' });
+  expect(projected('baseline', 'failed', { count: 12, totalKnown: true, total: 20 })).toMatchObject({ state: 'done', pct: 60 });
+  expect(projected('baseline', 'running', { count: 20, totalKnown: true, total: 20 })).toMatchObject({ state: 'run', pct: 100 });
+  expect(projected('baseline', 'stopped', mapped).state).toBe('unresolved');
+});
+
+test('a stale accepted screen leaves Done until its current evidence passes', () => {
+  const measured = { count: 1, totalKnown: true, total: 1 };
+  const result = buildProgress({ ...empty, sprints: [{ id: 's', name: 'Web', phaseId: 'done', stage: 'Verified' }],
+    parts: [{ sprintId: 's', suite: '', directory: '', screensRecorded: measured, screensVerified: { ...measured, count: 0 }, acceptanceStale: true }] });
+  expect(result.groups.map(g => g.id)).toEqual(['unresolved']);
+  expect(result.groups[0].items[0]).toMatchObject({ reason: 'stale', pct: 0 });
+  expect(result.overall?.deliverablesDone).toBe(0);
+});
+
+test('documenting commands never adds executable work or blocks a mixed baseline percentage', () => {
+  const docs: ProgressInput = {
+    ...empty, decision: { suites: [] },
+    cells: [{ component: 'web', kind: 'tests', timing: Timing.NOW }],
+    estimates: [{ component: 'web', kind: 'tests', low: 5, high: 10 }],
+    parts: [{ kind: 'tests', component: 'web', sprintId: '', directory: '', suite: '', testingStage: 'documentation' }],
+  };
+  const pending = buildProgress(docs);
+  expect(pending.overall).toBeNull();
+  expect(pending.groups[0].items[0]).toMatchObject({ title: 'Web', reason: 'documentation' });
+  expect(pending.groups[0].items[0].estimate).toBeUndefined();
+  const documented = { ...docs.parts[0], testingStage: 'documented' };
+  const only = buildProgress({ ...docs, parts: [documented] });
+  expect(only.overall).toBeNull();
+  expect(only.groups).toMatchObject([{ id: 'done', items: [{ title: 'Web', reason: 'documented' }] }]);
+
+  const guide = { id: 'g', name: 'Guide to web tests', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } };
+  const withGuide = buildProgress({ ...docs, parts: [documented], sprints: [guide] });
+  expect(withGuide.overall).toMatchObject({ basis: 'tasks', pct: 100, done: 2, total: 2, deliverables: 1 });
+
+  const mixed = buildProgress({
+    ...docs, decision: { ...docs.decision!, suites: ['server'] },
+    cells: [...docs.cells, { component: 'api', kind: 'tests', timing: Timing.NOW }],
+    parts: [documented, { kind: 'tests', component: 'api', sprintId: '', directory: '', suite: 'server',
+      testingStage: 'baseline', runState: 'passed', testsRun: { count: 3, total: 3, totalKnown: true } }],
+  });
+  expect(mixed.groups.map(g => g.id)).toEqual(['done']);
+  expect(mixed.overall).toMatchObject({ pct: 100, total: 3, done: 3, deliverables: 1, deliverablesDone: 1 });
+});
+
+test('a standalone component and a screen with the same identifier count separately and shared demos count once', () => {
+  const done = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'kit', component: 'kit', directory: 'kit/src', suite: '' };
+  const demo = { ...part, componentId: 'search', componentsRecorded: done, componentsVerified: done };
+  const input: ProgressInput = { ...empty, cells: [{ kind: 'interface', component: 'kit', timing: Timing.NOW }],
+    sprints: ['kit', 'other'].map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    parts: [demo, { ...demo, sprintId: 'other', componentsVerified: { ...done, count: 0 } },
+      { ...part, screenId: 'search', screensRecorded: done, screensVerified: done }] };
+  const result = buildProgress(input);
+  expect(result.groups[0].items[0]).toMatchObject({ primary: 'interface_verified', done: 1, total: 2, pct: 50 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+  expect(buildProgress({ ...input, parts: [demo, { ...demo, sprintId: 'other' }] }).overall)
+    .toMatchObject({ done: 1, total: 1, pct: 100 });
+});
+
+test('Skip previews leaves the agreed guide and any separate substitute in the total', () => {
+  const guide = { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } };
+  const scope: ProgressInput = { ...empty, decision: { suites: [] },
+    cells: [{ kind: 'interface', component: 'apps/web', timing: Timing.NOW }, { kind: 'interface', component: 'apps/admin', timing: Timing.SKIP }],
+    leftOut: [{ kind: 'interface', label: 'apps/web', answer: 'Skip previews' }], sprints: [guide] };
+  const result = buildProgress(scope);
+  expect(result.overall).toMatchObject({ done: 2, total: 2, deliverables: 1, pct: 100 });
+  expect(result.groups.map(g => g.id)).toEqual(['done', 'left']);
+  expect(result.groups[1].items).toMatchObject([
+    { title: 'Web', component: true, answer: 'Skip previews' }, { title: 'Admin', component: true, answer: '' },
+  ]);
+  const substitute = { ...guide, id: 'alt', name: 'Static interface design for apps/web', phaseId: 'execute', counts: { done: 1, total: 2 } };
+  const revised = buildProgress({ ...scope, sprints: [guide, substitute] });
+  expect(revised.overall).toMatchObject({ done: 3, total: 4, deliverables: 2, pct: 75 });
+});
+
+test('each assigned component shows its review of a shared page while overall counts the page once', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const components = ['apps/web', 'packages/buttons'];
+  const sprints = components.map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified' }));
+  const parts = components.map(component => ({ sprintId: component, component, screenId: 'home', directory: '', suite: '',
+    screensRecorded: measure, screensVerified: measure }));
+  const input: ProgressInput = { ...empty, sprints, cells: components.map(component => ({ kind: 'interface', component, timing: Timing.NOW })), parts };
+  const result = buildProgress(input);
+  expect(result.groups.map(g => g.id)).toEqual(['done']);
+  expect(result.groups[0].items.map(x => x.pct)).toEqual([100, 100]);
+  expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverablesDone: 2 });
+  parts[1].screensVerified = { ...measure, count: 0 };
+  expect(buildProgress(input).overall).toMatchObject({ done: 0, total: 1, pct: 0 });
+});
+
+test('one assignment shares Home between two selected paths and keeps the button demo separate', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const part = { sprintId: 'combined', directory: '', suite: '' };
+  const paths = ['apps/web', 'packages/buttons'];
+  const home = paths.map(component => ({ ...part, component, screenId: 'home', screensRecorded: measure, screensVerified: measure }));
+  const demo = { ...part, component: 'packages/buttons', componentId: 'button', componentsRecorded: measure, componentsVerified: measure };
+  const input: ProgressInput = {
+    ...empty,
+    cells: paths.map(component => ({ kind: 'interface', component, timing: Timing.NOW })),
+    sprints: [{ id: 'combined', name: 'Import apps/web and packages/buttons', phaseId: 'done', stage: 'Verified' }],
+    parts: [demo, ...home],
+  };
+  const result = buildProgress(input);
+  expect(result.groups.map(g => g.id)).toEqual(['done']);
+  expect(result.groups[0].items).toMatchObject([
+    { title: 'Web', done: 1, total: 1, pct: 100 },
+    { title: 'Buttons', done: 2, total: 2, pct: 100 },
+  ]);
+  expect(result.overall).toMatchObject({ done: 2, total: 2, pct: 100, deliverables: 2, deliverablesDone: 2 });
+  const partial = buildProgress({ ...input, sprints: [{ ...input.sprints[0], phaseId: 'verify' }],
+    parts: [demo, ...home.map(p => ({ ...p, screensVerified: { ...measure, count: 0 } }))] });
+  expect(partial.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverablesDone: 0 });
+});
+
+test('shared pages and library demos with the same identifier each contribute once across owners', () => {
+  const measure = { count: 1, total: 1, totalKnown: true };
+  const owners = ['apps/web', 'packages/kit'];
+  const input: ProgressInput = {
+    ...empty,
+    cells: owners.map(component => ({ kind: 'interface', component, timing: Timing.NOW })),
+    sprints: owners.map(id => ({ id, name: id, phaseId: 'verify', stage: 'Review' })),
+    parts: owners.flatMap((component, i) => {
+      const part = { sprintId: component, component, directory: '', suite: '' };
+      return [
+        { ...part, screenId: 'search', screensRecorded: measure, screensVerified: measure },
+        { ...part, componentId: 'search', componentsRecorded: measure, componentsVerified: { ...measure, count: 1 - i } },
+      ];
+    }),
+  };
+  const result = buildProgress(input);
+  expect(result.groups[0].items.map(x => x.pct)).toEqual([50, 50]);
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50 });
+});
+
+test('the selected drawing counts checked states even when several assignments share it', () => {
+  const one = { count: 1, total: 1, totalKnown: true };
+  const common = { sprintId: '', component: 'web', directory: 'web', suite: '' };
+  const project = (count: number) => buildProgress({ ...empty,
+    cells: [{ kind: 'interface', component: 'web', timing: Timing.NOW }],
+    parts: [
+      { ...common, componentId: 'button', componentsRecorded: one, componentsVerified: one },
+      { ...common, screenId: 'home', screensRecorded: one, screensVerified: { ...one, count } },
+    ] });
+  expect(project(0).groups[0].items[0]).toMatchObject({ state: 'run', done: 1, total: 2, pct: 50 });
+  expect(project(1).groups[0].items[0]).toMatchObject({ state: 'done', done: 2, total: 2, pct: 100 });
+});
+
+test('the combined drawing counts a shared state once across a blocked and an active assignment', () => {
+  const one = { count: 1, total: 1, totalKnown: true };
+  const screen = { component: 'web', directory: 'web', suite: '', screenId: 'home', screensRecorded: one, screensVerified: one };
+  const input: ProgressInput = {
+    ...empty,
+    cells: ['web', 'kit', 'later'].map(component => ({ component, timing: Timing.NOW, kind: 'interface' })),
+    leftOut: [{ kind: 'interface', label: 'later', answer: 'Skip previews' }],
+    sprints: ['verify', 'blocked'].map(phaseId => ({ id: phaseId, phaseId, name: 'Screens of web', stage: 'Review' })),
+    parts: [
+      { ...screen, sprintId: 'verify' }, { ...screen, sprintId: 'blocked', screensVerified: { ...one, count: 0 } },
+      { ...screen, sprintId: '', component: 'later', screenId: 'deferred' },
+      { component: 'kit', directory: 'kit', suite: '', sprintId: '', componentId: 'button', componentsRecorded: one, componentsVerified: one },
+    ],
+  };
+  const result = buildProgress(input);
+  expect(result.groups.map(group => group.id)).toEqual(['needs', 'done', 'left']);
+  expect(result.groups[0].items[0]).toMatchObject({ title: 'Web', state: 'blocked', total: 1, done: 0 });
+  expect(result.overall).toMatchObject({ done: 1, total: 2, pct: 50, deliverables: 2 });
+});
+
+test('empty screen assignments keep their board status even when their titles name a selected interface', () => {
+  const verified = { count: 1, total: 1, totalKnown: true };
+  const input: ProgressInput = { ...empty,
+    cells: [{ kind: 'interface', component: 'apps/web', timing: Timing.NOW }],
+    sprints: [
+      { id: 'web', name: 'Web', phaseId: 'done', stage: 'Verified' },
+      { id: 'guide', name: 'Guide to the web interface', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } },
+      { id: 'register', name: 'Register retained screens', phaseId: 'verify', stage: 'Review' },
+    ],
+    emptyScreenSprintIds: ['guide', 'register'],
+    parts: [{ sprintId: 'web', component: 'apps/web', screenId: 'home', directory: '', suite: '', screensRecorded: verified, screensVerified: verified }],
+  };
+  const result = buildProgress(input);
+  expect(result.groups).toMatchObject([
+    { id: 'running', items: [{ title: 'Register retained screens', state: 'run' }] },
+    { id: 'done', items: [{ title: 'Web', pct: 100 }, { title: 'Guide to the web interface', done: 2, total: 2 }] },
+  ]);
+  const finished = buildProgress({ ...input, sprints: input.sprints.map(s => ({ ...s, phaseId: 'done' })) });
+  expect(finished.overall).toMatchObject({ pct: 100, deliverables: 3, deliverablesDone: 3 });
+});
+
+test('a shared Go baseline completes both packages with one execution count and no invented denominator', () => {
+  const paths = ['apps/web', 'apps/server'];
+  const unknown = { count: 0, totalKnown: false, total: 0 };
+  const part = { sprintId: '', suite: 'unit', directory: '', sharedComponents: paths,
+    testingStage: 'baseline', runState: 'passed', testsMapped: unknown, testsRun: { ...unknown, count: 2 } };
+  const input: ProgressInput = { ...empty, decision: { suites: ['unit'] },
+    cells: paths.map(component => ({ component, kind: 'tests', timing: Timing.NOW })), parts: [part] };
+  const result = buildProgress(input);
+  expect(result.groups).toMatchObject([{ id: 'done', items: [{ title: 'Web' }, { title: 'Server' }] }]);
+  expect(result.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2 });
+  expect(result.overall?.pct).toBeUndefined();
+  const executions = (model: typeof result) => model.groups.flatMap(g => g.items.flatMap(i => i.measures ?? [])).filter(m => m.id === 'tests_run');
+  expect(executions(result)).toEqual([{ id: 'tests_run', count: 2, suite: 'unit' }]);
+  for (const [runState, group] of [['running', 'running'], ['stopped', 'unresolved'], ['failed', 'done']]) {
+    const changed = buildProgress({ ...input, parts: [{ ...part, runState }] });
+    expect(changed.groups).toMatchObject([{ id: group, items: [{ title: 'Web' }, { title: 'Server' }] }]);
+  }
+  const partial = buildProgress({ ...input, parts: [
+    { ...part, testsRun: { ...unknown, count: 1 } },
+    { ...part, sharedComponents: [], component: paths[0], testsMapped: { ...unknown, count: 1 }, testsRun: { ...unknown, count: 1 } },
+  ] });
+  expect(executions(partial)).toEqual([{ id: 'tests_run', count: 1 }, { id: 'tests_run', count: 1, suite: 'unit' }]);
+  expect(partial.overall?.pct).toBeUndefined();
+  const assigned = buildProgress({ ...input, parts: [{ ...part, sprintId: 'baseline' }],
+    sprints: [{ id: 'baseline', name: 'Tests', phaseId: 'done', stage: 'Verified' }] });
+  expect(assigned.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2 });
+  expect(assigned.groups[0].items[1].sharedSuites).toEqual(['unit']);
+  const excluded = buildProgress({ ...input, decision: { ...input.decision!, suites: [] } });
+  expect(executions(excluded)).toEqual([]);
+  expect(excluded.overall?.deliverablesDone).toBe(0);
+});
+
+test('reopening Import uses the pinned Extras ranges for sibling folders after the checkout changes', async () => {
+  const paths = ['clients/web', 'clients/mobile'];
+  const part = ImportPart.INTERFACE;
+  const pinned = create(GetImportExtrasInventoryResponseSchema, {
+    allowedParts: [part], componentPaths: paths,
+    inventory: { head: 'start', components: paths.map((name, i) => ({ name, screens: i ? 1 : 9 })),
+      estimates: paths.map((component, i) => ({ component, part, minutesLow: i ? 3 : 27, minutesHigh: i ? 8 : 72 })) },
+  });
+  const requests: string[] = [];
+  let checkout = pinned.inventory;
+  const clients = {
+    requests: { getImportExtrasInventory: async ({ projectId }: { projectId: string }) => {
+      requests.push(projectId);
+      return pinned;
+    } },
+    files: { repositorySetup: async () => ({ inventory: checkout }) },
+    work: { getImportProgress: async () => create(GetImportProgressResponseSchema) },
+  };
+  const verified = { count: 1, total: 1, totalKnown: true };
+  for (const head of ['start', 'changed']) {
+    if (head === 'changed') checkout = create(GetImportExtrasInventoryResponseSchema, {
+      inventory: { head, components: [{ name: 'clients', screens: 50 }],
+        estimates: [{ component: 'clients', part, minutesLow: 150, minutesHigh: 400 }] },
+    }).inventory;
+    const read = progressReader('project', clients);
+    const signal = new AbortController().signal;
+    const { estimates } = await read(signal);
+    expect((await read(signal)).estimates).toEqual(estimates);
+    const result = buildProgress({ ...empty, estimates,
+      cells: paths.map(component => ({ kind: 'interface', component, timing: Timing.NOW })),
+      parts: paths.map((component, i) => ({ component, sprintId: '', directory: '', suite: '', screenId: String(i),
+        screensRecorded: verified, screensVerified: { ...verified, count: 1 - i } })),
+    });
+    expect(result.groups).toMatchObject([
+      { id: 'running', items: [{ estimate: { kind: 'interface', component: paths[1], low: 3, high: 8 } }] },
+      { id: 'done', items: [{ estimate: { kind: 'interface', component: paths[0], low: 27, high: 72 } }] },
+    ]);
+    expect(result.overall).toMatchObject({ basis: 'estimated', pct: 90 });
+  }
+  expect(requests).toEqual(['project', 'project']);
+});
+
+test('progress retries missing estimates and keeps partial and excluded cells unestimated', async () => {
+  let attempts = 0;
+  const read = progressReader('update', {
+    work: { getImportProgress: async () => create(GetImportProgressResponseSchema) },
+    requests: { getImportExtrasInventory: async () => {
+      if (++attempts === 1) throw new Error('transient');
+      if (attempts === 2) return create(GetImportExtrasInventoryResponseSchema, { productsPending: true });
+      return create(GetImportExtrasInventoryResponseSchema, {
+        componentPaths: ['web', 'kit'], allowedParts: [ImportPart.TESTS],
+        inventory: { components: [{ name: 'web' }, { name: 'kit', countsPartial: true }],
+          estimates: [
+            { component: 'web', part: ImportPart.TESTS, minutesLow: 1, minutesHigh: 2 },
+            { component: 'web', part: ImportPart.INTERFACE, minutesLow: 5, minutesHigh: 10 },
+            { component: 'kit', part: ImportPart.TESTS, minutesLow: 10, minutesHigh: 20 },
+          ] },
+      });
+    } },
+  });
+  const signal = new AbortController().signal;
+  expect((await read(signal)).estimates).toEqual([]);
+  expect((await read(signal)).estimates).toEqual([]);
+  expect((await read(signal)).estimates).toEqual([{ kind: 'tests', component: 'web', low: 1, high: 2 }]);
+});

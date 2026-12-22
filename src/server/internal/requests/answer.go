@@ -64,7 +64,7 @@ func (s *Service) answer(ctx context.Context, key string, msg *webv1.AnswerReque
 		FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}
 	reply, err := s.store.WriteOnce(ctx, receipt, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		record, err := s.answerInWrite(ctx, tx, msg)
+		record, err := s.answerInWrite(ctx, tx, msg, "")
 		if err != nil {
 			return nil, err
 		}
@@ -100,7 +100,7 @@ func answerShape(msg *webv1.AnswerRequestRequest) bool {
 }
 
 // answerInWrite answers the request under the lock of its machine.
-func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.AnswerRequestRequest) (*webv1.Request, error) {
+func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.AnswerRequestRequest, extrasProject string) (*webv1.Request, error) {
 	var machineID string
 	err := tx.QueryRow(ctx, `SELECT machine_id FROM requests WHERE id = $1`, msg.GetRequestId()).Scan(&machineID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -123,6 +123,20 @@ func (s *Service) answerInWrite(ctx context.Context, tx *store.Tx, msg *webv1.An
 	request := rows[0]
 	if !request.open {
 		return nil, errNotWaiting
+	}
+	// Scope answers are generated from the decision inside Finish. A direct
+	// Questions submission must never independently authorize a baseline.
+	if request.byTool && request.kind == questionKind {
+		question, err := request.question()
+		if err != nil {
+			return nil, err
+		}
+		switch question.ImportChoice {
+		case "testing", "coverage", "design_source", "previews":
+			if extrasProject == "" || extrasProject != request.projectID {
+				return nil, errNotOffered
+			}
+		}
 	}
 	if lockErr != nil {
 		return nil, errOffline

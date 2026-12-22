@@ -12,10 +12,10 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project, restore_project, delete_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
-// agent of the repository, and that a project a call names is a work project of the same
-// repository. The project tools act on every work project of the repository. The tools that read
+// repository agent or an active repository chat. The target must be a work or import project
+// of the same repository. Only the owner can start an import. The tools that read
 // and list workers never return a project's lead.
 //
 // In sprint 7 only a lead had these tools. The server checks every call against its records:
@@ -44,9 +44,13 @@ import "lgtm/link/v1/architecture.proto";
 import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
+import "lgtm/link/v1/serve.proto";
 
 import "lgtm/v1/browser.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/work.proto";
+import "lgtm/v1/preview.proto";
+import "lgtm/v1/projects.proto";
 import "lgtm/v1/model_defaults.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -110,9 +114,9 @@ message CallToolRequest {
     CloseReviewRoundRequest close_review_round = 31;
     // Start a work project with its own lead. The agent of a repository.
     StartProjectRequest start_project = 32;
-    // List the repository's work projects. The agent of a repository.
+    // List the repository's work and import projects. The agent of a repository.
     ListProjectsRequest list_projects = 33;
-    // Read one work project. The agent of a repository.
+    // Read one work or import project. The agent of a repository.
     ReadProjectRequest read_project = 34;
     // Send a message to a project's lead. The agent of a repository.
     MessageProjectRequest message_project = 35;
@@ -120,7 +124,7 @@ message CallToolRequest {
     StopProjectRequest stop_project = 36;
     // Merge a project's branch into its merge target. The agent of a repository.
     MergeProjectRequest merge_project = 37;
-    // Archive a work project whose agents are final. The agent of a repository.
+    // Archive a work or import project whose agents are final. The agent of a repository.
     ArchiveProjectRequest archive_project = 38;
     // List the lines of the repository's plan. The agent of a repository.
     ListPlanRequest list_plan = 39;
@@ -171,8 +175,26 @@ message CallToolRequest {
     DeferImportBaselineRequest defer_import_baseline = 61;
     // A project or team lead can recover its own checkout or a direct worker's.
     RepairCheckoutRequest repair_checkout = 62;
+    // Restore an archived project of this repository.
+    RestoreProjectRequest restore_project = 63;
+    // Permanently remove an archived project of this repository.
+    DeleteProjectRequest delete_project = 64;
+    // The current import project’s Extras decision.
+    ReadImportExtrasRequest read_import_extras = 65;
+    // List component and screen states before drawing.
+    RecordUiInventoryRequest record_ui_inventory = 66;
+    // Draw one inventoried state from the managed preview.
+    CaptureUiPageRequest capture_ui_page = 67;
+    // Check placement, interaction and visual evidence independently.
+    CheckUiItemRequest check_ui_item = 68;
+    // Record a decision for matching evidence.
+    DecideUiRegionRequest decide_ui_region = 69;
+    // Link a placed instance to a destination frame.
+    AddUiFlowRequest add_ui_flow = 71;
+    // The Import lead closes the session with its report.
+    FinishImportRequest finish_import = 80;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -233,7 +255,7 @@ message CallToolResponse {
     CloseReviewRoundResult close_review_round = 31;
     // The project that was started.
     StartProjectResult start_project = 32;
-    // The repository's work projects.
+    // The repository's work and import projects.
     ListProjectsResult list_projects = 33;
     // The project's state.
     ReadProjectResult read_project = 34;
@@ -291,6 +313,24 @@ message CallToolResponse {
     DeferImportBaselineResult defer_import_baseline = 61;
     // The client consumes the assignment before returning a status to the lead.
     RepairCheckoutResult repair_checkout = 62;
+    // Restore an archived project of this repository.
+    RestoreProjectResult restore_project = 63;
+    // Permanently remove an archived project of this repository.
+    DeleteProjectResult delete_project = 64;
+    // The current import project’s Extras decision.
+    ReadImportExtrasResult read_import_extras = 65;
+    // List component and screen states before drawing.
+    RecordUiInventoryResult record_ui_inventory = 66;
+    // Draw one inventoried state from the managed preview.
+    CaptureUiPageResult capture_ui_page = 67;
+    // Check placement, interaction and visual evidence independently.
+    CheckUiItemResult check_ui_item = 68;
+    // Record a decision for matching evidence.
+    DecideUiRegionResult decide_ui_region = 69;
+    // Link a placed instance to a destination frame.
+    AddUiFlowResult add_ui_flow = 71;
+    // The Import lead closes the session with its report.
+    FinishImportResult finish_import = 80;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -318,6 +358,8 @@ message StartImportPreviewResult {
   string state = 2;
   // A bounded, client-screened diagnostic for the launcher when startup failed.
   string diagnostic = 3;
+  // A failure pauses interface work.
+  lgtm.v1.ImportPreviewFailure preview_failure = 4;
 }
 
 // DeferImportBaselineRequest is limited to a failed source preparation.
@@ -377,13 +419,12 @@ message StartWorkerRequest {
   // The nonblank task, at most 32,768 bytes. It is the worker's first message. With task_id, the
   // server composes the first message from the board's task, and this text may be empty.
   string task = 2;
-  // The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
-  // empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
-  // and the lead's harness otherwise.
+  // Omit these legacy choices. The saved assignment policy selects the harness, model and effort.
+  // Explicit values must match a server-issued grant for this start.
   string harness = 3 [deprecated = true];
-  // The model identifier, at most 128 bytes. Absent for the adapter default.
+  // The granted model identifier, at most 128 bytes.
   optional string model_id = 4 [deprecated = true];
-  // The effort identifier, at most 128 bytes. Absent for the adapter default.
+  // The granted effort identifier, at most 128 bytes.
   optional string effort_id = 5 [deprecated = true];
   // Omit for the owner's worker setting, capped by the lead's effective level.
   // For builders and test writers started by a team lead, the owner chooses between
@@ -395,18 +436,13 @@ message StartWorkerRequest {
   // True for a worker that works in its lead's checkout with the lead's claim. It may not be
   // combined with branch. When it is false and no branch is named, the server chooses a branch.
   bool in_lead_checkout = 8;
-  // How demanding the task is. When model_id is absent, the server chooses the model and the
-  // effort from its selection registry for the harness, the role and this complexity, among the
-  // choices of the machine's latest description. Unspecified means medium. A model_id or an
-  // effort_id that the lead names overrides the registry's choice of that part.
+  // A board task supplies its saved classification. Classify ad hoc workers explicitly.
   WorkerComplexity complexity = 9;
   // A task of the board that the worker holds from its start. Its brief becomes the first message.
   optional string task_id = 10;
   // The sprint of a team lead, which only the project lead starts. Absent for another role.
   optional string sprint_id = 11;
-  // The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-  // a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
-  // model_id or effort_id is invalid, because those name a choice of one harness.
+  // Governed starts never accept a fallback list, even with a grant.
   repeated string fallback_harnesses = 12 [deprecated = true];
   // The required classification area, derived from the saved task when present.
   lgtm.v1.ModelWorkArea work_area = 13;
@@ -699,6 +735,8 @@ message ToolRefusal {
   ToolRefusalKind kind = 1;
   // The server's sentence for the agent, at most 1,024 bytes.
   string sentence = 2;
+  // Present for a blocked interface tool.
+  lgtm.v1.ImportPreviewFailure preview_failure = 3;
 }
 
 // ToolRefusalKind is the fixed reason the server refused a tool call.
@@ -787,7 +825,7 @@ enum ToolRefusalKind {
   TOOL_REFUSAL_KIND_ACCOUNT_USAGE_LIMIT = 39;
   // The tool belongs to the agent of a repository, and the caller is not one.
   TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT = 40;
-  // The project does not exist, or it is not a work project of the caller's repository.
+  // The project does not exist, or it is not a work or import project of the caller's repository.
   TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
   // An agent of the project is not final, so it cannot be archived.
   TOOL_REFUSAL_KIND_PROJECT_LIVING = 42;
@@ -935,7 +973,8 @@ message MoveSprintRequest {
   string sprint_id = 1;
   // The phase to enter, at most 64 bytes.
   string to_phase_id = 2;
-  // The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+  // The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+  // Other phases allow 4,096 bytes. It may be empty.
   string output = 3;
   // An https link that goes with the output, at most 2,048 bytes. Absent without one.
   optional string output_url = 4;
@@ -1264,7 +1303,7 @@ message PostRequest {
   repeated lgtm.v1.ModelContinuationBinding continuations = 10;
   // The saved author binding for later reply wakes.
   lgtm.v1.ModelContinuationBinding author_continuation = 11;
-  // A repository agent can address a work project lead on this machine.
+  // The repository agent or its chat can address a work or import lead on any linked machine of this repository.
   optional string to_project_id = 12;
   // Request one action without a reply. Only a targeted request, blocker or handoff qualifies.
   bool action_required = 13;
@@ -1346,6 +1385,8 @@ message WriteEndResultRequest {
   optional string next_steps = 3;
   // The answer to "Screens change?" for the agreed end result. Send this field alone.
   optional bool screens_change = 4;
+  // The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+  bool import_scope_ready = 5;
 }
 
 // StatementSpec is one statement to add or change.
@@ -1670,16 +1711,19 @@ message StartProjectResult {
   lgtm.v1.ModelResolution model_resolution = 7;
 }
 
-// ListProjectsRequest asks for the repository's work projects that are not archived.
-message ListProjectsRequest {}
+// ListProjectsRequest asks for the repository's work and import projects.
+message ListProjectsRequest {
+  // Include archived projects alongside active ones. Deleted projects are always excluded.
+  bool include_archived = 1;
+}
 
-// ListProjectsResult lists the repository's work projects.
+// ListProjectsResult lists the repository's work and import projects.
 message ListProjectsResult {
-  // Each work project of the repository that is not archived.
+  // Each matching work or import project of the repository.
   repeated ProjectSummary projects = 1;
 }
 
-// ProjectSummary is a short record of a work project.
+// ProjectSummary is a short record of a work or import project.
 message ProjectSummary {
   // The identifier of the project.
   string project_id = 1;
@@ -1693,9 +1737,11 @@ message ProjectSummary {
   ProjectMergeState merge_state = 5;
   // True when the caller started the project.
   bool started_by_caller = 6;
+  // True when the project is archived.
+  bool archived = 7;
 }
 
-// ReadProjectRequest names one work project of the caller's repository.
+// ReadProjectRequest names one work or import project of the caller's repository.
 message ReadProjectRequest {
   // The identifier of the project.
   string project_id = 1;
@@ -1801,7 +1847,7 @@ enum ProjectMergeState {
   PROJECT_MERGE_STATE_DECLINED = 5;
 }
 
-// ArchiveProjectRequest archives a work project whose agents are all final.
+// ArchiveProjectRequest archives a work or import project whose agents are all final.
 message ArchiveProjectRequest {
   // The identifier of the project.
   string project_id = 1;
@@ -1809,6 +1855,24 @@ message ArchiveProjectRequest {
 
 // ArchiveProjectResult says that the project is archived.
 message ArchiveProjectResult {}
+
+// RestoreProjectRequest restores a project of the caller's repository.
+message RestoreProjectRequest {
+  // The archived project.
+  string project_id = 1;
+}
+
+// RestoreProjectResult confirms the project is active.
+message RestoreProjectResult {}
+
+// DeleteProjectRequest removes a project without removing its checkout.
+message DeleteProjectRequest {
+  // The archived project.
+  string project_id = 1;
+}
+
+// DeleteProjectResult confirms the project was deleted.
+message DeleteProjectResult {}
 
 // ListPlanRequest asks for every line of the repository's plan.
 message ListPlanRequest {}
@@ -2250,7 +2314,7 @@ message AskOwnerRequest {
   string question = 1;
   // A short header, at most 128 bytes. Empty for none.
   string header = 2;
-  // The options to choose from, at most 8. Empty for a question of free text.
+  // Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
   repeated QuestionOption options = 3;
   // True when several options may be chosen.
   bool multiple = 4;
@@ -2269,9 +2333,7 @@ message AskOwnerRequest {
   // The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
   // one, and only for a setting of "ask".
   LeadGrantKind grant = 10;
-  // For the initial import agent only. Propose 1 to 12 single-line deliverables
-  // of at most 140 bytes each. The server supplies the question and choices.
-  repeated string import_deliverables = 11;
+  reserved 11;
   // For a direct import lead during Define. The server supplies the appropriate choices.
   string import_choice = 12;
   // The exact option labels of active products. Never an owner answer.
@@ -2310,6 +2372,8 @@ message ProposePromotionResult {
 message SetReadUpRequest {
   // The complete replacement text, up to 16,384 bytes.
   string text = 1;
+  // Only the direct import lead in Define may record that the repository has exactly one product.
+  bool single_product = 2;
 }
 
 // The summary was saved.
@@ -2384,4 +2448,246 @@ message RepairCheckoutResult {
   CheckoutRecovery assignment = 1;
   // The client returns true after restoring the registration, false if already protected.
   bool repaired = 2;
+}
+
+// The active import lead reads only its own project.
+message ReadImportExtrasRequest {}
+
+// The per-cell decisions for this project.
+message ReadImportExtrasResult {
+  // Absent while the owner is deciding.
+  lgtm.v1.ImportExtras extras = 1;
+  // The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
+  // Options use exact component names or their distinct subpath names.
+  lgtm.v1.RepositoryInventory inventory = 4;
+  // A valid definition or supported preset was staged. This does not authorize a run.
+  bool testing_candidate = 5;
+  // Includes team launches.
+  lgtm.v1.ImportPreviewFailure preview_failure = 6;
+  // Work that was unfinished or has changed since the previous session.
+  ImportRemainder remaining = 7;
+}
+
+// The source inventory precedes capture. Each state has a stable item key.
+message RecordUiInventoryRequest {
+  // The selected interface path in Extras.
+  string cell = 1;
+  // Components discovered in source files.
+  repeated UiComponent components = 2;
+  // Screens discovered from product routes.
+  repeated UiScreen screens = 3;
+}
+// One source component and its variants.
+message UiComponent {
+  // The repository-relative component source.
+  string source_path = 1;
+  // The component name in the source.
+  string name = 2;
+  // Distinct named states to draw and check.
+  repeated string states = 3;
+}
+// One root-relative route and its states.
+message UiScreen {
+  // The root-relative preview route.
+  string route = 1;
+  // Distinct named states to draw and check.
+  repeated string states = 2;
+  // The router or page file at the original import commit.
+  string source_path = 3;
+}
+// A stable inventory entry in this repository.
+message UiItem {
+  // The stable key returned by inventory.
+  string key = 1;
+  // The repository-relative source of the component or screen.
+  string source_path = 2;
+  // The component name in the source.
+  string name = 3;
+  // The root-relative preview route.
+  string route = 4;
+  // The named state for this entry.
+  string state = 5;
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 6;
+}
+// The entries in request order.
+message RecordUiInventoryResult {
+  // The inventoried component and screen states.
+  repeated UiItem items = 1;
+}
+// Draw one component or screen using a managed preview.
+message CaptureUiPageRequest {
+  // The running preview of this assignment.
+  string preview_id = 1;
+  // The stable key returned by inventory.
+  string key = 2;
+  // The page script for this state.
+  UiPageScript script = 3;
+}
+// The saved node and any instances available for flows.
+message CaptureUiPageResult {
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 1;
+  // The component placements in this screen.
+  repeated UiInstanceNode instances = 2;
+  // Whether a design edit prevented replacement.
+  bool preserved_edit = 3;
+  // The repository-relative drawing file.
+  string design_path = 4;
+  // A missing previously imported drawing or layer was recreated.
+  bool recreated = 5;
+  // Studio kept an unsupported registered drawing and used design.fig.
+  bool used_fallback = 6;
+}
+// One placement of a previously captured component.
+message UiInstanceNode {
+  // The stable key returned by inventory.
+  string key = 1;
+  // The OpenPencil node identifier, empty before drawing.
+  string node_id = 2;
+}
+// Check an item or read the next page of evidence.
+message CheckUiItemRequest {
+  // The stable key returned by inventory.
+  string key = 1;
+  // Zero for a fresh check, otherwise the returned page offset.
+  uint32 offset = 2;
+  // An authorized live replacement for the original capture preview.
+  string preview_id = 3;
+}
+// Independent checks and one entry per unique discrepancy.
+message CheckUiItemResult {
+  // Whether the expected nodes and placements exist.
+  bool placement_ok = 1;
+  // Whether the recorded states and links match.
+  bool interaction_ok = 2;
+  // Whether every visual discrepancy is resolved.
+  bool visual_ok = 3;
+  // The current distinct discrepancies.
+  repeated UiReviewEntry entries = 4;
+  // Present only when more evidence is available.
+  optional uint32 next_offset = 5;
+  // The failed structural or interaction checks.
+  repeated string problems = 6;
+}
+// Paired crops with the location of a representative occurrence.
+message UiReviewEntry {
+  // The digest of paired crops and comparator scores.
+  string evidence_hash = 1;
+  // The most specific captured element for this region.
+  string element = 2;
+  // The left coordinate in pixels.
+  int32 x = 3;
+  // The top coordinate in pixels.
+  int32 y = 4;
+  // The region width in pixels.
+  uint32 width = 5;
+  // The region height in pixels.
+  uint32 height = 6;
+  // The browser crop in Portable Network Graphics format.
+  bytes browser_png = 7;
+  // The design crop in Portable Network Graphics format.
+  bytes design_png = 8;
+  // Each comparator's independent measurement.
+  UiScores scores = 9;
+  // The decision for this evidence.
+  UiVerdict verdict = 10;
+  // The recorded explanation for the decision.
+  string reason = 11;
+  // Completed attempts to fix this region, up to three.
+  uint32 rounds = 12;
+}
+// The strongest flagged patch per comparator in this region.
+message UiScores {
+  // The clear pixel score.
+  double tolerant = 1;
+  // The Pixelmatch score at threshold 0.1.
+  double pixelmatch = 2;
+  // The structural similarity and colour difference score.
+  double ssim = 3;
+  // The local patch comparison score.
+  double local = 4;
+}
+// The decision for all occurrences of identical evidence.
+enum UiVerdict {
+  // No verdict was supplied.
+  UI_VERDICT_UNSPECIFIED = 0;
+  // The comparators disagree and require review.
+  UI_VERDICT_REVIEW = 1;
+  // The discrepancy requires a fix.
+  UI_VERDICT_DEFECT = 2;
+  // The difference is a capture artefact.
+  UI_VERDICT_FALSE_POSITIVE = 3;
+  // The difference is accepted after three fix rounds.
+  UI_VERDICT_OVERRIDE = 4;
+}
+// Resolve one current discrepancy with a reason.
+message DecideUiRegionRequest {
+  // The digest of paired crops and comparator scores.
+  string evidence_hash = 1;
+  // The decision for this evidence.
+  UiVerdict verdict = 2;
+  // The recorded explanation for the decision.
+  string reason = 3;
+}
+// The effect of the decision across repeated instances.
+message DecideUiRegionResult {
+  // The number of matching placements.
+  uint32 locations = 1;
+  // The decision for this evidence.
+  UiVerdict verdict = 2;
+}
+// Link an instance in a screen to another screen.
+message AddUiFlowRequest {
+  // The source screen inventory key.
+  string screen_key = 1;
+  // The source instance node in the screen.
+  string instance_id = 2;
+  // The destination screen inventory key. Omit when removing the link.
+  string destination_key = 3;
+  // Remove the recorded click from this placement.
+  bool remove = 4;
+}
+// The saved prototype link in the design.
+message AddUiFlowResult {
+  // The source instance node in the screen.
+  string instance_id = 1;
+  // The linked frame node identifier.
+  string destination_node_id = 2;
+}
+
+// The Import lead supplies no project, status or selection.
+message FinishImportRequest {
+  // A compact account of the session, without secrets, up to 4096 bytes.
+  string session_report = 1;
+}
+
+// Studio returns the reconciled status.
+message FinishImportResult {
+  // The outcome of this session.
+  lgtm.v1.ImportStatus status = 1;
+}
+
+// Only Studio writes this record. The report is context, never evidence of completion.
+message ImportSession {
+  // The last session report.
+  string report = 1;
+  // The server reconciles work against selections.
+  ImportRemainder remaining = 2;
+  // The next resume starts a fresh conversation.
+  bool archived = 3;
+}
+
+// Only outstanding work is repeated.
+message ImportRemainder {
+  // The map needs analysis.
+  bool architecture = 1;
+  // Selected cells without current evidence.
+  repeated lgtm.v1.ImportExtraChoice cells = 2;
+  // Covered paths changed outside Studio.
+  repeated string changed_paths = 3;
+  // Verified delivery is still outstanding.
+  bool delivery = 4;
+  // The watched base commit for changed paths. Empty for a partial import without outside changes.
+  string revision = 5;
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -626,9 +627,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
 				settle := projectService.SettleMergePush
-				if result.Command.GetPushBranch().GetVerifiedImport().GetBasicOnly() {
-					settle = checkouts.SettleBasicPush
-				}
 				if result.Command.GetPushCheckout() != nil {
 					settle = checkouts.SettleRemotePush
 				}
@@ -661,7 +659,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
-	requestService.SetImportProjects(projectService)
+	requestService.SetExtrasNotice(agentService.SendNotice)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
@@ -921,9 +919,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
-	checkoutService.SetBasicDelivery(connectionService)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
+	work.SetTaskExtras(testruns.RegisterTaskSuites, importscope.BeforeEdit)
 	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,

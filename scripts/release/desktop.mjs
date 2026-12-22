@@ -144,7 +144,7 @@ function buildDebian({ work, artifact, input, version }) {
   renameSync(join(dir, 'electron'), join(dir, 'lgtm-studio'));
   // dpkg installs the Chromium sandbox as root with its required set-user-ID bit.
   chmodSync(join(dir, 'chrome-sandbox'), 0o4755);
-  stage(input, join(dir, 'resources'), version);
+  stageClient(input, join(dir, 'resources'), version);
   mkdirSync(join(tree, 'usr/bin'), { recursive: true });
   symlinkSync('/opt/lgtm-studio/lgtm-studio', join(tree, 'usr/bin/lgtm-studio'));
   mkdirSync(join(tree, 'usr/share/applications'), { recursive: true });
@@ -218,6 +218,20 @@ export async function buildWindows({ work, artifact, input, version, publish, cr
   await verifyWorker(join(app, 'resources'), workerDigest);
 }
 
+// Install on the release host for its own architecture. Windows runs
+// captures in the Linux worker, which carries its own runtime.
+function stageClient(input, resources, version) {
+  stage(input, resources, version);
+  if (process.platform === 'win32') return;
+  const dir = join(resources, 'bin/lgtm-ui');
+  mkdirSync(dir);
+  copyFileSync(process.execPath, join(dir, 'node'));
+  run('npm', ['install', '--prefix', dir, '--no-audit', '--no-fund', '--ignore-scripts', '--save-exact', '@playwright/test@1.64.1']);
+  run(join(dir, 'node'), [join(dir, 'node_modules/playwright/cli.js'), 'install', 'chromium'], {
+    env: { PLAYWRIGHT_BROWSERS_PATH: join(dir, 'browsers') },
+  });
+}
+
 async function main() {
   const config = options(process.argv.slice(2));
   for (const key of Object.values(signing).flat()) delete process.env[key];
@@ -225,7 +239,7 @@ async function main() {
   try {
     const artifact = join(work, config.artifact);
     const build = { darwin: buildMac, linux, win32: buildWindows }[process.platform];
-    await build({ ...config, work, artifact, electron, stage, verify, run });
+    await build({ ...config, work, artifact, electron, stage: stageClient, verify, run });
     required(artifact);
     copyFileSync(artifact, join(config.output, config.artifact), constants.COPYFILE_EXCL);
   } finally {

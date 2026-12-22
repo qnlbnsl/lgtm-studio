@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -55,6 +56,7 @@ var (
 	errWorkerNotWorking   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING, "A tool works only during the lead's turn.")
 	errWorkerMachineFull  = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MACHINE_FULL, "The machine already runs as many agents as its limit allows.")
 	errWorkerLevelTooHigh = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_LEVEL_TOO_HIGH, "A worker's permission level cannot be above its lead's.")
+	errImportReadOnly     = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Studio could not start this import assignment with read-only access. The import lead needs to request write access from the owner before retrying without permission_level.")
 	errWorkerChoice       = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, "The harness, model or effort is not in the machine's latest description.")
 	// errWorkerLevelNotOffered refuses a worker at a level that its harness does not offer (issue 272).
 	errWorkerLevelNotOffered = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, selection.ErrLevelNotOffered.Error())
@@ -106,16 +108,12 @@ type WorkerStart struct {
 	// Task is the worker's first message, at most 32,768 bytes.
 	Task                                string
 	AssignmentLabel, AssignmentSprintID string
-	// Harness is the harness slug, claude or codex. It may differ from the lead's.
-	Harness string
-	// FallbackHarnesses are the harnesses to try in order when every choice of Harness is close to
-	// a usage limit. They cannot be combined with ModelID or EffortID.
+	// Governed starts accept only legacy choices matching a one-start grant.
+	// Fallback lists are for installations without the model policy.
+	Harness           string
 	FallbackHarnesses []string
-	// ModelID and EffortID are what the lead named. When ModelID is absent, the selection
-	// registry chooses the model and the effort by harness, role and Complexity, and a named
-	// EffortID overrides the registry's effort.
 	ModelID, EffortID *string
-	// Complexity is how demanding the task is. Unspecified means medium.
+	// A board task supplies its saved classification.
 	Complexity linkv1.WorkerComplexity
 	// PermissionLevel is unspecified for the default: the worker level of the permission settings,
 	// or the lead's effective level when that is narrower.
@@ -126,8 +124,7 @@ type WorkerStart struct {
 	// InLeadCheckout asks for a worker that works in its lead's folder with the lead's claim. It
 	// may not be combined with Branch.
 	InLeadCheckout bool
-	// Review is set for a reviewer that starts on a review task of the board. Harness may then be
-	// empty, and the server chooses a harness of another vendor than the subject's holder.
+	// Review carries the workflow vendor rule and the reviewed work.
 	Review *ReviewChoice
 }
 
@@ -220,8 +217,7 @@ func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID strin
 	if request.Branch != nil && !validWorkerBranch(*request.Branch) {
 		return StartedWorker{}, errWorkerBranch
 	}
-	// From stage 1 the harness may be empty: a reviewer of a review task then gets a harness of
-	// another vendor under every rule of the workflow, and any other worker its lead's harness.
+	// Ordinary starts leave the legacy choices empty for the saved assignment policy.
 	if (request.Harness != "" && !validWorkerChoice(&request.Harness)) || !validOptionalWorkerChoice(request.ModelID) ||
 		!validOptionalWorkerChoice(request.EffortID) {
 		return StartedWorker{}, errWorkerChoice
@@ -288,9 +284,10 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 		}
 	}
 	var selected *string
+	var importing bool
 	if err := tx.QueryRow(ctx, `
-SELECT folder_id, repository_id, new_agents_machine_id FROM projects WHERE id = $1`, lead.projectID).
-		Scan(&projectFolder, &repositoryID, &selected); err != nil {
+SELECT folder_id, repository_id, new_agents_machine_id, import_request_id IS NOT NULL FROM projects WHERE id = $1`, lead.projectID).
+		Scan(&projectFolder, &repositoryID, &selected, &importing); err != nil {
 		return StartedWorker{}, err
 	}
 	target := projectMachine
@@ -349,7 +346,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request)
+	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request, importing)
 	if err != nil {
 		return StartedWorker{}, err
 	}
@@ -596,10 +593,6 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		start.TeamLead = true
 	}
 	if start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
-		var importing bool
-		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", lead.projectID).Scan(&importing); err != nil {
-			return StartedWorker{}, err
-		}
 		start.ImportLead = teamLead && importing
 		start.ImportWorker = !teamLead && importing
 	}
@@ -1090,7 +1083,7 @@ var agentRoles = map[string]webv1.AgentRole{
 // otherwise turns every shell command into an owner decision (issue 2467).
 // Resolve the owner's policy once, before selecting the harness or recording
 // the launch. Manual changes to a running worker use SetAgentLevel instead.
-func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole string, ceiling webv1.PermissionLevel, request WorkerStart) (webv1.PermissionLevel, error) {
+func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole string, ceiling webv1.PermissionLevel, request WorkerStart, importing bool) (webv1.PermissionLevel, error) {
 	const (
 		unset = webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
 		edit  = webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
@@ -1102,7 +1095,22 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 	}
 	implementation := leadRole == roleTeamLead && !request.ReadOnlyBoundary && request.DiscoveryPart == "" &&
 		(request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER || request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER)
-	if requested != unset && !implementation {
+	// Recheck at both launches. The owner can change the worker setting
+	// between starting a team and handing out its build tasks.
+	importWrite := importing && (request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD || request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER)
+	if importWrite && request.ReadOnlyBoundary && request.TaskID == "" {
+		scout, err := request.scoutingBoundary()
+		if err != nil {
+			return unset, err
+		}
+		if scout {
+			if requested > webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+				return unset, errWorkerLevelTooHigh
+			}
+			return webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY, nil
+		}
+	}
+	if requested != unset && !implementation && !importWrite {
 		return requested, nil
 	}
 	configured, err := s.defaultWorkerLevel(ctx, tx)
@@ -1110,11 +1118,42 @@ func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole s
 		return unset, err
 	}
 	effective := min(configured, ceiling)
+	if importWrite {
+		if requested != unset {
+			effective = min(requested, effective)
+		}
+		if effective == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+			return unset, errImportReadOnly
+		}
+		// Only a planned edit needs a save. Registration and inspection of
+		// the same file can proceed under Ask.
+		if request.Role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD && request.AssignmentSprintID != "" && !CanSaveDrawing(effective) {
+			var goal string
+			if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", request.AssignmentSprintID).Scan(&goal); err != nil {
+				return unset, err
+			}
+			for _, check := range acceptance.Checks(request.AssignmentSprintID, goal, "") {
+				if acceptance.Tag(check, "design-edit") != "" {
+					return unset, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+						"OpenPencil cannot save the planned edit with Ask before every change. The import lead must ask the owner about the blocked edit. Retry without permission_level only when both the lead and worker settings allow edits without a prompt.")
+				}
+			}
+		}
+		return effective, nil
+	}
 	if requested == unset || requested == edit && configured == auto {
 		return effective, nil
 	}
 	// Never raise read-only or ask, or turn an explicit edit request into full access.
 	return min(requested, effective), nil
+}
+
+// CanSaveDrawing is shared by import assignment and the OpenPencil save.
+// OpenPencil has no per-edit approval path.
+func CanSaveDrawing(level webv1.PermissionLevel) bool {
+	return level == webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
+		level == webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
+		level == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
 }
 
 func validPermissionLevel(level webv1.PermissionLevel) bool {
@@ -1406,11 +1445,14 @@ type resumedFolder struct {
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
 	var role, projectID string
+	var recoverImport bool
 	var startedBy, task, branch, worktree, leadBranch, leadWorktree, startPoint *string
 	var roots []string
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
-       a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
+       a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path,
+       p.import_start_commit IS NOT NULL AND a.id = p.lead_agent_id AND a.branch IS NOT NULL AND a.branch = p.branch
+           AND (a.session_id IS NOT NULL OR a.started_at IS NOT NULL OR p.import_session IS NOT NULL)
 FROM agents a
 JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
@@ -1419,7 +1461,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree, &recoverImport); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
@@ -1428,6 +1470,17 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	start.TeamLead = role == roleTeamLead
 	start.ImportWorker = start.ImportLead && folder.worker && role != "explorer"
 	start.ImportLead = start.ImportLead && !folder.worker
+	if recoverImport && start.ImportLead {
+		var data []byte
+		if err := tx.QueryRow(ctx, "SELECT import_session FROM projects WHERE id=$1", projectID).Scan(&data); err != nil {
+			return resumedFolder{}, err
+		}
+		session := new(linkv1.ImportSession)
+		if err := proto.Unmarshal(data, session); err != nil {
+			return resumedFolder{}, err
+		}
+		start.ImportRefreshCommit = session.GetRemaining().GetRevision()
+	}
 	folder.repository = folder.repository && role == "lead"
 	// Leads, team leads and builders read the saved Architecture map with the owner's consent. A
 	// resume offers the tools by the project and the consent at this moment (issue 2447).
@@ -1465,6 +1518,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 		// Other projects start from the merge target when the branch is absent.
 		if role == "lead" && startPoint != nil && *startPoint != "" {
 			start.WorktreeStartPoint = proto.String(*startPoint)
+			start.RecoverImportBranch = start.ImportLead && recoverImport
 		}
 		return folder, nil
 	}

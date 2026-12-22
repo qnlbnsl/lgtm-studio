@@ -17,6 +17,7 @@ interface AgentRecords {
   state: State;
   deliver?: WatchDelivery;
   projectFeed: WatchFeed;
+  projectSnapshots: number;
   agentFeed: WatchFeed;
   choicesFeed: WatchFeed;
   projects: Map<string, Project>;
@@ -202,9 +203,10 @@ export function projectAgentRecords(s: State): void {
     const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
-      ...(project.importRequestId && { importRequestId: project.importRequestId, importSourceAgentId: project.importSourceAgentId,
+      ...(project.importRequestId && { importRequestId: project.importRequestId }),
+      ...(project.kind === ProjectKind.IMPORT && { kind: 'import', importStatus: project.importStatus, importScopeReady: project.importScopeReady, importChoices: project.importChoices,
         importDeliverables: project.importDeliverables, importDiscovery: project.importDiscovery, localImportBase: project.localImportBase,
-        importGithubRepository: project.importGithubRepository }),
+        importGithubRepository: project.importGithubRepository, importExtras: project.settings?.importExtras }),
       goal: project.goal, branch: project.branch ?? '', stage: 'Define',
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
@@ -321,13 +323,14 @@ function openAgentWatch(records: AgentRecords): void {
 export function startAgentRecords(scope: SessionScope, deliver?: WatchDelivery): () => void {
   const records: AgentRecords = {
     scope, state: store.state, ...(deliver && { deliver }),
-    projectFeed: { controller: new AbortController() },
+    projectFeed: { controller: new AbortController() }, projectSnapshots: 0,
     agentFeed: { controller: new AbortController() },
     choicesFeed: { controller: new AbortController() },
     projects: new Map(), agents: new Map(), agentsSeen: false, choices: new Map(), machines: new Map(),
   };
   binding = records;
   void followWatch(scope, records.projectFeed, (signal) => scope.clients.projects.watchProjects({}, { signal }), (s, frame) => {
+    if (frame.change.case === 'all') records.projectSnapshots++;
     applyRecordChange(records.projects, frame.change, 'projects');
     projectAgentRecords(s);
   }, deliver);
@@ -373,6 +376,13 @@ export function projectAwaitingJoin(projectId: string): boolean {
   const records = currentRecords();
   return !!records && (!joinFeedsReady(records.scope) ||
     (records.projects.has(projectId) && !records.state.projects.some((project) => project.id === projectId)));
+}
+
+/** The project watch can confirm an archive before the lead and project have joined in the display records. */
+export function currentProjectSnapshot(scope: SessionScope, projectId: string) {
+  const records = currentRecords(scope);
+  const attempt = records?.projectFeed.attempt;
+  if (records && attempt?.initialized) return { openedAt: attempt.openedAt, version: records.projectSnapshots, project: records.projects.get(projectId) };
 }
 
 export function currentLead(scope: SessionScope, agentId: string): { attempt: object; agent: Agent | undefined } | undefined {

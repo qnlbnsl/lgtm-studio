@@ -1,7 +1,6 @@
-// A repository survey proposes one diagnostic assignment. The import lead turns
-// it into three checks. The leads and the two reviewers use the scripted adapter.
+// The owner starts a direct import. The import lead turns the owner's request into three checks. The leads and the two reviewers use the scripted adapter.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { exact, machine, plan, record, signIn, text } from './support';
+import { exact, plan, record, release, signIn, text, wait } from './support';
 
 // Each call holds until the previous board update supplies its real identifier.
 const startWorker = (name: string) => ({ call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' } });
@@ -12,7 +11,7 @@ async function startAgent(request: APIRequestContext, name: string, args: Record
   expect(call.result?.isError, JSON.stringify(call)).toBeFalsy();
   const worker = JSON.parse(call.result!.content[0]!.text);
   expect(worker.worker_id).toBeTruthy();
-  expect(worker.harness).toBe(args.role === 'reviewer' ? 'codex' : 'claude');
+  expect(worker.harness).toBe(args.role === 'team_lead' ? 'claude' : 'codex');
   return worker.worker_id as string;
 }
 
@@ -21,39 +20,61 @@ test('an approved import requires all three checks even without child tasks', as
   const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
   const repo = tree.getByRole('link', { name: 'browser-repository', ...exact });
   await expect(repo).toBeVisible();
-  const repositoryId = /\/r\/([^/?#]+)/.exec((await repo.getAttribute('href'))!)![1];
-  const title = 'Verify the source inventory';
-  await plan(page.request, { turns: [[
-    { call: { tool: 'set_read_up', result: 'summary', arguments: { text: 'The repository has one tracked source file.' } } },
-    { call: { tool: 'ask_owner', result: 'proposal', arguments: { question: 'Verify the source inventory?', import_deliverables: [title] } } },
-  ]] });
-  const created = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
-    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' },
-    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.', importRepository: true,
-      kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  await page.goto('/#/r/' + repositoryId);
-  const dock = page.locator('[data-waiting-dock]');
-  const start = dock.getByRole('radio', { name: /Start import project/ });
-  await expect(start).toBeVisible();
+  const title = 'The guide describes the repository';
+  await repo.click();
   const exclusion = 'Leave the source files untouched.';
   const checks = ['Identify the tracked file.', 'Report its contents.', 'Preserve the checkout.'];
+  const parts = ['products', 'dependencies', 'interface', 'tests'];
   await plan(page.request, { turns: [[
+    { call: { tool: 'read_import_extras', result: 'initial-extras', arguments: {} } },
+    ...parts.flatMap(part => [
+      startWorker(part),
+      { call: { tool: 'stop_worker', result: 'stop-' + part, arguments_file: 'stop-' + part } },
+    ]),
+    { call: { tool: 'set_read_up', result: 'single', arguments: { text: 'One product in src/tracked.', single_product: true } } },
+    wait('extras-saved'),
+    { call: { tool: 'read_import_extras', result: 'extras', arguments: {} } },
     { call: { tool: 'write_end_result', result: 'requirements', arguments: {
+      import_scope_ready: true,
       statements: [{ number: 1, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
     } } },
     text('The three checks are ready.'),
     startWorker('team'), startWorker('partial'), startWorker('complete'),
   ], [text('Waiting for verification.')]] });
-  await start.check();
-  await dock.getByRole('button', { name: 'Send answer', ...exact }).click();
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center/);
+  await record(request, 'initial-extras');
+  // Release each scout after its report so the team and reviewers can reuse the slots.
+  // This stack offers Codex for read-only scouting as well as independent review.
+  await plan(request, { codex: true, turns: [[text('I checked src/tracked. It contains fixture.')]] });
+  const steps = page.getByRole('list', { name: 'Import steps' });
+  await steps.getByRole('button', { name: /Discover/ }).click();
+  const discovery = page.getByRole('region', { name: 'Discover', ...exact });
+  for (const part of parts) {
+    const worker = await startAgent(request, part, {
+      discovery_part: part, role: 'explorer', task: 'Subject: Inspect ' + part + '\nRead the tracked file.', work_area: 'backend',
+      complexity: 'medium', complexity_reason: 'Inspect the tracked file.', read_only_boundary: true,
+      required_capabilities: ['read_only_scouting'], permission_level: 'read_only', in_lead_checkout: true,
+    });
+    await expect(discovery.locator('a[href$="/conversation/' + worker + '"]').locator('..')).toContainText('Report ready');
+    expect((await request.post('/.harness/arguments?name=stop-' + part, { data: { worker_id: worker } })).status()).toBe(204);
+  }
+  const extras = steps.getByRole('button', { name: /Extras/ });
+  await expect(extras).toBeEnabled({ timeout: 30000 });
+  await extras.click();
+  const save = page.getByRole('button', { name: 'Save extras', ...exact });
+  await expect(save).toBeEnabled();
+  const skip = page.getByRole('button', { name: 'Skip all extras', ...exact });
+  if (await skip.count() && await skip.isEnabled()) await skip.click();
+  await save.click();
+  await expect(page.getByText('Extras skipped', exact)).toBeVisible();
+  await release(request, 'extras-saved');
+  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
   const requirements = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(requirements).toContainText(checks[2]!);
   await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();
   await expect(page.getByRole('heading', { name: 'Import deliverables', ...exact })).toBeVisible();
   const project = /#\/p\/([^/?]+)/.exec(page.url())![1];
-  await page.goto('/#/p/' + project + '/center');
   const acceptance = page.getByRole('region', { name: 'Acceptance' });
   await expect(acceptance).toContainText('0 of 3 verified');
   await page.goto('/#/p/' + project + '/board');
@@ -92,7 +113,7 @@ test('an approved import requires all three checks even without child tasks', as
   expect(JSON.parse(design.result.content[0]!.text)).toMatchObject({ revision: 0, fragment: '' });
   const question = await record(request, 'team-question') as { result: { isError: boolean; content: { text: string }[] } };
   expect(question.result.isError).toBe(true);
-  expect(question.result.content[0]!.text).toContain('Only the import lead');
+  expect(question.result.content[0]!.text).toContain('not available to this agent');
   for (const step of ['inventory', 'split', 'integrated', 'submitted']) {
     const transition = await record(request, step) as { result: { isError: boolean } };
     expect(transition.result.isError, step + ' ' + JSON.stringify(transition)).toBe(false);

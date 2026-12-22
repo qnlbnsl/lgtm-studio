@@ -160,6 +160,11 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	if observation == "" {
 		observation = previewOutcome(report, len(req.Clicks), "", len(image) > 0)
 	}
+	if !saved.reviewing && (observation == "viewed" || observation == "interactive") && len(image) > 0 {
+		if err := saveOriginal(ctx, s.options.Store, key, t, req, saved.record, image); err != nil {
+			return nil, err
+		}
+	}
 	fragment, err := json.Marshal(struct {
 		Commit      string          `json:"commit"`
 		Entry       string          `json:"entry"`

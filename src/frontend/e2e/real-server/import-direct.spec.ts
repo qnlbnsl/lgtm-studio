@@ -1,28 +1,35 @@
 import { expect, test } from '@playwright/test';
 import { exact, plan, record, signIn, text } from './support';
 
-test('the repository opens an independent import project after skipping setup', async ({ page, request }) => {
+test('the repository opens an independent import project from the Start importing panel', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('navigation', { name: 'Repositories', ...exact })
     .getByRole('link', { name: 'browser-repository', ...exact }).click();
-  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
-  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const assignments = ['products', 'dependencies'];
   await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
     call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },
   })), { call: { tool: 'ask_owner', result: 'product-choice', arguments: {
     question: 'The release workflow builds one of two applications.',
     import_choice: 'products', active_products: ['Website'],
-    options: [{ label: 'Website', description: 'The release workflow builds the site.' },
-      { label: 'Legacy app', description: 'The old release workflow was retired.' }],
+    options: [{ label: 'Website', component_paths: ['site'], description: 'The release workflow builds the site.' },
+      { label: 'Legacy app', component_paths: ['legacy'], description: 'The old release workflow was retired.' }],
   } } }]] });
-  await page.getByRole('button', { name: 'Start import', ...exact }).click();
-  await expect(page).toHaveURL(/end-result/);
-  await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
+  await page.getByRole('button', { name: 'Start importing', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/center(?:\/discover)?$/);
+  const steps = page.getByRole('list', { name: 'Import steps' });
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
+  await page.getByRole('link', { name: 'Import requirements', ...exact }).click();
+  await expect(page).toHaveURL(/#\/p\/[^/]+\/end-result/);
+  const draft = page.getByRole('complementary', { name: 'Import requirements' });
+  await expect(draft).toContainText('The guide describes the repository');
+  await expect(draft).not.toContainText(/Refine these requirements|Review the requirements|start_worker|Begin Define/);
+  await expect(page.getByRole('button', { name: 'Approve requirements and start import', ...exact })).toBeDisabled();
+  await expect(page.getByText('Discovery and scope decisions are still pending.', exact)).toBeVisible();
   await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
   await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Import center', ...exact }).click();
+  await steps.getByRole('button', { name: /Discover/ }).click();
+  await expect(page).toHaveURL(/\/center\/discover$/);
   // Future starts use the worker plan. Both assignments share the pinned checkout.
   await plan(request, { turns: [[text('I checked the tracked paths.')]] });
   const workers = new Set<string>();
@@ -39,18 +46,24 @@ test('the repository opens an independent import project after skipping setup', 
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);
-  const discovery = page.getByRole('region', { name: 'Repository discovery' });
+  const discovery = page.getByRole('region', { name: 'Discover', ...exact });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
   const architecture = discovery.getByRole('link', { name: 'Architecture', ...exact });
   await expect(architecture).toBeVisible();
+  const lead = page.getByRole('button', { name: 'Import lead', ...exact });
+  await lead.click();
   const dock = page.locator('[data-waiting-dock]');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await expect(dock.getByRole('checkbox', { name: /Legacy app/ })).not.toBeChecked();
   // The scripted agent has no boundaries to submit. A folder map must never read as reviewed.
   await expect(architecture.locator('..')).toContainText('Partial map', { timeout: 30000 });
+  await expect(discovery.getByRole('heading', { name: /map of .* is incomplete/ })).toBeVisible();
+  await expect(discovery.getByText('Basic import complete', exact)).toHaveCount(0);
   await page.reload();
+  await lead.click();
+  await expect(steps.getByRole('button', { name: /Discover/ })).toHaveAttribute('aria-current', 'step');
   await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
   await dock.getByRole('checkbox', { name: /Legacy app/ }).check();
   await dock.getByRole('checkbox', { name: /Website/ }).uncheck();
@@ -58,6 +71,7 @@ test('the repository opens an independent import project after skipping setup', 
   await expect(dock).toHaveCount(0);
   await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
   await page.reload();
+  await lead.click();
   await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
   await expect(dock).toHaveCount(0);
 });

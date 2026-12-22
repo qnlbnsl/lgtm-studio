@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -145,7 +146,7 @@ func importExclusions(ctx context.Context, q querier, project string) (string, e
 func validateImportRecords(ctx context.Context, q querier, project string, checks []*acceptance.Check) (string, error) {
 	var tree string
 	var screens map[string]bool
-	structured := slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return acceptance.Tag(c, "components") != "" })
+	linked, standalone := acceptance.ComponentChecks(checks)
 	for _, c := range checks {
 		if key := acceptance.Tag(c, "suite"); key != "" {
 			run, _, ok := strings.Cut(c.Evidence, " ")
@@ -161,9 +162,9 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 			}
 			tree = candidate
 		}
-		if file := acceptance.Tag(c, "design"); file != "" {
+		if file := designTarget(c); file != "" {
 			var raw []byte
-			err := q.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1", project).Scan(&raw)
+			err := q.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) AND ($2='*' OR design_path=$2) ORDER BY revision DESC LIMIT 1", project, file).Scan(&raw)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return "", err
 			}
@@ -183,8 +184,8 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				return "", err
 			}
 			var record linkv1.RecordMocksRequest
-			if err != nil || proto.Unmarshal(raw, &record) != nil || len(record.Screens) == 0 {
-				return "Record the approved mockup screens before completion.", nil
+			if err != nil || proto.Unmarshal(raw, &record) != nil || len(record.Screens) == 0 && (!standalone || linked) {
+				return "Record the approved mockup inventory before completion.", nil
 			}
 			screens = make(map[string]bool, len(record.Screens))
 			views := make(map[string]bool)
@@ -199,8 +200,12 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				views[view] = true
 				screens[s.Id] = true
 			}
-			if structured {
-				if reason := acceptance.ComponentCoverage(&record, true); reason != "" {
+			if linked || standalone {
+				ids, err := importscope.StandaloneComponents(ctx, q, project)
+				if err != nil {
+					return "", err
+				}
+				if reason := acceptance.ComponentCoverage(&record, true, ids); reason != "" {
 					return reason, nil
 				}
 			}

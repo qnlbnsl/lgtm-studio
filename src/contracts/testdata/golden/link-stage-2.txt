@@ -706,6 +706,8 @@ message lgtm.link.v1.HttpExchange
   3 target string
   4 headers lgtm.link.v1.HttpHeader repeated
   5 development_site lgtm.link.v1.BrowserDevelopmentSite
+  6 capture lgtm.link.v1.UiPageScript
+  7 compare_ui bool
 message lgtm.link.v1.BrowserDevelopmentSite
   1 agent_id string
   2 start_id string
@@ -907,6 +909,7 @@ message lgtm.link.v1.PreviewObserved
   1 preview_id string
   2 state lgtm.link.v1.PreviewRunState
   3 error string
+  4 failure_reason lgtm.v1.PreviewFailureReason
 enum lgtm.link.v1.PreviewRunState
   0 PREVIEW_RUN_STATE_UNSPECIFIED
   1 PREVIEW_RUN_STATE_STARTING
@@ -1076,9 +1079,9 @@ message lgtm.link.v1.AskOwnerRequest
   8 task_id string optional
   9 statement uint32 optional
   10 grant lgtm.link.v1.LeadGrantKind
-  11 import_deliverables string repeated
   12 import_choice string
   13 active_products string repeated
+  reserved 11-11
 message lgtm.link.v1.AskOwnerResult
   1 request_id string
 enum lgtm.link.v1.LeadGrantKind
@@ -1134,6 +1137,7 @@ message lgtm.link.v1.AddonFolderReply
   1 size uint64
 message lgtm.link.v1.RepositoryScan
   1 setup_only bool
+  2 import_snapshot bool
 message lgtm.link.v1.CommitSetup
   1 head string
   2 summary string
@@ -1141,15 +1145,17 @@ message lgtm.link.v1.CommitSetup
   4 design string
   5 screens string repeated
   6 import_branch string
-  7 basic_base_branch string
   8 local_target_branch string
   9 local_import_commit string
-  10 basic_only bool
   11 previous_setup_source string
   12 deferred_parts string repeated
   13 asset_paths string repeated
   14 asset_index bytes
   15 require_guide bool
+  reserved 7-7
+  reserved 10-10
+  reserved basic_base_branch
+  reserved basic_only
 message lgtm.link.v1.TerminalImage
   1 terminal_id string
   2 size uint64
@@ -1158,3 +1164,18 @@ message lgtm.link.v1.TerminalImageReply
 message lgtm.link.v1.TerminalView
   1 terminal_id string
   2 view lgtm.v1.StudioView
+message lgtm.link.v1.UiPageScript
+  1 route string
+  2 selector string
+  3 clicks string repeated
+  4 hover string
+  5 focus string
+  6 instances lgtm.link.v1.UiInstance repeated
+  7 defaults lgtm.link.v1.UiText repeated
+message lgtm.link.v1.UiInstance
+  1 selector string
+  2 key string
+  3 overrides lgtm.link.v1.UiText repeated
+message lgtm.link.v1.UiText
+  1 property string
+  2 value string

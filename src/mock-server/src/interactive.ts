@@ -1,8 +1,8 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import type { ConnectRouter } from '@connectrpc/connect';
+import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, ThreadItemKind, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
-import { CheckoutKind, FileService } from '@lgtm/api/checkouts';
+import { CheckoutKind, FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { ClientState } from '@lgtm/api/clients';
 import { HarnessSettingsService, InteractiveSupport, RunMode, type HarnessSettingsSchema } from '@lgtm/api/harness_settings';
 import { ProjectService } from '@lgtm/api/projects';
@@ -100,6 +100,14 @@ export function registerInteractiveSample(router: ConnectRouter, sample = intera
     await untilAborted(signal);
   });
   router.rpc(FileService.method.listCheckouts, () => ({ checkouts: [sample.checkout] }));
+  router.rpc(FileService.method.repositorySetup, ({ checkout, action }) => {
+    if (action) throw new ConnectError('The interactive sample cannot change repository setup.', Code.Unimplemented);
+    if (checkout?.place.value !== project.folderId) throw new ConnectError('Unknown sample checkout.', Code.NotFound);
+    const head = 'a'.repeat(40);
+    const summary = 'Interactive repository guide.';
+    return { state: 'ready', commit: head, summary,
+      inventory: { head, branch: repository.mainBranch, setupRead: RepositorySetupRead.VALID, summary } };
+  });
   router.rpc(WorkService.method.getWorkflow, () => ({}));
   router.rpc(WorkService.method.watchTeams, async function* (_, { signal }) {
     yield { change: { case: 'all', value: { teams: [{ id: lead.id, projectId: project.id, name: project.name, leadAgentId: lead.id }, ...teams] } } };

@@ -127,9 +127,9 @@ message lgtm.link.v1.RequestChoice
 message lgtm.link.v1.QuestionAsked
   1 message string
   2 questions lgtm.link.v1.Question repeated
-  3 import_deliverables string repeated
   4 import_choice string
   5 suggested_options uint32 repeated
+  reserved 3-3
 message lgtm.link.v1.Question
   1 header string
   2 text string
@@ -139,6 +139,7 @@ message lgtm.link.v1.Question
 message lgtm.link.v1.QuestionOption
   1 label string
   2 description string
+  3 component_paths string repeated
 message lgtm.link.v1.RequestClosed
   1 agent_id string
   2 start_id string
@@ -399,6 +400,7 @@ message lgtm.link.v1.WriteEndResultRequest
   2 remove_numbers uint32 repeated
   3 next_steps string optional
   4 screens_change bool optional
+  5 import_scope_ready bool
 message lgtm.link.v1.StatementSpec
   1 number uint32 optional
   2 text string
@@ -466,6 +468,7 @@ message lgtm.link.v1.StartProjectResult
   6 effort_id string
   7 model_resolution lgtm.v1.ModelResolution
 message lgtm.link.v1.ListProjectsRequest
+  1 include_archived bool
 message lgtm.link.v1.ListProjectsResult
   1 projects lgtm.link.v1.ProjectSummary repeated
 message lgtm.link.v1.ProjectSummary
@@ -475,6 +478,7 @@ message lgtm.link.v1.ProjectSummary
   4 branch string
   5 merge_state lgtm.link.v1.ProjectMergeState
   6 started_by_caller bool
+  7 archived bool
 message lgtm.link.v1.ReadProjectRequest
   1 project_id string
 message lgtm.link.v1.ReadProjectResult
@@ -509,6 +513,12 @@ message lgtm.link.v1.MergeProjectResult
 message lgtm.link.v1.ArchiveProjectRequest
   1 project_id string
 message lgtm.link.v1.ArchiveProjectResult
+message lgtm.link.v1.RestoreProjectRequest
+  1 project_id string
+message lgtm.link.v1.RestoreProjectResult
+message lgtm.link.v1.DeleteProjectRequest
+  1 project_id string
+message lgtm.link.v1.DeleteProjectResult
 message lgtm.link.v1.ListPlanRequest
 message lgtm.link.v1.ListPlanResult
   1 lines lgtm.link.v1.PlanLine repeated

@@ -94,9 +94,10 @@ func TestUntrackRepositoryIgnoresArchivedAndDeletedProjects(t *testing.T) {
 
 	// The archived project stays in the projects watch, and still names its repository.
 	if !slices.ContainsFunc(f.listedProjects(t), func(project *webv1.Project) bool {
-		return project.GetId() == work && project.GetRepositoryId() == repository && project.GetArchived()
+		return project.GetId() == work && project.GetRepositoryId() == repository && project.GetArchived() &&
+			project.GetRemovedRepositoryName() == "notes"
 	}) {
-		t.Error("The archived project of a removed repository must stay readable with its repository's identifier.")
+		t.Error("The archived project must keep its removed repository's identifier and name.")
 	}
 	requireOperationRefusal(t, runProjectCall(t.Context(), f.service.RestoreProject,
 		&webv1.RestoreProjectRequest{ProjectId: work}, "restore-removed"), connect.CodeFailedPrecondition, removalRestoreRefused)
@@ -108,6 +109,30 @@ func TestUntrackRepositoryIgnoresArchivedAndDeletedProjects(t *testing.T) {
 		connect.CodeNotFound, createNoRepository)
 	if again := f.track(t, link, "track-notes-again"); again.GetId() == repository || len(again.GetFolders()) != 0 {
 		t.Error("The link of a removed repository must be tracked as a new repository without a folder.")
+	}
+}
+
+func TestUntrackRepositoryRefreshesArchivedWorkProjects(t *testing.T) {
+	f := newSetupFixture(t)
+	repo := f.track(t, setupLink, "track-tool")
+	work := f.seedRemovalProject(t, repo.GetId(), true, false)
+	if slices.ContainsFunc(f.listedProjects(t), func(p *webv1.Project) bool {
+		return p.GetId() == work && p.RemovedRepositoryName != nil
+	}) {
+		t.Fatal("A project must omit the removed name while the repository is present.")
+	}
+	before := observeCreateProject[int64](t, f.createProjectFixture, "SELECT coalesce(max(position), 0) FROM feed")
+	if result := f.untrack(t, repo.GetId(), "remove-tool"); result.err != nil {
+		t.Fatal(result.err)
+	}
+	if !observeCreateProject[bool](t, f.createProjectFixture, `
+SELECT EXISTS (SELECT FROM feed WHERE position > $1 AND topic = 'projects' AND key = 'refresh' AND change = 'saved')`, before) {
+		t.Error("An open projects watch must refresh when the repository disappears.")
+	}
+	if !slices.ContainsFunc(f.listedProjects(t), func(p *webv1.Project) bool {
+		return p.GetId() == work && p.GetArchived() && p.GetRemovedRepositoryName() == repo.GetName()
+	}) {
+		t.Error("The refreshed project must name the removed tracked repository.")
 	}
 }
 
@@ -147,6 +172,11 @@ func TestUntrackRepositoryStopsAndRetiresItsAgent(t *testing.T) {
 		t.Error("The removal must publish the archived project on the projects watch.")
 	}
 	f.requireForgotten(t, repository)
+	if slices.ContainsFunc(f.listedProjects(t), func(p *webv1.Project) bool {
+		return p.GetId() == own && p.RemovedRepositoryName != nil
+	}) {
+		t.Error("The retired repository agent must not appear as an archived work project.")
+	}
 }
 
 // Point 3. A preview, a terminal, an action run or a test run of the repository, or of one of its

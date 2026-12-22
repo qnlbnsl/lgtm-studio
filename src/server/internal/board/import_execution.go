@@ -34,6 +34,12 @@ func importStageOutput(ctx context.Context, q querier, id, phase string) (string
 // Match only a complete answer so a list such as "none, settings" stays intact.
 var emptyScreenInventory = regexp.MustCompile(`(?i)^none(\s+\([^()]*\))?\.?$`)
 
+// Match the screen identifiers accepted by record_mocks. In particular,
+// '*' and '#N' are path references and can never be screen identifiers.
+var inventoryScreenID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+const screenIDProblem = "Screen identifiers allow 1 to 64 lowercase letters, digits or hyphens."
+
 func inventoryScreens(text string) []string {
 	var ids []string
 	for line := range strings.SplitSeq(text, "\n") {
@@ -53,6 +59,9 @@ func checkInventory(goal, text string) error {
 	}
 	seen := map[string]bool{}
 	for _, id := range inventoryScreens(text) {
+		if !inventoryScreenID.MatchString(id) {
+			return invalid(screenIDProblem)
+		}
 		if seen[id] {
 			return invalid("Use each inventory screen identifier only once.")
 		}
@@ -64,6 +73,22 @@ func checkInventory(goal, text string) error {
 	for _, tag := range registrationTargets(goal) {
 		key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
 		n, _ := strconv.Atoi(value)
+		if key == "components" && value == "standalone" {
+			components := map[string]bool{}
+			for _, id := range acceptance.InventoryComponents(text) {
+				if !validID(id) || components[id] {
+					return invalid("Use a distinct valid identifier for each standalone component.")
+				}
+				components[id] = true
+			}
+			if len(components) == 0 {
+				return invalid("List the standalone component identifiers on a Components: line, separated by commas.")
+			}
+			if len(components) > 128 {
+				return invalid(capacityProblem)
+			}
+			continue
+		}
 		if key == "screens" && len(seen) < n || key == "screen" && !seen[value] || key == "components" && len(seen) == 0 {
 			return invalid("Add a line beginning Screens: with the comma-separated identifiers of all agreed screens, including any retained screens in a combined record.")
 		}
@@ -71,23 +96,45 @@ func checkInventory(goal, text string) error {
 	return nil
 }
 
-// A count alone would let a different page replace an agreed one.
-func inventoryGap(ctx context.Context, q querier, project, id string) (string, error) {
+func importMockupRecord(ctx context.Context, q querier, project string) ([]byte, error) {
+	var raw []byte
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1),''::bytea)`, "project:"+project).Scan(&raw)
+	return raw, err
+}
+
+// A count alone would let a different page or component replace an agreed one.
+func inventoryGap(ctx context.Context, q querier, project, id string, checks []*acceptance.Check) (string, error) {
 	text, err := importStageOutput(ctx, q, id, "inventory")
 	if err != nil {
 		return "", err
 	}
 	ids := inventoryScreens(text)
-	if len(ids) == 0 {
+	var components []string
+	if _, standalone := acceptance.ComponentChecks(checks); standalone {
+		components = acceptance.InventoryComponents(text)
+		if len(components) == 0 {
+			return "The standalone component inventory is missing.", nil
+		}
+	}
+	if len(ids) == 0 && len(components) == 0 {
 		return "", nil
 	}
-	var raw []byte
-	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1),''::bytea)`, "project:"+project).Scan(&raw); err != nil {
+	raw, err := importMockupRecord(ctx, q, project)
+	if err != nil {
 		return "", err
 	}
 	var m linkv1.RecordMocksRequest
 	if err := proto.Unmarshal(raw, &m); err != nil {
 		return "Restore the saved mockup record.", nil
+	}
+	recorded := map[string]bool{}
+	for _, c := range m.Components {
+		recorded[c.Id] = true
+	}
+	for _, id := range components {
+		if !recorded[id] {
+			return "The integrated record is missing inventory component " + id + ".", nil
+		}
 	}
 	seen := map[string]bool{}
 	for _, s := range m.Screens {
@@ -129,7 +176,10 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 			}
 			return nil
 		}
-		return checkInventory(goal, out.text)
+		if err := checkInventory(goal, out.text); err != nil {
+			return err
+		}
+		return checkScreenPaths(ctx, tx, s.ProjectID, out.text)
 	case "execute", "collect", "verify":
 		if next == "execute" && s.PhaseID != "decompose" {
 			return nil

@@ -14,7 +14,7 @@ import { t } from '../../texts';
 import type { State } from '../../types';
 import { fileSize } from '../../ui';
 import { AccountFields, useAccount } from './account';
-import { agentTokensText, costText, failureText, freshnessView, incompleteView, scanShare, scanTimeText, shortRevision, stageWord } from './logic';
+import { agentTimeText, costText, failureText, freshnessView, incompleteView, scanShare, scanTimeText, shortRevision, stageWord } from './logic';
 
 /** Starts an analysis with what the person chose. The page owns the call, its request key and its failure. */
 export type StartAnalysis = (choice: AnalysisChoice) => void;
@@ -55,7 +55,7 @@ function EstimateFacts({ view, useAgent, refresh }: { view: EstimateView; useAge
       [t('architecture.start.fact_revision'), (shortRevision(e.revision) || t('architecture.fresh.no_revision')) + (e.dirty ? ' · ' + t('architecture.start.fact_dirty') : '')],
       [t('architecture.start.fact_scan_time'), scanTimeText(e)],
       [t('architecture.start.fact_cached'), e.filesCached > 0 && t('architecture.start.fact_cached_value', { count: e.filesCached })],
-      [t('architecture.start.fact_agent'), useAgent ? t('architecture.start.fact_agent_value', { tokens: agentTokensText(e) }) : t('architecture.start.fact_agent_none')],
+      [t('architecture.start.fact_agent'), useAgent ? t('architecture.start.fact_agent_value', { time: agentTimeText(e) }) : t('architecture.start.fact_agent_none')],
     ]} />
     {refresh && <p class="arch-note">{t('architecture.refresh.estimate_note')}</p>}
   </div>;

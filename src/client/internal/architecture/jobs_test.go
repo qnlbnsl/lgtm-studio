@@ -70,6 +70,14 @@ func TestJobRunsAScanAndServesItsResultInParts(t *testing.T) {
 	if done.GetResultBytes() == 0 || len(done.GetResultSha256()) != sha256.Size || done.GetRevision() == "" || done.GetStep() != StepPacking {
 		t.Errorf("the status of the finished job: %v", done)
 	}
+	var entry, dependency bool
+	for _, file := range done.GetPreview().GetFiles() {
+		entry = entry || file.EntryPoint
+		dependency = dependency || len(file.Imports) > 0
+	}
+	if !entry || !dependency {
+		t.Fatalf("missing linked preview: %v", done.Preview)
+	}
 	if done.GetFilesTotal() == 0 || done.GetFilesDone() != done.GetFilesTotal() {
 		t.Errorf("the progress of the finished job: %d of %d", done.GetFilesDone(), done.GetFilesTotal())
 	}

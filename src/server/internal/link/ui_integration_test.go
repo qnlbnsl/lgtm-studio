@@ -1,0 +1,443 @@
+package link_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	uiMachineID = "019abcde-0001-7000-8000-000000000001"
+	uiStart     = "019abcde-0002-7000-8000-000000000002"
+	uiRun       = "019abcde-0003-7000-8000-000000000003"
+	uiLead      = "019abcde-0004-7000-8000-000000000004"
+	uiTeam      = "019abcde-0005-7000-8000-000000000005"
+)
+
+type uiPeer struct {
+	t                         *testing.T
+	doc, picture              []byte
+	during                    func()
+	writes                    int
+	refusal                   string
+	loseReply                 bool
+	missing, wrongDestination bool
+	clicks                    int
+}
+
+func (m *uiPeer) Call(_ context.Context, machine string, r machinecalls.Request) (machinecalls.Result, error) {
+	if machine != uiMachineID {
+		m.t.Fatal("wrong machine")
+	}
+	ans := &pb.CallReply{}
+	result := machinecalls.Result{Reply: ans}
+	sum := sha256.Sum256(m.doc)
+	info := &pb.FileInfo{Size: uint64(len(m.doc)), Sha256: sum[:]}
+	switch {
+	case r.Call.GetHttpExchange() != nil:
+		ex := r.Call.GetHttpExchange()
+		if m.refusal != "" && !ex.CompareUi {
+			ans.Result = &pb.CallReply_Error{Error: &pb.CallError{Detail: m.refusal}}
+			break
+		}
+		ans.Result = &pb.CallReply_HttpExchange{HttpExchange: &pb.HttpResponseHead{Status: 200}}
+		if ex.CompareUi {
+			result.Data = []byte("[]")
+			break
+		}
+		if ex.PreviewId != "preview" && ex.PreviewId != "integrated" || r.Upload == nil {
+			m.t.Fatal("wrong preview")
+		}
+		if m.during != nil {
+			m.during()
+		}
+		landed := ex.Capture.Route
+		if len(ex.Capture.Clicks) > 0 {
+			if ex.Capture.Clicks[0] != "button >> nth=0" {
+				m.t.Fatal("wrong placement")
+			}
+			m.clicks++
+			if !m.wrongDestination {
+				landed = "/next"
+			}
+		}
+		spec := map[string]any{"t": "frame"}
+		if len(ex.Capture.Instances) > 0 {
+			spec["children"] = []any{map[string]any{"t": "instance", "of": ex.Capture.Instances[0].Key, "locator": "button >> nth=0"}}
+		}
+		result.Data, _ = json.Marshal(map[string]any{"script": ex.Capture, "state": []string{"enabled"}, "landed": landed, "spec": spec, "browser": m.picture})
+	case r.Call.GetResolveObjects() != nil:
+		ans.Result = &pb.CallReply_ResolveObjects{ResolveObjects: &pb.ResolvedObjects{Objects: []string{strings.Repeat("b", 40)}}}
+	case r.Call.GetStatFile() != nil:
+		if r.Call.CheckoutPath == "/main" && r.Call.GetStatFile().GetCommit() != strings.Repeat("a", 40) {
+			m.t.Fatal("stat did not use the commit")
+		}
+		if m.doc == nil {
+			ans.Result = &pb.CallReply_Error{Error: &pb.CallError{Kind: pb.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND}}
+		} else {
+			ans.Result = &pb.CallReply_StatFile{StatFile: info}
+		}
+	case r.Call.GetReadFile() != nil:
+		if read := r.Call.GetReadFile(); read.GetCommit() != "" {
+			if read.GetCommit() != strings.Repeat("c", 40) {
+				m.t.Fatal("source read outside import commit")
+			}
+			result.Data = []byte("export function Button(){}; routes=['/','/next']")
+			ans.Result = &pb.CallReply_ReadFile{ReadFile: &pb.FileInfo{Size: uint64(len(result.Data))}}
+			break
+		}
+		ans.Result = &pb.CallReply_ReadFile{ReadFile: info}
+		result.Data = m.doc
+	case r.Call.GetWriteFile() != nil:
+		if r.Call.CheckoutPath != "/work" {
+			m.t.Fatalf("drawing saved in %s", r.Call.CheckoutPath)
+		}
+		if !bytes.Equal(r.Call.GetWriteFile().BaseSha256, sum[:]) && m.doc != nil {
+			m.t.Fatal("bad base")
+		}
+		m.doc = r.Upload
+		m.writes++
+		if m.loseReply {
+			return result, io.ErrUnexpectedEOF
+		}
+		digest := sha256.Sum256(r.Upload)
+		ans.Result = &pb.CallReply_WriteFile{WriteFile: &pb.WriteFileReply{Sha256: digest[:]}}
+	default:
+		m.t.Fatal("unexpected machine call")
+	}
+	return result, nil
+}
+
+func (m *uiPeer) RoundTrip(req *http.Request) (*http.Response, error) {
+	var meta struct {
+		Operation string
+		Arguments struct {
+			Action, Kind string
+			Capture      struct{ Script *pb.UiPageScript }
+		}
+	}
+	if err := json.Unmarshal([]byte(req.FormValue("request")), &meta); err != nil || meta.Operation != "ui_import" {
+		m.t.Fatal(err, meta)
+	}
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	if meta.Arguments.Action == "check" {
+		renders := [][]byte{m.picture}
+		if meta.Arguments.Kind == "component" {
+			renders = append(renders, m.picture)
+		}
+		data, _ := json.Marshal(map[string]any{"placement": true, "interaction": true, "renders": renders, "missing": m.missing})
+		w.WriteField("result", string(data))
+	} else {
+		node := "1:2"
+		var placements []*pb.UiInstanceNode
+		if meta.Arguments.Kind == "screen" {
+			node = "1:3"
+			if meta.Arguments.Capture.Script.Route == "/next" {
+				node = "1:4"
+			} else {
+				placements = []*pb.UiInstanceNode{{Key: meta.Arguments.Capture.Script.Instances[0].Key, NodeId: "1:5"}}
+			}
+		}
+		if m.missing {
+			node = "2:7"
+		}
+		data, _ := json.Marshal(map[string]any{"recreated": m.missing, "node": node, "snapshot": "saved", "instances": placements})
+		w.WriteField("result", string(data))
+		w.WriteField("document", fmt.Sprintf("drawing-%d", m.writes))
+	}
+	w.Close()
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {w.FormDataContentType()}}, Body: io.NopCloser(&b)}, nil
+}
+
+func TestSQLiteUIDeferredTools(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "ui.sqlite"))
+	must(err)
+	defer db.Close()
+	must(db.Migrate(ctx, machines.Migrations(), projects.Migrations(), mockups.Migrations()))
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		must(db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, sql, args...); return err }))
+	}
+	exec("INSERT INTO machines(id,public_key,host_name,name,approval,state_revision,token_id,approved_at) VALUES ($1,$2,'host','host','approved',1,'token',clock_timestamp())", uiMachineID, make([]byte, 32))
+	exec(`CREATE TABLE link_machines(machine_id text,admitted_run_id text);
+ CREATE TABLE link_connections(machine_id text,stream_id text);
+ CREATE TABLE agents(id text,project_id text,machine_id text,state text,role text,start_id text,run_id text,worktree_path text,branch text,started_by_agent_id text,permission_level integer,requested_level integer);
+ CREATE TABLE project_stages(project_id text,phase_id text);
+ CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text);
+ CREATE TABLE sprints(id text,project_id text,phase_id text);
+ CREATE TABLE tasks(id text,holder_agent_id text,sprint_id text,state text,last_event_number integer);
+ CREATE TABLE import_reviews(worker_id text,sprint_id text);
+ CREATE TABLE previews(id text,state text,project_id text,machine_id text,port integer);
+ CREATE TABLE import_preview_launches(preview_id text,agent_id text,checkout text,launch_id text,superseded boolean,failure_reason integer,sprint_id text);
+ CREATE TABLE tool_call_receipts(agent_id text,start_id text,call_id text,request_sha256 bytea,reply bytea,PRIMARY KEY(agent_id,start_id,call_id));
+ INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES('r','Repo','main',true);
+ INSERT INTO project_stages VALUES ('p','import');
+ INSERT INTO sprints VALUES ('s','p','build')`)
+	exec("INSERT INTO link_machines VALUES ($1,$2)", uiMachineID, uiRun)
+	exec("INSERT INTO link_connections VALUES ($1,'stream')", uiMachineID)
+	exec(`INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id,import_extras)
+ VALUES ('p','r','f',$1,$2,'Project','Import','work','import','main','request','{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}')`, uiMachineID, uiLead)
+	exec("UPDATE projects SET import_start_commit=$1", strings.Repeat("c", 40))
+	exec("INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES('f','r',$1,'/main')", uiMachineID)
+	exec("INSERT INTO import_options(project_id,setup_policy) VALUES ('p','prepare')")
+	exec(`INSERT INTO agents VALUES($1,'p',$2,'working','lead',$3,$4,'/work','work',NULL,3,NULL),($5,'p',$2,'working','team_lead',$3,$4,'/team','team',$1,3,NULL)`, uiLead, uiMachineID, uiStart, uiRun, uiTeam)
+	exec(`INSERT INTO teams VALUES($1,'p',false,'["s"]')`, uiTeam)
+	exec("INSERT INTO previews VALUES ('preview','running','p',$1,5000)", uiMachineID)
+	exec("INSERT INTO import_preview_launches VALUES('preview',$1,'/work','launch',false,0,NULL)", uiLead)
+	original, err := proto.Marshal(&pb.RecordDesignRequest{File: "original.pen", Commit: strings.Repeat("c", 40)})
+	must(err)
+	exec("INSERT INTO design_file_revisions(repository_id,revision,agent_id,machine_id,checkout_path,record) VALUES('r',1,$1,$2,'/work',$3)", uiLead, uiMachineID, original)
+	hub := link.NewHub()
+	handle := hub.Track(uiMachineID, "stream", ctx, cancel)
+	defer hub.Unregister(handle)
+	token := strings.Repeat("a", 43)
+	must(hub.Admit(handle, func() (int64, bool, error) { return 1, false, nil }))
+	must(hub.WelcomeForTest(handle, token))
+	hub.FinishWelcome(handle)
+	reg := machines.NewRegistry()
+	state := link.NewState(db, reg, hub)
+	var b bytes.Buffer
+	must(png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 1, 1))))
+	peer := &uiPeer{t: t, picture: b.Bytes()}
+	svc := mockups.New(mockups.Options{Store: db, Machines: peer, EditorToolsURL: "http://editor", EditorTransport: peer})
+	part := teams.NewWithWorkers(nil)
+	part.SetMockups(svc.CallTool)
+	must(state.RegisterPart(link.PartHooks{CallTool: part.CallTool}))
+	server := link.NewStreamingService(ctx, db, nil, reg, state, hub, make(ed25519.PrivateKey, 64), link.Options{})
+	call := func(agent string, n int, msg *pb.CallToolRequest) *pb.CallToolResponse {
+		t.Helper()
+		msg.AgentId = agent
+		msg.StartId = uiStart
+		msg.RunId = uiRun
+		msg.CallId = fmt.Sprintf("019abcde-0006-7000-8000-%012d", n)
+		req := connect.NewRequest(msg)
+		req.Header().Set("Lgtm-Link-Token", token)
+		reply, err := server.CallTool(ctx, req)
+		if err != nil {
+			t.Fatalf("call %d: %v", n, err)
+		}
+		return reply.Msg
+	}
+	inventory := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: &pb.RecordUiInventoryRequest{Cell: "web", Components: []*pb.UiComponent{{Name: "Button", SourcePath: "web/button.ts", States: []string{"Default"}}}}}}
+	inventory.GetRecordUiInventory().Components[0].Name = "Missing"
+	if reply := call(uiLead, 112, inventory); reply.GetRefusal() == nil {
+		t.Fatal("missing component accepted")
+	}
+	inventory.GetRecordUiInventory().Components[0].Name = "Button"
+	first := call(uiTeam, 1, inventory)
+	if len(first.GetRecordUiInventory().GetItems()) != 1 || !proto.Equal(first, call(uiTeam, 2, inventory)) {
+		t.Fatal(first)
+	}
+	key := first.GetRecordUiInventory().Items[0].Key
+	capture := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{Key: key, PreviewId: "preview", Script: &pb.UiPageScript{Route: "/", Selector: "button"}}}}
+	peer.refusal = "Install Chromium."
+	if got := call(uiLead, 103, capture).GetRefusal().GetSentence(); got != peer.refusal {
+		t.Fatal(got)
+	}
+	peer.refusal = ""
+	peer.during = func() { exec("UPDATE import_preview_launches SET launch_id='replacement'") }
+	if reply := call(uiLead, 3, capture); reply.GetRefusal() == nil || peer.writes != 0 {
+		t.Fatal(reply)
+	}
+	exec("UPDATE import_preview_launches SET agent_id=$1,checkout='/team'", uiTeam)
+	peer.during = func() { exec("UPDATE agents SET permission_level=1") }
+	if reply := call(uiTeam, 4, capture); reply.GetRefusal() == nil || peer.writes != 0 {
+		t.Fatal(reply)
+	}
+	exec("UPDATE agents SET permission_level=3")
+	peer.during = nil
+	exec("INSERT INTO previews VALUES ('failed','failed','p',$1,5002)", uiMachineID)
+	exec("INSERT INTO import_preview_launches VALUES ('failed',$1,'/team','bad',false,1,'s')", uiTeam)
+	if blocked := call(uiTeam, 106, capture).GetRefusal().GetPreviewFailure(); blocked == nil {
+		t.Fatal("missing typed preview failure")
+	}
+	peer.during = func() { exec("UPDATE import_preview_launches SET superseded=false WHERE preview_id='failed'") }
+	exec("UPDATE import_preview_launches SET superseded=true WHERE preview_id='failed'")
+	if blocked := call(uiTeam, 107, capture).GetRefusal().GetPreviewFailure(); blocked == nil {
+		t.Fatal("missing late preview failure")
+	}
+	peer.during = nil
+	peer.loseReply = true
+	if result := call(uiLead, 5, capture); result.GetRefusal() == nil || peer.writes != 1 {
+		t.Fatal(result, peer.writes)
+	}
+	peer.loseReply = false
+	saved := call(uiLead, 5, capture)
+	if !saved.GetCaptureUiPage().GetUsedFallback() || saved.GetCaptureUiPage().GetDesignPath() != "design.fig" || saved.GetCaptureUiPage().GetNodeId() != "1:2" || !proto.Equal(saved, call(uiLead, 5, capture)) || peer.writes != 1 {
+		t.Fatal(saved, peer.writes)
+	}
+	check := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: key}}}
+	if reply := call(uiLead, 6, check); !reply.GetCheckUiItem().GetInteractionOk() {
+		t.Fatal(reply)
+	}
+
+	exec("UPDATE import_preview_launches SET superseded=true WHERE preview_id='failed'")
+	if reply := call(uiTeam, 7, capture); reply.GetCaptureUiPage() == nil || peer.writes != 2 {
+		t.Fatal(reply)
+	}
+	peer.during = func() { exec("UPDATE agents SET start_id='next' WHERE id=$1", uiTeam) }
+	if reply := call(uiTeam, 8, capture); reply.GetRefusal() == nil || peer.writes != 2 {
+		t.Fatal(reply)
+	}
+
+	peer.during = nil
+	exec("UPDATE sprints SET phase_id='done'")
+	exec("INSERT INTO previews VALUES ('integrated','running','p',$1,5001)", uiMachineID)
+	exec("INSERT INTO import_preview_launches VALUES('integrated',$1,'/work','integrated-launch',false,0,NULL)", uiLead)
+	if reply := call(uiLead, 101, check); reply.GetRefusal() == nil {
+		t.Fatal("expired team preview", reply)
+	}
+	check.GetCheckUiItem().PreviewId = "integrated"
+	peer.refusal = "The preview did not start."
+	if got := call(uiLead, 104, check).GetRefusal().GetSentence(); got != peer.refusal {
+		t.Fatal(got)
+	}
+	peer.refusal = ""
+	if reply := call(uiLead, 102, check); !reply.GetCheckUiItem().GetInteractionOk() {
+		t.Fatal("lead recheck", reply)
+	}
+	inv := &pb.RecordUiInventoryRequest{Cell: "web", Screens: []*pb.UiScreen{{SourcePath: "web/routes.ts", Route: "/", States: []string{"Home"}}, {SourcePath: "web/routes.ts", Route: "/next", States: []string{"Next"}}}}
+	pages := call(uiLead, 9, &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordUiInventory{RecordUiInventory: inv}}).GetRecordUiInventory().GetItems()
+	if len(pages) != 2 {
+		t.Fatal("screen inventory")
+	}
+	for i, page := range pages {
+		script := &pb.UiPageScript{Route: page.Route}
+		if i == 0 {
+			script.Instances = []*pb.UiInstance{{Selector: "button", Key: key}}
+		}
+		request := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{Key: page.Key, PreviewId: "integrated", Script: script}}}
+		if reply := call(uiLead, 10+i, request); reply.GetCaptureUiPage() == nil {
+			t.Fatal(reply)
+		}
+	}
+	flow := &pb.CallToolRequest{Tool: &pb.CallToolRequest_AddUiFlow{AddUiFlow: &pb.AddUiFlowRequest{ScreenKey: pages[0].Key, InstanceId: "1:5", DestinationKey: pages[1].Key}}}
+	if reply := call(uiLead, 12, flow); reply.GetAddUiFlow().GetDestinationNodeId() != "1:4" {
+		t.Fatal(reply)
+	}
+	checkScreen := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CheckUiItem{CheckUiItem: &pb.CheckUiItemRequest{Key: pages[0].Key}}}
+	if reply := call(uiLead, 13, checkScreen); reply.GetRefusal() == nil {
+		t.Fatal("unchecked master", reply)
+	}
+	if reply := call(uiLead, 14, check); !reply.GetCheckUiItem().GetVisualOk() {
+		t.Fatal(reply)
+	}
+	peer.wrongDestination = true
+	if reply := call(uiLead, 15, checkScreen); reply.GetCheckUiItem().GetInteractionOk() || !reply.GetCheckUiItem().GetVisualOk() {
+		t.Fatal("independent click", reply)
+	}
+	peer.wrongDestination = false
+	if reply := call(uiLead, 16, checkScreen); !reply.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
+		t.Fatal("click", reply, peer.clicks)
+	}
+	exec("UPDATE ui_items SET inventory_project='previous' WHERE item_key=$1", pages[1].Key)
+	if reply := call(uiLead, 108, checkScreen); !reply.GetCheckUiItem().GetInteractionOk() || peer.clicks != 2 {
+		t.Fatal("deferred destination", reply)
+	}
+	// A source recapture must keep the recorded click until the other
+	// screen is declared again or explicitly retired in this import.
+	recapture := &pb.CallToolRequest{Tool: &pb.CallToolRequest_CaptureUiPage{CaptureUiPage: &pb.CaptureUiPageRequest{
+		Key: pages[0].Key, PreviewId: "integrated", Script: &pb.UiPageScript{Route: "/", Instances: []*pb.UiInstance{{Selector: "button", Key: key}}},
+	}}}
+	if reply := call(uiLead, 118, recapture); reply.GetCaptureUiPage() == nil {
+		t.Fatal(reply)
+	}
+	flow.GetAddUiFlow().Remove = true
+	if reply := call(uiLead, 109, flow); reply.GetRefusal() == nil {
+		t.Fatal("ambiguous deletion", reply)
+	}
+	flow.GetAddUiFlow().DestinationKey = ""
+	if reply := call(uiLead, 110, flow); reply.GetAddUiFlow() == nil {
+		t.Fatal("delete", reply)
+	}
+	if reply := call(uiLead, 111, flow); reply.GetRefusal() == nil {
+		t.Fatal("deleted unknown placement", reply)
+	}
+	register := &pb.CallToolRequest{Tool: &pb.CallToolRequest_RecordDesign{RecordDesign: &pb.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40)}}}
+	exec("UPDATE sprints SET phase_id='build'")
+	exec("UPDATE agents SET start_id=$1 WHERE id=$2", uiStart, uiTeam)
+	capture.GetCaptureUiPage().Key = pages[0].Key
+	capture.GetCaptureUiPage().Script = &pb.UiPageScript{Route: "/", Instances: []*pb.UiInstance{{Key: key, Selector: "button"}}}
+	if reply := call(uiTeam, 117, capture); reply.GetRefusal() == nil {
+		t.Fatal("team drew an unassigned state", reply)
+	}
+	capture.GetCaptureUiPage().Key = key
+	capture.GetCaptureUiPage().Script = &pb.UiPageScript{Route: "/", Selector: "button"}
+	if reply := call(uiTeam, 116, checkScreen); reply.GetRefusal() == nil {
+		t.Fatal("team checked an unassigned state", reply)
+	}
+	if reply := call(uiTeam, 115, register); reply.GetRefusal() == nil {
+		t.Fatal("team registered shared drawing", reply)
+	}
+	if reply := call(uiLead, 17, register); reply.GetRecordDesign() == nil {
+		t.Fatal(reply)
+	}
+	peer.doc = []byte("changed by editor")
+	peer.missing = true
+	if reply := call(uiLead, 18, check); reply.GetCheckUiItem() == nil || reply.GetCheckUiItem().GetPlacementOk() || reply.GetCheckUiItem().GetVisualOk() {
+		t.Fatal("missing master", reply)
+	}
+	if reply := call(uiLead, 19, checkScreen); reply.GetRefusal() == nil {
+		t.Fatal("missing master accepted", reply)
+	}
+	must(db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var stale bool
+		var digest []byte
+		err := tx.QueryRow(ctx, `SELECT i.checked,d.content_digest FROM ui_items i JOIN design_file_revisions d ON d.repository_id=i.repository_id WHERE i.item_key=$1 ORDER BY d.revision DESC LIMIT 1`, pages[0].Key).Scan(&stale, &digest)
+		want := sha256.Sum256([]byte(fmt.Sprintf("drawing-%d", peer.writes-1)))
+		if stale || !bytes.Equal(digest, want[:]) {
+			t.Fatal("stale screen or incorrect committed file digest", stale, digest)
+		}
+		return err
+	}))
+	peer.missing = false
+	capture.GetCaptureUiPage().PreviewId = "integrated"
+	peer.loseReply = true
+	if reply := call(uiLead, 113, capture); reply.GetRefusal() == nil {
+		t.Fatal("lost reply", reply)
+	}
+	peer.loseReply = false
+	exec("UPDATE import_preview_launches SET launch_id='restarted' WHERE preview_id='integrated'")
+	capture.GetCaptureUiPage().Script.Selector = "button.primary"
+	if reply := call(uiLead, 114, capture); reply.GetCaptureUiPage() == nil {
+		t.Fatal("changed retry", reply)
+	}
+	peer.missing = true
+	peer.doc = nil
+	capture.GetCaptureUiPage().PreviewId = "integrated"
+	recreated := call(uiLead, 105, capture).GetCaptureUiPage()
+	if !recreated.GetRecreated() || recreated.NodeId != "2:7" {
+		t.Fatal("missing drawing", recreated)
+	}
+}

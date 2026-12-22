@@ -147,6 +147,12 @@ export function seed(): Omit<State, SeededSlices> {
     { id: sampleProjects.phone.id, repo: sampleProjects.phone.repositoryId, name: sampleProjects.phone.name, prefix: sampleProjects.phone.code, goal: 'Answer questions and approvals from my phone without opening the laptop.', stage: 'Design', phase: 'define', branch: 'feat/phone-companion', folder: '~/studio-test/lgtm-studio/.worktrees/phone-companion', machine: 'studio', lead: 'phone-lead', shell: 'zsh', createdAt: at(5 * HOUR), hasMocks: true, tests: 'on', agentReview: 'on' },
     { id: sampleProjects.apiref.id, repo: sampleProjects.apiref.repositoryId, name: sampleProjects.apiref.name, prefix: sampleProjects.apiref.code, goal: 'Generate the reference from the OpenAPI file and drop the hand-written pages.', stage: 'Hand over', phase: 'handover', branch: 'docs/api-reference', folder: '~/studio-test/atlas-docs/.worktrees/api-reference', machine: 'studio', lead: 'apiref-lead', shell: 'zsh', createdAt: at(6 * DAY), hasMocks: false, tests: 'on', agentReview: 'on' },
     { id: sampleProjects.exports.id, repo: sampleProjects.exports.repositoryId, name: sampleProjects.exports.name, prefix: sampleProjects.exports.code, goal: 'Export a month of invoices as CSV and as PDF, including voided ones.', stage: 'Build', phase: 'build', branch: 'feat/invoice-exports', folder: '~/Work/billing-api/.worktrees/invoice-exports', machine: 'buildbox', lead: 'exports-lead', shell: 'bash', createdAt: at(2 * DAY), hasMocks: false, tests: 'on', agentReview: 'off' },
+    { id: sampleProjects.importbilling.id, repo: sampleProjects.importbilling.repositoryId, name: sampleProjects.importbilling.name, prefix: sampleProjects.importbilling.code, goal: 'Import the repository into LGTM Studio.', stage: 'Define', phase: 'define', branch: 'import/billing-api', folder: '~/Work/billing-api/.worktrees/import', machine: 'buildbox', lead: 'importbilling-lead', shell: 'bash', createdAt: at(25 * MIN), hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: 'import-billing', importDeliverables: ['products', 'tests'],
+      importDiscovery: [{ part: 'products', state: 'reported', workerId: 'importbilling-s1', detail: 'Found 2 products', jobId: '' }, { part: 'dependencies', state: 'working', workerId: 'importbilling-s2', detail: 'Reading lockfiles', jobId: '' }, { part: 'interface', state: 'pending', workerId: '', detail: '', jobId: '' }, { part: 'tests', state: 'failed', workerId: 'importbilling-s3', detail: 'The scout died before it reported', jobId: '' }, { part: 'architecture', state: 'working', workerId: '', detail: '', jobId: 'job-import-billing' }] },
+    { id: sampleProjects.importatlas.id, repo: sampleProjects.importatlas.repositoryId, name: sampleProjects.importatlas.name, prefix: sampleProjects.importatlas.code, goal: 'Import the repository into LGTM Studio.', stage: 'Define', phase: 'define', branch: 'import/atlas-docs', folder: '~/studio-test/atlas-docs/.worktrees/import', machine: 'studio', lead: 'importatlas-lead', shell: 'zsh', createdAt: at(50 * MIN), hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: 'import-atlas', importDeliverables: ['products', 'tests'],
+      importDiscovery: [{ part: 'products', state: 'reported', workerId: 'importatlas-s1', detail: 'Found 3 products', jobId: '' }, { part: 'dependencies', state: 'reused', workerId: '', detail: 'Reused from the last import', jobId: '' }, { part: 'interface', state: 'reported', workerId: 'importatlas-s2', detail: 'Found 12 screens', jobId: '' }, { part: 'tests', state: 'partial', workerId: 'importatlas-s3', detail: 'Two runners found, one not certain', jobId: '' }, { part: 'architecture', state: 'mapped', workerId: '', detail: 'Mapped 640 files', jobId: 'job-import-atlas' }] },
+    { id: sampleProjects.importlgtm.id, repo: sampleProjects.importlgtm.repositoryId, name: sampleProjects.importlgtm.name, prefix: sampleProjects.importlgtm.code, goal: 'Import the repository into LGTM Studio.', stage: 'Define', phase: 'define', branch: 'import/lgtm-studio', folder: '~/studio-test/lgtm-studio/.worktrees/import', machine: 'studio', lead: 'importlgtm-lead', shell: 'zsh', createdAt: at(2 * HOUR), hasMocks: true, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: 'import-lgtm', importDeliverables: ['products', 'tests', 'interface'],
+      importDiscovery: [{ part: 'products', state: 'reported', workerId: 'importlgtm-s1', detail: 'Found 4 products', jobId: '' }, { part: 'dependencies', state: 'reported', workerId: 'importlgtm-s2', detail: 'Found 3 toolchains', jobId: '' }, { part: 'interface', state: 'reported', workerId: 'importlgtm-s3', detail: 'Found 31 screens', jobId: '' }, { part: 'tests', state: 'reported', workerId: 'importlgtm-s4', detail: 'Found 2 runners', jobId: '' }, { part: 'architecture', state: 'mapped', workerId: '', detail: 'Mapped 2,310 files', jobId: 'job-import-lgtm' }] },
     { id: sampleProjects.docsrefresh.id, repo: sampleProjects.docsrefresh.repositoryId, name: sampleProjects.docsrefresh.name, prefix: sampleProjects.docsrefresh.code, goal: 'Rewrite the getting-started guide.', stage: 'Hand over', phase: 'running', branch: 'docs/refresh', folder: '~/studio-test/atlas-docs/.worktrees/docs-refresh', machine: 'studio', lead: 'docsrefresh-lead', shell: 'zsh', createdAt: at(21 * DAY), archived: true, hasMocks: false, tests: 'on', agentReview: 'on' },
   ];
   const teams: Team[] = [
@@ -193,6 +199,15 @@ export function seed(): Omit<State, SeededSlices> {
     agent('exports-b1', 'exports', 'exports-build', 'builder', 'Builder 1', { subscription: 'sub-team', state: 'working', activity: 'Editing src/exports/csv.ts', task: 'BA-A01-4', context: 64, turns: 92, tokens: 3.6 }),
     agent('exports-b2', 'exports', 'exports-build', 'builder', 'Builder 2', { harness: 'codex', subscription: 'sub-codex-work', model: 'GPT-6.1 Sol', state: 'failed', activity: 'Not signed in to Codex on Buildbox', task: 'BA-A01-5', context: 0, turns: 0, tokens: 0, workState: 'off', failure: { reason: 'Not signed in to Codex on Buildbox', fix: 'signin', machine: 'buildbox', subscription: 'sub-codex-work' } }),
     agent('exports-test', 'exports', 'exports-build', 'tester', 'Test runner', { subscription: 'sub-team', model: 'Haiku 5.5', effort: 'Low', state: 'stopped', activity: 'Stopped by you', context: 8, turns: 11, tokens: 0.2, workState: 'off' }),
+    agent('importbilling-lead', 'importbilling', null, 'project-lead', 'Import lead', { subscription: 'sub-team', model: 'Opus 5.5', effort: 'High', state: 'working', activity: 'Waiting for the scouts', context: 14, turns: 22, tokens: 0.8, startedAt: at(25 * MIN) }),
+    agent('importatlas-lead', 'importatlas', null, 'project-lead', 'Import lead', { model: 'Opus 5.5', effort: 'High', state: 'waiting', activity: 'Waiting on 1 request', context: 21, turns: 40, tokens: 1.4, workState: 'waiting', startedAt: at(50 * MIN) }),
+    agent('importlgtm-lead', 'importlgtm', null, 'project-lead', 'Import lead', { model: 'Opus 5.5', effort: 'High', state: 'waiting', activity: 'Waiting on 1 request', context: 33, turns: 71, tokens: 2.9, workState: 'waiting', startedAt: at(2 * HOUR) }),
+    ...projects.flatMap(p => (p.importDiscovery ?? []).filter(part => part.workerId).map((part, index) =>
+      agent(part.workerId, p.id, null, 'explorer', 'Explorer ' + (index + 1), {
+        state: part.state === 'working' ? 'working' : part.state === 'failed' ? 'failed' : 'idle',
+        activity: part.detail, workState: part.state === 'working' ? 'working' : part.state === 'failed' ? 'off' : 'done',
+        startedAt: p.createdAt,
+      }))),
     agent('docsrefresh-lead', 'docsrefresh', null, 'project-lead', 'Project lead', { state: 'stopped', activity: 'Archived', context: 0, workState: 'off' }),
   ];
 
@@ -262,6 +277,24 @@ export function seed(): Omit<State, SeededSlices> {
   ];
 
   const requests: Request[] = [
+    { id: 'q-import-products', kind: 'question', agent: 'importatlas-lead', project: 'importatlas', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found three products.', multi: true, createdAt: at(8 * MIN), status: 'open',
+      options: [
+        { id: 'docs-site', label: 'Documentation site', note: 'Built from docs/ and deployed on every merge.', primary: true, paths: ['docs/site', 'docs/guides'], roles: { 'docs/site': 'Website', 'docs/guides': 'Shared guides' } },
+        { id: 'sdk-samples', label: 'SDK samples', note: 'Small apps under samples/.', paths: ['samples'], roles: { 'samples': 'Example apps' } },
+        { id: 'api-reference', label: 'API reference', note: 'Generated from openapi.yaml.', paths: ['openapi.yaml', 'docs/guides'], roles: { 'openapi.yaml': 'API schema', 'docs/guides': 'Shared guides' } },
+      ] },
+    { id: 'q-import-products-done', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'products', title: 'Which products does this repository ship?', body: 'The scouts found four products.', multi: true, createdAt: at(90 * MIN), status: 'answered', answer: 'Web app, Server, Client', answeredAt: at(80 * MIN),
+      answerOptionIds: ['web', 'server', 'client'],
+      options: [
+        { id: 'web', label: 'Web app', note: 'The website shows the work of each team.', paths: ['apps/web', 'packages/ui', 'packages/sdk'], roles: { 'apps/web': 'Website', 'packages/ui': 'Shared interface', 'packages/sdk': 'Shared contract' } },
+        { id: 'server', label: 'Server', note: 'The server stores project state.', paths: ['services/api', 'packages/sdk'], roles: { 'services/api': 'Project storage', 'packages/sdk': 'Shared contract' } },
+        { id: 'client', label: 'Client', note: 'The client runs agents on each machine.', paths: ['packages/sdk'], roles: { 'packages/sdk': 'Agent runner' } },
+        { id: 'mock', label: 'Sample server', note: 'The sample workspace supplies example projects.', paths: ['services/mock', 'packages/ui'], roles: { 'services/mock': 'Sample data', 'packages/ui': 'Shared interface' } },
+      ] },
+    { id: 'q-import-testing', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'testing', title: 'Should Studio run the tests it found?', body: 'Two runners were found. The tests run on the client that holds the repository.', createdAt: at(15 * MIN), status: 'answered', answer: 'Run the tests', answeredAt: at(12 * MIN),
+      options: [{ id: 'on', label: 'Run the tests', primary: true }, { id: 'off', label: 'Leave the tests alone' }] },
+    { id: 'q-import-previews', kind: 'question', agent: 'importlgtm-lead', project: 'importlgtm', importChoice: 'previews', title: 'Which previews should Studio set up?', body: 'The web app can be previewed on a local port.', createdAt: at(11 * MIN), status: 'open',
+      options: [{ id: 'web', label: 'Web app preview', primary: true }, { id: 'none', label: 'No previews' }] },
     { id: 'q-failed', kind: 'failed', agent: 'exports-b2', project: 'exports', task: 'e5', title: 'Not signed in to Codex on Buildbox', body: 'Builder 2 could not start. The Codex subscription named Work has no sign-in on Buildbox.', createdAt: at(41 * MIN), status: 'open', blocks: 'BA-A01-5' },
     { id: 'q-merge', kind: 'merge', agent: 'apiref-lead', project: 'apiref', title: 'Merge docs/api-reference into main', body: 'Both sprints are done. Users will notice this change, because the old page addresses now redirect.',
       brief: 'Both sprints are done. The generated reference pages replace the hand-written ones.', notice: 'The old page addresses now redirect to the new pages.',
@@ -296,6 +329,11 @@ export function seed(): Omit<State, SeededSlices> {
 
   // The sample's tool calls are written as one row of lines, and turned into the live shape below.
   const threads: Record<Id, ThreadItem[]> = {
+    'importlgtm-lead': [
+      { id: 'import-map', type: 'agent', ts: at(90 * MIN), text: 'I mapped 2,310 files and found four products. The repository guide is ready.' },
+      { id: 'import-scope', type: 'agent', ts: at(79 * MIN), text: 'The import covers the Web app, Server, and Client. They share the SDK, so I will count it once.' },
+      { id: 'import-preview', type: 'agent', ts: at(11 * MIN), text: 'The frontend has 38 screens. The sign-in preview needs a test account with sample data.', requests: ['q-import-previews'] },
+    ],
     'lgtm-repo': [
       { id: 'r1', type: 'user', ts: at(6 * DAY), text: 'Here is what I want from this repository next. Steer a project through its lead. Stop being asked for the same approval twice. Answer from my phone. Run agents on a second machine.' },
       { id: 'r2', type: 'agent', ts: at(6 * DAY - 9 * MIN), text: 'I read master and the open issues. I put your four goals on the plan and added one of my own: the navigation has to land first, because the other three link into it.\n\nI made three projects: **Agent console**, **Standing permission rules** and **Phone companion**. Each has its own lead and its own branch. I made no project for the second machine yet. It needs the client package, and Agent console is still changing that package.' },
@@ -486,11 +524,11 @@ function base(mode: 'sample' | 'empty' | 'live'): Pick<State, 'prefs' | 'drafts'
       listOpen: persist('listOpen', true),
       // Whether the terminal panel is open under a project's view.
       termOpen: persist('termOpen', false),
-      // The widgets that the owner hid on each command center.
-      centerHidden: persist<string[]>('centerHidden', []), repoCenterHidden: persist<string[]>('repoCenterHidden', []),
-      centerOrder: persist<string[]>('centerOrder', []), repoCenterOrder: persist<string[]>('repoCenterOrder', []),
-      centerWide: persist<Record<string, boolean>>('centerWide', {}), repoCenterWide: persist<Record<string, boolean>>('repoCenterWide', {}),
+      // The widgets that the owner hid, placed and widened on the command center. A project's command center is its repository's.
       projectCenter: persist<Prefs['projectCenter']>('projectCenter', null),
+      repoCenterHidden: persist<string[]>('repoCenterHidden', []),
+      repoCenterOrder: persist<string[]>('repoCenterOrder', []),
+      repoCenterWide: persist<Record<string, boolean>>('repoCenterWide', {}),
       // Whether the folded sidebar slides over the page when the pointer is at the window's left edge.
       peek: persist('peek', true),
       // The projects the owner pinned, in the order they were pinned. The mock starts with two.
@@ -583,10 +621,9 @@ export const subLabel = (s: State, id: Id | null | undefined): string => { const
 // What an agent is called in a sentence, with its team when that helps.
 export function agentLabel(s: State, a: Agent | null | undefined, { withTeam = false } = {}): string {
   if (!a) return tx('data.agent_label.unknown');
-  // A server's agent names its team, whose record the screens of a server read from the team watch instead.
   const t = withTeam && a.team ? byId(s.teams, a.team) : undefined;
-  if (!t) return a.name;
-  return t.area ? tx('data.agent_label.with_team', { name: a.name, team: t.area }) : a.name;
+  const team = t?.area ?? t?.name;
+  return team ? tx('data.agent_label.with_team', { name: a.name, team }) : a.name;
 }
 export const roleIcon = (a: Agent): string => (a.role === 'team-lead' ? 'flag' : (ROLES[a.role] || ROLES.builder!).icon);
 export const roleLabel = (a: Agent): string => (ROLES[a.role] || ROLES.builder!).label;
@@ -607,7 +644,7 @@ export function proposalRoute(project: Id, number: number): string {
   return `/p/${project}/end-result?proposal=${number}`;
 }
 export function importRetries(s: State, p: Project): Sprint[] {
-  return s.server.agentMode && p.importRequestId && !p.archived && !p.archiving
+  return s.server.agentMode && p.kind === 'import' && !p.archived && !p.archiving
     ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
 }
 export function pendingProposals(s: State, p: Project): number[] {
@@ -682,7 +719,7 @@ export function agentStatus(s: State, a: Agent): Status {
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
-  if (a.role === 'project-lead' && (s.pendingProposals?.get(a.project)?.length || s.sprints.some(sp => sp.project === a.project && sp.phaseId === 'paused' && projectOf(s, a.project)?.importRequestId))) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
+  if (a.role === 'project-lead' && (s.pendingProposals?.get(a.project)?.length || s.sprints.some(sp => sp.project === a.project && sp.phaseId === 'paused' && projectOf(s, a.project)?.kind === 'import'))) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
   if (a.role === 'project-lead' && defineQuestions(s, a.project)) return { dot: 'waiting', word: 'Question', tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });

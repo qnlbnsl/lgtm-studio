@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -69,6 +70,11 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 	id := req.GetPreviewId()
 	launch, err := previews.ImportLaunch(ctx, q, id, c.agent)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if failure, err := previews.FailedImportLaunch(ctx, q, id, c.agent, nil); err != nil {
+			return nil, err
+		} else if failure != nil {
+			return previewBlocked(failure), nil
+		}
 		return previewUnavailable("No running import preview with that ID is available to this assignment. Check the preview status with the lead. Do not retry in a loop."), nil
 	}
 	starting := errors.Is(err, previews.ErrImportStarting)
@@ -82,6 +88,17 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 				return previewUnavailable(err.Error()), nil
 			}
 			if errors.Is(err, pgx.ErrNoRows) {
+				var failure *web.ImportPreviewFailure
+				if err := s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+					var lookupErr error
+					failure, lookupErr = previews.FailedImportLaunch(ctx, tx, id, c.agent, &launch)
+					return lookupErr
+				}); err != nil {
+					return nil, err
+				}
+				if failure != nil {
+					return previewBlocked(failure), nil
+				}
 				return previewUnavailable("The preview stopped or the assignment changed during startup. Check with the launching lead."), nil
 			}
 			if err != nil {
@@ -94,25 +111,31 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 			"session": fmt.Sprintf("%x", sha256.Sum256([]byte(launch.ID+"/"+launch.Assignment))),
 		}
 		report, err := s.inspectBrowser(ctx, c.target, handler, route[1:], req, scope)
-		if err != nil {
+		if errors.Is(err, errBusyBrowser) {
 			return previewUnavailable(err.Error()), nil
 		}
-		report, image, err := splitImage(report, req.Screenshot)
-		if err != nil {
-			return previewUnavailable("Studio could not read the live browser result."), nil
+		var image []byte
+		if err == nil {
+			report, image, err = splitImage(report, req.Screenshot)
 		}
-		if failed := loadError(report); failed != nil {
-			return previewUnavailable(failed.Error() + " Check the team preview before continuing."), nil
+		reason := web.PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER
+		if err == nil {
+			reason = liveFailure(report)
 		}
-		// Refuse a late observation even if the page was already in memory.
-		var current previews.Launch
-		err = s.options.Store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			var err error
-			current, err = previews.ImportLaunch(ctx, tx, id, c.agent)
-			return err
+		var failure *web.ImportPreviewFailure
+		err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var saveErr error
+			failure, saveErr = previews.RecordImportPage(ctx, tx, id, c.agent, launch, reason)
+			return saveErr
 		})
-		if err != nil || current != launch {
-			return previewUnavailable("The assignment or preview changed during the check. Discard this observation."), nil
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, previews.ErrImportStarting) {
+				return previewUnavailable("The assignment or preview changed during the check. Discard this observation."), nil
+			}
+			return nil, err
+		}
+		if failure != nil {
+			return previewBlocked(failure), nil
 		}
 		data, err := json.Marshal(map[string]any{"live": true, "preview_id": id, "launch_id": launch.ID, "route": route, "browser": report})
 		if err != nil {
@@ -120,4 +143,25 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: string(data), ScreenshotJpeg: image}}}, nil
 	})
+}
+
+// A missed click or a console message does not establish a broken launch.
+func liveFailure(report []byte) web.PreviewFailureReason {
+	var observation struct {
+		LoadFailure *struct{ Type string }
+	}
+	if json.Unmarshal(report, &observation) != nil {
+		return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_BROWSER
+	}
+	if f := observation.LoadFailure; f != nil {
+		switch f.Type {
+		case "script":
+			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT
+		case "stylesheet":
+			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET
+		case "document":
+			return web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT
+		}
+	}
+	return 0
 }

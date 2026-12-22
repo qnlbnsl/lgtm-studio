@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 )
 
@@ -32,11 +34,11 @@ func TestOpenPencilArgumentsStayInsideTheToolEnvelope(t *testing.T) {
 	if err != nil || string(got.Arguments) != "{}" || got.CanSave {
 		t.Fatalf("The read call became %v with %v.", got, err)
 	}
-	for _, level := range []linkv1.PermissionLevel{
-		linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
-		linkv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
+	for _, level := range []webv1.PermissionLevel{
+		webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+		webv1.PermissionLevel_PERMISSION_LEVEL_ASK_BEFORE_EVERY_CHANGE,
 	} {
-		if pencilCanSave(level) {
+		if agents.CanSaveDrawing(level) {
 			t.Errorf("The %s permission level can write through OpenPencil.", level)
 		}
 	}

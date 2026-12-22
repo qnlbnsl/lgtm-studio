@@ -11,6 +11,7 @@ rpc lgtm.v1.WorkService.MoveSprint lgtm.v1.MoveSprintRequest lgtm.v1.MoveSprintR
 rpc lgtm.v1.WorkService.RankSprint lgtm.v1.RankSprintRequest lgtm.v1.RankSprintResponse
 rpc lgtm.v1.WorkService.AddTask lgtm.v1.AddTaskRequest lgtm.v1.AddTaskResponse
 rpc lgtm.v1.WorkService.GetWorkflow lgtm.v1.GetWorkflowRequest lgtm.v1.GetWorkflowResponse
+rpc lgtm.v1.WorkService.GetImportProgress lgtm.v1.GetImportProgressRequest lgtm.v1.GetImportProgressResponse
 rpc lgtm.v1.WorkService.WatchTeams lgtm.v1.WatchTeamsRequest stream lgtm.v1.WatchTeamsResponse
 rpc lgtm.v1.WorkService.SetTeamNeedToKnow lgtm.v1.SetTeamNeedToKnowRequest lgtm.v1.SetTeamNeedToKnowResponse
 rpc lgtm.v1.WorkService.DeleteTeam lgtm.v1.DeleteTeamRequest lgtm.v1.DeleteTeamResponse
@@ -268,6 +269,52 @@ message lgtm.v1.TaskSpec
   16 reviewed_subject_id string
   reserved 7-7
   reserved points
+message lgtm.v1.GetImportProgressRequest
+  1 project_id string
+message lgtm.v1.ImportMeasure
+  1 count uint32
+  2 total uint32
+  3 total_known bool
+message lgtm.v1.ImportLeftOut
+  1 kind string
+  2 label string
+  3 answer string
+enum lgtm.v1.ImportProgressPart.TestingStage
+  0 TESTING_STAGE_UNSPECIFIED
+  1 TESTING_STAGE_CONFIGURE
+  2 TESTING_STAGE_BASELINE
+  3 TESTING_STAGE_DEFERRED
+  4 TESTING_STAGE_DOCUMENTATION
+  5 TESTING_STAGE_DOCUMENTED
+message lgtm.v1.ImportProgressPart
+  1 sprint_id string
+  2 suite string
+  3 directory string
+  4 screens_recorded lgtm.v1.ImportMeasure
+  5 screens_verified lgtm.v1.ImportMeasure
+  6 tests_mapped lgtm.v1.ImportMeasure
+  7 tests_run lgtm.v1.ImportMeasure
+  8 screen_id string
+  9 capability lgtm.v1.ImportPart
+  10 component string
+  11 testing_stage lgtm.v1.ImportProgressPart.TestingStage
+  12 run_state lgtm.v1.TestRunState
+  13 acceptance_stale bool
+  14 component_id string
+  15 components_recorded lgtm.v1.ImportMeasure
+  16 components_verified lgtm.v1.ImportMeasure
+  17 shared_components string repeated
+  18 suite_components string repeated
+message lgtm.v1.GetImportProgressResponse
+  1 screens_recorded lgtm.v1.ImportMeasure
+  2 screens_verified lgtm.v1.ImportMeasure
+  3 tests_mapped lgtm.v1.ImportMeasure
+  4 tests_run lgtm.v1.ImportMeasure
+  5 left_out lgtm.v1.ImportLeftOut repeated
+  6 parts lgtm.v1.ImportProgressPart repeated
+  7 components_recorded lgtm.v1.ImportMeasure
+  8 components_verified lgtm.v1.ImportMeasure
+  9 empty_screen_sprint_ids string repeated
 message lgtm.v1.GetWorkflowRequest
   1 project_id string
 message lgtm.v1.GetWorkflowResponse

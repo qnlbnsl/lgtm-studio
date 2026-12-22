@@ -2,12 +2,16 @@ package agents
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"google.golang.org/protobuf/proto"
@@ -249,5 +253,147 @@ func TestPersonalBoardDispatch(t *testing.T) {
 	}
 	if scalar[int](t, f, "SELECT count(*) FROM thread_items WHERE post_id IS NOT NULL") != 2 || scalar[int](t, f, "SELECT count(*) FROM agent_waiting_notices") != 0 {
 		t.Fatal("Unexpected pending or duplicate wakes.")
+	}
+}
+
+func TestSQLiteImportProjectActions(t *testing.T) {
+	t.Parallel()
+	f := newArchitectureChatFixture(t)
+	if err := f.db.Migrate(t.Context(), append(workersParts(), chats.Migrations(), board.Migrations())...); err != nil {
+		t.Fatal(err)
+	}
+	lead := f.seedCountLead(t, f.machine, "stopped", false)
+	// Use the real outbox. The usual resume fixture marshals the start unchanged.
+	hub := link.NewHub()
+	outbox := link.NewState(f.db, f.registry, hub)
+	if err := outbox.RegisterPart(link.PartHooks{AllowAgentStart: func(context.Context, *store.Tx, string) (bool, error) { return true, nil }}); err != nil {
+		t.Fatal(err)
+	}
+	stream := recordsID(t)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	handle := hub.Track(f.machine, stream, ctx, cancel)
+	defer hub.Unregister(handle)
+	if err := hub.Admit(handle, func() (int64, bool, error) { return 1, false, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.BeginWelcome(handle); err != nil {
+		t.Fatal(err)
+	}
+	hub.FinishWelcome(handle)
+	repo, folder := recordsID(t), recordsID(t)
+	service := projects.NewService(f.db, nil, f.registry, nil, nil, t.Context())
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		// Deletion also removes the project's requests from the watch.
+		if _, err := tx.Exec(ctx, "CREATE TABLE requests(id text, project_id text)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES($1,'Catalog','main',false)", repo); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES($1,$2,$3,'/work/catalog')", folder, repo, f.machine); err != nil {
+			return err
+		}
+		var project string
+		if err := tx.QueryRow(ctx, `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind,branch,merge_target,archived,import_request_id)
+ SELECT project_id,$2,$3,machine_id,id,'Catalog','The guide describes the repository','import','lgtm-studio-import','main',true,$4 FROM agents WHERE id=$1 RETURNING id`, lead, repo, folder, recordsID(t)).Scan(&project); err != nil {
+			return err
+		}
+		checkList := func(repository string, includeArchived bool, count int) {
+			t.Helper()
+			list, err := projects.AgentProjects(ctx, tx, repository, includeArchived)
+			if err != nil || len(list) != count || count == 1 && (list[0].ID != project || list[0].Name != "Catalog" || !list[0].Archived) {
+				t.Fatalf("Archived project lookup: %v %v", list, err)
+			}
+		}
+		checkList(repo, false, 0)
+		checkList(repo, true, 1)
+		checkList(recordsID(t), true, 0)
+		if err := service.RestoreAgentProject(ctx, tx, recordsID(t), project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Foreign restore: %v", err)
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		data, err := proto.Marshal(&linkv1.ImportSession{Remaining: &linkv1.ImportRemainder{Revision: strings.Repeat("b", 40)}})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_start_commit='selected',import_session=$2 WHERE id=$1", project, data); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET branch='lgtm-studio-import' WHERE id=$1", lead); err != nil {
+			return err
+		}
+		start := &linkv1.StartAgent{}
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, start); err != nil || !start.RecoverImportBranch || start.GetWorktreeStartPoint() != "selected" || start.GetWorktreeBranch() != "lgtm-studio-import" {
+			t.Fatalf("Stopped import did not recover the recorded branch: %v %v", start, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO link_connections(machine_id,stream_id,generation,connected_at,last_heard_at,agent_starts_received)
+        VALUES($1,$2,1,clock_timestamp(),clock_timestamp(),true)`, f.machine, stream); err != nil {
+			return err
+		}
+		start.AgentId, start.Harness, start.Goal = lead, "codex", "Resume the import."
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		start.PermissionLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+		cmd := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
+		if err := outbox.Enqueue(ctx, tx, f.machine, cmd, time.Minute); err != nil {
+			t.Fatal("enqueue resume", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE agents SET state='failed',failure_reason='other',failure_before_start=true,started_at=NULL,session_id=NULL WHERE id=$1", lead); err != nil {
+			return err
+		}
+		retry := &linkv1.StartAgent{}
+		if _, err := f.service.resumeFolder(ctx, tx, lead, f.machine, retry); err != nil || !retry.RecoverImportBranch || retry.ImportRefreshCommit != strings.Repeat("b", 40) || retry.GetWorktreeStartPoint() != "selected" {
+			t.Fatalf("A refused resume lost its retained branch: %v %v", retry, err)
+		}
+		var state string
+		if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND folder_id=$2", repo, folder).Scan(&state); err != nil || state != "importing" {
+			t.Fatalf("Missing claim: %s %v", state, err)
+		}
+		if err := service.DeleteAgentProject(ctx, tx, repo, project); err == nil {
+			t.Fatal("Deleted an active import")
+		}
+		if err := service.ArchiveAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM repository_folders WHERE id=$1", folder); err != nil {
+			return err
+		}
+		checkList(repo, true, 1)
+		restoreErr := service.RestoreAgentProject(ctx, tx, repo, project)
+		if _, reason, ok := projects.AgentProjectRefusal(restoreErr); !ok || reason != "The unfinished import cannot be restored because its original checkout is no longer attached." {
+			t.Fatalf("Missing attachment was not explained: %v", restoreErr)
+		}
+		checkList(repo, true, 1)
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_folders(id,repository_id,machine_id,resolved_path) VALUES($1,$2,$3,'/work/catalog')", folder, repo, f.machine); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES($1,$2,'ready','saved')", repo, folder); err != nil {
+			return err
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.ArchiveAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.DeleteAgentProject(ctx, tx, recordsID(t), project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Foreign delete: %v", err)
+		}
+		if err := service.DeleteAgentProject(ctx, tx, repo, project); err != nil {
+			return err
+		}
+		if err := service.RestoreAgentProject(ctx, tx, repo, project); err != projects.ErrAgentProjectUnknown {
+			t.Fatalf("Deleted import restored: %v", err)
+		}
+		checkList(repo, true, 0)
+		return tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id=$1 AND state='ready' AND commit_id='saved'", repo).Scan(&state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	starts := f.starts(t)
+	if len(starts) != 1 || !starts[0].RecoverImportBranch || starts[0].ImportRefreshCommit != strings.Repeat("b", 40) || starts[0].GetWorktreeStartPoint() != "selected" || starts[0].GetWorktreeBranch() != "lgtm-studio-import" {
+		t.Fatal("outbox lost import recovery", starts)
 	}
 }

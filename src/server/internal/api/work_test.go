@@ -40,6 +40,7 @@ func TestWorkServiceRoutes(t *testing.T) {
 		webrpc.WorkServiceRankSprintProcedure,
 		webrpc.WorkServiceAddTaskProcedure,
 		webrpc.WorkServiceGetWorkflowProcedure,
+		webrpc.WorkServiceGetImportProgressProcedure,
 	}
 	for _, procedure := range unary {
 		res := serveRequest(handler, jsonProcedure(t, procedure, "{}"))

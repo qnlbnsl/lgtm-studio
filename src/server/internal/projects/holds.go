@@ -73,7 +73,7 @@ func LeadWorktreeOf(ctx context.Context, q machines.Querier, agentID string) (Le
 	var worktree LeadWorktree
 	err := q.QueryRow(ctx, `
 SELECT branch, merge_target FROM projects
-WHERE lead_agent_id = $1 AND kind = 'work'`, agentID).Scan(&worktree.Branch, &worktree.StartPoint)
+WHERE lead_agent_id = $1 AND kind IN ('work', 'import')`, agentID).Scan(&worktree.Branch, &worktree.StartPoint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LeadWorktree{}, false, nil
 	}

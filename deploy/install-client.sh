@@ -99,6 +99,55 @@ service_path() {
     printf '%s' "$result"
 }
 
+# Keep capture dependencies separate from any repository or global npm install.
+install_capture() {
+    local runtime=${bin%/*}/lgtm-ui
+    local PATH="$PATH"
+    PATH=$(service_path)
+    if ! type -P node >/dev/null || ! type -P npm >/dev/null; then
+        printf '%s\n' 'Skipping interface capture. Install Node.js and npm and rerun the installer to enable it.' >&2
+        return 0
+    fi
+    check_install_folder "$runtime"
+    (
+        mkdir -p -- "$runtime" && cd -- "$runtime" || exit 1
+        export PATH PLAYWRIGHT_BROWSERS_PATH="$runtime/browsers"
+        local cli="$runtime/node_modules/playwright/cli.js"
+        npm install --prefix "$runtime" --ignore-scripts --no-audit --no-fund --save-exact @playwright/test@1.64.1 &&
+            node "$cli" install chromium || exit 1
+        if [[ $os == Linux ]]; then
+            install_capture_linux "$cli" || exit 1
+        fi
+    ) || printf '%s\n' 'Interface capture is unavailable. Check the installation log and rerun the installer to enable it.' >&2
+}
+
+install_capture_linux() {
+    local cli=$1 browser
+    browser=$(node -p "require('@playwright/test').chromium.executablePath()") || return 1
+    # Avoid a system package transaction on machines that already have the libraries.
+    if [[ -x $browser ]] && command -v ldd >/dev/null && ldd "$browser" 2>&1 | grep -q 'not found'; then
+        if type -P apt-get >/dev/null; then
+            node "$cli" install-deps chromium || return 1
+        else
+            printf 'Install the missing browser libraries listed by ldd %q.\n' "$browser" >&2
+            return 1
+        fi
+    fi
+    # Ubuntu restricts user namespaces for unprofiled executables. Use the
+    # distribution browser with its own profile and keep Chromium sandboxed.
+    if [[ -x $browser && -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns &&
+          $(</proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 &&
+          ! -x /usr/bin/chromium-browser && ! -x /usr/bin/chromium && ! -x /snap/bin/chromium &&
+          ! -x /opt/google/chrome/chrome ]]; then
+        if [[ -f /etc/os-release ]] && grep -q '^ID=ubuntu$' /etc/os-release && type -P sudo >/dev/null; then
+            sudo apt-get install -y chromium-browser || return 1
+        else
+            printf '%s\n' 'Install a system Chromium package with a working browser sandbox for interface capture.' >&2
+            return 1
+        fi
+    fi
+}
+
 cleanup() {
     if [[ -n $tmp_bin ]]; then rm -f -- "$tmp_bin"; fi
     if [[ -n $tmp_unit ]]; then rm -f -- "$tmp_unit"; fi
@@ -296,6 +345,7 @@ remove_client() {
         fail 'systemctl --user disable lgtm-client.service failed.'
     fi
     end_agents
+    rm -rf -- "${bin%/*}/lgtm-ui" || fail 'The capture runtime could not be removed.'
     rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or user service could not be removed.'
     manage_unit daemon-reload
@@ -312,6 +362,7 @@ bootout_launch_agent() {
 remove_launch_agent() {
     bootout_launch_agent
     end_agents
+    rm -rf -- "${bin%/*}/lgtm-ui" || fail 'The capture runtime could not be removed.'
     rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or launch agent could not be removed.'
     printf '%s\n' 'Removed the lgtm-client launch agent and program and kept its state.'
@@ -724,6 +775,7 @@ main() {
             version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
     fi
     if [[ -n $server ]]; then install_served_act; else install_act; fi
+    install_capture
 
     if (( joined )); then
         printf '%s\n' 'lgtm-client is already joined.'

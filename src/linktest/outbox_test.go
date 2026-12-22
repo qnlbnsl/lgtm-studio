@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
@@ -36,7 +37,7 @@ const (
 	commitLock    = 377113
 	unknownMarker = "unused report field marker"
 	// linkRevision is the one link revision that both programs speak.
-	linkRevision = 5
+	linkRevision = contracts.LinkRevision
 )
 
 type ackGate struct {
@@ -490,7 +491,7 @@ func testRevisionOneRefusal(t *testing.T) {
 
 // TestLinkRevisionTwoRefusal sends a valid revision 2 Hello and a signed
 // Proof after the Challenge verified, and requires the revision refusal with
-// no change to admission or event state. A revision 5 control is admitted.
+// no change to admission or event state. A current-revision control is admitted.
 func TestLinkRevisionTwoRefusal(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
@@ -517,10 +518,10 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 	defer stream.CloseRequest()
 	defer stream.CloseResponse()
 	if welcome := authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, id, priorMark+1); welcome.GetLastEventNumber() != priorMark {
-		t.Fatalf("The revision 5 control received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
+		t.Fatalf("The current client received Welcome at mark %d, want %d.", welcome.GetLastEventNumber(), priorMark)
 	}
 	if !scalar[bool](t, db, "SELECT EXISTS (SELECT FROM link_runs WHERE machine_id=$1)", id) {
-		t.Fatal("The revision 5 control was not admitted with its run.")
+		t.Fatal("The current client was not admitted with its run.")
 	}
 }
 

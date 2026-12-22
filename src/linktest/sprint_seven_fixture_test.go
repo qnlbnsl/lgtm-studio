@@ -661,6 +661,7 @@ func testSprintSevenStandInAllowed(t *testing.T, standIn string) {
 	config := sprintSevenControlConfig([]sprintSevenAction{
 		{Call: &sprintSevenCall{Tool: "echo", Arguments: map[string]any{"x": "one"}, Result: "first"}},
 		{Call: &sprintSevenCall{Tool: "echo", ArgumentsFile: "second-arguments", Result: "second"}},
+		{Call: &sprintSevenCall{ArgumentsFile: "next-call", Result: "third"}},
 	})
 	d := startSprintSevenDriver(t, standIn, config, []string{"STAND_IN_SOURCE=expanded-secret"})
 	d.openWithServers(t, standIn, "/", []string{"mcp__lgtm"})
@@ -678,11 +679,25 @@ func testSprintSevenStandInAllowed(t *testing.T, standIn string) {
 	if !bytes.Contains(ended.raw, []byte(`expanded-secret`)) || !bytes.Contains(ended.raw, []byte(`one`)) {
 		t.Fatal("The tool server did not receive the arguments and the expanded environment.")
 	}
+	// A writer can create the marker before it finishes writing the arguments.
+	if os.WriteFile(d.marks+"second-arguments", nil, 0o600) != nil {
+		t.Fatal("Could not create the second arguments file.")
+	}
+	select {
+	case <-d.lines:
+		t.Fatal("The stand-in started the second call before its arguments were ready.")
+	case <-time.After(100 * time.Millisecond):
+	}
 	if os.WriteFile(d.marks+"second-arguments", []byte(`{"x":"two","fail":true}`), 0o600) != nil {
 		t.Fatal("Could not write the second arguments.")
 	}
 	d.toolUpdate(t, "tool_call", "pending")
 	d.toolUpdate(t, "tool_call_update", "failed")
+	if os.WriteFile(d.marks+"next-call", []byte(`{"tool":"echo","arguments":{"x":"three"}}`), 0o600) != nil {
+		t.Fatal("Could not write the next tool and its arguments.")
+	}
+	d.toolUpdate(t, "tool_call", "pending")
+	d.toolUpdate(t, "tool_call_update", "completed")
 	if d.stopReason(id) != "end_turn" {
 		t.Fatal("The turn of the tool calls did not end.")
 	}
@@ -694,6 +709,10 @@ func testSprintSevenStandInAllowed(t *testing.T, standIn string) {
 	second := readSprintSevenFile[sprintSevenRecord](t, d.marks+"second")
 	if !second.refused() || second.Arguments["x"] != "two" {
 		t.Fatal("The record of the failing call does not hold the error and its arguments.")
+	}
+	third := readSprintSevenFile[sprintSevenRecord](t, d.marks+"third")
+	if !third.succeeded() || third.Arguments["x"] != "three" || !strings.Contains(third.text(), `"name":"echo"`) {
+		t.Fatal("The stand-in did not read the next tool and its arguments together.")
 	}
 	launch := readSprintSevenFile[sprintSevenLaunch](t, d.marks+"mcp-lgtm.json")
 	if launch.Command != standIn || !slices.Equal(launch.Env, []string{"STAND_IN_SECRET=expanded-secret"}) {

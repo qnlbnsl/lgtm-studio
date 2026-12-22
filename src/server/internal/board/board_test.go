@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -56,6 +57,11 @@ func newFixtureAt(t *testing.T, migrations ...store.Migrations) *fixture {
 	return fixtureOn(t, db, migrations...)
 }
 
+// Every upgrade must include the parts already recorded by the fixture.
+func (f *fixture) migrate(migrations ...store.Migrations) error {
+	return f.db.Migrate(f.t.Context(), append(migrations, previews.Migrations())...)
+}
+
 func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *fixture {
 	t.Cleanup(db.Close)
 	f := &fixture{t: t, db: db}
@@ -63,9 +69,13 @@ func fixtureOn(t *testing.T, db *store.Store, migrations ...store.Migrations) *f
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, code text NOT NULL, import_request_id text);
-CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '');
-CREATE TABLE import_options (project_id text,testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
+CREATE TABLE import_discovery (project_id text,part text,state text DEFAULT 'pending',worker_id text DEFAULT '',detail text DEFAULT '',single_product boolean DEFAULT false);
+CREATE TABLE studio_history(repository_id text,commit_id text,delivery_base text,PRIMARY KEY(repository_id,commit_id));
+CREATE TABLE import_options (project_id text,refresh_base text DEFAULT '',parts text DEFAULT '',testing text DEFAULT '',setup_policy text DEFAULT '',run_id text DEFAULT '',baseline_commit text DEFAULT '',failed_baseline_commit text DEFAULT '',baseline_deferred boolean DEFAULT false);
 ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_extras text NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN import_status integer DEFAULT 1;
+ALTER TABLE projects ADD COLUMN import_scope_ready boolean NOT NULL DEFAULT false;
 CREATE TABLE repositories (id text PRIMARY KEY, letters text NOT NULL);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
@@ -80,7 +90,7 @@ INSERT INTO agents VALUES
     ('tester-1', 'p1', 'm1', 'Test writer 1', 'test_writer', 'lead-1', 'codex', 'gpt', 'low', 'idle')`)
 		return err
 	})
-	if err := db.Migrate(t.Context(), migrations...); err != nil {
+	if err := f.migrate(migrations...); err != nil {
 		t.Fatalf("The schema could not migrate: %v", err)
 	}
 

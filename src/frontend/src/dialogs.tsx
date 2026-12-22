@@ -810,7 +810,7 @@ export function ProjectCode({ s, project }: { s: State; project: Project }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { setTarget(saved); }, [saved]);
-  const work = record?.kind === ProjectKind.WORK;
+  const work = record?.kind === ProjectKind.WORK || record?.kind === ProjectKind.IMPORT;
   const letters = byId(s.repos, project.repo)?.prefix;
   const none = <span class="muted">{tx('repositories.code.none')}</span>;
   const changed = target.trim() !== '' && target.trim() !== saved;

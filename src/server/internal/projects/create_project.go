@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -21,7 +22,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
@@ -41,7 +41,6 @@ const (
 
 var (
 	errProjectRepositoryMissing  = store.NewDomainError("The repository was not found.")
-	errImportPending             = store.NewDomainError("Finish the repository import before starting a project.")
 	errProjectStartNotReady      = store.NewDomainError("The machine is checking its running agents.")
 	errProjectFolderUnusable     = store.NewDomainError("The repository has no usable folder on this machine.")
 	errProjectFolderHeld         = store.NewDomainError("A lead already holds this folder.")
@@ -54,6 +53,7 @@ var (
 const (
 	projectKindWork       = "work"
 	projectKindRepository = "repository"
+	projectKindImport     = "import"
 )
 
 // The names of the lead of each kind of project.
@@ -220,14 +220,18 @@ func validProjectKindChoices(msg *webv1.CreateProjectRequest) bool {
 	case webv1.ProjectKind_PROJECT_KIND_REPOSITORY:
 		return msg.MergeTarget == nil && msg.PlanGoalId == nil
 	default:
+		// The import kind is for the server alone. Only the owner's import action creates it.
 		return false
 	}
 }
 
 // projectKind returns the stored kind of a request. Unspecified means work.
 func projectKind(kind webv1.ProjectKind) string {
-	if kind == webv1.ProjectKind_PROJECT_KIND_REPOSITORY {
+	switch kind {
+	case webv1.ProjectKind_PROJECT_KIND_REPOSITORY:
 		return projectKindRepository
+	case webv1.ProjectKind_PROJECT_KIND_IMPORT:
+		return projectKindImport
 	}
 	return projectKindWork
 }
@@ -290,7 +294,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	digest := sha256.Sum256(data)
 	// Keep the shared receipt version so another procedure still detects a reused key.
 	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
-	if msg.ImportRepository || msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
+	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
 		marker := append([]byte("model_policy="), digest[:]...)
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
 		fingerprint = append(fingerprint, marker...)
@@ -367,22 +371,6 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 		if err := lockRepositoryAgent(ctx, tx, msg.RepositoryId); err != nil {
 			return nil, err
 		}
-	}
-	// A survey cannot block an unrelated owner-initiated project if its
-	// session crashes or the owner leaves a proposal unanswered.
-	_, agentRequest := AgentStart(ctx)
-	allowSurvey := handoff != nil || kind == projectKindWork && !agentRequest
-	// The owner can chat in the main checkout while a direct import works on
-	// its own branch. Never use this exception to start a second survey.
-	chat := kind == projectKindRepository && !msg.ImportRepository && !agentRequest
-	var importing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1
- AND (state='committed' OR (state='importing' AND NOT $2 AND NOT ($3 AND `+importscope.DirectProjectSQL+`))))`,
-		msg.RepositoryId, allowSurvey, chat).Scan(&importing); err != nil {
-		return nil, err
-	}
-	if importing || msg.ImportRepository && kind != projectKindRepository {
-		return nil, errImportPending
 	}
 	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
 	if err != nil {
@@ -573,7 +561,10 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		}
 		branch = new(projectBranch(branchName, id))
 		if handoff != nil && handoff.head != "" {
-			branch = new(directBranch)
+			branch = new(importdestination.Branch)
+			if handoff.replacement {
+				branch = new(importdestination.LocalBranch(id))
+			}
 		}
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
@@ -609,21 +600,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		}
 	}
 	prompt := msg.Goal
-	if msg.ImportRepository {
-		leadName = "Import agent"
-		if _, err := tx.Exec(ctx, "UPDATE import_inventory SET source_agent=$2 WHERE folder_id=$1 AND source_agent IS NULL", folder.id, leadID); err != nil {
-			return nil, err
-		}
-		inventory, err := importscope.Read(ctx, tx, leadID)
-		if err != nil {
-			return nil, err
-		}
-		if missing := inventory.Proposal(nil); len(missing) > 0 {
-			prompt += "\n\nStudio checked its saved records. Include these outstanding tasks in the proposal unless the owner opts out of UI work: " + strings.Join(missing, ", ") + ". Existing files are inputs. Do not suggest repository cleanup."
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id='',proposal_id=NULL", msg.RepositoryId, folder.id); err != nil {
-			return nil, err
-		}
+	if handoff != nil {
+		prompt = roles.DiscoveryPrompt(handoff.head, handoff.parts)
 	}
 	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
@@ -631,9 +609,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		if err != nil {
 			return nil, err
 		}
-		if steps != nil && kind == projectKindWork {
+		if steps != nil && kind != projectKindRepository {
 			var fits bool
-			if prompt, fits = workflow.FirstPrompt(msg.Goal, steps.GetText()); !fits {
+			if prompt, fits = workflow.FirstPrompt(prompt, steps.GetText()); !fits {
 				return nil, ErrProjectPromptTooLong
 			}
 			leadSteps = steps
@@ -790,12 +768,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
-	if handoff != nil && handoff.head != "" {
+	if handoff != nil {
 		start.WorktreeStartPoint = &handoff.head
-	} else if handoff != nil {
-		if err := s.bindImport(ctx, tx, handoff, start); err != nil {
-			return nil, err
-		}
 	}
 	command := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}
 	startID, err := s.commands.EnqueueCommand(ctx, tx, msg.ClientId, command, s.limits.ProjectStart)
@@ -890,7 +864,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errImportPending, sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

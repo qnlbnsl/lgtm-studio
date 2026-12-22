@@ -173,6 +173,9 @@ func (f *fixture) apply(fn func(context.Context, *store.Tx) error) {
 func (f *fixture) observe(machineID, id string, state linkv1.PreviewRunState, failure string) {
 	f.t.Helper()
 	report := &linkv1.PreviewObserved{PreviewId: id, State: state, Error: failure}
+	if state == linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED {
+		report.FailureReason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_PORT_IN_USE
+	}
 	if !link.ValidPreviewObserved(report) {
 		f.t.Fatalf("The report %v is not valid.", report)
 	}

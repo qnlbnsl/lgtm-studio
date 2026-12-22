@@ -525,6 +525,20 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: lgtm.link.v1.CheckoutRecovery checkout_recovery = 96;
    */
   checkoutRecovery?: CheckoutRecovery | undefined;
+
+  /**
+   * A previously started import lead may reopen its recorded branch at a descendant of the selected commit.
+   *
+   * @generated from field: bool recover_import_branch = 97;
+   */
+  recoverImportBranch: boolean;
+
+  /**
+   * Only the resumed Import lead may advance its worktree to this watched commit.
+   *
+   * @generated from field: string import_refresh_commit = 98;
+   */
+  importRefreshCommit: string;
 };
 
 /**

@@ -957,7 +957,7 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
   folderTarget?: FolderTarget | undefined;
 
   /**
-   * A verified import is always published from and to lgtm-studio-import.
+   * A verified import is always published to lgtm-studio-import.
    *
    * @generated from field: lgtm.link.v1.VerifiedImportPush verified_import = 7;
    */
@@ -1005,18 +1005,18 @@ export declare type VerifiedImportPush = Message<"lgtm.link.v1.VerifiedImportPus
   verifiedCommit: string;
 
   /**
-   * A skip can publish only the one new setup file.
-   *
-   * @generated from field: bool basic_only = 5;
-   */
-  basicOnly: boolean;
-
-  /**
-   * A full import may advance its own previously published basic setup.
+   * A follow-up import may advance the setup commit that an earlier import published.
    *
    * @generated from field: string previous_basic = 6;
    */
   previousBasic: string;
+
+  /**
+   * A replacement import uses its own local branch. Empty for the original branch.
+   *
+   * @generated from field: string replacement_project_id = 7;
+   */
+  replacementProjectId: string;
 };
 
 /**

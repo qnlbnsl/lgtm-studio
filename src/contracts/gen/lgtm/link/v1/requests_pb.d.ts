@@ -337,14 +337,6 @@ export declare type QuestionAsked = Message<"lgtm.link.v1.QuestionAsked"> & {
   questions: Question[];
 
   /**
-   * Server-stored proposal data for an import question created by ask_owner.
-   * Ignored for questions reported directly by a harness.
-   *
-   * @generated from field: repeated string import_deliverables = 3;
-   */
-  importDeliverables: string[];
-
-  /**
    * An import lead's structured scope question. Absent for ordinary questions.
    *
    * @generated from field: string import_choice = 4;
@@ -386,7 +378,7 @@ export declare type Question = Message<"lgtm.link.v1.Question"> & {
   text: string;
 
   /**
-   * The options to choose from, at most 8. Empty for a question of free text.
+   * Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
    *
    * @generated from field: repeated lgtm.link.v1.QuestionOption options = 3;
    */
@@ -432,6 +424,14 @@ export declare type QuestionOption = Message<"lgtm.link.v1.QuestionOption"> & {
    * @generated from field: string description = 2;
    */
   description: string;
+
+  /**
+   * The component names or nested folder names from the pinned inventory.
+   * Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+   *
+   * @generated from field: repeated string component_paths = 3;
+   */
+  componentPaths: string[];
 };
 
 /**

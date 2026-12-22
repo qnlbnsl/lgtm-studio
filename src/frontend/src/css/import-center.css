@@ -1,0 +1,44 @@
+/* The Import center shell: the stepper and the step body. Each step has its own stylesheet. */
+.ic { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; }
+.ic-steps { white-space: nowrap; display: flex; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.ic-steps li { display: inline-flex; align-items: center; gap: 4px; }
+.ic-steps button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 4px; border-radius: var(--radius-pill, 999px); color: var(--color-faint); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.ic-steps button:not([disabled]) { cursor: pointer; }
+.ic-step-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--color-line-strong); font-size: 10px; }
+.ic-steps .done button { color: var(--color-muted); }
+.ic-steps .done .ic-step-n { background: var(--color-success-soft); border-color: transparent; color: var(--color-success); }
+.ic-steps .on button { color: var(--color-text); background: var(--color-raised); }
+.ic-steps .on .ic-step-n { background: var(--color-primary); border-color: transparent; color: var(--color-primary-contrast); }
+.ic-steps .skipped button { color: var(--color-faint); }
+.ic-skipped { font-size: var(--text-xs); color: var(--color-faint); }
+.ic-sep { width: 14px; height: 1px; background: var(--color-line-strong); }
+.ic-status { padding: 6px 20px; font-size: var(--text-sm); font-weight: var(--weight-medium); border-bottom: 1px solid var(--color-line); }
+.ic-body { min-height: 0; overflow: auto; flex: 1; }
+
+.ic-preview-failures {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--color-warn);
+  border-radius: var(--radius-lg);
+  background: var(--color-warn-soft);
+  color: var(--color-text);
+  line-height: 1.6;
+}
+.ic-preview-failures > svg { color: var(--color-warn); }
+
+/* The steps share one row with the project links on both laptop sizes. */
+.ic-nav + .mc-cols:not(.solo) { grid-template-columns: min(var(--talk-w, 432px), calc(100% - 360px)) minmax(0, 1fr); }
+.tabrow.ic-nav { align-items: stretch; flex-wrap: wrap; gap: 0; padding-inline: 10px; }
+.ic-nav .tab { padding-inline: 8px; min-height: var(--tabrow); }
+.ic-nav .ic-steps { margin-left: auto; min-height: var(--tabrow); }
+@media (max-width: 1400px) {
+  .tabrow.ic-nav { padding-inline: 6px; font-size: var(--text-sm); }
+  .ic-nav .tab { padding-inline: 5px; }
+  .ic-nav .tab-start { margin-right: 4px; padding-inline: 6px; }
+  .ic-steps, .ic-steps li { gap: 2px; }
+  .ic-steps button { gap: 4px; padding: 0 6px 0 3px; }
+  .ic-sep { width: 6px; }
+}

@@ -12,10 +12,10 @@
 //
 // The agent of a repository is the lead of the repository's own project. It has the worker tools
 // of a lead for its own workers, and the tools of projects and of the plan: start_project,
-// list_projects, read_project, stop_project, merge_project, archive_project,
+// list_projects, read_project, stop_project, merge_project, archive_project, restore_project, delete_project,
 // list_plan, set_plan_goal and remove_plan_goal. The server checks that the caller is the working
-// agent of the repository, and that a project a call names is a work project of the same
-// repository. The project tools act on every work project of the repository. The tools that read
+// repository agent or an active repository chat. The target must be a work or import project
+// of the same repository. Only the owner can start an import. The tools that read
 // and list workers never return a project's lead.
 //
 // In sprint 7 only a lead had these tools. The server checks every call against its records:
@@ -43,12 +43,16 @@ import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
 import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
+import type { ImportPreviewFailure } from "../../v1/preview_pb.js";
 import type { CheckoutRecovery, PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { PostStatus } from "../../v1/work_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
+import type { ImportExtraChoice, ImportExtras, ImportStatus } from "../../v1/projects_pb.js";
+import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
+import type { UiPageScript } from "./serve_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/tools.proto.
@@ -272,7 +276,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "startProject";
   } | {
     /**
-     * List the repository's work projects. The agent of a repository.
+     * List the repository's work and import projects. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ListProjectsRequest list_projects = 33;
      */
@@ -280,7 +284,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "listProjects";
   } | {
     /**
-     * Read one work project. The agent of a repository.
+     * Read one work or import project. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ReadProjectRequest read_project = 34;
      */
@@ -312,7 +316,7 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "mergeProject";
   } | {
     /**
-     * Archive a work project whose agents are final. The agent of a repository.
+     * Archive a work or import project whose agents are final. The agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ArchiveProjectRequest archive_project = 38;
      */
@@ -507,8 +511,80 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "repairCheckout";
   } | {
     /**
+     * Restore an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.RestoreProjectRequest restore_project = 63;
+     */
+    value: RestoreProjectRequest;
+    case: "restoreProject";
+  } | {
+    /**
+     * Permanently remove an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.DeleteProjectRequest delete_project = 64;
+     */
+    value: DeleteProjectRequest;
+    case: "deleteProject";
+  } | {
+    /**
+     * The current import project’s Extras decision.
+     *
+     * @generated from field: lgtm.link.v1.ReadImportExtrasRequest read_import_extras = 65;
+     */
+    value: ReadImportExtrasRequest;
+    case: "readImportExtras";
+  } | {
+    /**
+     * List component and screen states before drawing.
+     *
+     * @generated from field: lgtm.link.v1.RecordUiInventoryRequest record_ui_inventory = 66;
+     */
+    value: RecordUiInventoryRequest;
+    case: "recordUiInventory";
+  } | {
+    /**
+     * Draw one inventoried state from the managed preview.
+     *
+     * @generated from field: lgtm.link.v1.CaptureUiPageRequest capture_ui_page = 67;
+     */
+    value: CaptureUiPageRequest;
+    case: "captureUiPage";
+  } | {
+    /**
+     * Check placement, interaction and visual evidence independently.
+     *
+     * @generated from field: lgtm.link.v1.CheckUiItemRequest check_ui_item = 68;
+     */
+    value: CheckUiItemRequest;
+    case: "checkUiItem";
+  } | {
+    /**
+     * Record a decision for matching evidence.
+     *
+     * @generated from field: lgtm.link.v1.DecideUiRegionRequest decide_ui_region = 69;
+     */
+    value: DecideUiRegionRequest;
+    case: "decideUiRegion";
+  } | {
+    /**
+     * Link a placed instance to a destination frame.
+     *
+     * @generated from field: lgtm.link.v1.AddUiFlowRequest add_ui_flow = 71;
+     */
+    value: AddUiFlowRequest;
+    case: "addUiFlow";
+  } | {
+    /**
+     * The Import lead closes the session with its report.
+     *
+     * @generated from field: lgtm.link.v1.FinishImportRequest finish_import = 80;
+     */
+    value: FinishImportRequest;
+    case: "finishImport";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 63 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -720,7 +796,7 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "startProject";
   } | {
     /**
-     * The repository's work projects.
+     * The repository's work and import projects.
      *
      * @generated from field: lgtm.link.v1.ListProjectsResult list_projects = 33;
      */
@@ -952,6 +1028,78 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "repairCheckout";
   } | {
     /**
+     * Restore an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.RestoreProjectResult restore_project = 63;
+     */
+    value: RestoreProjectResult;
+    case: "restoreProject";
+  } | {
+    /**
+     * Permanently remove an archived project of this repository.
+     *
+     * @generated from field: lgtm.link.v1.DeleteProjectResult delete_project = 64;
+     */
+    value: DeleteProjectResult;
+    case: "deleteProject";
+  } | {
+    /**
+     * The current import project’s Extras decision.
+     *
+     * @generated from field: lgtm.link.v1.ReadImportExtrasResult read_import_extras = 65;
+     */
+    value: ReadImportExtrasResult;
+    case: "readImportExtras";
+  } | {
+    /**
+     * List component and screen states before drawing.
+     *
+     * @generated from field: lgtm.link.v1.RecordUiInventoryResult record_ui_inventory = 66;
+     */
+    value: RecordUiInventoryResult;
+    case: "recordUiInventory";
+  } | {
+    /**
+     * Draw one inventoried state from the managed preview.
+     *
+     * @generated from field: lgtm.link.v1.CaptureUiPageResult capture_ui_page = 67;
+     */
+    value: CaptureUiPageResult;
+    case: "captureUiPage";
+  } | {
+    /**
+     * Check placement, interaction and visual evidence independently.
+     *
+     * @generated from field: lgtm.link.v1.CheckUiItemResult check_ui_item = 68;
+     */
+    value: CheckUiItemResult;
+    case: "checkUiItem";
+  } | {
+    /**
+     * Record a decision for matching evidence.
+     *
+     * @generated from field: lgtm.link.v1.DecideUiRegionResult decide_ui_region = 69;
+     */
+    value: DecideUiRegionResult;
+    case: "decideUiRegion";
+  } | {
+    /**
+     * Link a placed instance to a destination frame.
+     *
+     * @generated from field: lgtm.link.v1.AddUiFlowResult add_ui_flow = 71;
+     */
+    value: AddUiFlowResult;
+    case: "addUiFlow";
+  } | {
+    /**
+     * The Import lead closes the session with its report.
+     *
+     * @generated from field: lgtm.link.v1.FinishImportResult finish_import = 80;
+     */
+    value: FinishImportResult;
+    case: "finishImport";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -1042,6 +1190,13 @@ export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImport
    * @generated from field: string diagnostic = 3;
    */
   diagnostic: string;
+
+  /**
+   * A failure pauses interface work.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 4;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
@@ -1251,9 +1406,8 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   task: string;
 
   /**
-   * The harness slug, at most 32 bytes: claude, codex, antigravity or cursor. From stage 1 it may be
-   * empty: the server then chooses, by the rule of reviews of the other vendor for a review task,
-   * and the lead's harness otherwise.
+   * Omit these legacy choices. The saved assignment policy selects the harness, model and effort.
+   * Explicit values must match a server-issued grant for this start.
    *
    * @generated from field: string harness = 3 [deprecated = true];
    * @deprecated
@@ -1261,7 +1415,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   harness: string;
 
   /**
-   * The model identifier, at most 128 bytes. Absent for the adapter default.
+   * The granted model identifier, at most 128 bytes.
    *
    * @generated from field: optional string model_id = 4 [deprecated = true];
    * @deprecated
@@ -1269,7 +1423,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   modelId?: string | undefined;
 
   /**
-   * The effort identifier, at most 128 bytes. Absent for the adapter default.
+   * The granted effort identifier, at most 128 bytes.
    *
    * @generated from field: optional string effort_id = 5 [deprecated = true];
    * @deprecated
@@ -1302,10 +1456,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   inLeadCheckout: boolean;
 
   /**
-   * How demanding the task is. When model_id is absent, the server chooses the model and the
-   * effort from its selection registry for the harness, the role and this complexity, among the
-   * choices of the machine's latest description. Unspecified means medium. A model_id or an
-   * effort_id that the lead names overrides the registry's choice of that part.
+   * A board task supplies its saved classification. Classify ad hoc workers explicitly.
    *
    * @generated from field: lgtm.link.v1.WorkerComplexity complexity = 9;
    */
@@ -1326,9 +1477,7 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   sprintId?: string | undefined;
 
   /**
-   * The harnesses to try in order when the named harness is close to a usage limit, at most 8, each
-   * a supported slug without repeats: claude, codex, antigravity or cursor. Empty for the named harness only. A list together with
-   * model_id or effort_id is invalid, because those name a choice of one harness.
+   * Governed starts never accept a fallback list, even with a grant.
    *
    * @generated from field: repeated string fallback_harnesses = 12 [deprecated = true];
    * @deprecated
@@ -2018,6 +2167,13 @@ export declare type ToolRefusal = Message<"lgtm.link.v1.ToolRefusal"> & {
    * @generated from field: string sentence = 2;
    */
   sentence: string;
+
+  /**
+   * Present for a blocked interface tool.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 3;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
 };
 
 /**
@@ -2405,7 +2561,8 @@ export declare type MoveSprintRequest = Message<"lgtm.link.v1.MoveSprintRequest"
   toPhaseId: string;
 
   /**
-   * The output of the phase that the sprint leaves, at most 4,096 bytes. It may be empty.
+   * The output of the phase that the sprint leaves. Import inventory allows 8,192 bytes.
+   * Other phases allow 4,096 bytes. It may be empty.
    *
    * @generated from field: string output = 3;
    */
@@ -3484,7 +3641,7 @@ export declare type PostRequest = Message<"lgtm.link.v1.PostRequest"> & {
   authorContinuation?: ModelContinuationBinding | undefined;
 
   /**
-   * A repository agent can address a work project lead on this machine.
+   * The repository agent or its chat can address a work or import lead on any linked machine of this repository.
    *
    * @generated from field: optional string to_project_id = 12;
    */
@@ -3759,6 +3916,13 @@ export declare type WriteEndResultRequest = Message<"lgtm.link.v1.WriteEndResult
    * @generated from field: optional bool screens_change = 4;
    */
   screensChange?: boolean | undefined;
+
+  /**
+   * The direct import lead confirms the final scope, including any questions skipped as inapplicable.
+   *
+   * @generated from field: bool import_scope_ready = 5;
+   */
+  importScopeReady: boolean;
 };
 
 /**
@@ -4319,11 +4483,17 @@ export declare type StartProjectResult = Message<"lgtm.link.v1.StartProjectResul
 export declare const StartProjectResultSchema: GenMessage<StartProjectResult>;
 
 /**
- * ListProjectsRequest asks for the repository's work projects that are not archived.
+ * ListProjectsRequest asks for the repository's work and import projects.
  *
  * @generated from message lgtm.link.v1.ListProjectsRequest
  */
 export declare type ListProjectsRequest = Message<"lgtm.link.v1.ListProjectsRequest"> & {
+  /**
+   * Include archived projects alongside active ones. Deleted projects are always excluded.
+   *
+   * @generated from field: bool include_archived = 1;
+   */
+  includeArchived: boolean;
 };
 
 /**
@@ -4333,13 +4503,13 @@ export declare type ListProjectsRequest = Message<"lgtm.link.v1.ListProjectsRequ
 export declare const ListProjectsRequestSchema: GenMessage<ListProjectsRequest>;
 
 /**
- * ListProjectsResult lists the repository's work projects.
+ * ListProjectsResult lists the repository's work and import projects.
  *
  * @generated from message lgtm.link.v1.ListProjectsResult
  */
 export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResult"> & {
   /**
-   * Each work project of the repository that is not archived.
+   * Each matching work or import project of the repository.
    *
    * @generated from field: repeated lgtm.link.v1.ProjectSummary projects = 1;
    */
@@ -4353,7 +4523,7 @@ export declare type ListProjectsResult = Message<"lgtm.link.v1.ListProjectsResul
 export declare const ListProjectsResultSchema: GenMessage<ListProjectsResult>;
 
 /**
- * ProjectSummary is a short record of a work project.
+ * ProjectSummary is a short record of a work or import project.
  *
  * @generated from message lgtm.link.v1.ProjectSummary
  */
@@ -4399,6 +4569,13 @@ export declare type ProjectSummary = Message<"lgtm.link.v1.ProjectSummary"> & {
    * @generated from field: bool started_by_caller = 6;
    */
   startedByCaller: boolean;
+
+  /**
+   * True when the project is archived.
+   *
+   * @generated from field: bool archived = 7;
+   */
+  archived: boolean;
 };
 
 /**
@@ -4408,7 +4585,7 @@ export declare type ProjectSummary = Message<"lgtm.link.v1.ProjectSummary"> & {
 export declare const ProjectSummarySchema: GenMessage<ProjectSummary>;
 
 /**
- * ReadProjectRequest names one work project of the caller's repository.
+ * ReadProjectRequest names one work or import project of the caller's repository.
  *
  * @generated from message lgtm.link.v1.ReadProjectRequest
  */
@@ -4676,7 +4853,7 @@ export declare type MergeProjectResult = Message<"lgtm.link.v1.MergeProjectResul
 export declare const MergeProjectResultSchema: GenMessage<MergeProjectResult>;
 
 /**
- * ArchiveProjectRequest archives a work project whose agents are all final.
+ * ArchiveProjectRequest archives a work or import project whose agents are all final.
  *
  * @generated from message lgtm.link.v1.ArchiveProjectRequest
  */
@@ -4708,6 +4885,74 @@ export declare type ArchiveProjectResult = Message<"lgtm.link.v1.ArchiveProjectR
  * Use `create(ArchiveProjectResultSchema)` to create a new message.
  */
 export declare const ArchiveProjectResultSchema: GenMessage<ArchiveProjectResult>;
+
+/**
+ * RestoreProjectRequest restores a project of the caller's repository.
+ *
+ * @generated from message lgtm.link.v1.RestoreProjectRequest
+ */
+export declare type RestoreProjectRequest = Message<"lgtm.link.v1.RestoreProjectRequest"> & {
+  /**
+   * The archived project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.RestoreProjectRequest.
+ * Use `create(RestoreProjectRequestSchema)` to create a new message.
+ */
+export declare const RestoreProjectRequestSchema: GenMessage<RestoreProjectRequest>;
+
+/**
+ * RestoreProjectResult confirms the project is active.
+ *
+ * @generated from message lgtm.link.v1.RestoreProjectResult
+ */
+export declare type RestoreProjectResult = Message<"lgtm.link.v1.RestoreProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.RestoreProjectResult.
+ * Use `create(RestoreProjectResultSchema)` to create a new message.
+ */
+export declare const RestoreProjectResultSchema: GenMessage<RestoreProjectResult>;
+
+/**
+ * DeleteProjectRequest removes a project without removing its checkout.
+ *
+ * @generated from message lgtm.link.v1.DeleteProjectRequest
+ */
+export declare type DeleteProjectRequest = Message<"lgtm.link.v1.DeleteProjectRequest"> & {
+  /**
+   * The archived project.
+   *
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeleteProjectRequest.
+ * Use `create(DeleteProjectRequestSchema)` to create a new message.
+ */
+export declare const DeleteProjectRequestSchema: GenMessage<DeleteProjectRequest>;
+
+/**
+ * DeleteProjectResult confirms the project was deleted.
+ *
+ * @generated from message lgtm.link.v1.DeleteProjectResult
+ */
+export declare type DeleteProjectResult = Message<"lgtm.link.v1.DeleteProjectResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeleteProjectResult.
+ * Use `create(DeleteProjectResultSchema)` to create a new message.
+ */
+export declare const DeleteProjectResultSchema: GenMessage<DeleteProjectResult>;
 
 /**
  * ListPlanRequest asks for every line of the repository's plan.
@@ -6014,7 +6259,7 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
   header: string;
 
   /**
-   * The options to choose from, at most 8. Empty for a question of free text.
+   * Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
    *
    * @generated from field: repeated lgtm.link.v1.QuestionOption options = 3;
    */
@@ -6071,14 +6316,6 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: lgtm.link.v1.LeadGrantKind grant = 10;
    */
   grant: LeadGrantKind;
-
-  /**
-   * For the initial import agent only. Propose 1 to 12 single-line deliverables
-   * of at most 140 bytes each. The server supplies the question and choices.
-   *
-   * @generated from field: repeated string import_deliverables = 11;
-   */
-  importDeliverables: string[];
 
   /**
    * For a direct import lead during Define. The server supplies the appropriate choices.
@@ -6173,6 +6410,13 @@ export declare type SetReadUpRequest = Message<"lgtm.link.v1.SetReadUpRequest"> 
    * @generated from field: string text = 1;
    */
   text: string;
+
+  /**
+   * Only the direct import lead in Define may record that the repository has exactly one product.
+   *
+   * @generated from field: bool single_product = 2;
+   */
+  singleProduct: boolean;
 };
 
 /**
@@ -6411,6 +6655,840 @@ export declare type RepairCheckoutResult = Message<"lgtm.link.v1.RepairCheckoutR
  * Use `create(RepairCheckoutResultSchema)` to create a new message.
  */
 export declare const RepairCheckoutResultSchema: GenMessage<RepairCheckoutResult>;
+
+/**
+ * The active import lead reads only its own project.
+ *
+ * @generated from message lgtm.link.v1.ReadImportExtrasRequest
+ */
+export declare type ReadImportExtrasRequest = Message<"lgtm.link.v1.ReadImportExtrasRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadImportExtrasRequest.
+ * Use `create(ReadImportExtrasRequestSchema)` to create a new message.
+ */
+export declare const ReadImportExtrasRequestSchema: GenMessage<ReadImportExtrasRequest>;
+
+/**
+ * The per-cell decisions for this project.
+ *
+ * @generated from message lgtm.link.v1.ReadImportExtrasResult
+ */
+export declare type ReadImportExtrasResult = Message<"lgtm.link.v1.ReadImportExtrasResult"> & {
+  /**
+   * Absent while the owner is deciding.
+   *
+   * @generated from field: lgtm.v1.ImportExtras extras = 1;
+   */
+  extras?: ImportExtras | undefined;
+
+  /**
+   * The starting inventory is available before Products. After Finish it may be omitted to fit the saved cells.
+   * Options use exact component names or their distinct subpath names.
+   *
+   * @generated from field: lgtm.v1.RepositoryInventory inventory = 4;
+   */
+  inventory?: RepositoryInventory | undefined;
+
+  /**
+   * A valid definition or supported preset was staged. This does not authorize a run.
+   *
+   * @generated from field: bool testing_candidate = 5;
+   */
+  testingCandidate: boolean;
+
+  /**
+   * Includes team launches.
+   *
+   * @generated from field: lgtm.v1.ImportPreviewFailure preview_failure = 6;
+   */
+  previewFailure?: ImportPreviewFailure | undefined;
+
+  /**
+   * Work that was unfinished or has changed since the previous session.
+   *
+   * @generated from field: lgtm.link.v1.ImportRemainder remaining = 7;
+   */
+  remaining?: ImportRemainder | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadImportExtrasResult.
+ * Use `create(ReadImportExtrasResultSchema)` to create a new message.
+ */
+export declare const ReadImportExtrasResultSchema: GenMessage<ReadImportExtrasResult>;
+
+/**
+ * The source inventory precedes capture. Each state has a stable item key.
+ *
+ * @generated from message lgtm.link.v1.RecordUiInventoryRequest
+ */
+export declare type RecordUiInventoryRequest = Message<"lgtm.link.v1.RecordUiInventoryRequest"> & {
+  /**
+   * The selected interface path in Extras.
+   *
+   * @generated from field: string cell = 1;
+   */
+  cell: string;
+
+  /**
+   * Components discovered in source files.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiComponent components = 2;
+   */
+  components: UiComponent[];
+
+  /**
+   * Screens discovered from product routes.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiScreen screens = 3;
+   */
+  screens: UiScreen[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordUiInventoryRequest.
+ * Use `create(RecordUiInventoryRequestSchema)` to create a new message.
+ */
+export declare const RecordUiInventoryRequestSchema: GenMessage<RecordUiInventoryRequest>;
+
+/**
+ * One source component and its variants.
+ *
+ * @generated from message lgtm.link.v1.UiComponent
+ */
+export declare type UiComponent = Message<"lgtm.link.v1.UiComponent"> & {
+  /**
+   * The repository-relative component source.
+   *
+   * @generated from field: string source_path = 1;
+   */
+  sourcePath: string;
+
+  /**
+   * The component name in the source.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Distinct named states to draw and check.
+   *
+   * @generated from field: repeated string states = 3;
+   */
+  states: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiComponent.
+ * Use `create(UiComponentSchema)` to create a new message.
+ */
+export declare const UiComponentSchema: GenMessage<UiComponent>;
+
+/**
+ * One root-relative route and its states.
+ *
+ * @generated from message lgtm.link.v1.UiScreen
+ */
+export declare type UiScreen = Message<"lgtm.link.v1.UiScreen"> & {
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 1;
+   */
+  route: string;
+
+  /**
+   * Distinct named states to draw and check.
+   *
+   * @generated from field: repeated string states = 2;
+   */
+  states: string[];
+
+  /**
+   * The router or page file at the original import commit.
+   *
+   * @generated from field: string source_path = 3;
+   */
+  sourcePath: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiScreen.
+ * Use `create(UiScreenSchema)` to create a new message.
+ */
+export declare const UiScreenSchema: GenMessage<UiScreen>;
+
+/**
+ * A stable inventory entry in this repository.
+ *
+ * @generated from message lgtm.link.v1.UiItem
+ */
+export declare type UiItem = Message<"lgtm.link.v1.UiItem"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The repository-relative source of the component or screen.
+   *
+   * @generated from field: string source_path = 2;
+   */
+  sourcePath: string;
+
+  /**
+   * The component name in the source.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 4;
+   */
+  route: string;
+
+  /**
+   * The named state for this entry.
+   *
+   * @generated from field: string state = 5;
+   */
+  state: string;
+
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 6;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiItem.
+ * Use `create(UiItemSchema)` to create a new message.
+ */
+export declare const UiItemSchema: GenMessage<UiItem>;
+
+/**
+ * The entries in request order.
+ *
+ * @generated from message lgtm.link.v1.RecordUiInventoryResult
+ */
+export declare type RecordUiInventoryResult = Message<"lgtm.link.v1.RecordUiInventoryResult"> & {
+  /**
+   * The inventoried component and screen states.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiItem items = 1;
+   */
+  items: UiItem[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.RecordUiInventoryResult.
+ * Use `create(RecordUiInventoryResultSchema)` to create a new message.
+ */
+export declare const RecordUiInventoryResultSchema: GenMessage<RecordUiInventoryResult>;
+
+/**
+ * Draw one component or screen using a managed preview.
+ *
+ * @generated from message lgtm.link.v1.CaptureUiPageRequest
+ */
+export declare type CaptureUiPageRequest = Message<"lgtm.link.v1.CaptureUiPageRequest"> & {
+  /**
+   * The running preview of this assignment.
+   *
+   * @generated from field: string preview_id = 1;
+   */
+  previewId: string;
+
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * The page script for this state.
+   *
+   * @generated from field: lgtm.link.v1.UiPageScript script = 3;
+   */
+  script?: UiPageScript | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CaptureUiPageRequest.
+ * Use `create(CaptureUiPageRequestSchema)` to create a new message.
+ */
+export declare const CaptureUiPageRequestSchema: GenMessage<CaptureUiPageRequest>;
+
+/**
+ * The saved node and any instances available for flows.
+ *
+ * @generated from message lgtm.link.v1.CaptureUiPageResult
+ */
+export declare type CaptureUiPageResult = Message<"lgtm.link.v1.CaptureUiPageResult"> & {
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 1;
+   */
+  nodeId: string;
+
+  /**
+   * The component placements in this screen.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiInstanceNode instances = 2;
+   */
+  instances: UiInstanceNode[];
+
+  /**
+   * Whether a design edit prevented replacement.
+   *
+   * @generated from field: bool preserved_edit = 3;
+   */
+  preservedEdit: boolean;
+
+  /**
+   * The repository-relative drawing file.
+   *
+   * @generated from field: string design_path = 4;
+   */
+  designPath: string;
+
+  /**
+   * A missing previously imported drawing or layer was recreated.
+   *
+   * @generated from field: bool recreated = 5;
+   */
+  recreated: boolean;
+
+  /**
+   * Studio kept an unsupported registered drawing and used design.fig.
+   *
+   * @generated from field: bool used_fallback = 6;
+   */
+  usedFallback: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CaptureUiPageResult.
+ * Use `create(CaptureUiPageResultSchema)` to create a new message.
+ */
+export declare const CaptureUiPageResultSchema: GenMessage<CaptureUiPageResult>;
+
+/**
+ * One placement of a previously captured component.
+ *
+ * @generated from message lgtm.link.v1.UiInstanceNode
+ */
+export declare type UiInstanceNode = Message<"lgtm.link.v1.UiInstanceNode"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * The OpenPencil node identifier, empty before drawing.
+   *
+   * @generated from field: string node_id = 2;
+   */
+  nodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiInstanceNode.
+ * Use `create(UiInstanceNodeSchema)` to create a new message.
+ */
+export declare const UiInstanceNodeSchema: GenMessage<UiInstanceNode>;
+
+/**
+ * Check an item or read the next page of evidence.
+ *
+ * @generated from message lgtm.link.v1.CheckUiItemRequest
+ */
+export declare type CheckUiItemRequest = Message<"lgtm.link.v1.CheckUiItemRequest"> & {
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * Zero for a fresh check, otherwise the returned page offset.
+   *
+   * @generated from field: uint32 offset = 2;
+   */
+  offset: number;
+
+  /**
+   * An authorized live replacement for the original capture preview.
+   *
+   * @generated from field: string preview_id = 3;
+   */
+  previewId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckUiItemRequest.
+ * Use `create(CheckUiItemRequestSchema)` to create a new message.
+ */
+export declare const CheckUiItemRequestSchema: GenMessage<CheckUiItemRequest>;
+
+/**
+ * Independent checks and one entry per unique discrepancy.
+ *
+ * @generated from message lgtm.link.v1.CheckUiItemResult
+ */
+export declare type CheckUiItemResult = Message<"lgtm.link.v1.CheckUiItemResult"> & {
+  /**
+   * Whether the expected nodes and placements exist.
+   *
+   * @generated from field: bool placement_ok = 1;
+   */
+  placementOk: boolean;
+
+  /**
+   * Whether the recorded states and links match.
+   *
+   * @generated from field: bool interaction_ok = 2;
+   */
+  interactionOk: boolean;
+
+  /**
+   * Whether every visual discrepancy is resolved.
+   *
+   * @generated from field: bool visual_ok = 3;
+   */
+  visualOk: boolean;
+
+  /**
+   * The current distinct discrepancies.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiReviewEntry entries = 4;
+   */
+  entries: UiReviewEntry[];
+
+  /**
+   * Present only when more evidence is available.
+   *
+   * @generated from field: optional uint32 next_offset = 5;
+   */
+  nextOffset?: number | undefined;
+
+  /**
+   * The failed structural or interaction checks.
+   *
+   * @generated from field: repeated string problems = 6;
+   */
+  problems: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CheckUiItemResult.
+ * Use `create(CheckUiItemResultSchema)` to create a new message.
+ */
+export declare const CheckUiItemResultSchema: GenMessage<CheckUiItemResult>;
+
+/**
+ * Paired crops with the location of a representative occurrence.
+ *
+ * @generated from message lgtm.link.v1.UiReviewEntry
+ */
+export declare type UiReviewEntry = Message<"lgtm.link.v1.UiReviewEntry"> & {
+  /**
+   * The digest of paired crops and comparator scores.
+   *
+   * @generated from field: string evidence_hash = 1;
+   */
+  evidenceHash: string;
+
+  /**
+   * The most specific captured element for this region.
+   *
+   * @generated from field: string element = 2;
+   */
+  element: string;
+
+  /**
+   * The left coordinate in pixels.
+   *
+   * @generated from field: int32 x = 3;
+   */
+  x: number;
+
+  /**
+   * The top coordinate in pixels.
+   *
+   * @generated from field: int32 y = 4;
+   */
+  y: number;
+
+  /**
+   * The region width in pixels.
+   *
+   * @generated from field: uint32 width = 5;
+   */
+  width: number;
+
+  /**
+   * The region height in pixels.
+   *
+   * @generated from field: uint32 height = 6;
+   */
+  height: number;
+
+  /**
+   * The browser crop in Portable Network Graphics format.
+   *
+   * @generated from field: bytes browser_png = 7;
+   */
+  browserPng: Uint8Array;
+
+  /**
+   * The design crop in Portable Network Graphics format.
+   *
+   * @generated from field: bytes design_png = 8;
+   */
+  designPng: Uint8Array;
+
+  /**
+   * Each comparator's independent measurement.
+   *
+   * @generated from field: lgtm.link.v1.UiScores scores = 9;
+   */
+  scores?: UiScores | undefined;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 10;
+   */
+  verdict: UiVerdict;
+
+  /**
+   * The recorded explanation for the decision.
+   *
+   * @generated from field: string reason = 11;
+   */
+  reason: string;
+
+  /**
+   * Completed attempts to fix this region, up to three.
+   *
+   * @generated from field: uint32 rounds = 12;
+   */
+  rounds: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiReviewEntry.
+ * Use `create(UiReviewEntrySchema)` to create a new message.
+ */
+export declare const UiReviewEntrySchema: GenMessage<UiReviewEntry>;
+
+/**
+ * The strongest flagged patch per comparator in this region.
+ *
+ * @generated from message lgtm.link.v1.UiScores
+ */
+export declare type UiScores = Message<"lgtm.link.v1.UiScores"> & {
+  /**
+   * The clear pixel score.
+   *
+   * @generated from field: double tolerant = 1;
+   */
+  tolerant: number;
+
+  /**
+   * The Pixelmatch score at threshold 0.1.
+   *
+   * @generated from field: double pixelmatch = 2;
+   */
+  pixelmatch: number;
+
+  /**
+   * The structural similarity and colour difference score.
+   *
+   * @generated from field: double ssim = 3;
+   */
+  ssim: number;
+
+  /**
+   * The local patch comparison score.
+   *
+   * @generated from field: double local = 4;
+   */
+  local: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiScores.
+ * Use `create(UiScoresSchema)` to create a new message.
+ */
+export declare const UiScoresSchema: GenMessage<UiScores>;
+
+/**
+ * Resolve one current discrepancy with a reason.
+ *
+ * @generated from message lgtm.link.v1.DecideUiRegionRequest
+ */
+export declare type DecideUiRegionRequest = Message<"lgtm.link.v1.DecideUiRegionRequest"> & {
+  /**
+   * The digest of paired crops and comparator scores.
+   *
+   * @generated from field: string evidence_hash = 1;
+   */
+  evidenceHash: string;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 2;
+   */
+  verdict: UiVerdict;
+
+  /**
+   * The recorded explanation for the decision.
+   *
+   * @generated from field: string reason = 3;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideUiRegionRequest.
+ * Use `create(DecideUiRegionRequestSchema)` to create a new message.
+ */
+export declare const DecideUiRegionRequestSchema: GenMessage<DecideUiRegionRequest>;
+
+/**
+ * The effect of the decision across repeated instances.
+ *
+ * @generated from message lgtm.link.v1.DecideUiRegionResult
+ */
+export declare type DecideUiRegionResult = Message<"lgtm.link.v1.DecideUiRegionResult"> & {
+  /**
+   * The number of matching placements.
+   *
+   * @generated from field: uint32 locations = 1;
+   */
+  locations: number;
+
+  /**
+   * The decision for this evidence.
+   *
+   * @generated from field: lgtm.link.v1.UiVerdict verdict = 2;
+   */
+  verdict: UiVerdict;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DecideUiRegionResult.
+ * Use `create(DecideUiRegionResultSchema)` to create a new message.
+ */
+export declare const DecideUiRegionResultSchema: GenMessage<DecideUiRegionResult>;
+
+/**
+ * Link an instance in a screen to another screen.
+ *
+ * @generated from message lgtm.link.v1.AddUiFlowRequest
+ */
+export declare type AddUiFlowRequest = Message<"lgtm.link.v1.AddUiFlowRequest"> & {
+  /**
+   * The source screen inventory key.
+   *
+   * @generated from field: string screen_key = 1;
+   */
+  screenKey: string;
+
+  /**
+   * The source instance node in the screen.
+   *
+   * @generated from field: string instance_id = 2;
+   */
+  instanceId: string;
+
+  /**
+   * The destination screen inventory key. Omit when removing the link.
+   *
+   * @generated from field: string destination_key = 3;
+   */
+  destinationKey: string;
+
+  /**
+   * Remove the recorded click from this placement.
+   *
+   * @generated from field: bool remove = 4;
+   */
+  remove: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddUiFlowRequest.
+ * Use `create(AddUiFlowRequestSchema)` to create a new message.
+ */
+export declare const AddUiFlowRequestSchema: GenMessage<AddUiFlowRequest>;
+
+/**
+ * The saved prototype link in the design.
+ *
+ * @generated from message lgtm.link.v1.AddUiFlowResult
+ */
+export declare type AddUiFlowResult = Message<"lgtm.link.v1.AddUiFlowResult"> & {
+  /**
+   * The source instance node in the screen.
+   *
+   * @generated from field: string instance_id = 1;
+   */
+  instanceId: string;
+
+  /**
+   * The linked frame node identifier.
+   *
+   * @generated from field: string destination_node_id = 2;
+   */
+  destinationNodeId: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddUiFlowResult.
+ * Use `create(AddUiFlowResultSchema)` to create a new message.
+ */
+export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
+
+/**
+ * The Import lead supplies no project, status or selection.
+ *
+ * @generated from message lgtm.link.v1.FinishImportRequest
+ */
+export declare type FinishImportRequest = Message<"lgtm.link.v1.FinishImportRequest"> & {
+  /**
+   * A compact account of the session, without secrets, up to 4096 bytes.
+   *
+   * @generated from field: string session_report = 1;
+   */
+  sessionReport: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishImportRequest.
+ * Use `create(FinishImportRequestSchema)` to create a new message.
+ */
+export declare const FinishImportRequestSchema: GenMessage<FinishImportRequest>;
+
+/**
+ * Studio returns the reconciled status.
+ *
+ * @generated from message lgtm.link.v1.FinishImportResult
+ */
+export declare type FinishImportResult = Message<"lgtm.link.v1.FinishImportResult"> & {
+  /**
+   * The outcome of this session.
+   *
+   * @generated from field: lgtm.v1.ImportStatus status = 1;
+   */
+  status: ImportStatus;
+};
+
+/**
+ * Describes the message lgtm.link.v1.FinishImportResult.
+ * Use `create(FinishImportResultSchema)` to create a new message.
+ */
+export declare const FinishImportResultSchema: GenMessage<FinishImportResult>;
+
+/**
+ * Only Studio writes this record. The report is context, never evidence of completion.
+ *
+ * @generated from message lgtm.link.v1.ImportSession
+ */
+export declare type ImportSession = Message<"lgtm.link.v1.ImportSession"> & {
+  /**
+   * The last session report.
+   *
+   * @generated from field: string report = 1;
+   */
+  report: string;
+
+  /**
+   * The server reconciles work against selections.
+   *
+   * @generated from field: lgtm.link.v1.ImportRemainder remaining = 2;
+   */
+  remaining?: ImportRemainder | undefined;
+
+  /**
+   * The next resume starts a fresh conversation.
+   *
+   * @generated from field: bool archived = 3;
+   */
+  archived: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportSession.
+ * Use `create(ImportSessionSchema)` to create a new message.
+ */
+export declare const ImportSessionSchema: GenMessage<ImportSession>;
+
+/**
+ * Only outstanding work is repeated.
+ *
+ * @generated from message lgtm.link.v1.ImportRemainder
+ */
+export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & {
+  /**
+   * The map needs analysis.
+   *
+   * @generated from field: bool architecture = 1;
+   */
+  architecture: boolean;
+
+  /**
+   * Selected cells without current evidence.
+   *
+   * @generated from field: repeated lgtm.v1.ImportExtraChoice cells = 2;
+   */
+  cells: ImportExtraChoice[];
+
+  /**
+   * Covered paths changed outside Studio.
+   *
+   * @generated from field: repeated string changed_paths = 3;
+   */
+  changedPaths: string[];
+
+  /**
+   * Verified delivery is still outstanding.
+   *
+   * @generated from field: bool delivery = 4;
+   */
+  delivery: boolean;
+
+  /**
+   * The watched base commit for changed paths. Empty for a partial import without outside changes.
+   *
+   * @generated from field: string revision = 5;
+   */
+  revision: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ImportRemainder.
+ * Use `create(ImportRemainderSchema)` to create a new message.
+ */
+export declare const ImportRemainderSchema: GenMessage<ImportRemainder>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.
@@ -6943,7 +8021,7 @@ export enum ToolRefusalKind {
   NOT_A_REPOSITORY_AGENT = 40,
 
   /**
-   * The project does not exist, or it is not a work project of the caller's repository.
+   * The project does not exist, or it is not a work or import project of the caller's repository.
    *
    * @generated from enum value: TOOL_REFUSAL_KIND_UNKNOWN_PROJECT = 41;
    */
@@ -7918,4 +8996,51 @@ export enum PromotedChatAuthor {
  * Describes the enum lgtm.link.v1.PromotedChatAuthor.
  */
 export declare const PromotedChatAuthorSchema: GenEnum<PromotedChatAuthor>;
+
+/**
+ * The decision for all occurrences of identical evidence.
+ *
+ * @generated from enum lgtm.link.v1.UiVerdict
+ */
+export enum UiVerdict {
+  /**
+   * No verdict was supplied.
+   *
+   * @generated from enum value: UI_VERDICT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The comparators disagree and require review.
+   *
+   * @generated from enum value: UI_VERDICT_REVIEW = 1;
+   */
+  REVIEW = 1,
+
+  /**
+   * The discrepancy requires a fix.
+   *
+   * @generated from enum value: UI_VERDICT_DEFECT = 2;
+   */
+  DEFECT = 2,
+
+  /**
+   * The difference is a capture artefact.
+   *
+   * @generated from enum value: UI_VERDICT_FALSE_POSITIVE = 3;
+   */
+  FALSE_POSITIVE = 3,
+
+  /**
+   * The difference is accepted after three fix rounds.
+   *
+   * @generated from enum value: UI_VERDICT_OVERRIDE = 4;
+   */
+  OVERRIDE = 4,
+}
+
+/**
+ * Describes the enum lgtm.link.v1.UiVerdict.
+ */
+export declare const UiVerdictSchema: GenEnum<UiVerdict>;
 

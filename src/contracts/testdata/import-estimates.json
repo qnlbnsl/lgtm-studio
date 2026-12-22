@@ -1,0 +1,296 @@
+{
+  "note": "Shared by the Go server and the mock server so that their time estimates agree. Each expected row is part, component, count, low minutes, high minutes, complexity score. Rates are from 2026-12-20.",
+  "scans": [
+    {
+      "name": "a mixed repository",
+      "files": 5000,
+      "components": [
+        {
+          "name": "api",
+          "tests": 400
+        },
+        {
+          "name": "docs"
+        },
+        {
+          "name": "web",
+          "tests": 10,
+          "screens": 10
+        }
+      ],
+      "expect": [
+        [
+          "discovery",
+          "",
+          5000,
+          5,
+          15,
+          2
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ],
+        [
+          "tests",
+          "api",
+          400,
+          8,
+          20,
+          2
+        ],
+        [
+          "tests",
+          "web",
+          10,
+          1,
+          2,
+          1
+        ],
+        [
+          "interface",
+          "web",
+          10,
+          30,
+          80,
+          3
+        ]
+      ]
+    },
+    {
+      "name": "an empty scan",
+      "files": 0,
+      "components": [],
+      "expect": [
+        [
+          "discovery",
+          "",
+          0,
+          1,
+          2,
+          1
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ]
+      ]
+    },
+    {
+      "name": "a hundred tests and a small repository",
+      "files": 593,
+      "components": [
+        {
+          "name": "x",
+          "tests": 100
+        }
+      ],
+      "expect": [
+        [
+          "discovery",
+          "",
+          593,
+          1,
+          2,
+          1
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ],
+        [
+          "tests",
+          "x",
+          100,
+          2,
+          5,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "twenty tests keep a range",
+      "files": 10,
+      "components": [
+        {
+          "name": "x",
+          "tests": 20
+        }
+      ],
+      "expect": [
+        [
+          "discovery",
+          "",
+          10,
+          1,
+          2,
+          1
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ],
+        [
+          "tests",
+          "x",
+          20,
+          1,
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "a component with partial counts has no tests or screens estimate",
+      "files": 10,
+      "components": [
+        {
+          "name": "x",
+          "tests": 50,
+          "screens": 3,
+          "countsPartial": true
+        }
+      ],
+      "expect": [
+        [
+          "discovery",
+          "",
+          10,
+          1,
+          2,
+          1
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ]
+      ]
+    },
+    {
+      "name": "thirty-one screens are very large",
+      "files": 10,
+      "components": [
+        {
+          "name": "ui",
+          "screens": 31
+        }
+      ],
+      "expect": [
+        [
+          "discovery",
+          "",
+          10,
+          1,
+          2,
+          1
+        ],
+        [
+          "guide",
+          "",
+          0,
+          60,
+          100,
+          4
+        ],
+        [
+          "workspace",
+          "",
+          0,
+          5,
+          20,
+          2
+        ],
+        [
+          "interface",
+          "ui",
+          31,
+          93,
+          248,
+          5
+        ]
+      ]
+    }
+  ],
+  "agent": [
+    {
+      "files": 0,
+      "low": 5,
+      "high": 15
+    },
+    {
+      "files": 593,
+      "low": 5,
+      "high": 17
+    },
+    {
+      "files": 100000,
+      "low": 30,
+      "high": 120
+    },
+    {
+      "files": 5000,
+      "low": 10,
+      "high": 40
+    }
+  ]
+}

@@ -3,12 +3,15 @@ package testruns
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -64,10 +67,14 @@ func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, s
 	return fmt.Sprintf("Source %.10s · %s", head, strings.Join(suites, ", ")), detail, nil
 }
 
-func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
-	var def, head, run string
+func importBaseline(ctx context.Context, tx *store.Tx, project, agent, machine string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
+	var def, head, run, extras string
 	var preset bool
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE`, project).Scan(&def, &preset, &head, &run)
+	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,coalesce(nullif(o.baseline_commit,''),p.import_start_commit),o.run_id,p.import_extras
+ FROM import_options o JOIN projects p ON p.id=o.project_id
+ JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id
+ WHERE p.id=$1 AND a.id=$2 AND p.machine_id=$3 AND a.machine_id=$3 AND p.import_request_id IS NOT NULL
+ AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE OF o`, project, agent, machine).Scan(&def, &preset, &head, &run, &extras)
 	fail := func(reason string) (approvedDefinition, string, error) {
 		return approvedDefinition{}, "", refuse(link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, reason)
 	}
@@ -81,8 +88,8 @@ func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link
 		return approvedDefinition{}, run, nil
 	}
 	s := req.Source
-	if def == "" || s.GetWithChanges() || s.GetCommit() != head || len(req.Suites) != 0 || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
-		return fail("Use scope all and the clean import starting commit with the exact selected settings. Do not substitute another revision.")
+	if def == "" || s.GetWithChanges() || s.GetCommit() != head || !matchingBaseline(extras, req.Suites) || req.Scope != link.TestScope_TEST_SCOPE_ALL || (!preset && (s.Definition == nil || s.GetDefinition() != def)) || (preset && s.Definition != nil) {
+		return fail("Use scope all on the clean baseline commit for this session with the exact settings and suite keys from read_import_extras. Do not substitute another revision.")
 	}
 	digest := sha256.Sum256([]byte(def))
 	return approvedDefinition{Text: def, SHA256: digest[:]}, "", nil
@@ -117,7 +124,7 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 			return "The baseline source could not be prepared. Retry run_tests after recovery or use defer_import_baseline with commit " + failed + " to record it as not run.", nil
 		}
 		if run == "" {
-			return "Start the selected baseline on the original commit with run_tests and scope all.", nil
+			return "Start the selected baseline on the assigned commit with run_tests, scope all and the exact suite keys from read_import_extras.", nil
 		}
 		var finished bool
 		if err := tx.QueryRow(ctx, "SELECT finished_at IS NOT NULL FROM test_runs WHERE id=$1 AND project_id=$2 AND definition=$3", run, project, def).Scan(&finished); err != nil {
@@ -130,11 +137,78 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 	return "", nil
 }
 
+// Merge only the chosen suite entries into the existing policy. Keep the
+// raw entries because Suite omits some runner arguments, including Go flags.
+func mergeImportSuites(old, candidate string, selected []string) (string, error) {
+	type suite struct {
+		Key string `json:"key"`
+	}
+	settings := map[string]json.RawMessage{}
+	var previous, proposed []json.RawMessage
+	if old != "" {
+		if err := json.Unmarshal([]byte(old), &settings); err != nil {
+			return "", err
+		}
+		if err := json.Unmarshal(settings["suites"], &previous); err != nil {
+			return "", err
+		}
+	}
+	var source map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(candidate), &source); err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(source["suites"], &proposed); err != nil {
+		return "", err
+	}
+	positions := map[string]int{}
+	for i, raw := range previous {
+		var s suite
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", err
+		}
+		positions[s.Key] = i
+	}
+	matched := 0
+	for _, raw := range proposed {
+		var s suite
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", err
+		}
+		if !slices.Contains(selected, s.Key) {
+			continue
+		}
+		matched++
+		if pos, ok := positions[s.Key]; ok {
+			previous[pos] = raw
+		} else {
+			previous = append(previous, raw)
+		}
+	}
+	if matched == 0 || matched != len(selected) {
+		return "", errors.New("The selected import suites do not match the definition.")
+	}
+	if old == "" && matched == len(proposed) && len(source) == 1 {
+		return candidate, nil
+	}
+	suites, err := json.Marshal(previous)
+	if err != nil {
+		return "", err
+	}
+	settings["suites"] = suites
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return "", err
+	}
+	// Two valid inputs together can exceed the suite or file size limit.
+	_, err = ParseDefinition(string(data))
+	return string(data), err
+}
+
 // PromoteImport is called only after confirmed delivery. Leave a newer
 // repository decision alone and surface a changed definition for inspection.
 func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
-	var repo, def, old string
-	err := tx.QueryRow(ctx, `SELECT p.repository_id,o.test_definition,o.prior_definition FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing IN ('baseline','configure') AND NOT o.promoted FOR UPDATE`, project).Scan(&repo, &def, &old)
+	var repo, def, old, raw string
+	err := tx.QueryRow(ctx, `SELECT p.repository_id,o.test_definition,o.prior_definition,p.import_extras FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing IN ('baseline','configure') AND NOT o.promoted FOR UPDATE`, project).Scan(&repo, &def, &old, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -151,7 +225,22 @@ func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
 	if err != nil {
 		return err
 	}
-	if current.Text != def && current.Text != old {
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		return err
+	}
+	// A separate, explicit whole-definition decision has no Extras filter.
+	// A conflicting edit or an oversized union needs owner review in Tests.
+	review := current.Text != def && current.Text != old
+	if !review && extras != nil && current.Text != def {
+		merged, mergeErr := mergeImportSuites(old, def, extras.Suites)
+		if mergeErr != nil {
+			review = true
+		} else {
+			def = merged
+		}
+	}
+	if review {
 		if _, err = proposeDefinition(ctx, tx, repo, "", def, current.SHA256); err != nil {
 			return err
 		}
@@ -162,6 +251,9 @@ func PromoteImport(ctx context.Context, tx *store.Tx, project string) error {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE test_proposals SET decision='approved',decided_at=clock_timestamp() WHERE repository_id=$1 AND sha256=$2 AND decision IS NULL AND error IS NULL`, repo, digest[:]); err != nil {
+			return err
+		}
+		if err := refreshAdditions(ctx, tx, repo, def, ""); err != nil {
 			return err
 		}
 	}

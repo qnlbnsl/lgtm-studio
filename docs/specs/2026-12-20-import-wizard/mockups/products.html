@@ -1,0 +1,65 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Products</title>
+<link rel="stylesheet" href="tokens.css?v=3"><link rel="stylesheet" href="wiz.css?v=3"><script src="icons.js?v=3"></script><script src="kit.js?v=3"></script>
+<style>
+.pg { display: grid; grid-template-columns: 460px minmax(0, 1fr); min-height: 0; }
+.left { border-right: 1px solid var(--color-line); display: flex; flex-direction: column; min-height: 0; }
+.left .scroll { padding: 18px 20px; display: grid; gap: 12px; align-content: start; flex: 1; }
+.pcard { padding: 12px 14px; display: grid; gap: 10px; cursor: pointer; }
+.pcard.on { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.pcard .head { display: flex; align-items: center; gap: 10px; }
+.pcard .head b { font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.parts { display: grid; gap: 2px; }
+.part { display: grid; grid-template-columns: 16px 90px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: var(--text-sm); padding: 3px 0; }
+.part .icon { color: var(--color-muted); }
+.foot { padding: 12px 20px; border-top: 1px solid var(--color-line); display: flex; align-items: center; gap: 12px; }
+.left-out { display: flex; gap: 8px; align-items: center; font-size: var(--text-sm); color: var(--color-muted); padding: 4px 2px; }
+</style></head>
+<body><div id="root"></div>
+<script>
+const { ic, shell, drawMap, PRODUCTS, NODES, EDGES } = W;
+const sel = new Set(['web', 'sdk']);
+const shareCount = {};
+PRODUCTS.forEach(p => p.parts.forEach(([, path]) => shareCount[path] = (shareCount[path] || 0) + 1));
+root.innerHTML = shell({
+  state: 'Choosing products',
+  steps: 1,
+  end: `<span class="tag ok">${ic('circle-check', 12)}Basic import complete</span>`,
+  body: `<div class="body pg">
+    <section class="left">
+      <div class="scroll">
+        <div class="col" style="gap:4px"><div class="h1">Which products should Studio import?</div>
+          <div class="muted">orbit-notes holds three products. They share 3 components.</div></div>
+        <div id="cards" class="col" style="gap:10px"></div>
+        <div class="left-out">${ic('archive', 14)}<span><span class="mono">packages/legacy-admin</span> belongs to no product and stays out.</span></div>
+      </div>
+      <div class="foot"><span class="muted num" id="sum"></span><button class="btn primary" style="margin-left:auto" id="go"></button></div>
+    </section>
+    <section class="map" id="map"></section>
+  </div>`,
+});
+const world = drawMap(map, {});
+function render() {
+  cards.innerHTML = PRODUCTS.map(p => `<div class="card pcard ${sel.has(p.id) ? 'on' : ''}" data-p="${p.id}">
+    <div class="head"><span class="check ${sel.has(p.id) ? 'on' : ''}">${sel.has(p.id) ? ic('check', 12) : ''}</span>${ic(p.i, 16)}<b>${p.t}</b>
+      <span class="muted" style="margin-left:auto;font-size:var(--text-sm)">${p.parts.length} components</span></div>
+    <div class="parts">${p.parts.map(([role, path]) => {
+      const n = NODES.find(n => n.p === path);
+      const shared = shareCount[path] > 1;
+      const counted = shared && PRODUCTS.find(q => sel.has(q.id) && q.parts.some(x => x[1] === path));
+      const again = shared && sel.has(p.id) && counted && counted.id !== p.id;
+      return `<div class="part">${ic(n ? n.i : 'file', 14)}<span>${role}</span><span class="mono truncate muted">${path}</span>
+        ${shared ? `<span class="tag ${again ? '' : 'info'}" title="Used by ${shareCount[path]} products">${again ? 'Counted once' : `Shared · ${shareCount[path]}`}</span>` : '<span></span>'}</div>`;
+    }).join('')}</div></div>`).join('');
+  const paths = new Set(PRODUCTS.filter(p => sel.has(p.id)).flatMap(p => p.parts.map(x => x[1])));
+  const shared = [...paths].filter(x => shareCount[x] > 1).length;
+  sum.textContent = `${sel.size} of 3 products · ${paths.size} components, ${shared} shared`;
+  go.innerHTML = `Continue with ${sel.size} product${sel.size === 1 ? '' : 's'} ${ic('arrow-right', 14)}`;
+  go.disabled = !sel.size;
+  const keep = new Set(NODES.filter(n => n.prod.some(p => sel.has(p))).map(n => n.id));
+  world.querySelectorAll('.node').forEach(el => { el.classList.toggle('dim', !keep.has(el.dataset.n)); el.classList.toggle('pick', keep.has(el.dataset.n)); });
+  EDGES.forEach(([a, b]) => world.querySelector(`[data-e="${a}-${b}"]`).classList.toggle('dim', !(keep.has(a) && keep.has(b))));
+  cards.querySelectorAll('.pcard').forEach(c => c.onclick = () => { sel.has(c.dataset.p) ? sel.delete(c.dataset.p) : sel.add(c.dataset.p); render(); });
+}
+render();
+</script></body></html>

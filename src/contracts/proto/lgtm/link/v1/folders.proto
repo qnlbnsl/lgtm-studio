@@ -459,7 +459,7 @@ message PushBranch {
   // The attached folder at resolved_path. The client checks it before it asks for credentials, and
   // fails the push otherwise. Issue 1718.
   FolderTarget folder_target = 6;
-  // A verified import is always published from and to lgtm-studio-import.
+  // A verified import is always published to lgtm-studio-import.
   VerifiedImportPush verified_import = 7;
 }
 
@@ -473,10 +473,12 @@ message VerifiedImportPush {
   string base_commit = 3;
   // The verified tip of the local import branch to publish.
   string verified_commit = 4;
-  // A skip can publish only the one new setup file.
-  bool basic_only = 5;
-  // A full import may advance its own previously published basic setup.
+  reserved 5;
+  reserved "basic_only";
+  // A follow-up import may advance the setup commit that an earlier import published.
   string previous_basic = 6;
+  // A replacement import uses its own local branch. Empty for the original branch.
+  string replacement_project_id = 7;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.

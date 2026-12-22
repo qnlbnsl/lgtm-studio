@@ -24,22 +24,6 @@ FOR UPDATE`, sourceID).Scan(&lastItem, &lastRevision); err != nil {
 	return copyHistory(ctx, tx, sourceID, leadID, lastItem, lastRevision)
 }
 
-// CopyImportHistory takes a point-in-time transcript under the machine lock.
-// The repository lead stays available. Its native session, files, and any
-// later output belong to that lead alone.
-func (s *Service) CopyImportHistory(ctx context.Context, tx *store.Tx, sourceID, leadID string) (uint64, string, error) {
-	var lastItem, lastRevision int64
-	if err := tx.QueryRow(ctx, `
-SELECT a.last_item_number,a.thread_revision FROM agents a
-JOIN projects p ON p.lead_agent_id=a.id AND p.id=a.project_id
-JOIN projects target ON target.repository_id=p.repository_id AND target.import_source_agent_id=a.id
-WHERE a.id=$1 AND p.kind='repository' AND target.lead_agent_id=$2 AND target.machine_id=a.machine_id
- AND NOT p.deleted AND NOT p.archived FOR UPDATE OF a`, sourceID, leadID).Scan(&lastItem, &lastRevision); err != nil {
-		return 0, "", err
-	}
-	return copyHistory(ctx, tx, sourceID, leadID, lastItem, lastRevision)
-}
-
 func copyHistory(ctx context.Context, tx *store.Tx, sourceID, leadID string, lastItem, lastRevision int64) (uint64, string, error) {
 	opening, err := nextItemNumber(lastItem)
 	if err != nil {

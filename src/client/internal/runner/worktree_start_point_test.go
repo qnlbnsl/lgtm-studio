@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -237,36 +236,77 @@ func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
 	}
 }
 
-func TestImportWorktreeContinuesAfterBasicMerge(t *testing.T) {
+func TestImportReplacementKeepsArchivedCheckout(t *testing.T) {
 	t.Parallel()
-	f := newWorktreeFixture(t)
-	const branch = "lgtm-studio-import"
-	current := f.run(t, f.lead, "branch", "--show-current")
-	f.run(t, f.lead, "switch", "-c", branch)
-	setup, err := checkout.BasicSetupJSON(f.head)
-	if err != nil {
-		t.Fatal(err)
+	for _, advanced := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		const oldBranch = "lgtm-studio-import"
+		old := f.request(oldBranch)
+		old.AgentId, old.ImportLead, old.WorktreeStartPoint = "old-import", true, &f.head
+		archived, reason := openWorktree(t.Context(), f.workspace, old.AgentId, old)
+		if archived == nil {
+			t.Fatal(reason)
+		}
+		defer archived.Dir.Close()
+		if advanced {
+			f.run(t, archived.Path, "commit", "--allow-empty", "-m", "Prior import")
+		}
+		tip := f.run(t, archived.Path, "rev-parse", "HEAD")
+		next := f.request(oldBranch + "-0190a000-0000-7000-8000-000000000001")
+		next.AgentId, next.ImportLead, next.WorktreeStartPoint = "next-import", true, &f.head
+		current, reason := openWorktree(t.Context(), f.workspace, next.AgentId, next)
+		if current == nil {
+			t.Fatal(reason)
+		}
+		defer current.Dir.Close()
+		if f.run(t, current.Path, "rev-parse", "HEAD") != f.head || f.run(t, archived.Path, "rev-parse", "HEAD") != tip || f.run(t, archived.Path, "branch", "--show-current") != oldBranch {
+			t.Fatal("The replacement moved the old checkout or started at the wrong commit")
+		}
 	}
-	if err := os.Mkdir(filepath.Join(f.lead, ".lgtm"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(f.lead, ".lgtm", "studio.json"), []byte(setup+"\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	f.run(t, f.lead, "add", ".lgtm/studio.json")
-	f.run(t, f.lead, "commit", "-m", "Basic setup")
-	f.run(t, f.lead, "switch", current)
-	f.run(t, f.lead, "merge", "--no-ff", "--no-edit", branch)
-	merged := f.run(t, f.lead, "rev-parse", "HEAD")
-	req := f.request(branch)
-	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &merged
-	wt, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
-	if wt == nil {
-		t.Fatalf("Merged setup refused: %v", reason)
-	}
-	defer wt.Dir.Close()
-	if f.run(t, wt.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "branch", "--show-current") != current {
-		t.Fatal("Wrong base or changed original checkout")
+}
+
+func TestImportWorktreeResumesAdvancedBranch(t *testing.T) {
+	t.Parallel()
+	for _, branch := range []string{"lgtm-studio-import", "lgtm-studio-import-0190a000-0000-7000-8000-000000000001"} {
+		f := newWorktreeFixture(t)
+		req := f.request(branch)
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+		initial, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if initial == nil {
+			t.Fatal(reason)
+		}
+		initial.Dir.Close()
+		f.run(t, initial.Path, "commit", "--allow-empty", "-m", "Guide")
+		tip := f.run(t, initial.Path, "rev-parse", "HEAD")
+		if !removeWorktree(f.workspace, req.AgentId, initial.Path) {
+			t.Fatal("worktree retained")
+		}
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("first launch accepted an advanced branch")
+		}
+		req.RecoverImportBranch = true
+		resumed, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if resumed == nil {
+			t.Fatal(reason)
+		}
+		resumed.Dir.Close()
+		if f.run(t, resumed.Path, "rev-parse", "HEAD") != tip {
+			t.Fatal("lost the guide commit")
+		}
+		if !removeWorktree(f.workspace, req.AgentId, resumed.Path) {
+			t.Fatal("worktree retained")
+		}
+		f.run(t, f.lead, "branch", "-f", branch, f.first)
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("resumed an unrelated branch")
+		}
+		f.run(t, f.lead, "branch", "-D", branch)
+		if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+			checkout.Dir.Close()
+			t.Fatal("recreated a missing import branch during resume")
+		}
 	}
 }
 
@@ -306,7 +346,7 @@ func TestImportWorktreeContinuesAfterFullMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.run(t, f.lead, "add", ".lgtm/studio.json")
-	f.run(t, f.lead, "commit", "-m", "Basic setup")
+	f.run(t, f.lead, "commit", "-m", "Imported setup")
 	f.run(t, f.lead, "switch", current)
 	f.run(t, f.lead, "merge", "--no-ff", "--no-edit", branch)
 	merged := f.run(t, f.lead, "rev-parse", "HEAD")
@@ -354,5 +394,117 @@ func TestImportWorktreeSurvivesClientUpdate(t *testing.T) {
 	if retry, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); retry != nil {
 		retry.Dir.Close()
 		t.Fatal("a fresh launch must still refuse a branch beyond the pinned commit")
+	}
+}
+
+func TestImportWorktreeRefresh(t *testing.T) {
+	f := newWorktreeFixture(t)
+	req := f.request("lgtm-studio-import")
+	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.first
+	tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+	if tree == nil {
+		t.Fatal(reason)
+	}
+	defer tree.Dir.Close()
+	req.ImportRefreshCommit = f.head
+	advance := func() bool {
+		return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "") == importRefreshReady
+	}
+	dirty := filepath.Join(tree.Path, "unsaved")
+	if err := os.WriteFile(dirty, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("refresh missed the watched commit")
+	}
+	if data, err := os.ReadFile(dirty); err != nil || string(data) != "mine" {
+		t.Fatal("refresh lost the untracked file", err)
+	}
+	req.CheckoutRecovery = &linkv1.CheckoutRecovery{Branch: req.GetWorktreeBranch()}
+	req.WorktreeBranch = nil
+	req.ImportRefreshCommit = f.first
+	if !advance() || f.run(t, tree.Path, "rev-parse", "HEAD") != f.head {
+		t.Fatal("retry lost newer work")
+	}
+	req.TeamLead = true
+	if advance() {
+		t.Fatal("a team lead refreshed the import")
+	}
+}
+
+func TestImportWorktreeDivergedPartial(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		f := newWorktreeFixture(t)
+		req := f.request("lgtm-studio-import")
+		req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+		tree, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+		if tree == nil {
+			t.Fatal(reason)
+		}
+		defer tree.Dir.Close()
+		commit := func(dir, path, content string) string {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f.run(t, dir, "add", path)
+			f.run(t, dir, "commit", "-qm", content)
+			return f.run(t, dir, "rev-parse", "HEAD")
+		}
+		partial := commit(tree.Path, "guide", "partial")
+		path := "product"
+		if conflict {
+			path = "guide"
+		}
+		req.ImportRefreshCommit = commit(f.lead, path, "outside")
+		advance := func() importRefreshOutcome {
+			return refreshImportWorktree(t.Context(), f.workspace, req.AgentId, tree, req, "")
+		}
+		if conflict {
+			if advance() != importRefreshConflict || advance() != importRefreshConflict || f.run(t, tree.Path, "rev-parse", "HEAD") != partial || f.run(t, tree.Path, "ls-files", "-u") == "" {
+				t.Fatal("the lead needs the unresolved merge on this start and on retry")
+			}
+			previous := req.ImportRefreshCommit
+			req.ImportRefreshCommit = commit(f.lead, "later", "newer")
+			if advance() != importRefreshConflict || f.run(t, tree.Path, "rev-parse", "MERGE_HEAD") != previous {
+				t.Fatal("a later refresh must leave the unfinished merge with the lead")
+			}
+			goal := importRefreshGoal("Resume the guide.", req.ImportRefreshCommit)
+			if !strings.Contains(goal, "conflict") || !strings.Contains(goal, req.ImportRefreshCommit) || !strings.HasSuffix(goal, "Resume the guide.") {
+				t.Fatal("the lead needs the conflict notice, latest revision and original goal")
+			}
+			req.ImportRefreshCommit = f.head
+			if advance() != importRefreshConflict {
+				t.Fatal("an ancestor check hid the unfinished merge")
+			}
+			continue
+		}
+		draft := filepath.Join(tree.Path, "guide")
+		if err := os.WriteFile(draft, []byte("draft"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		collision := filepath.Join(tree.Path, path)
+		if err := os.WriteFile(collision, []byte("mine"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if advance() != importRefreshRefused || f.run(t, tree.Path, "rev-parse", "HEAD") != partial {
+			t.Fatal("Git must refuse to overwrite an untracked file")
+		}
+		if data, err := os.ReadFile(collision); err != nil || string(data) != "mine" {
+			t.Fatal("refresh lost the conflicting file", err)
+		}
+		if err := os.Remove(collision); err != nil {
+			t.Fatal(err)
+		}
+		if advance() != importRefreshReady {
+			t.Fatal("diverged Partial refused")
+		}
+		if data, err := os.ReadFile(draft); err != nil || string(data) != "draft" {
+			t.Fatal("refresh lost the unrelated guide edit", err)
+		}
+		merged := f.run(t, tree.Path, "rev-parse", "HEAD")
+		if f.run(t, tree.Path, "rev-parse", "HEAD^1") != partial || f.run(t, tree.Path, "rev-parse", "HEAD^2") != req.ImportRefreshCommit || advance() != importRefreshReady || f.run(t, tree.Path, "rev-parse", "HEAD") != merged || f.run(t, f.lead, "rev-parse", "HEAD") != req.ImportRefreshCommit {
+			t.Fatal("lost partial work or moved the base")
+		}
 	}
 }

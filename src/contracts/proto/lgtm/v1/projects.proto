@@ -5,6 +5,7 @@ package lgtm.v1;
 
 import "google/protobuf/timestamp.proto";
 import "lgtm/v1/agents.proto";
+import "lgtm/v1/checkouts.proto";
 import "lgtm/v1/common.proto";
 import "lgtm/v1/harness_settings.proto";
 
@@ -594,9 +595,7 @@ message Project {
   optional string removed_repository_name = 19;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 20;
-  // A work project created by approving the initial import proposal continues
-  // the named agent's transcript and uses the import workflow. Empty otherwise.
-  string import_source_agent_id = 21;
+  reserved 21;
   // The accepted request. Also identifies the workflow across restarts.
   string import_request_id = 22;
   // The deliverables as first proposed. WorkService holds the editable draft.
@@ -607,6 +606,25 @@ message Project {
   string local_import_base = 25;
   // The GitHub repository shown when the owner authorized automatic delivery.
   string import_github_repository = 26;
+  // The latest decision for each scope question, even after it leaves WatchRequests.
+  repeated ImportScopeChoice import_choices = 27;
+  // The lead has settled discovery and every scope choice, including any deliberate omissions.
+  bool import_scope_ready = 28;
+  // Only import projects have a status. Studio derives it from verified work.
+  ImportStatus import_status = 29;
+}
+
+// The lifecycle of an import project.
+enum ImportStatus {
+  IMPORT_STATUS_UNSPECIFIED = 0;
+  // The lead is working.
+  IMPORT_STATUS_IN_PROGRESS = 1;
+  // All selected parts were imported.
+  IMPORT_STATUS_COMPLETE = 2;
+  // Some selected work remains.
+  IMPORT_STATUS_PARTIAL = 3;
+  // An outside commit changed covered files.
+  IMPORT_STATUS_NEEDS_REFRESH = 4;
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
@@ -621,6 +639,8 @@ message ImportDiscoveryPart {
   string detail = 4;
   // The Architecture analysis job, when applicable.
   string job_id = 5;
+  // Only on products. The lead confirmed one product without an owner question.
+  bool single_product = 6;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -630,6 +650,9 @@ enum ProjectKind {
   PROJECT_KIND_WORK = 1;
   // The repository's own project, whose lead is the agent of the repository.
   PROJECT_KIND_REPOSITORY = 2;
+  // A repository's import project, started by the owner. A repository has at most one. It works like
+  // a work project, and the server alone creates it, so a project request cannot ask for this kind.
+  PROJECT_KIND_IMPORT = 3;
 }
 
 // ProjectMerge is the merge of a project's branch into its merge target.
@@ -797,8 +820,7 @@ message CreateProjectRequest {
   string recover_backup_id = 17;
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
-  // Start a repository import before allowing work projects.
-  bool import_repository = 19;
+  reserved 19;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -1140,6 +1162,31 @@ message ProjectSettings {
   LeadGrant lead_may_start = 13;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 14;
+  // Only FinishImportExtras writes the decision. An empty grid is still a decision.
+  ImportExtras import_extras = 17;
+}
+
+message ImportExtras {
+  // One choice for every offered component and part, including skipped cells.
+  repeated ImportExtraChoice cells = 2;
+  // Server-resolved suite keys. Empty means no baseline is authorized.
+  repeated string suites = 3;
+}
+
+// ImportExtraChoice is the owner's choice for one cell of the Extras step: a component and a kind of extra.
+message ImportExtraChoice {
+  // The component, as the architecture map names it.
+  string component = 1;
+  // Which kind of extra: IMPORT_PART_TESTS or IMPORT_PART_INTERFACE.
+  ImportPart part = 2;
+  enum Timing {
+    TIMING_UNSPECIFIED = 0;
+    TIMING_NOW = 1;
+    TIMING_AS_YOU_GO = 2;
+    TIMING_SKIP = 3;
+  }
+  // Only Now authorizes work in this import.
+  Timing timing = 3;
 }
 
 // LeadGrant is whether a project's lead may do one kind of work, and whether the owner granted
@@ -1192,3 +1239,13 @@ message SessionBackupSummary {
   string disconnected_start_id = 6;
 }
 message ListSessionBackupsResponse { repeated SessionBackupSummary backups = 1; }
+
+// ImportScopeChoice omits the owner's free text and the agent's transcript.
+message ImportScopeChoice {
+  // The import_choice of the question.
+  string kind = 1;
+  // False for both a pending decision and a cancellation. WatchRequests carries open forms.
+  bool answered = 2;
+  // The candidate products of a products question, in the order offered.
+  repeated string product_labels = 3;
+}

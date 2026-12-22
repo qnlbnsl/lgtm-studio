@@ -252,6 +252,12 @@ print(value)
         esac
         exit 0
         ;;
+    node)
+        if [[ ${1:-} == -p && ${SHIM_MISSING_LIBS:-} == yes ]]; then printf '%s\n' "$HOME/browser"; fi
+        exit 0 ;;
+    ldd) printf '%s\n' 'libgbm.so.1 => not found'; exit 0 ;;
+    apt-get) exit 1 ;;
+    npm) exit 0 ;;
     go)
         [[ -z ${SHIM_GO_FAIL:-} ]] || { printf 'go: stand-in build failed\n' >&2; exit 1; }
         if [[ ${SHIM_HOLD_BUILD:-} == 1 ]]; then
@@ -399,7 +405,7 @@ tool_names=(bash env cat mktemp mv rm mkdir rmdir chmod stat sed grep awk tr hea
     basename readlink realpath cp ln ls tar gzip od cut wc uniq tee xargs find git printf true false test
     expr touch install diff cmp dd hostname timeout seq flock whoami logname printenv groups base64 tty
     getconf nproc nohup sync mkfifo shuf)
-shim_names=(go docker systemctl loginctl launchctl uname id stat curl jq plutil sha256sum shasum)
+shim_names=(npm node go docker systemctl loginctl launchctl uname id stat curl jq plutil sha256sum shasum)
 
 # ---------------------------------------------------------------------------
 # One folder for each run of a scenario
@@ -547,9 +553,33 @@ test_installs_linux_user_service() {
         test -n "$a" -a -n "$b" -a -n "$c" -a "${a:-0}" -lt "${b:-0}" -a "${b:-0}" -lt "${c:-0}"
     check 'lingering is turned on for the user' has_line "loginctl enable-linger $ME"
     check 'go builds with the version flag' has_re '^go build .*-X main\.version=0\.0\.0-'
+    check 'capture installs the pinned Playwright package' has_re '^npm install .*@playwright/test@1.64.1'
+    check 'capture installs Chromium with the pinned command' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install chromium'
     check 'go builds the client command' has_re '^go build .*\./src/client/cmd/lgtm-client'
     check 'the output says what was built' out_has 'built lgtm-client 0.0.0-'
     check 'the output ends with the service sentence' out_has 'lgtm-client runs as the user service lgtm-client.service'
+    end
+}
+
+test_optional_capture() {
+    begin optional_capture
+    fresh
+    ln -s "$T/shims/node" "$H/browser"
+    ln -s "$SHIMDIR/shim" "$T/shims/ldd"
+    ln -s "$SHIMDIR/shim" "$T/shims/apt-get"
+    run SHIM_UNAME=Linux SHIM_MISSING_LIBS=yes
+    check 'client installs with missing browser libraries' rc_is 0
+    check 'the pinned CLI installs missing browser libraries' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install-deps chromium'
+    local missing
+    for missing in node npm; do
+        fresh
+        rm -f -- "$T/shims/$missing"
+        run SHIM_UNAME=Linux
+        check "client installs without $missing" rc_is 0
+        check "service starts without $missing" has_line 'systemctl --user restart lgtm-client.service'
+        check "capture warns without $missing" out_has 'Skipping interface capture'
+        check "no capture download without $missing" no_re '^npm '
+    done
     end
 }
 
@@ -678,7 +708,7 @@ test_join_failure_installs_no_service() {
     check 'the output holds the join refusal' out_has 'join_refused'
     check 'the output says the client could not join' out_has 'lgtm-client could not join the server.'
     check 'neither the program nor the unit exists' nothing_installed
-    check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)"
+    check 'no temporary file is left beside the verified runner' bindir_empty ! -path "$(act_bin)" ! -path "$H/.local/bin/lgtm-ui"
     check 'no service was enabled' no_re '^systemctl --user enable'
     run SHIM_UNAME=Linux SHIM_JOIN_EXIT=1
     check 'a second run exits 1' rc_is 1
@@ -1097,6 +1127,7 @@ test_remove_stops_and_deletes_service() {
     check 'the agents end after the client stopped' test -n "$stop" -a -n "$ended" -a "${stop:-0}" -lt "${ended:-0}"
     check 'the unit file is gone' test ! -e "$(unit)"
     check 'the program is gone' test ! -e "$(bin)"
+    check 'the capture runtime is gone' test ! -e "$H/.local/bin/lgtm-ui"
     check 'the manager is reloaded after the removal' test "$(count_of 'systemctl --user daemon-reload')" -ge 2
     check 'the state folder and its files are unchanged' test "$before" = "$after"
     check 'the state folder still holds the identity' test -f "$st/identity.json"
@@ -1437,6 +1468,7 @@ test_macos_remove_boots_out_agent() {
     after=$(snap "$st")
     check '--remove exits 0 and ignores the variable' rc_is 0
     check 'launchctl bootout names the agent' test -n "$(since "$m" | grep -xF "launchctl bootout $gui/$LABEL")"
+    check 'the macOS capture runtime is gone' test ! -e "$H/.local/bin/lgtm-ui"
     check 'the agent file is gone' test ! -e "$(agent)"
     check 'the program is gone' test ! -e "$(bin)"
     check 'the state folder and its files are unchanged' test "$before" = "$after"
@@ -1506,7 +1538,20 @@ if [[ $# == 1 && $1 == --lock-and-folders ]]; then
     exit
 fi
 
-printf '1..38\n'
+if [[ $# == 1 && $1 == --capture ]]; then
+    printf '1..5\n'
+    test_installs_linux_user_service
+    test_optional_capture
+    test_remove_stops_and_deletes_service
+    test_installs_macos_launch_agent
+    test_macos_remove_boots_out_agent
+    printf '%s passed, %s failed\n' "$PASSED" "$FAILCOUNT"
+    ((FAILCOUNT == 0))
+    exit
+fi
+
+printf '1..42\n'
+test_optional_capture
 test_installs_linux_user_service
 test_asks_server_for_hosts_server_token
 test_joins_before_service_starts

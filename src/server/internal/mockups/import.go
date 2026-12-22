@@ -112,7 +112,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if previous != "" && inv.Source == previous && len(inv.Screens) > 0 && mock.record == nil {
 		return "", "Restore the saved screen inventory before updating the setup.", nil
 	}
-	if inv.Summary == "" || inv.BasicSetup || previous != "" && inv.Source == previous {
+	if inv.Summary == "" || previous != "" && inv.Source == previous {
 		if !allowSetup {
 			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
 		}
@@ -184,6 +184,9 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 		return "", "Recheck the current design sources and interactive preview files. Their saved index is missing or stale.", nil
 	}
 	if direct {
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET verified_source=$2 WHERE project_id=$1", project, inv.Source); err != nil {
+			return "", "", err
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
   ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, inv.RepositoryGuide); err != nil {
 			return "", "", err

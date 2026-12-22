@@ -1,3 +1,4 @@
+import { chooseCheckout } from './start-state';
 import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
 import { DesktopDebug } from './desktop-debug';
@@ -777,12 +778,11 @@ function WatchedAddRepository({ s, d }: DialogProps) {
     const repo = byId(snapshot.repos, saved.repositoryId);
     if (repo?.folderRecords?.some((folder) => folder.id === saved.folderId && folder.clientId === machine.id)) {
       setProgress(null);
+      // The machine that was just added is the checkout the repository page works on.
+      chooseCheckout(repo.id, machine.id);
       update((st) => {
         st.expanded['repo:' + repo.id] = true;
-        st.dialog = addedFolderDialog({
-          repo: repo.id, machine: machine.id, back: d.back,
-          offerAgent: !!st.server.agentMode && !repositoryAgentOf(st, repo.id),
-        });
+        st.dialog = addedFolderDialog({ repo: repo.id, machine: machine.id, back: d.back });
       });
       act.toast(tx('service.watched_add_repository.added_name_on_name_2', { name: repo.name, name_2: machine.name }));
     } else if (snapshot.openedAt > saved.receivedAt) {
@@ -926,7 +926,7 @@ function CompatibilityAddRepository({ s, d }: DialogProps) {
     if (live.on) return board.addRepository({ path, name, repo: known?.id, back: d.back });
     update((st) => { const r = known || (dup && byId(st.repos, id));
       if (r) r.folders[machine] = path.trim();
-      else st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: found!.main, remote: found!.remote, folders: { [machine]: path.trim() } });
+      else st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: found!.main, remote: found!.remote, sampleImport: { state: 'new' }, folders: { [machine]: path.trim() } });
       st.expanded['repo:' + (r ? r.id : id)] = true; });
     act.toast(tx('service.compatibility_add_repository.added_name_on_name_2', { name, name_2: m.name }));
     if (d.back) act.openDialog({ ...d.back, machine, repo: known ? known.id : id }); else act.closeDialog();
@@ -1004,7 +1004,7 @@ function SampleTrackRepository({ s }: DialogProps) {
   const parsed = parseLink(q); const looksLikeLink = /[:/@]/.test(q.trim()); const word = looksLikeLink ? '' : q.trim().toLowerCase();
   const track = (remote: string, name: string) => {
     const id = act.slug(name); const known = s.repos.find((r) => r.id === id || r.remote === remote);
-    if (!known) update((st) => { st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: 'main', remote, folders: {} }); });
+    if (!known) update((st) => { st.repos.push({ id, name, prefix: sampleIdentifiers.trackRepository(name), main: 'main', remote, sampleImport: { state: 'new' }, folders: {} }); });
     act.closeDialog(); go('/r/' + (known ? known.id : id));
   };
   const list = account ? GITHUB[account]!.repos.filter((r) => r.name.includes(word)) : [];
@@ -1068,11 +1068,8 @@ function SampleRepoSetup({ s, repo: r }: { s: State; repo: Loose & { id: Id; nam
     update((st) => { st.ui.settingUp = { ...(st.ui.settingUp || {}), [r.id]: m.id }; });
     act.sampleLater(() => update((st) => {
       const x = byId(st.repos, r.id); if (!x) return;
-      const folder = `${m.workspace}/${x.name}`; const aid = x.id + '-repo';
-      x.folders = { [m.id]: folder }; x.agent = aid; st.expanded['repo:' + x.id] = true;
-      st.agents.push({ id: aid, project: 'repository:' + x.id, team: null, role: 'repository-agent', name: 'Repository agent', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Edit files without asking',
-        state: 'working', activity: 'Reading the repository', task: null, context: 3, turns: 1, tokens: 0.1, workState: 'working', stalled: false, startedAt: Date.now() });
-      st.threads[aid] = [{ id: uid('m'), type: 'agent', ts: Date.now(), text: `I cloned **${x.name}** into \`${folder}\` on ${m.name}, and I am reading it now.\n\nTell me what you want from this repository. I keep it as a plan, and I make a project for each goal.` }];
+      const folder = `${m.workspace}/${x.name}`;
+      x.folders = { [m.id]: folder }; st.expanded['repo:' + x.id] = true;
       delete st.ui.settingUp![r.id];
     }), 2600);
   };

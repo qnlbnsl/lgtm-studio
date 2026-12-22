@@ -1,0 +1,697 @@
+package board
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testdefinition"
+)
+
+// The owner's answers leave out the unchecked products, a skipped interface and discovery-only testing,
+// and they do so from the durable request records.
+func TestImportLeftOutReadsAnsweredChoices(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	options := func(labels ...string) []*linkv1.QuestionOption {
+		var out []*linkv1.QuestionOption
+		for _, l := range labels {
+			out = append(out, &linkv1.QuestionOption{Label: l})
+		}
+		return out
+	}
+	body := func(labels ...string) []byte {
+		raw, err := proto.Marshal(&linkv1.QuestionAsked{Questions: []*linkv1.Question{{Options: options(labels...)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	answer := func(picked ...uint32) []byte {
+		raw, err := proto.Marshal(&webv1.RequestAnswer{Answer: &webv1.RequestAnswer_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: picked}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	f.write("tables", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ UPDATE import_options SET testing='discover' WHERE project_id='p1'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id,testing) VALUES ('p1','discover')"); err != nil {
+			return err
+		}
+		answered := int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)
+		for _, r := range []struct {
+			id, kind     string
+			body, answer []byte
+		}{
+			{"q1", "products", body("Web", "Worker", "Docs"), answer(0, 2)},
+			{"q2", "coverage", body("Complete", "Essential", "Custom", "Skip UI"), answer(3)},
+		} {
+			if _, err := tx.Exec(ctx, "INSERT INTO requests VALUES ($1,'p1',false,$2,$3,$4)", r.id, answered, r.body, r.answer); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO import_choices VALUES ('p1',$1,$2)", r.kind, r.id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var left []*webv1.ImportLeftOut
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) (err error) {
+		left, err = importLeftOut(ctx, tx, "p1", nil)
+		return
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, l := range left {
+		got[l.Kind+":"+l.Label] = l.Answer
+	}
+	want := map[string]string{"product:Worker": "", "interface:interface": "Skip UI", "tests:tests": "Discover only"}
+	if len(got) != len(want) {
+		t.Fatal("wrong left out", got)
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Fatal("wrong left out", k, got)
+		}
+	}
+}
+
+func TestProgressInventoryCompletion(t *testing.T) {
+	t.Parallel()
+	checks := acceptance.Checks("s", "- [screens:2] Both.", "")
+	for _, tc := range []struct {
+		text     string
+		complete bool
+	}{
+		{"", false}, {"Other assets", false}, {"Screens: ", false}, {"Screens: home, settings", true},
+	} {
+		selected, complete := screenInventory(checks, tc.text)
+		if !selected || complete != tc.complete {
+			t.Fatal(tc.text, selected, complete)
+		}
+	}
+	if selected, complete := screenInventory(nil, "Screens: none"); !selected || !complete || len(inventoryScreens("Screens: none")) != 0 {
+		t.Fatal("explicit zero was lost")
+	}
+	if selected, _ := screenInventory(nil, "Other assets"); selected {
+		t.Fatal("unrelated sprint counted")
+	}
+}
+
+func TestProgressCountsSuiteItemsOnAuthorizedPlatforms(t *testing.T) {
+	t.Parallel()
+	suite := func(key string) testdefinition.Suite {
+		return testdefinition.Suite{Key: key, OS: []string{"linux", "macos"}, Index: []testdefinition.Entry{{Items: []string{"Smoke"}}}}
+	}
+	d := testdefinition.Definition{Suites: []testdefinition.Suite{suite("a"), suite("b")}}
+	files := map[string]map[string][]string{"a": {"apps/web/test.ts": {"Smoke"}}}
+	results := []importResult{
+		{"a", "linux", "Smoke", 5}, {"a", "macos", "Smoke", 3}, {"a", "other", "Smoke", 1}, {"c", "linux", "Smoke", 1},
+	}
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, files, results, map[string]string{"a": "s"})
+	if out.TestsRun.Count != 0 || out.TestsRun.Total != 2 || !out.TestsRun.TotalKnown || out.TestsMapped.Count != 2 || out.Parts[0].Directory != "apps/web" || out.Parts[0].SprintId != "s" {
+		t.Fatal(&out)
+	}
+	results = append(results, importResult{"b", "linux", "Smoke", 2}, importResult{"b", "macos", "Smoke", 1})
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.Parts[0].TestsRun.Count != 0 || out.Parts[1].TestsRun.Count != 1 {
+		t.Fatal(&out)
+	}
+	out.Reset()
+	testMeasures(&out, d, false, files, results, nil)
+	if out.TestsMapped.Count != 2 || out.TestsRun != nil {
+		t.Fatal(&out)
+	}
+	d.Suites[1].Index = nil
+	out.Reset()
+	testMeasures(&out, d, true, files, results, nil)
+	if out.TestsRun.Count != 1 || out.TestsRun.TotalKnown || out.Parts[1].TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+}
+
+func TestProgressOnlyReadsSelectedBaseline(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("check authorized import results", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','discover','selected','{"suites":[{"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text DEFAULT 'running');
+ INSERT INTO test_runs SELECT id,'p1','r1',test_definition,'start',false,2,'check','','{}' FROM import_options CROSS JOIN (VALUES ('selected'),('other')) AS runs(id);
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('selected','unit','linux'),('other','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('selected','unit','linux','Smoke',1),('other','unit','linux','Outside',1)`); err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			sql  string
+			want uint32
+		}{
+			{"", 0}, {"UPDATE import_options SET testing='baseline'", 1},
+			{"UPDATE test_runs SET commit='elsewhere'", 0},
+			{"UPDATE test_runs SET commit='start',definition='other'", 0},
+			{"UPDATE test_runs SET definition=(SELECT test_definition FROM import_options); UPDATE import_options SET baseline_deferred=true", 0},
+		} {
+			if tc.sql != "" {
+				if _, err := tx.Exec(ctx, tc.sql); err != nil {
+					return err
+				}
+			}
+			var out webv1.GetImportProgressResponse
+			if err := importTests(ctx, tx, "p1", nil, &out); err != nil {
+				return err
+			}
+			if tc.want > 0 && (out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_BASELINE || out.Parts[0].RunState != webv1.TestRunState_TEST_RUN_STATE_RUNNING) {
+				t.Fatal("lost baseline status", &out)
+			}
+			if out.TestsRun.GetCount() != tc.want || out.TestsRun.GetTotalKnown() || (tc.sql == "" && len(out.Parts) != 0) {
+				t.Fatal(tc.sql, &out)
+			}
+		}
+		return nil
+	})
+}
+
+// The full definition and its resolved map can contain more suites than
+// Finish authorized. Neither a shared path nor an unindexed peer expands it.
+func TestProgressSavedSuiteScope(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("read authorized suites", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','baseline','run','{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,commit text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text);
+ INSERT INTO test_runs SELECT 'run','p1','r1',test_definition,'start',false,2,'check','','{"excluded":{"web/check":["Other"]}}','passed' FROM import_options;
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('run','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('run','unit','linux','Smoke',1),('run','excluded','linux','Other',1)`); err != nil {
+			return err
+		}
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_TESTS, Timing: webv1.ImportExtraChoice_TIMING_NOW}}, Suites: []string{"unit"}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		out := read()
+		if len(out.Parts) != 1 || out.Parts[0].Component != "web" || out.Parts[0].RunState != webv1.TestRunState_TEST_RUN_STATE_PASSED || out.TestsMapped.Count != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+			t.Fatal(out)
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM test_legs"); err != nil {
+			return err
+		}
+		if out = read(); out.TestsRun.Count != 0 {
+			t.Fatal("result without leg", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='configure'"); err != nil {
+			return err
+		}
+		if out = read(); out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_CONFIGURE || out.TestsRun != nil {
+			t.Fatal(out)
+		}
+		extras.Suites = nil
+		if out = read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION || out.TestsMapped != nil {
+			t.Fatal("confirmed empty authorization", out)
+		}
+		return nil
+	})
+}
+
+func TestProgressFiltersTheDefinitionBeforeCounting(t *testing.T) {
+	t.Parallel()
+	d, err := testdefinition.Parse(`{"suites":[
+ {"key":"unit","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/a"],"items":["Smoke"],"tests":["web/check"]}]},
+ {"key":"excluded","kind":"command","command":{"list":"echo list","run":"run {item}"},"index":[{"paths":["web/b"],"items":["Other"],"tests":["web/check"]}]},
+ {"key":"unindexed","kind":"command","command":{"list":"echo list","run":"run {item}"}}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extras := &webv1.ImportExtras{Suites: []string{"unit"}}
+	d.Suites = authorizedSuites(d.Suites, extras)
+	var out webv1.GetImportProgressResponse
+	testMeasures(&out, d, true, nil, []importResult{{"unit", "linux", "Smoke", 1}, {"excluded", "linux", "Other", 1}}, nil)
+	if len(out.Parts) != 1 || out.TestsRun.Count != 1 || out.TestsRun.Total != 1 || !out.TestsRun.TotalKnown {
+		t.Fatal(&out)
+	}
+	extras.Suites = nil
+	if len(authorizedSuites(d.Suites, extras)) != 0 {
+		t.Fatal("empty decision authorized a suite")
+	}
+}
+
+func TestProgressDocumentsUnrunnableCells(t *testing.T) {
+	t.Parallel()
+	f := personalWorkflow(t)
+	f.plan(lead, "Repository guide")
+	f.write("read documentation and baseline together", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ INSERT INTO import_options(project_id,testing,test_definition)
+ VALUES ('p1','discover','{"suites":[
+ {"key":"whole","kind":"command","paths":["web/**"],"command":{"whole":"make test"}},
+ {"key":"global","kind":"go","go":{"packages":["./..."]}},
+ {"key":"shared","kind":"go","go":{"packages":["./api/...","./web/..."]}},
+ {"key":"api","kind":"go","paths":["web/**"],"go":{"packages":["./api/..."]}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files text,state text);`); err != nil {
+			return err
+		}
+		const tests = webv1.ImportPart_IMPORT_PART_TESTS
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+			{Component: "web", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW}, {Component: "api", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
+		}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION || out.TestsRun != nil || out.TestsMapped != nil {
+			t.Fatal("the guide has not been verified yet", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$1", make([]byte, 32)); err != nil {
+			return err
+		}
+		if out := read(); len(out.Parts) != 1 || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED || out.Parts[0].Component != "web" || out.Parts[0].TestsRun != nil {
+			t.Fatal("expected documentation only", out)
+		}
+		extras.Cells[1].Timing = webv1.ImportExtraChoice_TIMING_NOW
+		extras.Suites = []string{"api"}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline'"); err != nil {
+			return err
+		}
+		out := read()
+		if len(out.Parts) != 2 || out.Parts[0].Component != "api" || out.Parts[0].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_BASELINE ||
+			out.Parts[1].Component != "web" || out.Parts[1].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTED || out.Parts[1].TestsMapped != nil {
+			t.Fatal("a change trigger must not claim the command-only cell", out)
+		}
+		extras.Suites = []string{"shared"}
+		out = read()
+		if len(out.Parts) != 1 || len(remainingCells(extras, out)) != 2 {
+			t.Fatal(out)
+		}
+		out.Parts[0].TestsRun = measure(1, 1, true)
+		out.Parts[0].RunState = webv1.TestRunState_TEST_RUN_STATE_PASSED
+		if left := remainingCells(extras, out); len(left) != 0 {
+			t.Fatal(left, out)
+		}
+		return nil
+	})
+}
+
+const progressItems = `CREATE TABLE ui_items(repository_id text,cell text,item_key text,source_path text,design_path text,node_id text,snapshot text,capture bytea,checked boolean,placement_ok boolean,interaction_ok boolean,visual_ok boolean,inventory_project text DEFAULT 'p1',checked_digest bytea,route text DEFAULT '/');`
+
+func TestProgressSkipPreviews(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testProgressSkipPreviews(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressSkipPreviews(t, newFixture(t)) })
+}
+
+func testProgressSkipPreviews(t *testing.T, f *fixture) {
+	guide := f.plan(lead, "Repository guide")
+	f.write("read the agreed scope after guide completion", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ CREATE TABLE requests(id text,project_id text,open boolean,outcome smallint,body bytea,answer bytea);
+ CREATE TABLE import_choices(project_id text,kind text,request_id text);
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);
+ UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"apps/admin","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"}]}' WHERE id='p1';
+ INSERT INTO import_options(project_id,setup_policy) VALUES ('p1','skip')`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='done',accepted_sha256=$2 WHERE id=$1", guide.SprintId, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'inventory','Screens: none',false)", guide.SprintId); err != nil {
+			return err
+		}
+		var out webv1.GetImportProgressResponse
+		if err := importProgress(ctx, tx, "p1", &out); err != nil {
+			return err
+		}
+		if len(out.LeftOut) != 1 || out.LeftOut[0].Kind != "interface" || out.LeftOut[0].Label != "apps/web" || out.LeftOut[0].Answer != "Skip previews" || len(out.Parts) != 0 || out.ScreensRecorded != nil {
+			t.Fatal("lost deferred preview", &out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='manual'; CREATE TABLE design_file_revisions(repository_id text, revision integer, record bytea, content_digest bytea,design_path text);"+progressItems); err != nil {
+			return err
+		}
+		out.Reset()
+		if err := importProgress(ctx, tx, "p1", &out); err != nil {
+			return err
+		}
+		if len(out.LeftOut) != 0 || out.ScreensRecorded == nil {
+			t.Fatal("manual preparation deferred a selected preview", &out)
+		}
+		if len(out.Parts) != 0 || !slices.Equal(out.EmptyScreenSprintIds, []string{guide.SprintId}) ||
+			!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Total != 0 {
+			t.Fatal("the finished guide should keep its own board status", &out)
+		}
+		return nil
+	})
+}
+
+func TestProgressRetainedScreens(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testProgressRetainedScreens(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressRetainedScreens(t, newFixture(t)) })
+}
+
+func testProgressRetainedScreens(t *testing.T, f *fixture) {
+	review := f.plan(lead, "Register retained screens").SprintId
+	peer := f.plan(lead, "Web").SprintId
+	f.write("read the combined inventory", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Register the page.' WHERE id=$1", review); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screen:home] Verify Home.' WHERE id=$1", peer); err != nil {
+			return err
+		}
+		const inventory = "Screens: home\nScreen path: home = apps/web"
+		save := func(id string) {
+			if _, err := tx.Exec(ctx, "INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ($1,1,'inventory',$2,false)", id, inventory); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := screenMeasures(ctx, tx, "p1", nil, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		save(peer)
+		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreensVerified.TotalKnown || out.ScreensVerified.TotalKnown {
+			t.Fatal("the pending inventory needs its placeholder", out)
+		}
+		save(review)
+		if out := read(); !slices.Equal(out.EmptyScreenSprintIds, []string{review}) || len(out.Parts) != 1 || out.Parts[0].SprintId != peer ||
+			out.Parts[0].Component != "apps/web" || !out.ScreensVerified.TotalKnown || out.ScreensVerified.Total != 1 {
+			t.Fatal("only the peer verifies Home", out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Click through the page.' WHERE id=$1", review); err != nil {
+			return err
+		}
+		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreenId != "home" || out.ScreensVerified.Total != 1 {
+			t.Fatal("an explicit interaction check still applies to Home", out)
+		}
+		return nil
+	})
+}
+
+func TestProgressSharedPageAssignment(t *testing.T) {
+	t.Parallel()
+	const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
+	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+		{Component: "apps/web", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+		{Component: "packages/buttons", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+		{Component: "apps/web/other", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
+		{Component: "apps/skip", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_SKIP},
+	}}
+	dirs := []string{"apps/web/header", "packages/buttons/src"}
+	paths, err := inventoryScreenPaths("Screens: home, library, both\nScreen path: home, both = apps/web\nScreen path: library, both = packages/buttons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string][]string{"home": {"apps/web"}, "library": {"packages/buttons"}, "both": {"apps/web", "packages/buttons"}} {
+		for _, sources := range [][]string{nil, dirs, {"design/mockups"}} {
+			if dir, owners := screenOwners(extras, sources, paths[id]); dir != "" || !slices.Equal(owners, want) {
+				t.Errorf("screen %s got directory %q and owners %q, want %q", id, dir, owners, want)
+			}
+		}
+	}
+	if _, owners := screenOwners(extras, []string{"apps/web/other/src"}, nil); len(owners) != 0 {
+		t.Fatal("deferred subfolder credited to parent", owners)
+	}
+	if _, owners := screenOwners(extras, nil, []string{"apps/skip", "apps/web", "apps/web/other"}); !slices.Equal(owners, []string{"apps/web"}) {
+		t.Fatal("shared screen included unselected owners", owners)
+	}
+	progress := newComponentProgress()
+	out := new(webv1.GetImportProgressResponse)
+	progress.add(out, extras, "s", []string{"now", "later", "skip"}, map[string]string{"now": "apps/web", "later": "apps/web/other", "skip": "apps/skip"}, nil, false)
+	progress.totals(out)
+	if len(out.Parts) != 1 || out.Parts[0].ComponentId != "now" || out.ComponentsRecorded.Total != 1 {
+		t.Fatal("non-imported demos counted", out)
+	}
+}
+
+func TestScreenPathInventory(t *testing.T) {
+	t.Parallel()
+	f := personalWorkflow(t)
+	f.write("check selected screen paths", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"apps/web/private","part":"IMPORT_PART_INTERFACE","timing":"TIMING_SKIP"},
+ {"component":"apps/deferred","part":"IMPORT_PART_INTERFACE","timing":"TIMING_AS_YOU_GO"},
+ {"component":"packages/button kit","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"tests","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {
+			return err
+		}
+		const one = "Screens: home\nScreen path: home = apps/web"
+		for _, text := range []string{"Screens: none", one, one + "\nScreen path: home = packages/button kit"} {
+			if err := checkScreenPaths(ctx, tx, "p1", text); err != nil {
+				t.Fatal(text, err)
+			}
+		}
+		for _, text := range []string{
+			"Screens: home", one + "\nScreens: settings", one + "\nScreen path: home = apps/web",
+			one + "\nScreen path: other = apps/web", one + "\nScreen path: home = apps/web/private",
+			one + "\nScreen path: home = apps/deferred", one + "\nScreen path: home = tests", one + "\nScreen path: home = web", one + "\nScreen path: home",
+		} {
+			if checkScreenPaths(ctx, tx, "p1", text) == nil {
+				t.Errorf("accepted invalid screen paths %q", text)
+			}
+		}
+		return nil
+	})
+}
+
+func TestSQLiteSelectedUIProgress(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("selected interface counts", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, progressItems+`
+ INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok) VALUES
+ ('r1','web','save','web/button.ts','design.fig','1:2','a','data',1,1,1,1),
+ ('r1','web','home','','design.fig','1:3','b','data',1,1,0,1),
+ ('r1','web','other','','','','',NULL,0,0,0,0),
+ ('r1','web','nested','web/skip/item.ts','design.fig','1:5','d','data',1,1,1,1),
+ ('r1','web/later','deferred','','design.fig','1:6','e','data',1,1,1,1),
+ ('r1','web/skip','skipped','','design.fig','1:4','c','data',1,1,1,1)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET route='' WHERE item_key='save'"); err != nil {
+			return err
+		}
+		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+			{Component: "web", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+			{Component: "web/skip", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_SKIP},
+			{Component: "web/later", Part: kind, Timing: webv1.ImportExtraChoice_TIMING_AS_YOU_GO},
+		}}
+		var out webv1.GetImportProgressResponse
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 0 {
+			t.Fatal(&out)
+		}
+		return nil
+	})
+}
+
+func TestSQLiteUICommittedDelivery(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("verify the exact committed drawing", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, progressItems+`
+ CREATE TABLE design_file_revisions(repository_id text,revision integer,record bytea,content_digest bytea,design_path text);
+ UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},{"component":"lib","part":"IMPORT_PART_INTERFACE","timing":1},
+ {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},{"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';`); err != nil {
+			return err
+		}
+		digest := make([]byte, 32)
+		registered, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "design.fig", Commit: "commit"})
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,$2,'design.fig')", registered, digest); err != nil {
+			return err
+		}
+		gap := func(label string, want bool) {
+			t.Helper()
+			reason, err := uiDeliveryGap(ctx, tx, "p1")
+			if err != nil || (reason != "") != want {
+				t.Fatalf("%s: %q %v", label, reason, err)
+			}
+		}
+		gap("empty", true)
+		for i, cell := range []string{"web", "lib"} {
+			if _, err := tx.Exec(ctx, `INSERT INTO ui_items VALUES('r1',$1,$1,'','design.fig',$1,'snap','bytes',1,1,1,1,'p1',$2,'/')`, cell, digest); err != nil {
+				return err
+			}
+			gap("selected coverage", i == 0)
+		}
+		for _, change := range []string{"UPDATE ui_items SET design_path='other.fig'", "UPDATE ui_items SET design_path='design.fig',inventory_project='prior'", "UPDATE ui_items SET inventory_project='p1',checked_digest=NULL"} {
+			if _, err := tx.Exec(ctx, change); err != nil {
+				return err
+			}
+			gap(change, true)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", digest); err != nil {
+			return err
+		}
+		gap("verified", false)
+		drawingCheck := acceptance.Checks("s", "[design-edit:design.fig] Check the drawing", "")
+		before, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, "")
+		if err != nil {
+			return err
+		}
+		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen", Commit: "source"})
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',2,$1,NULL,'original.pen')", original); err != nil {
+			return err
+		}
+		gap("the original was registered after the combined drawing", false)
+		both := acceptance.Checks("s", "- [design-edit:design.fig] Check the drawing\n- [design:original.pen] Check the original", "")
+		if problem, err := validateImportRecords(ctx, tx, "p1", both); err != nil || problem != "" || len(both) != 2 {
+			t.Fatal(problem, err)
+		}
+		if after, err := importSnapshot(ctx, tx, "p1", "", drawingCheck, ""); err != nil || after != before {
+			t.Fatal("original invalidated an unrelated drawing review", err)
+		}
+		digest[0] = 1
+		if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',3,$1,$2,'design.fig')", registered, digest); err != nil {
+			return err
+		}
+		gap("same path replaced", true)
+		file, latest, err := registeredUIDrawing(ctx, tx, "p1")
+		if err != nil {
+			return err
+		}
+		var out webv1.GetImportProgressResponse
+		extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+			return err
+		}
+		if out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 {
+			t.Fatal("replacement kept progress credit", &out)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET checked_digest=$1", latest); err != nil {
+			return err
+		}
+		out.Reset()
+		if err := uiMeasures(ctx, tx, "p1", extras, &out, file, latest); err != nil {
+			return err
+		}
+		if out.ScreensVerified.Count != 1 {
+			t.Fatal("recheck missing", &out)
+		}
+		gap("rechecked", false)
+		return nil
+	})
+}
+
+func TestSQLiteUIReviewInventory(t *testing.T) {
+	f := personalWorkflow(t)
+	f.write("independent interface inventory", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE ui_items(repository_id text, inventory_project text, inventory_team text,cell text,source_path text,component_name text,route text,state text);
+ UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1},
+ {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
+ {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';
+ INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
+ INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
+			return err
+		}
+		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
+		if err != nil || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
+			t.Fatal(got, err)
+		}
+		return nil
+	})
+}
+
+func TestProgressSharedGoSuite(t *testing.T) {
+	t.Parallel()
+	t.Run("SQLite", func(t *testing.T) { testProgressSharedGoSuite(t, personalWorkflow(t)) })
+	t.Run("PostgreSQL", func(t *testing.T) { testProgressSharedGoSuite(t, newFixture(t)) })
+}
+
+func testProgressSharedGoSuite(t *testing.T, f *fixture) {
+	f.write("read the two-package baseline", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ ALTER TABLE import_options ADD COLUMN test_definition text;
+ UPDATE projects SET import_start_commit='start' WHERE id='p1';
+ INSERT INTO import_options(project_id,testing,run_id,test_definition)
+ VALUES ('p1','baseline','run','{"suites":[{"key":"unit","kind":"go","paths":["docs/**"],"go":{"packages":["./apps/web","./apps/server","./apps/web/cmd"]}}]}');
+ CREATE TABLE test_runs(id text,project_id text,repository_id text,definition text,"commit" text,with_changes boolean,scope integer,class text,selection_error text,test_files jsonb,state text);
+ INSERT INTO test_runs SELECT 'run','p1','r1',test_definition,'start',false,2,'check','','{}','passed' FROM import_options;
+ CREATE TABLE test_legs(run_id text,suite_key text,os text);
+ INSERT INTO test_legs VALUES ('run','unit','linux');
+ CREATE TABLE test_results(run_id text,suite_key text,os text,item text,outcome integer);
+ INSERT INTO test_results VALUES ('run','unit','linux','TestWeb',1),('run','unit','linux','TestServer',1)`); err != nil {
+			return err
+		}
+		const tests = webv1.ImportPart_IMPORT_PART_TESTS
+		extras := &webv1.ImportExtras{Suites: []string{"unit"}, Cells: []*webv1.ImportExtraChoice{
+			{Component: "apps/web", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW}, {Component: "apps/server", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+			{Component: "docs", Part: tests, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+		}}
+		read := func() *webv1.GetImportProgressResponse {
+			out := &webv1.GetImportProgressResponse{}
+			if err := importTests(ctx, tx, "p1", extras, out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		paths := []string{"apps/web", "apps/server"}
+		out := read()
+		if len(out.Parts) != 2 || out.Parts[1].Component != "docs" || out.Parts[1].TestingStage != webv1.ImportProgressPart_TESTING_STAGE_DOCUMENTATION ||
+			out.TestsRun.GetCount() != 2 || out.TestsRun.TotalKnown || !slices.Equal(out.Parts[0].SharedComponents, paths) ||
+			out.Parts[0].TestsRun.GetCount() != 2 || out.Parts[0].TestsRun.TotalKnown || out.Parts[0].RunState != webv1.TestRunState_TEST_RUN_STATE_PASSED {
+			t.Fatal("the suite shares one count across both selected packages", out)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE test_runs SET test_files='{"unit":{"apps/web/test.go":["TestWeb"]}}'`); err != nil {
+			return err
+		}
+		out = read()
+		if len(out.Parts) != 3 || out.TestsRun.Count != 2 || out.TestsRun.TotalKnown || !slices.Equal(out.Parts[0].SharedComponents, paths) ||
+			out.Parts[0].TestsRun.Count != 1 || out.Parts[1].Component != "apps/web" || out.Parts[1].TestsRun.Count != 1 {
+			t.Fatal("only unmapped executions belong to the shared count", out)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE test_runs SET test_files='{"unit":{"apps/web/test.go":["TestWeb"],"apps/server/test.go":["TestServer"]}}'`); err != nil {
+			return err
+		}
+		out = read()
+		if len(out.Parts) != 3 || !out.TestsRun.TotalKnown || out.TestsRun.Total != 2 || out.Parts[0].Component != "apps/server" ||
+			out.Parts[1].Component != "apps/web" || len(out.Parts[0].SharedComponents)+len(out.Parts[1].SharedComponents) != 0 {
+			t.Fatal("mapped executions keep their individual directories", out)
+		}
+		return nil
+	})
+}

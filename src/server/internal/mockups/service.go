@@ -66,6 +66,7 @@ type Options struct {
 	Held             func(context.Context, *store.Tx, string) (bool, error)
 	EditorURL        string
 	EditorToolsURL   string
+	EditorTransport  http.RoundTripper
 	ReviewBrowserURL string
 	ImportPage       func(id, launch, agent, start string) http.Handler
 }
@@ -75,6 +76,8 @@ type Service struct {
 	options         Options
 	importGit       settings.GitReader
 	designSaveLocks [32]sync.Mutex
+	uiMu            sync.Mutex
+	uiQueues        map[uiFile]*uiQueue
 	browserSlots    chan struct{}
 }
 

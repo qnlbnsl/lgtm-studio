@@ -48,6 +48,14 @@ func TestScopedChatsAreNotWorkers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("The chat could not read its own board: %v", err)
 			}
+			for _, target := range []string{"", recordsID(t)} {
+				post := &linkv1.PostRequest{ToProjectId: &target}
+				_, err = CheckBoardAgent(t.Context(), f.observer, f.connected, &linkv1.CallToolRequest{AgentId: id, Tool: &linkv1.CallToolRequest_Post{Post: post}})
+				allowed := scope == webv1.ChatScope_CHAT_SCOPE_REPOSITORY && target != ""
+				if (err == nil) != allowed {
+					t.Fatalf("Chat project address %q, allowed %t: %v", target, allowed, err)
+				}
+			}
 		})
 	}
 }

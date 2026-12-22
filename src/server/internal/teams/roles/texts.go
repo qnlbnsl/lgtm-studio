@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,6 +77,18 @@ func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentR
 	}
 	if err != nil {
 		return Instructions{}, nil, err
+	}
+	// A repository chat can address project leads but has no workers of its own.
+	if role == webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT && start.GetChatId() != "" {
+		// Leave the owner's custom instructions intact.
+		shippedRole, err := l.Compose(role, name)
+		if err != nil {
+			return Instructions{}, nil, err
+		}
+		if shared, _, found := strings.Cut(instructions.Text, "\n## Managing your own workers\n"); found && instructions.Text == shippedRole.Text {
+			instructions.Text = shared
+			instructions.SHA256 = sha256.Sum256([]byte(shared))
+		}
 	}
 	return l.applyStart(ctx, q, projectID, harness, start, instructions)
 }

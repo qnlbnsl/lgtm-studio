@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 )
@@ -116,5 +117,21 @@ func TestRepeatedBrokenPreviewsStopLaunchingBrowser(t *testing.T) {
 	check("HTTP 502")
 	if requests.Load() != 4 {
 		t.Fatal(requests.Load())
+	}
+}
+
+func TestLivePreviewFailures(t *testing.T) {
+	for report, want := range map[string]web.PreviewFailureReason{
+		`{"loadFailure":{"type":"document","status":404}}`:                            web.PreviewFailureReason_PREVIEW_FAILURE_REASON_DOCUMENT,
+		`{"loadFailure":{"type":"script","status":502}}`:                              web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT,
+		`{"loadFailure":{"type":"stylesheet"}}`:                                       web.PreviewFailureReason_PREVIEW_FAILURE_REASON_STYLESHEET,
+		`{"runtimeFailure":true}`:                                                     0,
+		`{"runtimeFailure":true,"loadFailure":{"type":"script"}}`:                     web.PreviewFailureReason_PREVIEW_FAILURE_REASON_SCRIPT,
+		`{"loadFailure":{"type":"image"}}`:                                            0,
+		`{"before":{"text":"script failed"},"errors":["failed"],"consoleError":true}`: 0,
+	} {
+		if got := liveFailure([]byte(report)); got != want {
+			t.Fatal(report, got)
+		}
 	}
 }

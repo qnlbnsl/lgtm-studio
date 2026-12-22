@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -30,7 +31,7 @@ const pencilResultLimit = 48 << 10
 var (
 	pencilToolName       = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 	errPencilUnavailable = errors.New("The OpenPencil tools are unavailable.")
-	errPencilChanged     = errors.New("The design file changed since you read it.")
+	errPencilChanged     = store.NewDomainError("The design file changed since you read it.")
 )
 
 // openPencilInput addresses the pinned runtime. Its document name is assigned by the server.
@@ -107,11 +108,14 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id
 			if base != hex.EncodeToString(digest[:]) {
 				return pencilRefusal(errPencilChanged)
 			}
-			var level linkv1.PermissionLevel
-			if err := tx.QueryRow(ctx, "SELECT permission_level FROM agents WHERE id = $1", c.agent).Scan(&level); err != nil {
+			level, err := agents.EffectiveLevel(ctx, tx, c.agent)
+			if err != nil {
 				return nil, err
 			}
-			in.CanSave = pencilCanSave(level)
+			if !agents.CanSaveDrawing(level) {
+				return pencilRefusal(errors.New("OpenPencil cannot save at the current permission level. Pause drawing edits until the owner allows edits without a prompt."))
+			}
+			in.CanSave = true
 		}
 	}
 	result, updated, err := s.runOpenPencil(ctx, in, extension, document)
@@ -143,16 +147,29 @@ func (s *Service) callOpenPencil(ctx context.Context, tx *store.Tx, c caller, id
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Openpencil{Openpencil: answer}}, nil
 }
 
-func pencilCanSave(level linkv1.PermissionLevel) bool {
-	return level == linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING ||
-		level == linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
-		level == linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS
-}
-
 func pencilDesignPath(ctx context.Context, q querier, c caller) (string, error) {
 	if c.kind == "repository" {
 		record, err := selectDesign(ctx, q, c.repositoryID)
 		return record.record.GetFile(), err
+	}
+	if c.kind == "import" {
+		// A repository revision can precede the first sample page. Its durable
+		// checkout is for committed reads only. Edit in the registering worktree.
+		record, err := selectDesign(ctx, q, c.repositoryID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+		if err == nil && record.machine == c.machine {
+			var bound bool
+			if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_design_checkouts
+				WHERE project_id=$1 AND revision=$2 AND checkout_path=$3)`,
+				c.projectID, record.number, c.checkout).Scan(&bound); err != nil {
+				return "", err
+			}
+			if bound {
+				return record.record.GetFile(), nil
+			}
+		}
 	}
 	record, err := selectMock(ctx, q, c.target.key(), "", 0)
 	if err != nil {
@@ -185,11 +202,6 @@ func (s *Service) inspectFonts(ctx context.Context, file editorFile) []string {
 	return slices.Compact(names)
 }
 
-var pencilHTTP = &http.Client{
-	Timeout:       60 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
 func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, extension string, document []byte) (json.RawMessage, []byte, error) {
 	u, err := url.Parse(s.options.EditorToolsURL)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -215,7 +227,8 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 		return nil, nil, errPencilUnavailable
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	response, err := pencilHTTP.Do(req)
+	client := &http.Client{Transport: s.options.EditorTransport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
 	if err != nil {
 		return nil, nil, errPencilUnavailable
 	}
@@ -230,17 +243,21 @@ func (s *Service) runOpenPencil(ctx context.Context, input openPencilInput, exte
 	if response.StatusCode != http.StatusOK {
 		return nil, nil, errPencilUnavailable
 	}
-	return readOpenPencilResponse(response)
+	limit := int64(pencilResultLimit)
+	if input.Operation == "ui_import" {
+		limit = uiBytes
+	}
+	return readOpenPencilResponse(response, limit)
 }
 
-func readOpenPencilResponse(response *http.Response) (json.RawMessage, []byte, error) {
+func readOpenPencilResponse(response *http.Response, limit int64) (json.RawMessage, []byte, error) {
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || kind != "multipart/form-data" || params["boundary"] == "" {
 		return nil, nil, errPencilUnavailable
 	}
-	body := io.LimitReader(response.Body, maxDesignSave+pencilResultLimit+(64<<10))
+	body := io.LimitReader(response.Body, maxDesignSave+limit+(64<<10))
 	form := multipart.NewReader(body, params["boundary"])
-	result, err := readPencilPart(form, "result", pencilResultLimit)
+	result, err := readPencilPart(form, "result", limit)
 	if err != nil || !json.Valid(result) {
 		return nil, nil, errPencilUnavailable
 	}

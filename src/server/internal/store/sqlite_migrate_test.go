@@ -73,16 +73,28 @@ func TestSQLiteMigrateServer(t *testing.T) {
 	}
 	// Check the baseline against every CREATE TABLE in the real manifest.
 	table := regexp.MustCompile(`(?im)^CREATE TABLE ([a-z_0-9]+)`)
+	dropped := map[string]bool{}
+	for _, files := range manifest {
+		for _, f := range files {
+			for _, match := range regexp.MustCompile(`(?im)^DROP TABLE ([a-z_0-9]+)`).FindAllStringSubmatch(f.sql, -1) {
+				dropped[match[1]] = true
+			}
+		}
+	}
 	for part, files := range manifest {
 		sqliteSchemaCheck(t, db, fmt.Sprint(len(files)), "SELECT version FROM schema_migrations WHERE part = ?", part)
 		for _, f := range files {
 			for _, match := range table.FindAllStringSubmatch(f.sql, -1) {
+				if dropped[match[1]] {
+					continue
+				}
 				sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", match[1])
 			}
 		}
 	}
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")
 	sqliteSchemaCheck(t, db, "ok", "PRAGMA integrity_check")
+	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM pragma_table_info('architecture_jobs') WHERE name='preview'")
 	sqliteSchemaExec(t, db, "UPDATE service_settings SET revision = 4")
 	// A snapshot taken while WAL is active must stand on its own. The
 	// original continues to receive changes after the backup finishes.
@@ -399,5 +411,64 @@ func TestSQLiteRejectsNullablePropertyField(t *testing.T) {
 	sqliteSchemaCheck(t, db, "1", `SELECT "notnull" FROM pragma_table_info('test_statement_properties') WHERE name='original'`)
 	if err := db.Migrate(ctx, parts...); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A database made by version 36 has an unnamed kind check. The import kind widens it in the stored
+// table text, keeps every row and its references, and archives all but the newest live import of a
+// repository before the unique index exists.
+func TestSQLiteImportKindUpgrade(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "kind.db")
+	db := openLocalDB(t, path)
+	if err := db.Migrate(ctx, sqliteSchemaVersion(t, "projects", 36)); err != nil {
+		t.Fatal(err)
+	}
+	sqliteSchemaCheck(t, db, "36", "SELECT version FROM schema_migrations WHERE part='projects'")
+	sqliteSchemaExec(t, db, "INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('r','Sample','main',false)")
+	const project = `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target,import_request_id)
+ VALUES (?,'r','f','m',?,'P','G','b','work','main',?)`
+	sqliteSchemaExec(t, db, project, "p1", "a1", nil)
+	sqliteSchemaExec(t, db, project, "p2", "a2", "req-old")
+	sqliteSchemaExec(t, db, project, "p3", "a3", "req-new")
+	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET kind='import' WHERE id='p1'"); err == nil {
+		t.Fatal("the import kind existed before its migration")
+	}
+	if err := db.Migrate(ctx, Migrations{Part: "projects", Files: os.DirFS("../projects/migrations")}); err != nil {
+		t.Fatal(err)
+	}
+	// A new connection reads the stored table text, not what this one cached.
+	db.Close()
+	db = openLocalDB(t, path)
+	sqliteSchemaCheck(t, db, "41", "SELECT version FROM schema_migrations WHERE part='projects'")
+	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('projects') WHERE name='import_source_agent_id'")
+	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('repository_imports') WHERE name='proposal_id'")
+	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM pragma_table_info('import_discovery') WHERE name='single_product'")
+	sqliteSchemaCheck(t, db, "3", "SELECT count(*) FROM pragma_table_info('projects') WHERE name IN ('import_extras','import_extras_inventory','import_scope_ready')")
+	sqliteSchemaCheck(t, db, "work,import,import", "SELECT group_concat(kind) FROM (SELECT kind FROM projects ORDER BY id)")
+	sqliteSchemaCheck(t, db, "p2", "SELECT id FROM projects WHERE archived")
+	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")
+	sqliteSchemaCheck(t, db, "ok", "PRAGMA integrity_check")
+	const another = `INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,branch,kind,merge_target)
+ VALUES ('p4','r','f','m','a4','P','G','b','import','main')`
+	if _, err := db.sqlite.writer.ExecContext(ctx, another); err == nil {
+		t.Fatal("a second live import was stored")
+	} else if failure := sqliteError(err); failure == nil || failure.Constraint != "projects_one_import" {
+		t.Fatalf("The duplicate import lost its constraint name: %v (%v)", failure, err)
+	}
+	sqliteSchemaExec(t, db, "UPDATE projects SET archived=true WHERE id='p3'")
+	sqliteSchemaExec(t, db, another)
+	sqliteSchemaExec(t, db, "CREATE UNIQUE INDEX test_project_pair ON projects(repository_id, name) WHERE kind='work'")
+	if _, err := db.sqlite.writer.ExecContext(ctx, project, "p5", "a5", nil); err == nil {
+		t.Fatal("a duplicate project pair was stored")
+	} else if failure := sqliteError(err); failure == nil || failure.Constraint == "projects_one_import" {
+		t.Fatalf("An unrelated unique constraint was treated as an import conflict: %v", err)
+	}
+	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET kind='bogus' WHERE id='p1'"); err == nil {
+		t.Fatal("an unknown kind was stored")
+	}
+	if _, err := db.sqlite.writer.ExecContext(ctx, "UPDATE projects SET merge_target=NULL WHERE id='p4'"); err == nil {
+		t.Fatal("an import project without a merge target was stored")
 	}
 }

@@ -627,7 +627,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
       await page.getByRole('button', { name: 'Talk to a repository', ...exact }).click();
       await expect(page).toHaveURL(/#\/r\/infra$/);
-      await expect(page.getByRole('textbox', { name: 'First message', ...exact })).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Message', ...exact })).toBeVisible();
     } finally {
       await server.stop();
     }

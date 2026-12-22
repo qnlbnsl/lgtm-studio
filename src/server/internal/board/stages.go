@@ -252,8 +252,11 @@ type output struct {
 }
 
 // checkOutput returns a refusal when an agent's output of a move breaks its rule.
-func checkOutput(text string, link *string) error {
-	if !validText(text, maxOutputBytes) {
+func checkOutput(text string, link *string, limit int) error {
+	if !validText(text, limit) {
+		if limit == maxInventoryBytes {
+			return invalid("The import inventory allows 8,192 bytes. Use #1,#2 for screen positions or * for all screens on a Screen path: line.")
+		}
 		return invalid("A move's output must be text of at most 4,096 bytes.")
 	}
 	if link != nil && !validOutputURL(*link) {
@@ -273,7 +276,7 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 	if caller.ID != p.LeadID {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD, "Only the project lead moves the project.")
 	}
-	if err := checkOutput(req.GetOutput(), req.OutputUrl); err != nil {
+	if err := checkOutput(req.GetOutput(), req.OutputUrl, maxOutputBytes); err != nil {
 		return nil, err
 	}
 	stage, found, err := b.stageOrLateEntry(ctx, tx, p)
@@ -360,11 +363,7 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
 				}
 			}
-			if to.GetId() == "handover" || (to.GetId() == "delivery" && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE) {
-				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
-					return err
-				}
-			}
+			// Delivery verifies the assets. The lead ends the session with finish_import.
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -413,11 +412,13 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 	}
 	met, sentence, found := ownerMove(w, stage.PhaseID, toPhaseID, stage.facts())
 	if !found && p.Import && stage.PhaseID == "delivery" && toPhaseID == "handover" && workflow.Phase(w, "handover") != nil {
-		local, err := localImport(ctx, tx, p.ID)
-		if err != nil {
+		// A local destination retries its exact merge. A branch-only
+		// destination can keep the verified tip. GitHub must confirm its merge.
+		var github bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)", p.ID).Scan(&github); err != nil {
 			return "", err
 		}
-		met, found = local, local
+		met, found = !github, !github
 	}
 	switch {
 	case !found:

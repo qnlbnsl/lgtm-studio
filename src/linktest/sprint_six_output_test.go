@@ -67,9 +67,10 @@ func sprintSixAllRecords(t *testing.T, db *pgx.Conn) []sprintFiveSource {
 		t.Fatal("Could not read the tables of the server's database.")
 	}
 	var sources []sprintFiveSource
+	// Qualify the whole row because a table such as ui_regions can have a column named x.
 	for _, table := range tables {
 		text := scalar[string](t, db, fmt.Sprintf(
-			"SELECT coalesce(string_agg(row_to_json(x)::text, E'\\n'), '') FROM %s x", pgx.Identifier{table}.Sanitize()))
+			"SELECT coalesce(string_agg(row_to_json(x.*)::text, E'\\n'), '') FROM %s x", pgx.Identifier{table}.Sanitize()))
 		sources = append(sources, sprintFiveSource{"the table " + table, []byte(text)})
 	}
 	return sources

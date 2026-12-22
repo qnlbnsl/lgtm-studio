@@ -103,6 +103,7 @@ type fakeHub struct {
 	// answers RUNNING before it is done.
 	next     *linkv1.ArchitectureScan
 	progress int
+	preview  *lgtmv1.ArchitecturePreview
 	// hold keeps every scan running.
 	hold bool
 	// afterStart runs under the hub lock after the next start reply is built.
@@ -162,7 +163,7 @@ func (h *fakeHub) count(action string) int {
 }
 
 func (h *fakeHub) status(jobID string, scan *clientScan) *linkv1.ArchitectureScanStatus {
-	status := &linkv1.ArchitectureScanStatus{JobId: jobID, Revision: h.next.GetRevision()}
+	status := &linkv1.ArchitectureScanStatus{JobId: jobID, Revision: h.next.GetRevision(), Preview: h.preview}
 	switch {
 	case h.scanError != "":
 		status.State, status.Error = linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_FAILED, h.scanError
@@ -688,6 +689,14 @@ func (r *fakeReader) Connection(from, to string, _ uint32) (*lgtmv1.GetArchitect
 		return nil, graph.ErrNoItem
 	}
 	return &lgtmv1.GetArchitectureConnectionResponse{From: r.card(fromID), To: r.card(toID), Total: 1}, nil
+}
+
+func (r *fakeReader) Components(board *lgtmv1.ArchitectureBoard, paths []string) []*lgtmv1.ArchitectureComponentPlacement {
+	g, err := graph.Build(r.in)
+	if err != nil {
+		return nil
+	}
+	return g.Components(board, paths)
 }
 
 func (r *fakeReader) Search(query string, _ []lgtmv1.ArchitectureItemKind) *lgtmv1.SearchArchitectureResponse {

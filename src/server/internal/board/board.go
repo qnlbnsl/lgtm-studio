@@ -59,6 +59,7 @@ const (
 	maxPlanBytes        = 32 << 10
 	maxPlanPathBytes    = 1024
 	maxOutputBytes      = 4096
+	maxInventoryBytes   = 8192
 	maxOutputURLBytes   = 2048
 	maxTasksPerCall     = 16
 	maxTasksCallBytes   = 61_440
@@ -86,6 +87,8 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
+	registerSuites func(context.Context, *store.Tx, string, []string) error
+	beforeEdit     func(context.Context, machines.Querier, string, []string) (string, error)
 	importRounds   ImportRounds
 	importSettings func(context.Context, *store.Tx, string) error
 	deliverLocal   func(context.Context, *store.Tx, string, string) (bool, error)
@@ -104,6 +107,12 @@ func New(db *store.Store, registry *machines.Registry, workflows *workflow.Servi
 	return &Board{db: db, registry: registry, workflows: workflows}
 }
 
+// SetTaskExtras connects ordinary board tasks to both deferred import choices.
+func (b *Board) SetTaskExtras(register func(context.Context, *store.Tx, string, []string) error, beforeEdit func(context.Context, machines.Querier, string, []string) (string, error)) {
+	b.beforeEdit = beforeEdit
+	b.registerSuites = register
+}
+
 // SetLeadMessages installs the function that tells a lead what the owner changed. Call it once,
 // before the server serves. Without it, the lead is not told.
 func (b *Board) SetLeadMessages(tell LeadMessageFunc) { b.tellLead = tell }
@@ -117,8 +126,9 @@ func (b *Board) SetFixSprintMerge(merge func(context.Context, *store.Tx, string,
 // Refusal is a rule that an agent's call broke. The Teams part returns it as the refusal of the
 // tool call, with its kind and its one sentence.
 type Refusal struct {
-	Kind     linkv1.ToolRefusalKind
-	Sentence string
+	PreviewFailure *webv1.ImportPreviewFailure
+	Kind           linkv1.ToolRefusalKind
+	Sentence       string
 }
 
 func (r *Refusal) Error() string { return r.Sentence }
@@ -164,7 +174,7 @@ type Agent struct {
 // IsLead reports whether the agent is a lead: a project lead or a team lead.
 func (a Agent) IsLead() bool { return a.Role == "lead" || a.Role == roleTeamLead }
 
-// A chat can read the project team channel but takes no assignments or posts.
+// A chat takes no team assignments. Repository chats can address project leads directly.
 func (a Agent) isChat() bool {
 	return a.Role == "project_chat" || a.Role == "repository_chat" || a.Role == "global_chat"
 }

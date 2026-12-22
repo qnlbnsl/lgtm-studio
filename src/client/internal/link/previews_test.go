@@ -9,6 +9,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/previews"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 const testPreviewID = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
@@ -93,14 +94,17 @@ func TestPreviewReportsAreScreened(t *testing.T) {
 		return &linkv1.Event{HappenedAt: timestamppb.Now(), Report: &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{
 			PreviewId: testPreviewID, State: state, Error: detail}}}
 	}
-	screened, err := filter.screenRunnerReport(report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "token sk-preview-secret-value refused"))
+	failed := report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "token sk-preview-secret-value refused")
+	failed.GetPreviewObserved().FailureReason = web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED
+	screened, err := filter.screenRunnerReport(failed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := screened.GetPreviewObserved().GetError(); strings.Contains(text, "sk-preview-secret-value") || !strings.Contains(text, "refused") {
+	if text := screened.GetPreviewObserved().GetError(); screened.GetPreviewObserved().FailureReason != web.PreviewFailureReason_PREVIEW_FAILURE_REASON_EXITED || strings.Contains(text, "sk-preview-secret-value") || !strings.Contains(text, "refused") {
 		t.Fatalf("error %q", text)
 	}
 	for name, event := range map[string]*linkv1.Event{
+		"missing reason":        report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, "boom"),
 		"running with an error": report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "boom"),
 		"no state":              report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_UNSPECIFIED, ""),
 		"long error":            report(linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, strings.Repeat("e", 2049)),

@@ -6,6 +6,7 @@
 //
 // The calls of a project, a machine's agent limit, the status of the server and the generated commit message are here
 // too, so the screens call one module for everything that sprint B made real.
+import type { Project } from '../types';
 import { clone, create } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
@@ -209,6 +210,17 @@ export async function restoreProject(projectId: string): Promise<ProjectRecord |
 /** Deletes an archived project. It leaves every list through the watches' removed arms. */
 export async function deleteProject(projectId: string): Promise<void> {
   await change('delete:' + projectId, (scope, options) => scope.clients.projects.deleteProject({ projectId }, options));
+}
+
+/** The server resolves the recorded folder and starting revision from the project. */
+export function importExtrasInventory(projectId: string) {
+  return read((scope, options) => scope.clients.requests.getImportExtrasInventory({ projectId }, options));
+}
+
+/** A retry of an identical Finish reuses its request key. */
+export function finishImportExtras(projectId: string, extras: NonNullable<Project['importExtras']>) {
+  const decision = { projectId, extras };
+  return change('import-extras:' + JSON.stringify(decision), (scope, options) => scope.clients.requests.finishImportExtras(decision, options));
 }
 
 /** Changes the settings of a project. The other settings keep the values the server sent. */

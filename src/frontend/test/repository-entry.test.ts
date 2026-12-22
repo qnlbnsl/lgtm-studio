@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { RepositorySetupRead as Read, RepositorySetupResponseSchema } from '@lgtm/api/checkouts';
 import { expect, it } from 'vitest';
-import { repositoryEntry } from '../src/screens/repository-entry';
+import { repositoryEntry, startView } from '../src/screens/repository-entry';
 
 const head = 'a'.repeat(40);
 const missing = { head, branch: 'main', setupRead: Read.MISSING };
@@ -9,8 +9,9 @@ const saved = { ...missing, setupRead: Read.VALID, summary: 'A guide.' };
 const entry = (data: Parameters<typeof create<typeof RepositorySetupResponseSchema>>[1]) =>
   repositoryEntry(create(RepositorySetupResponseSchema, data));
 
-it('offers a survey only on a confirmed absence, independent of the source inventory', () => {
-  expect(entry({ inventory: { ...missing, settings: ['.lgtm/tests.json'], partial: true } }).kind).toBe('import');
+it('offers an import only on a confirmed absence, independent of the source inventory', () => {
+  expect(entry({ inventory: { ...missing, settings: ['.lgtm/tests.json'], partial: true }, directImport: true }).kind).toBe('import');
+  expect(entry({ inventory: missing }).kind).toBe('blocked');
   for (const setupRead of [Read.UNSPECIFIED, Read.INVALID, Read.UNSUPPORTED, Read.UNREADABLE, Read.NO_COMMIT, Read.VALID]) {
     expect(entry({ inventory: { ...missing, setupRead } }).kind).toBe('blocked');
   }
@@ -20,21 +21,34 @@ it('offers a survey only on a confirmed absence, independent of the source inven
   expect(entry({ inventory: missing, state: 'ready' }).kind).toBe('ready');
 });
 
-it('respects an active import, outstanding decision or saved setup', () => {
-  expect(entry({ activeImportProjectId: 'one', inventory: missing })).toEqual({ kind: 'active', project: 'one' });
-  expect(entry({ inventory: missing, proposalOpen: true }).kind).toBe('blocked');
+it('respects an active import or saved setup', () => {
+  expect(entry({ activeImportProjectId: 'one', inventory: missing })).toEqual({ kind: 'importing', project: 'one' });
   expect(entry({ inventory: saved, state: 'committed', commit: head }).kind).toBe('finish');
   expect(entry({ inventory: { ...saved, partial: true } })).toEqual({ kind: 'restore', summary: 'A guide.' });
   expect(entry({ inventory: saved, state: 'ready', commit: head }).kind).toBe('ready');
 });
 
-it('recovers a pending skip and restores full setup in preference to a remembered skip', () => {
-  const skipped = { directImport: true, state: 'ready', basicBase: head, basicBranch: 'main', inventory: missing };
-  expect(entry(skipped)).toEqual({ kind: 'basic', pending: true });
-  const complete = { ...skipped, commit: 'b'.repeat(40) };
-  expect(entry(complete)).toEqual({ kind: 'basic', pending: false });
-  expect(entry({ directImport: true, inventory: { ...saved, basicSetup: true } })).toEqual({ kind: 'basic', pending: false });
-  expect(entry({ ...complete, inventory: saved })).toEqual({ kind: 'restore', summary: saved.summary });
-  expect(entry({ ...complete, inventory: { ...missing, setupRead: Read.UNREADABLE } }).kind).toBe('blocked');
-  expect(entry({ ...complete, activeImportProjectId: 'one' })).toEqual({ kind: 'active', project: 'one' });
+it('reads an import that is recorded without a project as importing, never as new', () => {
+  expect(entry({ inventory: missing, state: 'importing', directImport: true })).toEqual({ kind: 'importing', project: '' });
+});
+
+it('keeps loading, failed, restorable, importing and imported scans apart', () => {
+  const data = (value: Parameters<typeof entry>[0]) => create(RepositorySetupResponseSchema, value);
+  expect(startView({ loading: true }).kind).toBe('loading');
+  expect(startView({ loading: false, error: 'No answer.' })).toEqual({ kind: 'failed', reason: 'No answer.' });
+  expect(startView({ loading: false }).kind).toBe('failed');
+  expect(startView({ loading: false, data: data({ inventory: { ...missing, head: '' } }) }).kind).toBe('failed');
+  expect(startView({ loading: false, data: data({ inventory: missing, directImport: true }) }).kind).toBe('new');
+  expect(startView({ loading: false, data: data({ inventory: saved }) }).kind).toBe('restore');
+  expect(startView({ loading: false, data: data({ inventory: missing, state: 'importing' }) })).toEqual({ kind: 'importing', project: '' });
+  expect(startView({ loading: false, data: data({ inventory: saved, state: 'ready', commit: head }) }).kind).toBe('imported');
+});
+
+it('offers Start importing for remaining work even after the repository is ready', () => {
+  for (const inventory of [missing, saved]) {
+    const data = create(RepositorySetupResponseSchema, { inventory, state: 'ready', resumableImportProjectId: 'first' });
+    expect(startView({ loading: false, data }).kind).toBe('resume');
+    data.activeImportProjectId = 'first';
+    expect(startView({ loading: false, data })).toEqual({ kind: 'importing', project: 'first' });
+  }
 });

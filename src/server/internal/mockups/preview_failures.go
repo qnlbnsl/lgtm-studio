@@ -1,12 +1,15 @@
 package mockups
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 )
 
 var errBusyBrowser = errors.New("The preview queue reached its wait limit. Report the capacity issue to the lead. Do not poll or mark the check as failed.")
@@ -15,6 +18,39 @@ const pausedMessage = "Studio paused preview checks for this turn after repeated
 
 func previewUnavailable(sentence string) *linkv1.CallToolResponse {
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, Sentence: sentence}}}
+}
+
+func previewBlocked(failure *web.ImportPreviewFailure) *linkv1.CallToolResponse {
+	reply := previewUnavailable(failure.Sentence)
+	reply.GetRefusal().PreviewFailure = failure
+	return reply
+}
+
+// Gate the interface work before dispatch. Keep live diagnostic checks available
+// so the caller can demonstrate recovery without changing a saved revision.
+func checkImportPreview(ctx context.Context, q querier, c caller, role string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	if c.kind != "import" {
+		return nil, nil
+	}
+	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_RecordMocks,
+		*linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_CaptureUiPage,
+		*linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow:
+	case *linkv1.CallToolRequest_Openpencil:
+		if req.GetOpenpencil().GetOperation() != "call" {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+	if role != "lead" && role != "team_lead" {
+		return toolRefusal(errDesignRole)
+	}
+	failure, err := previews.AssignmentFailure(ctx, q, c.projectID, c.agent)
+	if err != nil || failure == nil {
+		return nil, err
+	}
+	return previewBlocked(failure), nil
 }
 
 // Use only the browser's typed observation. Console messages and DOM text

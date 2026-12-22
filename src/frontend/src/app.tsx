@@ -1,5 +1,4 @@
 import { activityLabel, projectActivity, type Activity } from './project-activity';
-import { takeImport } from './server/import-navigation';
 import { pageHost } from './server/address';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
@@ -45,7 +44,8 @@ import { DesignTab, ServerDesignTab, seedMocks } from './screens/mocks';
 import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
-import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/center';
+import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
+import { ImportCenter, ImportSteps, importNavigation, isImportProject } from './screens/import-center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -240,10 +240,12 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
               },
             };
           };
-          const mainLink = live.on ? { to: home } : leadLink(null);
+          const importing = isImportProject(p);
+          const leadLabel = tx(importing ? 'import_center.lead' : 'app.project_tree.project_lead');
+          const mainLink = live.on || importing ? { to: home } : leadLink(null);
           const thread = inProject && route.parts[2] === 'conversation';
           const active = thread ? route.parts[3] || lead.id
-            : beside && !live.on ? (panel?.project === p.id ? panel.id : lead.id) : null;
+            : beside && !live.on && !importing ? (panel?.project === p.id ? panel.id : lead.id) : null;
           const projectSelected = inProject && (!popen || !active) && !['chat', 'team'].includes(route.parts[2]!);
           // On a server the project lead's own team is the lead's row. Each team of a team lead has a row of its own,
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
@@ -254,7 +256,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} {...(live.on ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} title={s.server.agentMode ? tx('app.project_tree.project_lead') + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              <TreeRow kind="agent" depth={2} {...(live.on || importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={s.server.agentMode ? leadLabel + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
               {s.server.agentMode && projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
                 current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
               {teams.map((t) => {
@@ -500,6 +502,7 @@ let leadColumnArrival: string | undefined;
 function openLeadColumn(s: State, projectId: string) {
   const project = s.projects.find((p) => p.id === projectId);
   if (!project) return;
+  if (isImportProject(project)) { go(`/p/${project.id}/conversation/${project.lead}`); return; }
   const path = `/p/${project.id}/${homeTab(s, project)}`;
   // An address without a view moves on to the project's first view, and the column stays open on that one.
   leadColumnArrival = path.replace(/\/$/, '');
@@ -633,6 +636,10 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
           : c.to ? <a class={c.cls} href={href(c.to)}>{c.label}</a> : <span class={c.cls}>{c.label}</span>}
       </>)}
     </nav>
+    {project && isImportProject(project) && (route.parts[2] || 'center') === 'center'
+      && project.importDiscovery?.some(part => part.part === 'architecture' && (part.state === 'mapped' || part.state === 'reused'))
+      && importNavigation(s, project, route.parts[3]).shown === 'products'
+      && <span class="badge success"><Icon name="circle-check" size={12} />{tx('import_center.discover.complete')}</span>}
     <Bell s={s} />
     <Slot name="topbar.connection" s={s} route={route} fallback={<Live s={s} />} />
   </header>;
@@ -710,7 +717,9 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   'message-board': { name: '', subs: [[], [ANY], ['post', ANY]] },
   terminal: { name: tx('app.command_center_navigation.the_terminal'), subs: [[]] },
 };
-const realView = (tab: string, rest: string[]) => {
+const realView = (tab: string, rest: string[], project: Project) => {
+  // The import shell owns step validation and replaces stale or inaccessible steps.
+  if (tab === 'center' && isImportProject(project) && rest.length === 1) return REAL_VIEWS.center;
   if (!Object.hasOwn(REAL_VIEWS, tab)) return null;
   const view = REAL_VIEWS[tab];
   return view.subs.some((sub) => sub.length === rest.length && sub.every((part, i) => part === ANY || part === rest[i])) ? view : null;
@@ -813,13 +822,36 @@ function RealProjectSettingsPages({ s, project, page }: { s: State; project: Pro
       : <NotConnected what={page === 'previews' ? tx('app.project_view.page_name.previews') : 'Settings'} />}
   </div>;
 }
+// The lead starts beside progress only. A manual toggle belongs to this step and
+// never changes the conversation preference shared by ordinary projects.
+function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
+  s: State; project: Project; path: string; tabs: TabItem[]; navigation: ReturnType<typeof importNavigation>; children: ComponentChildren;
+}) {
+  const [talk, setTalk] = useState(navigation.shown === 'import');
+  return <div class="workspace"><div class="view">
+    <ProjectShell s={s} project={project} path={path} flush talkOpen={talk} tabrow={
+      <nav class="tabrow ic-nav" aria-label={tx('app.project_view.project_views')}>
+        <button type="button" class="btn sm ghost tab-start" aria-pressed={talk} onClick={() => setTalk(!talk)}>
+          <Icon name="message-square" size={14} />{tx('import_center.lead')}
+        </button>
+        <Tabs tabs={tabs} current="center" base={`/p/${project.id}/`} />
+        <ImportSteps navigation={navigation} />
+      </nav>
+    }>{children}</ProjectShell>
+  </div></div>;
+}
+
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
+  // Closing the filter of the command center lasts until the owner leaves the project.
+  useEffect(() => () => resetFilter(), [project.id]);
   useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
+  const importing = isImportProject(project);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
   const real = !!s.server.agentMode;
-  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3)) : null;
+  const deliverables = importing && tab === 'deliverables' && !route.parts[3];
+  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3), project) : null;
   // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
   useStage(s, real ? project.id : null);
   // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
@@ -849,12 +881,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   }, [moved, project.id]);
   // The name of the page in the browser's tab and history.
   const pageName = (): string => {
+    if (deliverables) return tx('workflow.result.deliverables');
+    if (importing && tab === 'design' && p3 === 'architecture') return tx('import_center.map');
     if (real && !realPage) return tx('app.project_view.not_found');
+    if (tab === 'center' && importing) return tx('import_center.tab');
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || tx('app.project_page_titles.sprint');
     if (tab === 'task') return byId(s.tasks, p3)?.label || tx('app.project_page_titles.task');
     if (tab === 'team') { const tm = teamOf(s, p3!); return tm ? teamName(tm) : tx('app.project_page_titles.team'); }
     if (tab === 'chats') return tx('chats.tab');
-    if (tab === 'conversation') return chatName || tx('app.project_view.project_lead');
+    if (tab === 'conversation') return chatName || tx(importing ? 'import_center.lead' : 'app.project_view.project_lead');
     if (tab === 'agents') return tx('app.project_page_titles.agents');
     if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? tx('app.project_page_titles.reviews') : tx('app.project_page_titles.status');
     if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.settings');
@@ -871,14 +906,23 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const open = answerableRequests(s, { project: project.id }).length;
   const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
-  const tabs: TabItem[] = [
+  const tabs: TabItem[] = importing ? [
+    { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
+    { id: 'deliverables', label: tx('workflow.result.deliverables') },
+    { id: 'board', label: tx('app.project_navigation.board') },
+    { id: 'design/architecture', label: tx('import_center.map') },
+    { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
+    { id: 'files', label: tx('app.project_navigation.files') },
+    { id: 'git', label: tx('app.project_navigation.git') },
+    { id: 'settings', label: tx('app.project_navigation.settings') },
+  ] : [
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && (proposals || project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
+    !live.on && (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -918,16 +962,22 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !project.importRequestId ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = deliverables ? 'deliverables' : importing && tab === 'design' && p3 === 'architecture' ? 'design/architecture'
+    : real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !importing ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const wizard = current === 'center' && tab === 'center' && importing ? importNavigation(s, project, p3) : null;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
   const wantPanel = docked && s.prefs.panelOpen && !(narrow && s.ui?.panelAuto !== true);
   const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
   const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
-  if (realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
+  const leadChat = importing && tab === 'conversation' && !viewed && !lost && (!real || !!realPage);
+  if (leadChat || realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
     <div class="view">
       <nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
+        {importing && <a class="btn sm ghost tab-start" href={href(`/p/${project.id}/conversation`)} aria-current={leadChat ? 'page' : undefined}>
+          <Icon name="message-square" size={14} />{tx('import_center.lead')}
+        </a>}
         <Tabs tabs={tabs} current={tab === 'chats' ? tab : null} base={`/p/${project.id}/`} />
       </nav>
       <div class="view-body" style="overflow:hidden;display:flex;flex-direction:column">
@@ -939,11 +989,15 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   </div>;
   const serverDesign = !!realPage && tab === 'design' && (mockupsOffered() || browserAvailable() || mapsOffered());
   let body: ComponentChildren;
-  if (real) body = realPage && finishedPage ? <div class="wf" data-main>
+  // Import scope approval and review keep their own end-result address.
+  // The import project has a separate, empty Deliverables tab.
+  if (deliverables) body = <div class="page" data-main />;
+  else if (wizard) body = <ImportCenter s={s} project={project} navigation={wizard} />;
+  else if (real) body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
-    : realPage && project.importRequestId && tab === 'end-result' ? <EndResultView s={s} project={project} />
+    : realPage && importing && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -1036,12 +1090,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
   const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
-  const fill = !viewed && (flush || tab === 'conversation');
+  const fill = !viewed && (!!wizard || flush || tab === 'conversation');
   if (term) body = <div class="with-term">
     <div class={cx('wt-view', fill && 'fill')}>{body}</div>
     <TerminalPanel s={s} place={project} onClose={() => { if (tab === 'terminal') go(`/p/${project.id}/board`); }} />
   </div>;
   else body = withServerTerm(body, fill);
+  if (wizard) return <ImportWorkspace key={project.id + '/' + wizard.shown} s={s} project={project} path={route.path} tabs={tabs} navigation={wizard}>{body}</ImportWorkspace>;
   const focus = !!s.ui.focus && (tab === 'board' || tab === 'design' && p3 === 'architecture');
   if (real) {
     const home = current === 'end-result' && homeTab(s, project) === 'end-result';
@@ -1051,9 +1106,10 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     return <div class="workspace"><div class="view">
       <RealProjectShell s={s} lead={talkTo} column={column} route={route} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-        <TalkToggle s={s} home={home} locked={false} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
-        {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
+        <TalkToggle s={s} home={home} locked={false} {...(importing && { who: tx('import_center.lead') })} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
+        {!importing && !serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
+        {current === 'center' && <div class="tab-end not-phone"><ProjectWidgets s={s} project={project} /></div>}
       </nav>}>
         {body}
       </RealProjectShell>
@@ -1069,14 +1125,14 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     return <div class="workspace">
       <div class="view">
         <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-          <TalkToggle s={s} home={current === 'end-result' && homeTab(s, project) === 'end-result'} locked={!!otherAgent} who={otherAgent ? agentLabel(s, otherAgent, { withTeam: true }) : 'Project lead'} short={otherAgent ? otherAgent.name : 'Lead'} />
-          {!named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
+          <TalkToggle s={s} home={current === 'end-result' && homeTab(s, project) === 'end-result'} locked={!!otherAgent} who={otherAgent ? agentLabel(s, otherAgent, { withTeam: true }) : importing ? tx('import_center.lead') : 'Project lead'} short={otherAgent ? otherAgent.name : 'Lead'} />
+          {!importing && !named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
           <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
           <div class="tab-end not-phone">
-            {current === 'center' && !s.server.agentMode && <ProjectWidgets s={s} />}
-            <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
-              <Icon name="panel-right" size={15} />
-            </button>} />
+              {current === 'center' && <ProjectWidgets s={s} project={project} />}
+              <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
+                <Icon name="panel-right" size={15} />
+              </button>} />
           </div>
         </nav>}>
           {body}
@@ -1129,17 +1185,6 @@ function App() {
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
   const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
-  useEffect(() => {
-    const scope = repositoryReady && server.captureSession();
-    if (!scope) return;
-    const id = takeImport(scope, s.projects, location.hash);
-    if (id) {
-      // Arrive with the requirements visible. On a wide screen the lead sits alongside them.
-      showView();
-      if (!matchMedia('(max-width: 1100px)').matches) act.setPref('panelOpen', true);
-      go('/p/' + encodeURIComponent(id) + '/end-result');
-    }
-  });
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
     setDrawer(false);

@@ -60,7 +60,7 @@ test('the website shows checkout work, a recorded flow and Command center eviden
 
   await page.goto(`/#${root}/center`);
   await expect(page.getByRole('region', { name: 'Checks', ...exact })).toContainText('Passed');
-  await expect(page.getByRole('region', { name: 'Usage', ...exact })).toContainText('12K');
+  await expect(page.getByRole('region', { name: 'Usage by project', ...exact })).toContainText('12K');
   await page.getByRole('region', { name: 'Recent commits', ...exact }).getByRole('link', { name: /^Fixture/ }).click();
   await expect(page.getByRole('heading', { name: 'Fixture', ...exact })).toBeVisible();
 

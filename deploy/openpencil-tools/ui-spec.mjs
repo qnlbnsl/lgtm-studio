@@ -1,0 +1,235 @@
+import { createHash } from 'node:crypto';
+import { toJsx } from './jsx.mjs';
+
+const property = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+function valid(condition) {
+  if (!condition) throw Error('The captured interface tree is invalid.');
+}
+
+// The page supplies data only. In particular the raw SVG and the property
+// names that enter JSX cannot contain handlers, URLs or expressions.
+function vector(markup) {
+  valid(typeof markup === 'string' && /^<svg\s/.test(markup) && !/[{}]/.test(markup));
+  const tags = markup.replace(/<\/?(?:svg|path|g|circle|ellipse|line|polygon|polyline|rect|defs|clipPath|mask|linearGradient|radialGradient|stop)(?:\s+[\w-]+="[^"<>]*")*\s*\/?>/g, '');
+  valid(!tags.trim() && !/\son\w+=|\shref=|url\((?!#)/i.test(markup));
+}
+
+export function renderSpec(job, masterNames) {
+  const { script, spec } = job.Capture;
+  const defaults = new Map((script.defaults || []).map(v => [v.property, v.value ?? '']));
+  const images = [];
+  const placements = [];
+  let count = 0;
+  function visit(n, depth) {
+    valid(depth < 96 && ++count <= 12000 && ['frame','text','svg','image','instance'].includes(n.t));
+    for (const v of [n.w,n.h,n.x,n.y,n.size,n.weight,n.lh,n.ls,n.opacity,n.rotate,n.layout?.gap,
+      ...Object.values(n.border?.w || {}), ...(n.radius || [])]) {
+      if (v != null) valid(Number.isFinite(v) && Math.abs(v) <= 1e6);
+    }
+    valid(typeof n.name === 'string' && n.w >= 0 && n.h >= 0);
+    if (n.t === 'svg') vector(n.markup);
+    if (n.t === 'text') {
+      for (const [k,v] of Object.entries(n.features || {})) valid(/^\w{4}$/.test(k) && typeof v === 'boolean');
+      valid(typeof n.text === 'string');
+      if (n.prop && defaults.has(n.prop)) {
+        valid(property.test(n.prop));
+        n.text = defaults.get(n.prop);
+        defaults.delete(n.prop);
+      } else delete n.prop;
+    }
+    if (n.t === 'instance') {
+      valid(masterNames.has(n.of));
+      const values = Object.entries(n.text || {});
+      valid(values.every(([k,v]) => property.test(k) && typeof v === 'string'));
+      valid(script.instances.some(i => i.key === n.of && (i.overrides || []).length === values.length &&
+        (i.overrides || []).every(t => n.text[t.property] === (t.value ?? ''))));
+      placements.push(n.of);
+      n.of = masterNames.get(n.of);
+      n.name = n.of;
+      delete n.variant;
+    }
+    const image = n.image || n.src?.replace(/^data:image\/png;base64,/, '');
+    if (image) {
+      valid(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(image));
+      const marker = 'import-image-' + job.Key + '-' + count;
+      images.push({ marker, name: n.name, data: image });
+      n.name = marker;
+    }
+    for (const child of n.children || []) visit(child,depth+1);
+  }
+  let root = structuredClone(spec);
+  visit(root,0);
+  valid(!defaults.size && (script.instances || []).every(i => placements.includes(i.key)));
+  if (root.t !== 'frame' || root.image) root = { t:'frame', w:root.w, h:root.h, children:[root] };
+  Object.assign(root,{ name: job.Name + ' [' + job.Key.slice(0,12) + ']', x:0, y:0 });
+  let jsx = toJsx(root);
+  if (job.Kind === 'component') jsx = jsx.replace(/^<Frame /,'<Component ').replace(/<\/Frame>$/,'</Component>');
+  return { jsx, images, placements };
+}
+
+// A first save may be present even when Studio lost the machine reply.
+// A nested layer or a different kind of node cannot stand in for the item.
+export function importedRoot(graph, job) {
+  const recorded = graph.getNode(job.Node);
+  if (job.Action !== 'capture') return recorded;
+  // A new file may reuse the old numeric ID for another imported item.
+  const otherKey = recorded?.name?.match(/ \[([0-9a-f]{12})\]$/)?.[1];
+  if (recorded && (otherKey===job.Key.slice(0,12) ||
+      (!otherKey && graph.getNode(recorded.parentId)?.type === 'CANVAS'))) return recorded;
+  const type = job.Kind === 'component' ? 'COMPONENT' : 'FRAME';
+  const name = job.Name + ' [' + job.Key.slice(0,12) + ']';
+  const matches = [...graph.nodes.values()].filter(n => n.type === type && n.name === name &&
+    graph.getNode(n.parentId)?.type === 'CANVAS');
+  if (matches.length > 1) throw Error('Several top-level layers have this import key.');
+  return matches[0];
+}
+
+export function snapshot(graph, root) {
+  const hash = createHash('sha256');
+  function visit(node) {
+    // Ignore serialization bookkeeping, but keep source prototype actions.
+    const { source, ...props } = node;
+    // A reopened instance expands the current master. Only its own
+    // properties, overrides and prototype actions belong to this screen.
+    if (node.type === 'INSTANCE') {
+      delete props.childIds;
+      const state = node.instanceOverrides;
+      if (state) {
+        // The reader links every expanded child to its master layer, even
+        // without edits. Use that link to identify real overrides across
+        // reopens, where the expanded child IDs can change.
+        const descendants = [];
+        for (const [id,fields] of state.descendants) {
+          if (!fields.size || (fields.size === 1 && fields.has('sourceComponentId'))) continue;
+          const layer = fields.get('sourceComponentId') ?? graph.getNode(id)?.componentId ?? id;
+          descendants.push([layer,fields]);
+        }
+        descendants.sort(([a],[b])=>String(a).localeCompare(String(b)));
+        props.instanceOverrides = { self:state.self, descendants };
+      }
+    }
+    hash.update(JSON.stringify([props, source?.fig?.rawNodeFields?.prototypeInteractions], (_, value) => {
+      if (value instanceof Map) return [...value].sort(([a],[b])=>String(a).localeCompare(String(b)));
+      if (!value || typeof value !== 'object' || Array.isArray(value) || ArrayBuffer.isView(value)) return value;
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
+    }));
+    if (node.type !== 'INSTANCE') graph.getChildren(node.id).forEach(visit);
+  }
+  visit(root);
+  return hash.digest('hex');
+}
+
+export function instances(graph, root, masters) {
+  const keys = new Map(Object.entries(masters).map(([key,id]) => [id,key]));
+  const result = [];
+  function visit(n) {
+    if (n.type === 'INSTANCE') result.push({ key:keys.get(n.componentId) || '', node_id:n.id });
+    else graph.getChildren(n.id).forEach(visit);
+  }
+  visit(root);
+  return result;
+}
+
+// Removing a recorded link only needs its source on this screen. A
+// recreated master can leave that instance pointing at the previous ID.
+export function flowSource(graph,root,job) {
+  return instances(graph,root,job.Masters).some(p =>
+    p.node_id===job.Flow.instance_id && (job.Flow.remove || !!p.key));
+}
+
+// Reuse the existing root and matching instance identities so other frames
+// can still point to them. A changed linked placement needs an explicit edit.
+export function replaceTree(graph, old, fresh, links) {
+  const pairs = new Map();
+  const children = n => graph.getChildren(n.id);
+  const compatible = (a,b) => a.type === b.type && a.componentId === b.componentId;
+  function match(a,b) {
+    if (!compatible(a,b)) throw Error('The imported root changed type.');
+    pairs.set(b.id,a);
+    const previous = new Set(children(a));
+    // Inserting a sibling must not move an existing interaction to it.
+    // Match named placements before falling back to a renamed layer.
+    const pending = new Set(children(b));
+    for (const exact of [true,false]) {
+      for (const child of pending) {
+        const prior = [...previous].find(n => compatible(n,child) && (!exact || n.name === child.name));
+        if (!prior) continue;
+        previous.delete(prior);
+        pending.delete(child);
+        match(prior,child);
+      }
+    }
+  }
+  match(old,fresh);
+  const retained = new Set([...pairs.values()].map(n => n.id));
+  if (Object.keys(links).some(id => !retained.has(id))) throw Error('A linked placement changed.');
+  const discard = new Set(pairs.keys());
+  function collect(n) {
+    if (!retained.has(n.id)) discard.add(n.id);
+    children(n).forEach(collect);
+  }
+  collect(old);
+  // Resolve all identities before rewriting any parent. Retain the original
+  // layer's source record, including links and the persistent file identity.
+  const remap = id => pairs.get(id)?.id ?? id;
+  // JSX allocates new property IDs on every render. Existing instances assign
+  // values by ID, and the fig writer drops assignments with no definition.
+  // Keep the IDs for matching properties, including on newly bound layers.
+  const propertyIds = new Map();
+  for (const def of fresh.componentPropertyDefinitions ?? []) {
+    const prior = old.componentPropertyDefinitions.find(p => p.name === def.name && p.type === def.type);
+    if (prior) propertyIds.set(def.id,prior.id);
+  }
+  function transfer(n,parentId) {
+    const id = remap(n.id);
+    const childIds = children(n).map(child => transfer(child,id));
+    const { source, id: ignored, ...properties } = n;
+    for (const field of ['componentId','mainComponentId','sourceNodeId','instanceOf']) {
+      if (properties[field]) properties[field] = remap(properties[field]);
+    }
+    if (n === fresh && propertyIds.size) {
+      properties.componentPropertyDefinitions = n.componentPropertyDefinitions.map(def =>
+        ({...def,id:propertyIds.get(def.id) ?? def.id}));
+    }
+    if (propertyIds.size && n.componentPropertyReferences?.length) {
+      properties.componentPropertyReferences = n.componentPropertyReferences.map(ref =>
+        ({...ref,propertyId:propertyIds.get(ref.propertyId) ?? ref.propertyId}));
+    }
+    if (properties.instanceOverrides) {
+      const state = properties.instanceOverrides;
+      properties.instanceOverrides = { ...state,
+        descendants:new Map([...state.descendants].map(([key,fields])=>[remap(key),fields])) };
+    }
+    graph.updateNode(id,{ ...properties, childIds, parentId });
+    return id;
+  }
+  transfer(fresh,old.parentId);
+  const page = graph.getNode(fresh.parentId);
+  graph.updateNode(page.id,{ childIds:page.childIds.filter(id => id !== fresh.id) });
+  // Only detached nodes remain. Never recursively delete a subtree that
+  // now includes live children moved to the retained parent.
+  for (const id of discard) graph.updateNode(id,{ childIds:[] });
+  for (const id of discard) graph.nodes.delete(id);
+}
+
+// Compare local coordinates in each parent, independent of image similarity.
+// The generated vector paths and expanded instance children are implementation
+// details. Their containing boxes are the captured elements.
+export function placementMatches(graph,root,job) {
+  const expected = job.Kind==='component' ? 'COMPONENT' : 'FRAME';
+  const spec = job.Capture.spec;
+  const tree = spec.t==='frame' && !spec.image ? spec : {t:'frame',w:spec.w,h:spec.h,children:[spec]};
+  function matches(n,s,top=false) {
+    const kind = top ? expected : ({text:'TEXT',instance:'INSTANCE'})[s.t] || 'FRAME';
+    if (!n || n.type!==kind) return false;
+    const near = (x,y) => Math.abs(x-y)<=1;
+    if (!top && (!near(n.x,s.x)||!near(n.y,s.y))) return false;
+    const width = s.t==='text' && !s.trunc && ['center','right','end'].includes(s.align) ? Math.ceil(s.w)+4 : s.w;
+    if (!near(n.width,width) || !near(n.height,s.h)) return false;
+    if (s.t==='instance') return n.componentId===job.Masters[s.of];
+    if (s.t==='svg') return graph.getChildren(n.id).length>0;
+    const children = graph.getChildren(n.id);
+    return children.length===(s.children||[]).length && children.every((child,i)=>matches(child,s.children[i]));
+  }
+  return matches(root,tree,true);
+}

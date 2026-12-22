@@ -77,7 +77,8 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	}
 
 	source, destination = "", "lgtm-studio-import"
-	binding = &linkv1.VerifiedImportPush{Repository: "owner/project", BaseBranch: "main", BaseCommit: first, VerifiedCommit: second}
+	const replacement = "0190a000-0000-7000-8000-000000000001"
+	binding = &linkv1.VerifiedImportPush{ReplacementProjectId: replacement, Repository: "owner/project", BaseBranch: "main", BaseCommit: first, VerifiedCommit: second}
 	verifiedID := dispatch()
 	data := storetest.Scalar[[]byte](t, f.obs, "SELECT payload FROM link_commands WHERE id = $1", verifiedID)
 	var verified linkv1.Command
@@ -86,7 +87,7 @@ UPDATE link_commands SET sent_stream_id = $2, attempt = 1, dispatched = true WHE
 	}
 	if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		command, branch, err := PendingPushBranch(ctx, tx, machine.ID, folder)
-		if command != verifiedID || branch != destination {
+		if command != verifiedID || branch != destination+"-"+replacement {
 			t.Fatalf("Unbound import credentials: %q %q %v", command, branch, err)
 		}
 		return err

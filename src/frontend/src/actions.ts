@@ -236,7 +236,7 @@ function setLevelOnServer(agentId: Id, mode: string): Promise<boolean> | undefin
 }
 
 // ---- requests ------------------------------------------------------------------
-export function answerRequest(requestId: Id, optionId: string | null, text?: string): unknown {
+export function answerRequest(requestId: Id, optionId: string | null, text?: string, sampleChoice?: { ids: string[]; ownText?: string }): unknown {
   if (S().server.agentMode) return answerOnServer(requestId, (record) => readAnswer(record, optionId, text));
   if (live.on && S().worktrees?.some((w) => w.review?.id === requestId)) return liveGit.answerReview(requestId, optionId!);
   if (live.on) return chat.answerRequest(requestId, optionId, text);
@@ -253,6 +253,10 @@ export function answerRequest(requestId: Id, optionId: string | null, text?: str
   else engine.call('resume', { agentId: r.agent });
   update((st) => {
     r.status = 'answered'; r.answer = answer; r.answeredAt = Date.now();
+    if (r.importChoice === 'products') {
+      r.answerOptionIds = sampleChoice?.ids ?? (opt ? [opt.id] : []);
+      r.answerOwnText = sampleChoice ? sampleChoice.ownText : text;
+    }
     const task = r.task && byId(st.tasks, r.task);
     if (task && task.state === 'blocked') {
       task.state = 'active'; task.blockedBy = null;
@@ -328,7 +332,7 @@ export function createProject({ repo, goal, machine, subscription, newRepo, lead
   let repoId = repo;
   if (newRepo) {
     repoId = slug(newRepo);
-    update((st) => { st.repos.push({ id: repoId, name: repoId, prefix: sampleIdentifiers.trackRepository(repoId), main: 'main', remote: null, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
+    update((st) => { st.repos.push({ id: repoId, name: repoId, prefix: sampleIdentifiers.trackRepository(repoId), main: 'main', remote: null, sampleImport: { state: 'new' }, folders: { [machine]: `${byId(st.machines, machine)!.workspace}/${repoId}` } }); });
   }
   const id = uid('p');
   const r = byId(S().repos, repoId)!;

@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -26,7 +27,7 @@ func (s *Service) DeliverLocal(ctx context.Context, tx *store.Tx, project, head 
 	if err != nil {
 		return false, err
 	}
-	if !validCommit(base) || !validCommit(head) || source != "lgtm-studio-import" || branch == "" {
+	if !validCommit(base) || !validCommit(head) || (source != importdestination.Branch && source != importdestination.LocalBranch(project)) || branch == "" {
 		return false, nil
 	}
 	setup := &linkv1.CommitSetup{Head: base, ImportBranch: source, LocalTargetBranch: branch, LocalImportCommit: head}

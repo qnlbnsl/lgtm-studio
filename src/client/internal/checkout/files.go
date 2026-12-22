@@ -386,6 +386,18 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 		}
 	}
 	name := request.GetPath()
+	if design && len(request.BaseSha256) == 0 {
+		// An import can recreate a missing drawing at its registered path. Link the
+		// flushed temporary file without replacing a concurrent editor save.
+		if path.Ext(name) != ".fig" || len(text) == 0 {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadPath)
+		}
+		if err := c.saveFile(name, text, 0644, true); err != nil {
+			return nil, err
+		}
+		written := sha256.Sum256(text)
+		return &linkv1.WriteFileReply{Sha256: written[:]}, nil
+	}
 	info, err := c.statPath(name)
 	if err != nil {
 		return nil, err
@@ -413,6 +425,10 @@ func (c *Checkout) WriteFile(request *linkv1.WriteFile, text []byte) (*linkv1.Wr
 
 // replace writes data into a temporary file beside name, flushes it, and renames it over name.
 func (c *Checkout) replace(name string, data []byte, mode fs.FileMode) error {
+	return c.saveFile(name, data, mode, false)
+}
+
+func (c *Checkout) saveFile(name string, data []byte, mode fs.FileMode, create bool) error {
 	folder := pathParent(name)
 	temp := tempName(name)
 	file, err := c.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -438,7 +454,16 @@ func (c *Checkout) replace(name string, data []byte, mode fs.FileMode) error {
 		_ = c.root.Remove(temp)
 		return fileError(err)
 	}
-	if err := c.root.Rename(temp, name); err != nil {
+	if create {
+		err := c.root.Link(temp, name)
+		_ = c.root.Remove(temp)
+		if errors.Is(err, fs.ErrExist) {
+			return refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_CHANGED, detailChanged)
+		}
+		if err != nil {
+			return fileError(err)
+		}
+	} else if err := c.root.Rename(temp, name); err != nil {
 		_ = c.root.Remove(temp)
 		return fileError(err)
 	}

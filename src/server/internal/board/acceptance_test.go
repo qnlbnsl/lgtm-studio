@@ -51,6 +51,53 @@ func TestTaskNeedsAllAssignedChecks(t *testing.T) {
 	}
 }
 
+func TestSQLiteImportDrawingTargets(t *testing.T) {
+	t.Parallel()
+	const original = "- [design:app.fig] The original opens unchanged."
+	const edit = "- [design-edit:app.fig] The drawing includes the new states."
+	for _, draft := range []struct{ old, next string }{
+		{"- [design:*] The source is recorded.", edit},
+		{original, edit}, {edit, original},
+	} {
+		if got := preserveRegistration(draft.old, draft.next); got != draft.next {
+			t.Fatalf("Expected only the revised drawing target, got %s", got)
+		}
+	}
+	if got := preserveRegistration(edit, "The drawing includes all states."); !strings.Contains(got, "[design-edit:app.fig]") {
+		t.Fatal("A prose refinement dropped the planned edit", got)
+	}
+	f := personalWorkflow(t)
+	f.write("verify drawing targets", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE design_file_revisions(repository_id text, revision int, record bytea, design_path text)"); err != nil {
+			return err
+		}
+		for i, file := range []string{"other.fig", "app.fig"} {
+			raw, err := proto.Marshal(&linkv1.RecordDesignRequest{File: file})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',$1,$2,$3)", i+1, raw, file); err != nil {
+				return err
+			}
+			for _, goal := range []string{original, edit} {
+				checks := acceptance.Checks("s", goal, "")
+				problem, err := validateImportRecords(ctx, tx, "p1", checks)
+				if err != nil || (problem == "") != (file == "app.fig") {
+					t.Fatalf("%s with %s: %q %v", goal, file, problem, err)
+				}
+				var brief strings.Builder
+				if _, err := snapshotWithEvidence(ctx, tx, "p1", "", checks, "", &brief); err != nil {
+					return err
+				}
+				if strings.Contains(brief.String(), "other.fig") || strings.Contains(brief.String(), "app.fig") != (file == "app.fig") {
+					t.Fatalf("Wrong drawing in the review for %s: %s", goal, brief.String())
+				}
+			}
+		}
+		return nil
+	})
+}
+
 func TestImportIndependentInventory(t *testing.T) {
 	t.Parallel()
 	checks := acceptance.Checks("sprint/37", strings.Repeat("- An agreed screen\n", 37), "")
@@ -61,7 +108,7 @@ func TestImportIndependentInventory(t *testing.T) {
 	f := newFixture(t)
 	f.write("check the actual records", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE mockup_revisions(scope text,revision int,record bytea);
-    CREATE TABLE design_file_revisions(repository_id text, revision int,record bytea);
+    CREATE TABLE design_file_revisions(repository_id text, revision int,record bytea,design_path text);
     CREATE TABLE test_definitions(repository_id text,sha256 bytea);
     CREATE TABLE test_repository_presets(repository_id text,sha256 bytea);
     CREATE TABLE test_runs(id text,project_id text, repository_id text,tree_id text,definition_sha256 bytea,class text,state text,finished_at timestamptz,definition_differs boolean DEFAULT false);
@@ -100,7 +147,7 @@ func TestImportIndependentInventory(t *testing.T) {
 		assert("[design:*] Import", false)
 		assert("[design:file.fig] Import", false)
 		design, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "file.fig"})
-		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1)", design); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1,'file.fig')", design); err != nil {
 			return err
 		}
 		assert("[design:*] Import", true)
@@ -126,6 +173,14 @@ func TestImportIndependentInventory(t *testing.T) {
 		plain, err := importSnapshot(ctx, tx, "p1", "", tagged, "")
 		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") || !strings.Contains(reviewRecordInstructions(records.String()), "verify_design") {
 			t.Fatal(records.String(), err)
+		}
+		original, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "original.pen"})
+		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',2,$1,'original.pen')", original); err != nil {
+			return err
+		}
+		assert("- [design:file.fig] Capture\n- [design:original.pen] Import", true)
+		if later, err := importSnapshot(ctx, tx, "p1", "", tagged, ""); err != nil || later != digest {
+			t.Fatal("unrelated design changed the review", err)
 		}
 		assert("[screen:home] Capture", true)
 		assert("[screen:settings] Capture", false)

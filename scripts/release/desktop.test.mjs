@@ -203,13 +203,21 @@ test('Debian packaging checks the unpacked runtime and withholds a mismatched bu
   writeFileSync(join(dist, 'chrome-sandbox'), 'fixture');
   writeFileSync(join(dist, 'electron'), `#!/bin/sh\ntest "$ELECTRON_RUN_AS_NODE" = 1 && echo x64/${electron}\n`);
   chmodSync(join(dist, 'electron'), 0o755);
-  const build = () => execFileSync('/bin/sh', ['-c', 'umask 077; exec "$@"', 'build', process.execPath, join(work, script), ...args], { stdio: 'pipe' });
+  const npm = join(work, 'npm');
+  writeFileSync(npm, `#!/bin/sh
+set -eu
+test "$1" = install && test "$2" = --prefix && test "$8" = @playwright/test@1.64.1
+mkdir -p "$3/node_modules/playwright"
+echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env.PLAYWRIGHT_BROWSERS_PATH) process.exit(1)' > "$3/node_modules/playwright/cli.js"
+`, {mode:0o755});
+  const build = () => execFileSync('/bin/sh', ['-c', 'umask 077; exec "$@"', 'build', process.execPath, join(work, script), ...args], { stdio: 'pipe', env: { ...process.env, PATH: work + ':' + process.env.PATH } });
   build();
   const artifact = join(output, 'LGTM-Studio-linux-amd64.deb');
   assert.equal(execFileSync('dpkg-deb', ['-f', artifact, 'Version'], { encoding: 'utf8' }).trim(), '1.2.3');
   const unpacked = join(work, 'unpacked');
   execFileSync('dpkg-deb', ['-x', artifact, unpacked]);
   assert.equal(lstatSync(join(unpacked, 'opt/lgtm-studio/chrome-sandbox')).mode & 0o7777, 0o4755);
+  assert.ok(existsSync(join(unpacked, 'opt/lgtm-studio/resources/bin/lgtm-ui/node_modules/playwright/cli.js')));
   rmSync(artifact);
   writeFileSync(join(input, 'bin/lgtm-client'), '#!/bin/sh\necho 9.9.9\n');
   assert.throws(build, /Wrong installed client version/);
@@ -229,7 +237,7 @@ test('macOS publication requires Apple acceptance and signs the native downloads
     const build = () => buildMac({
       work, artifact: join(work, 'test.dmg'), version: '1.2.3', publish, electron: work,
       credentials: { APPLE_TEAM_ID: 'TEAM', MAC_CERTIFICATE_BASE64: 'dGVzdA==' },
-      stage() {},
+      stage(_,resources) { mkdirSync(join(resources, 'bin/lgtm-ui/browsers'), {recursive:true}); },
       verify() { calls.push(['verified']); },
       run(command, args) {
         calls.push([command, ...args]);
@@ -264,6 +272,7 @@ test('macOS publication requires Apple acceptance and signs the native downloads
       assert.equal(call.includes('runtime'), publish && !call.at(-1).endsWith('.dmg'));
     }
     const signed = signatures.map(call => call.at(-1));
+    assert.ok(signed.some(file => file.endsWith('lgtm-ui/node')));
     assert.equal(signed.filter(file => file.includes('client-downloads')).length, 2);
     assert.ok(signed.some(file => file.endsWith('lgtm-client-darwin-arm64')));
     assert.ok(signed.some(file => file.endsWith('lgtm-act-darwin-arm64')));

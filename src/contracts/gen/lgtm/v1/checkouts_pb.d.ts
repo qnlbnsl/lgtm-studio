@@ -2195,6 +2195,42 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
    * @generated from field: repeated string dependencies = 5;
    */
   dependencies: string[];
+
+  /**
+   * Test cases found by a bounded pattern count over the sampled test files.
+   *
+   * @generated from field: uint32 tests = 6;
+   */
+  tests: number;
+
+  /**
+   * Files that look like screens, such as a page or a view of a user interface framework.
+   *
+   * @generated from field: uint32 screens = 7;
+   */
+  screens: number;
+
+  /**
+   * True when the scan could not read every test file or screen candidate of the component. Its counts are then
+   * a lower bound, and the component has no estimate for tests or screens, which differs from a measured zero.
+   *
+   * @generated from field: bool counts_partial = 8;
+   */
+  countsPartial: boolean;
+
+  /**
+   * At least one tracked, non-test view file supplies interface components, even without routes.
+   *
+   * @generated from field: bool has_interface_components = 9;
+   */
+  hasInterfaceComponents: boolean;
+
+  /**
+   * Tracked folders inside this group. Their counts are already included above.
+   *
+   * @generated from field: repeated lgtm.v1.ImportSubpath subpaths = 10;
+   */
+  subpaths: ImportSubpath[];
 };
 
 /**
@@ -2202,6 +2238,53 @@ export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureCompone
  * Use `create(ArchitectureComponentSchema)` to create a new message.
  */
 export declare const ArchitectureComponentSchema: GenMessage<ArchitectureComponent>;
+
+/**
+ * The elapsed time of one part, as a wide range. Tests and the user interface have one entry for each component.
+ *
+ * @generated from message lgtm.v1.ImportPartEstimate
+ */
+export declare type ImportPartEstimate = Message<"lgtm.v1.ImportPartEstimate"> & {
+  /**
+   * @generated from field: lgtm.v1.ImportPart part = 1;
+   */
+  part: ImportPart;
+
+  /**
+   * The component that the entry covers. Empty for a part of the whole repository.
+   *
+   * @generated from field: string component = 2;
+   */
+  component: string;
+
+  /**
+   * What the range was multiplied from: files, tests or screens. Zero for a fixed part.
+   *
+   * @generated from field: uint32 count = 3;
+   */
+  count: number;
+
+  /**
+   * @generated from field: uint32 minutes_low = 4;
+   */
+  minutesLow: number;
+
+  /**
+   * @generated from field: uint32 minutes_high = 5;
+   */
+  minutesHigh: number;
+
+  /**
+   * @generated from field: lgtm.v1.ImportComplexity complexity = 6;
+   */
+  complexity: ImportComplexity;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportPartEstimate.
+ * Use `create(ImportPartEstimateSchema)` to create a new message.
+ */
+export declare const ImportPartEstimateSchema: GenMessage<ImportPartEstimate>;
 
 /**
  * A bounded, data-only view of the selected checkout.
@@ -2297,12 +2380,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
   setupRead: RepositorySetupRead;
 
   /**
-   * @generated from field: bool basic_setup = 18;
-   */
-  basicSetup: boolean;
-
-  /**
-   * True when the client supports the isolated basic setup operation.
+   * True when the client supports the isolated import branch.
    *
    * @generated from field: bool isolated_setup = 19;
    */
@@ -2363,6 +2441,25 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: bytes asset_index = 27;
    */
   assetIndex: Uint8Array;
+
+  /**
+   * Test cases found by the scan, and screens found by the architecture analyzers, summed over all components.
+   *
+   * @generated from field: uint32 tests = 28;
+   */
+  tests: number;
+
+  /**
+   * @generated from field: uint32 screen_files = 29;
+   */
+  screenFiles: number;
+
+  /**
+   * Set by the server on a reply to the website. The client does not send it.
+   *
+   * @generated from field: repeated lgtm.v1.ImportPartEstimate estimates = 30;
+   */
+  estimates: ImportPartEstimate[];
 };
 
 /**
@@ -2403,7 +2500,7 @@ export declare type ImportLeadChoice = Message<"lgtm.v1.ImportLeadChoice"> & {
 export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
 
 /**
- * Empty action scans. All changes including start_import and skip_import require an owner request key.
+ * Empty action scans. All changes including start_import require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */
@@ -2458,13 +2555,6 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   importLead?: ImportLeadChoice | undefined;
 
   /**
-   * A later start must acknowledge the basic commit observed in this invitation.
-   *
-   * @generated from field: string expected_basic_commit = 10;
-   */
-  expectedBasicCommit: string;
-
-  /**
    * The invitation showed the local base and explained delivery after review.
    *
    * @generated from field: bool merge_local_import = 11;
@@ -2479,25 +2569,18 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
   expectedImportRepository: string;
 
   /**
-   * The invitation disclosed a basic push. Merging needs a separate decision.
-   *
-   * @generated from field: string basic_destination = 13;
-   */
-  basicDestination: string;
-
-  /**
-   * The exact published tip shown for a basic merge or handoff.
-   *
-   * @generated from field: string expected_basic_remote = 14;
-   */
-  expectedBasicRemote: string;
-
-  /**
    * Explicit owner selection for a follow-up on a configured checkout.
    *
    * @generated from field: repeated string import_parts = 15;
    */
   importParts: string[];
+
+  /**
+   * A restart must still refer to the same unfinished project.
+   *
+   * @generated from field: string resume_import_project_id = 16;
+   */
+  resumeImportProjectId: string;
 };
 
 /**
@@ -2560,46 +2643,16 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
   activeImportProjectId: string;
 
   /**
-   * @generated from field: bool proposal_open = 10;
-   */
-  proposalOpen: boolean;
-
-  /**
    * @generated from field: bool direct_import = 11;
    */
   directImport: boolean;
 
   /**
-   * @generated from field: string basic_base = 12;
-   */
-  basicBase: string;
-
-  /**
-   * @generated from field: string basic_branch = 13;
-   */
-  basicBranch: string;
-
-  /**
-   * A basic setup can be pushing, blocked, published, manual, merging or merged.
+   * Partial or Needs refresh on this checkout and branch.
    *
-   * @generated from field: string basic_publication = 14;
+   * @generated from field: string resumable_import_project_id = 18;
    */
-  basicPublication: string;
-
-  /**
-   * @generated from field: string basic_remote = 15;
-   */
-  basicRemote: string;
-
-  /**
-   * @generated from field: string basic_problem = 16;
-   */
-  basicProblem: string;
-
-  /**
-   * @generated from field: string basic_destination = 17;
-   */
-  basicDestination: string;
+  resumableImportProjectId: string;
 };
 
 /**
@@ -2607,6 +2660,45 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
  * Use `create(RepositorySetupResponseSchema)` to create a new message.
  */
 export declare const RepositorySetupResponseSchema: GenMessage<RepositorySetupResponse>;
+
+/**
+ * A product may occupy only one folder inside a scanner group.
+ * Each name is repository-relative. Its counts include its descendants.
+ *
+ * @generated from message lgtm.v1.ImportSubpath
+ */
+export declare type ImportSubpath = Message<"lgtm.v1.ImportSubpath"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint32 tests = 2;
+   */
+  tests: number;
+
+  /**
+   * @generated from field: uint32 screens = 3;
+   */
+  screens: number;
+
+  /**
+   * @generated from field: bool counts_partial = 4;
+   */
+  countsPartial: boolean;
+
+  /**
+   * @generated from field: bool has_interface_components = 5;
+   */
+  hasInterfaceComponents: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportSubpath.
+ * Use `create(ImportSubpathSchema)` to create a new message.
+ */
+export declare const ImportSubpathSchema: GenMessage<ImportSubpath>;
 
 /**
  * CheckoutKind is what a checkout is.
@@ -3062,6 +3154,90 @@ export enum ConflictChoice {
  * Describes the enum lgtm.v1.ConflictChoice.
  */
 export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
+
+/**
+ * A part of the import that takes time. Only time is estimated, never tokens or a share of an allowance.
+ *
+ * @generated from enum lgtm.v1.ImportPart
+ */
+export enum ImportPart {
+  /**
+   * @generated from enum value: IMPORT_PART_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: IMPORT_PART_DISCOVERY = 1;
+   */
+  DISCOVERY = 1,
+
+  /**
+   * @generated from enum value: IMPORT_PART_GUIDE = 2;
+   */
+  GUIDE = 2,
+
+  /**
+   * @generated from enum value: IMPORT_PART_WORKSPACE = 3;
+   */
+  WORKSPACE = 3,
+
+  /**
+   * @generated from enum value: IMPORT_PART_TESTS = 4;
+   */
+  TESTS = 4,
+
+  /**
+   * @generated from enum value: IMPORT_PART_INTERFACE = 5;
+   */
+  INTERFACE = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportPart.
+ */
+export declare const ImportPartSchema: GenEnum<ImportPart>;
+
+/**
+ * The score of a part on a labelled scale. The number of each value is its score from 1 to 5.
+ *
+ * @generated from enum lgtm.v1.ImportComplexity
+ */
+export enum ImportComplexity {
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_TRIVIAL = 1;
+   */
+  TRIVIAL = 1,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_SMALL = 2;
+   */
+  SMALL = 2,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_MODERATE = 3;
+   */
+  MODERATE = 3,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_LARGE = 4;
+   */
+  LARGE = 4,
+
+  /**
+   * @generated from enum value: IMPORT_COMPLEXITY_VERY_LARGE = 5;
+   */
+  VERY_LARGE = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ImportComplexity.
+ */
+export declare const ImportComplexitySchema: GenEnum<ImportComplexity>;
 
 /**
  * The committed setup is checked separately from the bounded source scan.

@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/app"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -377,14 +378,14 @@ func (l *sprint5Leg) welcome(mark uint64) {
 	text = append(text, commandMachineID...)
 	text = append(text, l.hello.GetMachineNonce()...)
 	text = append(text, nonce...)
-	if l.hello.GetLinkRevision() != 5 || l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
+	if l.hello.GetLinkRevision() != contracts.LinkRevision || l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Challenge{Challenge: &linkv1.Challenge{
 		ServerNonce: nonce, ServerSignature: ed25519.Sign(l.peer.key, text),
 	}}}) != nil || receiveCommandProof(l.stream) != nil {
 		l.t.Fatal("the client did not complete the signed opening of the active revision")
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_APPROVED, Revision: 1, Name: "fixture machine"}
 	if l.stream.Send(&linkv1.OpenResponse{Kind: &linkv1.OpenResponse_Welcome{Welcome: &linkv1.Welcome{
-		State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 5,
+		State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: contracts.LinkRevision,
 		ConnectionToken: "fixture-stream",
 	}}}) != nil {
 		l.t.Fatal("could not send Welcome")

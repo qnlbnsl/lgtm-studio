@@ -11,7 +11,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -49,8 +48,8 @@ type Service struct {
 	follower      *store.Follower
 	watchShutdown context.Context
 	// tellAgent tells an agent the owner's answer to its ask_owner. Stage 2, part 9, sprint I.
-	tellAgent AgentMessageFunc
-	imports   *projects.Service
+	tellAgent    AgentMessageFunc
+	notifyExtras AgentMessageFunc
 }
 
 // NewService creates the Requests service for one server.

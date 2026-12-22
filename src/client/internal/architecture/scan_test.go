@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -278,6 +279,22 @@ func TestScanStopsAtItsLimitOfTime(t *testing.T) {
 	}
 	if len(scan.GetFiles()) < 40 {
 		t.Errorf("only %d files are listed", len(scan.GetFiles()))
+	}
+}
+
+func TestScanDistinguishesEmptyCheckoutFromUntrackedFolder(t *testing.T) {
+	t.Parallel()
+	root := shopFixture(t)
+	nested := filepath.Join(root, "empty")
+	if err := os.Mkdir(nested, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(t.Context(), nested, Options{}); !errors.Is(err, ErrNotCheckout) {
+		t.Fatalf("an untracked folder inherited its parent repository: %v", err)
+	}
+	gitIn(t, nested, "init", "-q")
+	if _, err := Scan(t.Context(), nested, Options{}); err != nil {
+		t.Fatalf("empty checkout: %v", err)
 	}
 }
 
@@ -784,5 +801,31 @@ func TestOnlyProgramsOfTheProductAreProcesses(t *testing.T) {
 	}
 	if file := fileOf(scan, "internal/mockups/serve.go"); file.GetCategory() != catCode || len(file.GetHints()) != 0 {
 		t.Errorf("the product package mockups: category %v, hints %v", file.GetCategory(), file.GetHints())
+	}
+}
+
+func TestReadingPublishesBoundedImportFacts(t *testing.T) {
+	t.Parallel()
+	var sawEntry, sawImport bool
+	var mu sync.Mutex
+	scanFixture(t, shopFixture(t), Options{Progress: func(p Progress) {
+		if p.Step != StepReading || p.Preview == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(p.Preview.Files) > 12 {
+			t.Error("too many preview files")
+		}
+		for _, file := range p.Preview.Files {
+			if len(file.Imports) > 2 || file.Path == ".env" {
+				t.Errorf("unexpected preview: %v", file)
+			}
+			sawEntry = sawEntry || file.EntryPoint
+			sawImport = sawImport || len(file.Imports) > 0
+		}
+	}})
+	if !sawEntry || !sawImport {
+		t.Fatalf("entry %t, import %t", sawEntry, sawImport)
 	}
 }

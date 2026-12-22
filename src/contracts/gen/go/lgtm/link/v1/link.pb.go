@@ -1362,7 +1362,7 @@ type Hello struct {
 	MachineId string `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
 	// 32 random bytes, new for each stream.
 	MachineNonce []byte `protobuf:"bytes,2,opt,name=machine_nonce,json=machineNonce,proto3" json:"machine_nonce,omitempty"`
-	// The revision of this package that the client speaks, which is 5. A server refuses a
+	// The revision of this package that the client speaks, which is 6. A server refuses a
 	// revision it does not speak with `failed_precondition`.
 	LinkRevision uint32 `protobuf:"varint,3,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// The client chooses a canonical version 7 UUID once per process and repeats it on reconnect.
@@ -1626,7 +1626,7 @@ type Welcome struct {
 	// The server's clock, read after Proof verified and before Welcome was sent. Commands.proto
 	// says how the machine uses it.
 	ServerTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=server_time,json=serverTime,proto3" json:"server_time,omitempty"`
-	// The revision of this package that the server speaks, which is 5.
+	// The revision of this package that the server speaks, which is 6.
 	LinkRevision uint32 `protobuf:"varint,5,opt,name=link_revision,json=linkRevision,proto3" json:"link_revision,omitempty"`
 	// True when this server accepts FOLDER_REFUSAL_NOT_FOUND in folder reports. Added on
 	// 2026-12-08. An absent or false value requires the client to send the older

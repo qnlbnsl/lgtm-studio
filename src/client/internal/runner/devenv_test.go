@@ -15,7 +15,11 @@ import (
 
 func TestAgentCheckoutTools(t *testing.T) {
 	// Serial. This case changes the process environment.
-	t.Setenv("TMPDIR", devtest.ToolDir(t))
+	// The tool probes use TMPDIR, while testing.T.TempDir prefers GOTMPDIR.
+	// Keep the synthetic installations under the same trusted parent.
+	tools := devtest.ToolDir(t)
+	t.Setenv("TMPDIR", tools)
+	t.Setenv("GOTMPDIR", tools)
 	layout := newSandboxTestLayout(t)
 	t.Setenv("HOME", layout.home)
 	program := testSandboxProgram(t)
@@ -48,7 +52,11 @@ if test -f package.json; then pnpm --version; fi`}}
 	for i, root := range []string{first, second, first} {
 		launch, err := iso.startLaunch(base, []string{"run1", "run2", "run3"}[i], root, "", req)
 		if err != nil {
-			t.Fatal(err)
+			var diagnostic acpDiagnostic
+			if errors.As(err, &diagnostic) {
+				t.Fatalf("start %d: %s", i, diagnostic.message)
+			}
+			t.Fatalf("start %d: %v", i, err)
 		}
 		// The guard is a separate process. Exercise the actual handoff format.
 		raw, err := json.Marshal(launch)

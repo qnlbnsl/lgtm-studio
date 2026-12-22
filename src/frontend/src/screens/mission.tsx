@@ -7,6 +7,7 @@ import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery } fr
 import { STAGES, ROLES, importRetries, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
+import { ProjectAcceptance } from './acceptance';
 import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
 import { pasteCommand } from './terminal';
 import { RealAgentThread, shownAgent } from './chat';
@@ -563,8 +564,9 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const tally: [number, string][] = !agreed ? [] : (['holds', 'building', 'review', 'open'] as const).map((k): [number, string] => [
     statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
   ]).filter(([n]) => n > 0);
-  const importing = !!project.importRequestId;
+  const importing = project.kind === 'import';
   const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
+  const waitingForScope = importing && !agreed && (!phase || phase === 'define') && !project.importScopeReady;
   const delivering = work.workBusy('project:' + project.id);
   const merge = importing ? projectRecord(project.id)?.merge : undefined;
   const pull = merge?.delivery?.method.case === 'github' ? merge.delivery.method.value : undefined;
@@ -582,27 +584,31 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         {(phase === 'delivery' || phase === 'publishing') && merge?.deliveryError && <p role="alert" class="warn-text">{merge.deliveryError}</p>}
         {project.importGithubRepository && phase === 'delivery' ? <>
           <h3 class="mc-label">GitHub delivery paused</h3>
-          <p>The verified work is safe on the import branch. Check access to {project.importGithubRepository} and confirm the original base is unchanged.</p>
+          <p>The verified work is safe on the import branch. Delivery requires access to {project.importGithubRepository} and an unchanged base branch.</p>
           <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Retry GitHub delivery</button>
         </> : project.importGithubRepository && phase === 'handover' ? <p>GitHub merged the import into {project.importGithubRepository}. Your local checkout was left alone.</p>
         : project.localImportBase && phase === 'delivery' ? <>
           <h3 class="mc-label">Local merge pending</h3>
-          <p>The verified setup is safe on the import branch. Check that {project.localImportBase} is clean and unchanged on the original machine and that no remote has been added.</p>
+          <p>The verified setup is safe on the import branch. A local merge requires a clean, unchanged {project.localImportBase} checkout on the original machine with no remote.</p>
           <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Retry local merge</button></div>
         </> : project.localImportBase && phase === 'handover' ? <p>Studio merged the verified import into {project.localImportBase} on the original machine.</p>
         : phase === 'delivery' ? <>
           <h3 class="mc-label">Imported locally</h3>
-          <p>The verified setup is committed on this machine. You can publish it to GitHub later.</p>
+          <p>The verified setup is on the import branch. Keeping it there leaves the base branch unchanged.</p>
           <div class="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
+            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Keep on branch</button>
+            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
           </div>
         </> : <p class="muted">{phase === 'publishing' ? (pull ? 'GitHub pull request #' + pull.number + ' is awaiting merge.' : 'Imported locally. Studio is preparing the GitHub pull request.')
-          : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
+          : phase === 'handover' ? 'The verified import is on its branch. Each deliverable includes its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
-          : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
-        {discovering && !agreed && <ImportDiscovery project={project} />}
+          : 'The import lead is preparing the requirements. After approval, independent deliverables can run together.'}</p>}
         {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
+      </section>}
+      {importing && agreed && <section aria-label={tx('acceptance.title')}>
+        <h3 class="mc-label">{tx('acceptance.title')}</h3>
+        <ProjectAcceptance key={project.id} s={s} projectId={project.id} />
       </section>}
       {importRetries(s, project).map(sp => {
         const finding = work.wireSprint(sp.id)?.outputs.slice().reverse().find(o => o.phaseId === 'verify')?.text;
@@ -616,7 +622,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       })}
       {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
-        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
+        <p class="muted">{agreed ? tx('board.end_result.after_agreement') : importing ? 'Each proposal needs a decision before approval.' : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
             <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
@@ -650,7 +656,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </div>
     {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
       <span class="mc-foot-say" aria-live="polite">
-        {remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
+        {waitingForScope ? 'Discovery and scope decisions are still pending.' : remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
           <Icon name="arrow-up" size={14} />{tx('board.end_result.remaining', { count: remaining })}
         </button>
           : proposals.length > 0 ? tx('board.end_result.summary', { accept: accept.length, drop: drop.length })
@@ -664,7 +670,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <a class="btn" href={href(`/p/${project.id}/board`)}>{tx('mission.end_result.open_the_board')}</a>
       </>}
       {(!agreed || proposals.length > 0) &&
-        <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
+        <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining || waitingForScope} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
           <Icon name="check" size={13} />
           {agreed ? tx('board.end_result.save') : importing ? 'Approve requirements and start import' : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
         </button>}
@@ -796,9 +802,9 @@ export function StageMark({ mid }: { s: State; project: Project; mid?: Component
 // `list` says whether the chosen view shows its own list on the far right.
 interface ProjectShellProps {
   s: State; project: Project; path: string; home?: boolean; tabrow?: ComponentChildren; other?: ComponentChildren;
-  flush?: boolean; focus?: boolean; list?: boolean; children?: ComponentChildren;
+  flush?: boolean; focus?: boolean; talkOpen?: boolean; list?: boolean; children?: ComponentChildren;
 }
-export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, list = true, children }: ProjectShellProps) {
+export function ProjectShell({ s, project, path, home, tabrow, other, flush, focus, talkOpen, list = true, children }: ProjectShellProps) {
   const lead = leadOf(s, project); const d = defineOf(s, project.id);
   // A project of the real workspace shows its lead through the thread watch of the session.
   const real = !!s.server.agentMode; const scope = real ? captureSession() : null;
@@ -818,8 +824,8 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
     const hi = (end?.offsetParent ? end.getBoundingClientRect().left : r.right) - 16; const lo = (start ? start.getBoundingClientRect().right : r.left) + 10;
     if (t.right > hi) row.scrollLeft += t.right - hi; else if (t.left < lo) row.scrollLeft -= lo - t.left;
   }, [path, narrow]);
-  const talk = !focus && (narrow ? pane === 'talk' : s.prefs.panelOpen || !!other);
-  const side = focus || !narrow || pane === 'doc';
+  const talk = talkOpen ?? (!focus && (narrow ? pane === 'talk' : s.prefs.panelOpen || !!other));
+  const side = focus || !narrow || (talkOpen === undefined ? pane === 'doc' : !talkOpen);
   // The divider between the two parts drags. It needs the widths that are on the page now.
   const both = talk && side && !narrow;
   const cols = useRef<HTMLDivElement>(null); const talkEl = useRef<HTMLElement>(null); const [box, setBox] = useState({ talk: 520, all: 1200 });
@@ -850,30 +856,4 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
       </div>}
     </div>
   </div>;
-}
-
-const discoveryNames: Record<string, string> = {
-  products: 'Products', dependencies: 'Dependencies', interface: 'Screens and design', tests: 'Test suites', architecture: 'Architecture',
-};
-const discoveryStatus: Record<string, string> = {
-  pending: 'Waiting', working: 'Working', reported: 'Report ready', interrupted: 'Interrupted',
-  reused: 'Map reused', partial: 'Partial map', failed: 'Failed', blocked: 'Blocked', mapped: 'Boundaries submitted',
-};
-
-function ImportDiscovery({ project }: { project: Project }) {
-  return <section aria-label="Repository discovery">
-    <h3 class="mc-label">Repository discovery</h3>
-    <ul class="mc-discovery">
-      {project.importDiscovery?.map(item => {
-        const path = item.workerId ? '/p/' + project.id + '/conversation/' + item.workerId
-          : item.part === 'architecture' ? '/r/' + project.repo + '/design/architecture' : '';
-        const title = discoveryNames[item.part] ?? item.part;
-        return <li key={item.part}>
-          {path ? <a href={href(path)}>{title}</a> : <span>{title}</span>}
-          <span class="muted">{discoveryStatus[item.state] ?? item.state}</span>
-          {item.detail && <small>{item.detail}</small>}
-        </li>;
-      })}
-    </ul>
-  </section>;
 }

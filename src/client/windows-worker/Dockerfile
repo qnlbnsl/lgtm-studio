@@ -34,10 +34,16 @@ done
 DEBIAN_FRONTEND=noninteractive apt_worker install -y --no-install-recommends \
     bubblewrap ca-certificates git openssh-client curl xz-utils tar unzip \
     nodejs npm golang-go python3 make gcc libc6-dev passt iproute2 procps
+DEBIAN_FRONTEND=noninteractive apt_worker install -y --no-install-recommends libasound2t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
+    libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libcairo2 libxcomposite1 libxdamage1 \
+    libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation
 apt_worker clean
 rm -f "$sources"
 rm -rf /var/lib/apt/lists/*
 BUILD
+RUN dir=/usr/local/bin/lgtm-ui && mkdir "$dir" && \
+    npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund --save-exact @playwright/test@1.64.1 && \
+    PLAYWRIGHT_BROWSERS_PATH="$dir/browsers" node "$dir/node_modules/playwright/cli.js" install chromium
 RUN bwrap --help | grep -q -- '--ro-bind-fd' && \
     useradd --create-home --home-dir /var/lib/lgtm-worker --shell /bin/bash lgtm && \
     chmod 0700 /var/lib/lgtm-worker && \

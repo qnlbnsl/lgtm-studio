@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createTextActions } from '@open-pencil/core';
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io';
+import { readFigFile } from '@open-pencil/core/io/formats/fig';
+import { TextEditor } from '@open-pencil/core/text';
+import { listPrototypeLinks } from '@open-pencil/scene-graph';
+import { UndoManager } from '@open-pencil/scene-graph/undo';
+
+// Use the editor's text commit path with no canvas. The instance owns the
+// override, and the archive writer needs to see its state before the edit.
+function replaceText(graph, layer, text) {
+  const input = new TextEditor({});
+  const actions = createTextActions({
+    graph, undo:new UndoManager(), state:{},
+    getTextEditor:()=>input, getRenderer:()=>null, getRenderers:()=>[],
+    requestRender(){}, runLayoutForNode(){},
+  });
+  actions.startTextEditing(layer.id);
+  input.selectAll();
+  input.insert(text,layer);
+  actions.updateTextEditNode(layer.id,{text:input.state.text});
+  actions.commitTextEdit();
+}
+
+// Exercise the production adapter in the image, including its private directory,
+// CLI, restricted font loader, fig exporter and a separate reopen for every call.
+export async function verifyImport(request) {
+  let file;
+  const assets = new URL('../core/assets/',import.meta.url);
+  const face = readdirSync(assets).find(name=>/\.(ttf|woff2)$/i.test(name));
+  assert.ok(face,'The editor has no bundled font for the capture test.');
+  const fonts = [{family:'Capture Test',weight:'400',style:'normal',
+    data:readFileSync(new URL(face,assets)).toString('base64')}];
+  const frame = { t:'frame', name:'Page', x:0,y:0,w:200,h:80 };
+  const text = { t:'text', name:'Label', text:'Save', prop:'Label', x:0,y:0,w:32,h:16,
+    size:12,weight:400,lh:16,color:'#111111',font:'Capture Test',trunc:true };
+  const master = { Action:'capture',Kind:'component',Key:'button',Name:'Button',Masters:{},Links:{},
+    Capture:{ fonts,script:{defaults:[{property:'Label',value:'Save'}]}, spec:{...frame,children:[text]} } };
+  async function run(job) {
+    const response = await request({operation:'ui_import',arguments:job,canSave:job.Action!=='check'},file);
+    const result = JSON.parse(response.get('result'));
+    if (job.Action==='check' || result.preserved) assert.equal(response.get('document'),null);
+    else {
+      file = response.get('document');
+      assert.ok(file instanceof File && file.size>0);
+      assert.ok(result.node && result.snapshot);
+      Object.assign(job,{Node:result.node,Snapshot:result.snapshot});
+    }
+    return result;
+  }
+  const button = await run(master);
+  const adopted = await run({...master,Node:'',Snapshot:'',PendingSnapshot:button.snapshot});
+  assert.equal(adopted.node,button.node);
+  assert.ok(!adopted.preserved);
+  master.Snapshot=adopted.snapshot;
+  const checked = await run({...master,Action:'check'});
+  assert.ok(checked.placement && checked.interaction && checked.renders.length===2);
+  const home = { Action:'capture',Kind:'screen',Key:'home',Name:'Home',Masters:{button:button.node},Links:{},
+    Capture:{script:{instances:[{key:'button',overrides:[{property:'Label',value:''}]}]},
+      spec:{...frame,children:[{...frame,t:'instance',of:'button',text:{Label:''}}]}} };
+  const source = await run(home);
+  const instance = source.instances[0].node_id;
+  const next = { Action:'capture',Kind:'screen',Key:'next',Name:'Next',Masters:{},Links:{},
+    Capture:{script:{},spec:{...frame,children:[
+      {...frame,t:'image',name:'Picture',w:16,h:16,src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='},
+      {...frame,t:'svg',name:'Icon',x:30,w:16,h:16,markup:'<svg width="16" height="16"><path d="M0 0 L16 0 L8 16 Z" fill="#123456"/></svg>'},
+    ]}} };
+  const target = await run(next);
+  // Change inherited content, reopen, then update the dependent screen.
+  // Its explicit empty override and its placement must remain independent.
+  master.Capture.spec.children.push({...text,prop:undefined,name:'Hint',text:'New',y:22});
+  const changed = await run(master);
+  assert.ok(!changed.preserved && changed.node===button.node);
+  // Check the saved assignment before recapture can recreate it from the script.
+  const updated = await readFigFile(file,{populate:'all'});
+  const property = updated.getNode(button.node).componentPropertyDefinitions.find(p=>p.name==='Label');
+  assert.ok(property);
+  assert.equal(updated.getNode(instance).componentPropertyAssignments[property.id],'');
+  assert.equal(updated.getChildren(instance).find(n=>n.name==='Label').text,'');
+  assert.equal(updated.getChildren(instance).find(n=>n.name==='Hint').text,'New');
+  const recaptured = await run(home);
+  assert.ok(!recaptured.preserved && recaptured.node===source.node);
+  assert.equal(recaptured.instances[0].node_id,instance);
+  home.Links[instance]=target.node;
+  const linked=await run({...home,Action:'flow',Flow:{instance_id:instance}});
+  home.Snapshot=linked.snapshot;
+  const deferred = await run({...home,Links:{},Deferred:home.Links});
+  home.Snapshot=deferred.snapshot;
+  assert.ok((await run({...home,Action:'check',Links:{},Deferred:home.Links})).interaction);
+  assert.ok((await run({...home,Action:'check'})).interaction);
+  const linkedFile=file;
+  const pruned=await run({...home,Links:{},Deferred:{[instance]:'missing'}});
+  assert.deepEqual(pruned.missingDestinations,[instance]);
+  assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
+  file=linkedFile;
+  const removed=await run({...home,Action:'flow',Masters:{},Links:{},Flow:{instance_id:instance,remove:true}});
+  home.Snapshot=removed.snapshot;
+  assert.ok((await run({...home,Action:'check',Links:{}})).interaction);
+  home.Snapshot=(await run({...home,Action:'flow',Flow:{instance_id:instance}})).snapshot;
+  const repeated=await run(home);
+  assert.ok(!repeated.preserved && repeated.node===source.node && repeated.instances[0].node_id===instance);
+  const graph = await readFigFile(file,{populate:'all'});
+  assert.equal(graph.getNode(button.node).type,'COMPONENT');
+  assert.equal(graph.getNode(instance).componentId,button.node);
+  assert.equal(graph.getChildren(button.node)[0].text,'Save');
+  assert.equal(graph.getChildren(instance)[0].text,'');
+  assert.ok([...graph.nodes.values()].some(n=>n.type==='VECTOR'));
+  assert.ok([...graph.nodes.values()].some(n=>n.fills?.some(f=>f.type==='IMAGE')));
+  assert.ok(listPrototypeLinks(graph,source.node).some(l=>l.nodeId===instance &&
+    l.trigger==='ON_CLICK' && l.destinationId===target.node));
+  assert.equal(graph.getChildren(button.node)[0].fontFamily,'Capture Test');
+  // Save an owner's text override separately from a change to the placement.
+  const original = file;
+  const edited = await readFigFile(file,{populate:'all'});
+  // Use the unbound text layer, so an explicit component property cannot
+  // mask a descendant edit when the document is reopened.
+  const label = edited.getChildren(instance).find(n=>n.name==='Hint');
+  assert.ok(label);
+  replaceText(edited,label,'Owner label');
+  const override = await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',edited,{renderThumbnail:false});
+  file = new Blob([override.data]);
+  const reopened = await readFigFile(file,{populate:'all'});
+  const hint = reopened.getChildren(instance).find(n=>n.name==='Hint');
+  assert.equal(hint.text,'Owner label');
+  assert.equal(reopened.getNode(instance).instanceOverrides.descendants.get(hint.id).get('text'),'Owner label');
+  assert.equal(reopened.getChildren(button.node).find(n=>n.name==='Hint').text,'New');
+  assert.equal((await run(home)).preserved,true,'Recapture must preserve instance overrides.');
+  file = original;
+  graph.updateNode(instance,{x:17});
+  const {data}=await new IORegistry(BUILTIN_IO_FORMATS).writeDocument('fig',graph,{renderThumbnail:false});
+  file=new Blob([data]);
+  assert.equal((await run(home)).preserved,true);
+  const moved = await run({...home,Action:'check'});
+  assert.equal(moved.placement,false);
+  assert.equal(moved.interaction,true);
+  file=undefined;
+  const restored=await run(master);
+  assert.ok(restored.recreated && !restored.preserved);
+  console.log('The imported master, instance, image, vector and click destination survived export.');
+}

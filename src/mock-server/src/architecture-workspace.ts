@@ -26,7 +26,8 @@ import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
 import { AgentService, AgentState, MessageDelivery, MessageOrigin, ThreadItemKind } from '@lgtm/api/agents';
 import { ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind } from '@lgtm/api/architecture';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
-import { CheckoutKind, FileEntryKind, FileKind, FileService } from '@lgtm/api/checkouts';
+import { CheckoutKind, FileEntryKind, FileKind, FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
+import { sampleImportScan } from './import-estimate.ts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService } from '@lgtm/api/requests';
@@ -320,8 +321,14 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
         data, more: Number(offset) + data.length < all.length,
       };
     });
-    // The repository page reads the saved setup of a checkout for its own panel. The sample has none.
-    router.rpc(FileService.method.repositorySetup, ({ checkout }) => ({ inventory: { branch: 'main', files: filesOf(checkout?.place.value).paths.length } }));
+    // The Architecture workspace can scan a checkout, but its project watch has no import projects.
+    router.rpc(FileService.method.repositorySetup, ({ checkout, action, setupOnly }) => {
+      if (action) throw new ConnectError('Repository setup changes are unavailable in this workspace.', Code.Unimplemented);
+      const inventory = { head: '4e1c9a27d03b5f6a81c2e94b7d0a3f5e68b19c0d', branch: 'main', setupRead: RepositorySetupRead.MISSING };
+      if (setupOnly) return { inventory, directImport: false };
+      const files = filesOf(checkout?.place.value).paths.length;
+      return { inventory: { ...inventory, files, ...sampleImportScan(files) }, directImport: false };
+    });
     router.rpc(FileService.method.watchFileLabels, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { paths: [] } } };
       await untilAborted(signal);

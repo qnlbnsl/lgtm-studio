@@ -139,21 +139,16 @@ test('the repository conversation never contains a file approval panel', async (
   }
 });
 
-test('adding a folder opens the repository directly after the editable first message', async ({ page, website }) => {
+test('adding a folder opens no dialog and starts no agent', async ({ page, website }) => {
   const site = await open(page, website, 'import');
   try {
     await page.evaluate(() => window.lgtm.act.openDialog({ type: 'add-repository' }));
     const add = page.getByRole('dialog', { name: 'Add repository', ...exact });
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
-    const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
-    const goal = start.getByRole('textbox', { name: 'First message', ...exact });
-    await expect(goal).toHaveValue(/^Survey this repository/);
-    await goal.fill('Read the repository.');
-    await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
-    await expect(start).toHaveCount(0);
-    await expect(page).toHaveURL(/#\/r\/repo/);
-    expect(site.starts()).toBe(1);
+    await expect(add).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Start repository agent', ...exact })).toHaveCount(0);
+    expect(site.starts()).toBe(0);
     expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
@@ -180,9 +175,9 @@ test('first run opens the repository agent pane without starting a project', asy
     await talk.click();
     await expect(page).toHaveURL(/#\/r\/repo$/);
     const column = page.getByRole('region', { name: 'Repository agent', ...exact });
-    await column.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
+    await column.getByRole('textbox', { name: 'Message', ...exact }).fill('Read the repository.');
     expect(site.starts()).toBe(0);
-    await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
+    await column.getByRole('button', { name: 'Send', ...exact }).click();
     await expect.poll(site.starts).toBe(1);
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
     expect(site.starts()).toBe(1);

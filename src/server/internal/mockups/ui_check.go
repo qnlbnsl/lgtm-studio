@@ -1,0 +1,500 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/png"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+type uiRegion struct {
+	X, Y, W, H      int
+	Element         string
+	Scores          *pb.UiScores
+	Browser, Design []byte
+}
+type uiCheck struct {
+	Missing                bool
+	digest                 []byte
+	Placement, Interaction bool
+	Renders                [][]byte
+	Regions                []uiRegion
+}
+
+func (s *Service) compareUI(ctx context.Context, j *uiJob, raw []byte) (uiCheck, error) {
+	var check uiCheck
+	if json.Unmarshal(raw, &check) != nil {
+		return check, errMachineReply
+	}
+	if check.Missing {
+		return uiCheck{Missing: true}, nil
+	}
+	if len(check.Renders) == 0 || len(check.Renders) > 2 || check.Placement && j.Kind == "component" && len(check.Renders) != 2 {
+		return check, errMachineReply
+	}
+	check.Regions = nil
+	for index, design := range check.Renders {
+		if !uiPNG(design) {
+			return check, errMachineReply
+		}
+		data, err := json.Marshal(map[string]any{"browser": j.Capture.Browser, "design": design, "spec": j.Capture.Spec, "kind": j.Kind})
+		if err != nil {
+			return check, err
+		}
+		var regions []uiRegion
+		if err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{CompareUi: true}, data, &regions); err != nil {
+			return check, err
+		}
+		if regions == nil || len(regions) > 512 {
+			return check, errMachineReply
+		}
+		for _, r := range regions {
+			if index == 1 {
+				r.Element = "Instance · " + r.Element
+			}
+			check.Regions = append(check.Regions, r)
+		}
+	}
+	return check, nil
+}
+
+// Keep full-size crops for identity and shrink only the copy sent to the agent.
+func uiCrop(data []byte, w, h int) ([]byte, error) {
+	if !uiPNG(data) {
+		return nil, errMachineReply
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil || src.Bounds().Dx() != w || src.Bounds().Dy() != h {
+		return nil, errMachineReply
+	}
+	if len(data) <= 16<<10 {
+		return data, nil
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, min(w, 60), min(h, 60)))
+	for y := 0; y < dst.Rect.Dy(); y++ {
+		for x := 0; x < dst.Rect.Dx(); x++ {
+			dst.Set(x, y, src.At(x*w/dst.Rect.Dx(), y*h/dst.Rect.Dy()))
+		}
+	}
+	var b bytes.Buffer
+	err = png.Encode(&b, dst)
+	return b.Bytes(), err
+}
+
+func (r uiRegion) evidence() (string, string, string, error) {
+	if len(r.Element) == 0 || len(r.Element) > 512 || strings.ContainsRune(r.Element, 0) || r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X > 4096 || r.Y > 16384 || r.W > 4096 || r.H > 16384 || r.Scores == nil {
+		return "", "", "", errMachineReply
+	}
+	count := 0
+	for _, score := range []float64{r.Scores.Tolerant, r.Scores.Pixelmatch, r.Scores.Ssim, r.Scores.Local} {
+		if score < 0 {
+			return "", "", "", errMachineReply
+		}
+		if score > 0 {
+			count++
+		}
+	}
+	if count == 0 {
+		return "", "", "", errMachineReply
+	}
+	verdict := "review"
+	if count == 4 {
+		verdict = "defect"
+	}
+	scores, err := json.Marshal(r.Scores)
+	if err != nil {
+		return "", "", "", err
+	}
+	hash := sha256.New()
+	hash.Write(r.Browser)
+	hash.Write(r.Design)
+	hash.Write(scores)
+	return hex.EncodeToString(hash.Sum(nil)), string(scores), verdict, nil
+}
+
+func saveUICheck(ctx context.Context, tx *store.Tx, repo, key string, check uiCheck) error {
+	// Keep the prior locations until the next comparison. A rerun is a fix
+	// attempt only when an explained defect has different evidence.
+	type location struct {
+		element    string
+		x, y, w, h int
+	}
+	type prior struct {
+		hash, verdict, reason string
+		rounds                int
+	}
+	previous := map[location]prior{}
+	rows, err := tx.Query(ctx, `SELECT r.element,r.x,r.y,r.width,r.height,r.evidence_hash,e.verdict,e.reason,r.rounds FROM ui_regions r JOIN ui_evidence e ON e.repository_id=r.repository_id AND e.evidence_hash=r.evidence_hash WHERE r.repository_id=$1 AND r.item_key=$2`, repo, key)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var l location
+		var p prior
+		if err = rows.Scan(&l.element, &l.x, &l.y, &l.w, &l.h, &p.hash, &p.verdict, &p.reason, &p.rounds); err != nil {
+			rows.Close()
+			return err
+		}
+		previous[l] = p
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM ui_regions WHERE repository_id=$1 AND item_key=$2", repo, key); err != nil {
+		return err
+	}
+	// Reserve exact matches first. For a moved defect use the closest
+	// unclaimed region of the same element, once, within a local repair.
+	next := map[location]bool{}
+	for _, r := range check.Regions {
+		next[location{r.Element, r.X, r.Y, r.W, r.H}] = true
+	}
+	for _, r := range check.Regions {
+		hash, scores, verdict, e := r.evidence()
+		if e != nil {
+			return e
+		}
+		browser, e := uiCrop(r.Browser, r.W, r.H)
+		if e != nil {
+			return e
+		}
+		design, e := uiCrop(r.Design, r.W, r.H)
+		if e != nil {
+			return e
+		}
+		_, e = tx.Exec(ctx, `INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,scores,browser_crop,design_crop)
+ VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(repository_id,evidence_hash) DO NOTHING`, repo, hash, verdict, scores, browser, design)
+		if e != nil {
+			return e
+		}
+		at := location{r.Element, r.X, r.Y, r.W, r.H}
+		p, found := previous[at]
+		if !found {
+			best := int64(1 << 62)
+			ambiguous := false
+			var closest location
+			for old, candidate := range previous {
+				if next[old] || old.element != r.Element {
+					continue
+				}
+				dx, dy := int64(old.x-r.X), int64(old.y-r.Y)
+				dist := dx*dx + dy*dy
+				radius := int64(max(12, old.w, old.h, r.W, r.H))
+				if dist > radius*radius || dist > best {
+					continue
+				}
+				if dist == best {
+					ambiguous = true
+					continue
+				}
+				best, closest, p, ambiguous = dist, old, candidate, false
+			}
+			if ambiguous {
+				p = prior{}
+			} else {
+				delete(previous, closest)
+			}
+		}
+		rounds := 0
+		if p.hash == hash {
+			rounds = p.rounds
+		} else if p.verdict == "defect" && p.reason != "" {
+			rounds = min(3, p.rounds+1)
+		}
+		_, e = tx.Exec(ctx, `INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash,rounds)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, repo, key, r.Element, r.X, r.Y, r.W, r.H, hash, rounds)
+		if e != nil {
+			return e
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE ui_items SET placement_ok=$3,interaction_ok=$4,checked=true,checked_digest=$5 WHERE repository_id=$1 AND item_key=$2`, repo, key, check.Placement, check.Interaction, check.digest)
+	if err != nil {
+		return err
+	}
+	if check.Missing {
+		_, err = tx.Exec(ctx, "UPDATE ui_items SET visual_ok=false WHERE repository_id=$1 AND item_key=$2", repo, key)
+		return err
+	}
+	return refreshUIVisual(ctx, tx, repo, key)
+}
+
+func refreshUIVisual(ctx context.Context, tx *store.Tx, repo, key string) error {
+	_, err := tx.Exec(ctx, `UPDATE ui_items SET visual_ok=NOT EXISTS (
+ SELECT 1 FROM ui_regions r JOIN ui_evidence e ON r.repository_id=e.repository_id AND r.evidence_hash=e.evidence_hash
+ WHERE r.repository_id=$1 AND r.item_key=$2 AND e.verdict IN ('review','defect'))
+ WHERE repository_id=$1 AND item_key=$2 AND checked`, repo, key)
+	return err
+}
+
+var uiVerdicts = map[string]pb.UiVerdict{"review": pb.UiVerdict_UI_VERDICT_REVIEW, "defect": pb.UiVerdict_UI_VERDICT_DEFECT, "override": pb.UiVerdict_UI_VERDICT_OVERRIDE, "false_positive": pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE}
+
+func uiPage(ctx context.Context, tx *store.Tx, repo, key string, offset uint32) (*pb.CallToolResponse, error) {
+	result := &pb.CheckUiItemResult{}
+	err := tx.QueryRow(ctx, "SELECT placement_ok,interaction_ok,visual_ok FROM ui_items WHERE repository_id=$1 AND item_key=$2 AND checked", repo, key).Scan(&result.PlacementOk, &result.InteractionOk, &result.VisualOk)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return toolRefusal(errInvalid)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !result.PlacementOk {
+		result.Problems = append(result.Problems, "The frame, dimensions or component placements differ from the capture.")
+	}
+	if !result.InteractionOk {
+		result.Problems = append(result.Problems, "The preview state, click destination or prototype links differ from the recording.")
+	}
+	rows, err := tx.Query(ctx, `SELECT r.evidence_hash,r.element,r.x,r.y,r.width,r.height,r.rounds,e.browser_crop,e.design_crop,e.scores,e.verdict,e.reason
+ FROM ui_regions r JOIN ui_evidence e ON e.repository_id=r.repository_id AND e.evidence_hash=r.evidence_hash
+ WHERE r.repository_id=$1 AND r.item_key=$2 ORDER BY r.evidence_hash,r.rounds,r.y,r.x,r.element`, repo, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var last string
+	var pos uint32
+	for rows.Next() {
+		row := &pb.UiReviewEntry{Scores: &pb.UiScores{}}
+		var scores, verdict string
+		if err := rows.Scan(&row.EvidenceHash, &row.Element, &row.X, &row.Y, &row.Width, &row.Height, &row.Rounds, &row.BrowserPng, &row.DesignPng, &scores, &verdict, &row.Reason); err != nil {
+			return nil, err
+		}
+		if row.EvidenceHash == last {
+			continue
+		}
+		last = row.EvidenceHash
+		if pos < offset {
+			pos++
+			continue
+		}
+		if err := json.Unmarshal([]byte(scores), row.Scores); err != nil {
+			return nil, err
+		}
+		row.Verdict = uiVerdicts[verdict]
+		if proto.Size(result)+proto.Size(row) > 44<<10 {
+			result.NextOffset = proto.Uint32(pos)
+			break
+		}
+		result.Entries = append(result.Entries, row)
+		pos++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return &pb.CallToolResponse{Result: &pb.CallToolResponse_CheckUiItem{CheckUiItem: result}}, nil
+}
+
+func decideUI(ctx context.Context, tx *store.Tx, repo, project string, extras *web.ImportExtras, req *pb.DecideUiRegionRequest) (*pb.CallToolResponse, error) {
+	reason := strings.TrimSpace(req.Reason)
+	if len(req.EvidenceHash) != 64 || reason == "" || len(reason) > 1024 || strings.ContainsRune(reason, 0) {
+		return toolRefusal(errInvalid)
+	}
+	rows, err := tx.Query(ctx, `SELECT i.item_key,i.cell,i.source_path,r.rounds,e.verdict,e.reason
+ FROM ui_regions r JOIN ui_evidence e ON r.repository_id=e.repository_id AND r.evidence_hash=e.evidence_hash
+ JOIN ui_items i ON i.repository_id=r.repository_id AND i.item_key=r.item_key
+ WHERE r.repository_id=$1 AND r.evidence_hash=$2 AND i.checked AND i.inventory_project=$3`, repo, req.EvidenceHash, project)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	var count uint32
+	var verdict, oldReason string
+	rounds := 3
+	for rows.Next() {
+		var key, cell, source string
+		var n int
+		if err = rows.Scan(&key, &cell, &source, &n, &verdict, &oldReason); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if !selectedUI(extras, cell, source) {
+			continue
+		}
+		count++
+		keys[key] = true
+		rounds = min(rounds, n)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return toolRefusal(errInvalid)
+	}
+	next := ""
+	switch req.Verdict {
+	case pb.UiVerdict_UI_VERDICT_FALSE_POSITIVE:
+		if verdict == "review" {
+			next = "false_positive"
+		}
+	case pb.UiVerdict_UI_VERDICT_DEFECT:
+		if verdict == "review" || verdict == "defect" && oldReason == "" {
+			next = "defect"
+		}
+	case pb.UiVerdict_UI_VERDICT_OVERRIDE:
+		if rounds == 3 && verdict == "defect" && oldReason != "" {
+			next = "override"
+		}
+	}
+	if next == "" {
+		return toolRefusal(errInvalid)
+	}
+	err = tx.QueryRow(ctx, `UPDATE ui_evidence SET verdict=$3,reason=$4 WHERE repository_id=$1 AND evidence_hash=$2 AND verdict=$5 AND reason=$6 RETURNING verdict`, repo, req.EvidenceHash, next, reason, verdict, oldReason).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return toolRefusal(errInvalid)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for key := range keys {
+		if err = refreshUIVisual(ctx, tx, repo, key); err != nil {
+			return nil, err
+		}
+	}
+	return &pb.CallToolResponse{Result: &pb.CallToolResponse_DecideUiRegion{DecideUiRegion: &pb.DecideUiRegionResult{Locations: count, Verdict: req.Verdict}}}, nil
+}
+
+func (s *Service) finishUICheck(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, base, raw []byte) (*pb.CallToolResponse, error) {
+	// A replacement preview after integration supplies the comparison pixels
+	// too. Keep the original plan untouched for the final authorization.
+	comparison := *j
+	var live uiCapture
+	if req.GetCheckUiItem().GetPreviewId() != "" {
+		if err := s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: j.Capture.Script}, []byte{}, &live); err != nil {
+			return pencilRefusal(err)
+		}
+		if !uiPNG(live.Browser) || !proto.Equal(live.Script, j.Capture.Script) || len(live.Spec) == 0 {
+			return toolRefusal(errMachineReply)
+		}
+		comparison.Capture.Browser = live.Browser
+	}
+	check, err := s.compareUI(ctx, &comparison, raw)
+	if err != nil {
+		return pencilRefusal(err)
+	}
+	check.digest = base
+	if check.Interaction {
+		check.Interaction, err = s.uiInteractions(ctx, j, live)
+		if err != nil {
+			return pencilRefusal(err)
+		}
+	}
+	_, current, err := s.uiDocument(ctx, j)
+	if err != nil || !bytes.Equal(base, current) {
+		return pencilRefusal(errPencilChanged)
+	}
+	var reply *pb.CallToolResponse
+	err = s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		fresh, e := toolCaller(ctx, tx, c.machine, c.agent)
+		if e != nil || fresh != c {
+			return errUIScope
+		}
+		again, e := uiPlan(ctx, tx, c, role, req)
+		if e == errUIMaster {
+			return e
+		}
+		if e != nil || !sameUIPlan(j, again) {
+			return errUIScope
+		}
+		if e = saveUICheck(ctx, tx, c.repositoryID, j.Key, check); e != nil {
+			return e
+		}
+		reply, e = uiPage(ctx, tx, c.repositoryID, j.Key, 0)
+		return e
+	})
+	if err != nil {
+		return uiRefusal(err)
+	}
+	return reply, nil
+}
+
+// A check is bound to the entire document. In particular an editor change to
+// a master invalidates every screen that could still be using its old result.
+func (s *Service) invalidateUI(ctx context.Context, c caller, role string, req *pb.CallToolRequest, j *uiJob, digest []byte) error {
+	return s.options.Store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		now, e := uiPlan(ctx, tx, c, role, req)
+		if e != nil || !sameUIPlan(now, j) {
+			return errUIScope
+		}
+		_, e = tx.Exec(ctx, `UPDATE ui_items SET checked=false WHERE repository_id=$1 AND design_path=$2 AND checked
+   AND ($3::bytea IS NULL OR checked_digest IS NULL OR checked_digest<>$3)`, c.repositoryID, j.Path, digest)
+		return e
+	})
+}
+
+type uiDestination struct {
+	route string
+	state json.RawMessage
+}
+
+func (s *Service) uiInteractions(ctx context.Context, j *uiJob, live uiCapture) (bool, error) {
+	var err error
+	replay := func(script *pb.UiPageScript, want uiDestination) bool {
+		var actual uiCapture
+		err = s.uiExchange(ctx, j.machine, &pb.HttpExchange{PreviewId: j.Capture.Preview, Capture: script}, []byte{}, &actual)
+		return err == nil && actual.Landed == want.route && len(want.state) > 0 && bytes.Equal(actual.State, want.state)
+	}
+	if live.Browser != nil {
+		if live.Landed != j.Capture.Landed || len(j.Capture.State) == 0 || !bytes.Equal(live.State, j.Capture.State) {
+			return false, nil
+		}
+	} else if !replay(proto.Clone(j.Capture.Script).(*pb.UiPageScript), uiDestination{j.Capture.Landed, j.Capture.State}) {
+		return false, err
+	}
+	if len(j.destinations) == 0 {
+		return true, nil
+	}
+	var locators []string
+	var visit func(json.RawMessage) bool
+	visit = func(raw json.RawMessage) bool {
+		var n struct {
+			T, Locator, Of string
+			Children       []json.RawMessage
+		}
+		if json.Unmarshal(raw, &n) != nil {
+			return false
+		}
+		if n.T == "instance" {
+			if len(locators) >= len(j.Capture.Instances) || j.Capture.Instances[len(locators)].Key != n.Of || n.Locator == "" {
+				return false
+			}
+			locators = append(locators, n.Locator)
+		}
+		for _, child := range n.Children {
+			if !visit(child) {
+				return false
+			}
+		}
+		return true
+	}
+	if !visit(j.Capture.Spec) || len(locators) != len(j.Capture.Instances) {
+		return false, nil
+	}
+	verified := 0
+	for i, inst := range j.Capture.Instances {
+		dest, ok := j.destinations[inst.NodeId]
+		if !ok {
+			continue
+		}
+		script := proto.Clone(j.Capture.Script).(*pb.UiPageScript)
+		script.Clicks = append(script.Clicks, locators[i])
+		script.Instances = nil
+		script.Hover, script.Focus = "", ""
+		if !replay(script, dest) {
+			return false, err
+		}
+		verified++
+	}
+	return verified == len(j.destinations), nil
+}

@@ -65,6 +65,8 @@ enum lgtm.link.v1.ArchitectureLookupKind
 message lgtm.link.v1.ArchitectureProbe
   1 fingerprint string
   2 revision string
+  3 import_since string
+  4 import_tips lgtm.link.v1.ImportHistoryTip repeated
 message lgtm.link.v1.ArchitectureProbeReply
   1 revision string
   2 branch string
@@ -76,6 +78,9 @@ message lgtm.link.v1.ArchitectureProbeReply
   8 changed_paths string repeated
   9 compared bool
   10 files_cached uint32
+  11 import_commits lgtm.link.v1.ArchitectureScanCommit repeated
+  12 import_commits_truncated bool
+  13 import_compared bool
 message lgtm.link.v1.ArchitectureScan
   1 version uint32
   2 revision string
@@ -233,6 +238,7 @@ message lgtm.link.v1.ArchitectureScanStatus
   8 result_bytes uint64
   9 result_sha256 bytes
   10 revision string
+  11 preview lgtm.v1.ArchitecturePreview
 message lgtm.link.v1.ArchitectureScanStore
   1 id string
   2 kind string
@@ -269,3 +275,7 @@ message lgtm.link.v1.ArchitectureToolResult
   1 text string
   2 source lgtm.link.v1.ArchitectureSourceGrant
   3 accepted bool
+message lgtm.link.v1.ImportHistoryTip
+  1 commit string
+  2 delivery_base string
+  3 project_merge bool

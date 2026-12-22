@@ -50,7 +50,7 @@ FROM agents a JOIN projects p ON p.id = a.project_id AND p.lead_agent_id = a.id
 JOIN repositories r ON r.id = p.repository_id AND NOT r.removed
 WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
   AND NOT p.archived AND NOT p.deleted
-  AND (p.kind = 'repository' OR (p.kind='work' AND p.machine_id=a.machine_id
+  AND (p.kind = 'repository' OR (p.kind='import' AND p.machine_id=a.machine_id
        AND p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL
        AND EXISTS (SELECT 1 FROM project_stages ps WHERE ps.project_id=p.id AND ps.phase_id IN ('define','import'))))
   AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.agent_id = a.id)`, req.GetAgentId(), machineID).
@@ -85,6 +85,11 @@ WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
 	if !validToolText(text) || len(text) > 16_384 {
 		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 			Sentence: "The read-up is blank, is not valid text, or is longer than 16,384 bytes."}
+	}
+	if req.GetSetReadUp().GetSingleProduct() {
+		if err := recordSingleProduct(ctx, tx, req.GetAgentId(), machineID); err != nil {
+			return nil, err
+		}
 	}
 	if err := chats.SetAgentReadUp(ctx, tx, repositoryID, text); err != nil {
 		return nil, chatToolError(err)

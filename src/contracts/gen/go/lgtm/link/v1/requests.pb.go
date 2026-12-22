@@ -702,9 +702,6 @@ type QuestionAsked struct {
 	Message string `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
 	// The questions, from 1 to 4.
 	Questions []*Question `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
-	// Server-stored proposal data for an import question created by ask_owner.
-	// Ignored for questions reported directly by a harness.
-	ImportDeliverables []string `protobuf:"bytes,3,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
 	// An import lead's structured scope question. Absent for ordinary questions.
 	ImportChoice string `protobuf:"bytes,4,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
 	// Suggested option indices for the first question. Require explicit submission.
@@ -757,13 +754,6 @@ func (x *QuestionAsked) GetQuestions() []*Question {
 	return nil
 }
 
-func (x *QuestionAsked) GetImportDeliverables() []string {
-	if x != nil {
-		return x.ImportDeliverables
-	}
-	return nil
-}
-
 func (x *QuestionAsked) GetImportChoice() string {
 	if x != nil {
 		return x.ImportChoice
@@ -785,7 +775,7 @@ type Question struct {
 	Header string `protobuf:"bytes,1,opt,name=header,proto3" json:"header,omitempty"`
 	// The masked question, at most 2,048 bytes.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	// The options to choose from, at most 8. Empty for a question of free text.
+	// Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
 	Options []*QuestionOption `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
 	// True when several options may be chosen.
 	Multiple bool `protobuf:"varint,4,opt,name=multiple,proto3" json:"multiple,omitempty"`
@@ -866,9 +856,12 @@ type QuestionOption struct {
 	// The masked label, at most 256 bytes.
 	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
 	// The masked description, at most 1,024 bytes.
-	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// The component names or nested folder names from the pinned inventory.
+	// Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+	ComponentPaths []string `protobuf:"bytes,3,rep,name=component_paths,json=componentPaths,proto3" json:"component_paths,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *QuestionOption) Reset() {
@@ -913,6 +906,13 @@ func (x *QuestionOption) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *QuestionOption) GetComponentPaths() []string {
+	if x != nil {
+		return x.ComponentPaths
+	}
+	return nil
 }
 
 // RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew
@@ -1350,22 +1350,22 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
 	"\x06allows\x18\x03 \x01(\bR\x06allows\x123\n" +
-	"\x05level\x18\x04 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelR\x05level\"\xe2\x01\n" +
+	"\x05level\x18\x04 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelR\x05level\"\xb7\x01\n" +
 	"\rQuestionAsked\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x124\n" +
-	"\tquestions\x18\x02 \x03(\v2\x16.lgtm.link.v1.QuestionR\tquestions\x12/\n" +
-	"\x13import_deliverables\x18\x03 \x03(\tR\x12importDeliverables\x12#\n" +
+	"\tquestions\x18\x02 \x03(\v2\x16.lgtm.link.v1.QuestionR\tquestions\x12#\n" +
 	"\rimport_choice\x18\x04 \x01(\tR\fimportChoice\x12+\n" +
-	"\x11suggested_options\x18\x05 \x03(\rR\x10suggestedOptions\"\xa5\x01\n" +
+	"\x11suggested_options\x18\x05 \x03(\rR\x10suggestedOptionsJ\x04\b\x03\x10\x04\"\xa5\x01\n" +
 	"\bQuestion\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x126\n" +
 	"\aoptions\x18\x03 \x03(\v2\x1c.lgtm.link.v1.QuestionOptionR\aoptions\x12\x1a\n" +
 	"\bmultiple\x18\x04 \x01(\bR\bmultiple\x12\x19\n" +
-	"\bown_text\x18\x05 \x01(\bR\aownText\"H\n" +
+	"\bown_text\x18\x05 \x01(\bR\aownText\"q\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xdd\x01\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12'\n" +
+	"\x0fcomponent_paths\x18\x03 \x03(\tR\x0ecomponentPaths\"\xdd\x01\n" +
 	"\rRequestClosed\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +

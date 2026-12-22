@@ -7,23 +7,43 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable"} {
+	for _, scenario := range []string{"missing", "browser", "outage", "preview-failed", "scoped", "progress", "unavailable", "library", "shared"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
-			testImportInventory(t, scenario)
+			testImportInventory(t, newFixture(t), scenario)
 		})
 	}
 }
-func testImportInventory(t *testing.T, scenario string) {
-	f := newFixture(t)
+
+func TestSQLiteImportTaskReviewsThroughVerification(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "automatic")
+}
+
+func TestSQLiteSharedScreenProgress(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "shared")
+}
+
+func testImportInventory(t *testing.T, f *fixture, scenario string) {
 	b := f.board
+	goal, inventory := "- [screens:2] Save both pages.", "Screens: home, settings"
+	if scenario == "library" {
+		goal, inventory = libraryGoal, "Screens: none\nComponents: home, settings"
+	}
+	if scenario == "shared" {
+		goal = "Import apps/web and packages/buttons.\n- [screen:home] Home opens.\n- [components:linked] The controls work.\n" + libraryGoal
+		inventory = "Screens: home\nScreen path: home = apps/web\nScreen path: home = packages/buttons\nComponents: button"
+	}
 	var id string
 	var tasks []string
 	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
@@ -44,13 +64,35 @@ func testImportInventory(t *testing.T, scenario string) {
 		if err != nil {
 			return err
 		}
+		if scenario == "library" {
+			if _, err := tx.Exec(ctx, `UPDATE projects SET import_deliverables='["Record sample-data mockups"]' WHERE id='p1'`); err != nil {
+				return err
+			}
+		}
+		if scenario == "shared" {
+			if _, err := tx.Exec(ctx, `
+ ALTER TABLE agents ADD COLUMN branch text;
+ ALTER TABLE agents ADD COLUMN holds_folder boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN resume_mark text;
+ UPDATE projects SET import_extras='{"cells":[
+ {"component":"apps/web","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"},
+ {"component":"packages/buttons","part":"IMPORT_PART_INTERFACE","timing":"TIMING_NOW"}]}' WHERE id='p1'`); err != nil {
+				return err
+			}
+		}
 		if _, err = b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 			return err
 		}
-		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+		draft, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{
+			Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: goal}},
+		})
+		if err != nil {
 			return err
 		}
-		if err = tx.QueryRow(ctx, `UPDATE sprints SET goal='- [screens:2] Save both pages.' WHERE project_id='p1' RETURNING id`).Scan(&id); err != nil {
+		if err = b.AgreeEndResult(ctx, tx, "p1", draft.Revision); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1' AND goal=$1", goal).Scan(&id); err != nil {
 			return err
 		}
 		if err = b.StartTeam(ctx, tx, lead, builder1, id, ""); err != nil {
@@ -63,14 +105,30 @@ func testImportInventory(t *testing.T, scenario string) {
 		if err = move("decompose", "Screens: home, home"); err == nil {
 			t.Fatal("duplicate inventory accepted")
 		}
-		advanceImport(t, b, ctx, tx, id, "decompose", "Screens: home, settings")
+		if scenario == "shared" {
+			brief, err := TeamBrief(ctx, tx, id, "")
+			if err != nil || !strings.Contains(brief, "Screen path: home, settings = apps/web") {
+				t.Fatal("missing selected path instructions", err)
+			}
+			if move("decompose", "Screens: home\nComponents: button") == nil {
+				t.Fatal("accepted a screen without any selected path")
+			}
+		}
+		advanceImport(t, b, ctx, tx, id, "decompose", inventory)
+		if scenario == "shared" {
+			checkSharedProgress(t, ctx, tx, id, 0, 0, false)
+		}
 		if err = move("execute", "I will handle this myself."); err == nil {
 			t.Fatal("unexplained solo work")
 		}
 		if err = move("verify", "Already done."); err == nil {
 			t.Fatal("skipped task split")
 		}
-		for _, name := range []string{"home", "settings"} {
+		names := []string{"home", "settings"}
+		if scenario == "shared" {
+			names[1] = "button"
+		}
+		for _, name := range names {
 			spec := build(name, []string{name + ".html"})
 			spec.DoneWhen = "The " + name + " page responds."
 			result, err := b.AddTasks(ctx, tx, builder1, &linkv1.AddTasksRequest{SprintId: id, Tasks: []*linkv1.TaskSpec{spec}})
@@ -105,7 +163,26 @@ func testImportInventory(t *testing.T, scenario string) {
 		if scenario != "missing" {
 			second = "settings"
 		}
-		pages, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}})
+		record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}}
+		if scenario == "library" {
+			record.Screens = nil
+			for _, key := range []string{"home", "settings"} {
+				record.Components = append(record.Components, &linkv1.MockComponentRecord{Id: key, Name: key, SourcePath: "kit/src/" + key + ".tsx", DemoPath: "samples/" + key + ".html"})
+			}
+		} else if scenario == "shared" {
+			record.Screens = []*linkv1.MockScreenRecord{{Id: "home", Path: "design/mockups/home.html"}}
+			record.Components = []*linkv1.MockComponentRecord{
+				{Id: "header", SourcePath: "apps/web/header/view.ts", DemoPath: "samples/header.html", ScreenIds: []string{"home"}},
+				{Id: "button", SourcePath: "packages/buttons/src/button.ts", DemoPath: "samples/button.html", ScreenIds: []string{"home"}},
+			}
+		} else if scenario == "automatic" || scenario == "progress" {
+			record.Screens[0].Path = "design/mockups/home.html"
+			record.Components = []*linkv1.MockComponentRecord{
+				{Id: "header", SourcePath: "apps/web/header/view.ts", ScreenIds: []string{"home"}},
+				{Id: "buttons", SourcePath: "apps/web/buttons/view.ts", ScreenIds: []string{"home", "settings"}},
+			}
+		}
+		pages, err := proto.Marshal(record)
 		if err != nil {
 			return err
 		}
@@ -124,13 +201,13 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 		}
 		r, err := PrepareImportReview(ctx, tx, lead, builder1)
-		if err != nil || !strings.Contains(r.Brief, "Screens: home, settings") || strings.Count(r.Brief, "verified by review task") != 2 {
+		if err != nil || !strings.Contains(r.Brief, inventory) || strings.Count(r.Brief, "verified by review task") != 2 {
 			t.Fatal("missing inventory", err)
 		}
 		if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 			return err
 		}
-		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
+		check := acceptance.Checks("sprint/"+id, goal, "")[0]
 		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
 		if scenario == "scoped" {
 			checks := acceptance.Checks("sprint/"+id, "- [screens:2] Keep both.\n- [screen:home] Verify home.", "")
@@ -161,6 +238,17 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], checks); err != nil || gap != "" {
 				t.Fatal(gap, err)
+			}
+			// The progress counts the screen that the check passes, not each observation row.
+			measured := &webv1.GetImportProgressResponse{}
+			if err := screenMeasures(ctx, tx, "p1", nil, measured); err != nil {
+				return err
+			}
+			if got := measured.ScreensRecorded; got.Count != 2 || got.TotalKnown {
+				t.Fatal("wrong recorded screens", got)
+			}
+			if got := measured.ScreensVerified; got.Count != 1 || got.TotalKnown {
+				t.Fatal("wrong verified screens", got)
 			}
 			if gap, _, err = browserGap(ctx, tx, "p1", id, r.Submission+1, r.Scope[:], checks); err != nil || gap == "" {
 				t.Fatal("stale proof reused", err)
@@ -196,6 +284,29 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			return nil
 		}
+		if scenario == "preview-failed" {
+			if err := failImportPreview(ctx, tx, id); err != nil {
+				return err
+			}
+			if handled, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !handled {
+				t.Fatal("reviewer could not finish", handled, err)
+			}
+			recorded, err := importStageOutput(ctx, tx, id, "verify")
+			if err != nil || !strings.HasPrefix(recorded, verificationHold) || !strings.Contains(recorded, "preview command ended") {
+				t.Fatal(recorded, err)
+			}
+			if _, err = PrepareImportReview(ctx, tx, lead, builder1); err == nil || !strings.Contains(err.Error(), "preview command ended") {
+				t.Fatal("review restarted during outage", err)
+			}
+			if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET failure_reason=0"); err != nil {
+				return err
+			}
+			resumed, err := PrepareImportReview(ctx, tx, lead, builder1)
+			if err != nil || resumed.Submission != r.Submission {
+				t.Fatal("lost submission after recovery", err)
+			}
+			return nil
+		}
 		if scenario == "unavailable" {
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"unavailable":"Missing video decoder"}`); err != nil {
 				return err
@@ -210,12 +321,81 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			return nil
 		}
+		if scenario == "library" {
+			return checkLibraryReview(t, ctx, tx, b, id, r, check)
+		}
+		if scenario == "shared" {
+			for _, target := range []string{"screen:home", "demo:header", "demo:button"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					return err
+				}
+			}
+			var evidence []string
+			for _, c := range acceptance.Checks("sprint/"+id, goal, "") {
+				evidence = append(evidence, fmt.Sprintf(`{"id":"%s","evidence":"Checked Home and both working demos."}`, c.Id))
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":true,"checks":[`+strings.Join(evidence, ",")+`],"findings":[]}`); err != nil {
+				return err
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err, f.told)
+			}
+			checkSharedProgress(t, ctx, tx, id, 1, 1, false)
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+				return err
+			}
+			checkSharedProgress(t, ctx, tx, id, 1, 0, true)
+			return nil
+		}
+		checkOwners := func() {
+			t.Helper()
+			extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{
+				{Component: "apps/web", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW},
+			}}
+			var progress webv1.GetImportProgressResponse
+			if err := screenMeasures(ctx, tx, "p1", extras, &progress); err != nil {
+				t.Fatal(err)
+			}
+			if len(progress.Parts) != 2 || progress.Parts[0].Component != "apps/web" || progress.Parts[1].Component != "apps/web" ||
+				progress.ScreensVerified.Count != 2 || progress.ScreensVerified.Total != 2 || !progress.ScreensVerified.TotalKnown {
+				t.Fatal("verified screens lost their component", &progress)
+			}
+		}
+		if scenario == "automatic" {
+			for _, target := range []string{"screen:home", "screen:settings"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,'changed')`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte("a")); err != nil {
+					t.Fatal("observations", err)
+				}
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				t.Fatal("apply", err)
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err)
+			}
+			checkOwners()
+			return nil
+		}
 		if scenario == "progress" {
+			assertProgress := func(want uint32, stale bool) {
+				t.Helper()
+				var progress webv1.GetImportProgressResponse
+				if err := screenMeasures(ctx, tx, "p1", nil, &progress); err != nil {
+					t.Fatal(err)
+				}
+				if len(progress.Parts) != 2 || progress.Parts[0].AcceptanceStale != stale || progress.Parts[0].SprintId != id || progress.Parts[0].ScreensVerified.Count+progress.Parts[1].ScreensVerified.Count != want ||
+					progress.ScreensVerified.Count != want || progress.ScreensVerified.Total != 2 || !progress.ScreensVerified.TotalKnown {
+					t.Fatal("screen evidence did not follow the submission", &progress)
+				}
+			}
 			original := r.Submission
 			for i, target := range []string{"screen:home", "screen:settings"} {
 				if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", `{"pass":false,"checks":[],"findings":[],"incomplete":true}`); err != nil {
 					return err
 				}
+				assertProgress(uint32(i), false)
 				r, err = PrepareImportReview(ctx, tx, lead, builder1)
 				if err != nil || r.Previous != "reviewer-2" || r.Submission != original || !strings.Contains(r.Brief, fmt.Sprintf("(%d remaining)", 2-i)) {
 					t.Fatal("lost reviewer or progress", r.Previous, err)
@@ -226,6 +406,7 @@ func testImportInventory(t *testing.T, scenario string) {
 				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
 					return err
 				}
+				assertProgress(uint32(i+1), false)
 			}
 			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
 				return err
@@ -233,6 +414,31 @@ func testImportInventory(t *testing.T, scenario string) {
 			var phase string
 			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
 				t.Fatal(phase, err)
+			}
+			assertProgress(2, false)
+			checkOwners()
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+				return err
+			}
+			assertProgress(0, true)
+			// Restore the accepted record and add a second assignment that
+			// requires an interaction on home. Only settings is fully verified.
+			if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=1"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ SELECT 'peer',project_id,repository_id,2,'Shared','- [screens:1] Click the home page.',priority,'verify',lane,rank+1,depends_on,plan,workflow_sha256 FROM sprints WHERE id=$1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('peer',1,'inventory','Screens: home',false)`); err != nil {
+				return err
+			}
+			var shared webv1.GetImportProgressResponse
+			if err := screenMeasures(ctx, tx, "p1", nil, &shared); err != nil {
+				return err
+			}
+			if len(shared.Parts) != 3 || shared.ScreensVerified.Count != 1 || shared.ScreensVerified.Total != 2 || shared.ScreensRecorded.Count != 2 {
+				t.Fatal("shared screen passed before both checks", &shared)
 			}
 			return nil
 		}
@@ -286,7 +492,7 @@ func testImportInventory(t *testing.T, scenario string) {
 			}
 			return nil
 		}
-		if gap, err := inventoryGap(ctx, tx, "p1", id); err != nil || !strings.Contains(gap, "settings") {
+		if gap, err := inventoryGap(ctx, tx, "p1", id, []*acceptance.Check{check}); err != nil || !strings.Contains(gap, "settings") {
 			t.Fatal("substituted screen passed", gap, err)
 		}
 		if ok, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !ok {
@@ -348,15 +554,15 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 	for i := range 65 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
 	}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted 65 distinct screens")
 	}
 	items[64] = items[0]
-	if err := checkImportCapacity(items); err != nil {
+	if err := checkImportCapacity(items, inventoryBudget{}); err != nil {
 		t.Fatal("counted shared screen twice", err)
 	}
 	items[0] = statementRow{Text: "- [screens:65] Combined."}
-	if checkImportCapacity(items) == nil {
+	if checkImportCapacity(items, inventoryBudget{}) == nil {
 		t.Fatal("accepted impossible combined count")
 	}
 }
@@ -380,5 +586,128 @@ func TestInventoryWithoutScreens(t *testing.T) {
 		if len(ids) != 2 || ids[1] != "settings" {
 			t.Fatalf("lost an identifier in %q: %v", text, ids)
 		}
+	}
+}
+
+const libraryGoal = "- [components:standalone] Each control has a source and a working demo."
+
+func TestStandaloneComponentInventory(t *testing.T) {
+	t.Parallel()
+	if got := preserveRegistration(importStatement(importscope.Screens), libraryGoal); got != libraryGoal {
+		t.Fatal("the default page minimum survived a library-only selection", got)
+	}
+	if got := preserveRegistration(libraryGoal, "The library is recorded."); !strings.Contains(got, "[components:standalone]") {
+		t.Fatal("the component requirement disappeared", got)
+	}
+	for _, inventory := range []string{"Screens: none", "Components: none", "Components: button, button"} {
+		if checkInventory(libraryGoal, inventory) == nil {
+			t.Fatal("accepted incomplete inventory", inventory)
+		}
+	}
+	const inventory = "Screens: none\nComponents: button, field"
+	if err := checkInventory(libraryGoal, inventory); err != nil {
+		t.Fatal(err)
+	}
+	if checkInventory(libraryGoal+"\n- [components:linked] Pages.", inventory) == nil {
+		t.Fatal("standalone controls waived the linked page check")
+	}
+}
+
+func TestSQLiteImportStandaloneComponents(t *testing.T) {
+	t.Parallel()
+	testImportInventory(t, personalWorkflow(t), "library")
+}
+
+func checkLibraryReview(t *testing.T, ctx context.Context, tx *store.Tx, b *Board, id string, r ImportReview, check *acceptance.Check) error {
+	t.Helper()
+	extras := &webv1.ImportExtras{Cells: []*webv1.ImportExtraChoice{{Component: "kit", Part: webv1.ImportPart_IMPORT_PART_INTERFACE, Timing: webv1.ImportExtraChoice_TIMING_NOW}}}
+	progress := func(want uint32, stale bool) {
+		t.Helper()
+		var out webv1.GetImportProgressResponse
+		if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Parts) != 2 || out.ScreensRecorded.GetTotal() != 0 || out.ComponentsRecorded.GetCount() != 2 ||
+			!out.ComponentsVerified.GetTotalKnown() || out.ComponentsVerified.Total != 2 || out.ComponentsVerified.Count != want {
+			t.Fatal("unexpected standalone progress", &out)
+		}
+		for _, part := range out.Parts {
+			if part.Component != "kit" || part.ComponentId == "" || part.ScreenId != "" || part.ScreensRecorded != nil || part.AcceptanceStale != stale {
+				t.Fatal("incorrect standalone assignment", part)
+			}
+		}
+	}
+	for i, outcome := range []string{"viewed", "changed", "changed"} {
+		target := "demo:home"
+		if i == 2 {
+			target = "demo:settings"
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2',$5,$6,$7)`, id, r.Submission, r.Scope[:], target, []byte("x"), []byte{byte('a' + i)}, outcome); err != nil {
+			return err
+		}
+		progress(uint32(i), false)
+		gap, repair, err := browserGap(ctx, tx, "p1", id, r.Submission, r.Scope[:], []*acceptance.Check{check})
+		if err != nil || repair || (gap == "") != (i == 2) || i == 0 && !strings.Contains(gap, "working interaction on demo:home") {
+			t.Fatal("demo verification did not require each interaction", gap, repair, err)
+		}
+	}
+	verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Checked both sources and observed changes in both demos."}],"findings":[]}`, check.Id)
+	if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+		return err
+	}
+	var phase string
+	if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+		t.Fatal(phase, err)
+	}
+	progress(2, false)
+	if sprint, reason, err := staleImport(ctx, tx, "p1"); err != nil || sprint != "" || reason != "" {
+		t.Fatal("delivery rejected the verified library", sprint, reason, err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE mockup_revisions SET revision=2"); err != nil {
+		return err
+	}
+	progress(0, true)
+	if _, err := tx.Exec(ctx, "UPDATE sprint_outputs SET text='Components: home, missing' WHERE sprint_id=$1 AND phase_id='inventory'", id); err != nil {
+		return err
+	}
+	if gap, err := inventoryGap(ctx, tx, "p1", id, []*acceptance.Check{check}); err != nil || !strings.Contains(gap, "missing inventory component missing") {
+		t.Fatal("a different demo replaced an agreed component", gap, err)
+	}
+	return nil
+}
+
+func checkSharedProgress(t *testing.T, ctx context.Context, tx *store.Tx, id string, recorded, verified uint32, stale bool) {
+	t.Helper()
+	var raw string
+	if err := tx.QueryRow(ctx, "SELECT import_extras FROM projects WHERE id='p1'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	extras, err := importscope.DecodeExtras(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out webv1.GetImportProgressResponse
+	if err := screenMeasures(ctx, tx, "p1", extras, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Parts) != 3 || out.ScreensRecorded.GetCount() != recorded || out.ScreensVerified.GetTotal() != 1 ||
+		!out.ScreensVerified.GetTotalKnown() || out.ScreensVerified.Count != verified || out.ComponentsVerified.GetTotal() != 1 || out.ComponentsVerified.Count != verified {
+		t.Fatal("expected one shared screen and one demo", &out)
+	}
+	owners := map[string]bool{}
+	for _, part := range out.Parts {
+		if part.SprintId != id || part.AcceptanceStale != stale {
+			t.Fatal("wrong assignment or review", part)
+		}
+		if part.ComponentId == "button" && (recorded == 0 || part.Component == "packages/buttons") {
+			continue
+		}
+		if part.ScreenId != "home" || part.ScreensVerified.GetCount() != verified || part.ScreensRecorded.GetCount() != recorded {
+			t.Fatal("wrong shared measure", part)
+		}
+		owners[part.Component] = true
+	}
+	if len(owners) != 2 || !owners["apps/web"] || !owners["packages/buttons"] {
+		t.Fatal("missing Home owner", owners)
 	}
 }

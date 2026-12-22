@@ -3295,6 +3295,44 @@ The client grants write access to the checkout's private Git directory only when
 The Git lock and registration files stay read-only.
 The test in `src/client/internal/sandbox/external_checkout_runtime_test.go` checks a worker commit, a locked lead and an unlocked sibling.
 
+## 2521. The Import center could not read progress from the server
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in the shared server router.
+The board implemented `GetImportProgress`, but the server did not route the call to the board.
+The browser preflight list also omitted the call.
+In Personal and Connect modes, the Import center must be able to read the recorded and verified counts after sign-in.
+The fix is in `src/server/internal/api/server.go`.
+The checks are in `src/server/internal/api/work_test.go` and `src/linktest/ui_import_test.go`.
+It does not block the move.
+
+## 2522. The import check stopped when the server refused an empty drawing
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in the test fixture.
+The server rejects a zero-byte drawing before saving a revision.
+The check expected a refusal in a successful reply and discarded the server's error message.
+The check now requires the specific error for the empty drawing before it tests delivery.
+The registration rule stays the same in Personal and Connect modes.
+The fix is in `src/linktest/sprint_seven_relay_test.go`, `src/linktest/ui_import_fixture_test.go` and `src/linktest/ui_import_test.go`.
+It does not block the move.
+
+## 2523. The import check tried to edit the drawing in a stopped lead's worktree
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in `src/linktest/ui_import_test.go`.
+In Personal and Connect modes, the client can remove the lead's clean worktree after `finish_import` stops the lead.
+The committed drawing stays on the import branch.
+The check now opens that branch in a temporary worktree for the owner's edit.
+It checks that the refreshed lead receives the edited drawing before capturing the screens again.
+It does not block the move.
+
+## 2524. The chat permissions check failed before the project lead could plan a sprint
+
+Found on 2026-12-21 by the PostgreSQL teams tests. State: fixed in `src/server/internal/teams/chat_tool_boundaries_test.go`.
+The test enabled repository tools with stand-in tables that lacked `projects.import_status` and `agents.session_id`.
+The archived Import lead check reads both columns before dispatching a tool.
+The fixture now includes both columns.
+In Personal and Connect modes, only the project lead can plan a sprint for a work project.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
@@ -6175,6 +6213,21 @@ The evidence must expire when the list of retained screens changes.
 The regression test is in `src/server/internal/board/import_execution_test.go`.
 It does not block the move.
 
+## 2517
+
+The terminal-dialog browser spec "A worker that ended with an error shows as errored" fails on the base branch `feat/import-wizard`.
+It looks for a table named "Agents of the team" on the team page and finds no row for the worker.
+It was found while checking the filtered Command center and has nothing to do with it.
+
+## 2518
+
+Two older role instructions disagree with the server, outside the import flow.
+The Repository agent's `start_project` instructions say the agent picks the harness and the model, and that Studio chooses the model unless the agent names it.
+Since the import fixes of 2026-12-21, project leads and team leads are told to omit those choices, because the model policy refuses an explicit harness without an owner grant.
+The team lead's role says that each worker starts from the team lead's current commit.
+A task reviewer starts at the submitted revision instead.
+Both texts were already on `dev` before the import wizard.
+
 ## 2519
 
 **Overhaul the testing once LGTM Studio is imported into itself**
@@ -6195,3 +6248,15 @@ The overhaul covers these points:
 - Turning product time limits into settings with production defaults, so tests can shorten them.
 - A time budget for each package and for the per-change gate, measured on every run.
 - Socket and temporary paths that stay within the 107-byte Unix socket limit on every host.
+
+## 2520. Saving a reopened design could lose text typed inside an instance
+
+Found on 2026-12-21 while checking the editor's import test. State: Fixed in the editor integration and verified against the pinned source. The image rebuild is pending.
+
+OpenPencil changed the instance's text override before the archive writer recorded the original value.
+The writer saw no difference, so reopening the file restored the master's text.
+The editor must save the owner's text on the instance.
+Recapturing the screen must preserve that edit and still accept changes inherited from the master.
+The fix is in `deploy/editor/install.mjs`.
+The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
+It does not block the move.

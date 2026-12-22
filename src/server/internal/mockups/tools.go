@@ -19,6 +19,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -235,7 +236,20 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if caller.kind == "repository" && role != "lead" {
 		return toolRefusal(errInvalid)
 	}
+	if refusal, err := checkImportPreview(ctx, tx, caller, role, req); err != nil || refusal != nil {
+		return refusal, err
+	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_DecideUiRegion:
+		extras, err := uiScope(ctx, tx, caller, role)
+		if err != nil {
+			return nil, err
+		}
+		return decideUI(ctx, tx, caller.repositoryID, caller.projectID, extras, tool.DecideUiRegion)
+	case *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_AddUiFlow:
+		return s.prepareUI(ctx, tx, caller, role, req)
+	case *linkv1.CallToolRequest_RecordUiInventory:
+		return s.recordUIInventory(ctx, tx, caller, role, tool.RecordUiInventory)
 	case *linkv1.CallToolRequest_ReadDesignRecord:
 		if tool.ReadDesignRecord.GetKind() == "preview" {
 			if !validBrowserOptions(tool.ReadDesignRecord) {
@@ -294,11 +308,31 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil
 	case *linkv1.CallToolRequest_RecordDesign:
+		origin := caller
 		if caller.kind != "repository" {
 			// Always resolve authority from the stored project and agent. The
 			// tool advertisement on a client is not an authorization check.
 			if role != "lead" && role != "team_lead" {
 				return toolRefusal(errDesignRole)
+			}
+			if role == "team_lead" {
+				extras, err := projects.ImportExtras(ctx, tx, caller.projectID)
+				if err != nil {
+					return nil, err
+				}
+				for _, cell := range extras.GetCells() {
+					if cell.Timing != webv1.ImportExtraChoice_TIMING_NOW || cell.Part != webv1.ImportPart_IMPORT_PART_INTERFACE {
+						continue
+					}
+					path, _, err := sharedUIPath(ctx, tx, caller)
+					if err != nil {
+						return nil, err
+					}
+					if path == tool.RecordDesign.GetFile() {
+						return previewUnavailable("Only the Import lead can register the shared interface drawing."), nil
+					}
+					break
+				}
 			}
 			// The watch outlives the import worktree. A direct import can
 			// precede the repository chat, so use the project's linked folder.
@@ -307,8 +341,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 				FROM projects p LEFT JOIN repository_folders f
 				ON f.id=p.folder_id AND f.repository_id=p.repository_id
 				AND f.machine_id=p.machine_id AND f.machine_id=$3
-				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='work'
-				AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived`,
+				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='import'
+				AND NOT p.deleted AND NOT p.archived`,
 				caller.projectID, caller.repositoryID, machineID).Scan(&checkout)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return toolRefusal(errDesignProject)
@@ -325,6 +359,15 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
 		if err != nil {
 			return toolRefusal(err)
+		}
+		if origin.kind == "import" {
+			_, err := tx.Exec(ctx, `INSERT INTO import_design_checkouts(project_id, revision, checkout_path)
+				VALUES ($1, $2, $3) ON CONFLICT (project_id) DO UPDATE
+				SET revision=excluded.revision, checkout_path=excluded.checkout_path`,
+				origin.projectID, result.Revision, origin.checkout)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: result}}, nil
 	case *linkv1.CallToolRequest_ReplyOnMockup:
@@ -367,16 +410,16 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 			return publicError(err)
 		}
 	}
-	if len(paths) == 0 {
+	req := index.Mockups
+	if len(paths) == 0 && len(req.GetComponents()) == 0 {
 		return nil
 	}
-	req := &linkv1.RecordMocksRequest{Commit: head}
-	for _, name := range paths {
-		sum := sha256.Sum256([]byte(name))
-		req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
-	}
-	if index.Mockups != nil {
-		req = index.Mockups
+	if req == nil {
+		req = &linkv1.RecordMocksRequest{Commit: head}
+		for _, name := range paths {
+			sum := sha256.Sum256([]byte(name))
+			req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
+		}
 	}
 	checked, err := mockPaths(req)
 	if err != nil {

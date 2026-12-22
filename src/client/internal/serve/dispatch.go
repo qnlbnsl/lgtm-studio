@@ -461,6 +461,8 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		scan := opened.RepositoryScan
 		if kind.RepositoryScan.GetSetupOnly() {
 			scan = opened.SetupInventory
+		} else if kind.RepositoryScan.GetImportSnapshot() {
+			scan = opened.ImportSnapshot
 		}
 		x, err := scan(ctx)
 		if err != nil {
@@ -699,6 +701,9 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	if err != nil {
 		s.inputFailed(c, err)
 		return
+	}
+	if request.GetCapture() != nil || request.GetCompareUi() {
+		backend = uiExchange{backend}
 	}
 	head, response, refusal := backend.Exchange(c.ctx, request, body)
 	if refusal != nil {

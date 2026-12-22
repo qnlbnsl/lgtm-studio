@@ -47,6 +47,35 @@ enum PreviewState {
   PREVIEW_STATE_FAILED = 4;
 }
 
+// Reasons come from the launcher or isolated browser, never process output or page text.
+enum PreviewFailureReason {
+  PREVIEW_FAILURE_REASON_UNSPECIFIED = 0;
+  PREVIEW_FAILURE_REASON_CHECKOUT = 1;
+  PREVIEW_FAILURE_REASON_PACKAGES = 2;
+  PREVIEW_FAILURE_REASON_TOOLS = 3;
+  PREVIEW_FAILURE_REASON_SANDBOX = 4;
+  PREVIEW_FAILURE_REASON_PORT_IN_USE = 5;
+  PREVIEW_FAILURE_REASON_START = 6;
+  PREVIEW_FAILURE_REASON_EXITED = 7;
+  PREVIEW_FAILURE_REASON_TIMEOUT = 8;
+  PREVIEW_FAILURE_REASON_DISCONNECTED = 9;
+  PREVIEW_FAILURE_REASON_UNAVAILABLE = 10;
+  PREVIEW_FAILURE_REASON_STOPPED = 11;
+  PREVIEW_FAILURE_REASON_DOCUMENT = 12;
+  PREVIEW_FAILURE_REASON_SCRIPT = 13;
+  PREVIEW_FAILURE_REASON_STYLESHEET = 14;
+  PREVIEW_FAILURE_REASON_RUNTIME = 15;
+  PREVIEW_FAILURE_REASON_BROWSER = 16;
+}
+
+// An unresolved prerequisite for the interface import. The sentence is safe to show to the owner.
+message ImportPreviewFailure {
+  string preview_id = 1;
+  PreviewFailureReason reason = 2;
+  string sentence = 3;
+  string sprint_id = 4;
+}
+
 message Preview {
   string id = 1;
   string project_id = 2;
@@ -67,6 +96,8 @@ message Preview {
   google.protobuf.Timestamp started_at = 11;
   // Set in place of `project_id` when the preview runs in a repository's main checkout.
   string repository_id = 12;
+  // Present only for a managed preview blocking the interface import.
+  ImportPreviewFailure import_failure = 13;
 }
 
 // One address at which a running product can be read. `url` is a full address on a display port

@@ -117,9 +117,7 @@ message QuestionAsked {
   string message = 1;
   // The questions, from 1 to 4.
   repeated Question questions = 2;
-  // Server-stored proposal data for an import question created by ask_owner.
-  // Ignored for questions reported directly by a harness.
-  repeated string import_deliverables = 3;
+  reserved 3;
   // An import lead's structured scope question. Absent for ordinary questions.
   string import_choice = 4;
   // Suggested option indices for the first question. Require explicit submission.
@@ -132,7 +130,7 @@ message Question {
   string header = 1;
   // The masked question, at most 2,048 bytes.
   string text = 2;
-  // The options to choose from, at most 8. Empty for a question of free text.
+  // Up to 32 options for the Products checklist and 8 for other questions. Empty for free text.
   repeated QuestionOption options = 3;
   // True when several options may be chosen.
   bool multiple = 4;
@@ -146,6 +144,9 @@ message QuestionOption {
   string label = 1;
   // The masked description, at most 1,024 bytes.
   string description = 2;
+  // The component names or nested folder names from the pinned inventory.
+  // Only the products question of an import fills it, with at most 32 paths of at most 1,024 bytes.
+  repeated string component_paths = 3;
 }
 
 // RequestClosed reports that a waiting request no longer waits on the machine: the adapter withdrew

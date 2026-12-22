@@ -30,7 +30,7 @@ func TestAskOwnerInEverySet(t *testing.T) {
 			t.Fatalf("the set %s does not list ask_owner", set)
 		}
 		for _, argument := range []string{"question", "header", "options", "multiple", "recommendation", "rationale",
-			"references", "task_id", "statement", "grant", "import_deliverables"} {
+			"references", "task_id", "statement", "grant"} {
 			if properties[argument] == nil {
 				t.Fatalf("ask_owner of the set %s has no argument %s", set, argument)
 			}
@@ -92,8 +92,6 @@ func TestAskOwnerRequest(t *testing.T) {
 					{Label: "Files"}},
 				Recommendation: optional("PostgreSQL"), Rationale: optional("It is already running."),
 				References: []string{"docs/specs/store.md", "a1b2c3d"}, TaskId: optional("task-1"), Statement: &statement}},
-		{`{"question":"Start?","import_deliverables":["Capture screens.","Review fixtures."]}`,
-			&linkv1.AskOwnerRequest{Question: "Start?", ImportDeliverables: []string{"Capture screens.", "Review fixtures."}}},
 		// A lead asks for a grant of its project.
 		{`{"question":"May I start the workers of sprint 2?","grant":"start_work"}`,
 			&linkv1.AskOwnerRequest{Question: "May I start the workers of sprint 2?",

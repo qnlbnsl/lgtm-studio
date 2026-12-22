@@ -329,4 +329,43 @@ FROM projects p WHERE p.id = $1`, work.GetProjectId()) {
 			t.Error("Archiving an archived project must return it archived.")
 		}
 	})
+	// An import project is archived and restored like a work project. Archiving one that never
+	// finished releases the pending import state, and restoring one beside a live import is refused.
+	t.Run("ImportArchiveAndRestore", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
+		execProjectMigrationSQL(t, f.observer, "CREATE TABLE project_stages (project_id text PRIMARY KEY, phase_id text)")
+		first := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "settings-import-first"))
+		second := requireCreatedProject(t, runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "settings-import-second"))
+		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET kind = 'import' WHERE id = $1", first.GetProjectId())
+		execProjectMigrationSQL(t, f.observer, `
+INSERT INTO repository_imports (repository_id, folder_id, state) SELECT repository_id, folder_id, 'importing' FROM projects WHERE id = $1`,
+			first.GetProjectId())
+		archived := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-import")
+		if archived.err != nil {
+			t.Fatalf("An unfinished import project was not archived: %v", archived.err)
+		}
+		if observeCreateProject[bool](t, f, "SELECT EXISTS (SELECT FROM repository_imports WHERE repository_id = $1)", repo) {
+			t.Error("Archiving an unfinished import must release its pending import state.")
+		}
+		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET kind = 'import' WHERE id = $1", second.GetProjectId())
+		requireOperationRefusal(t, runProjectCall(t.Context(), s.RestoreProject, &webv1.RestoreProjectRequest{ProjectId: first.GetProjectId()}, "restore-import"),
+			connect.CodeFailedPrecondition, "This repository already has an import project.")
+		execProjectMigrationSQL(t, f.observer, "UPDATE projects SET archived = true WHERE id = $1", second.GetProjectId())
+		if restored := runProjectCall(t.Context(), s.RestoreProject, &webv1.RestoreProjectRequest{ProjectId: first.GetProjectId()}, "restore-import-alone"); restored.err != nil {
+			t.Fatalf("An import project with no live import beside it was not restored: %v", restored.err)
+		}
+		if !observeCreateProject[bool](t, f, "SELECT EXISTS (SELECT FROM repository_imports i JOIN projects p ON p.folder_id=i.folder_id AND p.repository_id=i.repository_id WHERE p.id=$1 AND i.state='importing')", first.GetProjectId()) {
+			t.Fatal("Restore did not reclaim the unfinished import for its original folder")
+		}
+		execProjectMigrationSQL(t, f.observer, "UPDATE repository_imports SET state='ready', commit_id='saved' WHERE repository_id=$1", repo)
+		if result := runProjectCall(t.Context(), s.ArchiveProject, &webv1.ArchiveProjectRequest{ProjectId: first.GetProjectId()}, "archive-ready"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if result := runProjectCall(t.Context(), s.RestoreProject, &webv1.RestoreProjectRequest{ProjectId: first.GetProjectId()}, "restore-ready"); result.err != nil {
+			t.Fatal(result.err)
+		}
+		if !observeCreateProject[bool](t, f, "SELECT EXISTS (SELECT FROM repository_imports WHERE repository_id=$1 AND state='ready' AND commit_id='saved')", repo) {
+			t.Fatal("Restore replaced a completed setup")
+		}
+	})
 }

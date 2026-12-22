@@ -9,7 +9,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
   FindingSeverity, LedgerFlag, MoveActor, PhaseScope, ReviewRoundMode, ReviewSeriesKind, ReviewSeriesState, ReviewVerdict,
@@ -178,7 +178,7 @@ async function peer(pageOrigin: string, importing: boolean) {
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [importing ? { ...project, importRequestId: 'import-1' } : project] } } };
+        yield { change: { case: 'all', value: { projects: [importing ? { ...project, kind: ProjectKind.IMPORT, importRequestId: 'import-1' } : project] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {

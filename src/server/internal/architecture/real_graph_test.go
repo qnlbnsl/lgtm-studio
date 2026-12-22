@@ -79,6 +79,30 @@ func labels(cards []*lgtmv1.ArchitectureCard) string {
 	return strings.Join(out, " | ")
 }
 
+func TestBoardResolvesProductComponents(t *testing.T) {
+	t.Parallel()
+	f := newRealFixture(t)
+	job := f.succeed(false)
+	read := func(paths ...string) (*connect.Response[lgtmv1.GetArchitectureBoardResponse], error) {
+		return f.svc.GetArchitectureBoard(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureBoardRequest{
+			GraphId: job.graphID, ComponentPaths: paths,
+		}))
+	}
+	reply, err := read("web/src", "web/src/main.tsx", strings.Repeat("x", 1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reply.Msg.Board.Components
+	if len(got) != 3 || len(got[0].ItemIds) == 0 || len(got[1].ItemIds) == 0 || len(got[2].ItemIds) != 0 {
+		t.Fatal(got)
+	}
+	for _, paths := range [][]string{{strings.Repeat("x", 1025)}, {"../other"}, make([]string, 257)} {
+		if _, err := read(paths...); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("invalid component paths: %v", err)
+		}
+	}
+}
+
 func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
 	t.Parallel()
 	f := newRealFixture(t)
@@ -433,11 +457,16 @@ func TestACorrectionIsFlaggedWhenItsItemChanges(t *testing.T) {
 		h.next = realScan("1111111111111111111111111111111111111111", refund("body-1", "offers-1"))
 	})
 	f.succeed(false)
+	before := f.state(f.repo)
 	saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
 		Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_RENAME,
 			ItemId: "server/orders/refund.go", Text: "Refunds", Signature: "chosen by the caller"}}))
 	if err != nil {
 		t.Fatal(err)
+	}
+	after := f.state(f.repo)
+	if after.Graph.Id != before.Graph.Id || after.CorrectionsVersion <= before.CorrectionsVersion {
+		t.Fatal("the watch did not distinguish a correction to the same graph")
 	}
 	if got := saved.Msg.GetCorrection(); got.GetSignature() != "offers-1" || got.GetNeedsReview() {
 		t.Fatalf("The rename did not remember what the file offered: %v", got)

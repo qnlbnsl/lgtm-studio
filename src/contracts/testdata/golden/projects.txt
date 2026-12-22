@@ -89,18 +89,28 @@ message lgtm.v1.Project
   18 code string
   19 removed_repository_name string optional
   20 model_overrides_revision uint64
-  21 import_source_agent_id string
   22 import_request_id string
   23 import_deliverables string repeated
   24 import_discovery lgtm.v1.ImportDiscoveryPart repeated
   25 local_import_base string
   26 import_github_repository string
+  27 import_choices lgtm.v1.ImportScopeChoice repeated
+  28 import_scope_ready bool
+  29 import_status lgtm.v1.ImportStatus
+  reserved 21-21
+enum lgtm.v1.ImportStatus
+  0 IMPORT_STATUS_UNSPECIFIED
+  1 IMPORT_STATUS_IN_PROGRESS
+  2 IMPORT_STATUS_COMPLETE
+  3 IMPORT_STATUS_PARTIAL
+  4 IMPORT_STATUS_NEEDS_REFRESH
 message lgtm.v1.ImportDiscoveryPart
   1 part string
   2 state string
   3 worker_id string
   4 detail string
   5 job_id string
+  6 single_product bool
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -126,7 +136,7 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
-  19 import_repository bool
+  reserved 19-19
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string
@@ -245,6 +255,7 @@ enum lgtm.v1.ProjectKind
   0 PROJECT_KIND_UNSPECIFIED
   1 PROJECT_KIND_WORK
   2 PROJECT_KIND_REPOSITORY
+  3 PROJECT_KIND_IMPORT
 enum lgtm.v1.ProjectMergeState
   0 PROJECT_MERGE_STATE_UNSPECIFIED
   1 PROJECT_MERGE_STATE_WAITING_FOR_OWNER
@@ -301,6 +312,7 @@ message lgtm.v1.ProjectSettings
   12 lead_may_plan lgtm.v1.LeadGrant
   13 lead_may_start lgtm.v1.LeadGrant
   14 model_overrides_revision uint64
+  17 import_extras lgtm.v1.ImportExtras
   reserved 4-4
   reserved lead_cap_points
 message lgtm.v1.LeadGrant
@@ -373,3 +385,19 @@ message lgtm.v1.SessionBackupSummary
   6 disconnected_start_id string
 message lgtm.v1.ListSessionBackupsResponse
   1 backups lgtm.v1.SessionBackupSummary repeated
+message lgtm.v1.ImportExtras
+  2 cells lgtm.v1.ImportExtraChoice repeated
+  3 suites string repeated
+message lgtm.v1.ImportExtraChoice
+  1 component string
+  2 part lgtm.v1.ImportPart
+  3 timing lgtm.v1.ImportExtraChoice.Timing
+enum lgtm.v1.ImportExtraChoice.Timing
+  0 TIMING_UNSPECIFIED
+  1 TIMING_NOW
+  2 TIMING_AS_YOU_GO
+  3 TIMING_SKIP
+message lgtm.v1.ImportScopeChoice
+  1 kind string
+  2 answered bool
+  3 product_labels string repeated

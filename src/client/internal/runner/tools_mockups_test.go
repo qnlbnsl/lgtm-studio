@@ -16,6 +16,13 @@ func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
 		return &mcpToolServer{
 			relay: func(_ context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 				if mocks := request.GetRecordMocks(); mocks != nil {
+					if len(mocks.GetScreens()) == 0 {
+						if mocks.Commit != commit || len(mocks.Components) != 1 || mocks.Components[0].SourcePath != "kit/button.tsx" ||
+							mocks.Components[0].DemoPath != "demo.html" || len(mocks.Components[0].ScreenIds) != 0 {
+							t.Fatalf("library arguments became %v", mocks)
+						}
+						return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: &linkv1.RecordMocksResult{Revision: 1}}}, nil
+					}
 					screen := mocks.GetScreens()[0]
 					if mocks.GetCommit() != commit || screen.GetKind() != linkv1.ScreenKind_SCREEN_KIND_PHONE ||
 						screen.GetStates()[0].GetPath() != "loading.html" || mocks.GetFields()[0].GetMatch() != linkv1.FieldMatch_FIELD_MATCH_DIFFERS {
@@ -41,6 +48,8 @@ func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
 		{"record_mocks", `{"commit":"` + commit + `","screens":[{"id":"home","name":"Home","kind":"phone","path":"home.html",` +
 			`"states":[{"name":"Loading","path":"loading.html"}]}],"fields":[{"entity":"Project","name":"Name","match":"differs","screen_ids":["home"]}]}`,
 			`{"changed_screens":["home"],"revision":2}`},
+		{"record_mocks", `{"commit":"` + commit + `","screens":[],"components":[{"id":"button","name":"Button","source_path":"kit/button.tsx","demo_path":"demo.html","screen_ids":[]}]}`,
+			`{"changed_screens":[],"revision":1}`},
 		{"record_design", `{"commit":"` + commit + `","file":"design.pen","components":[{"name":"Button","rows":["Primary"]}],` +
 			`"values":[{"group":"palette","name":"Accent","design_value":"blue","website_value":"green"}]}`, `{"revision":3}`},
 	} {

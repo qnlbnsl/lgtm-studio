@@ -53,7 +53,7 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 func registrationTargets(text string) []string {
 	var tags []string
 	for _, check := range acceptance.Checks("draft", text, "") {
-		for _, kind := range []string{"design", "screens", "screen", "components"} {
+		for _, kind := range []string{"design", "design-edit", "screens", "screen", "components"} {
 			if target := acceptance.Tag(check, kind); target != "" {
 				tags = append(tags, "["+kind+":"+target+"]")
 			}
@@ -62,22 +62,71 @@ func registrationTargets(text string) []string {
 	return tags
 }
 
+// Both kinds of drawing work require evidence for the registered file.
+func designTarget(check *acceptance.Check) string {
+	if file := acceptance.Tag(check, "design-edit"); file != "" {
+		return file
+	}
+	return acceptance.Tag(check, "design")
+}
+
+func designPath(tag string) string {
+	kind, file, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+	if kind == "design" || kind == "design-edit" {
+		return file
+	}
+	return ""
+}
+
 func preserveRegistration(old, updated string) string {
 	replacements := registrationTargets(updated)
+	// Only the original placeholder can become a library-only deliverable.
+	// Keep concrete screen commitments and combined inventories intact.
+	if old == importStatement(importscope.Screens) && slices.Contains(replacements, "[components:standalone]") &&
+		!slices.ContainsFunc(replacements, func(tag string) bool {
+			return strings.HasPrefix(tag, "[screen:") || strings.HasPrefix(tag, "[screens:") || tag == "[components:linked]"
+		}) {
+		return updated
+	}
 	for _, tag := range registrationTargets(old) {
 		if slices.Contains(replacements, tag) {
 			continue
 		}
-		// A concrete file or screen inventory supersedes the default.
+		// During Define the lead can explicitly change whether the same
+		// file needs edits. Prose alone must retain the existing target.
+		file := designPath(tag)
 		if slices.ContainsFunc(replacements, func(newTag string) bool {
-			return tag == "[design:*]" && strings.HasPrefix(newTag, "[design:") ||
-				tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
+			if next := designPath(newTag); next != "" {
+				return file == "*" || file == next
+			}
+			return tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
 		}) {
 			continue
 		}
-		updated += "\n- " + tag + " Verify this registration in Studio."
+		outcome := "Studio lists the agreed screens with realistic sample data."
+		switch {
+		case strings.HasPrefix(tag, "[design-edit:"):
+			outcome = "Studio lists the drawing with the agreed changes."
+		case strings.HasPrefix(tag, "[design:"):
+			outcome = "Studio lists the agreed design source."
+		case tag == "[components:standalone]":
+			outcome = "Each standalone component has a source and a working interactive demo."
+		case strings.HasPrefix(tag, "[components:"):
+			outcome = "Each component links to its source, interactive demo and screens."
+		}
+		updated += "\n- " + tag + " " + outcome
 	}
 	return updated
+}
+
+func importStatement(item string) string {
+	switch item {
+	case importscope.Design:
+		return "Studio records the design sources.\n- [design:*] The design record includes the existing file and its supporting sources."
+	case importscope.Screens:
+		return "The mockups use realistic sample data.\n- [screens:1] The inventory covers the actual screens and states. Each agreed sample page opens in Studio with realistic data.\n- [components:linked] Each component follows the approved strategy and links to its source, interactive demo and screens. The controls work with sample data."
+	}
+	return item
 }
 
 // The approved proposal is a draft. A separate owner action agrees the exact
@@ -87,16 +136,11 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE project_stages SET end_result_revision=1, next_steps=$2 WHERE project_id=$1`, projectID, "Review the requirements with the import lead, then approve the deliverables."); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE project_stages SET end_result_revision=1, next_steps=$2 WHERE project_id=$1`, projectID, "Approval starts work on the agreed deliverables."); err != nil {
 		return err
 	}
 	for n, item := range items {
-		switch item {
-		case importscope.Design:
-			item += ".\n- [design:*] Record the existing design file and supporting sources in Studio."
-		case importscope.Screens:
-			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data.\n- [components:linked] Use the approved component strategy with sample data. Link each component to its source, interactive demo and screens. Verify the controls in the recorded pages."
-		}
+		item = importStatement(item)
 		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
 		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {
 			return err
@@ -138,8 +182,12 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 	if err != nil {
 		return "", err
 	}
-	if err := checkImportCapacity(items); err != nil {
-		return "", importProblem(capacityProblem)
+	budget, err := projectInventoryBudget(ctx, tx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	if err := checkImportCapacity(items, budget); err != nil {
+		return "", importProblem(err.Error())
 	}
 	var numbers []int
 	for n, item := range items {
@@ -261,10 +309,33 @@ func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, 
 	b.deliverLocal = deliver
 }
 
+// Both the first fast-forward and an owner retry confirm the exact checkout
+// and commit.
+func (b *Board) finishLocalImport(ctx context.Context, tx *store.Tx, p project, head string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
+SELECT repository_id,folder_id,'ready',$2 FROM projects WHERE id=$1
+ON CONFLICT(repository_id) DO UPDATE SET state='ready',folder_id=excluded.folder_id,commit_id=excluded.commit_id
+WHERE repository_imports.commit_id='' OR repository_imports.folder_id=excluded.folder_id`, p.ID, head); err != nil {
+		return err
+	}
+	return b.promoteSettings(ctx, tx, p.ID)
+}
+
 func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
 	var local bool
 	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_local_delivery WHERE project_id=$1)", id).Scan(&local)
 	return local, err
+}
+
+// A refresh needs an explicit delivery move once the new map is available.
+func pendingImportRefresh(ctx context.Context, q querier, id string) (base string, waiting bool, err error) {
+	err = q.QueryRow(ctx, `SELECT refresh_base, EXISTS(SELECT 1 FROM import_discovery
+ WHERE project_id=$1 AND part='architecture' AND state IN ('pending','working'))
+ FROM import_options WHERE project_id=$1 AND refresh_base<>''`, id).Scan(&base, &waiting)
+	if err == pgx.ErrNoRows {
+		return "", false, nil
+	}
+	return base, waiting, err
 }
 
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
@@ -284,6 +355,13 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
 	if next == "delivery" {
+		_, waiting, err := pendingImportRefresh(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		if waiting {
+			return refuse("The refreshed Architecture map is still pending.")
+		}
 		_, problem, err := staleImport(ctx, tx, p.ID)
 		if err != nil {
 			return err
@@ -307,10 +385,19 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return err
 	}
 	if next == "delivery" {
+		// Record verification for every direct import, including a branch
+		// the owner keeps and merges later without a Studio merge request.
+		if _, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id,delivery_base)
+ SELECT p.repository_id,$2,coalesce(nullif(o.refresh_base,''),p.import_start_commit)
+ FROM projects p LEFT JOIN import_options o ON o.project_id=p.id
+ WHERE p.id=$1 AND p.import_start_commit IS NOT NULL
+ ON CONFLICT(repository_id,commit_id) DO NOTHING`, p.ID, head); err != nil {
+			return err
+		}
 		if local && b.deliverLocal != nil {
 			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
 			if err == nil && out.localMerged {
-				err = b.promoteSettings(ctx, tx, p.ID)
+				err = b.finishLocalImport(ctx, tx, p, head)
 			}
 			if err != nil {
 				return err
@@ -331,6 +418,11 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 				out.githubBlocked = !out.githubQueued
 			}
 		}
+		// The verified history above retains the base. Later resumes can
+		// use automatic verification again, even if publication is pending.
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET refresh_base='' WHERE project_id=$1 AND refresh_base<>''", p.ID); err != nil {
+			return err
+		}
 		out.text = "Verified setup commit " + head
 		return nil
 	}
@@ -339,7 +431,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 		return err
 	}
 	if previous != "Verified setup commit "+head {
-		return refuse("The import branch changed after verification. Restore the verified commit before delivery.")
+		return refuse("The import branch has changed since verification. Delivery is paused.")
 	}
 	if local {
 		if next != "handover" || b.deliverLocal == nil {
@@ -350,17 +442,17 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return err
 		}
 		if !merged {
-			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
+			return refuse("The verified import is safe on its branch. Local delivery requires the original machine and a clean, unchanged base without a remote.")
 		}
 		out.text = "Merged the verified local import at " + head
-		return b.promoteSettings(ctx, tx, p.ID)
+		return b.finishLocalImport(ctx, tx, p, head)
 	}
 	if next == "publishing" {
 		if b.publishImport == nil {
 			return refuse("The GitHub publishing service is unavailable.")
 		}
 		if err = b.publishImport(ctx, tx, p.RepositoryID, p.ID); err != nil {
-			return importProblem("Studio could not queue a pull request. Check the GitHub account, remote and base branch, or keep the import local.")
+			return importProblem("Studio could not queue a pull request. The verified import is still on its branch.")
 		}
 		out.text = "The owner requested a pull request for " + head
 	} else {
@@ -412,22 +504,37 @@ const capacityProblem = "A combined mockup record holds at most 64 screens, 128 
 
 // Each count describes the final combined record. Named screens from
 // different assignments all have to survive the last registration.
-func checkImportCapacity(items map[int]statementRow) error {
+func checkImportCapacity(items map[int]statementRow, budget inventoryBudget) error {
 	names := map[string]bool{}
 	for _, item := range items {
 		if item.Exclusion || item.Removed || item.Dropped {
 			continue
 		}
+		required := map[string]bool{}
+		count := 0
 		for _, tag := range registrationTargets(item.Text) {
 			key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
 			switch key {
 			case "screen":
+				if !inventoryScreenID.MatchString(value) {
+					return invalid(screenIDProblem)
+				}
 				names[value] = true
+				required[value] = true
 			case "screens":
-				if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 64 {
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 1 || n > 64 {
 					return invalid(capacityProblem)
 				}
+				count = max(count, n)
+			case "components":
+				if value != "standalone" {
+					count = max(count, 1)
+				}
 			}
+		}
+		if budget.screenBytes(required, max(count, len(required))) > maxInventoryBytes {
+			return invalid("The screen list and selected interface paths exceed the 8,192-byte inventory budget for this assignment. A smaller selection fits.")
 		}
 	}
 	if len(names) > 64 {

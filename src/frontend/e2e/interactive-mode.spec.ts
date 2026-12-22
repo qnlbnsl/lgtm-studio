@@ -305,6 +305,7 @@ test('Start repository agent sends the run mode that its form shows', async ({ p
     await page.goto(`${origin}/#/r/${repository.id}`);
     await rig.snapshots();
     const column = page.locator('section.mc-talk[aria-label="Repository agent"]');
+    await column.getByRole('button', { name: 'Settings', exact: true }).click();
     const mode = column.getByLabel('Run mode');
     await expect(mode).toHaveValue(String(RunMode.INTERACTIVE));
     const harness = column.getByLabel('Harness', { exact: true });
@@ -315,8 +316,8 @@ test('Start repository agent sends the run mode that its form shows', async ({ p
     await expect(mode).toHaveAccessibleDescription('Interactive has not been verified for this harness.');
     await column.getByLabel('Harness', { exact: true }).selectOption('claude');
     await expect(mode).toHaveValue(String(RunMode.INTERACTIVE));
-    await column.getByLabel('First message', { exact: true }).fill('Read the repository.');
-    await column.getByRole('button', { name: 'Start repository agent', exact: true }).click();
+    await column.getByLabel('Message', { exact: true }).fill('Read the repository.');
+    await column.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => rig.leads).toEqual([{
       clientId: machine.id, repositoryId: repository.id, kind: ProjectKind.REPOSITORY, harness: 'claude', runMode: RunMode.INTERACTIVE,
     }]);

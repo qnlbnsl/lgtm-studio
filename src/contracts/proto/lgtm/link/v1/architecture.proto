@@ -59,6 +59,18 @@ message ArchitectureProbe {
   string fingerprint = 1;
   // The commit of that scan. Empty for none.
   string revision = 2;
+  // For an import check, list committed paths since this revision.
+  string import_since = 3;
+  // Studio deliveries, project merges and task finishes for this repository.
+  repeated ImportHistoryTip import_tips = 4;
+}
+
+// Follow a delivery back to its base, a merge through its first parent,
+// and a task finish through all its parents. Only the latter skips one commit.
+message ImportHistoryTip {
+  string commit = 1;
+  string delivery_base = 2;
+  bool project_merge = 3;
 }
 
 // ArchitectureProbeReply holds the measure of a checkout.
@@ -84,6 +96,12 @@ message ArchitectureProbeReply {
   bool compared = 9;
   // The files that the client holds in its cache and would not read again.
   uint32 files_cached = 10;
+  // Local history only. Uncommitted edits never invalidate an import.
+  repeated ArchitectureScanCommit import_commits = 11;
+  // History exceeded the reply limit.
+  bool import_commits_truncated = 12;
+  // A successful comparison may have no outside commits.
+  bool import_compared = 13;
 }
 
 // ArchitectureLimits bounds one scan. Zero means the client's default.
@@ -166,6 +184,8 @@ message ArchitectureScanStatus {
   bytes result_sha256 = 9;
   // The commit that the scan read.
   string revision = 10;
+  // A bounded preview of the current job. The compressed result remains authoritative.
+  lgtm.v1.ArchitecturePreview preview = 11;
 }
 
 // ArchitectureScan is the result of a scan. The client sends it as one message in the binary

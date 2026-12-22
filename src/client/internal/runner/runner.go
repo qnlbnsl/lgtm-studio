@@ -656,6 +656,15 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		}
 		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
+	if request.ImportRefreshCommit != "" && r.opts.keeperCheckout == nil {
+		switch refreshImportWorktree(setupCtx, r.opts.Workspace, l.agent, l.checkout, request, r.opts.StateDir) {
+		case importRefreshConflict:
+			request = proto.CloneOf(request)
+			request.Goal = importRefreshGoal(request.Goal, request.ImportRefreshCommit)
+		case importRefreshRefused:
+			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, "Studio could not update the import branch. The saved report is still available.")
+		}
+	}
 	if request.GetPromotionSourceAgentId() != "" && r.opts.keeperCheckout == nil {
 		if err := completeChatPromotion(setupCtx, r.opts.StateDir, l.checkout.Path, request); err != nil {
 			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, promotionConflictMessage)

@@ -35,9 +35,15 @@ type restAFixture struct {
 
 func newRestAFixture(t *testing.T, withAgents bool) *restAFixture {
 	t.Helper()
+	return newRestAWithOptions(t, withAgents, servertest.Options{})
+}
+
+func newRestAWithOptions(t *testing.T, withAgents bool, opts servertest.Options) *restAFixture {
+	t.Helper()
 	requirePostgres(t)
 	life := &lifecycleFixture{arrivals: make(chan *relayLeg, 16), written: make(map[string]bool)}
-	life.server = startPairedServer(t, servertest.Options{Password: fixturePassword})
+	opts.Password = fixturePassword
+	life.server = startPairedServer(t, opts)
 	life.page = life.server.Clients(t)
 	life.projects = projectService(life.server)
 	httpClient := copyProjectHTTPClient(life.server.HTTPClient)

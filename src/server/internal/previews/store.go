@@ -87,15 +87,19 @@ type record struct {
 	state     string
 	error     string
 	startedAt *time.Time
+	reason    lgtmv1.PreviewFailureReason
+	sprint    string
 }
 
 const recordColumns = `v.id, coalesce(v.project_id, ''), coalesce(v.repository_id, ''), v.name, v.command, v.port,
-    v.machine_id, v.state, v.error, v.started_at`
+    v.machine_id, v.state, v.error, v.started_at,
+ coalesce((SELECT failure_reason FROM import_preview_launches WHERE preview_id=v.id AND NOT superseded),0),
+ coalesce((SELECT sprint_id FROM import_preview_launches WHERE preview_id=v.id),'')`
 
 func scanRecord(row pgx.Row, extra ...any) (record, error) {
 	var r record
 	err := row.Scan(append([]any{&r.id, &r.place.projectID, &r.place.repositoryID, &r.name, &r.command, &r.port,
-		&r.machineID, &r.state, &r.error, &r.startedAt}, extra...)...)
+		&r.machineID, &r.state, &r.error, &r.startedAt, &r.reason, &r.sprint}, extra...)...)
 	return r, err
 }
 
@@ -164,7 +168,7 @@ func (r record) view(machineName, branch string) *lgtmv1.Preview {
 	preview := &lgtmv1.Preview{
 		Id: r.id, ProjectId: r.place.projectID, RepositoryId: r.place.repositoryID, Name: r.name, Command: r.command,
 		Port: uint32(r.port), ClientId: r.machineID, ClientName: machineName, Branch: branch,
-		State: publicState(r.state), Error: r.error,
+		State: publicState(r.state), Error: r.error, ImportFailure: r.importFailure(),
 	}
 	if r.startedAt != nil {
 		preview.StartedAt = timestamppb.New(*r.startedAt)
@@ -281,12 +285,29 @@ func nameTaken(err error) error {
 }
 
 // setState stores a preview's state and records the change.
-func setState(ctx context.Context, tx *store.Tx, r record, state, failure string, started bool) error {
+func setState(ctx context.Context, tx *store.Tx, r record, state, failure string, reason lgtmv1.PreviewFailureReason, started bool) error {
 	sql := `UPDATE previews SET state = $2, error = $3 WHERE id = $1`
 	if started {
 		sql = `UPDATE previews SET state = $2, error = $3, started_at = transaction_timestamp() WHERE id = $1`
 	}
 	if _, err := tx.Exec(ctx, sql, r.id, state, failure); err != nil {
+		return err
+	}
+	if state == stateStopped {
+		reason = lgtmv1.PreviewFailureReason_PREVIEW_FAILURE_REASON_STOPPED
+	}
+	if state == stateRunning {
+		if err := supersedeFailed(ctx, tx, r); err != nil {
+			return err
+		}
+	}
+	// Queuing a retry is not proof of recovery. Keep the blocker until the
+	// client observes a web response. A duplicate running event must not
+	// erase a browser observation made after that response.
+	if _, err := tx.Exec(ctx, `UPDATE import_preview_launches
+ SET failure_reason=CASE WHEN $3 THEN failure_reason ELSE $2 END,
+ superseded=CASE WHEN $4 THEN false ELSE superseded END
+ WHERE preview_id=$1`, r.id, int32(reason), state == stateStarting, started); err != nil {
 		return err
 	}
 	return saved(tx, r)

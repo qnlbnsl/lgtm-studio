@@ -65,10 +65,11 @@ export function questionFeedback(r: Request, brief = false) {
   }
   if (!scope || r.status === 'cancelled') return { locked: false, feedback: null };
   const item = openThreadView(r.agent)?.items.findLast((item) => ownerAnswerId(item) === r.id);
-  if (item) return { locked: true, feedback: <AnswerDelivery delivery={item.delivery} /> };
   const result = questionSubmission(scope, r.id);
+  const answers = result?.submitted ? result.answers : undefined;
+  if (item) return { locked: true, submitted: true, answers, feedback: <AnswerDelivery delivery={item.delivery} /> };
   if (r.status === 'answered' || result?.submitted) {
-    return { locked: true, feedback: <span role="status">{brief ? t('permissions.question.waiting') : t('permissions.question.submitted')}</span> };
+    return { locked: true, submitted: true, answers, feedback: <span role="status">{brief ? t('permissions.question.waiting') : t('permissions.question.submitted')}</span> };
   }
   if (requestAnswerPending(scope, r.id)) {
     return { locked: true, pending: true, feedback: <span role="status">{t('permissions.question.submitting')}</span> };

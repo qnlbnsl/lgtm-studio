@@ -15,7 +15,7 @@ import {
   openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
-import { actionOptions, requestKey, bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
+import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
 import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
 import type { LeadThread } from './server/agent-thread';
 import { agentChoiceMenus, placeOf } from './server/agent-records';
@@ -659,10 +659,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
   const grant = brief && brief.grant !== LeadGrantKind.UNSPECIFIED;
   const importKind = brief && r.record.body.case === 'question' ? r.record.body.value.importChoice : '';
-  const [fig, setFig] = useState<File>();
-  const [sendingFig, setSendingFig] = useState(false);
-  const [uploadError, setUploadError] = useState('');
-  const upload = useRef<{ file: File; ids: (string | undefined)[]; key: string; sent: boolean } | undefined>(undefined);
   const [picks, setPicks] = useState<number[][]>(() => {
     const form = r.record.body.case === 'question' ? r.record.body.value : null;
     return questions.map((q, i) => i === 0 && form?.importChoice && brief
@@ -674,7 +670,6 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const accept = !!recommended && picks[0]?.length === 1 && !texts[0]?.trim() &&
     (picks[0][0] === -1 || recommended.id === 'option:' + picks[0][0]);
   const pick = (i: number, option: number, multiple: boolean) => {
-    if ((importKind === 'coverage' && option === 3) || (importKind === 'design_source' && option !== 0)) setFig(undefined);
     setPicks(picks.map((list, k) => k !== i ? list
       : multiple && option !== -1 ? (list.includes(option) ? list.filter(x => x !== option) : [...list.filter(x => x !== -1), option])
       : [option]));
@@ -686,29 +681,7 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   };
   const send = async (e: Event) => {
     e.preventDefault();
-    if (!ready || locked || sendingFig) return;
-    if (fig && (importKind === 'coverage' || importKind === 'design_source')) {
-      const scope = captureSession();
-      if (!scope || !scope.isCurrent()) return;
-      if (upload.current?.file !== fig) upload.current = { file: fig, ids: [], key: requestKey(), sent: false };
-      const attempt = upload.current;
-      setSendingFig(true);
-      setUploadError('');
-      try {
-        if (!attempt.sent) {
-          const ids = await uploadAttachments(scope, r.record.agentId, [{ name: fig.name, blob: fig, declaredType: fig.type }], attempt.ids);
-          if (!ids || !scope.isCurrent()) throw new Error();
-          await scope.clients.agents.sendMessage({ agentId: r.record.agentId, attachmentIds: ids,
-            text: 'Use the attached Figma export as the original design. Keep it unchanged on the import branch and compare its frames with the app. Follow the scope I select in the import question.' },
-          actionOptions(scope, attempt.key, scope.signal));
-          attempt.sent = true;
-        }
-        if (!scope.isCurrent()) return;
-      } catch {
-        setUploadError('Unable to confirm the Figma attachment. Retry or remove the file.');
-        return;
-      } finally { setSendingFig(false); }
-    }
+    if (!ready || locked) return;
     if (accept) {
       const scope = captureSession();
       if (scope) void answerRequestOnServer(scope, r.id, { answer: { case: 'accept', value: true } });
@@ -716,6 +689,15 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
       void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
     }
   };
+  if (['testing', 'coverage', 'design_source', 'previews'].includes(importKind)) {
+    const settings = importKind === 'testing' && questions[0]?.options[1]?.description;
+    return <div class="srq-form col">
+      <a href={`#/p/${r.project}/center/extras`}>{tx('import_center.extras.question_link')}</a>
+      {settings && settings.includes('\n') && <details><summary>{tx('import_center.extras.test_settings')}</summary>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto">{settings.split('\n').slice(1).join('\n')}</pre>
+      </details>}
+    </div>;
+  }
   return <form class="srq-form col" onSubmit={send} aria-busy={pending || undefined}>
     {questions.map((q, i) => {
       const own = q.ownText || !q.options.length;
@@ -726,41 +708,19 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
           <input type={q.multiple ? 'checkbox' : 'radio'} name={`srq-${r.id}-${i}`} checked={picks[i]?.includes(j) ?? false}
             onChange={() => pick(i, j, q.multiple)} />
           <span><b>{label}</b>{suggested && !grant && <span class="qc-tag">{tx('mission.ask.recommended')}</span>}
-            {note && <span class="muted"> · {importKind === 'testing' ? note.split('\n')[0] : note}</span>}</span>
+            {note && <span class="muted"> · {note}</span>}</span>
         </label>;
       };
-      return <fieldset disabled={locked || sendingFig} key={i} class="srq-question col" aria-label={named ? q.header || q.text : undefined}>
+      return <fieldset disabled={locked} key={i} class="srq-question col" aria-label={named ? q.header || q.text : undefined}>
         {!named && <legend>{q.header || q.text}</legend>}
         {!named && q.header && q.text && <p class="flat">{q.text}</p>}
         {recommended?.id === 'accept' && option(recommended.label, -1)}
         {q.options.map((o, j) => option(o.label, j, o.description))}
-        {importKind === 'testing' && q.options[1]?.description?.includes('\n') &&
-          <details><summary>Review test settings and setup commands</summary>
-            <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto">{q.options[1].description.split('\n').slice(1).join('\n')}</pre>
-          </details>}
-        {(importKind === 'coverage' || importKind === 'design_source') && attachmentsOffered() &&
-          <div class="col">
-            <label>Import Figma file
-              <input type="file" accept=".fig" disabled={sendingFig} onChange={e => {
-                const f = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (!f) return;
-                if (!/\.fig$/i.test(f.name) || !f.size || f.size > 100 * 1024 * 1024) {
-                  setUploadError('Choose a nonempty .fig export up to 100 MB.'); return;
-                }
-                setUploadError(''); setFig(f);
-                if (importKind === 'design_source' || picks[0]?.includes(3)) pick(0, 0, false);
-              }}/>
-            </label>
-            {fig && <span>{fig.name} · {fileSize(fig.size)} <button type="button" class="btn sm" onClick={() => { setFig(undefined); setUploadError(''); }}>Remove</button></span>}
-            {uploadError && <span role="alert">{uploadError}</span>}
-            {sendingFig && <span role="status">Uploading Figma file…</span>}
-          </div>}
         {own && <input class="input" value={texts[i] ?? ''} aria-label={tx('permissions.question.own_for', { question: q.header || q.text })}
           placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
       </fieldset>;
     })}
-    <div><button type="submit" class="btn" disabled={!ready || locked || sendingFig}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
     {feedback}
   </form>;
 }

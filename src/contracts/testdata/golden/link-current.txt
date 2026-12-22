@@ -94,6 +94,15 @@ message lgtm.link.v1.CallToolRequest
   60 start_import_preview lgtm.link.v1.StartImportPreviewRequest oneof=tool
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineRequest oneof=tool
   62 repair_checkout lgtm.link.v1.RepairCheckoutRequest oneof=tool
+  63 restore_project lgtm.link.v1.RestoreProjectRequest oneof=tool
+  64 delete_project lgtm.link.v1.DeleteProjectRequest oneof=tool
+  65 read_import_extras lgtm.link.v1.ReadImportExtrasRequest oneof=tool
+  66 record_ui_inventory lgtm.link.v1.RecordUiInventoryRequest oneof=tool
+  67 capture_ui_page lgtm.link.v1.CaptureUiPageRequest oneof=tool
+  68 check_ui_item lgtm.link.v1.CheckUiItemRequest oneof=tool
+  69 decide_ui_region lgtm.link.v1.DecideUiRegionRequest oneof=tool
+  71 add_ui_flow lgtm.link.v1.AddUiFlowRequest oneof=tool
+  80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   reserved 45-45
   reserved propose_models
@@ -150,6 +159,15 @@ message lgtm.link.v1.CallToolResponse
   60 start_import_preview lgtm.link.v1.StartImportPreviewResult oneof=result
   61 defer_import_baseline lgtm.link.v1.DeferImportBaselineResult oneof=result
   62 repair_checkout lgtm.link.v1.RepairCheckoutResult oneof=result
+  63 restore_project lgtm.link.v1.RestoreProjectResult oneof=result
+  64 delete_project lgtm.link.v1.DeleteProjectResult oneof=result
+  65 read_import_extras lgtm.link.v1.ReadImportExtrasResult oneof=result
+  66 record_ui_inventory lgtm.link.v1.RecordUiInventoryResult oneof=result
+  67 capture_ui_page lgtm.link.v1.CaptureUiPageResult oneof=result
+  68 check_ui_item lgtm.link.v1.CheckUiItemResult oneof=result
+  69 decide_ui_region lgtm.link.v1.DecideUiRegionResult oneof=result
+  71 add_ui_flow lgtm.link.v1.AddUiFlowResult oneof=result
+  80 finish_import lgtm.link.v1.FinishImportResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -163,6 +181,7 @@ message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string
   3 diagnostic string
+  4 preview_failure lgtm.v1.ImportPreviewFailure
 message lgtm.link.v1.DeferImportBaselineRequest
   1 commit string
 message lgtm.link.v1.DeferImportBaselineResult
@@ -317,6 +336,7 @@ enum lgtm.link.v1.WorkerState
 message lgtm.link.v1.ToolRefusal
   1 kind lgtm.link.v1.ToolRefusalKind
   2 sentence string
+  3 preview_failure lgtm.v1.ImportPreviewFailure
 enum lgtm.link.v1.ToolRefusalKind
   0 TOOL_REFUSAL_KIND_UNSPECIFIED
   1 TOOL_REFUSAL_KIND_NOT_A_LEAD
@@ -381,6 +401,7 @@ message lgtm.link.v1.ProposePromotionResult
   1 promotion_id string
 message lgtm.link.v1.SetReadUpRequest
   1 text string
+  2 single_product bool
 message lgtm.link.v1.SetReadUpResult
 message lgtm.link.v1.ReadPromotedChatRequest
   1 before string optional
@@ -410,3 +431,109 @@ message lgtm.link.v1.RepairCheckoutRequest
 message lgtm.link.v1.RepairCheckoutResult
   1 assignment lgtm.link.v1.CheckoutRecovery
   2 repaired bool
+message lgtm.link.v1.ReadImportExtrasRequest
+message lgtm.link.v1.ReadImportExtrasResult
+  1 extras lgtm.v1.ImportExtras
+  4 inventory lgtm.v1.RepositoryInventory
+  5 testing_candidate bool
+  6 preview_failure lgtm.v1.ImportPreviewFailure
+  7 remaining lgtm.link.v1.ImportRemainder
+message lgtm.link.v1.RecordUiInventoryRequest
+  1 cell string
+  2 components lgtm.link.v1.UiComponent repeated
+  3 screens lgtm.link.v1.UiScreen repeated
+message lgtm.link.v1.UiComponent
+  1 source_path string
+  2 name string
+  3 states string repeated
+message lgtm.link.v1.UiScreen
+  1 route string
+  2 states string repeated
+  3 source_path string
+message lgtm.link.v1.UiItem
+  1 key string
+  2 source_path string
+  3 name string
+  4 route string
+  5 state string
+  6 node_id string
+message lgtm.link.v1.RecordUiInventoryResult
+  1 items lgtm.link.v1.UiItem repeated
+message lgtm.link.v1.CaptureUiPageRequest
+  1 preview_id string
+  2 key string
+  3 script lgtm.link.v1.UiPageScript
+message lgtm.link.v1.CaptureUiPageResult
+  1 node_id string
+  2 instances lgtm.link.v1.UiInstanceNode repeated
+  3 preserved_edit bool
+  4 design_path string
+  5 recreated bool
+  6 used_fallback bool
+message lgtm.link.v1.UiInstanceNode
+  1 key string
+  2 node_id string
+message lgtm.link.v1.CheckUiItemRequest
+  1 key string
+  2 offset uint32
+  3 preview_id string
+message lgtm.link.v1.CheckUiItemResult
+  1 placement_ok bool
+  2 interaction_ok bool
+  3 visual_ok bool
+  4 entries lgtm.link.v1.UiReviewEntry repeated
+  5 next_offset uint32 optional
+  6 problems string repeated
+message lgtm.link.v1.UiReviewEntry
+  1 evidence_hash string
+  2 element string
+  3 x int32
+  4 y int32
+  5 width uint32
+  6 height uint32
+  7 browser_png bytes
+  8 design_png bytes
+  9 scores lgtm.link.v1.UiScores
+  10 verdict lgtm.link.v1.UiVerdict
+  11 reason string
+  12 rounds uint32
+message lgtm.link.v1.UiScores
+  1 tolerant double
+  2 pixelmatch double
+  3 ssim double
+  4 local double
+enum lgtm.link.v1.UiVerdict
+  0 UI_VERDICT_UNSPECIFIED
+  1 UI_VERDICT_REVIEW
+  2 UI_VERDICT_DEFECT
+  3 UI_VERDICT_FALSE_POSITIVE
+  4 UI_VERDICT_OVERRIDE
+message lgtm.link.v1.DecideUiRegionRequest
+  1 evidence_hash string
+  2 verdict lgtm.link.v1.UiVerdict
+  3 reason string
+message lgtm.link.v1.DecideUiRegionResult
+  1 locations uint32
+  2 verdict lgtm.link.v1.UiVerdict
+message lgtm.link.v1.AddUiFlowRequest
+  1 screen_key string
+  2 instance_id string
+  3 destination_key string
+  4 remove bool
+message lgtm.link.v1.AddUiFlowResult
+  1 instance_id string
+  2 destination_node_id string
+message lgtm.link.v1.FinishImportRequest
+  1 session_report string
+message lgtm.link.v1.FinishImportResult
+  1 status lgtm.v1.ImportStatus
+message lgtm.link.v1.ImportSession
+  1 report string
+  2 remaining lgtm.link.v1.ImportRemainder
+  3 archived bool
+message lgtm.link.v1.ImportRemainder
+  1 architecture bool
+  2 cells lgtm.v1.ImportExtraChoice repeated
+  3 changed_paths string repeated
+  4 delivery bool
+  5 revision string

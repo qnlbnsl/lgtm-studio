@@ -89,9 +89,9 @@ func (s *Service) DeliverAssignment(ctx context.Context, tx *store.Tx, machineID
 }
 
 var errProjectUnknown = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT,
-	"The project does not exist, or it is not a work project.")
+	"The project does not exist, or it is not a work or import project.")
 
-// StopProject asks the stop of a work project's lead and of every living worker of the project,
+// StopProject asks the stop of a work or import project's lead and of every living worker of the project,
 // as the owner's StopAgent does for each, for the repository agent's tool stop_project. The
 // Teams part checks first that the caller is the repository agent of the project's repository. A
 // project on another machine than the caller's is locked here, after the caller's machine. An
@@ -157,7 +157,7 @@ var (
 	errToolAgentNotWorking = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING,
 		"A tool works only during the agent's turn.")
 	errChatBoardReadOnly = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
-		"A chat can only list tasks, read tasks and read posts on the project board.")
+		"Chats can read the board. Repository chats can also post to a project lead with to_project_id.")
 )
 
 // CheckToolAgent checks the caller of a general tool. Project chats can only
@@ -166,8 +166,8 @@ func CheckToolAgent(ctx context.Context, q machines.Querier, machineID, agentID 
 	return checkToolAgent(ctx, q, machineID, agentID, nil)
 }
 
-// CheckBoardAgent grants a chat only the board reads it can perform in its own
-// project. A chat has no team and cannot act as a worker or its lead.
+// CheckBoardAgent allows scoped chat reads and repository chat posts to a project lead.
+// A chat has no team and cannot act as a worker or its lead.
 func CheckBoardAgent(ctx context.Context, q machines.Querier, machineID string, req *linkv1.CallToolRequest) (string, error) {
 	return checkToolAgent(ctx, q, machineID, req.GetAgentId(), req)
 }
@@ -186,7 +186,8 @@ func checkToolAgent(ctx context.Context, q machines.Querier, machineID, agentID 
 	case "lead", roleTeamLead, "builder", "test_writer", "reviewer":
 	case roleRepositoryChat, roleProjectChat:
 		if (role == roleProjectChat || board != nil) && board.GetListTasks() == nil &&
-			board.GetReadTask() == nil && board.GetReadPosts() == nil {
+			board.GetReadTask() == nil && board.GetReadPosts() == nil &&
+			!(role == roleRepositoryChat && board.GetPost().GetToProjectId() != "") {
 			return "", errChatBoardReadOnly
 		}
 	default:

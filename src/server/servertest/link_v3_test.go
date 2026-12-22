@@ -38,7 +38,7 @@ import (
 const (
 	// testedLinkRevision is pinned independently of the server and scripted peer constants.
 	// Revision 4 keeps every budget of revision 3, so these checks run at the current revision.
-	testedLinkRevision = 5
+	testedLinkRevision = 6
 
 	revisionThreeOuterBudget       = 65536
 	revisionThreeInnerBudget       = 49152

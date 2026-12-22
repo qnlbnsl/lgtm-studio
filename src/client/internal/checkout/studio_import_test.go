@@ -11,6 +11,7 @@ import (
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestStudioImportRoundTrip(t *testing.T) {
@@ -206,92 +207,6 @@ func TestUnbornSetup(t *testing.T) {
 	}
 }
 
-func TestBasicImportLeavesCheckoutAlone(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	c := f.open(t, f.main)
-	write(t, filepath.Join(f.main, ".lgtm", "tests.json"), "{}")
-	run(t, f.main, "add", ".lgtm")
-	run(t, f.main, "commit", "-m", "Existing settings")
-	head := run(t, f.main, "rev-parse", "HEAD")
-	write(t, filepath.Join(f.main, "README.md"), "staged")
-	run(t, f.main, "add", "README.md")
-	write(t, filepath.Join(f.main, "README.md"), "unstaged")
-	write(t, filepath.Join(f.main, setupPath), "private edits")
-	before := run(t, f.main, "status", "--porcelain")
-	req := &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"}
-	saved, err := c.CommitSetup(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !c.SetupCommit(t.Context(), saved.Commit, head) || run(t, f.main, "rev-parse", importBranch) != saved.Commit {
-		t.Fatal("unexpected diff")
-	}
-	retry, err := c.CommitSetup(t.Context(), req)
-	if err != nil || retry.Commit != saved.Commit {
-		t.Fatalf("retry %v %v", retry, err)
-	}
-	if run(t, f.main, "status", "--porcelain") != before || run(t, f.main, "show", ":README.md") != "staged" || run(t, f.main, "rev-parse", "HEAD") != head {
-		t.Fatal("owner checkout changed")
-	}
-	if text, err := os.ReadFile(filepath.Join(f.main, setupPath)); err != nil || string(text) != "private edits" {
-		t.Fatal("private setup changed")
-	}
-	if strings.Contains(run(t, f.main, "worktree", "list"), "lgtm-basic-") {
-		t.Fatal("worktree leaked")
-	}
-}
-func TestBasicImportRefusesOtherBranch(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	run(t, f.main, "branch", importBranch, "HEAD")
-	head := run(t, f.main, "rev-parse", "HEAD")
-	_, err := f.open(t, f.main).CommitSetup(t.Context(), &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"})
-	if err == nil || run(t, f.main, "rev-parse", importBranch) != head {
-		t.Fatal("unrelated branch adopted")
-	}
-}
-
-func TestBasicImportUpgradesOnlyItsWorktree(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	main := f.open(t, f.main)
-	head := run(t, f.main, "rev-parse", "HEAD")
-	saved, err := main.CommitSetup(t.Context(), &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	run(t, f.worktree, "switch", importBranch)
-	work := f.open(t, f.worktree)
-	inv, err := work.SetupInventory(t.Context())
-	if err != nil || !inv.BasicSetup || inv.Source != head {
-		t.Fatalf("basic setup %v %v", inv, err)
-	}
-	upgrade := &link.CommitSetup{Head: saved.Commit, ImportBranch: importBranch, Summary: "Imported guide."}
-	run(t, f.worktree, "update-index", "--assume-unchanged", setupPath)
-	file := filepath.Join(f.worktree, setupPath)
-	write(t, file, "local change")
-	if _, err := work.CommitSetup(t.Context(), upgrade); err == nil {
-		t.Fatal("overwrote hidden changes")
-	}
-	if contents, err := os.ReadFile(file); err != nil || string(contents) != "local change" {
-		t.Fatal("hidden change lost")
-	}
-	run(t, f.worktree, "update-index", "--no-assume-unchanged", setupPath)
-	run(t, f.worktree, "restore", setupPath)
-	full, err := work.CommitSetup(t.Context(), upgrade)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inv, err = work.SetupInventory(t.Context())
-	if err != nil || inv.BasicSetup || inv.Head != full.Commit || inv.Source != saved.Commit || inv.Summary != "Imported guide." {
-		t.Fatalf("full setup %v %v", inv, err)
-	}
-	if run(t, f.main, "rev-parse", "HEAD") != head || run(t, f.main, "status", "--porcelain") != "" {
-		t.Fatal("original checkout changed")
-	}
-}
-
 func TestPortableImportGuideAndMutation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -325,7 +240,7 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			c := f.open(t, f.worktree)
-			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"}
+			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md", "design/button.html", "design/button.tsx"}
 			for _, p := range files {
 				write(t, filepath.Join(f.worktree, p), "original")
 			}
@@ -335,7 +250,8 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			head := run(t, f.worktree, "rev-parse", "HEAD")
 			assets := []byte(`{"version":1,"design":{"file":"design/model.fig","source_paths":["design/source.md"]},"mockups":{
 				"screens":[{"id":"first","name":"First","kind":1,"path":"design/first.html","states":[{"name":"Open","path":"design/state.html"}]},{"id":"second","name":"Second","kind":1,"path":"design/second.html"}],
-				"components":[{"id":"form","name":"Form","screen_ids":["first"],"source_path":"design/component.ts"}],
+				"components":[{"id":"form","name":"Form","screen_ids":["first"],"source_path":"design/component.ts"},
+					{"id":"button","name":"Button","screen_ids":["first","second"],"source_path":"design/button.tsx","demo_path":"design/button.html"}],
 				"fields":[{"entity":"item","name":"title","screen_ids":["first","second"],"match":1}]
 			}}`)
 			_, err := c.CommitSetup(t.Context(), &link.CommitSetup{Head: head, Summary: "Imported", ImportBranch: "lead", RequireGuide: true, Design: "design/model.fig", Screens: files[:2], AssetPaths: files, AssetIndex: assets})
@@ -348,10 +264,7 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 			if err != nil || !slices.Equal(inv.OutstandingParts, []string{"interface"}) || inv.RepositoryGuide != "Verified guide" {
 				t.Fatal(inv, err)
 			}
-			var index struct {
-				Design  *link.RecordDesignRequest
-				Mockups *link.RecordMocksRequest
-			}
+			var index portableAssets
 			if err := json.Unmarshal(inv.AssetIndex, &index); err != nil {
 				t.Fatal(err)
 			}
@@ -359,9 +272,180 @@ func TestPortableImportKeepsFreshAssets(t *testing.T) {
 				if inv.Design != "" || index.Design != nil || !slices.Equal(inv.Screens, files[:2]) || len(index.Mockups.GetScreens()) != 2 {
 					t.Fatalf("changed design hid unchanged screens: %v", inv)
 				}
-			} else if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Components) != 0 || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
+				return
+			}
+			if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
 				t.Fatalf("stale preview or lost design: %v", inv)
+			}
+			components := index.Mockups.Components
+			if len(components) != 1 || components[0].Id != "button" || !slices.Equal(components[0].ScreenIds, []string{"second"}) {
+				t.Fatalf("expected only Button on Second, got %v", components)
 			}
 		})
 	}
+}
+
+func TestPortableImportKeepsStandaloneDemos(t *testing.T) {
+	t.Parallel()
+	button := &link.MockComponentRecord{Id: "button", Name: "Button", DemoPath: "button.html", SourcePath: "button.tsx"}
+	input := &link.MockComponentRecord{Id: "input", Name: "Input", DemoPath: "input.html", SourcePath: "input.tsx"}
+	for _, tc := range []struct {
+		name    string
+		changed []string
+		linked  bool
+		want    []*link.MockComponentRecord
+	}{
+		{"changed demo", []string{"button.html"}, false, []*link.MockComponentRecord{input}},
+		{"changed source", []string{"input.tsx"}, false, []*link.MockComponentRecord{button}},
+		{"changed drawing", []string{"kit.fig"}, false, []*link.MockComponentRecord{button, input}},
+		{"last screen", []string{"home.html"}, true, []*link.MockComponentRecord{button, input}},
+		{"only surviving demo", []string{"home.html", "input.tsx"}, true, []*link.MockComponentRecord{button}},
+		{"changed linked demo", []string{"button.html"}, true, []*link.MockComponentRecord{input}},
+		{"changed linked source", []string{"button.tsx"}, true, []*link.MockComponentRecord{input}},
+		{"all stale", []string{"button.html", "input.tsx"}, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			work := f.open(t, f.worktree)
+			req := &link.CommitSetup{Summary: "Library", ImportBranch: "lead", RequireGuide: true,
+				AssetPaths: []string{"button.html", "button.tsx", "input.html", "input.tsx"}}
+			mock := &link.RecordMocksRequest{Components: []*link.MockComponentRecord{button, input}}
+			index := portableAssets{Version: 1, Mockups: mock}
+			if slices.Contains(tc.changed, "kit.fig") {
+				req.Design, mock.DesignFile = "kit.fig", "kit.fig"
+				index.Design = &link.RecordDesignRequest{File: req.Design}
+				req.AssetPaths = append(req.AssetPaths, req.Design)
+			}
+			if tc.linked {
+				req.Screens = []string{"home.html"}
+				req.AssetPaths = append(req.AssetPaths, req.Screens...)
+				mock.Screens = []*link.MockScreenRecord{{Id: "home", Name: "Home", Kind: link.ScreenKind_SCREEN_KIND_DESKTOP, Path: "home.html"}}
+				mock.Components[0] = proto.CloneOf(button)
+				mock.Components[0].ScreenIds = []string{"home"}
+				mock.Components = append(mock.Components, &link.MockComponentRecord{Id: "menu", Name: "Menu", ScreenIds: []string{"home"}})
+				mock.Fields = []*link.MockFieldRecord{{Entity: "item", Name: "title", Match: link.FieldMatch_FIELD_MATCH_MATCHES, ScreenIds: []string{"home"}}}
+			}
+			for _, file := range append(slices.Clone(req.AssetPaths), guideFile) {
+				write(t, filepath.Join(f.worktree, file), "original")
+			}
+			run(t, f.worktree, "add", ".")
+			run(t, f.worktree, "commit", "-m", "Record a library")
+			req.Head = run(t, f.worktree, "rev-parse", "HEAD")
+			var err error
+			if req.AssetIndex, err = json.Marshal(index); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := work.CommitSetup(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range tc.changed {
+				write(t, filepath.Join(f.worktree, file), "changed")
+			}
+			run(t, f.worktree, "commit", "-am", "Change the library")
+			run(t, f.workspace, "clone", "--no-local", f.worktree, "imported")
+			inv, err := f.open(t, filepath.Join(f.workspace, "imported")).SetupInventory(t.Context())
+			if err != nil || !slices.Equal(inv.OutstandingParts, []string{"interface"}) || inv.Design != "" || len(inv.Screens) != 0 {
+				t.Fatal(inv, err)
+			}
+			if len(tc.want) == 0 {
+				if len(inv.AssetIndex) != 0 {
+					t.Fatalf("empty inventory survived: %s", inv.AssetIndex)
+				}
+				return
+			}
+			var saved portableAssets
+			if err := json.Unmarshal(inv.AssetIndex, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved.Version != 1 || saved.Design != nil || !proto.Equal(saved.Mockups, &link.RecordMocksRequest{Components: tc.want}) {
+				t.Fatalf("wanted only %v, got %s", tc.want, inv.AssetIndex)
+			}
+		})
+	}
+}
+
+func TestRepositoryScanCountsTestsAndScreens(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	run(t, f.main, "config", "user.name", "Studio")
+	run(t, f.main, "config", "user.email", "studio@example.test")
+	write(t, filepath.Join(f.main, "src", "api", "a_test.go"), "package a\nfunc TestOne(t *testing.T) {}\nfunc TestTwo(t *testing.T) {}\nfunc helper() {}\n")
+	write(t, filepath.Join(f.main, "src", "web", "a.test.ts"), "test.describe('x', () => {\n  test.use({})\n  test.beforeAll(() => {})\n  test.setTimeout(5)\n  it('a', () => {})\n  test.skip('b', () => {})\n})\n")
+	write(t, filepath.Join(f.main, "src", "web", "app", "settings", "page.tsx"), "export default function Settings() { return <div /> }\n")
+	write(t, filepath.Join(f.main, "src", "web", "pages", "components", "Card.tsx"), "export function Card() { return <div /> }\n")
+	write(t, filepath.Join(f.main, "src", "core", "lib.rs"), "#[test]\nfn test_a() {}\n#[tokio::test]\nasync fn b() {}\n")
+	run(t, f.main, "add", "src")
+	run(t, f.main, "commit", "-m", "Add source")
+	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]uint32{}
+	for _, c := range inv.Components {
+		got[c.Name] = [2]uint32{c.Tests, c.Screens}
+		if c.CountsPartial {
+			t.Errorf("%s is partial", c.Name)
+		}
+	}
+	if got["src/api"] != [2]uint32{2, 0} || got["src/web"] != [2]uint32{2, 1} || got["src/core"] != [2]uint32{2, 0} || inv.Tests != 6 || inv.ScreenFiles != 1 {
+		t.Fatalf("counts %v tests %d screens %d", got, inv.Tests, inv.ScreenFiles)
+	}
+}
+
+func TestImportSnapshotIgnoresLaterFilesAndFindsWidgets(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	run(t, f.main, "config", "user.name", "Studio")
+	run(t, f.main, "config", "user.email", "studio@example.test")
+	for _, name := range []string{"a.ts", "b.ts", "c.ts", "d.ts"} {
+		write(t, filepath.Join(f.main, "packages/widgets", name), "export const n = 1;")
+	}
+	write(t, filepath.Join(f.main, "clients/web/src/a_test.go"), "func TestWeb() {}")
+	write(t, filepath.Join(f.main, "clients/mobile/a_test.go"), "func TestMobile() {}\nfunc TestMore() {}")
+	write(t, filepath.Join(f.main, "clients/web/src/Card.tsx"), "export function Card(){return <div/>}")
+	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "export function Widget() {return <div/>}")
+	// Keep the view after the four examples in Git's lexical order.
+	run(t, f.main, "add", "packages", "clients")
+	run(t, f.main, "commit", "-m", "Add widgets and clients")
+	write(t, filepath.Join(f.main, "packages/widgets/widget.tsx"), "test('only on disk', () => {})")
+	write(t, filepath.Join(f.main, "clients/web/src/a_test.go"), "func TestLater() {}\nfunc TestNew() {}")
+	write(t, filepath.Join(f.main, "apps/new/page.tsx"), "export default function Page(){return <div/>}")
+	run(t, f.main, "add", "apps", "packages")
+	inv, err := f.open(t, f.main).ImportSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folders := map[string]*web.ImportSubpath{}
+	for _, c := range inv.Components {
+		if c.Name == "clients" {
+			if c.Tests != 3 {
+				t.Fatal("parent counts changed", c)
+			}
+			for _, sub := range c.Subpaths {
+				folders[sub.Name] = sub
+			}
+		}
+	}
+	if folders["clients/web"].GetTests() != 1 || folders["clients/web/src"].GetTests() != 1 ||
+		!folders["clients/web"].GetHasInterfaceComponents() || folders["clients/mobile"].GetTests() != 2 || folders["clients/mobile"].GetHasInterfaceComponents() {
+		t.Fatal("the pinned folders shared counts or included later edits", folders)
+	}
+	for _, c := range inv.Components {
+		if c.Name == "apps/new" {
+			t.Fatal("included a staged application")
+		}
+		if c.Name == "packages/widgets" {
+			if len(c.Examples) != 4 || !c.HasInterfaceComponents || c.Screens != 0 || c.Tests != 0 || c.CountsPartial {
+				t.Fatal(c)
+			}
+			for _, example := range c.Examples {
+				if strings.HasSuffix(example, ".tsx") {
+					t.Fatal("fixture sampled the component")
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing component library")
 }

@@ -54,11 +54,13 @@ var (
 // *agents.WorkerRefusal.
 type Repositories interface {
 	StartProject(ctx context.Context, tx *store.Tx, start projects.AgentProjectStart) (projects.AgentProjectStarted, error)
-	ListProjects(ctx context.Context, tx *store.Tx, repositoryID string) ([]projects.AgentProject, error)
+	ListProjects(ctx context.Context, tx *store.Tx, repositoryID string, includeArchived bool) ([]projects.AgentProject, error)
 	ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error)
 	StopProject(ctx context.Context, tx *store.Tx, projectID string) error
 	MergeProject(ctx context.Context, tx *store.Tx, repositoryID, projectID, message string) (linkv1.MergeProjectOutcome, error)
 	ArchiveProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error
+	RestoreProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error
+	DeleteProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error
 	ListPlan(ctx context.Context, tx *store.Tx, repositoryID string) ([]*linkv1.PlanLine, error)
 	SetPlanGoal(ctx context.Context, tx *store.Tx, repositoryID string, request *linkv1.SetPlanGoalRequest) (string, error)
 	RemovePlanGoal(ctx context.Context, tx *store.Tx, repositoryID, goalID string) error
@@ -82,7 +84,8 @@ func repositoryTool(req *linkv1.CallToolRequest) bool {
 	switch req.GetTool().(type) {
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
-		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
+		*linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
 		*linkv1.CallToolRequest_RemovePlanGoal:
 		return true
 	default:
@@ -167,7 +170,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_StartProject{StartProject: result}}, nil
 
 	case *linkv1.CallToolRequest_ListProjects:
-		list, err := repositories.ListProjects(ctx, tx, repositoryID)
+		list, err := repositories.ListProjects(ctx, tx, repositoryID, tool.ListProjects.GetIncludeArchived())
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +178,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		for _, project := range list {
 			result.Projects = append(result.Projects, &linkv1.ProjectSummary{
 				ProjectId: project.ID, Name: project.Name, LeadState: storedWorkerState(project.LeadState),
-				Branch: project.Branch, MergeState: projectMergeState(project.Merge),
+				Branch: project.Branch, MergeState: projectMergeState(project.Merge), Archived: project.Archived,
 				StartedByCaller: project.StartedBy != nil && *project.StartedBy == caller.id,
 			})
 		}
@@ -192,7 +195,7 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Use post with to_project_id for a project lead."}
 
 	case *linkv1.CallToolRequest_StopProject:
-		// The project must be a work project of the caller's repository, also one the owner started.
+		// The project must be a work or import project of the caller's repository, also one the owner started.
 		project, err := repositories.ReadProject(ctx, tx, repositoryID, tool.StopProject.GetProjectId())
 		if err != nil {
 			return nil, err
@@ -216,6 +219,18 @@ func (p *Part) repositoryReply(ctx context.Context, tx *store.Tx, repositories R
 			return nil, err
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ArchiveProject{ArchiveProject: &linkv1.ArchiveProjectResult{}}}, nil
+
+	case *linkv1.CallToolRequest_RestoreProject:
+		if err := repositories.RestoreProject(ctx, tx, repositoryID, tool.RestoreProject.GetProjectId()); err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RestoreProject{RestoreProject: &linkv1.RestoreProjectResult{}}}, nil
+
+	case *linkv1.CallToolRequest_DeleteProject:
+		if err := repositories.DeleteProject(ctx, tx, repositoryID, tool.DeleteProject.GetProjectId()); err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_DeleteProject{DeleteProject: &linkv1.DeleteProjectResult{}}}, nil
 
 	case *linkv1.CallToolRequest_ListPlan:
 		lines, err := repositories.ListPlan(ctx, tx, repositoryID)
@@ -315,7 +330,7 @@ func startProject(ctx context.Context, tx *store.Tx, repositories Repositories, 
 	return nil, errProjectChoice
 }
 
-// readProject reads a work project of the caller's repository with its lead and its workers.
+// readProject reads a work or import project of the caller's repository with its lead and its workers.
 func (p *Part) readProject(ctx context.Context, tx *store.Tx, repositories Repositories, repositoryID, projectID string) (*linkv1.ReadProjectResult, error) {
 	project, err := repositories.ReadProject(ctx, tx, repositoryID, projectID)
 	if err != nil {
@@ -402,8 +417,8 @@ func (r serviceRepositories) StartProject(ctx context.Context, tx *store.Tx, sta
 	return r.projects.StartAgentProject(ctx, tx, start)
 }
 
-func (r serviceRepositories) ListProjects(ctx context.Context, tx *store.Tx, repositoryID string) ([]projects.AgentProject, error) {
-	return projects.AgentProjects(ctx, tx, repositoryID)
+func (r serviceRepositories) ListProjects(ctx context.Context, tx *store.Tx, repositoryID string, includeArchived bool) ([]projects.AgentProject, error) {
+	return projects.AgentProjects(ctx, tx, repositoryID, includeArchived)
 }
 
 func (r serviceRepositories) ReadProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) (projects.AgentProject, error) {
@@ -420,6 +435,14 @@ func (r serviceRepositories) MergeProject(ctx context.Context, tx *store.Tx, rep
 
 func (r serviceRepositories) ArchiveProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error {
 	return r.projects.ArchiveAgentProject(ctx, tx, repositoryID, projectID)
+}
+
+func (r serviceRepositories) RestoreProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error {
+	return r.projects.RestoreAgentProject(ctx, tx, repositoryID, projectID)
+}
+
+func (r serviceRepositories) DeleteProject(ctx context.Context, tx *store.Tx, repositoryID, projectID string) error {
+	return r.projects.DeleteAgentProject(ctx, tx, repositoryID, projectID)
 }
 
 func (r serviceRepositories) ListPlan(ctx context.Context, tx *store.Tx, repositoryID string) ([]*linkv1.PlanLine, error) {

@@ -2,6 +2,7 @@ package testruns
 
 import (
 	"context"
+	"crypto/sha256"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,17 +11,32 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+const selectedUnitExtras = `{"cells":[{"component":"apps/web","part":"IMPORT_PART_TESTS","timing":"TIMING_NOW"}],"suites":["unit"]}`
+const selectedUnitDefinition = `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."]},"needs":{"tools":["go>=1.22"]}}]}`
+
 func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "candidate")
+	testImportBaselineIsPrivateAndPinned(t, newFixture(t, "candidate"))
+}
+
+func TestSQLiteImportBaselineIsPrivateAndPinned(t *testing.T) {
+	t.Parallel()
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "candidate.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testImportBaselineIsPrivateAndPinned(t, newFixtureFromStore(t, db))
+}
+
+func testImportBaselineIsPrivateAndPinned(t *testing.T, f *fixture) {
 	head := strings.Repeat("a", 40)
 	data := []byte("candidate")
 	if _, err := f.upload(t, f.header(head, data), data); err != nil {
 		t.Fatal(err)
 	}
-	definition := goDefinition
+	definition := selectedUnitDefinition
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3 WHERE id=$1", f.project, newID(t), head); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_deliverables='[\"Verify configured test suites\"]', import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
 			return err
 		}
 		if err := StageImport(ctx, tx, f.project, &definition, nil, nil, ""); err != nil {
@@ -34,7 +50,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 			t.Fatal("owner did not see exact definition")
 		}
 		source := &link.TestSource{TreeId: head, Commit: &head, Definition: &definition}
-		req := &link.RunTestsRequest{Source: source, Scope: link.TestScope_TEST_SCOPE_ALL}
+		req := &link.RunTestsRequest{Source: source, Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL}
 		run := func() (*link.RunTestsResult, error) {
 			return f.part.RunTests(ctx, tx, f.agentMachine, f.agent, f.start, req)
 		}
@@ -47,8 +63,16 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
 			return err
 		}
+		worker := newID(t)
+		if _, err := tx.Exec(ctx, `INSERT INTO agents(id,project_id,machine_id,name,harness,permission_level,state,start_id,run_id,last_turn,holds_folder,last_item_number,thread_revision,state_thread_revision,role,started_by_agent_id,task)
+VALUES ($1,$2,$3,'Builder','claude',3,'idle',$4,$5,1,false,1,1,1,'builder',$6,'Read tests')`, worker, f.project, f.agentMachine, newID(t), newID(t), f.agent); err != nil {
+			return err
+		}
+		if _, _, err := importBaseline(ctx, tx, f.project, worker, f.agentMachine, req); err == nil {
+			t.Fatal("A non-lead could start the authorized import baseline")
+		}
 		failure := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{
-			Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
+			Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
 		}}}
 		if response, err := f.part.CallTool(ctx, tx, f.agentMachine, failure); err != nil || response.GetRefusal() == nil {
 			t.Fatal("Missing upload failure", err)
@@ -62,6 +86,13 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 		result, err := run()
 		if err != nil {
 			return err
+		}
+		read := &link.ReadTestRunRequest{RunId: result.RunId}
+		if _, err := f.part.ReadTestRun(ctx, tx, worker, read); err == nil {
+			t.Fatal("An import worker read the baseline")
+		}
+		if _, err := f.part.ReadTestRun(ctx, tx, f.agent, read); err != nil {
+			t.Fatalf("The import lead could not read its baseline: %v", err)
 		}
 		var failed string
 		if err := tx.QueryRow(ctx, "SELECT failed_baseline_commit FROM import_options WHERE project_id=$1", f.project).Scan(&failed); err != nil || failed != "" {
@@ -122,11 +153,11 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 			} else {
 				f = newFixture(t, "baseline_failure")
 			}
-			head, def := strings.Repeat("a", 40), goDefinition
+			head, def := strings.Repeat("a", 40), selectedUnitDefinition
 			deferReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineRequest{Commit: head}}}
-			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
+			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
 			f.write(t, func(ctx context.Context, tx *store.Tx) error {
-				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3 WHERE id=$1", f.project, newID(t), head); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3, import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
@@ -183,11 +214,96 @@ func TestImportBaselinePreparationRecovery(t *testing.T) {
 				if !strings.Contains(detail, head+" · not run") || !strings.Contains(detail, "Deferred") || !strings.Contains(detail, "256 MiB") {
 					t.Fatal(detail)
 				}
-				if _, _, err := importBaseline(ctx, tx, f.project, &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
+				if _, _, err := importBaseline(ctx, tx, f.project, f.agent, f.agentMachine, &link.RunTestsRequest{Suites: []string{"unit"}, Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
 					t.Fatal("Deferred baseline started")
 				}
 				return PromoteImport(ctx, tx, f.project)
 			})
 		})
+	}
+}
+
+func TestImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	t.Parallel()
+	checkImportPromotion(t, newFixture(t, "promotion"))
+}
+
+func TestSQLiteImportPromotionKeepsOrdinaryRunsInScope(t *testing.T) {
+	t.Parallel()
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "promotion.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkImportPromotion(t, newFixtureFromStore(t, db))
+}
+
+func checkImportPromotion(t *testing.T, f *fixture) {
+	head, data := strings.Repeat("b", 40), []byte("two suites")
+	if _, err := f.upload(t, f.header(head, data), data); err != nil {
+		t.Fatal(err)
+	}
+	candidate := `{"suites":[{"key":"unit","kind":"go","go":{"packages":["./apps/web/..."],"race":true}},{"key":"mobile","kind":"go","go":{"packages":["./apps/mobile/..."]}}],"full_run":"scheduled","interval_hours":1}`
+	prior := `{"suites":[{"key":"unit","kind":"go"},{"key":"existing","kind":"go"}],"full_run":"before_merge"}`
+	source := &link.TestSource{TreeId: head, Commit: &head, Definition: &candidate}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		digest := sha256.Sum256([]byte(prior))
+		if _, err := tx.Exec(ctx, "INSERT INTO test_definitions(repository_id,definition,sha256) VALUES($1,$2,$3)", f.repository, prior, digest[:]); err != nil {
+			return err
+		}
+		if err := RegisterDefinition(ctx, tx, f.repository, candidate); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3,import_extras=$4 WHERE id=$1", f.project, newID(t), head, selectedUnitExtras); err != nil {
+			return err
+		}
+		if err := StageImport(ctx, tx, f.project, &candidate, nil, nil, ""); err != nil {
+			return err
+		}
+		if _, _, err := StageQuestion(ctx, tx, f.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
+			return err
+		}
+		run, err := f.part.RunTests(ctx, tx, f.agentMachine, f.agent, f.start, &link.RunTestsRequest{Source: source, Scope: link.TestScope_TEST_SCOPE_ALL, Suites: []string{"unit"}})
+		if err != nil || len(run.Legs) != 1 || run.Legs[0].SuiteKey != "unit" {
+			t.Fatal(run, err)
+		}
+		if message, err := CheckImportSettings(ctx, tx, f.project, &candidate, nil); err != nil || message != "" {
+			t.Fatal(message, err)
+		}
+		if err := PromoteImport(ctx, tx, f.project); err != nil {
+			return err
+		}
+		// Return the fixture's work project to ordinary scheduling.
+		_, err = tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL WHERE id=$1", f.project)
+		return err
+	})
+	run, err := f.runTests(t, source)
+	if err != nil || len(run.Legs) != 2 || run.Legs[0].SuiteKey != "unit" || run.Legs[1].SuiteKey != "existing" {
+		t.Fatal("wrong suites on the next unfiltered run", run, err)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		got, _, err := readApproved(ctx, tx, f.repository)
+		if err != nil || !strings.Contains(got.Text, `"race":true`) || !strings.Contains(got.Text, `"full_run":"before_merge"`) {
+			t.Fatal(got.Text, err)
+		}
+		var pending bool
+		if err := tx.QueryRow(ctx, "SELECT decision IS NULL FROM test_proposals WHERE repository_id=$1 AND definition=$2", f.repository, candidate).Scan(&pending); err != nil || !pending {
+			t.Fatal("full replacement should still require approval", err)
+		}
+		return nil
+	})
+}
+
+func TestImportSuiteMergeWithoutPriorSettings(t *testing.T) {
+	t.Parallel()
+	candidate := `{"suites":[{"key":"web","kind":"go"},{"key":"mobile","kind":"go"}],"full_run":"before_merge"}`
+	got, err := mergeImportSuites("", candidate, []string{"web"})
+	if err != nil || got != `{"suites":[{"key":"web","kind":"go"}]}` {
+		t.Fatal("the first selection must not set unrelated suites or policy", got, err)
+	}
+	if _, err := mergeImportSuites("", candidate, []string{"missing"}); err == nil {
+		t.Fatal("unmatched key accepted")
 	}
 }

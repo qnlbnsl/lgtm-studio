@@ -79,3 +79,9 @@ The current website stores its generated icon paths in `src/frontend/src/icons.t
 The names in that file identify the source files in `lucide-static` 0.460.0.
 The website draws the wrapper around each icon.
 The Studio logo is an original drawing.
+
+## The import wizard mockups
+
+The mockups in `docs/specs/2026-12-20-import-wizard/mockups/` were added on 2026-12-20.
+Their `icons.js` holds Lucide icon paths in the same form as the website.
+Each icon there is named by its Lucide name.

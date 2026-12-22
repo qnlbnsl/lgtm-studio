@@ -1,0 +1,89 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0. Start importing</title>
+<link rel="stylesheet" href="tokens.css?v=3"><link rel="stylesheet" href="wiz.css?v=3"><script src="icons.js?v=3"></script><script src="kit.js?v=3"></script>
+<style>
+.side { overflow: hidden; }
+.repos { overflow: auto; min-height: 0; flex: 1; display: grid; align-content: start; gap: 1px; }
+.tree-row .state.faint2 { color: var(--color-faint); font-style: normal; }
+.start { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 32px 28px; }
+.sc { width: min(560px, 100%); display: grid; gap: 22px; }
+.sc .ico { width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--color-raised); color: var(--color-primary); display: grid; place-items: center; }
+.sc .h1 { font-size: 24px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--color-muted); font-size: var(--text-sm); }
+.facts span { display: inline-flex; align-items: center; gap: 6px; }
+.langs { display: grid; gap: 6px; }
+.langbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.langbar i { display: block; height: 100%; }
+.langkey { display: flex; gap: 14px; font-size: var(--text-xs); color: var(--color-muted); }
+.langkey span { display: inline-flex; align-items: center; gap: 5px; } .langkey i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.makes { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.makes .col2 { padding: 14px 16px; display: grid; gap: 8px; align-content: start; font-size: var(--text-sm); }
+.makes .col2 + .col2 { border-left: 1px solid var(--color-line); }
+.makes h4 { font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); }
+.makes li { display: flex; gap: 8px; align-items: flex-start; } .makes li .icon { margin-top: 2px; color: var(--color-muted); }
+.makes .first .icon { color: var(--color-success); }
+.go { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.go .est { display: flex; gap: 14px; color: var(--color-muted); font-size: var(--text-sm); align-items: center; }
+.go .est b { color: var(--color-text); font-weight: var(--weight-medium); }
+.go .est span { display: inline-flex; align-items: center; gap: 5px; }
+.note { font-size: var(--text-sm); color: var(--color-faint); display: flex; gap: 6px; align-items: center; }
+</style></head>
+<body><div id="root"></div>
+<script>
+const { ic, thread, cx, illus } = W;
+// Twenty repositories were added. None of them runs anything until it is opened and imported.
+const REPOS = [['docs-site', 'Imported'], ['billing-service', ''], ['auth-gateway', ''], ['mobile-shell', ''], ['data-pipeline', ''], ['infra-terraform', ''],
+  ['design-tokens', ''], ['analytics-web', ''], ['search-indexer', ''], ['notifications', ''], ['marketing-site', ''], ['cli-tools', ''], ['ml-experiments', ''],
+  ['payments-sdk', ''], ['status-page', ''], ['support-bot', ''], ['feature-flags', ''], ['email-templates', ''], ['ops-runbooks', '']];
+const repoRow = ([n, st]) => `<div class="tree-row repo"><span class="twist">${ic('chevron-right', 13)}</span>${ic('folder-git-2', 14)}<span class="label">${n}</span><span class="state">${st}</span></div>`;
+const talk = thread([
+  ['day', 'Today'],
+  ['agent', `<p>This is <b>orbit-notes</b>, checked out on Workstation at <span class="mono">dev</span> · <span class="mono">4e1c9a2</span>. Nothing is imported yet.</p>
+    <p>Importing maps how the repository fits together and writes a guide that every agent here reads. After that you choose whether to bring in tests and screens.</p>
+    <p>You can ask me about the code before importing.</p>`, '09:40'],
+], '', 'Repository agent');
+root.innerHTML = `<div class="shell">
+  <nav class="side">
+    <div class="brand"><span class="mark">LG</span>LGTM Studio<span class="side-ico">${ic('panel-left', 15)}</span></div>
+    <div class="nav-item">${ic('house', 15)}Home<span class="count tag">1</span></div>
+    <div class="nav-item">${ic('search', 15)}Find project or agent<kbd>Ctrl K</kbd></div>
+    <div class="nav-item">${ic('square-terminal', 15)}Terminal<kbd>Ctrl \`</kbd></div>
+    <div class="nav-head">Repositories<span class="nav-acts">${ic('filter', 13)}${ic('plus', 13)}</span></div>
+    <div class="repos">
+      <div class="tree-row repo on"><span class="twist">${ic('chevron-down', 13)}</span>${ic('folder-git-2', 14)}<span class="label" style="color:var(--color-text)">orbit-notes</span></div>
+      <div class="tree-children"><div class="tree-row agent l1"><span class="twist none"></span>${ic('bot', 14)}<span class="label">Repository agent</span></div></div>
+      ${REPOS.map(repoRow).join('')}
+    </div>
+    <div class="side-foot"><div class="nav-item">${ic('gauge', 15)}Usage</div><span class="row">${ic('wifi', 13)}Connected to studio.example.com</span></div>
+  </nav>
+  <main class="main">
+    <header class="topbar"><div class="crumbs"><b class="repo" style="font-family:var(--font-mono);font-size:var(--text-sm)">orbit-notes</b></div>
+      <div class="end">${illus}<span class="bell">${ic('bell', 16)}</span><span class="live"><i></i>Live</span></div></header>
+    <div class="tabrow">
+      <button class="tab-start on">${ic('message-square', 14)}Repository agent</button>
+      <span class="tab on">${ic('layout-dashboard', 14)}Command center</span><span class="tab">Board</span><span class="tab">Design</span><span class="tab">Files</span><span class="tab">Git</span><span class="tab">Settings</span>
+    </div>
+    <div class="pj"><section class="talk">${talk}</section>
+      <div class="pane"><div class="start"><div class="sc">
+        <span class="ico">${ic('layers', 22)}</span>
+        <div class="col" style="gap:8px"><div class="h1">orbit-notes is not imported yet</div>
+          <div class="facts"><span>${ic('file', 13)}1,380 files</span><span>${ic('git-branch', 13)}<span class="mono">dev</span></span><span>${ic('git-commit-horizontal', 13)}Last commit 2 h ago</span><span>${ic('server', 13)}Workstation</span></div></div>
+        <div class="langs"><div class="langbar"><i style="width:58%;background:var(--color-primary)"></i><i style="width:27%;background:var(--color-info)"></i><i style="width:12%;background:var(--color-success)"></i><i style="width:3%;background:var(--color-line-strong)"></i></div>
+          <div class="langkey"><span><i style="background:var(--color-primary)"></i>TypeScript 58%</span><span><i style="background:var(--color-info)"></i>Go 27%</span><span><i style="background:var(--color-success)"></i>Swift 12%</span><span><i style="background:var(--color-line-strong)"></i>Other 3%</span></div></div>
+        <div class="card makes">
+          <div class="col2 first"><h4>Imported first</h4><ul class="col" style="gap:8px">
+            <li>${ic('network', 14)}<span>The architecture map, drawn live</span></li>
+            <li>${ic('book-open', 14)}<span>A repository guide for every agent</span></li>
+            <li>${ic('hammer', 14)}<span>A workspace on Workstation</span></li></ul></div>
+          <div class="col2"><h4>Then, if you want</h4><ul class="col" style="gap:8px">
+            <li>${ic('test-tube-diagonal', 14)}<span>Tests, mapped to the files they cover</span></li>
+            <li>${ic('palette', 14)}<span>Screens and components, recorded</span></li>
+            <li>${ic('clock', 14)}<span>Each with its own estimate</span></li></ul></div>
+        </div>
+        <div class="go"><a class="btn primary lg" href="discover.html">${ic('play', 15)}Start importing</a>
+          <span class="est">${cx(2)}<span>${ic('timer', 12)}<b>8–15 min</b></span></span></div>
+        <div class="note">${ic('info', 13)}Creates the Import project and starts its Import lead.</div>
+      </div></div></div>
+    </div>
+  </main></div>`;
+</script></body></html>

@@ -316,6 +316,8 @@ message ArchitectureJob {
   // True when the job reviews a version of the blueprint. A review is also a blueprint job,
   // because it scans nothing.
   bool review = 36;
+  // Temporary facts from this job, until it publishes a graph.
+  ArchitecturePreview preview = 37;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -500,6 +502,8 @@ message ArchitectureState {
   // The newest version of the repository's blueprint. Absent when the repository has none. It is
   // kept apart from the scanned graph and never replaces it.
   ArchitectureBlueprint blueprint = 10;
+  // Changes on each saved, replaced or removed correction, even when the graph keeps its identifier.
+  int64 corrections_version = 11;
 }
 
 // ArchitectureBlueprint is the newest version of the blueprint of a repository.
@@ -679,9 +683,9 @@ message ArchitectureEstimate {
   // How long the scan on the client is expected to take, in seconds. The scan uses no model.
   uint32 scan_seconds_low = 5;
   uint32 scan_seconds_high = 6;
-  // How many tokens the agent step is expected to use on the chosen account.
-  uint64 agent_tokens_low = 7;
-  uint64 agent_tokens_high = 8;
+  // How long the agent step is expected to take, in minutes. Only time is estimated.
+  uint32 agent_minutes_low = 7;
+  uint32 agent_minutes_high = 8;
   // The files that the client already holds from an earlier scan and will not read again.
   uint32 files_cached = 9;
 }
@@ -830,6 +834,8 @@ message ArchitectureBoard {
   // The page of cards that the board shows, from zero, and the number of pages.
   uint32 page = 11;
   uint32 pages = 12;
+  // One placement per requested component path, in request order.
+  repeated ArchitectureComponentPlacement components = 13;
 }
 
 message GetArchitectureGraphRequest {
@@ -1074,6 +1080,10 @@ message ArchitectureGraph {
   repeated ArchitectureHealthCheck checks = 10;
   // The tasks that explain recent changes, the task of the newest commit first. At most 50.
   repeated ArchitectureWork recent_work = 11;
+  // The package manifests across the entire scan, including nested packages.
+  uint32 package_count = 12;
+  // The toolchains identified by manifests and lockfiles in that scan.
+  repeated string toolchains = 13;
 }
 
 // ArchitectureHealthCheck says how much one health check had to look at.
@@ -1117,6 +1127,8 @@ message GetArchitectureBoardRequest {
   // and page are then ignored. At most 48 items; references that the graph does not hold are
   // left out.
   repeated string item_ids = 6;
+  // Up to 256 repository-relative files or folders, each at most 1,024 bytes.
+  repeated string component_paths = 7;
 }
 
 message GetArchitectureBoardResponse {
@@ -1481,4 +1493,27 @@ message ArchitectureSystem {
 
 message GetArchitectureSystemResponse {
   ArchitectureSystem system = 1;
+}
+
+// A component includes every tracked file at or below its path.
+message ArchitectureComponentPlacement {
+  // Every enclosing area, plus the files and folders on this board that hold those files.
+  repeated string item_ids = 1;
+  // The nearest area of the first matching file, when available.
+  string area_label = 2;
+}
+
+// ArchitecturePreview names a bounded sample of parsed files and their imports.
+// It contains no file content or agent descriptions.
+message ArchitecturePreview {
+  // At most twelve files. Entry points have priority.
+  repeated ArchitecturePreviewFile files = 1;
+}
+
+// ArchitecturePreviewFile describes one source file in a running scan.
+message ArchitecturePreviewFile {
+  string path = 1;
+  bool entry_point = 2;
+  // At most two observed imports, resolved to tracked paths or external package names when known.
+  repeated string imports = 3;
 }

@@ -727,7 +727,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 				return err
 			}
 		}
-		if err := pruneGraphs(ctx, tx, j.repositoryID); err != nil {
+		if err := s.pruneGraphs(ctx, tx, j.repositoryID); err != nil {
 			return err
 		}
 		// The new graph and the one before it keep their scans; a description of an item that

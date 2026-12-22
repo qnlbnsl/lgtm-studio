@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -36,8 +37,8 @@ func revisionFourStart() *linkv1.Command {
 
 func TestRevisionFourCommandShapes(t *testing.T) {
 	t.Parallel()
-	if linkRevision != 5 {
-		t.Fatalf("the client speaks revision %d, want 5", linkRevision)
+	if linkRevision != contracts.LinkRevision {
+		t.Fatalf("the client speaks revision %d, want %d", linkRevision, contracts.LinkRevision)
 	}
 	if kind, err := runnerCommandKind(revisionFourSteer()); err != nil || kind != runnerSteer {
 		t.Fatalf("a valid Steer was kind %d, error %v", kind, err)

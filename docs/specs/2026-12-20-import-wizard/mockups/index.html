@@ -1,0 +1,103 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import wizard mockups</title><link rel="stylesheet" href="tokens.css?v=3">
+<style>
+body { background: var(--color-bg); color: var(--color-text); font: var(--text-md)/1.55 var(--font-body); margin: 0; padding: 28px 32px 60px; max-width: 1400px; }
+h1 { font-size: var(--text-xl); margin: 0 0 4px; } h2 { font-size: var(--text-lg); margin: 0; } h3 { font-size: var(--text-md); margin: 0; }
+p { margin: 0; color: var(--color-muted); max-width: 90ch; }
+a { color: var(--color-primary); }
+section { margin-top: 32px; display: grid; gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px; align-items: start; }
+.card { border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); padding: 14px; display: grid; gap: 10px; align-content: start; }
+.card img { width: 100%; border: 1px solid var(--color-line); border-radius: var(--radius-sm); display: block; }
+.refs { font-size: var(--text-sm); color: var(--color-muted); }
+.links { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--text-sm); }
+.illus { display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px dashed var(--color-warn-line); color: var(--color-warn); font-size: var(--text-xs); margin-left: 8px; vertical-align: middle; }
+ul { margin: 0; padding-left: 18px; color: var(--color-muted); display: grid; gap: 6px; max-width: 100ch; }
+li b { color: var(--color-text); font-weight: 500; }
+.mono { font-family: var(--font-mono); font-size: .92em; }
+</style></head><body>
+<h1>Import wizard and progress dashboard, round 2<span class="illus">Illustrative figures</span></h1>
+<p>Changed after the review of 2026-12-20. The import is now a project like any other: it sits in the repository tree, it has an Import lead as other projects have a project lead, and its conversation opens beside the view. The import project's Command center is replaced by the Import center; the other views stay. The Extras step is variation C, with a side panel written for each cell. Every page is clickable.</p>
+
+<section><h2>0. Before anything is imported</h2>
+<div class="grid">
+  <div class="card"><h3>Start importing</h3><a href="start.html"><img src="start.png" alt="Repository page before import"></a>
+    <p>Adding repositories starts nothing. Opening one shows the Repository agent's greeting, and the Command center offers the import in place of widgets: what Studio already knows without any agent (file count, branch, languages), what the import makes first, and the estimate. Start importing creates the Import project, starts its Import lead and opens the live map.</p>
+    <p class="refs">After <a href="https://mobbin.com/screens/b54903e7-e288-4eb2-8e47-12c2e1423976">Laravel Cloud</a> and <a href="https://mobbin.com/screens/b3423f68-4228-4010-b7f3-967d3c48f4d4">Subframe</a>: one action in the middle of an empty page.</p>
+    <div class="links"><a href="start.html">Open (the button goes to step 1)</a></div></div>
+</div></section>
+
+<section><h2>What changed in this round</h2>
+<ul>
+  <li><b>The shell is Studio's own.</b> The repository tree, the row of views and the conversation toggle copy today's project page. The import shows in the tree as a project named Import, with a state word such as "Discovering" or "46%".</li>
+  <li><b>Extras is C.</b> Hovering any cell, including a cell without screens, fills the side panel for that one piece: how Studio imports it, what changes in orbit-notes, what you get while you work, the upkeep, what happens if you wait, and how sure the estimate is. The panel's button adds or removes that piece.</li>
+  <li><b>The running import is the project's Import center.</b> The Import lead's conversation sits beside it and carries the reports and the one question, answered in place. The floating dock and its chat page are gone, along with "Work while this runs": you leave the project like any other.</li>
+  <li><b>No "Selected extras" heading.</b> The work is grouped by state: Needs you, Running, Done, and Not in this import.</li>
+  <li><b><span class="mono">/import</span> opens the same grid.</b> Imported cells say "Imported 12 Dec · Current", because every pull request updates the records of the files it changes. The "changed since the last import" section is gone. What is left to import, such as the 4 sign-in screens, is an ordinary cell with its own estimate.</li>
+</ul></section>
+
+<section><h2>1. Discover and choose products</h2>
+<div class="grid">
+  <div class="card"><h3>While Studio reads the repository</h3><a href="discover.html"><img src="discover.png" alt="Discovery in progress"></a>
+    <p>Unchanged apart from the shell. The Import lead does the reading.</p>
+    <div class="links"><a href="discover.html">Open (plays the discovery)</a><a href="discover.html#done">Open at the end</a></div></div>
+  <div class="card"><h3>Choose products</h3><a href="products.html"><img src="products.png" alt="Product selection"></a>
+    <p>Unchanged apart from the shell.</p>
+    <div class="links"><a href="products.html">Open</a></div></div>
+</div></section>
+
+<section><h2>2. Start work now, or import more</h2>
+<div class="grid">
+  <div class="card"><h3>With 4 extras selected</h3><a href="c.html#sel=web:tests,web:ui,ui:ui,api:tests"><img src="c.png" alt="Extras grid with four selected"></a>
+    <p>Hover a cell to fill the panel. Click a cell or the panel's button to add or remove it. The combined estimate sits under the grid, and the totals and buttons stay at the foot of the panel.</p>
+    <div class="links"><a href="c.html#sel=web:tests,web:ui,ui:ui,api:tests">Open with 4 selected</a></div></div>
+  <div class="card"><h3>As you go</h3><a href="c.html#go"><img src="c-go.png" alt="Import as you go"></a>
+    <p>The third path. Nothing is imported up front. When an agent runs a test that is not indexed, or changes a screen that has no record, Studio adds it, in the pull request of that work. The panel explains each capability the same way as a cell, and the cost is shown per first touch.</p>
+    <div class="links"><a href="c.html#go">Open</a></div></div>
+  <div class="card"><h3>Nothing selected</h3><a href="c.html"><img src="c-empty.png" alt="Extras grid with nothing selected"></a>
+    <p>The main button stays disabled until something is selected. Skip extras sits small at the bottom right on both paths; the basic import itself has no skip.</p>
+    <div class="links"><a href="c.html">Open empty</a></div></div>
+</div>
+<p class="refs">References: a row that opens its own detail panel in <a href="https://mobbin.com/screens/fdec8d89-17fe-4b04-b1d1-eeffa639acfe">Intercom</a>, <a href="https://mobbin.com/screens/c4dc0ad1-ab48-4960-972b-4ff3d9620454">Mixpanel</a> and <a href="https://mobbin.com/screens/1bd4bb62-7e4a-471f-b734-05f6ae56c39d">Greptile</a>. The first round's <a href="https://mobbin.com/screens/ddb6e909-526f-418f-b998-21e2a3dd97f8">Amplitude</a> and <a href="https://mobbin.com/screens/2083f41e-c037-41ad-986c-1c11d813c67b">Leonardo</a> references still hold for the grid and its estimate.</p>
+</section>
+
+<section><h2>3. The import runs as a project</h2>
+<div class="grid">
+  <div class="card"><h3>Import center with the Import lead beside it</h3><a href="progress.html"><img src="progress.png" alt="Import running"></a>
+    <p>The tree shows the import's agents with what each is doing. The view keeps the measured lines from round 1. The blocked item points to the question in the conversation, where its three answers sit.</p>
+    <div class="links"><a href="progress.html">Open</a></div></div>
+  <div class="card"><h3>Back with <span class="mono">/import</span> <span class="illus">Not in this build</span></h3><a href="c.html#return&sel=web:ui"><img src="return.png" alt="Back with /import"></a>
+    <p>The same grid. Imported cells show when they were imported and that they are current; their panel names the last pull request that updated them. The Frontend's screens cell offers the 4 sign-in screens and what they depend on.</p>
+    <div class="links"><a href="c.html#return&sel=web:ui">Open</a></div></div>
+  <div class="card"><h3>Back after changes pushed outside Studio <span class="illus">Not in this build</span></h3><a href="c.html#outside"><img src="outside.png" alt="Changes pushed outside Studio"></a>
+    <p>Studio knows which commits came through its own pull requests. A commit that reaches <span class="mono">dev</span> any other way and touches imported files marks the records it touched. The Import project then says "Out of date" in the tree, and <span class="mono">/import</span> lists the commits.</p>
+    <p>Each stale record becomes a cell to update, with its commits, what is out of date and how Studio updates it. A service added from outside appears as a new row, and the map line offers to add it to the map.</p>
+    <div class="links"><a href="c.html#outside">Open</a></div></div>
+  <div class="card"><h3>The Repository agent says so in its conversation <span class="illus">Not in this build</span></h3><a href="notice.html"><img src="notice.png" alt="Notice in the Repository agent's conversation"></a>
+    <p>When it fetches <span class="mono">dev</span> and finds such commits, the Repository agent posts them: the commits, what each one puts out of date, and one estimate for updating everything. "Update the 2 records and the map" starts that directly; "Open /import" goes to the grid to choose. Its row in the tree reads "Notice" until the post is read.</p>
+    <div class="links"><a href="notice.html">Open</a></div></div>
+</div>
+<p class="refs">References: an agent's conversation beside its work in <a href="https://mobbin.com/screens/1a6ad6ee-a724-4fe4-bfb8-0fcb80f98aeb">Devin</a>, <a href="https://mobbin.com/screens/b045e2cd-4f54-424a-97f6-4c5954f0c1e1">ChatGPT</a> research and <a href="https://mobbin.com/screens/20a3ac62-d3ef-4bd1-9feb-235af79faa5c">Replit</a>. Connected and not-yet-connected pieces in one list in <a href="https://mobbin.com/screens/2eb6c9a1-64f2-46a8-9cf8-ba9b1897ba86">Claude</a>'s connectors.</p>
+</section>
+
+<section><h2>4. The Command center in every other project</h2>
+<p>A project's Command center is the repository's Command center, filtered to that project. A chip beside Widgets says so. Its × shows the whole repository, as the Repository agent sees it, while the project lead stays beside it; the filter comes back when you leave the project. Drawn on the real sample site.</p>
+<div class="grid">
+  <div class="card"><h3>Filtering for Agent console</h3><a href="cc.html"><img src="cc-filtered.png" alt="Command center filtered to the project"></a>
+    <p>What opens when you go to the project: only its requests, progress, checks, agents and sprints.</p>
+    <div class="links"><a href="cc.html">Open (click the ×)</a></div></div>
+  <div class="card"><h3>After the ×</h3><a href="cc.html#all"><img src="cc-all.png" alt="Command center of the whole repository"></a>
+    <p>The repository's widgets: every project, every open request and the plan. "Filter to Agent console" puts the filter back.</p>
+    <div class="links"><a href="cc.html#all">Open</a></div></div>
+</div></section>
+
+<section><h2>Choices to confirm</h2>
+<ul>
+  <li><b>Two agents, two jobs.</b> The Import lead runs the import project. The Repository agent stays at repository level, so the notice about commits pushed outside Studio comes from it.</li>
+  <li><b>Changes pushed outside Studio</b> are the one case that flags anything, because Studio's own pull requests keep the records current. The tree, <span class="mono">/import</span> and the Repository agent's conversation all show it (decided 2026-12-20).</li>
+  <li><b>The wizard's steps sit at the end of the row of views,</b> and stay there while the import runs.</li>
+  <li><b>The conversation is closed during the wizard steps</b> to leave room for the map and the grid, and open while the import runs. The toggle works on every step.</li>
+</ul></section>
+
+<p class="refs" style="margin-top:32px">Earlier variations, kept for reference: <a href="a.html">A, ready with optional extras</a> · <a href="b.html">B, two doors</a>.</p>
+</body></html>

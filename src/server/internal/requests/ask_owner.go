@@ -12,7 +12,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -31,6 +30,7 @@ const (
 	maxAskQuestionBytes       = 2048
 	maxAskHeaderBytes         = 128
 	maxAskOptions             = 8
+	maxProductOptions         = 32
 	maxAskOptionLabelBytes    = 256
 	maxAskOptionDescription   = 1024
 	maxAskRecommendationBytes = 1024
@@ -66,7 +66,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("The question must be nonblank text of at most 2,048 bytes.")
 	case !cleanText(req.GetHeader(), maxAskHeaderBytes):
 		return askInvalid("The header must be text of at most 128 bytes.")
-	case len(req.GetOptions()) > maxAskOptions:
+	case req.GetImportChoice() == "products" && len(req.GetOptions()) > maxProductOptions:
+		return askInvalid("A Products checklist has at most 32 options.")
+	case req.GetImportChoice() != "products" && len(req.GetOptions()) > maxAskOptions:
 		return askInvalid("A question has at most 8 options.")
 	case req.Recommendation != nil && (strings.TrimSpace(req.GetRecommendation()) == "" ||
 		!cleanText(req.GetRecommendation(), maxAskRecommendationBytes)):
@@ -79,6 +81,9 @@ func checkAsk(req *linkv1.AskOwnerRequest) error {
 		return askInvalid("No statement of the end result has that number.")
 	}
 	for _, option := range req.GetOptions() {
+		if req.ImportChoice != "products" && len(option.GetComponentPaths()) > 0 {
+			return askInvalid("Use component_paths only with the products checklist.")
+		}
 		if strings.TrimSpace(option.GetLabel()) == "" || !cleanText(option.GetLabel(), maxAskOptionLabelBytes) ||
 			!cleanText(option.GetDescription(), maxAskOptionDescription) {
 			return askInvalid("An option needs a nonblank label of at most 256 bytes and a description of at most 1,024 bytes.")
@@ -179,23 +184,6 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 			return nil, err
 		}
 	}
-	if len(req.ImportDeliverables) > 0 {
-		if err = validateImportProposal(req); err != nil {
-			return nil, err
-		}
-		inventory, err := importscope.Read(ctx, tx, agentID)
-		if err != nil {
-			return nil, err
-		}
-		items := inventory.Proposal(req.ImportDeliverables)
-		if len(items) == 0 {
-			return nil, askInvalid("Leave cleanup and excluded work out of the import. If no setup remains, finish the survey.")
-		}
-		if len(items) > 12 {
-			return nil, askInvalid("Combine related deliverables so the proposal fits 12 items including design and mockup registration.")
-		}
-		question = importQuestion(items)
-	}
 	body, err := proto.Marshal(question)
 	if err != nil {
 		return nil, err
@@ -204,17 +192,16 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 	if err != nil {
 		return nil, err
 	}
-	if len(req.ImportDeliverables) > 0 {
-		if s.imports == nil {
-			return nil, askInvalid("Import projects are not available on this server.")
-		}
-		if err := reserveImport(ctx, tx, projectID, agentID, id); err != nil {
+	if question.ImportChoice != "" {
+		// A newly discovered decision invalidates any earlier final draft.
+		if _, err = tx.Exec(ctx, "UPDATE projects SET import_scope_ready=false WHERE id=$1", projectID); err != nil {
 			return nil, err
 		}
-	}
-	if question.ImportChoice != "" {
 		if _, err = tx.Exec(ctx, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,$2,$3)
         ON CONFLICT(project_id,kind) DO UPDATE SET request_id=excluded.request_id`, projectID, question.ImportChoice, id); err != nil {
+			return nil, err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: projectID, Change: store.Saved}); err != nil {
 			return nil, err
 		}
 	}
@@ -314,29 +301,6 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 	if question.ImportChoice != "" {
 		if err := saveImportAnswer(ctx, tx, request, question, msg); err != nil {
 			return err
-		}
-	}
-	if s.imports != nil {
-		if choice := interfaceChoice(question, msg); choice != "" {
-			if _, err := tx.Exec(ctx, "UPDATE import_inventory SET interface_choice=$2 WHERE source_agent=$1", request.agentID, choice); err != nil {
-				return err
-			}
-		}
-	}
-	if len(question.ImportDeliverables) > 0 {
-		start, skip := importDecision(msg)
-		if start || skip {
-			if s.imports == nil {
-				return errInternal
-			}
-			if err := s.imports.DecideImport(ctx, tx, request.machineID, request.agentID, request.id, question.ImportDeliverables, start); err != nil {
-				return err
-			}
-			// The new lead gets the approved goal and thread. A second turn
-			// on the main checkout would create two agents doing the same work.
-			if start {
-				return nil
-			}
 		}
 	}
 	if msg.GetAccept() && request.grant != 0 {

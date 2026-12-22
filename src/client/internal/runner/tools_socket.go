@@ -413,7 +413,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_StartProject, *linkv1.CallToolRequest_ListProjects, *linkv1.CallToolRequest_ReadProject,
 		*linkv1.CallToolRequest_MessageProject, *linkv1.CallToolRequest_StopProject, *linkv1.CallToolRequest_MergeProject,
-		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
+		*linkv1.CallToolRequest_ArchiveProject, *linkv1.CallToolRequest_RestoreProject, *linkv1.CallToolRequest_DeleteProject,
+		*linkv1.CallToolRequest_ListPlan, *linkv1.CallToolRequest_SetPlanGoal,
 		*linkv1.CallToolRequest_RemovePlanGoal, *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		// The server verifies the repository and, for the chat tools, the caller's own chat.
 		request.Tool = call.GetTool()
@@ -443,16 +444,16 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 			}
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
+	case *linkv1.CallToolRequest_FinishImport, *linkv1.CallToolRequest_ReadImportExtras, *linkv1.CallToolRequest_RepairCheckout, *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
+	case *linkv1.CallToolRequest_RecordUiInventory, *linkv1.CallToolRequest_CaptureUiPage, *linkv1.CallToolRequest_CheckUiItem, *linkv1.CallToolRequest_DecideUiRegion, *linkv1.CallToolRequest_AddUiFlow,
+		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_SubmitSessionReport:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_AskOwner:
-		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner
-		// (part 9). The server refuses a caller that may not use the tool.
+		// The server checks whether this agent may ask the owner.
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_RequestPersonalFile:
 		// The server asks the owner; the client copies the file after "Allow once" (sprint J).
@@ -546,7 +547,7 @@ func (r *Runner) prepareTestSource(ctx context.Context, folder, agent, start str
 
 func attachTestSource(ctx context.Context, tests *linkv1.RunTestsRequest, importing bool, source *linkv1.TestSource, err error) error {
 	tests.Source, tests.SourcePreparationFailure = source, ""
-	if err == nil || !importing || tests.GetCommit() == "" || tests.Scope != linkv1.TestScope_TEST_SCOPE_ALL || len(tests.Suites) != 0 || ctx.Err() != nil {
+	if err == nil || !importing || tests.GetCommit() == "" || tests.Scope != linkv1.TestScope_TEST_SCOPE_ALL || ctx.Err() != nil {
 		return err
 	}
 	switch {

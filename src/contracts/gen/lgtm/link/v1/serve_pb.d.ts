@@ -3184,6 +3184,20 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
    * @generated from field: lgtm.link.v1.BrowserDevelopmentSite development_site = 5;
    */
   developmentSite?: BrowserDevelopmentSite | undefined;
+
+  /**
+   * Only on a managed preview. The response body carries the capture or comparison.
+   *
+   * @generated from field: lgtm.link.v1.UiPageScript capture = 6;
+   */
+  capture?: UiPageScript | undefined;
+
+  /**
+   * Compare paired renders in the request body without navigating.
+   *
+   * @generated from field: bool compare_ui = 7;
+   */
+  compareUi: boolean;
 };
 
 /**
@@ -3841,6 +3855,13 @@ export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
    * @generated from field: bool setup_only = 1;
    */
   setupOnly: boolean;
+
+  /**
+   * Scan the committed tree of the import source, independently of the index and working files.
+   *
+   * @generated from field: bool import_snapshot = 2;
+   */
+  importSnapshot: boolean;
 };
 
 /**
@@ -3889,13 +3910,6 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
   importBranch: string;
 
   /**
-   * A nonempty base requests isolated basic setup from a main checkout.
-   *
-   * @generated from field: string basic_base_branch = 7;
-   */
-  basicBaseBranch: string;
-
-  /**
    * Advance only a clean local-only base from head to the exact verified tip.
    *
    * @generated from field: string local_target_branch = 8;
@@ -3906,11 +3920,6 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: string local_import_commit = 9;
    */
   localImportCommit: string;
-
-  /**
-   * @generated from field: bool basic_only = 10;
-   */
-  basicOnly: boolean;
 
   /**
    * Permit replacing the exact earlier setup on a verified follow-up only.
@@ -4017,6 +4026,129 @@ export declare type TerminalView = Message<"lgtm.link.v1.TerminalView"> & {
  * Use `create(TerminalViewSchema)` to create a new message.
  */
 export declare const TerminalViewSchema: GenMessage<TerminalView>;
+
+/**
+ * A declarative page script. The client runs only its own capture functions.
+ *
+ * @generated from message lgtm.link.v1.UiPageScript
+ */
+export declare type UiPageScript = Message<"lgtm.link.v1.UiPageScript"> & {
+  /**
+   * The root-relative preview route.
+   *
+   * @generated from field: string route = 1;
+   */
+  route: string;
+
+  /**
+   * The element selector in the preview.
+   *
+   * @generated from field: string selector = 2;
+   */
+  selector: string;
+
+  /**
+   * Selectors to activate in order before capture.
+   *
+   * @generated from field: repeated string clicks = 3;
+   */
+  clicks: string[];
+
+  /**
+   * The optional element to hover over.
+   *
+   * @generated from field: string hover = 4;
+   */
+  hover: string;
+
+  /**
+   * The optional element to focus.
+   *
+   * @generated from field: string focus = 5;
+   */
+  focus: string;
+
+  /**
+   * The component placements in this screen.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiInstance instances = 6;
+   */
+  instances: UiInstance[];
+
+  /**
+   * Component text properties in text layer order.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiText defaults = 7;
+   */
+  defaults: UiText[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiPageScript.
+ * Use `create(UiPageScriptSchema)` to create a new message.
+ */
+export declare const UiPageScriptSchema: GenMessage<UiPageScript>;
+
+/**
+ * A component placement on the captured screen.
+ *
+ * @generated from message lgtm.link.v1.UiInstance
+ */
+export declare type UiInstance = Message<"lgtm.link.v1.UiInstance"> & {
+  /**
+   * The element selector in the preview.
+   *
+   * @generated from field: string selector = 1;
+   */
+  selector: string;
+
+  /**
+   * The stable key returned by inventory.
+   *
+   * @generated from field: string key = 2;
+   */
+  key: string;
+
+  /**
+   * Explicit instance values, including empty strings.
+   *
+   * @generated from field: repeated lgtm.link.v1.UiText overrides = 3;
+   */
+  overrides: UiText[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiInstance.
+ * Use `create(UiInstanceSchema)` to create a new message.
+ */
+export declare const UiInstanceSchema: GenMessage<UiInstance>;
+
+/**
+ * A named text property, in layer order for defaults.
+ *
+ * @generated from message lgtm.link.v1.UiText
+ */
+export declare type UiText = Message<"lgtm.link.v1.UiText"> & {
+  /**
+   * The text property name.
+   *
+   * @generated from field: string property = 1;
+   */
+  property: string;
+
+  /**
+   * The exact text including an empty string.
+   *
+   * @generated from field: string value = 2;
+   */
+  value: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.UiText.
+ * Use `create(UiTextSchema)` to create a new message.
+ */
+export declare const UiTextSchema: GenMessage<UiText>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

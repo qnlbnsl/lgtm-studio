@@ -119,8 +119,8 @@ and the frame `EndNow` keep their numbers in every version.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
 - `LinkService.Join` needs a join token, and `LinkService.Open` needs the machine's key. Both operate outside the website session.
-- The link `lgtm.link.v1` is frozen at revision 5. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
-- The contract between the server and the client defines link revision 5. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
+- The link `lgtm.link.v1` is frozen at revision 6. A change to any source in `proto/lgtm/link/v1/` needs the next revision and a new entry in `testdata/link-frozen.json`.
+- The contract between the server and the client defines link revision 6. Both peers require an exact match. The calls beside the stream, `GetStartInstructions` and `CallTool`, present the current stream's connection token in the `Lgtm-Link-Token` header.
 - On 2026-12-21, link revision 5 retired the lead tool for proposing a model assignment. Both message directions reserve field 45. The owner sets work assignments through Models. Website revision 2 removes the model row editor and requires the selected workflow digest for manual action runs. Personal, self-hosted and sample installations use the same contracts.
 - The frozen link source hashes include comments. Keep every previous revision line byte for byte at its original line number. The comma belongs on the new revision's line, before the object. Set `LGTM_LINK_BASE` to the previous reviewed commit during review. Advance the baseline to the newly landed revision after review.
 - On 2026-11-28, the owner approved a one-time exception to amend revision 2 in place. Review the three changed source hashes against the previous reviewed commit and require the revision 1 line to keep its bytes and position. Run the gate with `LGTM_LINK_BASE` set to the exact reviewed amendment commit. Update the shared base in `link-base.txt` when the amendment lands.
@@ -332,7 +332,6 @@ In Personal and Connect, a client advertises this operation through `isolated_se
 Only the new client can create a basic setup on a separate branch from a read-only repository folder.
 The website supplies the observed branch and commit for either choice.
 A start after a skip must also identify the saved basic commit.
-Older clients retain the survey handoff.
 
 On 2026-12-19, link revision 4 added the Explorer worker role and the optional team_name field to StartWorkerRequest.
 In Personal and Connect, import discovery requires an updated client that can request an explorer.
@@ -344,7 +343,6 @@ On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWork
 In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
 A scout's report never counts as independent verification.
 An older client can omit the field.
-Existing survey handoffs keep their original workflow.
 
 On 2026-12-18, link revision 4 added the import scope question fields to `AskOwnerRequest` and `QuestionAsked`.
 In Personal and Connect, the import lead can ask about products, coverage, original designs and feasible previews.
@@ -367,6 +365,11 @@ A later verified import can advance that same branch from the recorded basic set
 A changed remote tip stops delivery.
 An older client receives no ordinary branch name to push.
 
+On 2026-12-20, the owner decided that skipping an import no longer exists, so the basic setup is gone.
+The contract reserves `basic_setup`, `expected_basic_commit`, `basic_destination`, `expected_basic_remote` and the response fields `basic_base` to `basic_destination`.
+It also reserves `basic_base_branch` and `basic_only` of `CommitSetup` and `basic_only` of `VerifiedImportPush`.
+A follow-up import still advances a setup commit through `previous_basic`.
+
 ## How a machine carries an import between checkouts
 
 On 2026-12-18, Personal and Connect gained the same optional import fields.
@@ -386,7 +389,11 @@ An absent preparation flag leaves the environment unchanged.
 ### An authorized preview and a failed baseline
 
 On 2026-12-19, link revision 4 gained two import tools in Personal and Connect.
-The active import lead can use `start_import_preview` (60) on its project machine after the owner chooses Prepare when needed.
+On 2026-12-21, Personal and Connect separated permission to launch selected previews from permission to install packages.
+The owner decides during Define, even when the packages are already present.
+The active import lead and assigned team leads can use `start_import_preview` (60) on the project machine with Prepare when needed or Run with existing packages.
+Only Prepare when needed enables package preparation on launch or restart.
+Skip previews permits neither action.
 The server chooses the authorized worktree and keeps the existing preview definition intact.
 The client can report a source preparation failure in field 5 of `RunTestsRequest` before a baseline has a run identifier.
 The same import lead can use `defer_import_baseline` (61) for that failed starting commit.
@@ -435,3 +442,13 @@ Field 12 of `ListTests` and field 16 of `RunTestPart` can lower a runner's worke
 Zero keeps the existing client setting.
 Fields 7 to 9 of `TestPartEnded` report the group peak in bytes, the peak worker count and a fallback peak for a single command.
 Older runners omit these measurements and ignore the new ceiling.
+
+### Import discovery and approval
+
+On 2026-12-21, Personal and Connect added direct import fields to link revision 5.
+Field 11 of `ArchitectureScanStatus` carries a bounded preview of observed files and imports for the current job.
+Fields 63 and 64 let the Repository agent restore and permanently delete archived projects at the owner's request.
+Field 65 lets the Import lead read the owner's saved Extras choices and the suite keys for the baseline.
+Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after discovery and the applicable owner decisions.
+
+On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the client captures a managed preview and the server writes the design.

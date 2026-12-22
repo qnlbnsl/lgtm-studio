@@ -1,0 +1,247 @@
+package mockups
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
+)
+
+func TestUIRecordsSQLite(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "ui.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err = db.Migrate(t.Context(), projects.Migrations(), Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	checkUIRecords(t, db)
+}
+
+func TestUIRecordsPostgres(t *testing.T) {
+	checkUIRecords(t, migrated.NewStore(t, "ui_import", projects.Migrations(), Migrations()))
+}
+
+func checkUIRecords(t *testing.T, db *store.Store) {
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('r','Repo','main',true)"); err != nil {
+			return err
+		}
+		items := []*link.UiItem{{Key: "k", SourcePath: "web/button.ts", Name: "Button", State: "Enabled"}, {Key: "s", SourcePath: "web/router.ts", Route: "/", State: "Home"}}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team", items); err == nil || !strings.Contains(err.Error(), "Import lead") {
+			t.Fatal("a team took a lead declaration", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET inventory_team='team-a'"); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "team-b", items); err == nil || !strings.Contains(err.Error(), "team-a") {
+			t.Fatal("missing owner", err)
+		}
+		if items[0].NodeId != "" {
+			t.Error("inventory marked drawn")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET node_id='1:2' WHERE item_key='k'"); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", items); err != nil {
+			return err
+		}
+		if items[0].NodeId != "1:2" {
+			t.Error("inventory erased prior drawing")
+		}
+		if err := checkUIRules(t, ctx, tx); err != nil {
+			return err
+		}
+		if err := checkUINoisyPages(t, ctx, tx); err != nil {
+			return err
+		}
+		if err := saveUIItems(ctx, tx, "r", "p", "web", "", []*link.UiItem{{Key: "new", SourcePath: "web/router.ts", Route: "/", State: "New"}}); err != nil {
+			return err
+		}
+		var retired, retiredBy string
+		if err := tx.QueryRow(ctx, "SELECT inventory_project,retired_project FROM ui_items WHERE item_key='s' AND node_id='1:3'").Scan(&retired, &retiredBy); err != nil || retired != "" || retiredBy != "p" {
+			t.Fatal("a vanished state must retain its node without progress credit", retired, err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','old','s')"); err != nil {
+			return err
+		}
+		job := &uiJob{Key: "s", Path: "design.fig", Kind: "screen", Deferred: map[string]string{"old": "1:3"}}
+		drawing := uiDrawing{Node: "1:3", Snapshot: "saved", MissingDestinations: []string{"active"}}
+		if _, err := saveUIDrawing(ctx, tx, "r", job, drawing); err != errMachineReply {
+			t.Fatal("an active link could be pruned", err)
+		}
+		drawing.MissingDestinations = []string{"old"}
+		if _, err := saveUIDrawing(ctx, tx, "r", job, drawing); err != nil {
+			return err
+		}
+		var remaining int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM ui_flows WHERE instance_id='old'").Scan(&remaining); err != nil || remaining != 0 {
+			t.Fatal("missing destination retained", err)
+		}
+		for _, stmt := range []string{
+			"INSERT INTO ui_flows(repository_id,screen_key,instance_id,destination_key) VALUES ('r','s','1:2','s')",
+			"INSERT INTO ui_evidence(repository_id,evidence_hash,verdict,scores,browser_crop,design_crop) VALUES ('r','hash','review','{}',$1,$2)",
+			"INSERT INTO ui_regions(repository_id,item_key,element,x,y,width,height,evidence_hash) VALUES ('r','k','button',0,0,1,2,'hash')",
+			"DELETE FROM repositories WHERE id='r'",
+		} {
+			var args []any
+			if strings.Contains(stmt, "$1") {
+				args = []any{[]byte("a"), []byte("b")}
+			}
+			if _, err := tx.Exec(ctx, stmt, args...); err != nil {
+				return err
+			}
+		}
+		for _, name := range []string{"ui_items", "ui_flows", "ui_regions", "ui_evidence"} {
+			var count int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+name).Scan(&count); err != nil {
+				return err
+			}
+			if count != 0 {
+				t.Errorf("%s retained %d rows", name, count)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUIInventoryKeys(t *testing.T) {
+	extras := &web.ImportExtras{Cells: []*web.ImportExtraChoice{
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web", Timing: web.ImportExtraChoice_TIMING_NOW},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/skip", Timing: web.ImportExtraChoice_TIMING_SKIP},
+		{Part: web.ImportPart_IMPORT_PART_INTERFACE, Component: "web/later", Timing: web.ImportExtraChoice_TIMING_AS_YOU_GO},
+	}}
+	c := &link.UiComponent{SourcePath: "web/button.ts", Name: "Button", States: []string{"Default", "Disabled"}}
+	req := &link.RecordUiInventoryRequest{Cell: "web", Components: []*link.UiComponent{c}, Screens: []*link.UiScreen{{SourcePath: "web/router.ts", Route: "/home", States: []string{"Default"}}}}
+	got := uiInventory(extras, req)
+	if len(got) != 3 || got[0].Key == got[1].Key || got[2].Route != "/home" {
+		t.Fatal(got)
+	}
+	c.States = []string{"Disabled"}
+	if again := uiInventory(extras, req); len(again) != 2 || again[0].Key != got[1].Key {
+		t.Fatal("unstable keys", again)
+	}
+	for _, source := range []string{"web/skip/Button.ts", "web/later/Button.ts", "web/../button.ts", "web2/button.ts", "/web/button.ts"} {
+		c.SourcePath = source
+		if uiInventory(extras, req) != nil {
+			t.Fatal("accepted out of scope", source)
+		}
+	}
+	c.SourcePath = "web/button.ts"
+	c.States = []string{"Disabled", "Disabled"}
+	if uiInventory(extras, req) != nil {
+		t.Fatal("accepted duplicate state")
+	}
+}
+
+func TestUIScriptScope(t *testing.T) {
+	component := &link.UiItem{SourcePath: "Button.ts"}
+	screen := &link.UiItem{Route: "/home"}
+	script := &link.UiPageScript{Route: "/home", Selector: "button", Defaults: []*link.UiText{{Property: "Label"}}}
+	if !validUIScript(component, script) || validUIScript(screen, script) {
+		t.Fatal("component selector")
+	}
+	script.Selector = ""
+	script.Defaults = nil
+	script.Instances = []*link.UiInstance{{Key: "k", Selector: ".one", Overrides: []*link.UiText{{Property: "Label", Value: ""}}}}
+	if !validUIScript(screen, script) || validUIScript(component, script) {
+		t.Fatal("screen selector")
+	}
+	script.Instances[0].Overrides[0].Property = "of"
+	if validUIScript(screen, script) {
+		t.Fatal("instance may not choose a master by override")
+	}
+	script.Instances = nil
+	script.Route = "//outside"
+	if validUIScript(screen, script) {
+		t.Fatal("external route")
+	}
+}
+
+func TestUISourceMatches(t *testing.T) {
+	for _, tc := range []struct {
+		file, route, name, data string
+		want                    bool
+	}{
+		{"web/buttons.ts", "", "Button", "export function Button(){}", true},
+		{"web/buttons.ts", "", "Button", "export function MyButton(){}", false},
+		{"web/routes.ts", "/next", "", "routes=['/next']", true},
+		{"web/routes.ts", "/no", "", "routes=['/none']", false},
+		{"web/routes.ts", "/users/7?tab=a", "", "path: '/users/:id'", true},
+		{"web/app/settings/page.tsx", "/settings", "", "export default Settings", true},
+		{"web/routes.ts", "/account/settings", "", "children: [{path: 'settings'}]", true},
+		{"web/routes.ts", "/account/profile", "", "children: [{path: 'settings'}]", false},
+		{"web/routes.ts", "/account/settings", "", "title: 'settings'", false},
+		{"web/routes.ts", "/account/settings", "", "path: '/settings'", false},
+		{"web/routes.ts", "/p/123/x", "", "href = `/p/${id}/x`", true},
+		{"web/routes.ts", "/p/123/y", "", "href = `/p/${id}/x`", false},
+		{"web/app/(group)/x/page.tsx", "/x", "", "export default X", true},
+		{"web/routes/settings._index.tsx", "/settings", "", "export default Settings", true},
+		{"web/routes/teams.$id.settings.tsx", "/teams/7/settings", "", "export default Settings", true},
+		{"web/pages/index.tsx", "/", "", "export default App", true},
+	} {
+		if uiSourceMatches(&link.UiItem{SourcePath: tc.file, Route: tc.route, Name: tc.name}, []byte(tc.data)) != tc.want {
+			t.Error(tc)
+		}
+	}
+}
+
+func TestUIFileQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Service{}
+		job := &uiJob{Path: "design.fig", owner: place{machine: "m", checkout: "lead"}}
+		unlock, err := s.lockUI(t.Context(), job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := *job
+		other.Path = "other.fig"
+		release, err := s.lockUI(t.Context(), &other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		entered := make(chan struct{})
+		go func() {
+			release, err := s.lockUI(t.Context(), job)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer release()
+			close(entered)
+		}()
+		synctest.Wait()
+		select {
+		case <-entered:
+			t.Fatal("two writers entered the same drawing")
+		default:
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := s.lockUI(ctx, job); err != context.Canceled {
+			t.Fatal(err)
+		}
+		unlock()
+		<-entered
+		synctest.Wait()
+		if len(s.uiQueues) != 0 {
+			t.Fatal("idle queue leaked")
+		}
+	})
+}

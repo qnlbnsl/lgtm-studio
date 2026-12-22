@@ -3,8 +3,14 @@ set +x
 set -euo pipefail
 umask 077
 
+network=()
+if [[ ${1-} == --network && $# -ge 4 ]]; then
+    network=(--network "$2")
+    shift 2
+fi
+
 if [[ $# -lt 2 || $1 != -- ]]; then
-    printf 'Usage: %s -- command [argument ...]\n' "${0##*/}" >&2
+    printf 'Usage: %s [--network NAME] -- command [argument ...]\n' "${0##*/}" >&2
     exit 2
 fi
 shift
@@ -71,6 +77,7 @@ password=$(< "$scratch/credentials/test.password")
 # and the maintenance sessions of packages waiting for a fixture.
 container_started=yes
 container=$(docker run --detach --name "$name" --label "$label" \
+    "${network[@]}" \
     --publish 127.0.0.1::5432 \
     --env POSTGRES_PASSWORD_FILE=/run/lgtm-test/admin.password \
     --env POSTGRES_INITDB_ARGS='--auth-host=scram-sha-256 --auth-local=scram-sha-256' \

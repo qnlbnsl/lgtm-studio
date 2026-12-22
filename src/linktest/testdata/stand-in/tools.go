@@ -272,15 +272,25 @@ func (s *standIn) callTool(current *turn, c call) bool {
 	arguments := c.Arguments
 	if c.ArgumentsFile != "" {
 		path := s.cfg.Marks + c.ArgumentsFile
+		// The writer can create the marker before it finishes the JSON. Wait for
+		// a complete value instead of dispatching a call with empty arguments.
 		if !s.await(current, func() bool {
-			_, err := os.Stat(path)
-			return err == nil
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return false
+			}
+			if c.Tool != "" {
+				return json.Unmarshal(data, &arguments) == nil
+			}
+			// Only an unnamed call takes its tool name from the marker.
+			var next call
+			if json.Unmarshal(data, &next) != nil || next.Tool == "" {
+				return false
+			}
+			c.Tool, arguments = next.Tool, next.Arguments
+			return true
 		}) {
 			return false
-		}
-		data, err := os.ReadFile(path)
-		if err != nil || json.Unmarshal(data, &arguments) != nil {
-			arguments = nil
 		}
 	}
 	if arguments == nil {

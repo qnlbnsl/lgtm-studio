@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -38,7 +39,7 @@ const (
 var (
 	// ErrMergeUnknownProject refuses a merge of a project that is not a work project of the
 	// caller's repository, or that is archived.
-	ErrMergeUnknownProject = store.NewDomainError("The project is not a work project of this repository.")
+	ErrMergeUnknownProject = store.NewDomainError("The project is not a project of this repository.")
 	// ErrMergeUnavailable refuses a merge of a project whose worktree was not made from the
 	// repository's main checkout, or of a repository without an agent.
 	ErrMergeUnavailable = store.NewDomainError("Only a project made from the repository's main checkout can be merged.")
@@ -128,7 +129,7 @@ func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID stri
 // agent. Ordinary projects still require the active repository project.
 func (p mergeProject) checkout(ctx context.Context, q machines.Querier) (mainCheckout, bool, error) {
 	if p.direct {
-		if p.branch == nil || *p.branch != directBranch {
+		if p.branch == nil || !importdestination.IsLocalBranch(*p.branch) {
 			return mainCheckout{}, false, nil
 		}
 		return readCheckout(ctx, q, p.repositoryID, &p.folderID)
@@ -660,6 +661,11 @@ UPDATE project_merges SET state = 'merged', approved = false, merge_commit = $2,
 WHERE project_id = $1`, id, commit, localMerged); err != nil {
 		return err
 	}
+	if commit != nil {
+		if err := recordMergeCommit(ctx, tx, id, *commit); err != nil {
+			return err
+		}
+	}
 	if s.mergeTests != nil && commit != nil {
 		if err := s.mergeTests.RecordBaseMerge(ctx, tx, id, done); err != nil {
 			return err
@@ -931,4 +937,11 @@ func deref(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+// Each project can merge repeatedly before the next import probe.
+func recordMergeCommit(ctx context.Context, tx *store.Tx, project, commit string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO studio_history(repository_id,commit_id)
+ SELECT repository_id,$2 FROM projects WHERE id=$1 ON CONFLICT(repository_id,commit_id) DO NOTHING`, project, commit)
+	return err
 }

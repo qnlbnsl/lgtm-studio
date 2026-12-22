@@ -22,12 +22,13 @@ const (
 
 // fakeRepositories stands in for the Projects and Agents parts behind the repository agent's tools.
 type fakeRepositories struct {
-	starts      []projects.AgentProjectStart
-	unavailable map[string]bool
-	list        []projects.AgentProject
-	project     projects.AgentProject
-	messages    []string
-	planErr     error
+	starts          []projects.AgentProjectStart
+	unavailable     map[string]bool
+	list            []projects.AgentProject
+	includeArchived bool
+	project         projects.AgentProject
+	messages        []string
+	planErr         error
 }
 
 // StartProject stores a row for each try, so that a try that the savepoint rolls back leaves none.
@@ -47,7 +48,8 @@ func (f *fakeRepositories) StartProject(ctx context.Context, tx *store.Tx, start
 	return projects.AgentProjectStarted{ProjectID: testProject, Name: "Import the data", LeadID: testWorkLead, Branch: "lgtm/import"}, nil
 }
 
-func (f *fakeRepositories) ListProjects(context.Context, *store.Tx, string) ([]projects.AgentProject, error) {
+func (f *fakeRepositories) ListProjects(_ context.Context, _ *store.Tx, _ string, includeArchived bool) ([]projects.AgentProject, error) {
+	f.includeArchived = includeArchived
 	return f.list, nil
 }
 
@@ -71,6 +73,20 @@ func (f *fakeRepositories) MergeProject(context.Context, *store.Tx, string, stri
 
 func (f *fakeRepositories) ArchiveProject(context.Context, *store.Tx, string, string) error {
 	return projects.ErrAgentProjectUnknown
+}
+
+func (f *fakeRepositories) RestoreProject(_ context.Context, _ *store.Tx, repository, id string) error {
+	if id != testProject || repository == "" {
+		return projects.ErrAgentProjectUnknown
+	}
+	return nil
+}
+
+func (f *fakeRepositories) DeleteProject(_ context.Context, _ *store.Tx, repository, id string) error {
+	if id != testProject || repository == "" {
+		return projects.ErrAgentProjectUnknown
+	}
+	return nil
 }
 
 func (f *fakeRepositories) ListPlan(context.Context, *store.Tx, string) ([]*linkv1.PlanLine, error) {
@@ -98,6 +114,10 @@ func repositoryCall(agentID string, n int, tool any) *linkv1.CallToolRequest {
 		req.Tool = &linkv1.CallToolRequest_MessageProject{MessageProject: tool}
 	case *linkv1.MergeProjectRequest:
 		req.Tool = &linkv1.CallToolRequest_MergeProject{MergeProject: tool}
+	case *linkv1.RestoreProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_RestoreProject{RestoreProject: tool}
+	case *linkv1.DeleteProjectRequest:
+		req.Tool = &linkv1.CallToolRequest_DeleteProject{DeleteProject: tool}
 	case *linkv1.ArchiveProjectRequest:
 		req.Tool = &linkv1.CallToolRequest_ArchiveProject{ArchiveProject: tool}
 	case *linkv1.SetPlanGoalRequest:
@@ -126,9 +146,9 @@ func TestRepositoryAgentTools(t *testing.T) {
 		}
 	}
 	exec(`
-CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL);
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, kind text, archived boolean NOT NULL, import_status integer DEFAULT 1, lead_agent_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, role text NOT NULL,
-    state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text);
+    state text NOT NULL, permission_level integer NOT NULL, requested_level integer, started_by_agent_id text, session_id text);
 CREATE TABLE started_projects (effort text NOT NULL);
 INSERT INTO projects VALUES ('repo-p', 'r1', 'repository', false), ('work-p', 'r1', 'work', false), ('old-p', 'r1', 'repository', true)`)
 	exec(`
@@ -226,11 +246,11 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		repositories.list = []projects.AgentProject{
 			{ID: testProject, Name: "Import the data", LeadState: "working", Branch: "lgtm/import", StartedBy: new(testLead),
 				Merge: &webv1.ProjectMerge{State: webv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER}},
-			{ID: "owner-project", Name: "Owner's", LeadState: "stopped"},
+			{ID: "owner-project", Name: "Owner's", LeadState: "stopped", Archived: true},
 		}
-		reply, err := f.call(t, repositoryCall(testLead, 8, &linkv1.ListProjectsRequest{}))
+		reply, err := f.call(t, repositoryCall(testLead, 8, &linkv1.ListProjectsRequest{IncludeArchived: true}))
 		list := reply.GetListProjects().GetProjects()
-		if err != nil || len(list) != 2 || !list[0].GetStartedByCaller() || list[1].GetStartedByCaller() ||
+		if err != nil || !repositories.includeArchived || len(list) != 2 || !list[1].GetArchived() || list[0].GetArchived() || !list[0].GetStartedByCaller() || list[1].GetStartedByCaller() ||
 			list[0].GetLeadState() != linkv1.WorkerState_WORKER_STATE_WORKING || list[1].GetLeadState() != linkv1.WorkerState_WORKER_STATE_STOPPED ||
 			list[0].GetMergeState() != linkv1.ProjectMergeState_PROJECT_MERGE_STATE_WAITING_FOR_OWNER {
 			t.Fatalf("list_projects returned %v, %v; want both projects with their states and the caller's own marked.", reply, err)
@@ -250,6 +270,14 @@ INSERT INTO agents VALUES ($1, 'repo-p', $3, 'lead', 'working', 5), ($2, 'work-p
 		}
 		reply, err = f.call(t, repositoryCall(testLead, 14, &linkv1.ArchiveProjectRequest{ProjectId: testProject}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_PROJECT)
+		reply, err = f.call(t, repositoryCall(testLead, 16, &linkv1.RestoreProjectRequest{ProjectId: testProject}))
+		if err != nil || reply.GetRestoreProject() == nil {
+			t.Fatal(reply, err)
+		}
+		reply, err = f.call(t, repositoryCall(testLead, 17, &linkv1.DeleteProjectRequest{ProjectId: testProject}))
+		if err != nil || reply.GetDeleteProject() == nil {
+			t.Fatal(reply, err)
+		}
 		repositories.planErr = projects.ErrPlanFull
 		reply, err = f.call(t, repositoryCall(testLead, 15, &linkv1.SetPlanGoalRequest{Title: "One more"}))
 		refusal(t, reply, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_PLAN_FULL)

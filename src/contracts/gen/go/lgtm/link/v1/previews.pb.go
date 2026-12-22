@@ -12,6 +12,7 @@
 package linkv1
 
 import (
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -232,7 +233,9 @@ type PreviewObserved struct {
 	// The preview's new state.
 	State PreviewRunState `protobuf:"varint,2,opt,name=state,proto3,enum=lgtm.link.v1.PreviewRunState" json:"state,omitempty"`
 	// The error of a failed preview, at most 2 KiB. Empty otherwise.
-	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// Required on failure. Only client launch reasons are valid.
+	FailureReason v1.PreviewFailureReason `protobuf:"varint,4,opt,name=failure_reason,json=failureReason,proto3,enum=lgtm.v1.PreviewFailureReason" json:"failure_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -288,11 +291,18 @@ func (x *PreviewObserved) GetError() string {
 	return ""
 }
 
+func (x *PreviewObserved) GetFailureReason() v1.PreviewFailureReason {
+	if x != nil {
+		return x.FailureReason
+	}
+	return v1.PreviewFailureReason(0)
+}
+
 var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xea\x01\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\x1a\x15lgtm/v1/preview.proto\"\xea\x01\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -304,12 +314,13 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\x10prepare_packages\x18\x06 \x01(\bR\x0fpreparePackages\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
-	"preview_id\x18\x01 \x01(\tR\tpreviewId\"{\n" +
+	"preview_id\x18\x01 \x01(\tR\tpreviewId\"\xc1\x01\n" +
 	"\x0fPreviewObserved\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x123\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1d.lgtm.link.v1.PreviewRunStateR\x05state\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error*\xb0\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12D\n" +
+	"\x0efailure_reason\x18\x04 \x01(\x0e2\x1d.lgtm.v1.PreviewFailureReasonR\rfailureReason*\xb0\x01\n" +
 	"\x0fPreviewRunState\x12!\n" +
 	"\x1dPREVIEW_RUN_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aPREVIEW_RUN_STATE_STARTING\x10\x01\x12\x1d\n" +
@@ -332,20 +343,22 @@ func file_lgtm_link_v1_previews_proto_rawDescGZIP() []byte {
 var file_lgtm_link_v1_previews_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_lgtm_link_v1_previews_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_lgtm_link_v1_previews_proto_goTypes = []any{
-	(PreviewRunState)(0),       // 0: lgtm.link.v1.PreviewRunState
-	(*RunPreview)(nil),         // 1: lgtm.link.v1.RunPreview
-	(*StopPreviewCommand)(nil), // 2: lgtm.link.v1.StopPreviewCommand
-	(*PreviewObserved)(nil),    // 3: lgtm.link.v1.PreviewObserved
-	(*FolderTarget)(nil),       // 4: lgtm.link.v1.FolderTarget
+	(PreviewRunState)(0),         // 0: lgtm.link.v1.PreviewRunState
+	(*RunPreview)(nil),           // 1: lgtm.link.v1.RunPreview
+	(*StopPreviewCommand)(nil),   // 2: lgtm.link.v1.StopPreviewCommand
+	(*PreviewObserved)(nil),      // 3: lgtm.link.v1.PreviewObserved
+	(*FolderTarget)(nil),         // 4: lgtm.link.v1.FolderTarget
+	(v1.PreviewFailureReason)(0), // 5: lgtm.v1.PreviewFailureReason
 }
 var file_lgtm_link_v1_previews_proto_depIdxs = []int32{
 	4, // 0: lgtm.link.v1.RunPreview.folder_target:type_name -> lgtm.link.v1.FolderTarget
 	0, // 1: lgtm.link.v1.PreviewObserved.state:type_name -> lgtm.link.v1.PreviewRunState
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	5, // 2: lgtm.link.v1.PreviewObserved.failure_reason:type_name -> lgtm.v1.PreviewFailureReason
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_previews_proto_init() }

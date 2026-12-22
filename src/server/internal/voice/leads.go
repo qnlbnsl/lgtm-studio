@@ -51,9 +51,9 @@ WHERE NOT a.chat_retired AND NOT a.architecture_chat
   AND ((a.role='global_chat' AND c.scope='global' AND a.project_id='')
     OR (r.id IS NOT NULL AND (
         (a.role='lead' AND p.lead_agent_id=a.id AND a.chat_id IS NULL)
-        OR (a.role='team_lead' AND tm.id IS NOT NULL AND a.chat_id IS NULL AND coalesce(p.kind,'work')='work')
+        OR (a.role='team_lead' AND tm.id IS NOT NULL AND a.chat_id IS NULL AND coalesce(p.kind,'work') IN ('work','import'))
         OR (a.role='repository_chat' AND c.scope='repository' AND p.kind='repository' AND c.repository_id=r.id)
-        OR (a.role='project_chat' AND c.scope='project' AND coalesce(p.kind,'work')='work' AND c.project_id=p.id))))`
+        OR (a.role='project_chat' AND c.scope='project' AND coalesce(p.kind,'work') IN ('work','import') AND c.project_id=p.id))))`
 
 func scanLead(row pgx.Row) (lead, error) {
 	var l lead
@@ -113,7 +113,7 @@ WITH targets(agent,level,identity_key,title,state,team_number,team_name,priority
            rank() OVER (PARTITION BY p.id,tm.id ORDER BY CASE WHEN a.role='lead' THEN 0 ELSE 1 END)
     `+eligibleLead+`
       AND a.id<>$1 AND a.role IN ('lead','repository_chat','team_lead')
-      AND ($2='studio' OR ($2='repository' AND r.id=$3 AND coalesce(p.kind,'work')='work')
+      AND ($2='studio' OR ($2='repository' AND r.id=$3 AND coalesce(p.kind,'work') IN ('work','import'))
            OR ($2='project' AND p.id=$3 AND a.role='team_lead'))
 ) SELECT agent,level,identity_key,title,state,team_number,team_name FROM targets
 WHERE priority=1 ORDER BY team_number,level DESC,identity_key,agent`,

@@ -1,0 +1,150 @@
+// The Import center: the Command center tab of an import project.
+//
+// The owner decided on 2026-12-20 that an import project's Command center tab is replaced by this wizard.
+// The steps are Discover, Products, Extras and Import. Each step lives in its own file in this folder,
+// with its own stylesheet and its own block of texts, so the steps can be built side by side.
+// The design is docs/specs/2026-12-20-import-wizard/ (plan.md, brief.md and mockups/).
+import { ImportStatus } from '@lgtm/api/projects';
+import type { Project, State } from '../../types';
+import { useEffect } from 'preact/hooks';
+import { go, Icon, swap } from '../../lib';
+import { projectStage, stageLoaded, workOffered } from '../../server/work-records';
+import { questionSubmission, requestRecordsReady, requestsOffered } from '../../server/requests';
+import { captureSession } from '../../server/sync';
+import { t } from '../../texts';
+import { DiscoverStep, discoveryRunning, discoveryStopped } from './discover';
+import { ProductsStep } from './products';
+import { skipsProducts as singleProduct } from './products-logic';
+import { ExtrasStep } from './extras';
+import { PreviewFailures, usePreviewFailures } from './preview-failures';
+import { ProgressStep } from './progress';
+import '../../css/import-center.css';
+
+export type StepId = 'discover' | 'products' | 'extras' | 'import';
+export const STEPS: StepId[] = ['discover', 'products', 'extras', 'import'];
+const STEP_NAMES = { discover: 'import_center.step.discover', products: 'import_center.step.products', extras: 'import_center.step.extras', import: 'import_center.step.import' } as const;
+
+/** What every step receives. */
+export interface StepProps { s: State; project: Project; next: () => void }
+
+/** Whether a project is the repository's import project. */
+export function isImportProject(project: Project): boolean {
+  return project.kind === 'import';
+}
+
+// A cancelled form waits for a replacement checklist or an explicit single-product finding.
+// The project keeps this distinction even when the request watch drops an old form.
+function productsDecision(s: State, project: Project) {
+  const saved = project.importChoices?.find(c => c.kind === 'products');
+  const forms = s.requests.filter(r => r.project === project.id && r.importChoice === 'products');
+  const open = forms.find(r => r.status === 'open');
+  if (open) {
+    // An answer from either Products or Questions can be saved before the request watch catches up.
+    const scope = s.server.agentMode && captureSession();
+    return scope && questionSubmission(scope, open.id)?.submitted ? 'answered' : 'pending';
+  }
+  if (saved?.answered || forms.some(r => r.status === 'answered')) return 'answered';
+  // The request watch can retain cancelled forms after the project has superseded them.
+  if (!saved && singleProduct(s, project)) return 'absent';
+  return saved || forms.length ? 'pending' : 'absent';
+}
+
+// The Import step opens only after the owner has approved the confirmed scope.
+function scopeSettled(s: State, project: Project): boolean {
+  // Sample mode has no lead or approval watch. Finish advances its local wizard.
+  if (!s.server.agentMode && project.importExtras) return true;
+  const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
+  return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
+}
+
+/** A saved single product can reach Extras before the lead confirms the final scope. */
+export function skipsProducts(s: State, project: Project): boolean {
+  if (productsDecision(s, project) !== 'absent') return false;
+  if (singleProduct(s, project) || scopeSettled(s, project)) return true;
+  return !!project.importScopeReady && !discoveryRunning(project) && !discoveryStopped(s, project);
+}
+
+export function reachedStep(s: State, project: Project): StepId {
+  if (scopeSettled(s, project)) return 'import';
+  const decision = productsDecision(s, project);
+  // The lead asks about products as soon as their scout reports; the other scouts can still run.
+  if (decision === 'pending') return 'products';
+  if (decision === 'answered' || project.importExtras) return 'extras';
+  if (discoveryRunning(project) || discoveryStopped(s, project)) return 'discover';
+  if (skipsProducts(s, project)) return 'extras';
+  return 'discover';
+}
+
+const stepPath = (project: Project, step: StepId): string => `/p/${project.id}/center/${step}`;
+
+/** Both the tab row and the page use the same interpretation of the address. */
+export function importNavigation(s: State, project: Project, requested: string | undefined) {
+  const reached = reachedStep(s, project);
+  const skipped = skipsProducts(s, project);
+  const reachedAt = STEPS.indexOf(reached);
+  const enabled = (step: StepId, index: number) => index <= reachedAt && !(step === 'products' && skipped);
+  // While the scouts still run, the center opens on Discover and its live map; later steps that
+  // are already reached stay one click away.
+  const landing: StepId = discoveryRunning(project) && reached !== 'import' ? 'discover' : reached;
+  const shown = STEPS.find((step, i) => step === requested && enabled(step, i)) ?? landing;
+  const open = (step: StepId) => go(stepPath(project, step));
+  // Discover offers only reached steps. The forms call next after saving, using the callback
+  // from before the save unlocked the following step. The destination still checks its own route.
+  const nextStep = STEPS.find((step, i) => i > STEPS.indexOf(shown) && (shown !== 'discover' || enabled(step, i)));
+  const next = () => { if (nextStep) open(nextStep); };
+  // A deep link can arrive before either watch has sent its first snapshot.
+  const scope = captureSession();
+  const ready = !s.server.agentMode || ((!workOffered() || stageLoaded(project.id))
+    && (!requestsOffered() || !!scope && requestRecordsReady(scope)));
+  // A completed report and the lead's selection question are separate writes.
+  // Keep a Products deep link while the decision is still unknown.
+  const awaitingProducts = requested === 'products' && reached === 'discover' && !discoveryStopped(s, project)
+    && !discoveryRunning(project) && productsDecision(s, project) === 'absent' && !skipped;
+  const replacement = ready && !awaitingProducts && requested && requested !== shown ? stepPath(project, shown) : undefined;
+  return { reachedAt, skipped, shown, open, next, nextStep, replacement, settled: scopeSettled(s, project) };
+}
+
+type Navigation = ReturnType<typeof importNavigation>;
+
+export function ImportSteps({ navigation }: { navigation: Navigation }) {
+  const { reachedAt, skipped, shown, open } = navigation;
+  return <ol class="ic-steps" aria-label={t('import_center.steps')}>
+    {STEPS.map((id, i) => {
+      const skip = id === 'products' && skipped;
+      const state = id === shown ? 'on' : skip ? 'skipped' : reachedAt > i ? 'done' : '';
+      return <li key={id} class={state}>
+        <button type="button" disabled={reachedAt < i || skip} aria-current={id === shown ? 'step' : undefined} onClick={() => open(id)}>
+          <span class="ic-step-n">{state === 'done' ? <Icon name="check" size={11} /> : i + 1}</span>{t(STEP_NAMES[id])}
+          {skip && <span class="ic-skipped">{t('import_center.step.skipped')}</span>}
+        </button>
+        {i < STEPS.length - 1 && <span class="ic-sep" aria-hidden="true" />}
+      </li>;
+    })}
+  </ol>;
+}
+
+const statusText = {
+  [ImportStatus.UNSPECIFIED]: 'import_center.status.active',
+  [ImportStatus.IN_PROGRESS]: 'import_center.status.active',
+  [ImportStatus.COMPLETE]: 'import_center.status.complete',
+  [ImportStatus.PARTIAL]: 'import_center.status.partial',
+  [ImportStatus.NEEDS_REFRESH]: 'import_center.status.refresh',
+} as const;
+
+export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
+  const { shown, next, nextStep, replacement, settled, skipped } = navigation;
+  useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
+  const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined)
+    .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
+  const props: StepProps = { s, project, next };
+  return <div class="ic" data-main>
+    <div class="ic-status" role="status">{t(statusText[project.importStatus ?? ImportStatus.IN_PROGRESS])}</div>
+    <div class="ic-body">
+      <PreviewFailures failures={failures} />
+      {shown === 'discover' ? <DiscoverStep key={project.id} {...props} nextStep={nextStep} settled={settled} skipped={skipped} />
+        : shown === 'products' ? <ProductsStep {...props} />
+        : shown === 'extras' ? <ExtrasStep key={project.id} {...props} settled={settled} />
+        : <ProgressStep {...props} blockedSprints={failures.map(f => f.sprintId)} />}
+    </div>
+  </div>;
+}

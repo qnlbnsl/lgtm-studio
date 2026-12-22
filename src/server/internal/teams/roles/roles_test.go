@@ -76,7 +76,20 @@ func TestImportLeadInstructions(t *testing.T) {
 			if err != nil || got.SHA256 != sha256.Sum256([]byte(got.Text)) || !bytes.Equal(got.Hash(), start.InstructionsSha256) {
 				t.Fatal("incorrect start hash", err)
 			}
+			for _, rule := range []string{"fallback_harnesses", "user_model_grant_id", "assignment policy"} {
+				if !strings.Contains(got.Text, rule) {
+					t.Errorf("%v lacks launch guidance for %s", role, rule)
+				}
+			}
 			if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+				for _, text := range []string{got.Text, DiscoveryPrompt("head", nil), DiscoveryPrompt("head", []string{"tests"})} {
+					if !strings.Contains(text, "finish_import") || !strings.Contains(text, "session_report") {
+						t.Error("The lead needs the final report tool.")
+					}
+					if !strings.Contains(text, "testing_candidate") {
+						t.Error("The testing question needs the staged candidate signal.")
+					}
+				}
 				if !strings.Contains(got.Text, "# Repository import lead") || strings.Contains(got.Text, "plan_sprint") || !strings.Contains(got.Text, ".lgtm/studio.json") {
 					t.Fatal("import received the wrong workflow")
 				}
@@ -100,7 +113,7 @@ func TestImportBrowserInstructions(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, key := range []string{"read_design_record", "preview_id", "route", "viewport", "clicks", "screenshot",
-			"style_selector", "style_properties", "style_attributes", "color_scheme", "browser.computedStyles",
+			"style_selector", "style_properties", "style_attributes", "color_scheme", "browser.computedStyles", "preview_failure",
 			"Never use `browser_tab`", "saved revision"} {
 			if !strings.Contains(got.Text, key) {
 				t.Errorf("%v lacks import browser guidance for %q", role, key)
@@ -109,6 +122,29 @@ func TestImportBrowserInstructions(t *testing.T) {
 		isLead := role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD || role == webv1.AgentRole_AGENT_ROLE_TEAM_LEAD
 		if strings.Contains(got.Text, "start_import_preview") != isLead {
 			t.Errorf("%v should receive preview launch instructions only as a lead", role)
+		}
+	}
+}
+
+func TestImportTeamAssignments(t *testing.T) {
+	t.Parallel()
+	l := Library{}
+	team, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, "Team", "project", "", &linkv1.StartAgent{TeamLead: true, ImportLead: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"Decompose", "generated review task", "without a manual round", "For ordinary projects only. Call `start_review_round`", "For ordinary projects only. Call `close_review_round`"} {
+		if !strings.Contains(team.Text, rule) {
+			t.Errorf("missing team rule %q", rule)
+		}
+	}
+	builder, _, err := l.ComposeStart(t.Context(), nil, webv1.AgentRole_AGENT_ROLE_BUILDER, "Builder", "project", "", &linkv1.StartAgent{ImportWorker: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"For an import, use only the assigned observations and local fixtures", "Do not run test suites during an import", "For ordinary projects only. Search for other tests"} {
+		if !strings.Contains(builder.Text, rule) {
+			t.Errorf("missing builder rule %q", rule)
 		}
 	}
 }

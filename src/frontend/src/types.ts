@@ -1,6 +1,7 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid. The service contract lives in src/contracts.
 // Fields that only some records carry are optional.
+import type { ImportExtraChoice, ImportStatus } from '@lgtm/api/projects';
 import type { ComponentChildren } from 'preact';
 import type { FailedClientRequestKind } from '@lgtm/api/clients';
 import type { UsageState } from './screens/usage';
@@ -71,6 +72,8 @@ export interface Repo {
   description?: string; describedAt?: Ms; describedBy?: Id;
   /** The repository agent, which works in the main checkout. */
   agent?: Id;
+  /** The sample's own record of the import. A repository without it is imported. */
+  sampleImport?: { state: 'new' | 'importing' | 'imported'; project?: Id };
   /** What the owner wants from the repository, as the repository agent keeps it. */
   plan?: RepoGoal[];
   [more: string]: unknown;
@@ -79,12 +82,20 @@ export interface Repo {
 export interface RepoGoal { id: Id; title: string; state: 'done' | 'project' | 'open'; project?: Id; note?: string }
 export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand over' | string;
 export interface Project {
+  /** The choice for each cell of the Extras step. */
+  importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[] };
+  /** A sample of the records returned by GetImportProgress. */
+  sampleImportParts?: import('@lgtm/api/work').ImportProgressPart[];
+  /** Whether the project is ordinary work, the repository's own project or its import project. */
+  kind?: 'import' | string;
   importRequestId?: string;
-  importSourceAgentId?: string;
   importDeliverables?: string[];
   localImportBase?: string;
   importGithubRepository?: string;
-  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string }[];
+  importStatus?: ImportStatus;
+  importScopeReady?: boolean;
+  importChoices?: { kind: string; answered: boolean; productLabels: string[] }[];
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string; singleProduct?: boolean }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;
@@ -143,7 +154,7 @@ export interface Task {
 
 // ---- requests: questions, approvals, merges and failed starts ------------------------
 export type RequestKind = 'question' | 'approval' | 'merge' | 'failed';
-export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string }
+export interface RequestOption { id: string; label: string; primary?: boolean; note?: string; kind?: string; /** A sample product’s tracked paths and their roles. */ paths?: string[]; roles?: Record<string, string> }
 export interface MergeCheck { ok: boolean; text: string; value?: string; sub?: string; agent?: Id }
 /** The line counts and the conflict count are left out until they are known. */
 export interface MergeEvidence { tests: MergeCheck; review: MergeCheck; commits: number; files: number; add?: number; del?: number; conflicts?: number | null }
@@ -153,6 +164,11 @@ export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
   importRetry?: boolean;
+  /** Which scope question of the Import lead this is: products, testing, design_source, coverage, environment or previews. */
+  importChoice?: string;
+  /** Selected sample options, independent of the displayed answer. */
+  answerOptionIds?: string[];
+  answerOwnText?: string;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;
@@ -200,11 +216,11 @@ export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
   interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
   onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
-  centerHidden: string[]; repoCenterHidden: string[];
-  // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).
-  centerOrder: string[]; repoCenterOrder: string[]; centerWide: Record<string, boolean>; repoCenterWide: Record<string, boolean>;
-  // The layout of a project's command center on a server, as Home saves its own: none yet means the usual layout.
+  // The add-on placements saved by the project grid also apply to its repository.
   projectCenter: { widget: string; size: string; columns?: number; height?: number }[] | null;
+  repoCenterHidden: string[];
+  // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).
+  repoCenterOrder: string[]; repoCenterWide: Record<string, boolean>;
   [more: string]: unknown;
 }
 export interface Toast { id: Id; text: ComponentChildren; tone: string; [more: string]: unknown }
@@ -273,6 +289,8 @@ export interface UiState {
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */
   focus?: boolean; panelAuto?: boolean; ccEdit?: boolean;
+  /** The project whose command center shows the whole repository, because the owner closed its filter. The owner leaving the project clears it. */
+  centerAll?: Id;
   /** Where the terminal outside a project is open: a repository's main checkout, or a machine. */
   termPlace?: string | null;
   /**

@@ -190,7 +190,7 @@ VALUES ($1,'p2',$1,1,'Review','Check',3,'{}','{}','',1,'done',false,repeat('c',4
 		})
 	}
 	done(old)
-	if err := f.db.Migrate(t.Context(), workflow.Migrations(), Migrations(), testruns.Migrations()); err != nil {
+	if err := f.migrate(workflow.Migrations(), Migrations(), testruns.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	done(current)

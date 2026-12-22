@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"sync/atomic"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -26,7 +28,7 @@ import (
 const (
 	HandshakeTimeout     = 10 * time.Second
 	LinkRefusalKey       = "Lgtm-Link-Refusal"
-	LinkRevision         = 5
+	LinkRevision         = contracts.LinkRevision
 	lookupTimeout        = 15 * time.Second
 	openQueueSize        = 16
 	terminalWriteTimeout = 2 * time.Second
@@ -34,7 +36,7 @@ const (
 
 var (
 	errHandshakeDeadline = errors.New("The machine did not answer in time.")
-	errLinkRevision      = errors.New("The server speaks revision 5 of the link.")
+	errLinkRevision      = fmt.Errorf("The server speaks revision %d of the link.", LinkRevision)
 	errMachineSignature  = errors.New("The machine's signature did not verify.")
 	errLinkStopping      = errors.New("The server is stopping.")
 	errLinkFinished      = errors.New("The link stream finished.")

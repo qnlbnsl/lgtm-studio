@@ -32,6 +32,8 @@ where the code lives in LGTM Studio, and where the licence text is.
   Copyright Lucide Contributors 2022, with portions copyright Cole Bemis
   2013-2022 as part of Feather (MIT). ISC License.
   In LGTM Studio: the website uses the icon paths in src/frontend/src/icons.ts.
+  The import wizard mockups also use Lucide paths in
+  docs/specs/2026-12-20-import-wizard/mockups/icons.js.
   Each icon and where it is used are listed in third_party/lucide/README.md.
   Licence text: third_party/lucide/LICENSE.
 

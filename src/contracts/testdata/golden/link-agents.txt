@@ -46,6 +46,8 @@ message lgtm.link.v1.StartAgent
   94 team_lead bool
   95 import_worker bool
   96 checkout_recovery lgtm.link.v1.CheckoutRecovery
+  97 recover_import_branch bool
+  98 import_refresh_commit string
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

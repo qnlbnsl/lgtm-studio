@@ -1,0 +1,90 @@
+package projects
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+func TestImportScopeChoice(t *testing.T) {
+	t.Parallel()
+	body, err := proto.Marshal(&webv1.QuestionAsked{Questions: []*webv1.Question{{
+		Text: "A private explanation", Options: []*webv1.QuestionOption{{Label: "App"}, {Label: "Library"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, outcome := range []webv1.RequestOutcome{
+		webv1.RequestOutcome_REQUEST_OUTCOME_UNSPECIFIED,
+		webv1.RequestOutcome_REQUEST_OUTCOME_TURN_ENDED,
+		webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED,
+	} {
+		choice, err := importScopeChoice("products", outcome, body)
+		if err != nil || choice.Answered != (outcome == webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED) ||
+			!slices.Equal(choice.ProductLabels, []string{"App", "Library"}) {
+			t.Fatalf("%s: %v, %v", outcome, choice, err)
+		}
+	}
+	choice, err := importScopeChoice("coverage", webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED, nil)
+	if err != nil || !choice.Answered || len(choice.ProductLabels) != 0 {
+		t.Fatalf("coverage: %v, %v", choice, err)
+	}
+}
+
+// Neither a request identifier on ordinary work nor its absence on an import
+// overrides the project kind. The project read has no closed-request cutoff.
+func TestImportDiscoveryUsesKindAndRetainsScope(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(t.Context(), storetest.NewDatabase(t, "import_scope"), store.ConnectionPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	body, err := proto.Marshal(&webv1.QuestionAsked{Questions: []*webv1.Question{{
+		Options: []*webv1.QuestionOption{{Label: "App"}, {Label: "Library"}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE projects(id text, import_start_commit text, import_scope_ready boolean, import_extras text, import_status smallint);
+INSERT INTO projects VALUES('p','original',true,'{}',3);
+CREATE TABLE import_local_delivery(project_id text, base_branch text);
+CREATE TABLE import_github_delivery(project_id text, repository text);
+CREATE TABLE import_discovery(project_id text, part text, state text, worker_id text, detail text, job_id text, single_product boolean DEFAULT false);
+CREATE TABLE requests(project_id text, id text, outcome smallint, body bytea, open boolean DEFAULT false);
+CREATE TABLE import_choices(project_id text, kind text, request_id text);
+INSERT INTO import_discovery VALUES('p','products','reported','worker','','',false);
+INSERT INTO import_choices VALUES('p','products','answer'), ('p','testing','replacement');
+INSERT INTO requests VALUES('p','replacement',9,NULL), ('p','old',7,NULL);`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "INSERT INTO requests VALUES('p','answer',$1,$2)", int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED), body)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := &webv1.Project{Id: "p", Kind: webv1.ProjectKind_PROJECT_KIND_IMPORT}
+	work := &webv1.Project{Id: "p", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, ImportRequestId: "answer"}
+	err = db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		if err := attachDiscovery(ctx, tx, work); err != nil {
+			return err
+		}
+		return attachDiscovery(ctx, tx, project)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_PARTIAL || work.ImportStatus != webv1.ImportStatus_IMPORT_STATUS_UNSPECIFIED || project.ImportScopeReady || len(work.ImportChoices)+len(work.ImportDiscovery) != 0 || len(project.ImportDiscovery) != 1 ||
+		len(project.ImportChoices) != 2 || !project.ImportChoices[0].Answered || project.ImportChoices[1].Answered ||
+		!slices.Equal(project.ImportChoices[0].ProductLabels, []string{"App", "Library"}) {
+		t.Fatalf("work %v, import %v", work, project)
+	}
+}
