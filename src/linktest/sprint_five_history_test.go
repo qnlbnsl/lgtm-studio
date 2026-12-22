@@ -1017,8 +1017,7 @@ func testHistoryLostCancel(t *testing.T, retainEnd bool) {
 	cutoff := end.number
 	if retainEnd {
 		// A known scan names a missing predecessor beyond the retained end.
-		requestScan(t, &f.commandFixture)
-		scan := waitForCommand(t, f.leg, scanAction, 0)
+		scan := requestScanOn(t, &f.commandFixture, f.leg)
 		scanned := waitForResult(t, f.leg, scan, commandDone)
 		f.stage(t, scan, "done", scanned.lastEventNumber)
 		cutoff = scanned.lastEventNumber
@@ -1401,8 +1400,7 @@ func testHistoryDescription(t *testing.T) {
 	f.drop.Store(&drop)
 	offer := f.offers.delay(t, func(c *linkv1.Command) bool { return c.GetDescribeHarness() != nil })
 	dropScan.Store(true)
-	requestScan(t, &f.commandFixture)
-	scan := waitForCommand(t, f.leg, scanAction, 0)
+	scan := requestScanOn(t, &f.commandFixture, f.leg)
 	res := f.requireLostResult(t, scan, commandDone)
 	description := offer.wait(t).GetId()
 	requireHistoryPending(t, &f.commandFixture, description, true)

@@ -487,8 +487,7 @@ func testHeldStartsLostWelcome(t *testing.T) {
 
 	// The real scan leaves a durable, known result behind its numbered report.
 	// Its dependent scan and the start are both accepted before the reset.
-	requestScan(t, &f.commandFixture)
-	staged := waitForCommand(t, initial, scanAction, 0)
+	staged := requestScanOn(t, &f.commandFixture, initial)
 	result := waitForResult(t, initial, staged, commandDone)
 	if result.lastEventNumber != baseline+1 {
 		t.Fatal("The control scan did not stage behind the first retained report.")
@@ -654,13 +653,21 @@ func testHeldStartsWaitingApproval(t *testing.T) {
 		return report.kind == "agent_starts" && report.stage == "held" && report.number > welcome.lastEventNumber
 	})
 	f.requireRefused(t, repository, connect.CodeUnavailable, heldStartsGate)
+	// The Welcome of this stream had no connection token. The description of a sign-in calls the server
+	// for its material and needs one, so the client opens a new stream as soon as it receives the
+	// description (issue 1643, item 8). Hold that offer until the gate of this stream was read.
+	describe, offerDescription := f.holdOffer(func(command *linkv1.Command) bool {
+		return command.GetDescribeHarness().GetSignInId() != ""
+	})
+	defer offerDescription()
 	openFresh()
-	f.ready(t, leg)
-	// The Welcome of this stream had no connection token. The start's call for its instructions needs one,
-	// so the client opens a new stream after its approval (issue 1643, item 8), and the start runs there.
-	reply := f.startProject(t, repository)
-	f.nextLeg(t)
-	f.live(t, reply)
+	receive(t, describe.arrived, "the description of the sign-in after approval")
+	waitFor(t, 15*time.Second, "the fresh approval inventory to open the stream's start inventory gate", func() bool {
+		return f.inventoryApplied(t)
+	})
+	offerDescription()
+	f.ready(t, f.nextLeg(t))
+	f.live(t, f.startProject(t, repository))
 }
 
 func testHeldStartsUnknown(t *testing.T, queued bool) {
