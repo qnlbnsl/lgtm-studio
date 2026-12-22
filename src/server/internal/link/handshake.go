@@ -18,8 +18,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
@@ -28,7 +28,7 @@ import (
 const (
 	HandshakeTimeout     = 10 * time.Second
 	LinkRefusalKey       = "Lgtm-Link-Refusal"
-	LinkRevision         = contracts.LinkRevision
+	LinkRevision         = linkrevision.Current
 	lookupTimeout        = 15 * time.Second
 	openQueueSize        = 16
 	terminalWriteTimeout = 2 * time.Second

@@ -27,9 +27,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -37,7 +37,7 @@ const (
 	commitLock    = 377113
 	unknownMarker = "unused report field marker"
 	// linkRevision is the one link revision that both programs speak.
-	linkRevision = contracts.LinkRevision
+	linkRevision = linkrevision.Current
 )
 
 type ackGate struct {
