@@ -129,8 +129,8 @@ type call struct {
 	// Tool is the tool's name on its server, such as start_worker.
 	Tool string `json:"tool"`
 	// Arguments are the tool's arguments. ArgumentsFile instead names a marker file that holds
-	// them; the call waits until that file exists, so a check can fill in an identifier that it
-	// learns later.
+	// them. The call waits for complete JSON so a check can supply values it learns later.
+	// When Tool is empty, the file supplies both tool and arguments.
 	Arguments     map[string]any `json:"arguments,omitempty"`
 	ArgumentsFile string         `json:"arguments_file,omitempty"`
 	// Result names a marker file to which the call's record is written as JSON.

@@ -34,6 +34,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
@@ -116,7 +117,7 @@ func (p *appPeer) challenge(stream *connect.BidiStream[linkv1.OpenRequest, linkv
 		return err
 	}
 	hello := frame.GetHello()
-	if hello.GetMachineId() != appMachineID || hello.GetLinkRevision() != 6 {
+	if hello.GetMachineId() != appMachineID || hello.GetLinkRevision() != contracts.LinkRevision {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("unexpected hello"))
 	}
 	first := hello.GetFirstEventNumber()
@@ -148,7 +149,7 @@ func (p *appPeer) welcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("missing proof"))
 	}
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: 6}
+	welcome := &linkv1.Welcome{State: standing, LastEventNumber: mark, ServerTime: timestamppb.Now(), LinkRevision: contracts.LinkRevision}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "test machine"
 		welcome.ConnectionToken = "fixture-stream"

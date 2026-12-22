@@ -32,6 +32,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -483,7 +484,7 @@ func welcomeOutgoingPeer(p *appPeer, stream *connect.BidiStream[linkv1.OpenReque
 
 func sendOutgoingWelcome(stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse], approved bool, through uint64) error {
 	standing := &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1}
-	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: 6, LastEventNumber: through}
+	welcome := &linkv1.Welcome{State: standing, ServerTime: timestamppb.New(outgoingServerTime), LinkRevision: contracts.LinkRevision, LastEventNumber: through}
 	if approved {
 		standing.Approval, standing.Name = linkv1.Approval_APPROVAL_APPROVED, "filter fixture"
 		welcome.ConnectionToken = outgoingPeerToken

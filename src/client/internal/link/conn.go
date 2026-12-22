@@ -18,11 +18,12 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
 
-const linkRevision = 6
+const linkRevision = contracts.LinkRevision
 
 // handshakeTimeout caps each exchange of the handshake. The tests shorten it.
 var handshakeTimeout = 10 * time.Second

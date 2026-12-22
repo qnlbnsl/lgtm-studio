@@ -236,10 +236,10 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 	f.waitMarker(t, teamStart, "working")
 	path := f.idle(t, lead).GetWorktreePath()
 	ref := restAAgent(lead)
-	var teamID string
+	var teamID, teamBranch string
 	for _, team := range f.work.teams(t, project) {
 		if team.GetLeadAgentId() == teamLead {
-			teamID = team.GetId()
+			teamID, teamBranch = team.GetId(), team.GetBranch()
 		}
 	}
 	if teamID == "" {
@@ -275,17 +275,24 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 		return len(blockers) == 0
 	})
 	f.idle(t, lead)
-	// The merge sends the lead a notice, which gives it a turn; the next update waits for that turn.
-	merges := func() int {
-		count := 0
-		for _, item := range f.thread(t, lead) {
-			if strings.Contains(item.GetText(), "into your branch.") {
-				count++
+	// The agent watch can still show the preceding idle state when the thread
+	// already shows the notice. Wait for an idle state that includes that notice.
+	waitForMergeTurn := func(text string) {
+		t.Helper()
+		var revision uint64
+		f.waitThread(t, lead, "the lead's merge notice", func(items []*webv1.ThreadItem) bool {
+			for _, item := range items {
+				if strings.Contains(item.GetText(), text) {
+					revision = item.GetThreadRevision()
+					return true
+				}
 			}
-		}
-		return count
+			return false
+		})
+		f.log.wait(t, sprintSixWait, "the lead to finish the merge notice turn", lead, func(agent *webv1.Agent) bool {
+			return sprintFiveIdle(agent) && agent.ActiveTurn == nil && agent.GetThreadRevision() >= revision
+		})
 	}
-	mergesBefore := merges()
 	integrated := restAChange(t, "integrate the team's branch", f.git.IntegrateTeam, integrate).GetResult()
 	parents := strings.Fields(sprintSevenGit(t, path, "show", "-s", "--format=%P", "HEAD"))
 	if integrated.GetOutcome() != webv1.GitMergeOutcome_GIT_MERGE_OUTCOME_MERGED ||
@@ -293,8 +300,7 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 		sprintNineRead(t, filepath.Join(path, "team.txt")) != "The team lead's change.\n" {
 		t.Errorf("Integration returned %v and parents %v, want a two-parent merge with the team's change.", integrated, parents)
 	}
-	waitFor(t, sprintSixWait, "the lead's notice of the integration", func() bool { return merges() > mergesBefore })
-	f.idle(t, lead)
+	waitForMergeTurn("The owner merged " + teamBranch + " into your branch.")
 
 	ours := s1RepoWriteCommit(t, path, conflictFile, conflictText("our first", "our second"))
 	theirs := s1RepoWriteCommit(t, f.checkout, conflictFile, conflictText("their first", "their second"))
@@ -337,7 +343,7 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 	if finished.GetCommit() == "" || !slices.Equal(parents, []string{ours, theirs}) || f.status(t, ref).GetMerge() != nil {
 		t.Errorf("Continue returned %v and parents %v, want a completed two-parent merge.", finished, parents)
 	}
-	f.idle(t, lead)
+	waitForMergeTurn("The owner finished the merge in your worktree with commit ")
 
 	s1RepoWriteCommit(t, f.checkout, abortFile, "base's later change\n")
 	s1RepoWriteCommit(t, path, abortFile, "lead's later change\n")

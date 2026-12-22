@@ -32,7 +32,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
-// Stack item 1 proves the joint cutover, now at link revision 5. The private launcher
+// Stack item 1 proves the joint cutover. The private launcher
 // deploy/test/checks-s5.sh runs TestSprintFiveCutoverAdmission against its
 // owned stack and keeps the emitted record. The paired suite runs the same
 // steps against a fixture server with PostgreSQL.
@@ -42,10 +42,10 @@ const (
 	cutoverOriginVariable = "LGTM_S5_ORIGIN"
 	cutoverCommitVariable = "LGTM_S5_CANDIDATE_COMMIT"
 	cutoverPassword       = "LGTM_WEB_PASSWORD"
-	cutoverRevision       = linkRevision
-	cutoverRefusalMessage = "The server speaks revision 5 of the link."
 	cutoverRefusalReason  = "link_revision_mismatch"
 )
+
+var cutoverRefusalMessage = fmt.Sprintf("The server speaks revision %d of the link.", linkRevision)
 
 // cutoverRecord is the record that the launcher validates and keeps. Its
 // shape is the shared file in testdata, which the launcher assertions read too.
@@ -82,6 +82,29 @@ func readCutoverShape(t *testing.T) cutoverShape {
 	if err != nil || json.Unmarshal(body, &shape) != nil || shape.Test == "" || shape.OutputPrefix == "" ||
 		len(shape.Fields) == 0 || len(shape.Example) == 0 {
 		t.Fatal("Could not read the shared shape of the cutover record.")
+	}
+	// Validate the launcher's offline example against its own snapshot first.
+	// Only the expectations and the example are rebound to the live contract.
+	if err := checkCutoverRecord(shape, shape.Example); err != nil {
+		t.Fatalf("The launcher's cutover example does not fit its shape: %v.", err)
+	}
+	var example map[string]any
+	if json.Unmarshal(shape.Example, &example) != nil {
+		t.Fatal("Could not read the cutover example.")
+	}
+	for _, fields := range []map[string]any{shape.Fixed, example} {
+		welcome, okWelcome := fields["welcome"].(map[string]any)
+		refusal, okRefusal := fields["refusal"].(map[string]any)
+		if !okWelcome || !okRefusal {
+			t.Fatal("The cutover shape lacks a Welcome or a refusal.")
+		}
+		fields["link_revision"] = float64(linkRevision)
+		welcome["link_revision"] = float64(linkRevision)
+		refusal["message"] = cutoverRefusalMessage
+	}
+	shape.Example, err = json.Marshal(example)
+	if err != nil {
+		t.Fatal("Could not encode the current cutover example.")
 	}
 	return shape
 }
@@ -219,7 +242,8 @@ func TestSprintFiveCutoverShape(t *testing.T) {
 		"extra field":      func(r map[string]any) { r["connection_token"] = planted },
 		"nested extra":     func(r map[string]any) { r["welcome"].(map[string]any)["token"] = planted },
 		"wrong commit":     func(r map[string]any) { r["candidate_commit"] = planted },
-		"wrong revision":   func(r map[string]any) { r["link_revision"] = 2 },
+		"wrong revision":   func(r map[string]any) { r["link_revision"] = linkRevision - 1 },
+		"wrong Welcome":    func(r map[string]any) { r["welcome"].(map[string]any)["link_revision"] = linkRevision - 1 },
 		"wrong message":    func(r map[string]any) { r["refusal"].(map[string]any)["message"] = planted },
 		"text count":       func(r map[string]any) { r["fresh_report_number"] = planted },
 		"fraction":         func(r map[string]any) { r["fresh_report_number"] = 6.5 },
@@ -403,8 +427,8 @@ func freshInventoryAbove(t *testing.T, leg *relayLeg, after uint64, stage string
 }
 
 // TestSprintFiveCutoverAdmission runs the revision boundary of the joint
-// cutover: a signed revision 3 peer gets the refusal after proof, and the real
-// client gets a revision 5 Welcome, replays a retained report and only then
+// cutover: a signed peer on the preceding revision gets a refusal, and the real
+// client gets a Welcome on the current revision, replays a retained report and only then
 // sends its fresh inventory above both marks.
 func TestSprintFiveCutoverAdmission(t *testing.T) {
 	t.Parallel()
@@ -470,17 +494,17 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 		t.Fatal("The enrolled client saved another signing key than the server's.")
 	}
 
-	refusal := signedOldRevisionExchange(t, target.link, serverKey, opts, id, cutoverRevision-1, 1)
-	requireRevisionRefusal(t, refusal, cutoverRevision-1)
+	refusal := signedOldRevisionExchange(t, target.link, serverKey, opts, id, linkRevision-1, 1)
+	requireRevisionRefusal(t, refusal, linkRevision-1)
 	record.Refusal.Code, record.Refusal.Reason, record.Refusal.Message = refusal.code, refusal.reason, refusal.message
 
 	phase.Store(1)
 	run := startClient(t, opts)
 	first := receive(t, r.legs, "the first leg of the cutover client")
 	firstInventory := freshInventoryAbove(t, first, 0, "held")
-	if trace := first.observe(); !trace.welcomed || first.observeSprintFive().welcomeRevision != cutoverRevision ||
-		trace.hello.revision != cutoverRevision || len(trace.acks) != 0 {
-		t.Fatal("The first leg was not an authenticated revision 5 Open and Welcome with every report held.")
+	if trace := first.observe(); !trace.welcomed || first.observeSprintFive().welcomeRevision != linkRevision ||
+		trace.hello.revision != linkRevision || len(trace.acks) != 0 {
+		t.Fatal("The first leg was not an authenticated Open and Welcome with every report held.")
 	}
 	retained := first.observe().events
 	r.blockNew.Store(true)
@@ -502,9 +526,9 @@ func runCutoverAdmission(t *testing.T, target cutoverTarget) cutoverRecord {
 	second := receive(t, r.legs, "the reconnect of the cutover client")
 	waitForAck(t, second, firstInventory)
 	replay := second.observe()
-	if !replay.welcomed || second.observeSprintFive().welcomeRevision != cutoverRevision ||
-		replay.hello.revision != cutoverRevision || replay.hello.machineID != id {
-		t.Fatal("The reconnect was not an authenticated revision 5 Open and Welcome for the fixture machine.")
+	if !replay.welcomed || second.observeSprintFive().welcomeRevision != linkRevision ||
+		replay.hello.revision != linkRevision || replay.hello.machineID != id {
+		t.Fatal("The reconnect was not an authenticated Open and Welcome for the fixture machine.")
 	}
 	if replay.lastEventNumber != firstInventory {
 		t.Fatalf("The reconnect Hello named the retained cutoff %d, want the last held event %d.",
