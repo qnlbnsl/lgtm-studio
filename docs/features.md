@@ -21,6 +21,11 @@ Synapse fork. It is at `docs/message-board/features.md` in the
 
 ## Talking to leads
 
+On 2026-12-20, the owner chose to run [voice in the window](specs/2026-12-20-voice-in-the-window.md).
+The device connects to the provider for audio.
+Studio authorizes the call and tool requests.
+This is an agreed change for every deployment mode.
+
 On 2026-12-18, the owner chose [voice conversations with leads](specs/2026-12-18-lead-voice-design.md) for personal and shared installations.
 The owner can enable Voice in an existing chat, ask for a plain-language summary and open the message behind it.
 The Studio lead has one voice.
