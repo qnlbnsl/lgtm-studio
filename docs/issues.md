@@ -6275,3 +6275,31 @@ The earlier [add-on design](specs/2026-12-14-addon-interface.md) also allows thi
 Move [voice calls into the window](specs/2026-12-20-voice-in-the-window.md).
 Keep the authorized Model Context Protocol endpoint as a Studio service with its own switch.
 When those callers move, remove the server execution option from the contract and check that a manifest requesting it is refused.
+
+## 2526. Open requests can lead to a cancelled question
+
+On 2026-12-20, the dashboard counted three open requests.
+Retry review opened the relevant deliverable, but Open requests showed a cancelled question about a worktree.
+The statement and its checks obscured the question.
+
+In every mode, open the pending items included in the count.
+Keep the direct retry action and show cancelled questions in history.
+Show the question and its status first, with a link to the deliverable and expandable checks.
+
+## 2527. An import lead can mistake a preview diagnostic for a review failure
+
+On 2026-12-20, a click worked while the browser reported an automatic focus diagnostic.
+The console flag remained set after the review policy changed.
+The lead could not tell whether a reviewer had checked the new revision.
+
+In every mode, distinguish the observed event from the last verdict.
+Show the requirement and revision that the verdict covers.
+Make it clear when the latest revision has not been reviewed.
+
+## 2528. Pending approvals are hard to match to the lead's messages
+
+On 2026-12-20, the lead referred to deliverables by number in chat.
+With several approvals pending, the owner could not identify which item each action would approve.
+
+In every mode, show the same deliverable number and short title in chat and beside the approval action.
+Keep that number stable when another item disappears or the list changes order.

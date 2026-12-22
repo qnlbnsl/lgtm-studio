@@ -19,6 +19,25 @@ An earlier, much longer list of message-board features was written for the
 Synapse fork. It is at `docs/message-board/features.md` in the
 `herdr-synapse` checkout, and it is the main input for section 2 below.
 
+## Agent setup and review
+
+The [agent and review checks](specs/2026-12-22-agent-and-review-checks.md) collect the December decisions on shared setup, custom agents and review of proposed additions.
+They also describe how to check that an agent can finish the work it receives.
+
+- **Visual comparison disagreements** (idea, 2026-12-20). Give reviewers the affected image regions and each comparison result. Group repeated discrepancies so the reviewer can decide once.
+- **Scrollable widgets** (agreed, 2026-12-19). Keep the header and controls visible when the Workers list grows. Scroll long content inside each widget so the rest of the dashboard stays in place.
+- **Interactive canvases beside chat** (idea, 2026-12-19). Let a person reopen a dashboard or report and request updates without losing selections. An import dashboard could filter teams by status and open evidence for a blocked check.
+
+## Stabilize Studio after importing its repository
+
+On 2026-12-18, the owner chose to use Studio to review its own backlog after import.
+Check the [open issues](issues.md) against the development branch.
+Link duplicates and record evidence for verified fixes in the [closed register](issues-closed.md).
+Start with sandbox and credential risks.
+Then restore the test suite and investigate delays in agent startup and message delivery.
+Rank remaining issues by their effect on people using Studio.
+This project and the feature proposals above apply in [all deployment modes](modes.md).
+
 ## Talking to leads
 
 On 2026-12-20, the owner chose to run [voice in the window](specs/2026-12-20-voice-in-the-window.md).
