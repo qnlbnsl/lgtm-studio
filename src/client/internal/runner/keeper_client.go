@@ -1687,6 +1687,8 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		return nil, errGuardJournal
 	}
 	request.ResumeSessionId, request.Goal, request.OpeningTurn = &session, "", 0
+	// The session that the older keeper left is newer than the backup that the start restored.
+	request.RestoreSessionBackup = false
 	// The keeper that handed over wrote the start's highest request number into the journal.
 	written, err := readGuardJournal(path)
 	if err != nil || written.StartID != record.StartID {
@@ -1727,6 +1729,11 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	// A client that restarted holds neither the sign-in nor the agent files of the start, and the
+	// launch is refused without the receipt of the files.
+	if reason := r.prepareSignIn(ctx, l, request); reason != startPrepared {
+		return nil, acpStartError(reason)
 	}
 	launch, err := r.resolveLaunch(ctx, l, request, development)
 	if err != nil {
