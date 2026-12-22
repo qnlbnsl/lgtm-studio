@@ -1,13 +1,19 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -98,5 +104,46 @@ func TestRecoveryReportsAnInterruptedHandoverAsClientUpdated(t *testing.T) {
 		if report.GetAgentEnded().GetReason() != survivalClientUpdated {
 			t.Errorf("the interrupted handover of %s was reported as %v, want AgentEnded with client updated", start, report.GetReport())
 		}
+	}
+}
+
+// A client that restarted for an update holds neither the sign-in nor the agent files of a start whose
+// keeper hands over. It prepares both for the keeper of the current build, whose launch is refused
+// without the receipt of the files. It does not restore the backup of the start over the live session.
+func TestHandoverPreparesTheAgentFilesAgain(t *testing.T) {
+	t.Parallel()
+	files := []*linkv1.AgentFile{{Path: "settings.json", Content: []byte(`{"language":"French"}`)}}
+	r, _ := newSignInRunner(t, &signInFetcherDouble{})
+	r.opts.StartFiles = &startFilesDouble{pages: onePage(files...)}
+	r.opts.RestoreSession = func(context.Context, string, string, string, string, string) error {
+		t.Error("the handover restored the start's backup")
+		return nil
+	}
+	// The spawn of the keeper refuses a relative program, after the launch was resolved.
+	r.opts.HelperExecutable = "no-client"
+	request := filesStart(claudeHarness, files)
+	request.RestoreSessionBackup = true
+	encoded, err := proto.Marshal(request)
+	record := guardJournal{AgentID: signInTestAgent, StartID: signInTestStart, RunID: runnerRun, KeeperPID: 1 << 30}
+	if err != nil || r.writeStartRequest(signInTestStart, encoded) != nil ||
+		writeGuardJournal(r.journalPath(signInTestStart), record) != nil {
+		t.Fatal("could not write the start's files")
+	}
+	folder, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = folder.Close() })
+	l := newLead(signInTestAgent, signInTestStart, runnerRun)
+	l.record, l.checkout = record, &folders.Reserved{Dir: folder, Path: folder.Name()}
+	session := "session-moving"
+	if _, err := r.respawnKeeper(l, &keeperLink{handed: &session}); !errors.Is(err, errKeeperStart) {
+		t.Fatalf("the handover ended with %v before it started the keeper of the current build", err)
+	}
+	if l.signIn == nil || !bytes.Equal(l.signIn.AppliedFilesSHA256, request.FilesSha256) {
+		t.Fatal("the launch of the new keeper carried no receipt of the agent files")
+	}
+	if content, err := os.ReadFile(filepath.Join(l.signIn.Home, "settings.json")); err != nil || !strings.Contains(string(content), "French") {
+		t.Fatalf("the agent's harness folder holds %q (%v)", content, err)
 	}
 }

@@ -366,6 +366,12 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 			return false
 		}
 	})
+	// The client numbers a Facts report when a stream ends. Let it do so before it stops. Without that
+	// report, the held report would be the last one of the next run's replay, and it would promote that
+	// run in its own write, which publishes the save as a refresh.
+	waitFor(t, 8*time.Second, "the client to number its Facts after the interrupted stream", func() bool {
+		return len(f.opts.Stderr.(*diagnostics).bufferedAfter(number)) != 0
+	})
 	faultRun.stop(t)
 	if !sweep.attached.Load() || slices.Contains(faultLeg.observe().acks, number) || mark(t, f.db, f.id) != baseline {
 		t.Fatal("The report did not reach its attachment write before the fault, or its mark or acknowledgement escaped rollback.")
@@ -376,6 +382,9 @@ SELECT outcome='removed' AND staged_event_number IS NULL FROM link_commands WHER
 	retry := beginAdd(t, f.projects, f.id, "staged-report", root)
 	run = startClient(t, f.opts)
 	recoveredLeg := receive(t, f.relay.legs, "the recovered staged stream")
+	if waitForWelcome(t, recoveredLeg).lastEventNumber <= number {
+		t.Fatal("The recovered client did not announce a report after the held one.")
+	}
 	reply := requireAddReply(t, finishAdd(t, retry), f.id, root)
 	waitForAck(t, recoveredLeg, number)
 	waitForStoredResult(t, f.db, command, "done")

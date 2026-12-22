@@ -104,6 +104,20 @@ func requestScan(t *testing.T, f *commandFixture) {
 	}
 }
 
+// requestScanOn requests a scan on a connected leg and returns the command of this request. A leg can
+// already hold a scan of its fixture: setupProjectAccounts requests one after it adds a sign-in.
+func requestScanOn(t *testing.T, f *commandFixture, leg *relayLeg) commandDelivery {
+	t.Helper()
+	earlier := 0
+	for _, command := range leg.observe().commands {
+		if command.kind == scanAction {
+			earlier++
+		}
+	}
+	requestScan(t, f)
+	return waitForCommand(t, leg, scanAction, earlier)
+}
+
 func requestRestart(t *testing.T, f *commandFixture) {
 	t.Helper()
 	if f.restart(t.Context()) != nil {
