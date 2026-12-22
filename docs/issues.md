@@ -3295,6 +3295,16 @@ The client grants write access to the checkout's private Git directory only when
 The Git lock and registration files stay read-only.
 The test in `src/client/internal/sandbox/external_checkout_runtime_test.go` checks a worker commit, a locked lead and an unlocked sibling.
 
+## 2520. The Import center could not read progress from the server
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in the shared server router.
+The board implemented `GetImportProgress`, but the server did not route the call to the board.
+The browser preflight list also omitted the call.
+In Personal and Connect modes, the Import center must be able to read the recorded and verified counts after sign-in.
+The fix is in `src/server/internal/api/server.go`.
+The checks are in `src/server/internal/api/work_test.go` and `src/linktest/ui_import_test.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load
