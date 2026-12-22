@@ -2185,6 +2185,14 @@ export declare type ImportProgressPart = Message<"lgtm.v1.ImportProgressPart"> &
    * @generated from field: repeated string suite_components = 18;
    */
   suiteComponents: string[];
+
+  /**
+   * This part represents an assignment awaiting its inventory. Its total
+   * remains unknown even when all recorded items have been verified.
+   *
+   * @generated from field: bool inventory_pending = 19;
+   */
+  inventoryPending: boolean;
 };
 
 /**

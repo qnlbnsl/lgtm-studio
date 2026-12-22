@@ -129,6 +129,43 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
   }
 });
 
+test('a pending inventory withholds the percentage in the Import step and project tree', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    const open = await openDiscovery(page, web.origin);
+    const done = { count: 1, total: 1, totalKnown: true };
+    await page.evaluate(({ project, extras, parts }) => {
+      const state = window.lgtm.store.state;
+      const sample = state.projects.find(p => p.id === project)!;
+      sample.importExtras = extras;
+      sample.sampleImportParts = parts;
+      state.sprints.push({ id: 'login', project, name: 'Sign-in', phaseId: 'inventory', phase: 'Inventory',
+        label: 'Login', goal: 'Sign-in', team: null, epic: '', priority: 'low', start: 0, end: 0, column: 'todo', dependsOn: [] });
+    }, {
+      project: PROJECT,
+      extras: { suites: [], cells: [{ component: 'web', part: ImportPart.INTERFACE, timing: Timing.NOW }] },
+      parts: [
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, component: 'web', componentId: 'button',
+          componentsRecorded: done, componentsVerified: done }),
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, sprintId: 'login', inventoryPending: true,
+          screensRecorded: {}, screensVerified: {} }),
+        create(ImportProgressPartSchema, { capability: ImportPart.INTERFACE, screenId: 'outside',
+          screensRecorded: done, screensVerified: done }),
+      ],
+    });
+    await open.click();
+    const step = page.getByRole('region', { name: 'Import', exact: true });
+    const overall = step.getByRole('group', { name: 'Import progress' });
+    await expect(overall).toContainText('The total work is still unknown.');
+    await expect(overall.getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('Import in progress');
+    await expect(step.getByRole('listitem').filter({ hasText: 'Sign-in' })).toContainText('The assignment is waiting for a confirmed count.');
+    await expect(step.getByRole('listitem').filter({ hasText: 'outside' })).toContainText('Unmapped');
+  } finally {
+    await web.stop();
+  }
+});
+
 test('the completed library counts 46 verified components with no screens', async ({ page, website }) => {
   const web = await serveWebsite(website);
   try {

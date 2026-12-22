@@ -412,7 +412,8 @@ func testProgressRetainedScreens(t *testing.T, f *fixture) {
 			return out
 		}
 		save(peer)
-		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || out.Parts[0].ScreensVerified.TotalKnown || out.ScreensVerified.TotalKnown {
+		if out := read(); len(out.EmptyScreenSprintIds) != 0 || len(out.Parts) != 2 || !out.Parts[0].InventoryPending ||
+			out.Parts[1].InventoryPending || out.Parts[0].ScreensVerified.TotalKnown || out.ScreensVerified.TotalKnown {
 			t.Fatal("the pending inventory needs its placeholder", out)
 		}
 		save(review)
@@ -428,6 +429,50 @@ func testProgressRetainedScreens(t *testing.T, f *fixture) {
 		}
 		return nil
 	})
+}
+
+func TestProgressPendingDrawingAssignments(t *testing.T) {
+	t.Parallel()
+	f := personalWorkflow(t)
+	screen := f.plan(lead, "Sign-in").SprintId
+	demo := f.plan(lead, "Button").SprintId
+	f.write("read assignments alongside a verified drawing", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [screens:1] Verify sign-in.' WHERE id=$1", screen); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET goal='- [components:standalone] Verify button.' WHERE id=$1", demo); err != nil {
+			return err
+		}
+		out := &webv1.GetImportProgressResponse{
+			ScreensRecorded: measure(1, 1, true), ScreensVerified: measure(1, 1, true),
+			ComponentsRecorded: measure(1, 1, true), ComponentsVerified: measure(1, 1, true),
+		}
+		if err := drawingAssignments(ctx, tx, "p1", out); err != nil {
+			return err
+		}
+		if len(out.Parts) != 2 || !out.Parts[0].InventoryPending || out.Parts[0].SprintId != screen ||
+			!out.Parts[1].InventoryPending || out.Parts[1].SprintId != demo {
+			t.Fatal("missing assignment placeholders", out)
+		}
+		for _, m := range []*webv1.ImportMeasure{out.ScreensRecorded, out.ScreensVerified, out.ComponentsRecorded, out.ComponentsVerified} {
+			if m.TotalKnown || m.Total != 0 || m.Count != 1 {
+				t.Fatal("pending inventory should preserve only the count", m)
+			}
+		}
+		return nil
+	})
+}
+
+func TestProgressPendingComponents(t *testing.T) {
+	t.Parallel()
+	progress := newComponentProgress()
+	out := new(webv1.GetImportProgressResponse)
+	progress.add(out, nil, "waiting", nil, nil, nil, false)
+	progress.add(out, nil, "recorded", []string{"button"}, map[string]string{"button": "kit"}, nil, false)
+	progress.totals(out)
+	if len(out.Parts) != 2 || !out.Parts[0].InventoryPending || out.Parts[1].InventoryPending || out.ComponentsVerified.TotalKnown {
+		t.Fatal("only the assignment without inventory should be pending", out)
+	}
 }
 
 func TestProgressSharedPageAssignment(t *testing.T) {

@@ -1,25 +1,17 @@
 // The Products map reads one saved board at a time. The server places all components in the same
 // response, so toggling a product never starts a search or mixes marks from different graph versions.
-import { create } from '@bufbuild/protobuf';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { ArchitectureAreaKind, ArchitectureBoardSchema, ArchitectureCardSchema, ArchitectureItemKind as Kind, type ArchitectureBoard } from '@lgtm/api/architecture';
+import { ArchitectureItemKind as Kind, type ArchitectureBoard } from '@lgtm/api/architecture';
 import { BoardView, type BoardMark } from '../architecture/board';
 import { graphReader, type BoardQuery } from '../../server/architecture';
 import { scanBoard, useImportScan } from './discover-map';
+import { sampleProductsBoard } from './discovery-sample';
 import { jobEndedBadly } from '../architecture/logic';
 import { t } from '../../texts';
 import { cardHoldsPath } from './products-paths';
 
 /** Where a path of a product sits on the map: the ids of every item that holds it, and the nearest area that names it. */
 export interface Placed { ids: string[]; role: string }
-
-const sampleCard = (path: string) => create(ArchitectureCardSchema, { id: path, kind: Kind.AREA, areaKind: ArchitectureAreaKind.UNSPECIFIED, label: path, path });
-
-/** A board for sample mode: one card for each top folder or file that a product names. */
-export function sampleBoard(paths: readonly string[]): ArchitectureBoard {
-  const tops = [...new Set(paths.map((path) => path.split('/')[0]!))];
-  return create(ArchitectureBoardSchema, { graphId: 'sample', cards: tops.map(sampleCard), pages: 1 });
-}
 
 interface Place { graphId: string; trail: string[]; page: number }
 const root = (graphId: string): Place => ({ graphId, trail: [], page: 0 });
@@ -51,13 +43,7 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
   }, [scope, sample, graphId, query]);
   const preview = job?.preview;
   const board = useMemo(() => {
-    if (sample) {
-      const sampleMap = sampleBoard(paths);
-      if (jobId === 'job-import-atlas') {
-        sampleMap.cards.push(create(ArchitectureCardSchema, { id: 'archive', kind: Kind.FOLDER, label: 'Archive', path: 'docs/archive' }));
-      }
-      return sampleMap;
-    }
+    if (sample) return sampleProductsBoard(paths, jobId);
     if (loaded?.query === query && loaded.board) return loaded.board;
     return preview?.files.length ? scanBoard(name, preview) : null;
   }, [sample, jobId, query, loaded, name, preview]);

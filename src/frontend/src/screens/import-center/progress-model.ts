@@ -102,9 +102,9 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.state = 'unresolved';
       item.reason = 'stale';
       item.stage = undefined;
-    } else if (row.pending || (finished && !primary && !row.sharedSuites)) {
+    } else if (row.reason || (finished && !primary && !row.sharedSuites)) {
       item.state = blocked ? 'blocked' : 'unresolved';
-      item.reason = row.unmapped ? 'unmapped' : 'pending';
+      item.reason = row.reason ?? 'pending';
       item.total = item.pct = undefined;
     }
   } else if (row.counts && row.counts.total > 0) {

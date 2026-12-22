@@ -817,6 +817,9 @@ message ImportProgressPart {
   repeated string shared_components = 17;
   // A shared suite counts once and supplies evidence for each of these components.
   repeated string suite_components = 18;
+  // This part represents an assignment awaiting its inventory. Its total
+  // remains unknown even when all recorded items have been verified.
+  bool inventory_pending = 19;
 }
 
 // GetImportProgressResponse holds server-derived counts of an import project.

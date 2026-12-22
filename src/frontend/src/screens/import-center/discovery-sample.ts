@@ -1,4 +1,6 @@
 // A new sample import runs independently of the open tab. Its products use the paths in extras-sample.ts.
+import { create } from '@bufbuild/protobuf';
+import { ArchitectureBoardSchema, ArchitectureItemKind as Kind } from '@lgtm/api/architecture';
 import type { Project, State } from '../../types';
 
 export const sampleFiles = 1380;
@@ -6,6 +8,15 @@ export const sampleProducts = [
   { id: 'web', label: 'Web app', primary: true, paths: ['apps/web', 'packages/ui', 'packages/sdk'] },
   { id: 'server', label: 'Server', primary: true, paths: ['services/api', 'packages/sdk'] },
 ];
+
+export function sampleProductsBoard(paths: readonly string[], jobId: string) {
+  const tops = [...new Set(paths.map(path => path.split('/')[0]!))];
+  const cards = tops.map(path => ({ id: path, kind: Kind.AREA, label: path, path }));
+  if (jobId === 'job-import-atlas') {
+    cards.push({ id: 'archive', kind: Kind.FOLDER, label: 'Archive', path: 'docs/archive' });
+  }
+  return create(ArchitectureBoardSchema, { graphId: 'sample', cards, pages: 1 });
+}
 
 export function sampleAssignments(id: string): Project['importDiscovery'] {
   return ['products', 'dependencies', 'interface', 'tests', 'architecture'].map(part => ({

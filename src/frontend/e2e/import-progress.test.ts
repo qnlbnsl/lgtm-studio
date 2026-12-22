@@ -166,19 +166,39 @@ test('unmapped screens and demos gain weight only after their owner is mapped', 
   expect(mapped.overall).toMatchObject({ done: 2, total: 3, pct: 67 });
 });
 
-test('unmapped interface work stays visible outside the counts of finished cells', () => {
+test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {
   const m = { count: 1, totalKnown: true, total: 1 };
+  const pending = { count: 0, totalKnown: false, total: 0 };
   const selected = ['apps/web', 'apps/phone'];
   const sprints = [...selected, 'Sign-in'].map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } }));
   const projected = buildProgress({ ...empty, sprints,
     cells: selected.map(component => ({ component, kind: 'interface', timing: Timing.NOW })),
-    parts: sprints.map((s, i) => ({ sprintId: s.id, suite: '', directory: '', component: selected[i], screensRecorded: m, screensVerified: m })),
+    parts: [
+      ...selected.map(component => ({ sprintId: component, suite: '', directory: '', component, screensRecorded: m, screensVerified: m })),
+      { sprintId: 'Sign-in', suite: '', directory: '', inventoryPending: true, screensRecorded: pending, screensVerified: pending },
+    ],
   });
-  expect(projected.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2, pct: 100 });
-  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'unmapped' });
+  expect(projected.overall).toMatchObject({ deliverables: 3, deliverablesDone: 2 });
+  expect(projected.overall?.pct).toBeUndefined();
+  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'pending' });
   const testSprint = buildProgress({ ...empty, sprints: [{ ...sprints[0], name: 'Tests · Server' }] });
   expect(testSprint.overall?.pct).toBeUndefined();
   expect(testSprint.overall?.deliverablesDone).toBe(0);
+});
+
+test('a recorded screen without an owner stays unmapped even when its assignment is complete', () => {
+  const done = { count: 1, totalKnown: true, total: 1 };
+  const part = { suite: '', directory: '', screensRecorded: done, screensVerified: done };
+  const projected = buildProgress({ ...empty,
+    sprints: [{ id: 'login', name: 'Sign-in', phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } }],
+    cells: [{ component: 'web', kind: 'interface', timing: Timing.NOW }],
+    parts: [
+      { ...part, sprintId: '', component: 'web', screenId: 'home' },
+      { ...part, sprintId: 'login', screenId: 'sign-in', directory: 'outside' },
+    ],
+  });
+  expect(projected.overall).toMatchObject({ deliverables: 1, done: 1, total: 1, pct: 100 });
+  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'unmapped' });
 });
 
 test('a standalone test row follows the authorized stage and run status independently of coverage', () => {
