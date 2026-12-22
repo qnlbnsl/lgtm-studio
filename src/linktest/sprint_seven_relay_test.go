@@ -31,6 +31,7 @@ type sprintSevenSideCall struct {
 	request proto.Message
 	reply   proto.Message
 	code    connect.Code
+	message string
 	failed  bool
 }
 
@@ -58,6 +59,10 @@ func (r *relay) keepSideCall(method, token string, request, reply proto.Message,
 	call := sprintSevenSideCall{method: method, token: token, request: proto.Clone(request)}
 	if err != nil {
 		call.failed, call.code = true, connect.CodeOf(err)
+		var rpc *connect.Error
+		if errors.As(err, &rpc) {
+			call.message = rpc.Message()
+		}
 	} else {
 		call.reply = proto.Clone(reply)
 	}
@@ -153,7 +158,7 @@ func TestSprintSevenRelaySideCalls(t *testing.T) {
 	calls := r.sideCalls()
 	if len(calls) != 2 || calls[0].method != "GetStartInstructions" || calls[0].failed || calls[0].token != "first-token" ||
 		calls[1].method != "CallTool" || !calls[1].failed || calls[1].code != connect.CodeUnauthenticated ||
-		calls[1].request.(*linkv1.CallToolRequest).GetCallId() != "call" {
+		calls[1].message != "the token is not current" || calls[1].request.(*linkv1.CallToolRequest).GetCallId() != "call" {
 		t.Fatal("The relay did not keep both calls with their tokens and outcomes.")
 	}
 }

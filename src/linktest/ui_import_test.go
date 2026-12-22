@@ -324,7 +324,8 @@ func TestUIImportEndToEnd(t *testing.T) {
 	move := uiArgs{"to_phase_id": "delivery", "output": "The combined drawing and guide are ready."}
 	restAWrite(t, lead.dir, drawing, nil)
 	empty := sprintNineCommit(t, lead.dir, "Empty the drawing")
-	lead.refused("record_design", uiArgs{"file": drawing, "commit": empty}, "")
+	// The zero-byte drawing fails on Link before the server saves a revision.
+	lead.invoke("record_design", uiArgs{"file": drawing, "commit": empty}, "The mockups name no design file.")
 	lead.refused("move_project", move, "Include the recorded design")
 	restAWrite(t, lead.dir, drawing, []byte("replaced"))
 	lead.register("Replace the checked drawing")

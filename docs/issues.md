@@ -3305,6 +3305,16 @@ The fix is in `src/server/internal/api/server.go`.
 The checks are in `src/server/internal/api/work_test.go` and `src/linktest/ui_import_test.go`.
 It does not block the move.
 
+## 2521. The import check stopped when the server refused an empty drawing
+
+Found on 2026-12-21 by the end-to-end import check. State: fixed in the test fixture.
+The server rejects a zero-byte drawing before saving a revision.
+The check expected a refusal in a successful reply and discarded the server's error message.
+The check now requires the specific error for the empty drawing before it tests delivery.
+The registration rule stays the same in Personal and Connect modes.
+The fix is in `src/linktest/sprint_seven_relay_test.go`, `src/linktest/ui_import_fixture_test.go` and `src/linktest/ui_import_test.go`.
+It does not block the move.
+
 ## Waits for the owner
 
 ## 1895. The real-browser check of a pending Codex sign-in times out under load

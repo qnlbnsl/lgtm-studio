@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	pb "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -127,7 +128,8 @@ func (f *uiFixture) actor(agent string) *uiActor {
 
 // Drive the stand-in's real tool socket. Capture the typed response at the
 // relay, including finish_import, which stops its own caller on success.
-func (a *uiActor) invoke(tool string, args uiArgs) *pb.CallToolResponse {
+// A nonempty wantPrecondition requires that exact server error instead of a tool reply.
+func (a *uiActor) invoke(tool string, args uiArgs, wantPrecondition string) *pb.CallToolResponse {
 	t := a.t
 	t.Helper()
 	n := a.seq
@@ -137,23 +139,40 @@ func (a *uiActor) invoke(tool string, args uiArgs) *pb.CallToolResponse {
 	before := len(a.relay.sideCalls())
 	a.writeArguments(t, a.start, fmt.Sprintf("args%d", n), uiArgs{"tool": tool, "arguments": args})
 	var reply *pb.CallToolResponse
+	var loggedFailure bool
 	waitFor(t, 95*time.Second, "the scripted "+tool+" reply", func() bool {
 		var record sprintSevenRecord
 		raw, err := os.ReadFile(a.marker(a.start, mark))
 		done := err == nil && json.Unmarshal(raw, &record) == nil
 		for _, c := range a.relay.sideCalls()[before:] {
-			if r, ok := c.request.(*pb.CallToolRequest); ok && r.StartId == a.start {
-				if c.failed {
-					if done {
-						t.Fatalf("%s failed on Link: %s, %.500s", tool, c.code, record.Result)
-					}
-					continue
-				}
-				reply = c.reply.(*pb.CallToolResponse)
+			r, ok := c.request.(*pb.CallToolRequest)
+			if !ok || r.StartId != a.start {
+				continue
 			}
+			if !c.failed {
+				reply = c.reply.(*pb.CallToolResponse)
+				continue
+			}
+			// The client intentionally replaces the server's message before the
+			// stand-in sees it. Keep it even if the result marker never arrives.
+			if !loggedFailure {
+				t.Logf("%s on Link: %s, server: %.500q", tool, c.code, c.message)
+				loggedFailure = true
+			}
+			if !done {
+				return false
+			}
+			requireSprintSevenGiven(t, record)
+			if wantPrecondition == "" || c.code != connect.CodeFailedPrecondition || c.message != wantPrecondition || !record.refused() {
+				t.Fatalf("%s failed on Link: %s, server: %.500q, adapter: %.500s %.500s", tool, c.code, c.message, record.Error, record.Result)
+			}
+			return true
 		}
 		if done {
 			requireSprintSevenGiven(t, record)
+			if wantPrecondition != "" {
+				t.Fatalf("%s wanted failed_precondition %q, got %v", tool, wantPrecondition, reply)
+			}
 			if reply == nil || (reply.GetRefusal() == nil) != record.succeeded() {
 				t.Fatalf("%s adapter: %.500s %.500s", tool, record.Error, record.Result)
 			}
@@ -165,7 +184,7 @@ func (a *uiActor) invoke(tool string, args uiArgs) *pb.CallToolResponse {
 
 func (a *uiActor) call(tool string, args uiArgs) *pb.CallToolResponse {
 	a.t.Helper()
-	r := a.invoke(tool, args)
+	r := a.invoke(tool, args, "")
 	if why := r.GetRefusal(); why != nil {
 		a.t.Fatalf("%s refused: %v", tool, why)
 	}
@@ -174,7 +193,7 @@ func (a *uiActor) call(tool string, args uiArgs) *pb.CallToolResponse {
 
 func (a *uiActor) refused(tool string, args uiArgs, contains string) *pb.ToolRefusal {
 	a.t.Helper()
-	r := a.invoke(tool, args).GetRefusal()
+	r := a.invoke(tool, args, "").GetRefusal()
 	if r == nil || !strings.Contains(r.Sentence, contains) {
 		a.t.Fatalf("wanted %s refusal containing %q, got %v", tool, contains, r)
 	}
