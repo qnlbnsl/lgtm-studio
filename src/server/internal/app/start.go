@@ -688,6 +688,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	connectSignIns(signInService, agentService)
+	signInService.SetGeneration(modelPolicy.GenerationHolds)
 	// The Tests part keeps test definitions, budgets, sources and runs, spreads each run over the
 	// machines with the role "Tests", and tells the agent of a run its end. Stage 2, part 11.
 	testService := testruns.New(testruns.Options{

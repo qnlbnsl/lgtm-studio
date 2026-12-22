@@ -45,7 +45,28 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		if err != nil {
 			return err
 		}
+		holds := func(what, machine, signIn string, want bool) {
+			t.Helper()
+			if got, err := s.GenerationHolds(ctx, tx, machine, signIn); err != nil || got != want {
+				t.Errorf("%s: the machine may fetch the sign-in: %t (%v), want %t", what, got, err, want)
+			}
+		}
+		account := call.GetGenerateText().GetSignInId()
+		if account == "" {
+			t.Fatal("the generation names no Studio account")
+		}
+		holds("before dispatch", "machine", account, false)
 		if err = s.ValidateGeneration(ctx, tx, "machine", call); err != nil {
+			return err
+		}
+		holds("after dispatch", "machine", account, true)
+		holds("another machine", "other", account, false)
+		holds("another account", "machine", "other", false)
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET updated_at=clock_timestamp()-interval '61 seconds'"); err != nil {
+			return err
+		}
+		holds("after the time limit", "machine", account, false)
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET updated_at=clock_timestamp()"); err != nil {
 			return err
 		}
 		changed := proto.CloneOf(call)
@@ -60,6 +81,7 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		if ok {
 			t.Error("unknown generator observation returned text")
 		}
+		holds("after a blocked reply", "machine", account, false)
 		ok, err = s.ObserveGeneration(ctx, tx, call.CallId, &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)})
 		if err != nil {
 			return err

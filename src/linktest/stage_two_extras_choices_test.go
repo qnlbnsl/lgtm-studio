@@ -27,11 +27,12 @@ func TestStageTwoExtrasChoices(t *testing.T) {
 // with both labels, and the next prompt follows the change. A working lead finishes its turn
 // with the old choice: the stand-in receives the change after the turn's end and before the next
 // prompt. A new effort alone, as Project Settings sends it, arrives in the same way. A value that
-// the stand-in refuses leaves the old values and adds the note that they did not change.
+// the stand-in refuses leaves the old values and adds the note that they did not change. The lead
+// runs on the owner's own choice of an account.
 func testStageTwoChoicesLiving(t *testing.T) {
 	const goal = "stage two extras choices goal"
 	const first, working, after, last = "stage two first message", "stage two working message", "stage two message after the turn", "stage two last message"
-	f := newStageTwoExtrasFixture(t)
+	f, account := newStageTwoChoicesFixture(t)
 	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id, start)
 		config.Turns = [][]sprintSevenAction{
@@ -41,7 +42,7 @@ func testStageTwoChoicesLiving(t *testing.T) {
 		}
 		return config
 	}
-	lead, leadStart, _ := f.createLead(t, goal)
+	lead, leadStart := f.createChosenLead(t, account, goal)
 	f.idle(t, lead)
 
 	// An idle lead gets the change at once.
@@ -145,49 +146,47 @@ func stageTwoPending(records []*webv1.Agent, model, effort string) bool {
 	return false
 }
 
-// E2. A stopped worker gets a new model and effort: no command is sent and no note is added, and
+// E2. A stopped agent gets a new model and effort: no command is sent and no note is added, and
 // the StartAgent of its resume carries them, which the stand-in receives when its session opens.
+// An agent that Models assigned keeps its assignment: the server refuses a direct choice for it.
 func testStageTwoChoicesFinal(t *testing.T) {
-	const goal, task = "stage two extras final goal", "stage two extras final builder task"
-	f := newStageTwoExtrasFixture(t)
-	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {
-		config := f.config(id, start)
-		if openingGoal(start) == goal {
-			config.Turns = [][]sprintSevenAction{{
-				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", task, nil)}),
-				sevenText("the worker is started"),
-			}}
-		}
-		return config
+	const goal, governedGoal = "stage two extras final goal", "stage two extras governed goal"
+	f, account := newStageTwoChoicesFixture(t)
+	f.plan7 = func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig { return f.config(id, start) }
+	governed, _, _ := f.createLead(t, governedGoal)
+	before := f.idle(t, governed)
+	effort := "high"
+	restBCheckError(t, f.setChoices(t, governed, "fixture-model", &effort), connect.CodeFailedPrecondition,
+		"The selected agent choice is not available on this machine.")
+	if after := f.log.latest(governed); after.GetModelId() != before.GetModelId() || after.RequestedModelId != nil {
+		t.Fatal("A refused choice changed the agent that Models assigned.")
 	}
-	lead, leadStart, _ := f.createLead(t, goal)
-	f.started(t, leadStart, "started")
-	worker := f.workerWithTask(t, lead, task).GetId()
-	firstStart, _ := f.startAgentOf(t, worker)
-	f.log.wait(t, sprintSixWait, "the worker to answer its task", worker, stageTwoIdle)
-	f.stopAgent(t, worker)
-	f.log.wait(t, sprintSixWait, "the worker to stop", worker, lifecycleStopped)
 
-	f.mustSetChoices(t, worker, "fixture-model", "high")
-	f.log.wait(t, sprintSixWait, "the stopped worker's stored choice", worker, func(agent *webv1.Agent) bool {
+	agent, firstStart := f.createChosenLead(t, account, goal)
+	f.idle(t, agent)
+	f.stopAgent(t, agent)
+	f.log.wait(t, sprintSixWait, "the agent to stop", agent, lifecycleStopped)
+
+	f.mustSetChoices(t, agent, "fixture-model", "high")
+	f.log.wait(t, sprintSixWait, "the stopped agent's stored choice", agent, func(agent *webv1.Agent) bool {
 		return agent.GetModelId() == "fixture-model" && agent.GetEffortId() == "high" && agent.RequestedModelId == nil
 	})
 	if sent := f.commands(t, "set_choices"); sent != 0 {
-		t.Fatalf("The server stored %d SetChoices commands for a stopped worker, want none.", sent)
+		t.Fatalf("The server stored %d SetChoices commands for a stopped agent, want none.", sent)
 	}
 	for _, kind := range []webv1.ThreadNoteKind{webv1.ThreadNoteKind_THREAD_NOTE_KIND_CHOICES_CHANGED, webv1.ThreadNoteKind_THREAD_NOTE_KIND_CHOICES_NOT_CHANGED} {
-		if notes := stageTwoNotes(f.thread(t, worker), kind); len(notes) != 0 {
-			t.Fatalf("The stopped worker's thread holds the note %s.", kind)
+		if notes := stageTwoNotes(f.thread(t, agent), kind); len(notes) != 0 {
+			t.Fatalf("The stopped agent's thread holds the note %s.", kind)
 		}
 	}
 
-	if _, err := f.resume(t, worker, nil); err != nil {
-		t.Fatalf("The resume of the stopped worker was refused (%s).", connect.CodeOf(err))
+	if _, err := f.resume(t, agent, nil); err != nil {
+		t.Fatalf("The resume of the stopped agent was refused (%s).", connect.CodeOf(err))
 	}
 	var resumed string
 	var start *linkv1.StartAgent
-	waitFor(t, sprintSixWait, "the worker's new start", func() bool {
-		resumed, start = f.startAgentOf(t, worker)
+	waitFor(t, sprintSixWait, "the agent's new start", func() bool {
+		resumed, start = f.startAgentOf(t, agent)
 		return resumed != firstStart
 	})
 	if start.GetResumeSessionId() == "" || start.GetModelId() != "fixture-model" || start.GetEffortId() != "high" {

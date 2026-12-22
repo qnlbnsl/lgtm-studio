@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -88,6 +89,24 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 	}
 	f.lifecycleFixture.mu.Unlock()
 	f.lifecycleFixture.prepareProjectAccounts(t, reviewer)
+}
+
+// seedOwnerProfile lets a signed-in account start an agent with the owner's own choice, which a
+// Models assignment does not govern. Such a start needs a description that the machine checked with
+// the account's current session. Only the login of an account of the public agent registry records
+// that revision, and it downloads the agent, so this fixture records it for a stand-in's account.
+// The session and the description themselves come from the real client.
+func seedOwnerProfile(t *testing.T, db *pgx.Conn, signIn, machine string) {
+	t.Helper()
+	waitFor(t, sprintSixWait, "the account's own description on the machine", func() bool {
+		tag, err := db.Exec(t.Context(), `UPDATE sign_in_machines AS m SET description_revision = s.document_revision
+FROM sign_ins AS s WHERE s.id = m.sign_in_id AND s.id = $1 AND m.machine_id = $2 AND m.state = 'works'
+    AND s.document_revision > 0 AND m.session_revision = s.document_revision AND m.harness_description IS NOT NULL`, signIn, machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tag.RowsAffected() == 1
+	})
 }
 
 // Project fixtures save Models only after the machine has described the account.

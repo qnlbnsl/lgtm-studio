@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -418,7 +419,8 @@ func TestStageTwoRestBMachineLimit(t *testing.T) {
 }
 
 // B6. Drive the real service stream directly so Git reads a real index and the client sends the
-// patch to the scripted adapter. The adapter's journal proves which text became the prompt.
+// patch to the scripted adapter. The adapter's journal proves which text became the prompt. The
+// Models settings choose the model for Git messages (docs/specs/2026-12-08-models-step-design.md).
 func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	t.Parallel()
 	requirePostgres(t)
@@ -428,17 +430,22 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	installVersionProbe(t, &opts)
 	scripts := t.TempDir()
 	checkout, _, _ := gitCheckout(t)
-	model := itemSevenSmallSession()
+	model := modelPolicySession()
+	const sonnet = "claude-sonnet-5-5"
 	journal := filepath.Join(scripts, "prompts.jsonl")
 	cfg := sprintSixConfig{Version: model.version, SessionID: sprintSixDescribe,
-		Options: model.config(model.modes[0].id, model.models[0].id, model.efforts[0].id, model.efforts)}
+		Options: model.config(model.modes[0].id, sonnet, "medium", model.efforts)}
 	const title = "Describe the indexed change"
 	scenario := sprintSevenConfig{sprintSixConfig: cfg, Turns: [][]sprintSevenAction{{sevenText(title + ".\nAn explanation the page should remove.")}}}
 	scenario.Journal = journal
-	data, err := json.Marshal(scenario)
-	if err != nil || writeLifecycleFile(filepath.Join(scripts, "describe.json"), data) != nil {
-		t.Fatal("Could not configure the generation adapter.")
+	configure := func() {
+		t.Helper()
+		data, err := json.Marshal(scenario)
+		if err != nil || writeLifecycleFile(filepath.Join(scripts, "describe.json"), data) != nil {
+			t.Fatal("Could not configure the generation adapter.")
+		}
 	}
+	configure()
 	attachSprintFiveRunner(&opts, sprintSixTools(t, scripts, nil))
 	id := join(t, page, opts, server.URL)
 	// The client knows a main checkout that lies directly in its repositories folder.
@@ -448,18 +455,7 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	waitForClient(t, page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
 	projects := projectService(server)
 	repo := requireAddReply(t, addFolder(t.Context(), projects, id, newPairedID(), checkout), id, checkout)
-	agents := lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
-	waitFor(t, sprintSixWait, "the machine to describe its commit-message model", func() bool {
-		choices := partThreeASnapshot(t, "harness choices", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchHarnessChoicesResponse], error) {
-			return agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
-		}).GetAll().GetChoices()
-		for _, choice := range choices {
-			if choice.GetClientId() == id && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() {
-				return true
-			}
-		}
-		return false
-	})
+	account := setupProjectAccounts(t, server, id, false)
 	file := filepath.Join(checkout, "subfolder", "tracked")
 	if err := os.WriteFile(file, []byte("index marker\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -468,10 +464,9 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	if err := os.WriteFile(file, []byte("unstaged marker\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settings := restBSettings(server)
-	next := restBReadSettings(t, settings)
-	next.GitMessages = &webv1.GitMessagesModel{Harness: "claude", ModelId: model.models[0].id}
-	next = restBSave(t, settings, next)
+	key := &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_GIT_MESSAGES,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_NONE, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_NONE}
+	saveSettingsModel(t, server, nil, key, sonnet, "medium")
 	git := lgtmv1connect.NewGitServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
 	req := &webv1.GenerateCommitMessageRequest{Checkout: &webv1.CheckoutRef{
 		Place: &webv1.CheckoutRef_FolderId{FolderId: repo.GetFolder().GetId()},
@@ -479,6 +474,9 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 	if res, err := git.GenerateCommitMessage(t.Context(), connect.NewRequest(req)); err != nil {
 		t.Errorf("GenerateCommitMessage for the offered model returned %v.", err)
 	} else {
+		if got := res.Msg.GetModelResolution().GetSelection(); got.GetModelId() != sonnet || got.GetEffortId() != "medium" {
+			t.Errorf("GenerateCommitMessage used the selection %v, want the saved model and effort.", got)
+		}
 		if got := res.Msg.GetMessage(); got != title {
 			t.Errorf("GenerateCommitMessage returned %q, want %q.", got, title)
 		}
@@ -487,8 +485,25 @@ func TestStageTwoRestBGeneratedMessage(t *testing.T) {
 			t.Errorf("The generation adapter did not receive only the staged patch (journal read error %v).", err)
 		}
 	}
-	next.GitMessages.ModelId = "unoffered-model"
-	restBSave(t, settings, next)
-	_, err = git.GenerateCommitMessage(t.Context(), connect.NewRequest(req))
-	restBCheckError(t, err, connect.CodeFailedPrecondition, "The model for Git messages is not available on this machine.")
+	// The saved choice stays when the machine stops offering its model, and then it cannot run.
+	model.models = slices.DeleteFunc(model.models, func(option itemSevenOption) bool { return option.id == sonnet })
+	scenario.Options = model.config(model.modes[0].id, model.models[0].id, "medium", model.efforts)
+	configure()
+	if _, err := page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
+		t.Fatal(err)
+	}
+	agents := lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(server.HTTPClient), server.URL)
+	waitFor(t, sprintSixWait, "the machine to stop offering the saved model", func() bool {
+		choices := partThreeASnapshot(t, "harness choices", func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchHarnessChoicesResponse], error) {
+			return agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
+		}).GetAll().GetChoices()
+		for _, choice := range choices {
+			if choice.GetClientId() == id && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn() {
+				return !slices.ContainsFunc(choice.GetDescription().GetModels(), func(model *webv1.HarnessModel) bool { return model.GetId() == sonnet })
+			}
+		}
+		return false
+	})
+	_, err := git.GenerateCommitMessage(t.Context(), connect.NewRequest(req))
+	restBCheckError(t, err, connect.CodeFailedPrecondition, "The model assignment is missing, stale, blocked, or incompatible with this process. Start a newly resolved worker.")
 }
