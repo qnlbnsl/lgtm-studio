@@ -1256,7 +1256,8 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
-		if stop && link.handed != nil && allowed(canStart) {
+		accepted := stop && link.handed != nil && allowed(canStart)
+		if accepted {
 			// The old keeper is gone and no new one started. The agent ends here, so that it never
 			// launches again, for example with a sign-in that the owner just removed.
 			l.stopHandover(reasonStopped)
@@ -1268,6 +1269,15 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 			case <-wait:
 			case <-ctx.Done():
 				return actionFailed, ctx.Err()
+			}
+			if accepted {
+				// The stop took effect here. It answers with the end that it caused, whatever the time is now.
+				r.mu.Lock()
+				released := l.release != nil
+				r.mu.Unlock()
+				if released {
+					return actionDone, r.waitLeadRelease(ctx, l)
+				}
 			}
 			run, err := r.Admit(cmd, canStart)
 			if err != nil {

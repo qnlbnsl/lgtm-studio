@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,23 +191,36 @@ func TestStopEndsAHandoverThatWaits(t *testing.T) {
 	r.mu.Lock()
 	r.leads[l.id] = l
 	r.mu.Unlock()
-	ended := make(chan error, 1)
+	ended := make(chan struct{})
 	go func() {
-		_, err := r.respawnKeeper(l, link)
-		ended <- err
+		defer close(ended)
+		r.resumeHandover(l, link)
 	}()
-	<-waiting.called
+	select {
+	case <-waiting.called:
+	case <-ended:
+		t.Fatal("the handover ended before it asked for the agent's files")
+	}
+	// The stop arrives just before it expires, so a second look at the clock would refuse it.
+	var expired atomic.Bool
 	stop := &linkv1.Command{Id: "stop", Action: &linkv1.Command_StopAgent{StopAgent: &linkv1.StopAgent{AgentId: l.agent, StartId: l.id}}}
-	if _, err := r.Admit(stop, func() bool { return true }); err != nil {
+	run, err := r.Admit(stop, func() bool { return !expired.Load() })
+	if err != nil {
 		t.Fatal(err)
 	}
+	expired.Store(true)
 	select {
-	case err := <-ended:
-		if err == nil || errors.Is(err, errKeeperStart) {
-			t.Fatalf("the stopped handover ended with %v, want no launch", err)
-		}
+	case <-ended:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the stop waited for the handover")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if outcome, err := run(ctx); err != nil || outcome != actionDone {
+		t.Errorf("the stop was answered with %v (%v), want done", outcome, err)
+	}
+	if l.keeper != link {
+		t.Error("the stopped handover started a keeper")
 	}
 	if l.endReason != reasonStopped {
 		t.Errorf("the agent ends with %v, want stopped", l.endReason)

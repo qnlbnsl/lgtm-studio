@@ -6249,3 +6249,14 @@ Recapturing the screen must preserve that edit and still accept changes inherite
 The fix is in `deploy/editor/install.mjs`.
 The save and recapture check is in `deploy/openpencil-tools/ui-verify.mjs`.
 It does not block the move.
+
+## 2529. A stop can wait without an end while an agent's keeper hands over after a client update
+
+Found on 2026-12-22 by the review of issue 2526. State: open.
+After a client update, the older keeper of an interactive agent hands its agent over when a turn ends.
+It first waits until the editor of the terminal is empty, and that wait has no limit.
+A stop that arrives in that time waits for the handover, and the older keeper does not learn of it.
+An agent whose terminal holds an unsent draft can therefore keep running after the owner stopped it.
+A stop during the installation of a development tool in the handover also waits for the installer.
+What must hold: a stop reaches the keeper that runs the agent, whatever the state of the handover.
+Where: `admitKept`, `handOverLocked` and `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
