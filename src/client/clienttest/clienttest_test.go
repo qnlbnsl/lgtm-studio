@@ -25,9 +25,9 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
-	"github.com/qnlbnsl/lgtm-studio/src/contracts"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
 )
 
 const (
@@ -87,7 +87,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 		return err
 	}
 	hello := frame.GetHello()
-	if hello.GetMachineId() != machineID || hello.GetLinkRevision() != contracts.LinkRevision {
+	if hello.GetMachineId() != machineID || hello.GetLinkRevision() != linkrevision.Current {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("wrong machine identity"))
 	}
 	first := hello.GetFirstEventNumber()
@@ -117,7 +117,7 @@ func (p *testClientPeer) Open(ctx context.Context, stream *connect.BidiStream[li
 	command := p.folderCommand.Load()
 	welcome := &linkv1.Welcome{
 		State:           &linkv1.MachineState{Approval: linkv1.Approval_APPROVAL_WAITING, Revision: 1},
-		LastEventNumber: p.mark.Load(), ServerTime: timestamppb.Now(), LinkRevision: contracts.LinkRevision,
+		LastEventNumber: p.mark.Load(), ServerTime: timestamppb.Now(), LinkRevision: linkrevision.Current,
 	}
 	if command != nil {
 		welcome.State.Approval = linkv1.Approval_APPROVAL_APPROVED

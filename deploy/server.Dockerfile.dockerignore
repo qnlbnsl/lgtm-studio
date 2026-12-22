@@ -17,6 +17,8 @@
 !src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
 !src/contracts/importdestination/**
+!src/contracts/importpaths/**
+!src/contracts/linkrevision/**
 !src/contracts/webaddress/**
 !src/client/**
 !src/screening/**

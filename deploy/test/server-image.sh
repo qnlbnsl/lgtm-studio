@@ -41,7 +41,7 @@ server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
     # The client and its installer are built and copied into the image (issue 1661).
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/internal/platform/**\n!src/internal/addonpkg/**\n!src/contracts/schemas/**\n!third_party/lgtm-studio-plugins/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/contracts/commandrole/**\n!src/contracts/browsercommand/**\n!src/contracts/managedfiles/**\n!src/contracts/importdestination/**\n!src/contracts/webaddress/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**' ]]
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/internal/platform/**\n!src/internal/addonpkg/**\n!src/contracts/schemas/**\n!third_party/lgtm-studio-plugins/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/contracts/commandrole/**\n!src/contracts/browsercommand/**\n!src/contracts/managedfiles/**\n!src/contracts/importdestination/**\n!src/contracts/importpaths/**\n!src/contracts/linkrevision/**\n!src/contracts/webaddress/**\n!src/client/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**\n!tools/ui-capture/embed.go\n!tools/ui-capture/studio.mjs\n!tools/ui-capture/lib/capture.js\n!tools/ui-capture/lib/compare-all.mjs\n!tools/ui-capture/lib/compare-local.mjs\n!tools/ui-capture/lib/png.mjs\n!tools/ui-capture/lib/regions.mjs' ]]
 }
 
 # The exact allow-list above protects the build from extra inputs. Independently
@@ -49,7 +49,7 @@ server_image_context_is_allow_listed() {
 server_image_includes_dependencies() (
     cd "$web_root" || exit 1
     export CGO_ENABLED=0 GOMAXPROCS=4
-    local platform dir rule prefix included
+    local platform dir rule prefix included file
     local -a targets
     for platform in linux/amd64 linux/arm64 darwin/arm64; do
         targets=(./src/client/cmd/lgtm-client)
@@ -64,6 +64,14 @@ server_image_includes_dependencies() (
                 prefix=${rule:1:-3}
                 if [[ $dir == "$prefix" || $dir == "$prefix/"* ]]; then included=true; break; fi
             done <"$dockerfile.dockerignore"
+            # A package may instead be allowed file by file: every non-test Go file of it is listed.
+            if [[ $included != true ]]; then
+                included=true
+                for file in "$dir"/*.go; do
+                    [[ $file == *_test.go ]] && continue
+                    grep -qxF "!$file" "$dockerfile.dockerignore" || { included=false; break; }
+                done
+            fi
             if [[ $included != true ]]; then
                 printf 'The %s image context excludes %s.\n' "$platform" "$dir" >&2
                 exit 1
