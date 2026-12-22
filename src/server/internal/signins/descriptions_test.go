@@ -60,6 +60,81 @@ INSERT INTO usage_accounts (id, machine_id, harness, account_id, signed_in) VALU
 	}
 }
 
+// A check that runs already may have read the harness before the owner signed in and asked for a
+// scan. The requested scan gets a check of its own, and a passive one reuses the check that runs.
+func TestRequestedScanDoesNotReuseAnEarlierDescription(t *testing.T) {
+	t.Parallel()
+	f := newUsageFixture(t, "signins_requested_scan")
+	machine := f.addMachine(t, "Studio", HarnessClaude)
+	queue := &heldLink{}
+	service := agents.NewService(f.store, nil, machines.NewRegistry(), queue, nil, nil, t.Context())
+	service.SetSignIns(AgentHooks(nil))
+	command := func(action string, payload []byte) string {
+		t.Helper()
+		id, err := store.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, `
+INSERT INTO link_commands (id, machine_id, action, payload, created_at, expires_at)
+VALUES ($1, $2, $3, $4, now(), now() + interval '5 minutes')`, id, machine, action, payload)
+			return err
+		})
+		return id
+	}
+	// describe stores the newest description as a command that runs.
+	describe := func(install bool) {
+		t.Helper()
+		payload, err := proto.Marshal(&linkv1.Command{Action: &linkv1.Command_DescribeHarness{
+			DescribeHarness: &linkv1.DescribeHarness{Harness: HarnessClaude, Install: install},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := command("describe_harness", payload)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE harness_choices SET describe_command_id = $2 WHERE machine_id = $1", machine, id)
+			return err
+		})
+	}
+	// found applies an inventory and returns how many descriptions it queued.
+	found := func() int {
+		t.Helper()
+		before := len(queue.commands)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return service.ApplyHarnessesFound(ctx, tx, machine, &linkv1.HarnessesFound{
+				Harnesses: []*linkv1.Harness{{Name: HarnessClaude, Version: new("1")}},
+			})
+		})
+		return len(queue.commands) - before
+	}
+	if got := found(); got != 1 {
+		t.Fatalf("The first inventory queued %d descriptions, want 1.", got)
+	}
+	describe(false)
+	if got := found(); got != 0 {
+		t.Errorf("A passive scan queued %d descriptions beside the one that runs, want 0.", got)
+	}
+	scan := command("scan_harnesses", []byte{})
+	if got := found(); got != 1 {
+		t.Errorf("A requested scan queued %d descriptions after an earlier one, want 1.", got)
+	}
+	describe(false)
+	if got := found(); got != 0 {
+		t.Errorf("The requested scan queued %d descriptions beside the one that followed it, want 0.", got)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE link_commands SET outcome = 'done', finished_at = now(), payload = NULL, dispatched = true, handoff_started = true, sent_stream_id = 'fixture' WHERE id = $1", scan)
+		return err
+	})
+	describe(true)
+	command("scan_harnesses", []byte{})
+	if got := found(); got != 0 {
+		t.Errorf("A requested scan queued %d descriptions beside an installation, want 0.", got)
+	}
+}
+
 func TestCheckSignInDescriptionRecordsUsage(t *testing.T) {
 	t.Parallel()
 	f := newUsageFixture(t, "signins_check_usage")
