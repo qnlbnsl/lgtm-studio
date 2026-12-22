@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 )
 
 // The paired checks E1 to E5 of the extras of a conversation, part 8 of stage 2
@@ -56,6 +58,106 @@ func newStageTwoExtrasFixture(t *testing.T) *stageTwoExtrasFixture {
 	f := &stageTwoExtrasFixture{sprintSevenFixture: newSprintSevenFixture(t, lifecycleOptions{})}
 	f.waitChoice(t)
 	return f
+}
+
+// newStageTwoChoicesFixture adds a Codex account to the fixture. The owner starts a lead on it with
+// a choice of their own, because a Models assignment takes no direct change of its model
+// (docs/specs/2026-12-08-models-step-design.md). It returns the account.
+func newStageTwoChoicesFixture(t *testing.T) (*stageTwoExtrasFixture, string) {
+	t.Helper()
+	f := newStageTwoExtrasFixture(t)
+	session := itemSevenSmallSession()
+	session.models = append(session.models, modelPolicySession().models...)
+	session.efforts = modelPolicySession().efforts
+	life := f.sprintSixFixture.lifecycleFixture
+	life.mu.Lock()
+	life.scenario = func(id string, start *linkv1.StartAgent) []byte {
+		body := f.scenario(id, start)
+		var config map[string]any
+		if json.Unmarshal(body, &config) != nil {
+			panic("the stand-in configuration cannot be decoded")
+		}
+		launch, model, effort := session, start.GetModelId(), start.GetEffortId()
+		if start.GetHarness() == "codex" {
+			config["codex"], launch.modes = true, sprintEightCodexModes
+		}
+		if model == "" {
+			model, effort = launch.models[0].id, launch.efforts[0].id
+		}
+		config["options"] = launch.config(launch.modes[0].id, model, effort, launch.efforts)
+		body, err := json.Marshal(config)
+		if err != nil {
+			panic("the stand-in configuration cannot be encoded")
+		}
+		return body
+	}
+	life.mu.Unlock()
+
+	describe := f.standIn("describe")
+	describe.SessionID, describe.Journal = sprintSixDescribe, ""
+	offered := session
+	offered.modes = append(slices.Clone(session.modes), sprintEightCodexModes...)
+	describe.Options = offered.config(offered.modes[0].id, offered.models[0].id, offered.efforts[0].id, offered.efforts)
+	body, err := json.Marshal(describe)
+	if err != nil || writeLifecycleFile(filepath.Join(f.scripts, "describe.json"), body) != nil {
+		t.Fatal("Could not write the description configuration.")
+	}
+	program := "#!/bin/sh\nprintf '%s\\n' '" + sprintEightCodexVersion + "'\n"
+	if os.WriteFile(filepath.Join(f.opts.Getenv("HOME"), "bin", "codex"), []byte(program), 0o700) != nil {
+		t.Fatal("Could not install the Codex version probe.")
+	}
+	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
+	}
+
+	approval := filepath.Join(t.TempDir(), "approve")
+	body, err = json.Marshal(codexDeviceFile{VerificationURL: codexDeviceURL, UserCode: "CODE-0001", Approve: approval,
+		Session: codexTokensFor("choices").document()})
+	if err != nil || writeLifecycleFile(filepath.Join(f.scripts, "device-codex.json"), body) != nil || writeLifecycleFile(approval, nil) != nil {
+		t.Fatal("Could not write the device sign-in of the stand-in.")
+	}
+	body, err = json.Marshal(accountUsageCodex{Type: "chatgpt",
+		Limits: codexLimits(accountUsageCodexA, codexBucket("codex", 20, accountUsageHours(4), 40, accountUsageHours(120)))})
+	if err != nil || writeLifecycleFile(filepath.Join(f.scripts, "usage-codex.json"), body) != nil {
+		t.Fatal("Could not write the account of Codex.")
+	}
+	// The copy named codex plays the program that runs the device sign-in.
+	standIn, err := os.ReadFile(f.opts.Runner.AdapterPath)
+	if err != nil || os.WriteFile(filepath.Join(f.scripts, "codex"), standIn, 0o700) != nil {
+		t.Fatal("Could not install the stand-in of the Codex program.")
+	}
+	signIns := &signInFixture{signIns: lgtmv1connect.NewSignInServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)}
+	added, err := signIns.signIns.AddSignIn(t.Context(), keyed(&webv1.AddSignInRequest{Harness: "codex", Name: "Owner's choice", SyncSession: true}))
+	if err != nil {
+		t.Fatalf("AddSignIn of Codex failed (%v).", err)
+	}
+	account := added.Msg.GetSignIn().GetId()
+	signIns.waitAttempt(t, account, signIns.deviceSignIn(t, account, &codexMachine{id: f.id}), attemptSignedIn)
+	seedOwnerProfile(t, f.db, account, f.id)
+	return f, account
+}
+
+// createChosenLead creates a project whose lead runs on the owner's choice of an account, with the
+// harness's default model, and returns the lead and its start.
+func (f *stageTwoExtrasFixture) createChosenLead(t *testing.T, account, goal string) (string, string) {
+	t.Helper()
+	f.lifecycleFixture.prepareProjectAccounts(t, false)
+	mode := webv1.RunMode_RUN_MODE_ACP
+	var lead string
+	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
+		reply, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID,
+			Goal: goal, Harness: "codex", SignInId: &account, OwnerHarnessDefault: true, RunMode: &mode}))
+		if connect.CodeOf(err) == connect.CodeUnavailable {
+			return false
+		}
+		if err != nil {
+			t.Fatalf("CreateProject refused the owner's own choice (%v).", err)
+		}
+		lead = reply.Msg.GetLeadAgentId()
+		return true
+	})
+	start, _ := f.startAgentOf(t, lead)
+	return lead, start
 }
 
 // config is the default configuration of a start. Every start of one agent opens or finds the same

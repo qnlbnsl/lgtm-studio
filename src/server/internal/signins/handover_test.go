@@ -158,6 +158,15 @@ func TestHandOutOnlyForASignInThatACommandNames(t *testing.T) {
 		t.Fatalf("GetSignIn for the sign-in of a current start failed: %v", err)
 	}
 	f.service.SetCurrentStart(nil)
+	f.service.SetGeneration(func(_ context.Context, _ *store.Tx, machineID, signInID string) (bool, error) {
+		return machineID == studio && signInID == claude.GetId(), nil
+	})
+	if _, err := f.handOut(t, studio, claude.GetId()); err != nil {
+		t.Fatalf("GetSignIn for the sign-in of a running generation failed: %v", err)
+	}
+	_, err = f.handOut(t, laptop, claude.GetId())
+	requireCode(t, err, connect.CodePermissionDenied)
+	f.service.SetGeneration(nil)
 
 	f.enqueue(t, studio, describe(HarnessCodex, codex.GetId()), "describe_harness")
 	f.enqueue(t, laptop, describe(HarnessCodex, codex.GetId()), "describe_harness")

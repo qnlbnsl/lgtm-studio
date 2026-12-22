@@ -150,7 +150,13 @@ server_image_adds_only_the_server_program() {
     local base_layers runtime_layers added_layers layer entries
     local paths='' archive=$work/runtime-layers.tar
     if ! docker image inspect "$distroless" >/dev/null 2>&1; then
-        docker pull "$distroless" >/dev/null || return 1
+        # The base image is public, so pull it without the host's registry credential helpers.
+        mkdir -p "$work/registry" || return 1
+        printf '%s\n' '{"auths":{"gcr.io":{}}}' >"$work/registry/config.json"
+        local engine
+        engine=$(docker info --format '{{.ID}}') || return 1
+        [[ $(docker --config "$work/registry" info --format '{{.ID}}') == "$engine" ]] || return 1
+        docker --config "$work/registry" pull "$distroless" >/dev/null || return 1
     fi
     base_layers=$(docker image inspect --format '{{json .RootFS.Layers}}' "$distroless") || return 1
     runtime_layers=$(docker image inspect --format '{{json .RootFS.Layers}}' "$server_image") || return 1

@@ -126,6 +126,17 @@ func (f *stageOnePermissionsFixture) scenario(id string, start *linkv1.StartAgen
 	return body
 }
 
+// claudeBuilders makes builders run on Claude Code, so that a worker asks in that adapter's shape
+// and has its modes. The shipped Models ladder prefers Codex for a builder when both are signed in
+// (docs/specs/2026-12-08-models-step-design.md).
+func (f *stageOnePermissionsFixture) claudeBuilders(t *testing.T) {
+	t.Helper()
+	f.prepareProjectAccounts(t, false)
+	saveSettingsModel(t, f.server, nil, &webv1.ModelWorkKey{WorkKind: webv1.ModelWorkKind_MODEL_WORK_KIND_BUILDER,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, Complexity: webv1.ModelComplexity_MODEL_COMPLEXITY_MEDIUM},
+		"claude-sonnet-5-5", "medium")
+}
+
 // permissionConfig is the default configuration of a start, with every mode of its harness.
 func (f *stageOnePermissionsFixture) permissionConfig(id string, start *linkv1.StartAgent) sprintSevenConfig {
 	config := f.config(id)

@@ -108,6 +108,31 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 	return s.DispatchAttempt(ctx, tx, r.Id)
 }
 
+// GenerationHolds reports whether a generation that was dispatched to the machine runs with the
+// sign-in, so that the machine may fetch it. The client gives a generation one minute, and the attempt's
+// time precedes the locks and checks of its dispatch, so the fetch may come up to 90 seconds after it.
+func (s *Service) GenerationHolds(ctx context.Context, tx *store.Tx, machine, signIn string) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT g.request FROM model_policy_generations g JOIN model_policy_attempts a ON a.resolution_id=g.resolution_id
+WHERE g.machine_id=$1 AND NOT g.blocked AND a.state='uncertain' AND a.updated_at>clock_timestamp()-interval '90 seconds'`, machine)
+	if err != nil {
+		return false, err
+	}
+	requests, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		return false, err
+	}
+	for _, data := range requests {
+		call := &linkv1.MachineCall{}
+		if err := proto.Unmarshal(data, call); err != nil {
+			return false, err
+		}
+		if q := call.GetGenerateText(); q.GetSignInId() == signIn && signIn != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // ObserveGeneration commits discrepancy evidence before the caller refuses the generated text.
 func (s *Service) ObserveGeneration(ctx context.Context, tx *store.Tx, callID string, o *v1.ModelObservedSelection) (bool, error) {
 	if err := Lock(ctx, tx); err != nil {

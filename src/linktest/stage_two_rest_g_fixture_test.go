@@ -47,7 +47,6 @@ const (
 type restGFixture struct {
 	*restAFixture
 	previews lgtmv1connect.PreviewServiceClient
-	maps     lgtmv1connect.MapServiceClient
 	// streams has no time limit, so that a watch outlives the 35 seconds of a call.
 	streams *http.Client
 }
@@ -61,7 +60,6 @@ func newRestGFixture(t *testing.T, withAgents bool) *restGFixture {
 	return &restGFixture{
 		restAFixture: a,
 		previews:     lgtmv1connect.NewPreviewServiceClient(calls, a.server.URL),
-		maps:         lgtmv1connect.NewMapServiceClient(calls, a.server.URL),
 		streams:      streams,
 	}
 }

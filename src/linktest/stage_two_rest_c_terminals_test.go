@@ -1007,7 +1007,7 @@ func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
 	if regexp.MustCompile(`(?m)^\s*timeouts\s+[^{\n]*(` + route + `|/lgtm\.v1\.\*)`).Match(config) {
 		t.Error("A timeouts rule matches AttachTerminal; a quiet page's stream must keep Caddy's idle limits only.")
 	}
-	if !regexp.MustCompile(`(?s)@server path /lgtm\.v1\.\*.*reverse_proxy h2c://server:8080 \{\s*flush_interval -1`).Match(config) {
+	if !regexp.MustCompile(`@server path (?:\S+ )*/lgtm\.v1\.\*(?: \S+)*\n\s*handle @server \{\n\s*reverse_proxy h2c://server:8080 \{\s*flush_interval -1`).Match(config) {
 		t.Error("The website's calls are not proxied with immediate flushes, so terminal output would wait in the proxy.")
 	}
 }

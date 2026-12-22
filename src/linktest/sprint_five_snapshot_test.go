@@ -201,7 +201,7 @@ func restoreSprintFiveSnapshot(t *testing.T, server *servertest.Server, snapshot
 	defer closeSprintFiveSnapshotMaintenance(conn)
 	// The snapshot stays untouched, so a later restore can use it again.
 	copySprintFiveSnapshotDatabase(t, ctx, conn, staged, snapshot)
-	retrySprintFiveSnapshotStatement(t, ctx, "swap the restored database in", func() error {
+	retrySprintFiveSnapshotStatement(t, ctx, conn, "swap the restored database in", func() error {
 		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
@@ -268,7 +268,7 @@ func closeSprintFiveSnapshotMaintenance(conn *pgx.Conn) {
 // belongs to the fixture's login, which may copy a database that it owns.
 func copySprintFiveSnapshotDatabase(t *testing.T, ctx context.Context, conn *pgx.Conn, target, source string) {
 	t.Helper()
-	retrySprintFiveSnapshotStatement(t, ctx, "copy a snapshot database", func() error {
+	retrySprintFiveSnapshotStatement(t, ctx, conn, "copy a snapshot database", func() error {
 		_, err := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{target}.Sanitize()+
 			" TEMPLATE "+pgx.Identifier{source}.Sanitize())
 		return err
@@ -277,9 +277,12 @@ func copySprintFiveSnapshotDatabase(t *testing.T, ctx context.Context, conn *pgx
 
 // retrySprintFiveSnapshotStatement repeats a statement that PostgreSQL refused
 // because a session was still attached to a database it copies or renames, for
-// instance a background worker that leaves soon. Any other refusal fails the test.
-func retrySprintFiveSnapshotStatement(t *testing.T, ctx context.Context, action string, statement func() error) {
+// instance a background worker that leaves soon. Any other refusal fails the test. When the
+// deadline passes, the failure names the sessions of the refusal, or says that PostgreSQL never
+// refused and the statement itself was slow.
+func retrySprintFiveSnapshotStatement(t *testing.T, ctx context.Context, conn *pgx.Conn, action string, statement func() error) {
 	t.Helper()
+	attached := "no session refused the statement"
 	for {
 		err := statement()
 		if err == nil {
@@ -291,16 +294,29 @@ func retrySprintFiveSnapshotStatement(t *testing.T, ctx context.Context, action 
 			if errors.As(err, &pgErr) {
 				reason = "SQLSTATE " + pgErr.Code
 			} else if ctx.Err() != nil {
-				reason = "the deadline passed"
+				reason = "the deadline passed, and " + attached
 			}
 			t.Fatalf("The snapshot fixture could not %s (%s).", action, reason)
 		}
+		attached = attachedSprintFiveSnapshotSessions(ctx, conn)
 		select {
 		case <-ctx.Done():
-			t.Fatalf("The snapshot fixture could not %s (the deadline passed).", action)
+			t.Fatalf("The snapshot fixture could not %s (the deadline passed, and %s).", action, attached)
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// attachedSprintFiveSnapshotSessions describes the sessions of the disposable databases that this
+// fixture's server holds, for the message of a statement that such a session refused.
+func attachedSprintFiveSnapshotSessions(ctx context.Context, conn *pgx.Conn) string {
+	var sessions string
+	if err := conn.QueryRow(ctx, `
+SELECT coalesce(string_agg(format('%s: %s %s %s %s', datname, backend_type, application_name, state, wait_event), '; '), 'none')
+FROM pg_stat_activity WHERE datname LIKE 'lgtm\_test\_%'`).Scan(&sessions); err != nil {
+		return "the attached sessions could not be read"
+	}
+	return "the last refusal saw these sessions: " + sessions
 }
 
 // dropSprintFiveSnapshotDatabase removes a disposable copy during cleanup,

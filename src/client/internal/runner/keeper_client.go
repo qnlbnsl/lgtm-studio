@@ -1256,6 +1256,12 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 	}
 	link := l.keeper
 	if wait := link.waitHandover(); wait != nil {
+		accepted := stop && link.handed != nil && allowed(canStart)
+		if accepted {
+			// The old keeper is gone and no new one started. The agent ends here, so that it never
+			// launches again, for example with a sign-in that the owner just removed.
+			l.stopHandover(reasonStopped)
+		}
 		// The command waits until a keeper of the current build holds the session, and then takes
 		// the path of any command.
 		return r.action(func(ctx context.Context) (linkv1.CommandOutcome, error) {
@@ -1263,6 +1269,15 @@ func (r *Runner) admitKept(cmd *linkv1.Command, canStart func() bool) (action, b
 			case <-wait:
 			case <-ctx.Done():
 				return actionFailed, ctx.Err()
+			}
+			if accepted {
+				// The stop took effect here. It answers with the end that it caused, whatever the time is now.
+				r.mu.Lock()
+				released := l.release != nil
+				r.mu.Unlock()
+				if released {
+					return actionDone, r.waitLeadRelease(ctx, l)
+				}
 			}
 			run, err := r.Admit(cmd, canStart)
 			if err != nil {
@@ -1447,6 +1462,19 @@ func keeperLeaseHeld(path string) (bool, error) {
 func keeperProcessGone(record guardJournal) bool {
 	process, err := nativeGuardProcess(record.KeeperPID)
 	return err != nil || process.start != record.KeeperStartTime || process.exited
+}
+
+// removeLeadKeeperFiles removes the files of the lead's keeper, or of the keeper that handed over
+// when the handover failed before a keeper of the current build wrote its record.
+func (r *Runner) removeLeadKeeperFiles(l *lead) {
+	if l.record.kept() {
+		r.removeKeeperFiles(l.record)
+	} else if l.replacedKeeper.kept() {
+		r.removeKeeperFiles(l.replacedKeeper)
+	} else if l.record.Handover {
+		// A client that restarted knows the old keeper only by the start, which names its files.
+		r.removeKeeperFiles(guardJournal{StartID: l.id, KeeperDir: r.keeperDir(l.id)})
+	}
 }
 
 // removeKeeperFiles removes the keeper's folder and the client's record of the reports it took,
@@ -1659,6 +1687,23 @@ func (r *Runner) resumeHandover(l *lead, old *keeperLink) {
 	r.startReleaseLocked(l, releaseEvidence{Reason: l.endReason})
 }
 
+// stopHandover ends the agent whose handover runs, and its preparation with it. Runner.mu is held.
+func (l *lead) stopHandover(reason linkv1.AgentReportReason) {
+	if l.endReason == 0 {
+		l.endReason = reason
+	}
+	if l.abortHandover != nil {
+		l.abortHandover()
+	}
+}
+
+// handoverStopped reports whether the agent was stopped while its handover ran.
+func (r *Runner) handoverStopped(l *lead) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return l.endReason != 0
+}
+
 // respawnKeeper waits until the keeper that handed over has ended, makes the start's record ready
 // for a new keeper, and starts one of the client's current build that resumes the handed session.
 func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
@@ -1687,6 +1732,8 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 		return nil, errGuardJournal
 	}
 	request.ResumeSessionId, request.Goal, request.OpeningTurn = &session, "", 0
+	// The session that the older keeper left is newer than the backup that the start restored.
+	request.RestoreSessionBackup = false
 	// The keeper that handed over wrote the start's highest request number into the journal.
 	written, err := readGuardJournal(path)
 	if err != nil || written.StartID != record.StartID {
@@ -1705,7 +1752,7 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	r.mu.Lock()
 	err = r.saveJournal(pending)
 	if err == nil {
-		l.record = pending
+		l.record, l.replacedKeeper = pending, record
 	}
 	r.mu.Unlock()
 	if err != nil {
@@ -1728,9 +1775,25 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 			return nil, err
 		}
 	}
+	// A client that restarted holds neither the sign-in nor the agent files of the start, and the
+	// launch is refused without the receipt of the files.
+	ctx, abort := context.WithCancel(awaitAdoption(ctx))
+	defer abort()
+	r.mu.Lock()
+	l.abortHandover = abort
+	r.mu.Unlock()
+	if r.handoverStopped(l) {
+		return nil, errRunnerStopping
+	}
+	if reason := r.prepareSignIn(ctx, l, request); reason != startPrepared {
+		return nil, acpStartError(reason)
+	}
 	launch, err := r.resolveLaunch(ctx, l, request, development)
 	if err != nil {
 		return nil, err
+	}
+	if r.handoverStopped(l) {
+		return nil, errRunnerStopping
 	}
 	return r.spawnKeeper(ctx, l, request, launch)
 }

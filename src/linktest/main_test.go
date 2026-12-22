@@ -31,7 +31,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "Could not move the temporary folders of the paired tests into a private folder.")
 		os.Exit(2)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if builtSite.dir != "" {
+		_ = os.RemoveAll(builtSite.dir)
+	}
+	os.Exit(code)
 }
 
 // usePrivateTempFolder moves the temporary folders of this process, and so every t.TempDir, out of the shared

@@ -1236,6 +1236,14 @@ func (p *Part) requestPersonalFile(ctx context.Context, tx *store.Tx, machineID,
 		return nil, err
 	}
 	result, err := files.RequestPersonalFile(ctx, tx, machineID, callerID, req)
+	// The refusals "the owner was asked" and "the owner denied it" follow a write of the same call.
+	// A returned error would undo that write, so the refusal is a reply here.
+	var refusal *agents.WorkerRefusal
+	if errors.As(err, &refusal) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+			Kind: refusal.Kind, Sentence: refusal.Sentence,
+		}}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

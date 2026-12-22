@@ -58,8 +58,8 @@ func TestArchitectureShop(t *testing.T) {
 		t.Fatalf("The estimate failed (%s: %v).", connect.CodeOf(err), err)
 	}
 	e := estimate.Msg.GetEstimate()
-	t.Logf("Estimate: %d files, %d bytes, revision %s, dirty %v, scan %d to %d seconds, agent %d to %d tokens, %d cached.",
-		e.GetFiles(), e.GetBytes(), e.GetRevision(), e.GetDirty(), e.GetScanSecondsLow(), e.GetScanSecondsHigh(), e.GetAgentTokensLow(), e.GetAgentTokensHigh(), e.GetFilesCached())
+	t.Logf("Estimate: %d files, %d bytes, revision %s, dirty %v, scan %d to %d seconds, agent %d to %d minutes, %d cached.",
+		e.GetFiles(), e.GetBytes(), e.GetRevision(), e.GetDirty(), e.GetScanSecondsLow(), e.GetScanSecondsHigh(), e.GetAgentMinutesLow(), e.GetAgentMinutesHigh(), e.GetFilesCached())
 	if e.GetFiles() != 38 || e.GetRevision() != head || e.GetDirty() || e.GetBytes() == 0 {
 		t.Fatalf("The estimate does not describe the checkout: %v.", e)
 	}

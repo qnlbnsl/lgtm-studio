@@ -119,6 +119,7 @@ func testStageOneStandingRules(t *testing.T) {
 		}
 		return config
 	}
+	f.claudeBuilders(t)
 	lead, leadStart := f.createCodexLead(t, goal)
 	f.started(t, leadStart, "started")
 	worker := f.workerWithTask(t, lead, task)
@@ -227,6 +228,7 @@ func testStageOneWorkerWithinLead(t *testing.T) {
 		return config
 	}
 	level := webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	f.claudeBuilders(t)
 	lead := f.createLeadOn(t, f.repositoryID, goal, &level)
 	leadStart, _ := f.startAgentOf(t, lead)
 	f.started(t, leadStart, "reader")

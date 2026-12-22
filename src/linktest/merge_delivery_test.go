@@ -120,7 +120,8 @@ type mergeReviewGitHub struct {
 func (g *mergeReviewGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const path = "/repos/Octo/shop/pulls"
 	if r.URL.Path != path && !strings.HasPrefix(r.URL.Path, path+"/") {
-		g.botGitHub.ServeHTTP(w, r)
+		// Git sends its credential only after GitHub asks for one.
+		g.botGitHub.servePairedRequest(w, r)
 		return
 	}
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

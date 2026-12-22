@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -35,6 +36,9 @@ func newProjectFixture(t *testing.T, options servertest.Options, controls relayC
 	f.projects = projectService(f.server)
 	f.relay = startRelayWithControls(t, f.server.Link(), controls)
 	f.opts = newClient(t, new(diagnostics))
+	// A scan checks isolation before its version probe and reports Facts when the result changed.
+	// Use the stand-in, as the command fixture does, so the host's sandbox and free memory add no event.
+	f.opts.Runner = &clienttest.RunnerFixture{}
 	f.probe = installVersionProbe(t, &f.opts)
 	f.id = join(t, f.page, f.opts, f.relay.address)
 	f.db = openObserver(t, f.server)

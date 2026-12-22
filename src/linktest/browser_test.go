@@ -1,6 +1,8 @@
 package linktest
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -9,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -27,6 +30,43 @@ var pairedBrowsers = func() string {
 	return filepath.Join(home, ".cache", "ms-playwright")
 }()
 
+// builtSite is the website that the first browser check of the process builds. TestMain removes it.
+var builtSite struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+// pairedSite returns the folder of the built website. LGTM_TEST_POOL_SITE names a build that the
+// caller already made. Without it, the first browser check builds the website once for the process.
+func pairedSite(t *testing.T, frontend string) string {
+	t.Helper()
+	if dist := os.Getenv("LGTM_TEST_POOL_SITE"); dist != "" {
+		if !filepath.IsAbs(dist) {
+			t.Fatal("LGTM_TEST_POOL_SITE must be an absolute path.")
+		}
+		return dist
+	}
+	builtSite.once.Do(func() {
+		if builtSite.dir, builtSite.err = os.MkdirTemp("", "site"); builtSite.err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "node", filepath.Join("node_modules", "vite", "bin", "vite.js"),
+			"build", "--outDir", builtSite.dir, "--emptyOutDir")
+		cmd.Dir = frontend
+		cmd.Env = append(os.Environ(), "VITE_LGTM_SERVER=/")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			builtSite.err = fmt.Errorf("%w: %s", err, output)
+		}
+	})
+	if builtSite.err != nil {
+		t.Fatalf("The website for the paired browser checks did not build. Install its packages with pnpm install first. %v", builtSite.err)
+	}
+	return builtSite.dir
+}
+
 // runPairedBrowser serves the built website and the Go server on one origin through the
 // Unix socket bridge. Only the browser and its loopback proxy enter the new network namespace.
 func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...string) string {
@@ -35,10 +75,7 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 	if err != nil {
 		t.Fatal(err)
 	}
-	dist := os.Getenv("LGTM_TEST_POOL_SITE")
-	if !filepath.IsAbs(dist) {
-		t.Fatal("Set LGTM_TEST_POOL_SITE to the absolute path of a fresh website built with VITE_LGTM_SERVER=/.")
-	}
+	dist := pairedSite(t, frontend)
 	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
 		t.Fatalf("Build the website before running a paired browser check: %v.", err)
 	}
@@ -116,8 +153,8 @@ try {
   page.setDefaultTimeout(15_000);
   const check = expect.configure({ timeout: 15_000 });
   await signIn(page);
-  // Enter Personal before leaving setup on this empty server.
-  await page.getByRole('region', { name: 'Personal', ...exact }).getByRole('button').click();
+  // This server is fixed for the page, so setup opens at the agent step without the welcome.
+  await check(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
   await check(page).toHaveURL(/#\/home$/);
   await check(page.getByRole('heading', { name: 'Recent repositories', ...exact })).toBeVisible();

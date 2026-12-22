@@ -63,8 +63,9 @@ const (
 	codexDeviceURL = "https://auth.openai.com/codex/device"
 	// codexRenewText is the prompt at which the stand-in writes its renewal.
 	codexRenewText = "renew your sign-in"
-	// codexHomeConfig is the one setting of an agent's Codex home (rule 25).
-	codexHomeConfig = "cli_auth_credentials_store = \"file\"\n"
+	// codexHomeConfig is an agent's Codex home: the credential store of rule 25 and the default
+	// compaction threshold that Studio adds to a managed start (docs/features.md, 2026-12-16).
+	codexHomeConfig = "cli_auth_credentials_store = \"file\"\nmodel_auto_compact_token_limit = 400000\n"
 	// codexOwnerConfig is the owner's own config.toml, with a server lgtm and one other server.
 	codexOwnerConfig = "model = \"owner-model\"\n\n[mcp_servers.lgtm]\ncommand = \"owner-lgtm\"\nstartup_timeout_sec = 99\n\n[mcp_servers.owner-tools]\ncommand = \"owner-tools\"\n"
 )
@@ -433,7 +434,7 @@ func (f *signInFixture) waitAttempt(t *testing.T, signInID, attemptID string, wa
 			return last
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("The attempt shows %s, want %s.", last.GetState(), want)
+			t.Fatalf("The attempt shows %s (%q), want %s.", last.GetState(), last.GetErrorMessage(), want)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -676,7 +677,7 @@ func TestCodexSignInThroughTheDeviceCode(t *testing.T) {
 }
 
 // G8. The owner's Codex folder stays apart. The stand-in reports a CODEX_HOME inside the client's
-// state folder, a config.toml with exactly one key, and no AGENTS.md or skills. The session holds
+// state folder, a config.toml with only Studio's two keys, and no AGENTS.md or skills. The session holds
 // one tool server, lgtm, with the runner's keys. The owner's .codex folder is unchanged after a
 // turn.
 func TestCodexOwnerFolderStaysApart(t *testing.T) {
@@ -699,11 +700,11 @@ func TestCodexOwnerFolderStaysApart(t *testing.T) {
 		t.Fatalf("The Codex lead ran with CODEX_HOME %q, want the agent's own folder.", seen.CodexHome)
 	}
 	requireInside(t, seen.CodexHome, studio.opts.StateDir, "CODEX_HOME")
-	if !slices.Equal(seen.ConfigKeys, []string{"cli_auth_credentials_store"}) {
-		t.Fatalf("The agent's config.toml holds the keys %v, want exactly cli_auth_credentials_store.", seen.ConfigKeys)
+	if !slices.Equal(seen.ConfigKeys, []string{"cli_auth_credentials_store", "model_auto_compact_token_limit"}) {
+		t.Fatalf("The agent's config.toml holds the keys %v, want only the credential store and the compaction threshold.", seen.ConfigKeys)
 	}
 	if data, err := os.ReadFile(filepath.Join(seen.CodexHome, "config.toml")); err != nil || string(data) != codexHomeConfig {
-		t.Fatal("The agent's config.toml is not exactly the one setting of rule 25.")
+		t.Fatal("The agent's config.toml is not exactly the credential store of rule 25 and the default compaction threshold.")
 	}
 	if seen.Instructions || seen.Skills {
 		t.Fatal("The Codex lead's home holds the owner's AGENTS.md or skills.")

@@ -60,7 +60,7 @@ func fetchInstructions(ctx context.Context, caller StartInstructions, request *l
 			}
 			return text, nil
 		}
-		if ctx.Err() != nil || finalInstructionsRefusal(err) {
+		if ctx.Err() != nil || finalStartRefusal(ctx, err) {
 			return "", errInstructionsMissing
 		}
 		timer := time.NewTimer(gap(attempt))
@@ -71,6 +71,23 @@ func fetchInstructions(ctx context.Context, caller StartInstructions, request *l
 		case <-timer.C:
 		}
 	}
+}
+
+type adoptionPendingKey struct{}
+
+// awaitAdoption marks the calls of a keeper handover. After a client restart the server refuses the
+// calls of a kept start with failed_precondition until it applies the inventory that names the new
+// run, so those calls try again until ctx ends.
+func awaitAdoption(ctx context.Context) context.Context {
+	return context.WithValue(ctx, adoptionPendingKey{}, true)
+}
+
+// finalStartRefusal reports whether another attempt of a start's call cannot change err.
+func finalStartRefusal(ctx context.Context, err error) bool {
+	if ctx.Value(adoptionPendingKey{}) != nil && connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return false
+	}
+	return finalInstructionsRefusal(err)
 }
 
 // finalInstructionsRefusal names the codes that another attempt cannot change.
