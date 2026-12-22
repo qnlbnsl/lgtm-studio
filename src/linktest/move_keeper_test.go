@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,7 @@ import (
 )
 
 func TestKeeperStartsAgentWithLongTemporaryDirectory(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
 	f := newLifecycleFixture(t, lifecycleOptions{})
 	f.useScenario(lifecycleRunning)
@@ -34,6 +34,7 @@ func TestKeeperStartsAgentWithLongTemporaryDirectory(t *testing.T) {
 }
 
 func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	opts := newClient(t, new(diagnostics))
 	installVersionProbe(t, &opts)
@@ -51,7 +52,7 @@ func TestInstalledHarnessWithoutAccountIsSignedOut(t *testing.T) {
 	startClient(t, opts)
 	waitForClient(t, f.page, id, webv1.ClientState_CLIENT_STATE_ONLINE)
 
-	ctx, cancel := context.WithTimeout(t.Context(), filesWait)
+	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {

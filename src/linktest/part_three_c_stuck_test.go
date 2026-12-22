@@ -28,6 +28,7 @@ import (
 // The case starts a server, a client, a lead and three reviewers, so it takes longer than 20
 // seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeCStuck(t *testing.T) {
+	t.Parallel()
 	const (
 		oldWording = "The parser reads every statement."
 		newWording = "The parser reads every statement and reports each error."

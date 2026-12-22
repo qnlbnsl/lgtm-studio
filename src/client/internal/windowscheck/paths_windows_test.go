@@ -9,11 +9,13 @@ import (
 )
 
 func TestWindowsRelativeRepositoryFiles(t *testing.T) {
+	t.Parallel()
 	for _, validate := range []struct {
 		name  string
 		check func(string) error
 	}{{"checkout", checkout.ValidPath}, {"labels", labels.ValidPath}} {
 		t.Run(validate.name, func(t *testing.T) {
+			t.Parallel()
 			for _, name := range []string{"dir/entry", ".github/workflows/ci.yml", "My Docs/é.txt"} {
 				if err := validate.check(name); err != nil {
 					t.Errorf("refused %q: %v", name, err)

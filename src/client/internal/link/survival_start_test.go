@@ -9,6 +9,7 @@ import (
 // therefore does not answer the start as interrupted, which would end the agent (finding M1 of the
 // conformance review of full survival). The start of a StartAgent is its own command identifier.
 func TestKeptStartAgentIsHandedToItsKeeperAgain(t *testing.T) {
+	t.Parallel()
 	start := sprint5Commands("/fixture/repo")[0]
 	if got := agentCommandStart(start); got != start.GetId() {
 		t.Fatalf("the start of a StartAgent was %q, want its command identifier %q", got, start.GetId())

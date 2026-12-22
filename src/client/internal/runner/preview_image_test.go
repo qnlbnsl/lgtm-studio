@@ -8,6 +8,7 @@ import (
 )
 
 func TestPreviewScreenshotContent(t *testing.T) {
+	t.Parallel()
 	response := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: "summary", ScreenshotJpeg: []byte{255, 216, 255, 217}}}}
 	blocks := toolResult(response)["content"].([]map[string]string)
 	if len(blocks) != 2 || !strings.Contains(blocks[0]["text"], "summary") || strings.Contains(blocks[0]["text"], "/9j/") || blocks[1]["type"] != "image" || blocks[1]["data"] != "/9j/2Q==" {
@@ -16,6 +17,7 @@ func TestPreviewScreenshotContent(t *testing.T) {
 }
 
 func TestPreviewToolArguments(t *testing.T) {
+	t.Parallel()
 	req, refusal := toolRequest("read_design_record", []byte(`{"kind":"preview","preview_id":"test","route":"/demo/#/icon","clicks":["button"],"screenshot":true}`))
 	info := req.GetReadDesignRecord()
 	if refusal != "" || !info.GetScreenshot() || info.GetRoute() != "/demo/#/icon" || info.GetPreviewId() != "test" {

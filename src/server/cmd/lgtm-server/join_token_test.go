@@ -26,11 +26,13 @@ var (
 )
 
 func TestJoinTokenPrintsOneTokenLine(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	requireJoinTokenLine(t, server.Environment(), nil)
 }
 
 func TestJoinTokenCarriesAddressAndServerKey(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	env := server.Environment()
 	// Keep the public address distinct from the listen address.
@@ -56,6 +58,7 @@ func TestJoinTokenCarriesAddressAndServerKey(t *testing.T) {
 }
 
 func TestJoinTokenJoinsOnce(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	token := issueJoinToken(t, server.Environment())
 
@@ -71,6 +74,7 @@ func TestJoinTokenJoinsOnce(t *testing.T) {
 }
 
 func TestJoinTokenHostsServerFlag(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	hostToken := issueJoinToken(t, server.Environment(), "--hosts-server")
 	remoteToken := issueJoinToken(t, server.Environment())
@@ -110,6 +114,7 @@ func TestJoinTokenHostsServerFlag(t *testing.T) {
 }
 
 func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	env := server.Environment()
 	const usage = "usage: lgtm-server join-token [--hosts-server]\n"
@@ -124,6 +129,7 @@ func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 		{"bare word", []string{"lgtm1_marker"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var stdout, stderr bytes.Buffer
 			if code := joinTokenCommand(t.Context(), tc.args, joinTokenLookup(env), &stdout, &stderr); code != 2 {
 				t.Errorf("The command exited with status %d, want 2 for invalid arguments.", code)
@@ -139,6 +145,7 @@ func TestJoinTokenRefusesUnknownArgument(t *testing.T) {
 }
 
 func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	env := server.Environment()
 	// The held port never listens, so PostgreSQL is unreachable at it for the whole test.
@@ -162,6 +169,7 @@ func TestJoinTokenFailsWithoutDatabase(t *testing.T) {
 }
 
 func TestJoinTokenFailsOnWriteError(t *testing.T) {
+	t.Parallel()
 	server := startJoinTokenServer(t)
 	var stdout failingJoinTokenWriter
 	var stderr bytes.Buffer

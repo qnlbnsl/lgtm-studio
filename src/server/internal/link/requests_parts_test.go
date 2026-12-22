@@ -67,6 +67,7 @@ func questionAsked() *linkv1.QuestionAsked {
 }
 
 func TestRequestReportShapes(t *testing.T) {
+	t.Parallel()
 	valid := map[string]*linkv1.Event{
 		"a command": askedEvent(executeAsked()),
 		"files": askedEvent(&linkv1.PermissionAsked{Action: linkv1.RequestAction_REQUEST_ACTION_EDIT, Title: "Edit",
@@ -256,6 +257,7 @@ func TestRequestReportShapes(t *testing.T) {
 }
 
 func TestModeSetBackNote(t *testing.T) {
+	t.Parallel()
 	note := &linkv1.OutputNote{Kind: linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_MODE_SET_BACK, Subject: proto.String("bypassPermissions")}
 	event := &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
 		AgentId: requestAgent, StartId: requestStart, RunId: requestRun, ItemId: requestItem, Turn: 2,
@@ -280,6 +282,7 @@ func requestAnswer() *linkv1.AnswerRequest {
 }
 
 func TestRequestCommandShapes(t *testing.T) {
+	t.Parallel()
 	allow := requestAnswer()
 	allow.Answer = &linkv1.AnswerRequest_Decision{Decision: linkv1.RequestDecision_REQUEST_DECISION_ALLOW}
 	choice := requestAnswer()
@@ -331,6 +334,7 @@ func TestRequestCommandShapes(t *testing.T) {
 }
 
 func TestRequestRoutesNeedOwners(t *testing.T) {
+	t.Parallel()
 	state := NewState(nil, nil, nil)
 	for _, kind := range []ReportKind{ReportRequestAsked, ReportRequestClosed} {
 		if err := state.dispatchReport(t.Context(), nil, kind, "machine", &linkv1.Event{}); !errors.Is(err, errMissingPartOwner) {
@@ -369,6 +373,7 @@ func TestRequestRoutesNeedOwners(t *testing.T) {
 // reach their owner in the write that applies them, a malformed request is consumed without a
 // route, and each command is stored with its lifetime, sent, and settled to its owner.
 func TestRequestLinkRoutes(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	f.svc.streaming.options.Commands = f.state
 	outboxFixtureExec(t, f.obs, `CREATE TABLE sprint_five_settlement_audit (

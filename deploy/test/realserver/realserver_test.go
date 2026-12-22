@@ -74,6 +74,7 @@ func usePrivateTempFolder() {
 // TestRealServerBrowser runs each spec of LGTM_REAL_SERVER_SPECS against a stack of its own. Each
 // spec waits for the stand-in, the client and the server, so one run takes a minute or more.
 func TestRealServerBrowser(t *testing.T) {
+	// Serial. The browser cases share the output directory and browser installation.
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("Run deploy/test/browser-real-server.sh, which starts this test inside deploy/test/with-postgres.sh.")
 	}
@@ -88,6 +89,7 @@ func TestRealServerBrowser(t *testing.T) {
 	built := buildTools(t, root)
 	for _, spec := range specs {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
+			// Serial. The browser cases share the output directory and browser installation.
 			s := startStack(t, built, site, filepath.Base(spec))
 			s.runSpec(t, root, spec)
 		})

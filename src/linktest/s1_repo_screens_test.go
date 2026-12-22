@@ -18,6 +18,7 @@ import (
 // finds it among all projects as archived. The screens' own rendering of these records is checked
 // by the browser specs of the website against its scripted server.
 func TestS1RepoOwnerScreens(t *testing.T) {
+	t.Parallel()
 	const agentGoal = "Plan and merge the shop's work"
 	const lineTitle = "Write the gift card page"
 	const ownerAsks = "Please merge the gift card page."

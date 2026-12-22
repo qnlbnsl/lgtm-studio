@@ -39,6 +39,7 @@ const isolationSystemPasta = "/usr/bin/pasta"
 //
 // The check restarts the client once and starts three agents, so it takes longer than 20 seconds.
 func TestIsolationPrivateNetwork(t *testing.T) {
+	t.Parallel()
 	const goalA, goalB = "isolation network first goal", "isolation network second goal"
 	program := isolationBubblewrap(t)
 	if !isolationRootProgram(isolationSystemPasta) {

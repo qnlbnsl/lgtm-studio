@@ -16,6 +16,7 @@ import (
 // Stage 1, part 5: the calls of the repositories in full reach the Projects service. An unrouted
 // call would be answered by the router's own placeholder instead of the service.
 func TestRepositoryRoutes(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	server := startHTTP2(t, projectRouter(t, fixture, &projectRouterProbe{}))
@@ -56,6 +57,7 @@ func TestRepositoryRoutes(t *testing.T) {
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			err := call(t.Context())
 			// The probe leaves the call to the generated stub, which names the procedure.
 			if connect.CodeOf(err) != connect.CodeUnimplemented || !strings.Contains(err.Error(), "ProjectService."+name) {

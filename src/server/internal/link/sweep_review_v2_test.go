@@ -12,6 +12,7 @@ import (
 )
 
 func TestSweepContinuesAfterTimeoutCallbackFailure(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	failing := f.machine(t, bytes.Repeat([]byte{1}, 32), "failing timeout callback")
 	healthy := f.machine(t, bytes.Repeat([]byte{2}, 32), "healthy timeout callback")

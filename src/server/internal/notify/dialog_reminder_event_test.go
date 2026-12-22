@@ -30,6 +30,7 @@ VALUES ($1, $3, 'project', 'machine', 'start', 'run', 1, 1, 1, $4, 'permission',
 // permission request makes no reminder, and a dialog of another agent beside it does not make one
 // either, at the first time or at the repeat.
 func TestDialogMakesNoReminderBesideAnUnremindedRequest(t *testing.T) {
+	t.Parallel()
 	f := newLimitedFixture(t, "notify_dialog_beside_permission", true, 15*time.Minute, time.Hour)
 	f.turnOn([]lgtmv1.NotifyEvent{lgtmv1.NotifyEvent_NOTIFY_EVENT_QUESTION}, nil)
 	f.askPermissionOf("lead", "p1")

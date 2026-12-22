@@ -30,6 +30,7 @@ func setRequest(key string, base uint64, s *lgtmv1.ServiceSettings) *connect.Req
 // The record starts with the defaults, takes the owner's public address as an origin, refuses a
 // change from an older revision, and refuses an address that is not http or https.
 func TestServiceSettingsRecord(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "settings_record", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{FallbackAddress: "http://127.0.0.1:9000"})
 	ctx := t.Context()
@@ -88,6 +89,7 @@ func TestServiceSettingsRecord(t *testing.T) {
 // App mode uses the repository's bot or authorized owner. Token mode uses the first usable
 // personal connection. The project can override credit removal in either mode.
 func TestGitChoice(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "settings_git", settings.Migrations(), projects.Migrations(), connections.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
 	ctx := t.Context()
@@ -164,6 +166,7 @@ UPDATE projects SET github_as = 1, remove_credits = false WHERE id = 'own';`)
 // effective mode when it is saved or when it is the only connection, and a sign-out returns the
 // mode to the token. Issue 2095.
 func TestGitHubSignInMode(t *testing.T) {
+	t.Parallel()
 	signIn := lgtmv1.GithubMode_GITHUB_MODE_SIGN_IN
 	app, token := lgtmv1.GithubMode_GITHUB_MODE_APP, lgtmv1.GithubMode_GITHUB_MODE_TOKEN
 	none := lgtmv1.GithubMode_GITHUB_MODE_UNSPECIFIED
@@ -262,6 +265,7 @@ INSERT INTO github_sign_ins (login_key, author_name, author_email) VALUES ('octo
 // The update check answers no source without LGTM_RELEASE_URL, newer for a newer release, and
 // unreadable for an answer that is not a release.
 func TestCheckForUpdate(t *testing.T) {
+	t.Parallel()
 	release := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/newer":
@@ -298,6 +302,7 @@ func TestCheckForUpdate(t *testing.T) {
 
 // A restart needs a request key, and a repeated key does not restart again.
 func TestRestartServerOnce(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "settings_restart", settings.Migrations())
 	restarts := 0
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{Restart: func() { restarts++ }})

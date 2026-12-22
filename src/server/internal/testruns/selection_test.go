@@ -23,6 +23,7 @@ const indexedCommand = `{"waivers":["generated/file"],"non_logic":["docs"],"suit
 {"paths":["src/b"],"items":["beta"],"tests":["checks/b"]}]}]}`
 
 func TestIndexCatalog(t *testing.T) {
+	t.Parallel()
 	listed := []string{"alpha", "beta", "unindexed"}
 	want := []string{"beta"}
 	for _, scoped := range []bool{true, false} {
@@ -70,6 +71,7 @@ func requireTestHold(t *testing.T, err error, contains string) {
 }
 
 func TestIndexedEvidenceAndInvalidation(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := indexedGate(t, []string{"src/a"})
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
 	startPoolLeg(t, f, source, runner, []string{"beta"})
@@ -160,6 +162,7 @@ VALUES ($1,$2,$3,'Reviewer','codex',3,'idle',$4,$5,NULL,1,true,1,1,1,'reviewer',
 }
 
 func TestHeldChangeCannotOmitUncoveredFile(t *testing.T) {
+	t.Parallel()
 	f, source, _, finish := indexedGate(t, []string{"src/a", "generated/other"})
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
 	startPoolLeg(t, f, source, runner, []string{"alpha", "beta"})
@@ -171,6 +174,7 @@ func TestHeldChangeCannotOmitUncoveredFile(t *testing.T) {
 }
 
 func TestOnlyExemptPathsNeedNoRunner(t *testing.T) {
+	t.Parallel()
 	f, source, _, finish := indexedGate(t, []string{"docs/intro", "generated/file"})
 	if _, err := f.runTests(t, source); err != nil {
 		t.Fatal(err)
@@ -181,6 +185,7 @@ func TestOnlyExemptPathsNeedNoRunner(t *testing.T) {
 }
 
 func TestChangedFrozenTestRequiresReview(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := indexedGate(t, []string{"src/a"})
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
 	id := startPoolLeg(t, f, source, runner, []string{"alpha", "beta"})
@@ -209,6 +214,7 @@ func TestChangedFrozenTestRequiresReview(t *testing.T) {
 }
 
 func TestFirstIndexRequiresApproval(t *testing.T) {
+	t.Parallel()
 	const text = `{"full_run":"scheduled","interval_hours":1,"suites":[{"key":"unit","kind":"go"}]}`
 	f := newFullFixture(t, text)
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
@@ -242,6 +248,7 @@ func TestFirstIndexRequiresApproval(t *testing.T) {
 }
 
 func TestIndexedTaskNeedsKnownBase(t *testing.T) {
+	t.Parallel()
 	f, source, _, finish := indexedGate(t, []string{"src/a"})
 	source.ChangedPathsKnown, source.ChangedPaths = false, nil
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
@@ -258,6 +265,7 @@ func TestIndexedTaskNeedsKnownBase(t *testing.T) {
 }
 
 func TestIndexedRenameRequiresDestinationProof(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
 	m := mutationFixtures()[0]
 	m.files["new.go"] = m.files[m.path]
@@ -297,6 +305,7 @@ func TestIndexedRenameRequiresDestinationProof(t *testing.T) {
 }
 
 func TestLegacyGateKeepsTaskCoverage(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
 	const text = `{"suites":[{"key":"unit","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -320,6 +329,7 @@ func TestLegacyGateKeepsTaskCoverage(t *testing.T) {
 }
 
 func TestExemptTaskNamesUncoveredPath(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
 	const text = `{"non_logic":["docs"],"suites":[{"key":"unit","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -336,6 +346,7 @@ func TestExemptTaskNamesUncoveredPath(t *testing.T) {
 }
 
 func TestExportIgnoredNonLogicDoesNotHideChanges(t *testing.T) {
+	t.Parallel()
 	f, source, _, finish := indexedGate(t, []string{"src/a", "docs/intro.md"})
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
 	id := startPoolLeg(t, f, source, runner, []string{"alpha", "beta"})
@@ -363,6 +374,7 @@ func TestExportIgnoredNonLogicDoesNotHideChanges(t *testing.T) {
 }
 
 func TestDeletedPathsRequireKnownPositions(t *testing.T) {
+	t.Parallel()
 	source := &linkv1.TestSource{ChangedPaths: []string{"a", "b", "c"}}
 	source.DeletedPathIndices = []uint32{0}
 	if _, ok := deletedPaths(source); ok {
@@ -386,6 +398,7 @@ func TestDeletedPathsRequireKnownPositions(t *testing.T) {
 }
 
 func TestDeletionCannotOverrideHeldContent(t *testing.T) {
+	t.Parallel()
 	f, source, _, _ := indexedGate(t, []string{"src/a"})
 	source.DeletedPathIndices = []uint32{0}
 	run, err := f.runTests(t, source)
@@ -405,6 +418,7 @@ func TestDeletionCannotOverrideHeldContent(t *testing.T) {
 }
 
 func TestIndexedSymlinkEvidence(t *testing.T) {
+	t.Parallel()
 	f, source, req, finish := indexedGate(t, []string{"src/a"})
 	const target = "b"
 	data := (mutationFixture{files: map[string]string{"src/b": "source", "checks/a": "test a", "checks/b": "test b"}}).archive(t,

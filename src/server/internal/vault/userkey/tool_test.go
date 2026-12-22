@@ -22,6 +22,7 @@ func fixtureTool(t *testing.T, keychain bool, script string) keyTool {
 }
 
 func TestPlatformCommandsUsePrivatePipes(t *testing.T) {
+	// Serial. The test changes the process environment.
 	t.Setenv("LGTM_WEB_PASSWORD", "synthetic password")
 	key := bytes.Repeat([]byte{0, '\n', '\'', 255}, 8)
 	encoded := hex.EncodeToString(key)
@@ -39,6 +40,7 @@ func TestPlatformCommandsUsePrivatePipes(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// Serial. The test changes the process environment.
 			// Preserve any final newline while checking the helper's entire input.
 			tool := fixtureTool(t, test.keychain, `
 test -z "${LGTM_WEB_PASSWORD-}"
@@ -59,8 +61,10 @@ esac`)
 }
 
 func TestToolFailureIsPrivate(t *testing.T) {
-	for _, keychain := range []bool{true, false} {
-		tool := fixtureTool(t, keychain, "cat >&2; echo private >&2; echo private; exit 1")
+	const script = "cat >&2; echo private >&2; echo private; exit 1"
+	tools := []keyTool{fixtureTool(t, true, script), fixtureTool(t, false, script)}
+	t.Parallel()
+	for _, tool := range tools {
 		key := bytes.Repeat([]byte{0xfd}, keySize)
 		err := tool.store(t.Context(), testID, key)
 		if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), hex.EncodeToString(key)) {
@@ -73,8 +77,12 @@ func TestToolFailureIsPrivate(t *testing.T) {
 }
 
 func TestToolRejectsMalformedKeys(t *testing.T) {
+	var tools []keyTool
 	for _, output := range []string{"", strings.Repeat("0", 63), strings.Repeat("g", 64), strings.Repeat("0", 65), strings.Repeat("0", 8192)} {
-		tool := fixtureTool(t, false, "printf '%s' '"+output+"'")
+		tools = append(tools, fixtureTool(t, false, "printf '%s' '"+output+"'"))
+	}
+	t.Parallel()
+	for _, tool := range tools {
 		if got, err := tool.lookup(t.Context(), testID); got != nil || err == nil {
 			t.Fatal("accepted a malformed key")
 		}
@@ -82,23 +90,25 @@ func TestToolRejectsMalformedKeys(t *testing.T) {
 }
 
 func TestLookupDistinguishesMissingKeyFromUnavailableProvider(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		keychain bool
-		command  string
-		missing  bool
+	// Finish writing the executables before parallel lookups can fork and inherit a writable descriptor.
+	tests := []struct {
+		name    string
+		tool    keyTool
+		missing bool
 	}{
-		{"ambiguous Secret Service result", false, "exit 1", false},
-		{"no Keychain match", true, "echo missing >&2; exit 44", true},
-		{"locked Secret Service", false, "echo locked >&2; exit 1", false},
-		{"locked Keychain", true, "exit 1", false},
-		{"failed lookup with output", false, "echo malformed; exit 1", false},
-		{"failed lookup with oversized output", false, "echo " + strings.Repeat("0", 128) + "; exit 1", false},
-		{"unrecognized failure", false, "exit 2", false},
-	} {
+		{"ambiguous Secret Service result", fixtureTool(t, false, "exit 1"), false},
+		{"no Keychain match", fixtureTool(t, true, "echo missing >&2; exit 44"), true},
+		{"locked Secret Service", fixtureTool(t, false, "echo locked >&2; exit 1"), false},
+		{"locked Keychain", fixtureTool(t, true, "exit 1"), false},
+		{"failed lookup with output", fixtureTool(t, false, "echo malformed; exit 1"), false},
+		{"failed lookup with oversized output", fixtureTool(t, false, "echo "+strings.Repeat("0", 128)+"; exit 1"), false},
+		{"unrecognized failure", fixtureTool(t, false, "exit 2"), false},
+	}
+	t.Parallel()
+	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tool := fixtureTool(t, test.keychain, test.command)
-			key, err := tool.lookup(t.Context(), testID)
+			t.Parallel()
+			key, err := test.tool.lookup(t.Context(), testID)
 			if err == nil || key != nil || errors.Is(err, os.ErrNotExist) != test.missing {
 				t.Fatalf("Incorrect lookup result: %v", err)
 			}
@@ -111,6 +121,7 @@ func TestLookupDistinguishesMissingKeyFromUnavailableProvider(t *testing.T) {
 }
 
 func TestLookupRequiresConfirmedAbsenceAfterSilentFailure(t *testing.T) {
+	// Serial. The test changes the process environment.
 	t.Setenv("LGTM_WEB_PASSWORD", "synthetic password")
 	for _, test := range []struct {
 		name, reply string
@@ -125,6 +136,7 @@ func TestLookupRequiresConfirmedAbsenceAfterSilentFailure(t *testing.T) {
 		{"failed query", "echo 'aoao 0 0'; exit 1", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// Serial. The test changes the process environment.
 			tool := fixtureTool(t, false, "exit 1")
 			tool.busctl = fixtureTool(t, false, `
 test -z "${LGTM_WEB_PASSWORD-}"

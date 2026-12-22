@@ -9,6 +9,7 @@ import (
 )
 
 func TestScriptImportsOfEveryForm(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/app/demo.ts", `/**
  * The demo module. It shows every import form.
  */
@@ -73,6 +74,7 @@ function local() { rest.go(); def(); return fs.readFileSync('x') + separator + j
 }
 
 func TestScriptSymbols(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/app/shop.ts", `import { Base, type Foo } from './base';
 
 /** Adds two numbers. It is exported. */
@@ -166,6 +168,7 @@ export const typed: Handler<Foo> = function (x) { return x; };
 }
 
 func TestScriptCommonJSExports(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "lib/tools.js", `'use strict';
 function parse(text) { return text; }
 function hidden() {}
@@ -250,6 +253,7 @@ app.listen(8080);
 `
 
 func TestScriptServerEndpointsCallsAndStores(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/server/app.ts", serverSource)
 	checkFacts(t, "app.ts", facts)
 
@@ -333,6 +337,7 @@ func TestScriptServerEndpointsCallsAndStores(t *testing.T) {
 }
 
 func TestScriptRouterOfAnotherFile(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/routes/users.js", `#!/usr/bin/env node
 // @ts-check
 // The users router. It is mounted by the server.
@@ -383,6 +388,7 @@ export function register(app) {
 }
 
 func TestScriptDoesNotInventEndpoints(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/lib/cache.ts", `const cache = new Map<string, number>();
 const params = new URLSearchParams(location.search);
 export function read(key: string) {
@@ -409,6 +415,7 @@ export function read(key: string) {
 }
 
 func TestScriptConnect(t *testing.T) {
+	t.Parallel()
 	client := analyze(t, "src/web/calls.ts", `import { createClient, createPromiseClient } from '@connectrpc/connect';
 import { FileService } from '@lgtm/api/checkouts';
 import { OrderService } from './gen/order_connect';
@@ -481,6 +488,7 @@ export function routes(router: ConnectRouter) {
 }
 
 func TestScriptScreensAndEntries(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "src/web/routes.tsx", `import { h, render } from 'preact';
 import { Router, Route } from 'preact-router';
 import { createBrowserRouter } from 'react-router-dom';
@@ -544,6 +552,7 @@ createApp(App).mount('#app');
 }
 
 func TestScriptRoutesOfTheFileSystem(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, source string
 		check              func(t *testing.T, facts *architecture.FileFacts)
@@ -661,6 +670,7 @@ func TestScriptRoutesOfTheFileSystem(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			facts := analyze(t, c.file, c.source)
 			checkFacts(t, c.file, facts)
 			c.check(t, facts)
@@ -669,6 +679,7 @@ func TestScriptRoutesOfTheFileSystem(t *testing.T) {
 }
 
 func TestScriptHints(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, source, hint string
 		noEntries                bool
@@ -683,6 +694,7 @@ func TestScriptHints(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			facts := analyze(t, c.file, c.source)
 			checkFacts(t, c.file, facts)
 			wantHint(t, facts, c.hint)
@@ -705,6 +717,7 @@ func TestScriptHints(t *testing.T) {
 // page runs on it. Each test skips when its file is not in the checkout.
 
 func TestRealContractClients(t *testing.T) {
+	t.Parallel()
 	name := "src/frontend/src/server/api.ts"
 	facts := analyze(t, name, string(realFile(t, name)))
 	checkFacts(t, name, facts)
@@ -742,6 +755,7 @@ func TestRealContractClients(t *testing.T) {
 }
 
 func TestRealScreen(t *testing.T) {
+	t.Parallel()
 	name := "src/frontend/src/screens/map.tsx"
 	facts := analyze(t, name, string(realFile(t, name)))
 	checkFacts(t, name, facts)
@@ -761,6 +775,7 @@ func TestRealScreen(t *testing.T) {
 }
 
 func TestRealApplicationShell(t *testing.T) {
+	t.Parallel()
 	name := "src/frontend/src/app.tsx"
 	facts := analyze(t, name, string(realFile(t, name)))
 	checkFacts(t, name, facts)
@@ -794,6 +809,7 @@ func TestRealApplicationShell(t *testing.T) {
 }
 
 func TestRealMockEngine(t *testing.T) {
+	t.Parallel()
 	name := "src/mock-server/src/engine.ts"
 	facts := analyze(t, name, string(realFile(t, name)))
 	checkFacts(t, name, facts)
@@ -816,6 +832,7 @@ func TestRealMockEngine(t *testing.T) {
 }
 
 func TestRealCheckoutCalls(t *testing.T) {
+	t.Parallel()
 	name := "src/frontend/src/server/checkouts.ts"
 	facts := analyze(t, name, string(realFile(t, name)))
 	checkFacts(t, name, facts)
@@ -846,6 +863,7 @@ func TestRealCheckoutCalls(t *testing.T) {
 // A construct that the lexer reads wrongly would hide the definitions after it, so each case ends
 // with a function that must be found on its line.
 func TestScriptLexerStaysInStep(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, source string
 	}{
@@ -869,6 +887,7 @@ func TestScriptLexerStaysInStep(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			source := c.source
 			lines := strings.Count(source, "\n") + 1
 			source += "export function afterTheCase(first: number) {\n  return fetch('/api/after');\n}\n"
@@ -896,6 +915,7 @@ func TestScriptLexerStaysInStep(t *testing.T) {
 }
 
 func TestScriptRouteElements(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, source string
 		screens      map[string]string
@@ -911,6 +931,7 @@ func TestScriptRouteElements(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			facts := analyze(t, "src/app.tsx", c.source)
 			checkFacts(t, "app.tsx", facts)
 			for route, symbol := range c.screens {

@@ -18,6 +18,7 @@ import (
 // test writer and a reviewer, so it takes longer than 20 seconds on a loaded host; it waits for no
 // limit of the product.
 func TestPartThreeBOneVendor(t *testing.T) {
+	t.Parallel()
 	f := newPartThreeBFixture(t)
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)

@@ -41,10 +41,12 @@ func (f *actionsFixture) stopIdleChat(t *testing.T, agentID string, cutoff time.
 }
 
 func TestStopIdleChat(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	parent := f.idleLead(t, f.connected)
 	for _, role := range []string{"repository_chat", "project_chat", "global_chat"} {
 		t.Run(role, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			// The opening turn has produced no output in two hours.
 			chat := f.seedIdleTestChat(t, parent, role, "working")
 			cutoff := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp() - interval '1 hour'")
@@ -90,6 +92,7 @@ SELECT chat_idle_since IS NULL AND session_id = 'scripted-session' FROM agents W
 }
 
 func TestStopIdleChatSkipsActivity(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	cutoff := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp() - interval '1 hour'")
 	f.stopIdleChat(t, recordsID(t), cutoff)
@@ -110,6 +113,7 @@ func TestStopIdleChatSkipsActivity(t *testing.T) {
 		{"Wait", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the agent fixture and its state.
 			chat := f.seedIdleTestChat(t, lead, "repository_chat", "idle")
 			storetest.Exec(t, f.observer, "UPDATE agents SET chat_idle_since = $2 WHERE id = $1", chat.agent, cutoff)
 			if tc.change != "" {
@@ -127,6 +131,7 @@ func TestStopIdleChatSkipsActivity(t *testing.T) {
 }
 
 func TestChatResumeWithoutTurnStartsIdleClock(t *testing.T) {
+	t.Parallel()
 	f := newLeadReportsFixture(t)
 	parent := f.lead(t, f.machine(t), "idle", true)
 	chat := f.seedIdleTestChat(t, parent, "project_chat", "starting")

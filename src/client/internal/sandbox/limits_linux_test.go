@@ -16,6 +16,7 @@ const (
 
 // TestLimitArithmetic checks rules 51f to 51h.
 func TestLimitArithmetic(t *testing.T) {
+	t.Parallel()
 	// The reserve is 2 GiB, or a fifth of the memory when that is more.
 	for total, want := range map[uint64]uint64{4 * gib: 2 * gib, 10 * gib: 2 * gib, 64 * gib: 64 * gib / 5} {
 		if got := memoryReserve(total); got != want {
@@ -66,6 +67,7 @@ func TestLimitArithmetic(t *testing.T) {
 
 // TestLimiterSetsTheSlice runs the limiter against a stand-in of systemctl and of /proc/meminfo.
 func TestLimiterSetsTheSlice(t *testing.T) {
+	t.Parallel()
 	meminfo := filepath.Join(t.TempDir(), "meminfo")
 	writeFile(t, meminfo, "MemTotal:       67108864 kB\nMemFree:         1000 kB\nMemAvailable:   41943040 kB\n")
 	var calls [][]string
@@ -128,6 +130,7 @@ func TestLimiterSetsTheSlice(t *testing.T) {
 // TestLimiterWrapsInAScope checks rule 51e: each sandbox starts in a user scope of the slice, and
 // the session bus address does not reach inside.
 func TestLimiterWrapsInAScope(t *testing.T) {
+	t.Parallel()
 	limiter := &Limiter{Slice: "lgtm-agents.slice", SystemdRun: "/usr/bin/systemd-run", Env: "/usr/bin/env"}
 	wrapped := limiter.Wrap(Command{Path: "/usr/bin/bwrap", Args: []string{"/usr/bin/bwrap", "--unshare-pid", "--", "x"}})
 	if wrapped.Path != "/usr/bin/systemd-run" {
@@ -148,6 +151,7 @@ func TestLimiterWrapsInAScope(t *testing.T) {
 // of its own, on a machine with a systemd user session. The slice's properties are runtime ones
 // and are reverted at the end.
 func TestProbeRunsInTheAgentsSlice(t *testing.T) {
+	// Serial. This test stops and reverts a slice in the systemd user manager.
 	opts := probeLayout(t, testBubblewrap(t))
 	limiter := NewLimiter()
 	if !limiter.Available(context.Background()) {

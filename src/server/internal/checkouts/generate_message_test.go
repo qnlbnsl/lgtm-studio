@@ -11,6 +11,7 @@ import (
 // A generated message keeps the first line that has text, without a trailing full stop, cut to 100
 // bytes at a whole character. Stage 2, part 9, sprint B.
 func TestGeneratedMessageIsOneLine(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ text, want string }{
 		{"\n\n  Add the export of invoices.\nThe body explains it.", "Add the export of invoices"},
 		{"Fix the menu", "Fix the menu"},
@@ -26,6 +27,7 @@ func TestGeneratedMessageIsOneLine(t *testing.T) {
 // The model for Git messages must be among the models that the machine's harness describes, with
 // its effort when one is chosen.
 func TestModelForGitMessagesIsOffered(t *testing.T) {
+	t.Parallel()
 	description := &lgtmv1.HarnessDescription{Models: []*lgtmv1.HarnessModel{
 		{Id: "haiku", Efforts: []*lgtmv1.HarnessOption{{Id: "low"}}},
 	}}

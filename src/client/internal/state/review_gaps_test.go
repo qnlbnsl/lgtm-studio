@@ -10,6 +10,7 @@ import (
 // The tests of this file close the findings of issue 1644 that belong to the state folder.
 
 func TestPathsOfNilFolder(t *testing.T) {
+	t.Parallel()
 	var none *Folder
 	if got := none.Paths(); got != (Paths{}) {
 		t.Errorf("Paths on a nil Folder = %+v, want no paths", got)
@@ -17,6 +18,7 @@ func TestPathsOfNilFolder(t *testing.T) {
 }
 
 func TestWriteRefusesLockAndStoreNames(t *testing.T) {
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)
@@ -45,6 +47,7 @@ func TestWriteRefusesLockAndStoreNames(t *testing.T) {
 
 // A file that is in place is reported as placed, also when its temporary name cannot be removed.
 func TestCreateReportsPlacedWhenTempStays(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	if os.Geteuid() == 0 {
 		t.Skip("the superuser removes names from a folder without write permission")
 	}
@@ -76,6 +79,7 @@ func TestCreateReportsPlacedWhenTempStays(t *testing.T) {
 
 // A second client that finds the folder held leaves the files of the holder alone.
 func TestOpenKeepsTempsOfTheHolder(t *testing.T) {
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	f := mustOpen(t, dir)
@@ -96,6 +100,7 @@ func TestOpenKeepsTempsOfTheHolder(t *testing.T) {
 }
 
 func TestOpenRefusesLinkedLock(t *testing.T) {
+	t.Parallel()
 	root := newRoot(t)
 	dir := filepath.Join(root, "state")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -117,6 +122,7 @@ func TestOpenRefusesLinkedLock(t *testing.T) {
 // A folder above the state folder may be searchable and not readable, as a shared folder of mode
 // 0711 is. Open does not fail on the sync of such a folder.
 func TestOpenBelowUnreadableAncestor(t *testing.T) {
+	// Serial. A concurrent fork can inherit the state folder lock under test.
 	if os.Geteuid() == 0 {
 		t.Skip("the superuser reads a folder of any mode")
 	}

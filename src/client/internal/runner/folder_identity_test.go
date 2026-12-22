@@ -17,6 +17,7 @@ import (
 // own worktree starts a worker on a new branch from that worktree.
 
 func TestStartInAFolderOfAnotherRepositoryFails(t *testing.T) {
+	t.Parallel()
 	f := newRunnerFixture(t, buildACPFixture(t), 1)
 	dir := f.repo(t, "lead")
 	// The folder has a commit, because a folder without one is accepted for any saved roots.
@@ -34,6 +35,7 @@ func TestStartInAFolderOfAnotherRepositoryFails(t *testing.T) {
 }
 
 func TestStartInAGoneFolderFails(t *testing.T) {
+	t.Parallel()
 	f := newRunnerFixture(t, buildACPFixture(t), 1)
 	dir := f.repo(t, "lead")
 	first := rootCommitForTest(t, dir)
@@ -51,6 +53,7 @@ func TestStartInAGoneFolderFails(t *testing.T) {
 }
 
 func TestStartWithoutAFolderTargetFails(t *testing.T) {
+	t.Parallel()
 	f := newRunnerFixture(t, buildACPFixture(t), 1)
 	dir := f.repo(t, "lead")
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
@@ -64,6 +67,7 @@ func TestStartWithoutAFolderTargetFails(t *testing.T) {
 }
 
 func TestWorktreeStartChecksTheLeadsCheckoutFirst(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 
 	request := f.request("feature/checked")

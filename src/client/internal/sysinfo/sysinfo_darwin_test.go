@@ -27,6 +27,7 @@ func within(a, b uint32, d uint32) bool {
 }
 
 func TestReadLoadOnMacMatchesSystem(t *testing.T) {
+	t.Parallel()
 	facts, err := ReadFacts("test")
 	if err != nil {
 		t.Fatal(err)

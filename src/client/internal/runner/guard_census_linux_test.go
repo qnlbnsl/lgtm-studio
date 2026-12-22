@@ -12,6 +12,7 @@ import (
 // survive the group's SIGKILL and be missing from the census (issue 1826). The census then refuses
 // to answer, and the teardown stays unproved.
 func TestGuardCensusRefusesHiddenProcesses(t *testing.T) {
+	// Serial. This case changes the shared guardProcMounts setting.
 	mounts := guardProcMounts
 	t.Cleanup(func() { guardProcMounts = mounts })
 	exempt := strconv.Itoa(unix.Getegid())
@@ -38,6 +39,7 @@ func TestGuardCensusRefusesHiddenProcesses(t *testing.T) {
 		{"a /proc that is not the proc file system", root + "531 25 0:72 / /proc rw shared:400 - tmpfs tmpfs rw\n", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// Serial. The parent changes shared process state.
 			guardProcMounts = func() ([]byte, error) { return []byte(c.mountinfo), nil }
 			members, err := nativeGuardCensus(unix.Getpgrp())
 			switch {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestSkippedReadOnlyFoldersReportBounds(t *testing.T) {
+	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-000000000001"
 	report := &linkv1.AgentStarted{AgentId: id, StartId: id, RunId: id, SessionId: "session"}
 	for _, paths := range [][]string{nil, {"~/missing", "/opt/missing"}} {

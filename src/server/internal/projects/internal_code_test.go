@@ -22,6 +22,7 @@ VALUES ($1, $2, 'folder', 'machine', $1, 'Repository', 'A goal.', 'repository', 
 RETURNING code`
 
 func TestRepositoryProjectHasCodeZZZ(t *testing.T) {
+	t.Parallel()
 	_, db, _ := authtest.ClockStore(t, time.Now(), projects.Migrations())
 	storetest.Exec(t, db, insertIdentifierRepository, "first", "lake-shore")
 	if got := storetest.Scalar[string](t, db, insertRepositoryProject, "agent-home", "first", false); got != "ZZZ" {
@@ -41,6 +42,7 @@ func TestRepositoryProjectHasCodeZZZ(t *testing.T) {
 }
 
 func TestMigrationGivesInternalProjectsCodeZZZ(t *testing.T) {
+	t.Parallel()
 	current := projects.Migrations()
 	entries, err := fs.ReadDir(current.Files, ".")
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 // Every route must go through the session gate, including read-only requests.
 // Invalid bodies should reach the actual service only for signed-in callers.
 func TestChatRoutes(t *testing.T) {
+	t.Parallel()
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
 	options := api.Options{

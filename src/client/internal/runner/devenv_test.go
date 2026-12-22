@@ -14,6 +14,7 @@ import (
 )
 
 func TestAgentCheckoutTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("TMPDIR", devtest.ToolDir(t))
 	layout := newSandboxTestLayout(t)
 	t.Setenv("HOME", layout.home)

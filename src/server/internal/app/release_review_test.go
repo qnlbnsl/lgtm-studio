@@ -17,6 +17,7 @@ import (
 
 // Issue 1666, point 2: a failed unlock leaves a line in the log, and Close returns it.
 func TestReleaseReportsFailedUnlock(t *testing.T) {
+	t.Parallel()
 	cfg := storetest.NewDatabase(t, "public")
 	s, err := store.Open(t.Context(), cfg, store.ConnectionPolicy{})
 	if err != nil {
@@ -56,6 +57,7 @@ SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database() AN
 // Issue 1666, point 6: Wait returns the fixed sentence after the server lost its lock, so the
 // command exits with a failure.
 func TestWaitReportsLostLock(t *testing.T) {
+	t.Parallel()
 	cfg, observer := appConfig(t)
 	server := started(t, launchApp(t, cfg, testBudgets(), &fixtureLog{}))
 	terminateInstance(t, observer)
@@ -73,7 +75,9 @@ func TestWaitReportsLostLock(t *testing.T) {
 
 // Issue 1666, point 3, and issue 1645, point 2: each setting fault has its own sentence.
 func TestStartNamesTheFaultySetting(t *testing.T) {
+	t.Parallel()
 	t.Run("private_stack", func(t *testing.T) {
+		t.Parallel()
 		_, err := start(t.Context(), config.Config{PrivateStackInvalid: true, Password: fixturePassword}, nil, testBudgets())
 		var refused *StartupError
 		if !errors.As(err, &refused) || !hasLine(refused.Lines(), linePrivateStack) || hasLine(refused.Lines(), lineDatabaseConfig) {
@@ -81,6 +85,7 @@ func TestStartNamesTheFaultySetting(t *testing.T) {
 		}
 	})
 	t.Run("pool_size", func(t *testing.T) {
+		t.Parallel()
 		cfg, _ := appConfig(t)
 		cfg.Postgres.MaxConns = 4
 		_, err := start(t.Context(), cfg, nil, testBudgets())
@@ -90,6 +95,7 @@ func TestStartNamesTheFaultySetting(t *testing.T) {
 		}
 	})
 	t.Run("migration", func(t *testing.T) {
+		t.Parallel()
 		cfg, observer := appConfig(t)
 		// A table of the same name makes the Store's first file fail.
 		if _, err := observer.Exec(t.Context(), "CREATE TABLE feed (id integer)"); err != nil {

@@ -10,6 +10,7 @@ import (
 // The lead's tools reach the link over the runner's socket. Each is offered to a lead,
 // so the relay must pass it on instead of refusing it before the server sees it.
 func TestLeadToolsRelayOverRunnerSocket(t *testing.T) {
+	t.Parallel()
 	const agent, start, run = "agent-lead", "start-lead", "run-lead"
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_AskOwner{AskOwner: &linkv1.AskOwnerResult{RequestId: "request-7"}}},

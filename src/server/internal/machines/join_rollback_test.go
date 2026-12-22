@@ -12,6 +12,7 @@ import (
 )
 
 func TestRedeemRollsBackAfterMachineInsert(t *testing.T) {
+	t.Parallel()
 	e := newTokEnv(t, loopbackURL)
 	tok, msg := e.create(t, machines.TokenOptions{})
 	key := keyOf(0x31)

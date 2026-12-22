@@ -19,8 +19,15 @@ import (
 )
 
 func TestCheckoutPushReconcilesLostReceivePackResponse(t *testing.T) {
-	t.Run("Git", func(t *testing.T) { testCheckoutPushReconciliation(t, false) })
-	t.Run("Signed", func(t *testing.T) { testCheckoutPushReconciliation(t, true) })
+	t.Parallel()
+	t.Run("Git", func(t *testing.T) {
+		t.Parallel()
+		testCheckoutPushReconciliation(t, false)
+	})
+	t.Run("Signed", func(t *testing.T) {
+		t.Parallel()
+		testCheckoutPushReconciliation(t, true)
+	})
 }
 
 func testCheckoutPushReconciliation(t *testing.T, signed bool) {
@@ -122,6 +129,7 @@ func testCheckoutPushReconciliation(t *testing.T, signed bool) {
 }
 
 func TestPortableSetupOnlyPush(t *testing.T) {
+	t.Parallel()
 	for _, extra := range []bool{false, true} {
 		main, seed := pushFixture(t)
 		workspace := t.TempDir()

@@ -10,6 +10,7 @@ import (
 )
 
 func TestImportChoicesInOpeningAndReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.board
 	f.write("apply import decisions", func(ctx context.Context, tx *store.Tx) error {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestClaudeRulesOnRecordedScreens(t *testing.T) {
+	t.Parallel()
 	rules := ForHarness("claude")
 	if rules.Version() != "2.1.331" {
 		t.Fatalf("unexpected version %q", rules.Version())
@@ -39,6 +40,7 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 		{name: "dialog", state: Waiting, dialog: "Quick safety check: Is this a project you created or one you trust?"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			data, err := os.ReadFile("testdata/" + tc.name + ".json")
 			if err != nil {
 				t.Fatal(err)
@@ -66,6 +68,7 @@ func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 }
 
 func TestClaudeDraftAtStartOfEditor(t *testing.T) {
+	t.Parallel()
 	for _, draft := range []string{
 		"\x1b[7mC\x1b[27mheck the result",
 		"\x1b[7mC\x1b[27m\x1b[38;5;2mheck the result\x1b[39m",
@@ -80,12 +83,14 @@ func TestClaudeDraftAtStartOfEditor(t *testing.T) {
 }
 
 func TestClaudeReadsTheRestoredPrompt(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{
 		"cancelled": "Say one word", "cleared": "", "space-home": "", "model": "", "cleared-multiline": "",
 		"restored-multiline": "Keep the first line.\nKeep the second line.",
 		"restored-wrapped":   "Text that wraps across the terminal. Text that wraps across the terminal. Text that wraps across the terminal. Text\nthat wraps across the terminal. Text that wraps across the terminal.",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			data, err := os.ReadFile("testdata/" + name + ".json")
 			if err != nil {
 				t.Fatal(err)
@@ -104,12 +109,14 @@ func TestClaudeReadsTheRestoredPrompt(t *testing.T) {
 }
 
 func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ recording, after string }{
 		"cursor inside the text":        {"cancelled", "\x1b[38;8H"},
 		"cursor on an earlier row":      {"restored-multiline", "\x1b[37;10H"},
 		"text in a continuation margin": {"restored-multiline", "\x1b[38;1Hx\x1b[38;24H"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			data, err := os.ReadFile("testdata/" + tc.recording + ".json")
 			if err != nil {
 				t.Fatal(err)
@@ -128,6 +135,7 @@ func TestClaudeReadsNoPromptUnlessTheCursorEndsIt(t *testing.T) {
 }
 
 func TestClaudeReadsWrittenSpacesBeforeANewline(t *testing.T) {
+	t.Parallel()
 	s := New(80, 24)
 	border := strings.Repeat("─", 28)
 	s.Feed([]byte("\x1b[2J\x1b[H" + border + "\r\n❯ first  \r\n  second \r\n" +

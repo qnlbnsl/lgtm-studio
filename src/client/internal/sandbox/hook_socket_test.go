@@ -9,6 +9,7 @@ import (
 // hooks, writable, so that the program's hooks reach the keeper from inside it (item X2 of
 // docs/specs/2026-12-04-interactive-parity-design.md, rule 25).
 func TestPlanShowsTheHookSocket(t *testing.T) {
+	t.Parallel()
 	l := newLayout(t)
 	l.spec.HookSocket = filepath.Join(l.root, "run", "h.sock")
 	plan, err := NewPlan(l.spec)

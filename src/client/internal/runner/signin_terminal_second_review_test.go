@@ -33,8 +33,10 @@ func secondReviewConversation(t *testing.T, wire string) (*signInStoreDouble, *s
 }
 
 func TestSecondReviewRightMarginStoresWrongToken(t *testing.T) {
+	t.Parallel()
 	for name, left := range map[string]string{"backspace": "\b", "cursor left": "\x1b[D"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wire := signInScriptToken + "YZ" + left + "X\r\nStore this token securely."
 			store, reports, outcome := secondReviewConversation(t, wire)
 			_, puts, _ := store.state()
@@ -49,6 +51,7 @@ func TestSecondReviewRightMarginStoresWrongToken(t *testing.T) {
 }
 
 func TestSecondReviewSnapshotsPreservePrompt(t *testing.T) {
+	t.Parallel()
 	var scanner claudeTokenScanner
 	reports := &signInReports{}
 	relay := signInRelay{attempt: signInAttemptID, emit: reports.emit}
@@ -69,7 +72,8 @@ func TestSecondReviewSnapshotsPreservePrompt(t *testing.T) {
 }
 
 func TestSecondReviewUnsupportedOutputStops(t *testing.T) {
-	helper := buildSignInHelper(t)
+	t.Parallel()
+	helper := buildACPFixture(t).helper
 	for name, output := range map[string]string{"wide character": "界", "insert line": "\\033[L",
 		"unknown control":    "\\033[99z",
 		"invalid token":      signInScriptToken[:50] + "\\r\\nStore this token securely.",
@@ -78,6 +82,7 @@ func TestSecondReviewUnsupportedOutputStops(t *testing.T) {
 		"pending-wrap save":  signInScriptToken + "YZ\\0337\\0338",
 		"ambiguous display":  signInScriptToken + "\\r\\nprivate-continuation\\r\\nStore this token securely."} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			bin := signInStandIn(t, "printf '"+output+"'\nIFS= read -r input\n")
 			store := &signInStoreDouble{stored: true}
 			r, reports, state := newSignInAttemptRunner(t, helper, bin+":/usr/bin:/bin", store)
@@ -102,12 +107,14 @@ func TestSecondReviewUnsupportedOutputStops(t *testing.T) {
 }
 
 func TestClaudeScreenEmulatorWrapProvenance(t *testing.T) {
+	t.Parallel()
 	for name, prefix := range map[string]string{
 		"scroll at bottom":        strings.Repeat("prompt\r\n", signInTerminalRows-1),
 		"tab before token":        "prompt\t",
 		"cursor save and restore": "\x1b[3;10H\x1b7discarded\x1b8",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			wire := prefix + signInScriptToken + "\r\nStore this token securely."
 			for _, chunk := range []int{1, len(wire)} {
 				var scanner claudeTokenScanner
@@ -132,6 +139,7 @@ func TestClaudeScreenEmulatorWrapProvenance(t *testing.T) {
 }
 
 func TestClaudeScreenRefusalNotification(t *testing.T) {
+	t.Parallel()
 	for name, wire := range map[string]string{
 		"split wide glyph":            "界",
 		"unverified erase prefix":     "\x1b[1J",
@@ -142,6 +150,7 @@ func TestClaudeScreenRefusalNotification(t *testing.T) {
 		"input limit":                 strings.Repeat("x", 16*signInOutputLimit+1),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var scanner claudeTokenScanner
 			refused := scanner.failure()
 			var out []byte
@@ -164,6 +173,7 @@ func TestClaudeScreenRefusalNotification(t *testing.T) {
 		})
 	}
 	t.Run("quiet resize after prefix", func(t *testing.T) {
+		t.Parallel()
 		var scanner claudeTokenScanner
 		refused := scanner.failure()
 		scanner.push([]byte(signInScriptToken[:50]), false)
@@ -175,6 +185,7 @@ func TestClaudeScreenRefusalNotification(t *testing.T) {
 		}
 	})
 	t.Run("interrupted control", func(t *testing.T) {
+		t.Parallel()
 		var scanner claudeTokenScanner
 		refused := scanner.failure()
 		scanner.push([]byte("\x1b["), true)
@@ -187,6 +198,7 @@ func TestClaudeScreenRefusalNotification(t *testing.T) {
 }
 
 func TestClaudeScreenResizeClearsTheWebsite(t *testing.T) {
+	t.Parallel()
 	var scanner claudeTokenScanner
 	before, _ := scanner.push([]byte("\x1b[5;1HOld prompt"), false)
 	scanner.resize(43, 19)
@@ -201,6 +213,7 @@ func TestClaudeScreenResizeClearsTheWebsite(t *testing.T) {
 }
 
 func TestClaudeScreenMasksPreserveColumns(t *testing.T) {
+	t.Parallel()
 	var scanner claudeTokenScanner
 	out, _ := scanner.push([]byte(strings.Repeat(".", signInTerminalColumns-1)+"s"), false)
 	display := cvt.NewEmulator(signInTerminalColumns, signInTerminalRows)

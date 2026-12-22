@@ -19,6 +19,7 @@ func manifestFixture(t *testing.T, files map[string]string) string {
 }
 
 func TestStudioRequirements(t *testing.T) {
+	t.Parallel()
 	r, err := readRequirements(manifestFixture(t, map[string]string{
 		".nvmrc":       "26\n",
 		"package.json": `{"engines":{"node":">=26.13 <27"},"packageManager":"pnpm@12.16.1"}`,
@@ -40,6 +41,7 @@ func TestStudioRequirements(t *testing.T) {
 }
 
 func TestCheckoutRequirements(t *testing.T) {
+	t.Parallel()
 	for _, files := range []map[string]string{
 		nil,
 		{"package.json": `{"scripts":{"preinstall":"exit 1"}}`, ".envrc": "exit 1"},
@@ -68,6 +70,7 @@ func TestCheckoutRequirements(t *testing.T) {
 }
 
 func TestGoRequirementsWithoutLanguageDirective(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		contents   string
 		allowNewer bool
@@ -84,6 +87,7 @@ func TestGoRequirementsWithoutLanguageDirective(t *testing.T) {
 }
 
 func TestPackageManagerPins(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"npm", "pnpm", "yarn"} {
 		files := map[string]string{"package.json": `{"packageManager":"` + name + "@4.10.0+sha512." + strings.Repeat("ab", 64) + `"}`}
 		r, err := readRequirements(manifestFixture(t, files))
@@ -94,6 +98,7 @@ func TestPackageManagerPins(t *testing.T) {
 }
 
 func TestInvalidOrConflictingRequirements(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		files map[string]string
 		want  []string
@@ -131,6 +136,7 @@ func TestInvalidOrConflictingRequirements(t *testing.T) {
 }
 
 func TestManifestMustBeRegular(t *testing.T) {
+	t.Parallel()
 	checkout := manifestFixture(t, map[string]string{"valid": "22"})
 	if err := os.Symlink("valid", filepath.Join(checkout, ".nvmrc")); err != nil {
 		t.Fatal(err)

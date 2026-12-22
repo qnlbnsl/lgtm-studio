@@ -65,6 +65,7 @@ func (f *folderOperationFixture) pages(t *testing.T) []*linkv1.Event {
 }
 
 func TestScanFolderReportsInPages(t *testing.T) {
+	// Serial. This test replaces the package-wide scanFolder function.
 	f := newFolderOperationFixture(t)
 	f.events = make(chan *linkv1.Event, 64)
 	// 500 repositories with long paths need several pages.
@@ -110,6 +111,7 @@ func TestScanFolderReportsInPages(t *testing.T) {
 }
 
 func TestScanFolderOfARealFolder(t *testing.T) {
+	t.Parallel()
 	f := newFolderOperationFixture(t)
 	home := t.TempDir()
 	f.handler.folderHome = home
@@ -139,6 +141,7 @@ func TestScanFolderOfARealFolder(t *testing.T) {
 }
 
 func TestScanFolderRefusalHasNoWorktrees(t *testing.T) {
+	t.Parallel()
 	refused := folderScannedPages(sprint5ID(2), sprint5ID(1), folders.ScanResult{Worktrees: 3},
 		linkv1.FolderRefusal_FOLDER_REFUSAL_NOT_READABLE)[0].GetFolderScanned()
 	if refused.GetWorktreesLeftOut() != 0 || !validFolderScanned(refused) {
@@ -159,6 +162,7 @@ func TestScanFolderRefusalHasNoWorktrees(t *testing.T) {
 }
 
 func TestScanFolderScreensSecrets(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("hush-hush-secret")
 	branch, remote := "main", "https://user:pw@example.invalid/team/repo.git"
@@ -185,6 +189,7 @@ func TestScanFolderScreensSecrets(t *testing.T) {
 }
 
 func TestListChildrenReportsInPages(t *testing.T) {
+	// Serial. This test replaces the package-wide listChildren function.
 	f := newFolderOperationFixture(t)
 	f.events = make(chan *linkv1.Event, 64)
 	var children []*linkv1.ChildFolder
@@ -218,6 +223,7 @@ func TestListChildrenReportsInPages(t *testing.T) {
 }
 
 func TestMakeSigningKeyReportsThePublicKey(t *testing.T) {
+	// Serial. This test replaces the package-wide makeKey function.
 	f := newFolderOperationFixture(t)
 	var state string
 	replaceFolderOperation(t, &makeKey, func(_ context.Context, stateDir string) (string, linkv1.SigningKeyRefusal) {
@@ -251,6 +257,7 @@ func TestMakeSigningKeyReportsThePublicKey(t *testing.T) {
 }
 
 func TestMakeSigningKeyMakesTheKeyInTheStateFolder(t *testing.T) {
+	t.Parallel()
 	f := newFolderOperationFixture(t)
 	cmd := onboardingCommand(1, &linkv1.MakeSigningKey{})
 	requireContinues(t, f.commandFixture, cmd)
@@ -266,6 +273,7 @@ func TestMakeSigningKeyMakesTheKeyInTheStateFolder(t *testing.T) {
 }
 
 func TestOnboardingCommandShapes(t *testing.T) {
+	t.Parallel()
 	f := newFolderOperationFixture(t)
 	for name, action := range map[string]any{
 		"scan without an operation": &linkv1.ScanFolder{Path: "/x"},

@@ -16,6 +16,7 @@ import (
 // TestOwnerSettings proves the owner's calls: a proposal with an error cannot be approved, budgets
 // keep their bounds and reach later parts, and a stopped run ends at once while its jobs wait.
 func TestOwnerSettings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "testruns_service")
 	runnerID := f.addMachine(t, "runner", "Linux", "amd64", true)
 	f.commands.offline[runnerID] = true

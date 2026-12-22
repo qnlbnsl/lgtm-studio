@@ -32,6 +32,7 @@ import (
 // design's 60, because 40 already exceeds the earlier 30-second budget of a call and each further
 // second only lengthens the test.
 func TestSurvivalCommandsAcrossRestart(t *testing.T) {
+	t.Parallel()
 	t.Run("SteerHandedToKeeper", parallel(testSurvivalSteerHandedToKeeper))
 	t.Run("ToolCallWhileClientDown", parallel(func(t *testing.T) { testSurvivalToolCallOutage(t, true) }))
 	t.Run("ToolCallWhileServerAway", parallel(func(t *testing.T) { testSurvivalToolCallOutage(t, false) }))

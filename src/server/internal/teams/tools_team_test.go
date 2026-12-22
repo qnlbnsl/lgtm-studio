@@ -67,6 +67,7 @@ func teamCall(agentID, callID string, tool any) *linkv1.CallToolRequest {
 // steps of its sprint's phases, and posts to its lead in the project's Leads channel. The project
 // lead's write_end_result and move_project reach the Board.
 func TestTeamLeadTools(t *testing.T) {
+	t.Parallel()
 	workers := &teamWorkers{fakeWorkers: &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 2, Item: 2}}}
 	f := newBoardToolsFixture(t, workers.fakeWorkers)
 	f.part = teams.NewWithWorkers(workers)

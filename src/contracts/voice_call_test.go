@@ -9,6 +9,7 @@ import (
 // The page sends a start request and microphone frames. Provider proposals can
 // only flow toward the page, never back into a privileged server operation.
 func TestVoiceBrowserDirections(t *testing.T) {
+	t.Parallel()
 	voices := newMessage(t, "lgtm.v1.ComposerContribution").Descriptor().Fields().ByName("voices")
 	if voices == nil || voices.Kind() != protoreflect.StringKind || !voices.IsList() {
 		t.Fatal("the add-on must advertise selectable voice identifiers")

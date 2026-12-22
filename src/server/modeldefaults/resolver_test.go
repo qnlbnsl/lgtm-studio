@@ -21,6 +21,7 @@ func shipped(t *testing.T) *List {
 }
 
 func TestShippedSeparationAndCoverage(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	if l.SchemaVersion != 2 || l.ListVersion != "2026-12-08.1" {
 		t.Fatal("wrong release")
@@ -46,6 +47,7 @@ func TestShippedSeparationAndCoverage(t *testing.T) {
 }
 
 func TestUnknownSchemaRejected(t *testing.T) {
+	t.Parallel()
 	if _, err := Load([]byte(`{"schema_version":99}`)); err == nil {
 		t.Fatal("unknown schema accepted")
 	}
@@ -98,6 +100,7 @@ func hasReason(result Result, code string) bool {
 }
 
 func TestScopePrecedenceFallbackAndPreservation(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{Builder, "backend", Medium}
 	seed := l.Seed(key)
@@ -145,6 +148,7 @@ func TestScopePrecedenceFallbackAndPreservation(t *testing.T) {
 }
 
 func TestFallbackExhaustsRungsAndPlacementsThenRestartsAtTop(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	k := Key{ProjectLead, None, ComplexityNone}
 	seed := l.Seed(k)
@@ -217,6 +221,7 @@ func assertShippedPlacementRefusals(t *testing.T, l *List, req Request, result R
 }
 
 func TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := shippedPlacementRefusals(l)
 	result := resolve(t, l, req)
@@ -230,6 +235,7 @@ func TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback(t *testing.T) {
 }
 
 func TestReviewShippedFailurePreservesPlacementReasons(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := shippedPlacementRefusals(l)
 	for i := range req.Inventory {
@@ -248,6 +254,7 @@ func TestReviewShippedFailurePreservesPlacementReasons(t *testing.T) {
 }
 
 func TestPlacementReasonsAndNoInventoryUnion(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, reason string
 		change       func(*Request)
@@ -273,6 +280,7 @@ func TestPlacementReasonsAndNoInventoryUnion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			l := shipped(t)
 			k := Key{ProjectLead, None, ComplexityNone}
 			req := request(l, k)
@@ -298,6 +306,7 @@ func TestPlacementReasonsAndNoInventoryUnion(t *testing.T) {
 }
 
 func TestLeadAreasAndGroupEditsKeepExactOverrides(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	for _, kind := range []Kind{RepositoryAgent, ProjectLead, TeamLead} {
 		for _, area := range []Area{"infra", "mobile-ui"} {
@@ -327,6 +336,7 @@ func TestLeadAreasAndGroupEditsKeepExactOverrides(t *testing.T) {
 }
 
 func TestPrefillAndGuideRemainIndependent(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	k := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, k)
@@ -356,6 +366,7 @@ func TestPrefillAndGuideRemainIndependent(t *testing.T) {
 }
 
 func TestPairSelectionAndCanonicalSeparation(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	build := request(l, Key{Builder, "backend", Medium})
 	tests := request(l, Key{TestWriter, "backend", Medium})
@@ -389,6 +400,7 @@ func TestPairSelectionAndCanonicalSeparation(t *testing.T) {
 }
 
 func TestReviewVendorExceptionAndPanels(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := request(l, Key{Reviewer, "backend", Low})
 	req.ReviewedSubjectID = "subject"
@@ -432,6 +444,7 @@ func TestReviewVendorExceptionAndPanels(t *testing.T) {
 }
 
 func TestScopeContextAndExactGrant(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	k := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, k)
@@ -457,6 +470,7 @@ func TestScopeContextAndExactGrant(t *testing.T) {
 }
 
 func TestSharedTestOverrideRetainsActualArea(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{TestWriter, "infra", Low}
 	req := request(l, key)
@@ -471,6 +485,7 @@ func TestSharedTestOverrideRetainsActualArea(t *testing.T) {
 }
 
 func TestWholeFlowSelectsHighClassificationAndUnknownVendorFails(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := request(l, Key{Reviewer, "backend", Low})
 	req.ReviewedSubjectID = "subject"
@@ -490,6 +505,7 @@ func TestWholeFlowSelectsHighClassificationAndUnknownVendorFails(t *testing.T) {
 }
 
 func TestEmptyLevelsAndLowerScopeHardRules(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{Builder, "backend", Low}
 	req := request(l, key)
@@ -514,6 +530,7 @@ func TestEmptyLevelsAndLowerScopeHardRules(t *testing.T) {
 }
 
 func TestRepositoryGroupMasksServiceWorkAndUnavailableFallsBack(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{ProjectLead, None, ComplexityNone}
 	seed := l.Seed(key)
@@ -537,6 +554,7 @@ func TestRepositoryGroupMasksServiceWorkAndUnavailableFallsBack(t *testing.T) {
 }
 
 func TestIndependentWorkflowSeatsAndCursorMode(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	for area, requirement := range map[Area]string{"debugging": "two_independent_vendor_investigations", "planning": "independent_sol_high_plan_review"} {
 		req := request(l, Key{Builder, area, High})
@@ -574,6 +592,7 @@ func TestIndependentWorkflowSeatsAndCursorMode(t *testing.T) {
 }
 
 func TestAllGroupsCanPrefillBeforeAssignmentsExist(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	for _, key := range []Key{{ProjectLead, None, ComplexityNone}, {Builder, "backend", Low}, {TestWriter, Any, Medium}, {Reviewer, Any, High}, {GitMessages, None, ComplexityNone}} {
 		ladder, _, err := l.Prefill(request(l, key))
@@ -584,6 +603,7 @@ func TestAllGroupsCanPrefillBeforeAssignmentsExist(t *testing.T) {
 }
 
 func TestFailedPairRetainsTestRefusal(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	build := request(l, Key{Builder, "backend", Low})
 	tests := request(l, Key{TestWriter, "backend", Low})
@@ -598,6 +618,7 @@ func TestFailedPairRetainsTestRefusal(t *testing.T) {
 }
 
 func TestLargeInventoryRetainsEveryRungReason(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, key)
@@ -623,6 +644,7 @@ func TestLargeInventoryRetainsEveryRungReason(t *testing.T) {
 }
 
 func TestShippedResolutionUsesProjectedSeed(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	key := Key{ProjectLead, None, ComplexityNone}
 	req := request(l, key)
@@ -634,6 +656,7 @@ func TestShippedResolutionUsesProjectedSeed(t *testing.T) {
 }
 
 func TestSettingsProjectionUsesConfiguredRunModes(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := request(l, Key{ProjectLead, None, ComplexityNone})
 	req.Inventory[0].RunMode = "interactive"
@@ -656,6 +679,7 @@ func TestSettingsProjectionUsesConfiguredRunModes(t *testing.T) {
 }
 
 func TestConfiguredNativeModeCannotSilentlyBecomeACP(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	req := request(l, Key{Kind: ProjectLead, Area: None, Complexity: ComplexityNone})
 	req.RunMode = ""
@@ -675,6 +699,7 @@ func TestConfiguredNativeModeCannotSilentlyBecomeACP(t *testing.T) {
 }
 
 func TestBuilderEffortCounterpart(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	build := request(l, Key{Builder, "backend", Medium})
 	tests := request(l, Key{TestWriter, "backend", Medium})
@@ -732,6 +757,7 @@ func TestBuilderEffortCounterpart(t *testing.T) {
 }
 
 func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
+	t.Parallel()
 	l := shipped(t)
 	lead := Key{ProjectLead, "backend", ComplexityNone}
 	planning := Key{Builder, "planning", High}

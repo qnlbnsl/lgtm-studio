@@ -31,6 +31,7 @@ func (w *chatWrites) SetAgentReadUp(_ context.Context, _ *store.Tx, repositoryID
 }
 
 func TestRepositoryChatTools(t *testing.T) {
+	t.Parallel()
 	f := newToolsFixture(t, "teams_chat_tools", &fakeWorkers{})
 	writes := &chatWrites{}
 	f.part.SetRepositoryChats(writes)

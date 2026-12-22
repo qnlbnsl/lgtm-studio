@@ -12,6 +12,7 @@ import (
 )
 
 func TestLateToolResultPreservesActiveTurnSilence(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	id := recordsID(t)
 	f.apply(t, f.machine, toolOutput(id, "Check", 1, linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS))
@@ -53,6 +54,7 @@ SELECT EXISTS (
 }
 
 func TestStallWatchRespectsOpenAndRecentlyClosedQuestions(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	installStallWatch(t, f, mockStallWatch(nil))
 	worker := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_BUILDER)
@@ -77,6 +79,7 @@ func TestStallWatchRespectsOpenAndRecentlyClosedQuestions(t *testing.T) {
 }
 
 func TestQueuedTurnSilenceStartsAtDispatch(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)

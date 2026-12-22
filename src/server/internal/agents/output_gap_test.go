@@ -12,6 +12,7 @@ import (
 // TestToolOutputOneGapNotePerCall checks that a lost piece of a tool's whole output adds one
 // note that output is missing, however many later pieces of the same call arrive.
 func TestToolOutputOneGapNotePerCall(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	piece := strings.Repeat("x", 10)
 	for _, itemID := range []string{recordsID(t), recordsID(t)} {

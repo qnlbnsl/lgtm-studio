@@ -10,6 +10,7 @@ import (
 
 // Rule 10: a document that sets a reserved key is refused, and the refusal names the key's path.
 func TestReservedKeysAreRefusedByPath(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ harness, document, path string }{
 		{HarnessClaude, `{"model":"x"}`, "model"},
 		{HarnessClaude, `{"syncClaudeAiSkills":true}`, "syncClaudeAiSkills"},
@@ -50,6 +51,7 @@ func TestReservedKeysAreRefusedByPath(t *testing.T) {
 
 // Rules 4, 5, 5a, 5b and 15c: shapes, bounds and the place of a secret's reference.
 func TestDocumentsAndReferencesAreChecked(t *testing.T) {
+	t.Parallel()
 	known := map[string]bool{"API_TOKEN": true}
 	refused := []struct{ harness, document, part string }{
 		{HarnessClaude, `[1]`, "JSON object"},
@@ -76,6 +78,7 @@ func TestDocumentsAndReferencesAreChecked(t *testing.T) {
 
 // Rule 6: the bounds of a skill.
 func TestSkillsAreChecked(t *testing.T) {
+	t.Parallel()
 	good := func() *lgtmv1.Skill {
 		return &lgtmv1.Skill{Name: "lint-go", Text: "---\nname: lint-go\ndescription: \"Lints Go.\"\n---\nRun it.\n",
 			Files: []*lgtmv1.SkillFile{{Path: "scripts/run.sh", Content: []byte("x"), Program: true}, {Path: "references/a.md"}}}

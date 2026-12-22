@@ -33,6 +33,7 @@ const outcomeMissing = linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_MISSING
 // while the list still ends, runs without a second fetch or a second prepare, and its folder is
 // gone when it ends (rules 44 and 52).
 func TestListerKeepsItsFolderForItsPart(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\necho ran \"$1\" >> \"$RUN_LOG\"\nexit 0\n"})
 	state := t.TempDir()
 	rec := newRecorder()
@@ -106,6 +107,7 @@ func TestListerKeepsItsFolderForItsPart(t *testing.T) {
 // did not print, an item of a whole command other than the suite, and a Go test that its package
 // does not hold (rule 52).
 func TestMissingItems(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\nexit 0\n"})
 	rec := newRecorder()
 	r := fixtureRunner(t, t.TempDir(), source, rec, nil)
@@ -176,6 +178,7 @@ const outcomeBeside = linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILS_BESIDE_OTHE
 // that passes alone ends as failing beside other tests, and keeps the output of its failure. A
 // part that the server marks as a solo rerun runs its items one at a time (rule 56).
 func TestSoloRerun(t *testing.T) {
+	t.Parallel()
 	script := `#!/bin/sh
 echo "$1" >> "$RUN_LOG"
 case "$1" in

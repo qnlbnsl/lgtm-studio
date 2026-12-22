@@ -15,7 +15,9 @@ import (
 // to signal such a group with EPERM. Each case starts a real child in its own
 // group, so the decision meets the real census of the platform.
 func TestGuardSignalZombieGroup(t *testing.T) {
+	// Serial. This case changes the shared guardKill setting.
 	t.Run("a refusal for a group of zombies counts as gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, true)
 		stubGuardKill(t, true, unix.EPERM)
 		if err := group.signal(unix.SIGKILL); err != nil {
@@ -26,6 +28,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	// The decision signals again until the kill limit of five seconds passes,
 	// so this case takes that long.
 	t.Run("a refusal for a group with a live member does not count as gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, false)
 		stubGuardKill(t, true, unix.EPERM)
 		if err := group.signal(unix.SIGKILL); !errors.Is(err, errGuardUnproved) {
@@ -36,6 +39,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	// macOS also refuses while the last member is exiting, before the census
 	// sees it as a zombie.
 	t.Run("a refusal for an exiting member counts as gone once it is a zombie", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, false)
 		stubGuardKill(t, true, unix.EPERM)
 		// The child dies at the second refusal, so the first census surely finds it live.
@@ -58,6 +62,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	})
 
 	t.Run("another error for a group of zombies does not count as gone", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, true)
 		stubGuardKill(t, true, unix.EINVAL)
 		if err := group.signal(unix.SIGKILL); !errors.Is(err, errGuardUnproved) {
@@ -66,6 +71,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	})
 
 	t.Run("a refusal stays a failure where the kernel signals zombies", func(t *testing.T) {
+		// Serial. This case changes the shared guardKill setting.
 		group := startSignalTestGroup(t, true)
 		stubGuardKill(t, false, unix.EPERM)
 		if err := group.signal(unix.SIGKILL); !errors.Is(err, errGuardUnproved) {
@@ -74,6 +80,7 @@ func TestGuardSignalZombieGroup(t *testing.T) {
 	})
 
 	t.Run("the kernel's own answer for a group of zombies counts as gone", func(t *testing.T) {
+		// Serial. This case sends real signals to a zombie process group.
 		group := startSignalTestGroup(t, true)
 		if err := group.signal(unix.SIGTERM); err != nil {
 			t.Error("the first signal to a group of zombies did not count as gone")

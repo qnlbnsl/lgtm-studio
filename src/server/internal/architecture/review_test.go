@@ -52,6 +52,7 @@ func (f *fixture) submitReview(agentID string, review *lgtmv1.ArchitectureReview
 }
 
 func TestADesignReviewReadsOnlyTheBlueprintAndIsSavedWithItsVersion(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		f.planBlueprint(breadSpecification, "docs/bakery.md", "", breadBlueprint())
 		version1 := f.state(f.repo).GetBlueprint()
@@ -126,11 +127,18 @@ func TestADesignReviewReadsOnlyTheBlueprintAndIsSavedWithItsVersion(t *testing.T
 			t.Fatalf("After Undo, the review reads as %v, %v.", undone, err)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newPostgresFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newPostgresFixture(t))
+	})
 }
 
 func TestARunningJobRefusesADesignReview(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		if _, err := f.svc.StartArchitectureReview(t.Context(), f.reviewRequest(0)); code(err) != connect.CodeNotFound {
 			t.Fatalf("A review without a blueprint answered %v.", err)
@@ -174,6 +182,12 @@ func TestARunningJobRefusesADesignReview(t *testing.T) {
 			t.Fatalf("A review during an analysis answered %q.", text)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, newFixture(t)) })
-	t.Run("postgres", func(t *testing.T) { test(t, newPostgresFixture(t)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, newFixture(t))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, newPostgresFixture(t))
+	})
 }

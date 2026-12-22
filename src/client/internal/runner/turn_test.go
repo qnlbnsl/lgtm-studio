@@ -23,6 +23,8 @@ const (
 	runnerIgnored     = linkv1.AgentReportReason_AGENT_REPORT_REASON_CANCEL_IGNORED
 )
 
+// Serial: it reopens a runner and recovers it, and recovery must confirm that its process groups
+// exited; a sibling test's fork can hold the group's lease past the recovery wait.
 func TestSprint5TurnCancellation(t *testing.T) {
 	build := buildACPFixture(t)
 	t.Run("withheld later prompt writes zero bytes and keeps the session", func(t *testing.T) {

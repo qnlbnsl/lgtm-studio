@@ -10,6 +10,7 @@ import (
 )
 
 func TestPublicFileListsDispatchInputs(t *testing.T) {
+	t.Parallel()
 	inputs := []*linkv1.DispatchInput{
 		{Name: "channel", Type: "choice", Required: true, Options: []string{"preview", "stable"}},
 		{Name: "dry_run", Type: "boolean", DefaultValue: structpb.NewBoolValue(false)},

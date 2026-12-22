@@ -19,6 +19,7 @@ import (
 )
 
 func TestResumeStartAndCleanup(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	f.service.commands = resumeCommandFixture{f.commands}
 	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
@@ -211,6 +212,7 @@ VALUES ($1, $2, 'start_agent', $3, transaction_timestamp(),
 // A stop that reaches a resumed start before AgentStarted keeps the saved conversation, so the
 // next Resume asks for the same session again (review rv-int, finding 4).
 func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	f.service.commands = resumeCommandFixture{f.commands}
 	lead := f.lead(t, f.connected, "starting", true)
@@ -260,12 +262,14 @@ func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
 }
 
 func TestResumeRetriesOnlyTheUnstartedOwnerOpening(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, state, prefix string }{
 		{"fresh", "starting", initialRecordsGoal + "\n\n"},
 		{"repository", "starting", ""},
 		{"saved", "stopped", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newActionsFixture(t)
 			f.service.commands = resumeCommandFixture{f.commands}
 			lead := f.lead(t, f.connected, tc.state, tc.state == "starting")
@@ -351,6 +355,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND number=$2 AND turn
 }
 
 func TestResumeExcludesStaleOrDeliveredOwnerOpenings(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, change string }{
 		{"different start", "UPDATE thread_items SET start_id=agent_id WHERE agent_id=$1 AND origin='owner'"},
 		{"different sign-in", "UPDATE agents SET sign_in_id=id WHERE id=$1"},
@@ -358,6 +363,7 @@ func TestResumeExcludesStaleOrDeliveredOwnerOpenings(t *testing.T) {
 		{"late run report", "UPDATE agents SET run_id=id WHERE id=$1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newActionsFixture(t)
 			f.service.commands = resumeCommandFixture{f.commands}
 			lead := f.lead(t, f.connected, "stopped", false)

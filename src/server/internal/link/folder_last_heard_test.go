@@ -14,6 +14,7 @@ import (
 // TestFolderReportRefreshesLastHeard holds point 4 of issue 1702. An applied folder report refreshes
 // the time the machine was last heard, as Facts and harness reports do.
 func TestFolderReportRefreshesLastHeard(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "folder report heard")
 	f.approve(t, m.ID)

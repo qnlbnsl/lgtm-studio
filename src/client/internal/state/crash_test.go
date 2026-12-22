@@ -18,6 +18,7 @@ func bigData(b byte) []byte { return bytes.Repeat([]byte{b}, 256*1024) }
 
 // TestHelperStateProcess is the child of the crash tests. It returns at once in a normal run.
 func TestHelperStateProcess(t *testing.T) {
+	// Serial. This case installs a process-wide state hook.
 	mode := os.Getenv("LGTM_TEST_HELPER")
 	if mode == "" {
 		return
@@ -81,9 +82,11 @@ func runCrashChild(t *testing.T, mode, dir, step string) int {
 }
 
 func TestWriteAtomicCrashAtEachStep(t *testing.T) {
+	t.Parallel()
 	for i, step := range crashSteps {
 		placed := i >= 3
 		t.Run("write-"+step, func(t *testing.T) {
+			t.Parallel()
 			dir := newRoot(t)
 			if code := runCrashChild(t, "write", dir, step); code != 86 {
 				t.Fatalf("child exit code %d, want 86 at step %s", code, step)
@@ -99,6 +102,7 @@ func TestWriteAtomicCrashAtEachStep(t *testing.T) {
 			}
 		})
 		t.Run("create-"+step, func(t *testing.T) {
+			t.Parallel()
 			dir := newRoot(t)
 			if code := runCrashChild(t, "create", dir, step); code != 86 {
 				t.Fatalf("child exit code %d, want 86 at step %s", code, step)

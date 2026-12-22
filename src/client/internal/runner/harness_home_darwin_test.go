@@ -11,6 +11,7 @@ import (
 )
 
 func TestNativeProfileHomeInsideSeatbelt(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	folder := filepath.Join(layout.home, "checkout")
 	if err := os.Mkdir(folder, 0700); err != nil {
@@ -47,6 +48,7 @@ func TestNativeProfileHomeInsideSeatbelt(t *testing.T) {
 }
 
 func TestPinnedModuleDirectoryInsideSeatbelt(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	pkg := filepath.Join(layout.state, "adapter", cursorHarness, "release")
 	modules := filepath.Join(pkg, "prebuilds", "darwin-arm64")

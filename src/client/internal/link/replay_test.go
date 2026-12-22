@@ -63,6 +63,7 @@ func nextReplay(t *testing.T, cursor *replay, want uint64) *linkv1.Event {
 }
 
 func TestReplayPreservesSequenceAndCaptureTime(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	reports := []*linkv1.Event{
@@ -117,6 +118,7 @@ func TestReplayPreservesSequenceAndCaptureTime(t *testing.T) {
 }
 
 func TestReplayRejectsUnhandedAcknowledgement(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	for range 3 {
@@ -141,6 +143,7 @@ func TestReplayRejectsUnhandedAcknowledgement(t *testing.T) {
 }
 
 func TestReplayRejectsDamagedPayload(t *testing.T) {
+	t.Parallel()
 	wantEvent := replayFacts(tNow)
 	numbered := proto.CloneOf(wantEvent)
 	numbered.Number = 1
@@ -156,6 +159,7 @@ func TestReplayRejectsDamagedPayload(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			appendLinkFixture(t, store, tc.body)
@@ -179,8 +183,10 @@ func linkRefusal(reason string) error {
 }
 
 func TestReplayResumesAboveFreshWelcomeAfterGap(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range protocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			folder, _ := newState(t)
 			store := mustCreate(t, folder, StoreOptions{})
 			for i := range 4 {
@@ -271,6 +277,7 @@ func TestReplayResumesAboveFreshWelcomeAfterGap(t *testing.T) {
 // A complete inventory must survive the store's size check, restart and replay,
 // including a full list of outstanding requests from every kept agent.
 func TestReplayFullAgentInventory(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	requests := make([]uint64, 16)

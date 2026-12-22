@@ -106,6 +106,7 @@ func (f *planFixture) projectLine(t *testing.T, projectID string) *string {
 // TestPlanLines checks the lines of a repository's plan: their order, their changes, their removal,
 // their limits, and that one repository's line is unknown to another.
 func TestPlanLines(t *testing.T) {
+	t.Parallel()
 	f := newPlanFixture(t)
 	first, err := f.set(t, f.repo, &linkv1.SetPlanGoalRequest{Title: "Build the importer"})
 	if err != nil {
@@ -129,6 +130,7 @@ func TestPlanLines(t *testing.T) {
 	}
 
 	t.Run("ChangeLine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		id, err := f.set(t, f.repo, &linkv1.SetPlanGoalRequest{
 			GoalId: proto.String(first), Title: "Build the importer", State: linkv1.PlanGoalState_PLAN_GOAL_STATE_DONE,
 			Note: proto.String("merged"),
@@ -144,6 +146,7 @@ func TestPlanLines(t *testing.T) {
 	})
 
 	t.Run("RemoveLine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		if err := f.remove(t, f.repo, third); err != nil {
 			t.Fatalf("The removal of a line was refused: %v", err)
 		}
@@ -156,6 +159,7 @@ func TestPlanLines(t *testing.T) {
 	})
 
 	t.Run("OtherRepositoryLineUnknown", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		if _, err := f.set(t, f.other, &linkv1.SetPlanGoalRequest{GoalId: proto.String(second), Title: "Stolen"}); !errors.Is(err, projects.ErrUnknownPlanGoal) {
 			t.Fatalf("A change of another repository's line must be refused, got %v.", err)
 		}
@@ -171,6 +175,7 @@ func TestPlanLines(t *testing.T) {
 	})
 
 	t.Run("Limits", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		for name, msg := range map[string]*linkv1.SetPlanGoalRequest{
 			"empty title":    {Title: ""},
 			"long title":     {Title: strings.Repeat("t", 257)},
@@ -213,6 +218,7 @@ func TestPlanLines(t *testing.T) {
 // project's own repository can be carried, the line shows its newest project, and a removed line
 // leaves its projects without a line.
 func TestPlanProjectLink(t *testing.T) {
+	t.Parallel()
 	f := newPlanFixture(t)
 	open, err := f.set(t, f.repo, &linkv1.SetPlanGoalRequest{Title: "Open work"})
 	if err != nil {
@@ -264,6 +270,7 @@ func TestPlanProjectLink(t *testing.T) {
 // TestPlanOnRepositoriesWatch checks that the repositories watch carries the plan in its snapshot
 // and publishes the repository when its plan changes.
 func TestPlanOnRepositoriesWatch(t *testing.T) {
+	t.Parallel()
 	f := newPlanFixture(t)
 	first, err := f.set(t, f.repo, &linkv1.SetPlanGoalRequest{Title: "First line", Note: proto.String("a note")})
 	if err != nil {

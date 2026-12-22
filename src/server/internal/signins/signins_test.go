@@ -224,6 +224,7 @@ func positions(signIns []*lgtmv1.SignIn) map[string]uint32 {
 // Rules 2, 3, 4, 9 and the bounds of AddSignIn: the token lives only in OpenBao, a name is unique
 // within its harness, a Codex sign-in refuses a token, and a new sign-in goes last.
 func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_add")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 
@@ -305,6 +306,7 @@ func TestAddSignInKeepsTheTokenOnlyInOpenBao(t *testing.T) {
 // Rules 8, 9, 10 and 71 and UpdateSignIn: a move shifts the sign-ins between, a name stays unique,
 // a turned-off sign-in loses its mark for new agents, and an empty model clears it.
 func TestUpdateSignInMovesRenamesAndTurnsOff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_update")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 	a := f.add(t, HarnessClaude, "A", firstToken)
@@ -363,6 +365,7 @@ func TestUpdateSignInMovesRenamesAndTurnsOff(t *testing.T) {
 // Rules 8, 70 and 71: one sign-in of a harness is marked on a machine, and a sign-out removes the
 // token, shows signed out, and drops the mark.
 func TestPreferredMarkAndSignOut(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_sign_out")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 	a := f.add(t, HarnessClaude, "A", firstToken)
@@ -419,6 +422,7 @@ func TestPreferredMarkAndSignOut(t *testing.T) {
 // Rule 12: a removal stops the sign-in's agents first, deletes its secrets from OpenBao, removes
 // its records, and closes the gap in the order.
 func TestRemoveSignInStopsAgentsAndDeletesSecrets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "signins_remove")
 	machine := f.addMachine(t, "studio", HarnessCodex)
 	a := f.add(t, HarnessClaude, "A", firstToken)

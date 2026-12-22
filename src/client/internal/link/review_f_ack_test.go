@@ -12,9 +12,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	firstSent := make(chan struct{})
@@ -120,7 +122,7 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 		_ = r.stopOutage()
 	}()
 
-	receiveWithin(t, firstSent, time.Second, "the first event did not reach the sender")
+	receiveWithin(t, firstSent, testtime.Prompt(t, time.Second), "the first event did not reach the sender")
 	live := r.live
 	arrived := func() interval {
 		store.mu.Lock()
@@ -128,9 +130,9 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 		close(releaseSender)
 		// The owner has passed the reply check once it is blocked reading the
 		// next event. Both replies must arrive before that event is handed off.
-		receiveWithin(t, readTwo, time.Second, "the owner did not start to read the next event")
+		receiveWithin(t, readTwo, testtime.Prompt(t, time.Second), "the owner did not start to read the next event")
 		close(sendReplies)
-		stamp := receiveWithin(t, receipt, time.Second, "the premature acknowledgement was not queued")
+		stamp := receiveWithin(t, receipt, testtime.Prompt(t, time.Second), "the premature acknowledgement was not queued")
 		time.Sleep(time.Millisecond)
 		return stamp
 	}()
@@ -140,7 +142,7 @@ func TestReviewFAckCeilingUsesReceipt(t *testing.T) {
 	case err = <-done:
 	case <-acked:
 		t.Fatal("the owner applied an acknowledgement that arrived before event two was handed off")
-	case <-time.After(time.Second):
+	case <-time.After(testtime.Prompt(t, time.Second)):
 		t.Fatal("the queued acknowledgement did not stop the stream with a protocol error")
 	}
 	if live.replay.ceiling != 2 {

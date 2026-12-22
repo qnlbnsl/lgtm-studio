@@ -27,6 +27,7 @@ import (
 // carries them for the website while its text stays the owner's. A working agent's Steer carries
 // them too. An attachment that a message already named, and more than ten, are refused.
 func TestSendMessageWithAttachments(t *testing.T) {
+	t.Parallel()
 	f := newActionsFixture(t)
 	requireRecordsWrite(t, f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		Migrations(), attachments.Migrations()), "The fixture could not add the Attachments schema.")

@@ -44,6 +44,7 @@ func pendingRecord(t *testing.T, r *Runner, agent, start, checkout string, field
 // After a restart of the machine, a start whose record was pending reports AgentStartFailed with
 // "machine restarted", and a handover whose record was pending reports AgentEnded with it.
 func TestPendingRecordsReportAMachineRestart(t *testing.T) {
+	t.Parallel()
 	root := claimTestRoot(t)
 	folders := map[string]string{}
 	for _, name := range []string{"start", "handover"} {
@@ -81,6 +82,7 @@ func TestPendingRecordsReportAMachineRestart(t *testing.T) {
 // The pending record of a start names the boot of the machine before any process of the start is
 // launched.
 func TestPendingStartRecordNamesTheBoot(t *testing.T) {
+	t.Parallel()
 	f := newKeeperFixture(t, acpAutoScript().turn(runnerGoal).mark("first-read").wait("stay"))
 	boot, err := nativeGuardBoot()
 	if err != nil {

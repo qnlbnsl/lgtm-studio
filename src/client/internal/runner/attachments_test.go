@@ -78,6 +78,7 @@ func requireMode(t *testing.T, path string, want os.FileMode) {
 // <n><extension>, checks its size, digest and type, and fetches again only a file that is missing or
 // that does not match (s2-extras-C2).
 func TestFetchMessageFiles(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := AttachmentsRoot(t.TempDir())
 	list := []*linkv1.MessageAttachment{
@@ -137,8 +138,10 @@ func TestFetchMessageFiles(t *testing.T) {
 		{"another type", html, attachmentOf(4, "a.png", typePNG, linkv1.AttachmentKind_ATTACHMENT_KIND_IMAGE, html)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := AttachmentsRoot(t.TempDir())
 			server := &attachmentServer{files: map[string][]byte{attachmentID(4): tc.served}}
-			err := FetchMessageFiles(ctx, root, attachmentAgent, 9, []*linkv1.MessageAttachment{tc.file}, server.read)
+			err := FetchMessageFiles(t.Context(), root, attachmentAgent, 9, []*linkv1.MessageAttachment{tc.file}, server.read)
 			if err == nil {
 				t.Fatal("a file that does not match its message was taken")
 			}
@@ -153,6 +156,7 @@ func TestFetchMessageFiles(t *testing.T) {
 // name, size, type and path, and one image block for each picture of at most 5 MiB. The check before
 // the write refuses a file that changed after its fetch (s2-extras-C2).
 func TestMessagePromptBlocks(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root := AttachmentsRoot(t.TempDir())
 	large := append(append([]byte(nil), attachmentPNG...), make([]byte, attachmentImageBlockLimit)...)
@@ -230,6 +234,7 @@ func blockTypes(blocks []map[string]string) []string {
 // The sweep at the client's start removes an agent's folder 30 days after its newest file was
 // written, and keeps a folder with a newer file (s2-extras-C2).
 func TestSweepAttachments(t *testing.T) {
+	t.Parallel()
 	root := AttachmentsRoot(t.TempDir())
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	old, recent := now.Add(-31*24*time.Hour), now.Add(-29*24*time.Hour)
@@ -272,6 +277,7 @@ func TestSweepAttachments(t *testing.T) {
 // The agent's folder of attachments is an additional directory of every session that the runner
 // opens, resumes or loads, for both pinned harnesses (s2-extras-C2).
 func TestAttachmentsAdditionalDirectory(t *testing.T) {
+	t.Parallel()
 	const folder = "/state/attachments/" + attachmentAgent
 	for _, harness := range []string{"", codexHarness} {
 		session := &acpSession{harness: harness, setup: acpSessionSetup{Harness: harness, Attachments: folder}}
@@ -293,6 +299,7 @@ func TestAttachmentsAdditionalDirectory(t *testing.T) {
 // pictures, and a file that changed after its fetch fails the prompt before any byte is written
 // (s2-extras-C2).
 func TestAttachmentsReachTheAdapter(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	f := newRunnerFixture(t, build, 1)
 	dir := f.repo(t, "lead")
@@ -345,6 +352,7 @@ func TestAttachmentsReachTheAdapter(t *testing.T) {
 }
 
 func TestDotenvAttachments(t *testing.T) {
+	t.Parallel()
 	if validAttachmentName(".env") || validAttachmentName(".env.prod") || !validAttachmentName(".env.example") {
 		t.Fatal("wrong environment attachment policy")
 	}

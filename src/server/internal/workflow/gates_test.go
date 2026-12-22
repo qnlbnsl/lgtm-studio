@@ -16,6 +16,7 @@ import (
 
 // The shipped build loop sets the gates of sprint B, and its moves back need no gate.
 func TestShippedGates(t *testing.T) {
+	t.Parallel()
 	w := workflow.Shipped().Workflow
 	type move struct {
 		from, to string
@@ -56,6 +57,7 @@ func TestShippedGates(t *testing.T) {
 
 // A file names only the gate words that the server knows, each on a move of its own scope.
 func TestGateWordsOfAFile(t *testing.T) {
+	t.Parallel()
 	base := workflow.Shipped().Workflow
 	moveOf := func(w *webv1.Workflow, from, to string, by webv1.MoveActor) *webv1.WorkflowMove {
 		for _, m := range w.GetMoves() {
@@ -99,6 +101,7 @@ func TestGateWordsOfAFile(t *testing.T) {
 
 // Each gate is met by its own condition, and the server's sentence says which condition holds.
 func TestEvaluateGates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		gate  string
@@ -134,6 +137,7 @@ func TestEvaluateGates(t *testing.T) {
 // The message of a phase holds the phase's name, its steps, the settings, and the moves out of the
 // phase with their gates, within 32 kibibytes.
 func TestStepsMessage(t *testing.T) {
+	t.Parallel()
 	w := workflow.Shipped().Workflow
 	text := workflow.StepsMessage(w, "build", "Sprint 1, Board, entered 4 Build.")
 	lines := strings.Split(text, "\n")
@@ -182,6 +186,7 @@ func TestStepsMessage(t *testing.T) {
 }
 
 func TestExistingImportLeadLeavesSetupToStudio(t *testing.T) {
+	t.Parallel()
 	const old = "Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the approved assets."
 	w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: "import", Name: "Import", Steps: old}}}
 	text := workflow.StepsMessage(w, "import", "Approved.")
@@ -191,6 +196,7 @@ func TestExistingImportLeadLeavesSetupToStudio(t *testing.T) {
 }
 
 func TestKeptImportBaselinePolicy(t *testing.T) {
+	t.Parallel()
 	const old = "Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests."
 	for _, phase := range []string{"define", "import"} {
 		w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: phase, Steps: old}}}

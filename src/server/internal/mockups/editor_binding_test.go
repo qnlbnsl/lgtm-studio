@@ -25,6 +25,7 @@ func (r committedEditorReader) Call(_ context.Context, _ string, req machinecall
 }
 
 func TestEditorReadIdentifiesItsCommittedDesignAndVersion(t *testing.T) {
+	t.Parallel()
 	s := New(Options{Machines: committedEditorReader{t}})
 	handler := s.editorFile(target{repositoryID: "repository"}, editorFile{
 		name: "design/example.fig", commit: "recorded-commit", read: place{machine: "machine", checkout: "checkout"},

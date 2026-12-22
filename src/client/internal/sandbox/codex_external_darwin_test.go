@@ -8,6 +8,7 @@ import (
 
 // This integration check runs the pinned app server without a user session.
 func TestInstalledCodexExternalSandbox(t *testing.T) {
+	// Serial. This test uses the installed Codex adapter cache and the account home.
 	cache := os.Getenv("STUDIO_TEST_CODEX_CACHE")
 	if cache == "" {
 		t.Skip("set STUDIO_TEST_CODEX_CACHE to the pinned Codex adapter directory")

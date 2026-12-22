@@ -14,6 +14,7 @@ import (
 // The owner's commit and update carry the identity of the account that pushes, and an update with
 // removal on leaves the agent credits out of its message (s2-rest-B-C).
 func TestCommitAndUpdateCarryTheIdentity(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	identity := &linkv1.GitIdentity{Name: "Maya Okafor", Email: "1+maya@users.noreply.github.com"}
@@ -51,6 +52,7 @@ func TestCommitAndUpdateCarryTheIdentity(t *testing.T) {
 // TestCommitSignsWithTheMachinesKey checks the decision of 2026-12-07: an identity that asks for
 // signing signs the owner's commit with the machine's key in the state folder.
 func TestCommitSignsWithTheMachinesKey(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen is not installed.")
 	}

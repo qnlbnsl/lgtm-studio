@@ -18,6 +18,7 @@ import (
 )
 
 func TestInstallRepairsBrokenCachedVersion(t *testing.T) {
+	// Serial. A concurrent fork can keep the newly installed executable open for writing during its probe.
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" && runtime.GOARCH != "arm64" {
 		t.Skip("Automatic installation is unavailable on this platform.")
 	}
@@ -85,6 +86,7 @@ func TestInstallRepairsBrokenCachedVersion(t *testing.T) {
 }
 
 func TestInstallCancellationLeavesNoPublishedVersion(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" && runtime.GOARCH != "arm64" {
 		t.Skip("Automatic installation is unavailable on this platform.")
 	}

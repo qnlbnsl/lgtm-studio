@@ -16,6 +16,7 @@ import (
 // the checkout still has the Git identity that the start saw. A changed device number alone does
 // not refuse after a restart of the machine, and still refuses without one.
 func TestReleaseAfterRestartRequiresTheStartsGitIdentity(t *testing.T) {
+	t.Parallel()
 	boot, err := nativeGuardBoot()
 	if err != nil {
 		t.Fatal("could not read the boot of the machine")
@@ -61,6 +62,7 @@ func TestReleaseAfterRestartRequiresTheStartsGitIdentity(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			g := newReleaseGit(t)
 			held, reason, _ := folders.OpenAttached(t.Context(), g.root, attachedTarget(nil))
 			if held == nil || !held.Unborn {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
+	t.Parallel()
 	const agent, start, run = "agent-worker", "start-worker", "run-client"
 	const path = ".github/workflows/check.yml"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
@@ -74,6 +75,7 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 // run_action carries the workflow_dispatch inputs that the agent gives, each as text, a number or
 // true or false, and refuses another shape before the call reaches the server.
 func TestRunActionCarriesDispatchInputs(t *testing.T) {
+	t.Parallel()
 	const commit = "1234567890abcdef1234567890abcdef12345678"
 	request, refusal := toolRequest("run_action", []byte(`{"path":".github/workflows/ci.yml","commit":"`+commit+
 		`","inputs":{"mode":"quick","count":3,"publish":true}}`))

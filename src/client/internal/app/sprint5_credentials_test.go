@@ -26,7 +26,9 @@ const (
 )
 
 func TestSprint5CredentialRefresh(t *testing.T) {
+	t.Parallel()
 	t.Run("rotate pause stop and recover", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, ".credentials.json")
 		common := strings.Join([]string{"planted", "rotation", "fixture", ""}, "-")
@@ -131,6 +133,7 @@ func TestSprint5CredentialRefresh(t *testing.T) {
 	})
 
 	t.Run("keychain only source", func(t *testing.T) {
+		t.Parallel()
 		dir := t.TempDir()
 		path := filepath.Join(dir, ".credentials.json")
 		env := func(key string) string {
@@ -158,6 +161,7 @@ func TestSprint5CredentialRefresh(t *testing.T) {
 	})
 
 	t.Run("malformed expected source", func(t *testing.T) {
+		t.Parallel()
 		path := filepath.Join(t.TempDir(), ".credentials.json")
 		if err := os.WriteFile(path, []byte("{incomplete"), 0o600); err != nil {
 			t.Fatal("could not write the malformed credential fixture")

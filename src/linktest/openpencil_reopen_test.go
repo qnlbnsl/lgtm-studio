@@ -14,6 +14,7 @@ import (
 
 // Starting the client and the stand-in agent can take more than 20 seconds on a loaded host.
 func TestOpenPencilReopensTheSavedCheckoutFile(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_OPENPENCIL_URL", "http://127.0.0.1:1")
 	f := newRestHFixture(t)
 	f.plan(map[linkv1.AgentToolSet][][]sprintSevenAction{

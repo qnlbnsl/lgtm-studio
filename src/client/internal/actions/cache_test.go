@@ -14,6 +14,7 @@ import (
 )
 
 func TestActionCacheCopiesArePrivateAndShareOneFetch(t *testing.T) {
+	t.Parallel()
 	cache := actionCache{root: t.TempDir(), limit: actionCacheLimit}
 	ref := actionRef{"fixture/remote", "v1"}
 	first, second := t.TempDir(), t.TempDir()
@@ -72,6 +73,7 @@ func TestActionCacheCopiesArePrivateAndShareOneFetch(t *testing.T) {
 }
 
 func TestActionCacheEvictsTheLeastRecentlyUsedVersion(t *testing.T) {
+	t.Parallel()
 	scratch := t.TempDir()
 	example := t.TempDir()
 	payload := make([]byte, 64<<10)
@@ -122,6 +124,7 @@ func TestActionCacheEvictsTheLeastRecentlyUsedVersion(t *testing.T) {
 }
 
 func TestActionCacheLeavesFailedAndOversizedDownloadsOut(t *testing.T) {
+	t.Parallel()
 	cache := actionCache{root: t.TempDir(), limit: 1}
 	scratch := t.TempDir()
 	ref := actionRef{"fixture/remote", "v1"}
@@ -152,6 +155,7 @@ func TestActionCacheLeavesFailedAndOversizedDownloadsOut(t *testing.T) {
 }
 
 func TestParseActionRefSelectsLiteralRepositoriesAndVersions(t *testing.T) {
+	t.Parallel()
 	ref, subpath, ok := parseActionRef("fixture/tool/check/linux@release/v1")
 	if !ok || ref != (actionRef{"fixture/tool", "release/v1"}) || subpath != "check/linux" {
 		t.Fatalf("The reference parsed as %v, %q, %t.", ref, subpath, ok)
@@ -170,6 +174,7 @@ func TestParseActionRefSelectsLiteralRepositoriesAndVersions(t *testing.T) {
 // The pinned runner consumes the private, shallow clones on a cold and a warm run. Both runs use
 // one tag in two subdirectories and the same commit by its full identifier.
 func TestActionCacheFeedsThePinnedRunner(t *testing.T) {
+	// Serial. This case changes the process environment.
 	program := pinnedAct(t)
 	remote := t.TempDir()
 	gitCommand(t, remote, "init", "--quiet")

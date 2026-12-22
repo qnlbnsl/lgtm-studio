@@ -31,15 +31,23 @@ func reviewRedraw(t *testing.T, split bool) {
 	}
 }
 
-func TestReviewPartialRedraw(t *testing.T)      { reviewRedraw(t, false) }
-func TestReviewSplitPartialRedraw(t *testing.T) { reviewRedraw(t, true) }
+func TestReviewPartialRedraw(t *testing.T) {
+	t.Parallel()
+	reviewRedraw(t, false)
+}
+func TestReviewSplitPartialRedraw(t *testing.T) {
+	t.Parallel()
+	reviewRedraw(t, true)
+}
 
 func TestReviewOverwrittenTokenAndCopiedLabel(t *testing.T) {
+	t.Parallel()
 	for name, wire := range map[string]string{
 		"overwrite": signInScriptToken[:50] + "\r\x1b[2K" + signInScriptToken + "\r\nStore this token securely.",
 		"Copied":    signInScriptToken + "\r\nCopied\r\nStore this token securely.",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var scanner claudeTokenScanner
 			_, token := scanner.push([]byte(wire), true)
 			if token != signInScriptToken {
@@ -50,6 +58,7 @@ func TestReviewOverwrittenTokenAndCopiedLabel(t *testing.T) {
 }
 
 func TestReviewInterruptedPlainDisplay(t *testing.T) {
+	t.Parallel()
 	var scanner claudeTokenScanner
 	out, token := scanner.push([]byte("\x1b[32m"+signInScriptToken[:50]+"\r\n"), true)
 	if token != "" || strings.Contains(string(out), signInScriptToken[:50]) {
@@ -58,6 +67,7 @@ func TestReviewInterruptedPlainDisplay(t *testing.T) {
 }
 
 func TestClaudeScreenRefusesUnprovableCredentials(t *testing.T) {
+	t.Parallel()
 	for name, wire := range map[string]string{
 		"no completion":         signInScriptToken,
 		"invalid character":     signInScriptToken + "+invalid\r\nStore this token securely.",
@@ -69,6 +79,7 @@ func TestClaudeScreenRefusesUnprovableCredentials(t *testing.T) {
 		"erased prefix":         signInScriptToken[:50] + "\r\x1b[2K" + signInScriptToken[50:] + "\r\nStore this token securely.",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			var s claudeTokenScanner
 			out, token := s.push([]byte(wire), true)
 			if token != "" {
@@ -85,6 +96,7 @@ func TestClaudeScreenRefusesUnprovableCredentials(t *testing.T) {
 }
 
 func TestClaudeScreenNeverRelaysLaterCredentialCopies(t *testing.T) {
+	t.Parallel()
 	var s claudeTokenScanner
 	_, token := s.push([]byte(signInScriptToken+"\r\nStore this token securely."), false)
 	if token != signInScriptToken {
@@ -107,6 +119,7 @@ func TestClaudeScreenNeverRelaysLaterCredentialCopies(t *testing.T) {
 }
 
 func TestClaudeScreenRedrawAndResize(t *testing.T) {
+	t.Parallel()
 	var s claudeTokenScanner
 	wire := strings.Repeat(" ", 35) + signInScriptToken + "\r\nStore this token securely."
 	// The prefix is erased in the same read in which it was first displayed.

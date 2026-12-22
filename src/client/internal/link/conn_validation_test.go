@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenRefusalReasonUsesTrailingMetadata(t *testing.T) {
+	t.Parallel()
 	const key = "Lgtm-Link-Refusal"
 	for _, p := range protocols {
 		for _, tc := range []struct {
@@ -20,6 +21,7 @@ func TestOpenRefusalReasonUsesTrailingMetadata(t *testing.T) {
 			{name: "different leading and trailing reasons", trailingReason: "link_revision_mismatch"},
 		} {
 			t.Run(p.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
 				_, client, server, cred := startScene(t, p, func(s *scene, stream *connect.BidiStream[linkv1.OpenRequest, linkv1.OpenResponse]) error {
 					hello, err := s.readHello(stream)
 					if err != nil {
@@ -58,6 +60,7 @@ func TestOpenRefusalReasonUsesTrailingMetadata(t *testing.T) {
 }
 
 func TestOpenRejectsMalformedWelcomeBeforeRevisionMismatch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		edit func(*linkv1.Welcome)
@@ -84,6 +87,7 @@ func TestOpenRejectsMalformedWelcomeBeforeRevisionMismatch(t *testing.T) {
 }
 
 func TestOpenRejectsNamedWaitingWelcome(t *testing.T) {
+	t.Parallel()
 	w := goodWelcome()
 	w.State.Approval = linkv1.Approval_APPROVAL_WAITING
 	w.ConnectionToken = ""
@@ -93,6 +97,7 @@ func TestOpenRejectsNamedWaitingWelcome(t *testing.T) {
 }
 
 func TestOpenRejectsApprovedWelcomeWithoutToken(t *testing.T) {
+	t.Parallel()
 	w := goodWelcome()
 	w.ConnectionToken = ""
 	if !openRejectsWelcome(t, w) {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 	bolt "go.etcd.io/bbolt"
@@ -28,19 +29,24 @@ func (p machinePushCredential) GetPushToken(_ context.Context, id string) (*link
 }
 
 func TestPushCommandReplaysTheRecordedResult(t *testing.T) {
+	// Serial. This case changes the process environment.
 	testPushCommand(t, 0, false, outcomeDone, linkv1.PushFailureReason_PUSH_FAILURE_REASON_UNSPECIFIED, "")
 }
 
 func TestPushCommandReplaysTypedFailures(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("AppUnauthorized", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, http.StatusUnauthorized, false, outcomeFailed,
 			linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED, "GitHub refused the App of Octo.")
 	})
 	t.Run("AppNotFound", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, http.StatusNotFound, false, outcomeFailed,
 			linkv1.PushFailureReason_PUSH_FAILURE_REASON_GITHUB_APP_REFUSED, "GitHub refused the App of Octo.")
 	})
 	t.Run("Signing", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		testPushCommand(t, 0, true, outcomeFailed, linkv1.PushFailureReason_PUSH_FAILURE_REASON_SIGNING_NEEDS_UNLOCK,
 			"Signing needs the key unlocked on Test machine.")
 	})
@@ -94,7 +100,7 @@ func testPushCommand(t *testing.T, status int, signing bool, outcome linkv1.Comm
 
 	// The store's parent-ownership gate is tested separately. This fixture exercises the command
 	// and its durable receipt against an isolated database even in a user namespace.
-	db, err := bolt.Open(filepath.Join(t.TempDir(), "client.db"), 0o600, nil)
+	db, err := statetest.Bolt(t, filepath.Join(t.TempDir(), "client.db"), bolt.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

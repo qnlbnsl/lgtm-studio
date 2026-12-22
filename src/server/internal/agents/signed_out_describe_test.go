@@ -15,7 +15,9 @@ import (
 // later turn, as signed out, and the server asks that machine to describe the harness again, so
 // that the next description replaces the stale one.
 func TestSignedOutDescribesAgain(t *testing.T) {
+	t.Parallel()
 	t.Run("StartFailed", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		choice := f.saveChoice(t, machine)
@@ -41,6 +43,7 @@ func TestSignedOutDescribesAgain(t *testing.T) {
 	})
 
 	t.Run("TurnEnded", func(t *testing.T) {
+		t.Parallel()
 		f := newSettlementFixture(t)
 		machine := f.machine(t)
 		choice := f.saveChoice(t, machine)
@@ -64,6 +67,7 @@ func requirePendingDescription(t *testing.T, f *leadReportsFixture, choiceID, co
 }
 
 func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine, selected := f.machine(t), recordsID(t)
 	f.saveChoice(t, machine)
@@ -93,6 +97,7 @@ func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
 }
 
 func TestRegistryChatAuthentication(t *testing.T) {
+	t.Parallel()
 	f := newSettlementFixture(t)
 	machine, peer, id := f.machine(t), f.machine(t), recordsID(t)
 	lead := f.lead(t, machine, "working", true)

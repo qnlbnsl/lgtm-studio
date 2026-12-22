@@ -449,6 +449,7 @@ WHERE change = 'saved' AND (topic, scope, key) IN (
 // owner's consent, and not the tool set of a lead (issue 2447). The decision itself is tested in
 // the Agents part and through the assembled application.
 func TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -465,6 +466,7 @@ func TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision(t *testing
 }
 
 func TestCreateProjectAtomicReplay(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -483,6 +485,7 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 	f.requireCommit(t, before, original, msg, key, createName, folder)
 
 	t.Run("MultibyteNameAndExplicitPermission", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		repo := seedSprintFiveRepository(t, f.observer)
 		folder := f.addFolder(t, f.machine, repo, "/work/multibyte", nil)
 		msg := createProjectRequest(f.machine, repo)
@@ -544,6 +547,7 @@ func TestCreateProjectAtomicReplay(t *testing.T) {
 }
 
 func TestCreateProjectRollbackAfterLead(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -581,6 +585,7 @@ $$;`)
 		{"RetryableRollback", "40001", "", "The database was busy, and the request was rolled back.", connect.CodeAborted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			execProjectMigrationSQL(t, f.observer, `
 CREATE TRIGGER project_test_fail_start BEFORE INSERT ON link_commands
     FOR EACH ROW EXECUTE FUNCTION project_test_fail_start('`+tc.sqlState+`')`)
@@ -602,12 +607,14 @@ CREATE TRIGGER project_test_fail_start BEFORE INSERT ON link_commands
 }
 
 func TestCreateProjectPreconditions(t *testing.T) {
+	t.Parallel()
 	t.Run("MalformedInputs", testCreateProjectMalformedInputs)
 	t.Run("SelectionAndAdmission", testCreateProjectSelectionAndAdmission)
 	t.Run("ValidBoundariesAndPermissions", testCreateProjectValidBoundaries)
 }
 
 func testCreateProjectMalformedInputs(t *testing.T) {
+	t.Parallel()
 	// Malformed requests must be refused before Projects needs a database.
 	service := projects.NewService(nil, nil, nil, nil, nil, t.Context())
 	valid := createProjectRequest("019ae900-0000-7aba-8000-000000000001", "019ae900-0000-7aba-8000-000000000002")
@@ -642,6 +649,7 @@ func testCreateProjectMalformedInputs(t *testing.T) {
 		{"UnknownPermission", func(m *webv1.CreateProjectRequest) { m.PermissionLevel = new(webv1.PermissionLevel(99)) }, createInvalidChoice},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			msg := proto.CloneOf(valid)
 			tc.change(msg)
 			requireOperationRefusal(t, runCreateProject(t.Context(), service, msg, "validation-fixture"), connect.CodeInvalidArgument, tc.want)
@@ -661,6 +669,7 @@ func testCreateProjectMalformedInputs(t *testing.T) {
 		{"MalformedKey", []string{"fixture\xff"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			requireOperationRefusal(t, runCreateProject(t.Context(), service, proto.CloneOf(valid), tc.keys...),
 				connect.CodeInvalidArgument, operationInvalidKey)
 		})
@@ -668,6 +677,7 @@ func testCreateProjectMalformedInputs(t *testing.T) {
 }
 
 func testCreateProjectSelectionAndAdmission(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	f := newCreateProjectFixture(t, base)
 	repo := seedSprintFiveRepository(t, f.observer)
@@ -683,41 +693,50 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 	}
 
 	t.Run("MissingMachineBeforeRepository", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		refuse(t, createProjectRequest(missing, missing), connect.CodeNotFound, operationUnknown)
 	})
 	t.Run("MissingRepositoryBeforeApproval", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		refuse(t, createProjectRequest(f.machine, missing), connect.CodeNotFound, createNoRepository)
 	})
 	t.Run("UnapprovedBeforeStartGate", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.commands.currentInventory = false
 		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
 	})
 	base.approve(t)
 	t.Run("OfflineBeforeStartGate", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		online := f.commands.state
 		f.commands.state = link.NewState(f.db, f.registry, link.NewHub())
 		defer func() { f.commands.state = online }()
 		refuse(t, valid, connect.CodeUnavailable, operationUnavailable)
 	})
 	t.Run("MissingInventoryBeforeFolder", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		refuse(t, valid, connect.CodeUnavailable, createStartGate)
 	})
 	t.Run("StaleInventoryBeforeFolder", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.applyLimit(t, f.machine, 1)
 		refuse(t, valid, connect.CodeUnavailable, createStartGate)
 	})
 	f.commands.currentInventory = true
 	t.Run("StartGateOfAnotherMachine", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.commands.readyMachine = missing
 		defer func() { f.commands.readyMachine = f.machine }()
 		refuse(t, valid, connect.CodeUnavailable, createStartGate)
 	})
 	t.Run("UnknownStartCleanupBeforeFolder", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.commands.cleanupPending = true
 		defer func() { f.commands.cleanupPending = false }()
 		refuse(t, valid, connect.CodeUnavailable, createStartGate)
 	})
 	t.Run("FolderOnAnotherMachineDoesNotQualify", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.addFolder(t, missing, repo, "/work/other-machine", new("other-machine-commit"))
 		f.applyLimit(t, f.machine, 0)
 		defer f.applyLimit(t, f.machine, 1)
@@ -740,6 +759,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		{"OversizedFirstCommit", lower.path, new(strings.Repeat("c", 129))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			const update = "UPDATE repository_folders SET resolved_path = $2, first_commit = $3 WHERE id = $1"
 			execProjectMigrationSQL(t, f.observer, update, lower.id, tc.path, tc.commit)
 			defer execProjectMigrationSQL(t, f.observer, update, lower.id, lower.path, lower.commit)
@@ -748,6 +768,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 	}
 	// From stage 1 only a repository project reserves its folder, so only it is refused a held one.
 	t.Run("HeldFirstFolderBeforeCapacity", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.applyLimit(t, f.machine, 0)
 		holder := projectMigrationID(t)
 		execProjectMigrationSQL(t, f.observer, "UPDATE repository_folders SET held_by_agent_id = $2 WHERE id = $1", lower.id, holder)
@@ -760,35 +781,42 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 	unsupported := proto.CloneOf(valid)
 	unsupported.Harness = "unknown"
 	t.Run("MissingCapacityBeforeHarness", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		execProjectMigrationSQL(t, f.observer, "UPDATE machines SET facts = NULL WHERE id = $1", f.machine)
 		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)
 	})
 	t.Run("ZeroCapacityBeforeHarness", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.applyLimit(t, f.machine, 0)
 		refuse(t, unsupported, connect.CodeResourceExhausted, createCapacity)
 	})
 	f.applyLimit(t, f.machine, 1)
 	t.Run("UnsupportedHarnessBeforeUnavailableChoice", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.agents.rejectChoices = true
 		defer func() { f.agents.rejectChoices = false }()
 		refuse(t, unsupported, connect.CodeFailedPrecondition, createHarness)
 	})
 	t.Run("UnavailableHarnessDescription", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.agents.rejectChoices = true
 		defer func() { f.agents.rejectChoices = false }()
 		refuse(t, valid, connect.CodeFailedPrecondition, createChoice)
 	})
 	t.Run("UnavailableModel", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := proto.CloneOf(valid)
 		msg.ModelId = new("unavailable-model")
 		refuse(t, msg, connect.CodeFailedPrecondition, createChoice)
 	})
 	t.Run("UnavailableEffortForDefaultModel", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		msg := proto.CloneOf(valid)
 		msg.EffortId = new("unavailable-effort")
 		refuse(t, msg, connect.CodeFailedPrecondition, createChoice)
 	})
 	t.Run("MissingReadFailsClosed", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		// The embedded interface intentionally exposes only the original two methods.
 		commands := struct{ projects.CommandLink }{f.commands}
 		before := f.snapshot(t)
@@ -799,6 +827,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		f.requireUnchanged(t, before)
 	})
 	t.Run("EnqueueReadinessClosesAfterPreflight", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		var reached atomic.Bool
 		f.commands.closedEnqueue = &reached
 		defer func() { f.commands.closedEnqueue = nil }()
@@ -808,6 +837,7 @@ func testCreateProjectSelectionAndAdmission(t *testing.T) {
 		}
 	})
 	t.Run("AppliedLimitAbove64", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		f.applyLimit(t, f.machine, 65)
 		defer f.applyLimit(t, f.machine, 1)
 		execProjectMigrationSQL(t, f.observer, `
@@ -821,6 +851,7 @@ FROM generate_series(1, 64) AS n`, f.machine, int32(webv1.AgentState_AGENT_STATE
 		refuse(t, valid, connect.CodeResourceExhausted, createCapacity)
 	})
 	t.Run("FinalLeadCountsUntilRelease", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		holder := projectMigrationID(t)
 		execProjectMigrationSQL(t, f.observer, `
 INSERT INTO project_test_leads (id, machine_id, agent, state, holds_folder, created_at)
@@ -837,6 +868,7 @@ VALUES ($1, $2, ''::bytea, $3, true, transaction_timestamp())`,
 }
 
 func testCreateProjectValidBoundaries(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -851,6 +883,7 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 	s := f.projectService(t, f.db, f.commands)
 	for i, level := range levels {
 		t.Run(level.String(), func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			repo := seedSprintFiveRepository(t, f.observer)
 			msg := createProjectRequest(f.machine, repo)
 			msg.PermissionLevel = new(level)
@@ -872,6 +905,7 @@ func testCreateProjectValidBoundaries(t *testing.T) {
 	}
 	for _, harness := range []string{"antigravity", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			repo := seedSprintFiveRepository(t, f.observer)
 			msg := createProjectRequest(f.machine, repo)
 			msg.Harness = harness
@@ -899,6 +933,7 @@ func awaitCreateProjectBoundary[V any](t *testing.T, task *storetest.Task[operat
 }
 
 func TestCreateProjectMachineLock(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		different bool
@@ -910,6 +945,7 @@ func TestCreateProjectMachineLock(t *testing.T) {
 		{"DifferentRepositoriesOneSlot", true, connect.CodeResourceExhausted, createCapacity},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			base := newOperationFixture(t)
 			base.approve(t)
 			f := newCreateProjectFixture(t, base)
@@ -980,6 +1016,7 @@ func TestCreateProjectMachineLock(t *testing.T) {
 }
 
 func TestCreateProjectCheckoutEvidence(t *testing.T) {
+	t.Parallel()
 	report := newReportFixture(t, reportControls{})
 	f := newCreateProjectFixture(t, report.operationFixture)
 	service := f.projectService(t, f.db, f.commands)
@@ -996,6 +1033,7 @@ func TestCreateProjectCheckoutEvidence(t *testing.T) {
 		{"Absent", "checkout-evidence-absent", "/work/unborn-origin", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			if repository != nil {
 				peer := report.registerPeer(t, "Checkout evidence machine "+tc.name)
 				report.open(t, peer, 0)
@@ -1040,6 +1078,7 @@ func (c *createProjectCommitBarrier) Read(buffer []byte) (int, error) {
 }
 
 func TestCreateProjectUnconfirmedCommit(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -1090,6 +1129,7 @@ func TestCreateProjectUnconfirmedCommit(t *testing.T) {
 }
 
 func TestCreateProjectStartsWithResolvedEffort(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -1113,6 +1153,7 @@ SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = 
 // TestCreateProjectLeadLevelFromSettings checks that a request that names no level gives the lead
 // the lead level of the owner's permission settings, and that a named level wins over it.
 func TestCreateProjectLeadLevelFromSettings(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -1229,6 +1270,7 @@ SELECT c.payload FROM link_commands c JOIN project_test_leads a ON a.start_id = 
 // the owner's goal. The lead's first thread item holds the goal, and the steps with the phase's
 // name apart from it (issue 1967).
 func TestCreateProjectEntersFirstPhase(t *testing.T) {
+	t.Parallel()
 	const steps = "The project entered 1 Define."
 	f, s, repo, stages := firstPhaseFixture(t, steps)
 	request := createProjectRequest(f.machine, repo)
@@ -1251,6 +1293,7 @@ func TestCreateProjectEntersFirstPhase(t *testing.T) {
 // Issue 1894, review round 1, finding 8. A start that is refused after the entry into the first
 // phase never reports a queued start, so the Board records no change for it.
 func TestCreateProjectRefusedStartReportsNoQueuedStart(t *testing.T) {
+	t.Parallel()
 	f, s, repo, stages := firstPhaseFixture(t, "The project entered 1 Define.")
 	f.agents.rejectChoices = true
 	if result := runCreateProject(t.Context(), s, createProjectRequest(f.machine, repo), "refused-start"); result.err == nil {
@@ -1265,6 +1308,7 @@ func TestCreateProjectRefusedStartReportsNoQueuedStart(t *testing.T) {
 // goal whose input fits the limit of a start's goal is accepted, and a goal one byte longer is
 // refused as a goal over its limit.
 func TestCreateProjectRefusesAGoalWithoutRoomForTheSteps(t *testing.T) {
+	t.Parallel()
 	steps := "The project entered 1 Define.\n\nThe steps of 1 Define:\n" + strings.Repeat("s", 1000)
 	f, s, repo, _ := firstPhaseFixture(t, steps)
 	largest := strings.Repeat("g", 32_768-len(steps)-2)
@@ -1284,6 +1328,7 @@ func TestCreateProjectRefusesAGoalWithoutRoomForTheSteps(t *testing.T) {
 // Issue 1894, review round 1, finding 4. A repository project enters its first phase too, and its
 // agent hears its own goal alone, which for a set-up is the inspection of the new checkout.
 func TestCreateRepositoryProjectKeepsItsGoalAlone(t *testing.T) {
+	t.Parallel()
 	f, s, repo, stages := firstPhaseFixture(t, "The project entered 1 Define.")
 	request := createProjectRequest(f.machine, repo)
 	request.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
@@ -1301,6 +1346,7 @@ func TestCreateRepositoryProjectKeepsItsGoalAlone(t *testing.T) {
 // statement, whether the request names the level or the settings' lead level gives it, and nothing
 // is stored. The rule never gives the lead another level. Claude Code still starts at that level.
 func TestCreateProjectRefusesALevelThatTheHarnessDoesNotOffer(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)

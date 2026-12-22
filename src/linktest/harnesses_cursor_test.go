@@ -185,7 +185,7 @@ func newCursorFixture(t *testing.T, plan func(*linkv1.StartAgent) [][]sprintSeve
 	waitForClient(t, f.page, m.id, webv1.ClientState_CLIENT_STATE_ONLINE)
 	f.repo = m.addRepository(t)
 	waitFor(t, filesWait, "the Cursor stand-in in machine inventory", func() bool {
-		rows, _ := snapshot(t.Context(), f.page)
+		rows, _ := snapshot(t, f.page)
 		for _, row := range rows {
 			if row.GetId() == m.id && slices.ContainsFunc(row.GetHarnesses(), func(h *webv1.InstalledHarness) bool {
 				return h.GetHarness() == "cursor" && h.GetVersion() == cursorVersion
@@ -262,7 +262,7 @@ func (f *cursorFixture) waitChoices(t *testing.T, signInID string) *webv1.Harnes
 	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&webv1.ScanClientHarnessesRequest{Id: id})); err != nil {
 		t.Fatalf("The Cursor harness scan could not be requested (%s).", connect.CodeOf(err))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), filesWait)
+	ctx, cancel := fixtureContext(t, filesWait)
 	defer cancel()
 	watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 	if err != nil {
@@ -332,6 +332,7 @@ func (f *cursorFixture) createProject(t *testing.T, goal string, level webv1.Per
 // TestCursorPairedFastModels tests the recorded opening choices, their New Project
 // menu, and the server's refusal to start a lead on a hidden model.
 func TestCursorPairedFastModels(t *testing.T) {
+	t.Parallel()
 	f := newCursorFixture(t, nil)
 	description := f.addKey(t)
 	if description.GetAdapterVersion() != cursorVersion || len(description.GetDefaultModelEfforts()) != 0 {
@@ -421,6 +422,7 @@ try {
 
 // This check starts a browser and runs a guarded terminal plus a guarded lead.
 func TestCursorPairedKeyAndTerminal(t *testing.T) {
+	t.Parallel()
 	f := newCursorFixture(t, nil)
 	f.browser(t, "Add a Cursor key and run agent login from the terminal", `
   await page.goto('/#/harnesses');
@@ -457,7 +459,7 @@ func TestCursorPairedKeyAndTerminal(t *testing.T) {
 `, "CURSOR_FIXTURE_KEY="+cursorKey)
 
 	var terminalID string
-	for _, record := range signInsOf(t.Context(), f.signIns) {
+	for _, record := range signInsOf(t, f.signIns) {
 		switch record.GetName() {
 		case "Cursor fixture terminal":
 			terminalID = record.GetId()
@@ -523,6 +525,7 @@ WHERE sign_in_id = $1 AND machine_id = $2 AND has_session`, terminalID, f.machin
 	f.requireNoSecret(t, cursorKey, []*signInMachine{f.machine}, lead)
 	// Rule 17 calls for this assertion once the preflight confirms the actual setting.
 	t.Run("UsageStatistics", func(t *testing.T) {
+		// Serial. The parent holds the Cursor server slot through this check.
 		t.Skip("The Cursor preflight has no confirmed usage statistics setting for the pinned build.")
 	})
 }
@@ -561,6 +564,7 @@ func cursorQuestion(method, result, params string) sprintSevenAction {
 
 // This check starts a browser and changes four levels on a living lead after two turns.
 func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
+	t.Parallel()
 	f := newCursorFixture(t, func(_ *linkv1.StartAgent) [][]sprintSevenAction {
 		return [][]sprintSevenAction{{
 			cursorQuestion("cursor/ask_question", "answer.json", `{
@@ -688,6 +692,7 @@ func TestCursorPairedQuestionsPlansAndLevels(t *testing.T) {
 // The review scenario starts a lead, a builder and a reviewer on the real client.
 // The owner prepares one committed change and sets the sprint's review rule.
 func TestCursorPairedReviewerVendor(t *testing.T) {
+	t.Parallel()
 	tool := func(name, result, file string) sprintSevenAction {
 		return sevenCall(sprintSevenCall{Server: "stand-in-cursor-tool", Tool: name, Result: result, ArgumentsFile: file})
 	}
@@ -806,6 +811,7 @@ func TestCursorPairedReviewerVendor(t *testing.T) {
 
 // This fixture check runs only the stand-in, with no client, server or browser.
 func TestCursorStandInTerminal(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	home := t.TempDir()
 	xdg := filepath.Join(home, "xdg")
@@ -832,6 +838,7 @@ func TestCursorStandInTerminal(t *testing.T) {
 }
 
 func TestCursorStandInRecording(t *testing.T) {
+	t.Parallel()
 	recording := readCursorRecording(t)
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	cfg := sprintSevenConfig{Turns: [][]sprintSevenAction{{sevenText(recording.endText)}}}

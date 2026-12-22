@@ -92,6 +92,7 @@ func appendUnrelatedWatchChanges(t *testing.T, s *store.Store) {
 }
 
 func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		code connect.Code
@@ -100,6 +101,7 @@ func TestWatchClientsTerminalWriteDeadline(t *testing.T) {
 		{"lagging feed", connect.CodeAborted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newClientsWatchFixture(t)
 			initial := f.create(t, strings.Repeat("x", 60))[0]
 			head, err := f.store.Snapshot(t.Context(), func(context.Context, *store.ReadTx) error { return nil })

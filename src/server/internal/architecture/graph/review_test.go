@@ -35,6 +35,7 @@ func problemFields(problems []Problem) []string {
 }
 
 func TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames(t *testing.T) {
+	t.Parallel()
 	problems, saved := CheckReview(blueprintPlan(), reviewOf())
 	if len(problems) > 0 || saved == nil {
 		t.Fatalf("A sound review was refused: %v", problems)
@@ -59,6 +60,7 @@ func TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames(t *testing.T) 
 }
 
 func TestAReviewFindingThatNamesNoPlannedPartIsRefusedByItsField(t *testing.T) {
+	t.Parallel()
 	bad := reviewOf()
 	bad.Summary = " "
 	bad.Findings[0].ItemId = "server/orders.go"

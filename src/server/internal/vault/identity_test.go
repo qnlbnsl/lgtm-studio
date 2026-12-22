@@ -16,8 +16,10 @@ import (
 )
 
 func TestLinkIdentityRefusesReplacement(t *testing.T) {
+	t.Parallel()
 	t.Run("migration", testIdentityMigration)
 	t.Run("initialization_disabled", func(t *testing.T) {
+		t.Parallel()
 		s := newVaultStore(t)
 		state := &persistedKey{seed: fixtureSeed, version: 1}
 		wire := startWireVault(t, nil, state.key)
@@ -26,6 +28,7 @@ func TestLinkIdentityRefusesReplacement(t *testing.T) {
 		assertMethods(t, wire.calls())
 	})
 	t.Run("pin_read_fails", func(t *testing.T) {
+		t.Parallel()
 		s := migrated.NewStore(t, "public")
 		state := &persistedKey{seed: fixtureSeed, version: 1}
 		wire := startWireVault(t, nil, state.key)
@@ -42,6 +45,7 @@ func TestLinkIdentityRefusesReplacement(t *testing.T) {
 		{name: "absence"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			s, observer := pinDatabase(t)
 			state := &persistedKey{seed: fixtureSeed, version: 7}
 			wire := startWireVault(t, nil, state.key)
@@ -98,6 +102,7 @@ func pinDatabase(t *testing.T) (*store.Store, *pgx.Conn) {
 }
 
 func testIdentityMigration(t *testing.T) {
+	t.Parallel()
 	s, observer := pinDatabase(t)
 	if err := s.Migrate(t.Context(), vault.Migrations()); err != nil {
 		t.Fatalf("Reapplying the vault migration failed. %v", err)
@@ -127,6 +132,7 @@ ORDER BY ordinal_position`)
 		{name: "nonhex_fingerprint", singleton: true, fingerprint: "g" + fingerprint(fixtureSeed)[1:]},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			// Serial. The cases share a database observer connection.
 			_, err := observer.Exec(t.Context(), insert, scenario.singleton, scenario.fingerprint)
 			assertSQLState(t, err, "23514")
 		})
@@ -160,6 +166,7 @@ func assertPin(t *testing.T, observer *pgx.Conn, want string) {
 }
 
 func testInterruptedFirstPin(t *testing.T) {
+	t.Parallel()
 	s, observer := pinDatabase(t)
 	state := &persistedKey{}
 	wire := startWireVault(t, nil, state.key)

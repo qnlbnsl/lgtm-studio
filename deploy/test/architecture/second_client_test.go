@@ -36,6 +36,7 @@ const secondName = "Second machine"
 //
 // It runs inside deploy/test/with-postgres.sh, and skips without it.
 func TestArchitectureSecondClient(t *testing.T) {
+	// Serial. The stacks share the Git command log installed by TestMain.
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
 		t.Skip("Run inside deploy/test/with-postgres.sh, which starts the disposable PostgreSQL of the dedicated profile.")
 	}

@@ -64,6 +64,7 @@ func movingScan(revision string, later bool) *linkv1.ArchitectureScan {
 }
 
 func TestARefreshKeepsDescriptionsOfRenamedFilesAndMovedRoutes(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, aRefreshKeepsDescriptionsOfRenamedFilesAndMovedRoutes)
 }
 

@@ -13,6 +13,7 @@ import (
 )
 
 func TestPinnedActUsesCommitTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	program := pinnedAct(t)
 	workspace, repo, _ := fixture(t)
 	home := devtest.ToolDir(t)
@@ -61,14 +62,14 @@ jobs:
 	search := "PATH=" + filepath.Join(versions, "v24.14.0", "bin") + ":/usr/bin:/bin"
 	r.opts.Env = []string{search, "HOME=" + home}
 	rec := newRecorder()
-	req := approvedRun(t, testRunID, repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
+	req := approvedRun(t, newActionRunID(), repo, gitCommand(t, repo, "rev-parse", "HEAD"), file)
 	if got := r.Run(req, rec.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %v", got)
 	}
 	if ended := rec.wait(t, 30*time.Second); ended.GetOutcome() != linkv1.RunState_RUN_STATE_PASSED {
 		t.Fatalf("end = %v", ended)
 	}
-	if log := readStepLog(t, r, testRunID, 0, 0); !strings.Contains(log, "tools v26.13.0 12.16.1") {
+	if log := readStepLog(t, r, req.RunId, 0, 0); !strings.Contains(log, "tools v26.13.0 12.16.1") {
 		t.Fatalf("step log = %q", log)
 	}
 	if r.opts.Env[0] != search {
@@ -77,6 +78,7 @@ jobs:
 }
 
 func TestActionMissingToolBeforeToken(t *testing.T) {
+	// Serial. This case changes the process environment.
 	workspace, repo, _ := fixture(t)
 	t.Setenv("HOME", t.TempDir())
 	if err := os.WriteFile(filepath.Join(repo, ".nvmrc"), []byte("999.0.0"), 0o600); err != nil {

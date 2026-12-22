@@ -8,6 +8,7 @@ import (
 )
 
 func TestInventoryProposal(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		inv            Inventory
@@ -33,6 +34,7 @@ func TestInventoryProposal(t *testing.T) {
 }
 
 func TestSetupProblemRequiresConclusiveRead(t *testing.T) {
+	t.Parallel()
 	const (
 		missing = web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING
 		valid   = web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID

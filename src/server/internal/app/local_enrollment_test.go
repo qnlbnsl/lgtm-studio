@@ -18,6 +18,7 @@ import (
 )
 
 func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	cfg := localConfig(t)
 	// The desktop serves the website on a different port from the machine link.
 	cfg.PublicURL = "http://" + testAddress(t)

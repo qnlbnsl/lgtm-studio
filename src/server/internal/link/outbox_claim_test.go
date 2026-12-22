@@ -88,6 +88,7 @@ func claimAt(t *testing.T, f *presenceFixture, machine, stream string, cursor *c
 }
 
 func TestClaimRaisesAttemptOncePerStream(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "claim attempts")
 	f.approve(t, m.ID)
@@ -122,8 +123,10 @@ func TestClaimRaisesAttemptOncePerStream(t *testing.T) {
 type claimCommitKey struct{}
 
 func TestClaimCommitsBeforeReturn(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"release", "rollback", "lost reply"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			atCommit := make(chan uint32, 1)
 			arrived := make(chan struct{}, 1)
 			hold, resume := storetest.Signal(t)
@@ -233,7 +236,9 @@ func claimGate[V, R any](t *testing.T, task *storetest.Task[R], event <-chan V, 
 }
 
 func TestClaimOrder(t *testing.T) {
+	t.Parallel()
 	t.Run("sequence cutoff and approval transition", func(t *testing.T) {
+		t.Parallel()
 		f := newPresenceFixture(t, nil)
 		m := f.machine(t, bytes.Repeat([]byte{1}, 32), "waiting claim")
 		a := f.admit(t, m.ID, 1)
@@ -266,6 +271,7 @@ func TestClaimOrder(t *testing.T) {
 
 	for _, settle := range []string{"result", "cutoff and heartbeat"} {
 		t.Run(settle, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{1}, 32), "scan deferral")
 			f.approve(t, m.ID)
@@ -316,6 +322,7 @@ type observedClaimPage struct {
 }
 
 func TestClaimBoundsIneligiblePrefix(t *testing.T) {
+	t.Parallel()
 	const pages = 3
 	var queries []observedClaimPage
 	f := newPresenceFixture(t, func(cfg *pgxpool.Config) {

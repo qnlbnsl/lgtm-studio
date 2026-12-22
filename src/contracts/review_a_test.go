@@ -6,6 +6,7 @@ import (
 )
 
 func TestWelcomeHistoryReconciliationIsWritten(t *testing.T) {
+	t.Parallel()
 	events := readLines(t, "events.proto")
 	header := normalize(commentBefore(t, events, "syntax ="))
 	requireWrittenRules(t, "events.proto", header, [][2]string{
@@ -42,6 +43,7 @@ func TestWelcomeHistoryReconciliationIsWritten(t *testing.T) {
 }
 
 func TestLatestRunIsReadyAtAdmissionAndCallsBackOnlyOnce(t *testing.T) {
+	t.Parallel()
 	open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))
 	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
 		{"the latest admitted run is ready at admission at or above its boundary minus one",
@@ -52,6 +54,7 @@ func TestLatestRunIsReadyAtAdmissionAndCallsBackOnlyOnce(t *testing.T) {
 }
 
 func TestRemovalEndsReplayingStreamWithoutSendingACommand(t *testing.T) {
+	t.Parallel()
 	open := normalize(commentBefore(t, readLines(t, "link.proto"), "rpc Open("))
 	requireWrittenRules(t, "LinkService.Open", open, [][2]string{
 		{"removal ends a stream that is still replaying with the existing refusal and without a command",

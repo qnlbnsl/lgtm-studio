@@ -20,6 +20,7 @@ var errFixtureReportCallback = store.NewDomainError("The fixture report callback
 // mark, the part's own write, the machine's record, the connection flags and the feed stay as they
 // were. The same event then applies once the callback succeeds. A report observer fails the same way.
 func TestReportCallbackFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	harnessVersion := "1.0.0"
 	for _, tc := range []struct {
 		name     string
@@ -50,6 +51,7 @@ func TestReportCallbackFailureRollsBack(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newPresenceFixture(t, nil)
 			m := f.machine(t, bytes.Repeat([]byte{7}, 32), "failing report callback")
 			f.approve(t, m.ID)

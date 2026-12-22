@@ -230,7 +230,9 @@ func stateCommitPID(t *testing.T, g *stateCommitGate, task *storetest.Task[error
 }
 
 func TestApproveQueuesStateAtomically(t *testing.T) {
+	t.Parallel()
 	t.Run("enqueue and projection failures", func(t *testing.T) {
+		t.Parallel()
 		f := newStateCommandsFixture(t, nil)
 		id := f.join(t, f.issue(t, false))
 		before := f.digest(t)
@@ -248,6 +250,7 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 	})
 
 	t.Run("rejected real commit", func(t *testing.T) {
+		t.Parallel()
 		gate := newStateCommitGate(t)
 		f := newStateCommandsFixture(t, gate)
 		id := f.join(t, f.issue(t, false))
@@ -275,6 +278,7 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 	})
 
 	t.Run("lost reply replays after rename and removal", func(t *testing.T) {
+		t.Parallel()
 		f := newStateCommandsFixture(t, nil)
 		id := f.join(t, f.issue(t, false))
 		f.admit(t, id, 1)
@@ -330,7 +334,9 @@ func TestApproveQueuesStateAtomically(t *testing.T) {
 }
 
 func TestRenameQueuesStateOnce(t *testing.T) {
+	t.Parallel()
 	t.Run("changed unchanged and replayed names", func(t *testing.T) {
+		t.Parallel()
 		f := newStateCommandsFixture(t, nil)
 		id := f.join(t, f.issue(t, false))
 		if _, err := f.approveNamed(t, f.old, id, "Original station", "legacy-approval"); err != nil {
@@ -379,6 +385,7 @@ func TestRenameQueuesStateOnce(t *testing.T) {
 	})
 
 	t.Run("waiting missing and failed queue", func(t *testing.T) {
+		t.Parallel()
 		f := newStateCommandsFixture(t, nil)
 		id := f.join(t, f.issue(t, false))
 		before := f.digest(t)
@@ -399,6 +406,7 @@ func TestRenameQueuesStateOnce(t *testing.T) {
 	})
 
 	t.Run("rename waits for approval", func(t *testing.T) {
+		t.Parallel()
 		gate := newStateCommitGate(t)
 		f := newStateCommandsFixture(t, gate)
 		id := f.join(t, f.issue(t, false))

@@ -22,6 +22,7 @@ func testSandboxProgram(t *testing.T) string {
 }
 
 func TestCIIsolation(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	source := packSource(t, map[string]string{"check.sh": `#!/bin/sh
 set -eu
@@ -92,6 +93,7 @@ esac
 }
 
 func TestCIIsolationRequired(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
 	r := testRunner(t, t.TempDir(), source, rec, nil)
@@ -107,12 +109,14 @@ func TestCIIsolationRequired(t *testing.T) {
 }
 
 func TestJobFolderMustBeNew(t *testing.T) {
+	t.Parallel()
 	if _, err := newPartFolders(t.TempDir()); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("A job could reuse an existing folder: %v", err)
 	}
 }
 
 func TestCIIsolationTools(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	folders, err := newPartFolders(filepath.Join(state, "tests", "parts", newID()))
 	if err != nil {
@@ -140,6 +144,7 @@ func TestCIIsolationTools(t *testing.T) {
 			continue
 		}
 		t.Run(tool.name, func(t *testing.T) {
+			// Serial. The cases share the parent fixture (env, folders).
 			result := launch.run(t.Context(), process{argv: append([]string{tool.program}, tool.args...), dir: folders.source, env: env, limit: 30 * time.Second})
 			if result.failed() {
 				t.Errorf("The installed tool did not run in the job: %s %v", result.output, result.err)
@@ -149,6 +154,7 @@ func TestCIIsolationTools(t *testing.T) {
 }
 
 func TestPlaywrightReportStaysInJob(t *testing.T) {
+	t.Parallel()
 	folders, err := newPartFolders(filepath.Join(t.TempDir(), "job"))
 	if err != nil {
 		t.Fatal(err)

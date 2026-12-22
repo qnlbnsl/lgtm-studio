@@ -23,6 +23,7 @@ import (
 
 // J1 checks the sandbox, two owner decisions, and a separate owner attachment in one worker session.
 func TestStageTwoRestJ1PersonalFile(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	// The isolation fixture adds the system directories to the client's scan path.
 	for _, dir := range []string{"/usr/bin", "/bin"} {
@@ -63,7 +64,7 @@ func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 	}
 	main := checkouts.Msg.GetCheckouts()[0].GetRef()
 	waitFor(t, 5*time.Second, "the sandboxed client's Files service", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := fixtureContext(t, time.Second)
 		defer cancel()
 		_, err := files.ListFolder(ctx, connect.NewRequest(&webv1.ListFolderRequest{Checkout: main}))
 		return err == nil
@@ -181,6 +182,7 @@ func TestStageTwoRestJ1PersonalFile(t *testing.T) {
 
 // J2 checks real Git, the client's scratch sweep, and the owner's archive interface.
 func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	const (
 		task    = "Write scratch fixtures."
@@ -317,6 +319,7 @@ func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 
 // J3 checks repository-wide labels and the command on a later Welcome from another real client.
 func TestStageTwoRestJ3LabelsAcrossCheckouts(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	const path, task = "subfolder/tracked", "Use a separate worker checkout."
 	f.setPlan(func(_ int, id string, start *linkv1.StartAgent) sprintSevenConfig {

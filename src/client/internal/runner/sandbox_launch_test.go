@@ -64,6 +64,7 @@ func testSandboxProgram(t *testing.T) string {
 // bus and passes SSH_AUTH_SOCK only as a declared pair. Linux gets /tmp. On macOS, the Seatbelt
 // command sets the agent home and the start's temporary folder later, under rules 42 and 43.
 func TestSandboxedLaunchEnvironment(t *testing.T) {
+	t.Parallel()
 	source := []string{
 		"PATH=/usr/bin:/bin", "HOME=/home/owner", "TMPDIR=/home/owner/tmp", "TMP=/var/tmp", "TEMP=/x",
 		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
@@ -111,6 +112,7 @@ func TestSandboxedLaunchEnvironment(t *testing.T) {
 // below "Full access" fails where Codex's own sandbox does not nest (rule 27). A start that may run
 // carries the sandbox, whose program is a member of the launch (rule 4).
 func TestIsolationRefusesStarts(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	program := filepath.Join(layout.root, "bwrap")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
@@ -192,6 +194,7 @@ func TestIsolationRefusesStarts(t *testing.T) {
 // confine, and Facts carries the state (rules 34 and 35). A stand-in for tests reports "Works"
 // without a program and adds no sandbox to a launch.
 func TestIsolationProbeStates(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the Linux probe")
 	}
@@ -235,6 +238,7 @@ func TestIsolationProbeStates(t *testing.T) {
 
 // The Git settings file holds the owner's user.name and user.email and nothing else.
 func TestSandboxGitConfigFile(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git on this machine")
@@ -272,6 +276,7 @@ func TestSandboxGitConfigFile(t *testing.T) {
 // The Git folder of a worktree is shown only when the worktree and its common Git folder name each
 // other. A .git file that the agent rewrote to name another folder shows none.
 func TestSandboxGitFolderIsTrusted(t *testing.T) {
+	t.Parallel()
 	layout := newSandboxTestLayout(t)
 	common := filepath.Join(layout.home, "repo", ".git")
 	private := filepath.Join(common, "worktrees", "w1")
@@ -311,6 +316,7 @@ func TestSandboxGitFolderIsTrusted(t *testing.T) {
 // is the start's own, and the start's temporary folder is gone after the guard proved the end
 // (rule 23).
 func TestSandboxedLaunchThroughTheGuard(t *testing.T) {
+	// Serial. Bubblewrap discovery reads the account's shared adapter cache.
 	program := testSandboxProgram(t)
 	build := buildACPFixture(t)
 	layout := newSandboxTestLayout(t)
@@ -398,6 +404,7 @@ echo done
 }
 
 func TestAccountCheckWaitsForFirstIsolationProbe(t *testing.T) {
+	t.Parallel()
 	dir, err := os.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

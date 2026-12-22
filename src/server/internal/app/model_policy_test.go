@@ -15,6 +15,7 @@ import (
 )
 
 func TestModelsSettingsMountedAndAuthenticated(t *testing.T) {
+	t.Parallel()
 	cfg, _ := appConfig(t)
 	started(t, launchApp(t, cfg, testBudgets(), io.Discard))
 	client := appClient(t)
@@ -57,6 +58,7 @@ func TestModelsSettingsMountedAndAuthenticated(t *testing.T) {
 }
 
 func TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	machine, _, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
 	request.Goal = "Keep the refused launch history."
@@ -88,6 +90,7 @@ func TestRefusedPublicProjectStartKeepsFailureHistoryWithoutPartialWork(t *testi
 }
 
 func TestGovernedPublicStartUsesConfiguredNativeMode(t *testing.T) {
+	t.Parallel()
 	f := startProjectApp(t)
 	machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
 	request.Goal = "Start the governed native lead."
@@ -127,6 +130,7 @@ func TestGovernedPublicStartUsesConfiguredNativeMode(t *testing.T) {
 }
 
 func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, version, model string
 		native, ok           bool
@@ -137,6 +141,7 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 		{"unknown alias version", "unknown", "opus", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := startProjectApp(t)
 			machine, peer, request := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_WORK)
 			request.Goal = "Start the Claude-only lead without saved model defaults."
@@ -221,8 +226,10 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 }
 
 func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []webv1.ProjectKind{webv1.ProjectKind_PROJECT_KIND_WORK, webv1.ProjectKind_PROJECT_KIND_REPOSITORY} {
 		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
 			f := startProjectApp(t)
 			machine, peer, req := prepareAppLead(t, f, kind)
 			id, err := store.NewID()
@@ -260,8 +267,15 @@ func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
 }
 
 func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
-	t.Run("governed", func(t *testing.T) { testAdvertisedModel(t, false) })
-	t.Run("new adapter and model", func(t *testing.T) { testAdvertisedModel(t, true) })
+	t.Parallel()
+	t.Run("governed", func(t *testing.T) {
+		t.Parallel()
+		testAdvertisedModel(t, false)
+	})
+	t.Run("new adapter and model", func(t *testing.T) {
+		t.Parallel()
+		testAdvertisedModel(t, true)
+	})
 }
 
 func testAdvertisedModel(t *testing.T, dynamic bool) {

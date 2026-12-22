@@ -20,7 +20,9 @@ import (
 var revisionTwoRunID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func TestRevisionTwoRunAnnouncement(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	t.Run("retained events, retries and restart", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			payload := fixtureFactsPayload(t, "retained")
@@ -103,6 +105,7 @@ func TestRevisionTwoRunAnnouncement(t *testing.T) {
 	})
 
 	t.Run("two runs at the same empty boundary", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t)
@@ -146,9 +149,11 @@ func requireRevisionTwoAnnouncement(t *testing.T, f *runPeerFixture, leg *wireLe
 }
 
 func TestRevisionTwoWaitingPrefix(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	window := revisionTwoEventWindow(t)
 
 	t.Run("full window slides by one", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			payload := fixtureFactsPayload(t, "retained")
@@ -187,6 +192,7 @@ func TestRevisionTwoWaitingPrefix(t *testing.T) {
 	})
 
 	t.Run("empty history", func(t *testing.T) {
+		// Serial. This case changes the shared newRunLinkClient setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t)
@@ -207,6 +213,7 @@ func TestRevisionTwoWaitingPrefix(t *testing.T) {
 	})
 
 	t.Run("same run resumes from the new Welcome mark", func(t *testing.T) {
+		// Serial. This case changes the shared commit setting.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			payload := fixtureFactsPayload(t, "retained")

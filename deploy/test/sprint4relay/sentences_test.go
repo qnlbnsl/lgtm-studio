@@ -11,6 +11,7 @@ import (
 // The relay passes on the fixed sentences that the server's link sends now, and replaces any other
 // text with its own sentence.
 func TestSprintFourRelayPassesTheServerSentences(t *testing.T) {
+	t.Parallel()
 	for _, sentence := range []string{
 		"The server cannot reach its database.",
 		"The server speaks revision 5 of the link.",

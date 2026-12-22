@@ -10,6 +10,7 @@ import (
 // stream, so the sign-in terminal, a harness install and an owner's terminal show their output
 // only when it carries these three procedures as well as the watches.
 func TestSharedStreamCarriesTheFollows(t *testing.T) {
+	t.Parallel()
 	for _, procedure := range []string{
 		lgtmv1connect.SignInServiceFollowSignInOutputProcedure,
 		lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure,

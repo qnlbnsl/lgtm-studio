@@ -74,7 +74,7 @@ func newSprintEightFixture(t *testing.T) *sprintEightFixture {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "a signed-in description of Codex", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.sprintSixFixture.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -227,7 +227,7 @@ func startSprintEightDriver(t *testing.T, standIn string, config sprintSevenConf
 		_ = d.stdin.Close()
 		select {
 		case <-d.done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(fixtureWait(t, 10*time.Second)):
 			t.Error("The stand-in did not exit when its input closed.")
 		}
 		cancel()
@@ -239,6 +239,7 @@ func startSprintEightDriver(t *testing.T, standIn string, config sprintSevenConf
 // TestSprintEightStandIn proves the stand-in's Codex frames, so that a paired check that fails names
 // the product and not the stand-in. It needs no database.
 func TestSprintEightStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{
 		{Call: &sprintSevenCall{Tool: "echo", Arguments: map[string]any{"x": "one"}, Result: "refused"}},

@@ -32,6 +32,7 @@ func (f *fakeActionRunner) Cancel(cancel *linkv1.CancelActionRun) linkv1.Command
 // The shape of RunAction and CancelActionRun is checked, and each reaches the runner of actions; a
 // client without one answers them unsupported (stage 2, part 9, sprint F).
 func TestActionCommandsReachTheRunner(t *testing.T) {
+	t.Parallel()
 	commit := strings.Repeat("a", 40)
 	run := func(change func(*linkv1.RunAction)) *linkv1.Command {
 		request := &linkv1.RunAction{RunId: testActionRunID, CheckoutPath: "/work/repo", Commit: commit,
@@ -83,6 +84,7 @@ func TestActionCommandsReachTheRunner(t *testing.T) {
 // The names of a run's plan and the texts of its failed tests leave the machine masked, a report
 // that breaks its rules is refused, and a numbered report is valid on replay.
 func TestActionReportsAreScreened(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("sk-action-secret-value")
 	event := func(report any) *linkv1.Event {

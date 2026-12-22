@@ -24,9 +24,11 @@ var stageOneFiles = [][2]string{
 
 // TestStageOneMatchesItsDescriptions holds the contract of stage 1 to its description files.
 func TestStageOneMatchesItsDescriptions(t *testing.T) {
+	t.Parallel()
 	matchDescription(t, "testdata/golden/link-stage-1.txt")
 	for _, pair := range stageOneFiles {
 		t.Run(pair[1], func(t *testing.T) {
+			t.Parallel()
 			golden := filepath.Join("testdata", "golden", pair[1]+".txt")
 			matchDescription(t, golden)
 			raw, err := os.ReadFile(golden)
@@ -68,6 +70,7 @@ func TestStageOneMatchesItsDescriptions(t *testing.T) {
 // outside the link: every declaration, field and value except a zero value has a comment of at
 // least three words above it.
 func TestStageOneRulesAreWritten(t *testing.T) {
+	t.Parallel()
 	for _, pair := range stageOneFiles {
 		raw, err := os.ReadFile(filepath.Join("proto", pair[0]))
 		if err != nil {
@@ -97,6 +100,7 @@ func TestStageOneRulesAreWritten(t *testing.T) {
 // TestKeeperKeepsItsFixedNumbers pins what every version of the keeper protocol keeps: the first
 // frame of each side at its number with the version in field 1, and EndNow at its number.
 func TestKeeperKeepsItsFixedNumbers(t *testing.T) {
+	t.Parallel()
 	frame := (&keeperv1.KeeperFrame{}).ProtoReflect().Descriptor().Fields()
 	for number, name := range map[protoreflect.FieldNumber]protoreflect.Name{1: "attach", 2: "attached", 3: "end_now"} {
 		if f := frame.ByNumber(number); f == nil || f.Name() != name {

@@ -58,6 +58,7 @@ func (f *fixture) roundTask(sprint string) (*linkv1.AddTasksResult, error) {
 }
 
 func TestOwnerHarnessDefaultRoundsHaveNoReviewerAuthority(t *testing.T) {
+	t.Parallel()
 	f := newPolicyFixture(t)
 	f.write("Use the owner's harness default", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE agents SET owner_harness_default=true, model_id=NULL, effort_id=NULL WHERE id=$1", lead)
@@ -92,6 +93,7 @@ VALUES ('other-lead', 'p1', 'm1', 'Other lead', 'lead', 'claude', 'working', tru
 }
 
 func TestGovernedRoundRequiresActiveAssignment(t *testing.T) {
+	t.Parallel()
 	f := newPolicyFixture(t)
 	sprint := f.plan()
 	requireRefusal := func() {

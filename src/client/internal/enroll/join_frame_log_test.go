@@ -13,6 +13,7 @@ import (
 )
 
 func TestJoinFrameDebugDoesNotLogCredentials(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	const childOrigin = "LGTM_TEST_JOIN_FRAME_DEBUG_ORIGIN"
 	if url := os.Getenv(childOrigin); url != "" {
 		useFakeClock(t)

@@ -13,6 +13,7 @@ import (
 )
 
 func TestObservedOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		raw    string
 		clicks int
@@ -37,8 +38,10 @@ func TestObservedOutcome(t *testing.T) {
 }
 
 func TestReviewObservations(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"postgres", "sqlite"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			var db *store.Store
 			var err error
@@ -118,6 +121,7 @@ func TestReviewObservations(t *testing.T) {
 }
 
 func TestPreviewOutcome(t *testing.T) {
+	t.Parallel()
 	const click = `{"before":{"elements":2,"text":"Open"},"completed":1,"after":{"elements":3,"text":"Dialog"},"consoleError":true,`
 	const media = `{"before":{"elements":2,"media":{"kind":"canvas","pixels":"abcdef1234567890"}}}`
 	const approved = "No console errors. Blocked autofocusing on a <input> element in a cross-origin subframe does not count as a console error."

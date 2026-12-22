@@ -36,6 +36,7 @@ func manyWaitingWorkers() []agents.Worker {
 // TestWorkerListFitsTheLink checks review finding 3 of issue 1904: the reply of list_workers stays
 // under the Link's bound however many requests wait.
 func TestWorkerListFitsTheLink(t *testing.T) {
+	t.Parallel()
 	reply := &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: workerList(manyWaitingWorkers())}}
 	if size := proto.Size(reply); size > linkReplyLimit {
 		t.Fatalf("The reply of list_workers is %d bytes, above the Link's bound of %d.", size, linkReplyLimit)
@@ -46,6 +47,7 @@ func TestWorkerListFitsTheLink(t *testing.T) {
 // rounds, the oldest of each worker before the second of any, at most 16 of one worker, and counts
 // for each worker the requests that it leaves out.
 func TestWorkerListCountsWhatItLeavesOut(t *testing.T) {
+	t.Parallel()
 	workers := manyWaitingWorkers()
 	list := workerList(workers)
 	most, least := 0, workerRequestsEach

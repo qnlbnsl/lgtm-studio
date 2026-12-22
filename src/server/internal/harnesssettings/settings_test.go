@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckSettings(t *testing.T) {
+	t.Parallel()
 	settings := &webv1.HarnessSettings{
 		LeadHarness: proto.String("codex"), LeadModelId: proto.String("named"),
 		Harnesses: []*webv1.HarnessDefault{{Harness: "codex", EffortId: proto.String("high")}},

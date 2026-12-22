@@ -19,6 +19,7 @@ import (
 // still posts to its team. The owner turns the switch off, and the worker reaches the team again.
 // A deleted team refuses the switch.
 func TestNeedToKnow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	(&wakeRecorder{}).install(f)
 	f.write("The stand-in columns could not be added", func(ctx context.Context, tx *store.Tx) error {

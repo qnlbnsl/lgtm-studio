@@ -21,6 +21,7 @@ import (
 // answered as not yet possible, which the client tries again. After the inventory, a start that
 // still names another run is refused for good.
 func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
+	t.Parallel()
 	f, client, token, run, machineID := toolFixture(t, PartHooks{})
 	if run == revisionFourRun {
 		t.Fatal("The fixture's older run equals the admitted run.")
@@ -89,6 +90,7 @@ func toolFixture(t *testing.T, hooks PartHooks) (*handshakeFixture, linkv1connec
 }
 
 func TestBrowserPreviewReleasesMachineBeforeInspection(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 	inspect := func(ctx context.Context, tx *store.Tx, id string, msg *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {

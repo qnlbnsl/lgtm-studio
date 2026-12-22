@@ -10,18 +10,20 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
 )
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "folder-init" {
 		os.Exit(InitRepositoryMain())
 	}
-	os.Exit(m.Run())
+	os.Exit(testgit.WithEmptyHome(m.Run))
 }
 
 func newMakeRepositoryFixture(t *testing.T) (checkoutFixture, string, RepositoryOptions) {
 	t.Helper()
 	f := newCheckoutFixture(t)
+	useCheckoutHome(t, f)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(key, "GIT_") {

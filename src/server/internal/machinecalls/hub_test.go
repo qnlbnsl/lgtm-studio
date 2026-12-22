@@ -123,6 +123,7 @@ func readCall(path string) *linkv1.MachineCall {
 // A read gets its reply first, then its bytes. The machine may send 8 chunks before the server
 // credits any, and the server credits what it received, so a file of 10 chunks arrives whole.
 func TestCallReadsBytesWithCredit(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	stream, _, _ := serveStream(t, hub, "m1")
 	out := startCall(hub, t.Context(), "m1", Request{Call: readCall("a.txt"), Download: 1 << 20})
@@ -168,6 +169,7 @@ func TestCallReadsBytesWithCredit(t *testing.T) {
 // A write sends at most 8 chunks before the machine credits more, then its end, and the machine
 // replies after the last byte.
 func TestCallWritesBytesOnlyWithCredit(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	stream, _, _ := serveStream(t, hub, "m1")
 	upload := bytes.Repeat([]byte("x"), 10*ChunkBytes)
@@ -205,6 +207,7 @@ func TestCallWritesBytesOnlyWithCredit(t *testing.T) {
 // A machine has at most one service stream. A newer one ends the older one with `aborted`, and a
 // call that the older one carried fails with "The machine is not connected."
 func TestNewerStreamEndsOlder(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	older, olderDone, _ := serveStream(t, hub, "m1")
 	out := startCall(hub, t.Context(), "m1", Request{Call: readCall("a.txt"), Download: 1 << 20})
@@ -232,6 +235,7 @@ func TestNewerStreamEndsOlder(t *testing.T) {
 
 // A lost stream fails its calls, and a machine without a stream refuses a call at once.
 func TestLostStreamFailsCalls(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	wantCode(t, waitCall(t, startCall(hub, t.Context(), "m1", Request{Call: readCall("a.txt")})).err,
 		connect.CodeUnavailable, "The machine is not connected.")
@@ -252,6 +256,7 @@ func TestLostStreamFailsCalls(t *testing.T) {
 
 // A call without a reply fails after the reply limit with "The machine did not answer in time."
 func TestCallWithoutReplyTimesOut(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{Reply: 100 * time.Millisecond})
 	stream, _, _ := serveStream(t, hub, "m1")
 	out := startCall(hub, t.Context(), "m1", Request{Call: readCall("a.txt")})
@@ -261,6 +266,7 @@ func TestCallWithoutReplyTimesOut(t *testing.T) {
 
 // A machine has at most 64 open calls. The 65th is refused with "The machine is busy."
 func TestSixtyFifthCallIsRefused(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{})
 	stream, _, _ := serveStream(t, hub, "m1")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -278,6 +284,7 @@ func TestSixtyFifthCallIsRefused(t *testing.T) {
 }
 
 func TestChatPromotionWaitsPastOrdinaryReplyLimit(t *testing.T) {
+	t.Parallel()
 	hub := NewHub(Limits{Reply: 10 * time.Millisecond})
 	stream, _, _ := serveStream(t, hub, "m1")
 	call := &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_StageChatPromotion{

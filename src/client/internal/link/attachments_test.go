@@ -44,6 +44,7 @@ func attachedSteer(n int, turn, item uint64, text string, files ...*linkv1.Messa
 // together, each with its identifier, name, type, kind and digest; with files its text may be blank
 // (s2-extras-C2).
 func TestMessageAttachmentBounds(t *testing.T) {
+	t.Parallel()
 	const mib = 1 << 20
 	many := func(count int, size uint64) []*linkv1.MessageAttachment {
 		var files []*linkv1.MessageAttachment
@@ -118,6 +119,7 @@ func (f *fakeAttachmentServer) ReadAttachment(_ context.Context, request *connec
 // ReadAttachment is a call beside the stream with its own client, whose read limit takes a part of
 // 1 MiB; the caller refuses a larger part and a request that breaks a value rule (s2-extras-C2).
 func TestReadAttachmentCall(t *testing.T) {
+	// Serial. This case changes the shared newAttachmentLinkClient setting.
 	fake := &fakeAttachmentServer{data: bytes.Repeat([]byte{7}, 1<<20)}
 	previous, previousAttachments := newCallLinkClient, newAttachmentLinkClient
 	newCallLinkClient = func(enroll.Server) (linkv1connect.LinkServiceClient, func(), error) {
@@ -225,7 +227,9 @@ func (f *messageFixture) fetchStarted(t *testing.T, cmd *linkv1.Command) {
 // message of the agent waits behind it. A failed fetch fails the message without a hand-over, and a
 // cancellation of the message's own turn ends its fetch (s2-extras-C2).
 func TestFetchBeforeHandOver(t *testing.T) {
+	t.Parallel()
 	t.Run("a message waits for its files and the next message waits for it", func(t *testing.T) {
+		t.Parallel()
 		f := newMessageFixture(t)
 		prompt := attachedPrompt(11, 2, "Look.", linkAttachment(0, 10))
 		steer := attachedSteer(12, 2, 3, "And then.")
@@ -245,6 +249,7 @@ func TestFetchBeforeHandOver(t *testing.T) {
 	})
 
 	t.Run("a failed fetch fails the message", func(t *testing.T) {
+		t.Parallel()
 		f := newMessageFixture(t)
 		prompt := attachedPrompt(21, 2, "Look.", linkAttachment(0, 10))
 		requireContinues(t, f.commandFixture, prompt)
@@ -257,6 +262,7 @@ func TestFetchBeforeHandOver(t *testing.T) {
 	})
 
 	t.Run("a cancellation of the message's turn ends its fetch", func(t *testing.T) {
+		t.Parallel()
 		f := newMessageFixture(t)
 		prompt := attachedPrompt(31, 2, "Look.", linkAttachment(0, 10))
 		requireContinues(t, f.commandFixture, prompt)

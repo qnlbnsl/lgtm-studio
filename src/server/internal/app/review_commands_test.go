@@ -37,6 +37,7 @@ import (
 )
 
 func TestServerPeriodicCommandSweep(t *testing.T) {
+	t.Parallel()
 	fixture := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, obs := fixtureLinkConfig(t, fixture)
 	machine := joinAppLink(t, fixture, fixture.Clients(t), "periodic sweep")
@@ -69,6 +70,7 @@ func TestServerPeriodicCommandSweep(t *testing.T) {
 }
 
 func TestServerStopsWithCommandFlushAndSweepHeld(t *testing.T) {
+	t.Parallel()
 	fixture := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, obs := fixtureLinkConfig(t, fixture)
 	owner := fixture.Clients(t)
@@ -182,6 +184,7 @@ func TestServerStopsWithCommandFlushAndSweepHeld(t *testing.T) {
 }
 
 func TestServerRestartsAfterInterruptedCommandMigration(t *testing.T) {
+	t.Parallel()
 	fixture := servertest.Start(t, servertest.Options{Password: machinesFixturePassword})
 	cfg, _ := fixtureLinkConfig(t, fixture)
 	fixture.Stop(t)

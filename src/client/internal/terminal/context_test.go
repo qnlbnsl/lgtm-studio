@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qnlbnsl/lgtm-studio/src/internal/testgit"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 )
 
 type shellReport struct {
@@ -23,8 +24,10 @@ type shellReport struct {
 }
 
 func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
+	t.Parallel()
 	for _, shell := range []string{"bash", "zsh", "sh"} {
 		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
 			bin, err := exec.LookPath(shell)
 			if err != nil {
 				t.Skipf("%s is unavailable", shell)
@@ -72,13 +75,10 @@ func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
 			manager := NewManager(Options{StateDir: t.TempDir(), Helper: helper, Env: []string{
 				"SHELL=" + bin, "HOME=" + home, "PATH=" + home + ":" + os.Getenv("PATH"), "PS1=fixture-prompt> ",
 			}})
-			closeAll(t, manager, "context")
-			a, err := manager.Open(t.Context(), "context", folder, 80, 24)
-			if err != nil {
-				t.Fatal(err)
-			}
+
+			a := openTestShell(t, manager, "context", folder)
 			defer a.Close()
-			if err := a.conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			if err := a.conn.SetReadDeadline(time.Now().Add(testtime.Wait(t, 5*time.Second))); err != nil {
 				t.Fatal(err)
 			}
 			var output strings.Builder
@@ -128,7 +128,7 @@ func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer again.Close()
-			_ = again.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_ = again.conn.SetReadDeadline(time.Now().Add(testtime.Wait(t, 5*time.Second)))
 			replayed := until(again, func(r shellReport) bool { return r.Command == "context-probe" }, "replayed running label")
 			if replayed != running {
 				t.Fatalf("reattached snapshot = %+v, want %+v", replayed, running)
@@ -154,6 +154,7 @@ func TestOwnerShellContextComesFromTheShellAndReplays(t *testing.T) {
 }
 
 func TestShellMetadataScreensLabelsAndClearsTheCommand(t *testing.T) {
+	t.Parallel()
 	running := ShellContext{Sequence: 3, Directory: "/test/work", Branch: "main", Command: "sleep"}
 	got := acceptMetadata(running, "p\t"+"/"+strings.Repeat("d", 1024)+"\tbranch\tcontains\x1bcontrol")
 	if got != (ShellContext{Sequence: 3}) {

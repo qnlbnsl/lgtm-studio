@@ -28,6 +28,7 @@ import (
 // A repository on it is refused, and turning "Agents" off for the agents' machine, which holds a
 // repository, is refused.
 func TestTestingClientMachineForTests(t *testing.T) {
+	t.Parallel()
 	f := newTestingFixture(t)
 	r := f.runner
 	row := f.row(t, r.id, "the row of the machine for tests with its tools", func(c *webv1.Client) bool {
@@ -85,6 +86,7 @@ func TestTestingClientMachineForTests(t *testing.T) {
 // process. The builder receives one message with the outcome and the slowest tests. The builder's
 // index and HEAD are unchanged. A second run of the same tree sends no new source.
 func TestTestingClientBuilderCheck(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client builder check"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("unit", map[string][]testingStep{
@@ -195,6 +197,7 @@ func TestTestingClientBuilderCheck(t *testing.T) {
 // T3. Exercise the restricted suite login. TestPartDatabase checks storage
 // and cleanup from the runner, without giving a job host file access.
 func TestTestingClientDatabase(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client database"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("database", map[string][]testingStep{
@@ -223,6 +226,7 @@ func TestTestingClientDatabase(t *testing.T) {
 // with their times. No tool of an agent sets a budget, and a file with a key budget becomes a
 // proposal with its error.
 func TestTestingClientBudgets(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client budgets"
 	f := newTestingFixture(t)
 	unit := f.suiteOf("unit", map[string][]testingStep{
@@ -314,6 +318,7 @@ func TestTestingClientBudgets(t *testing.T) {
 // T5. A leg on macOS and a leg that needs the tool cargo end "No machine fits", with macOS and
 // cargo. The suite on Linux runs and passes. The run ends "No machine fits".
 func TestTestingClientNoMachineFits(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client no machine fits"
 	f := newTestingFixture(t)
 	items := map[string][]testingStep{"pass": {{Print: "passes"}}}
@@ -359,6 +364,7 @@ func TestTestingClientNoMachineFits(t *testing.T) {
 // on the failing item, and the owner sees the new file as a proposal. After "Approve", the next run
 // uses the new file. After "Reject", the proposal is gone.
 func TestTestingClientDefinitionWaitsForOwner(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client definition waits"
 	f := newTestingFixture(t)
 	items := map[string][]testingStep{"good": {{Print: "passes"}}, "bad": {{Fail: "the bad item fails"}}}
@@ -419,6 +425,7 @@ func TestTestingClientDefinitionWaitsForOwner(t *testing.T) {
 // When the long part ends, the runner's next job belongs to the agent's check. The long part was
 // not stopped.
 func TestTestingClientChecksBeforeFullRuns(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client checks first"
 	f := newTestingFixture(t)
 	definition := f.commitSuites(t, f.suiteOf("unit", map[string][]testingStep{
@@ -471,6 +478,7 @@ func TestTestingClientChecksBeforeFullRuns(t *testing.T) {
 // MemoryMax, set small by a client option. The item fails with "Ended at the memory cap", and the
 // other item passes. A runner without a session reports no cap.
 func TestTestingClientMemoryCap(t *testing.T) {
+	t.Parallel()
 	const goal = "testing client memory cap"
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
 	if runtime.GOOS != "linux" || runtimeDir == "" || exec.Command("systemctl", "--user", "show-environment").Run() != nil {

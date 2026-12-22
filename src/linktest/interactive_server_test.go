@@ -18,8 +18,9 @@ import (
 )
 
 func TestInteractiveServerAdvertisesOnlyTheProvenKeeper(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	clients := server.Clients(t)
 	wire, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(issueToken(t, clients, server.URL), "lgtm1_"))
 	if err != nil {

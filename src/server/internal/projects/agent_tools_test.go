@@ -49,6 +49,7 @@ func requireAgentToolRefusal(t *testing.T, err error, want linkv1.ToolRefusalKin
 // agent starts names it, carries an open line of the plan and the narrowed level, and the agent
 // lists, reads and archives only the work projects of its own repository.
 func TestAgentProjects(t *testing.T) {
+	t.Parallel()
 	base := newOperationFixture(t)
 	base.approve(t)
 	f := newCreateProjectFixture(t, base)
@@ -81,6 +82,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 	// Codex's description offers no "Ask before every change" (issue 272, review M4).
 	f.agents.levels = map[string]selection.Levels{"codex": {1, 3, 4, 5}}
 	t.Run("Refusals", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		before := f.snapshot(t)
 		for name, change := range map[string]func(*projects.AgentProjectStart) linkv1.ToolRefusalKind{
 			"UnknownLine": func(s *projects.AgentProjectStart) linkv1.ToolRefusalKind {
@@ -101,6 +103,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, state text N
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
+				// Serial. The cases share the project fixture and its database.
 				refused := start
 				want := change(&refused)
 				err := agentToolCall(t, f, func(ctx context.Context, tx *store.Tx) error {
@@ -140,6 +143,7 @@ FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND a.id
 	other := seedSprintFiveRepository(t, f.observer)
 
 	t.Run("ListAndRead", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		var list []projects.AgentProject
 		var read projects.AgentProject
 		var foreign, own error
@@ -169,6 +173,7 @@ FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND a.id
 	})
 
 	t.Run("Archive", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		archive := func(repositoryID, id string) error {
 			return agentToolCall(t, f, func(ctx context.Context, tx *store.Tx) error {
 				return s.ArchiveAgentProject(ctx, tx, repositoryID, id)

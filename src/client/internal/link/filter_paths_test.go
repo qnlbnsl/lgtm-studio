@@ -15,6 +15,7 @@ import (
 )
 
 func TestDirectScreeningReadsBeforeRetainedEventHandoff(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	const value = "retained-event-sign-in-fixture"
@@ -40,6 +41,7 @@ func TestDirectScreeningReadsBeforeRetainedEventHandoff(t *testing.T) {
 }
 
 func TestDirectScreeningWaitsBeforeCommandResult(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t)
@@ -118,6 +120,7 @@ func TestDirectScreeningWaitsBeforeCommandResult(t *testing.T) {
 }
 
 func TestDirectScreeningReadsAtCommandAdmission(t *testing.T) {
+	t.Parallel()
 	folder, _ := newState(t)
 	store := mustCreate(t, folder, StoreOptions{})
 	f := newCommandFixture(t, store, nil, nil, nil)

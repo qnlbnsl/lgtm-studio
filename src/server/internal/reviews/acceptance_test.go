@@ -35,6 +35,7 @@ func (f *fixture) expectIncomplete(round *linkv1.StartReviewRoundResult) {
 }
 
 func TestEmptyFollowupDoesNotClearProductDefect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.productSprint()
 	first := f.start(sprint, prodK)
@@ -78,6 +79,7 @@ func TestEmptyFollowupDoesNotClearProductDefect(t *testing.T) {
 }
 
 func TestRoundKeepsDissentAndInvalidatesStaleVerdicts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.productSprint()
 	round := f.start(sprint, prodK)
@@ -133,6 +135,7 @@ func TestRoundKeepsDissentAndInvalidatesStaleVerdicts(t *testing.T) {
 }
 
 func TestSQLiteProductReviewRequiresEveryCurrentStatement(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "reviews.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +201,7 @@ func TestSQLiteProductReviewRequiresEveryCurrentStatement(t *testing.T) {
 }
 
 func TestProductPassRequiresOriginalCandidate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sprint := f.productSprint()
 	f.start(sprint, prodK)

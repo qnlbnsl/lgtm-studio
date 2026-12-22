@@ -21,10 +21,13 @@ import (
 )
 
 func TestImportPostWakes(t *testing.T) {
+	t.Parallel()
 	t.Run("Connect", func(t *testing.T) {
+		t.Parallel()
 		testImportPostWakes(t, newBoardToolsFixture(t, &fakeWorkers{}))
 	})
 	t.Run("Personal", func(t *testing.T) {
+		t.Parallel()
 		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "posts.db"))
 		if err != nil {
 			t.Fatal(err)
@@ -172,6 +175,7 @@ INSERT INTO agents VALUES
 }
 
 func TestPassiveAndCompetingReplies(t *testing.T) {
+	t.Parallel()
 	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "posts.db"))
 	if err != nil {
 		t.Fatal(err)

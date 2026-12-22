@@ -15,6 +15,7 @@ import (
 )
 
 func TestToolOutputPagesStoreWholeOutput(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	itemID := recordsID(t)
 	beforeBinding := f.state(t)
@@ -84,6 +85,7 @@ func TestToolOutputPagesStoreWholeOutput(t *testing.T) {
 }
 
 func TestToolOutputPagesReturnContiguousStoredItems(t *testing.T) {
+	t.Parallel()
 	f := newThreadOutputFixture(t)
 	seedThreadWatchWindow(t, f, 1299, "Answer", "Goal", "", false)
 
@@ -125,6 +127,7 @@ func TestToolOutputPagesReturnContiguousStoredItems(t *testing.T) {
 }
 
 func TestToolOutputPagesRequireSession(t *testing.T) {
+	t.Parallel()
 	service := &Service{}
 	_, err := service.GetToolOutput(t.Context(), connect.NewRequest(&webv1.GetToolOutputRequest{}))
 	requireThreadRPCError(t, err, connect.CodeUnauthenticated, "Sign in to continue.")

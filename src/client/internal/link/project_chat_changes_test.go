@@ -8,6 +8,7 @@ import (
 )
 
 func TestProjectChatChangesFilter(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("fixture-secret")
 	event := &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{

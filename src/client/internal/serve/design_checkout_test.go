@@ -13,6 +13,7 @@ import (
 )
 
 func TestStatFileUsesTheRequestedCommit(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	const name = "design.pen"
 	file := filepath.Join(worktree, name)
@@ -46,6 +47,7 @@ func TestStatFileUsesTheRequestedCommit(t *testing.T) {
 }
 
 func TestRepeatedDesignSaveReceivesUploadAndReturnsReceipt(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	const name = "design.pen"
 	file := filepath.Join(worktree, name)
@@ -76,6 +78,7 @@ func TestRepeatedDesignSaveReceivesUploadAndReturnsReceipt(t *testing.T) {
 }
 
 func TestWorkingDesignReadCannotFollowALinkToGitMetadata(t *testing.T) {
+	t.Parallel()
 	stream, worktree := start(t)
 	const name = "design.pen"
 	if err := os.Symlink(".git", filepath.Join(worktree, name)); err != nil {

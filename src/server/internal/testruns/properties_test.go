@@ -16,6 +16,7 @@ import (
 // The accepted property comes from the task's run, not the newest check
 // that an arbitrary agent happens to have submitted in the repository.
 func TestStatementPropertyAdmissionAndStaleness(t *testing.T) {
+	t.Parallel()
 	f, _, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_BUILD)
 	m := mutationFixtures()[0]
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)

@@ -21,6 +21,7 @@ type pageOriginKey struct{}
 // not the stack's loopback address for a tab on the network, and not a saved address of another
 // name. A call without a plain page keeps the public address.
 func TestGitHubAppReturnsToThePlainPageThatStartedIt(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "github_app_plain_return", connections.Migrations(), settings.Migrations())
 	service, err := connections.NewService(db, &memorySecrets{values: make(map[string][]byte)}, connections.Options{
 		PublicAddress: "http://127.0.0.1:8790", WebBase: "http://127.0.0.1:9999",

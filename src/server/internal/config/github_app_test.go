@@ -5,6 +5,7 @@ import "testing"
 // TestGitHubAppOverride checks the settings that replace the shared GitHub App of the device
 // sign-in, as the owner decided on 2026-12-07.
 func TestGitHubAppOverride(t *testing.T) {
+	t.Parallel()
 	cfg := mustLoad(t, gapValues(t))
 	if cfg.GitHubAppClientID != "" || cfg.GitHubAppSlug != "" {
 		t.Fatal("Without the settings the shared App must be used.")

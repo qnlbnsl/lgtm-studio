@@ -51,6 +51,7 @@ func runOriginCases(t *testing.T, p *OriginPolicy, cases []originCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			mode, err := p.Check(originRequest(c.origin, c.extra...))
 			if c.refuse {
 				if err == nil {
@@ -72,11 +73,13 @@ func runOriginCases(t *testing.T, p *OriginPolicy, cases []originCase) {
 }
 
 func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
+	t.Parallel()
 	const public = "http://127.0.0.1:8787"
 	const httpsIP = "https://127.0.0.1:8788"
 	const httpsLocalhost = "https://localhost:8788"
 
 	t.Run("listed loopback origins", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, public, []string{httpsIP, httpsLocalhost})
 		runOriginCases(t, p, []originCase{
 			{name: "listed IP address", origin: httpsIP, mode: secureMode},
@@ -89,6 +92,7 @@ func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
 
 	// Issue 1806: the IPv6 loopback address is admitted with the secure cookie when it is listed.
 	t.Run("listed IPv6 loopback origin", func(t *testing.T) {
+		t.Parallel()
 		const httpsIPv6 = "https://[::1]:8788"
 		p := mustPolicy(t, public, []string{httpsIPv6})
 		runOriginCases(t, p, []originCase{
@@ -102,6 +106,7 @@ func TestPlainLoopbackPublicAdmitsListedHTTPSLoopbackOrigins(t *testing.T) {
 // public address, is an origin of the stack. It gets the secure cookie with the
 // strict same-site rule, as the HTTPS loopback origin does.
 func TestPlainLoopbackPublicAdmitsListedPublicHTTPSOrigin(t *testing.T) {
+	t.Parallel()
 	const public = "http://127.0.0.1:8787"
 	p := mustPolicy(t, public, []string{
 		"https://127.0.0.1:8788",
@@ -123,12 +128,14 @@ func TestPlainLoopbackPublicAdmitsListedPublicHTTPSOrigin(t *testing.T) {
 }
 
 func TestOriginPolicies(t *testing.T) {
+	t.Parallel()
 	// The tenants test depends on the private section of the public suffix list.
 	if got, err := publicsuffix.EffectiveTLDPlusOne("a.github.io"); err != nil || got != "a.github.io" {
 		t.Fatalf("the public suffix list does not treat github.io as a suffix: %q, %v", got, err)
 	}
 
 	t.Run("https public origin", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "https://app.example.test", []string{
 			"https://api.example.test:8443", // same site, different subdomain and port
 			"https://studio.example.org/",   // unrelated site, optional root slash
@@ -153,6 +160,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("two tenants under a private suffix", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "https://a.github.io", []string{"https://b.github.io", "https://x.a.github.io"})
 		runOriginCases(t, p, []originCase{
 			{name: "own tenant", origin: "https://a.github.io", mode: secureMode},
@@ -169,6 +177,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("plaintext loopback aliases at the public port", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "http://127.0.0.1:18787", nil)
 		runOriginCases(t, p, []originCase{
 			{name: "public", origin: "http://127.0.0.1:18787", mode: plainMode},
@@ -186,6 +195,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("plaintext public origin with a listed same-site port", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "http://localhost:18787", []string{"http://localhost:8787"})
 		runOriginCases(t, p, []originCase{
 			{name: "listed port", origin: "http://localhost:8787", mode: plainMode},
@@ -195,6 +205,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("plaintext public origin at the default port", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "http://localhost:80/", nil)
 		runOriginCases(t, p, []originCase{
 			{name: "no port", origin: "http://localhost", mode: plainMode},
@@ -207,6 +218,7 @@ func TestOriginPolicies(t *testing.T) {
 
 	for _, public := range []string{"https://localhost:8443", "https://127.0.0.1:8443", "https://[::1]:8443"} {
 		t.Run("https public origin refuses plaintext aliases "+public, func(t *testing.T) {
+			t.Parallel()
 			p := mustPolicy(t, public, nil)
 			cases := []originCase{{name: "public origin", origin: public, mode: secureMode}}
 			for _, port := range []string{"8443", "8787", "18787", "80", ""} {
@@ -223,6 +235,7 @@ func TestOriginPolicies(t *testing.T) {
 	}
 
 	t.Run("header shapes", func(t *testing.T) {
+		t.Parallel()
 		p := mustPolicy(t, "https://app.example.test", []string{"https://studio.example.org"})
 		runOriginCases(t, p, []originCase{
 			{name: "trailing slash", origin: "https://app.example.test/", refuse: true},
@@ -259,6 +272,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("absent origin", func(t *testing.T) {
+		t.Parallel()
 		https := mustPolicy(t, "https://app.example.test", []string{"https://studio.example.org"})
 		plain := mustPolicy(t, "http://127.0.0.1:8787", nil)
 		for _, c := range []struct {
@@ -278,6 +292,7 @@ func TestOriginPolicies(t *testing.T) {
 			{name: "cross-site metadata on plaintext", policy: plain, extra: []string{"Sec-Fetch-Site", "cross-site"}, refuse: true},
 		} {
 			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
 				mode, err := c.policy.Check(originRequest(noOriginHeader, c.extra...))
 				if c.refuse {
 					if err == nil {
@@ -305,6 +320,7 @@ func TestOriginPolicies(t *testing.T) {
 	})
 
 	t.Run("forwarded headers are ignored", func(t *testing.T) {
+		t.Parallel()
 		forged := []string{
 			"X-Forwarded-Proto", "https",
 			"X-Forwarded-Host", "app.example.test",
@@ -339,6 +355,7 @@ func TestOriginPolicies(t *testing.T) {
 }
 
 func TestOriginPolicyConfiguration(t *testing.T) {
+	t.Parallel()
 	valid := []struct {
 		name    string
 		public  string
@@ -361,6 +378,7 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 	}
 	for _, c := range valid {
 		t.Run("valid "+c.name, func(t *testing.T) {
+			t.Parallel()
 			if p, err := NewOriginPolicy(c.public, c.allowed); err != nil || p == nil {
 				t.Fatalf("NewOriginPolicy(%q, %q) = %v, %v", c.public, c.allowed, p, err)
 			}
@@ -377,6 +395,7 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 	}
 	for _, bad := range badOrigins {
 		t.Run("bad public "+bad, func(t *testing.T) {
+			t.Parallel()
 			if p, err := NewOriginPolicy(bad, nil); err == nil {
 				t.Errorf("NewOriginPolicy(%q) was accepted: %+v", bad, p)
 			}
@@ -385,12 +404,14 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 			continue
 		}
 		t.Run("bad allowlist "+bad, func(t *testing.T) {
+			t.Parallel()
 			if p, err := NewOriginPolicy("https://app.example.test", []string{bad}); err == nil {
 				t.Errorf("an allowlist entry %q was accepted: %+v", bad, p)
 			}
 		})
 	}
 	t.Run("empty allowlist entry", func(t *testing.T) {
+		t.Parallel()
 		if _, err := NewOriginPolicy("https://app.example.test", []string{"https://studio.example.org", ""}); err == nil {
 			t.Errorf("an empty allowlist entry was accepted")
 		}
@@ -409,6 +430,7 @@ func TestOriginPolicyConfiguration(t *testing.T) {
 	}
 	for _, c := range crossSite {
 		t.Run("cross-site "+c.name, func(t *testing.T) {
+			t.Parallel()
 			if p, err := NewOriginPolicy(c.public, []string{c.allowed}); err == nil {
 				t.Errorf("NewOriginPolicy(%q, [%q]) was accepted: %+v", c.public, c.allowed, p)
 			}

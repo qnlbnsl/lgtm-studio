@@ -22,6 +22,7 @@ func (s noSignIns) PutSignIn(context.Context, *linkv1.PutSignInRequest) (*linkv1
 }
 
 func TestWindowsRunnerRefusesUnisolatedWork(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	home := t.TempDir()
 	iso := runner.NewIsolation(ctx, runner.IsolationOptions{Home: home, StandIn: true})
@@ -95,6 +96,7 @@ func TestWindowsRunnerRefusesUnisolatedWork(t *testing.T) {
 }
 
 func TestWindowsRefusesChatToolsAndPromotion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if code := runner.ToolsMain(t.Context(), filepath.Join(dir, "tools.sock"), nil, nil, func(string) string {
 		t.Fatal("native tools server read a credential")

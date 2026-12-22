@@ -10,6 +10,7 @@ import (
 )
 
 func TestTestsFirstReservesDistinctBuilderBeforeEitherStart(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 
 	changed := map[string]int{}
@@ -84,6 +85,7 @@ func TestTestsFirstReservesDistinctBuilderBeforeEitherStart(t *testing.T) {
 }
 
 func TestAdHocTestsUseTheSavedBuilderAndBlockBothSeats(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	load := s.options.Inventory
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {

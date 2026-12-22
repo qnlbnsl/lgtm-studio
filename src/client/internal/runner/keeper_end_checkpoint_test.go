@@ -15,6 +15,7 @@ import (
 // relays it to the attached client. end-agents is that client, so it must answer the checkpoint, or
 // the release waits for the latch and the keeper never ends.
 func TestEndAgentsPassesTheCheckpointOfItsStop(t *testing.T) {
+	t.Parallel()
 	f := newKeeperFixture(t, acpAutoScript().turn(runnerGoal).wait("stay"))
 	f.checkpoint = func(context.Context, string, string, string, uint64) error { return nil }
 	r, cancel := f.open(t, "client-run-one")

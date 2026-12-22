@@ -14,6 +14,7 @@ import (
 )
 
 func TestWorkspaceSettingRoutesRepositoryOperations(t *testing.T) {
+	t.Parallel()
 	f := newSetupFixture(t)
 	if err := f.db.Migrate(t.Context(), setupParts(settings.Migrations())...); err != nil {
 		t.Fatal(err)

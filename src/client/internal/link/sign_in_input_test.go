@@ -9,8 +9,10 @@ import (
 )
 
 func TestSignInResizeReachesTheRunnerBeforeInput(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{"claude", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			double := &signInRunnerDouble{}
 			handler := &commandHandler{
 				runner:   runnerCommandOptions{signIns: double},
@@ -45,6 +47,7 @@ func TestSignInResizeReachesTheRunnerBeforeInput(t *testing.T) {
 }
 
 func TestSignInLinkRefusesMalformedTerminalInput(t *testing.T) {
+	t.Parallel()
 	for _, input := range []*linkv1.SignInInput{
 		{Cols: 43},
 		{Cols: 501, Rows: 19},

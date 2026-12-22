@@ -9,6 +9,7 @@ import (
 )
 
 func TestJobSandboxProgram(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "pinned")
 	if err := os.WriteFile(path, []byte("original"), 0o700); err != nil {
 		t.Fatal(err)

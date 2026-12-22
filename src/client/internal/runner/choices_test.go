@@ -12,6 +12,7 @@ import (
 // without a call, and a refused effort leaves the change unconfirmed and sets the model back, so
 // that a change that the server records as failed changes nothing (s2-extras-C1).
 func TestSetChoicesBetweenTurns(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	script := acpAutoScript().turn(acpFixtureGoal).reply(acpFields{"stopReason": "end_turn"}).
 		expect(acpSetConfigMethod, acpSelection("model", "remote")).
@@ -67,6 +68,7 @@ func TestSetChoicesBetweenTurns(t *testing.T) {
 // The runner admits SetChoices and Compact with a target, a model and a turn, and hands both to a
 // keeper with the agent they name (s2-extras-C1).
 func TestExtrasAdmission(t *testing.T) {
+	t.Parallel()
 	choices := func(model string, effort *string) *linkv1.Command {
 		return &linkv1.Command{Id: "set-choices", Action: &linkv1.Command_SetChoices{SetChoices: &linkv1.SetChoices{
 			AgentId: runnerAgent, StartId: runnerStart, ModelId: model, EffortId: effort,

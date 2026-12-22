@@ -21,8 +21,9 @@ import (
 )
 
 func TestSprintFiveSnapshotControl(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	address, key := server.URL, bytes.Clone(server.SigningPublicKey)
 	db := openObserver(t, server)
 	machine, original, later := newPairedID(), newPairedID(), newPairedID()
@@ -71,8 +72,9 @@ FROM link_commands WHERE machine_id=$1`, machine, original, sequence) {
 }
 
 func TestSprintFiveSnapshotWithoutPostgresTools(t *testing.T) {
+	// Serial. This case changes the process environment.
 	requirePostgres(t)
-	server := servertest.Start(t, servertest.Options{Password: fixturePassword})
+	server := startPairedServer(t, servertest.Options{Password: fixturePassword})
 	address := server.URL
 
 	toolDir := t.TempDir()
@@ -148,7 +150,7 @@ VALUES ($1, $2, 'scan_harnesses', clock_timestamp(), clock_timestamp()+interval 
 
 func closeSprintFiveObserver(t *testing.T, db *pgx.Conn) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	if err := db.Close(ctx); err != nil {
 		t.Fatal("Could not close the disposable database observer before changing the image.")
@@ -167,7 +169,7 @@ func captureSprintFiveSnapshot(t *testing.T, server *servertest.Server) string {
 	snapshot := sprintFiveSnapshotName(database)
 	t.Cleanup(func() { dropSprintFiveSnapshotDatabase(t, maintenance, snapshot) })
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	conn := connectSprintFiveSnapshotMaintenance(t, ctx, maintenance)
 	defer closeSprintFiveSnapshotMaintenance(conn)
@@ -193,7 +195,7 @@ func restoreSprintFiveSnapshot(t *testing.T, server *servertest.Server, snapshot
 		dropSprintFiveSnapshotDatabase(t, maintenance, retired)
 	})
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	conn := connectSprintFiveSnapshotMaintenance(t, ctx, maintenance)
 	defer closeSprintFiveSnapshotMaintenance(conn)

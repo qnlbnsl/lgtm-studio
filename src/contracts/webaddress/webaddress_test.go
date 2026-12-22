@@ -3,6 +3,7 @@ package webaddress
 import "testing"
 
 func TestScoreGradesARequestAgainstARoute(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		method, request, routeMethod, route, want string
 	}{
@@ -25,6 +26,7 @@ func TestScoreGradesARequestAgainstARoute(t *testing.T) {
 // TestAFoldedRouteMeetsARequestInAnyCase checks the rule of ASP.NET Core: a route that folds case
 // meets a request whose fixed parts differ in case only, and any other route does not.
 func TestAFoldedRouteMeetsARequestInAnyCase(t *testing.T) {
+	t.Parallel()
 	request := RequestSegments("/api/orders/pending")
 	route := NewRoute("GET", "/api/Orders/Pending")
 	if found, _ := Score("GET", request, route); found != None {
@@ -40,6 +42,7 @@ func TestAFoldedRouteMeetsARequestInAnyCase(t *testing.T) {
 }
 
 func TestProcedurePathReadsTheAddressOfARemoteCall(t *testing.T) {
+	t.Parallel()
 	for address, want := range map[string]string{
 		"/shop.v1.OrderService/PlaceOrder":                   "/shop.v1.OrderService/PlaceOrder",
 		"{}/shop.v1.OrderService/PlaceOrder":                 "/shop.v1.OrderService/PlaceOrder",

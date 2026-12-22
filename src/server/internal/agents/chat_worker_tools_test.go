@@ -11,8 +11,10 @@ import (
 )
 
 func TestScopedChatsAreNotWorkers(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_REPOSITORY, webv1.ChatScope_CHAT_SCOPE_PROJECT} {
 		t.Run(scope.String(), func(t *testing.T) {
+			t.Parallel()
 			f, _ := chatFixture(t, 4)
 			lead := f.leadReport
 			req := &webv1.CreateChatRequest{Scope: scope, Text: "Show the current tasks."}

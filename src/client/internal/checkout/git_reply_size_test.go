@@ -12,6 +12,7 @@ import (
 )
 
 func TestGitStatusTruncatesMergeConflicts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, prefix string
 		count        int
@@ -20,6 +21,7 @@ func TestGitStatusTruncatesMergeConflicts(t *testing.T) {
 		{name: "path count limit", prefix: "file", count: maxConflicted + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t)
 			paths := make([]string, tc.count)
 			for i := range paths {
@@ -75,6 +77,7 @@ func TestGitStatusTruncatesMergeConflicts(t *testing.T) {
 }
 
 func TestGitHistoryRefusesOversizedLogRecord(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.worktree)
 	// A single subject fills the scanner buffer before parseCommit can shorten it.
@@ -95,6 +98,7 @@ func TestGitHistoryRefusesOversizedLogRecord(t *testing.T) {
 }
 
 func TestGitHistoryRefusesOversizedCommitMetadata(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	c := f.open(t, f.worktree)
 	parent := run(t, f.worktree, "rev-parse", "HEAD")

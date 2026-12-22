@@ -10,6 +10,7 @@ import (
 // Every command that a keeper runs names its start for the link, which writes it into the
 // command's receipt. Review client-link-app, finding M1.
 func TestKeptCommandStartNamesEveryKeptCommand(t *testing.T) {
+	t.Parallel()
 	const agent, start = "agent-kept", "start-kept"
 	kept := map[string]*linkv1.Command{
 		"Prompt":     {Action: &linkv1.Command_Prompt{Prompt: &linkv1.Prompt{AgentId: agent, StartId: start, Turn: 2}}},
@@ -68,6 +69,7 @@ func pushedCommands(link *keeperLink) []string {
 // keeper, which answers with its own outcome. One that the keeper never took is answered expired
 // and never reaches it. Review client-link-app, finding M2.
 func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
+	t.Parallel()
 	const agent, start = "agent-kept", "start-kept"
 	expired := func() bool { return false }
 	prompt := func(id string) *linkv1.Command {
@@ -77,6 +79,7 @@ func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 	}
 
 	t.Run("taken and running", func(t *testing.T) {
+		t.Parallel()
 		r, link := keptRunner(t, agent, start, &keeperv1.TakenCommand{CommandId: "taken"})
 		run, ok := r.admitKept(prompt("taken"), expired)
 		if !ok {
@@ -92,6 +95,7 @@ func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 	})
 
 	t.Run("taken and finished", func(t *testing.T) {
+		t.Parallel()
 		done := actionDone
 		r, _ := keptRunner(t, agent, start, &keeperv1.TakenCommand{CommandId: "finished", Outcome: &done})
 		run, ok := r.admitKept(prompt("finished"), expired)
@@ -104,6 +108,7 @@ func TestKeptCommandPastItsExpiryIsAnsweredByItsKeeper(t *testing.T) {
 	})
 
 	t.Run("never taken", func(t *testing.T) {
+		t.Parallel()
 		r, link := keptRunner(t, agent, start, &keeperv1.TakenCommand{CommandId: "taken"})
 		run, ok := r.admitKept(prompt("fresh"), expired)
 		if !ok {

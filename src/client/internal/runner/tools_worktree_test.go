@@ -11,6 +11,7 @@ import (
 // TestSprint9StartWorkerLeadCheckout checks item C9-1's tool: start_worker offers the choice
 // in_lead_checkout, passes it to the server, and answers with the worker's branch.
 func TestSprint9StartWorkerLeadCheckout(t *testing.T) {
+	t.Parallel()
 	var start map[string]any
 	for _, tool := range toolDefinitions() {
 		if tool["name"] == "start_worker" {
@@ -62,6 +63,7 @@ func toolResultText(t *testing.T, response *linkv1.CallToolResponse) string {
 }
 
 func TestExplorerAndNamedTeamArguments(t *testing.T) {
+	t.Parallel()
 	r, refusal := toolRequest("start_worker", json.RawMessage(`{"role":"explorer","discovery_part":"tests","task":"Read manifests","read_only_boundary":true,"required_capabilities":["read_only_scouting"],"in_lead_checkout":true,"permission_level":"read_only"}`))
 	if refusal != "" || r.GetStartWorker().GetRole() != linkv1.WorkerRole_WORKER_ROLE_EXPLORER || r.GetStartWorker().DiscoveryPart != "tests" {
 		t.Fatal(refusal, r)

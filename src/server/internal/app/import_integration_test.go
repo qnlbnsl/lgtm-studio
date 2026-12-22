@@ -27,16 +27,36 @@ import (
 )
 
 func TestSQLiteImportProject(t *testing.T) {
+	t.Parallel()
 	for _, choice := range []uint32{0, 1, 2, 3, 4, 5} {
-		t.Run([]string{"approve", "defer", "no deliverables", "no interface", "cleanup instead of registration", "agent omitted the proposal"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
+		t.Run([]string{"approve", "defer", "no deliverables", "no interface", "cleanup instead of registration", "agent omitted the proposal"}[choice], func(t *testing.T) {
+			t.Parallel()
+			testSQLiteImportProject(t, choice)
+		})
 	}
 }
 func TestSQLiteDirectImport(t *testing.T) {
-	t.Run("target only tests", func(t *testing.T) { testSQLiteImportProject(t, 10) })
-	t.Run("GitHub skip", func(t *testing.T) { testSQLiteImportProject(t, 9) })
-	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
-	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
-	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
+	t.Parallel()
+	t.Run("target only tests", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 10)
+	})
+	t.Run("GitHub skip", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 9)
+	})
+	t.Run("GitHub destination", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 8)
+	})
+	t.Run("fresh", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 6)
+	})
+	t.Run("after skip", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, 7)
+	})
 }
 
 func testSQLiteImportProject(t *testing.T, choice uint32) {

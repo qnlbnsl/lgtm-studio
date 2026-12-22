@@ -10,6 +10,7 @@ import (
 )
 
 func TestConfiguredSignerFailsClearlyAndBotCommitStaysUnsigned(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	broken := filepath.Join(f.outside, "locked-signer")
 	if err := os.WriteFile(broken, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {

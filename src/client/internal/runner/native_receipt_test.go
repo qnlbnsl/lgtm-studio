@@ -58,6 +58,7 @@ func queueBehindTheOwner(t *testing.T, f *transcriptReviewFixture, deliveries ..
 // the receipt. A second hook with the same text is the owner's. The message is counted once, and
 // no prompt is lost: the second becomes a prompt of the owner that the program queued.
 func TestNativeReceiptSameTextDuringTheHoldIsTheReceipt(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
@@ -81,7 +82,9 @@ func TestNativeReceiptSameTextDuringTheHoldIsTheReceipt(t *testing.T) {
 // corroborates its queued prompt's hook. A prompt that a tool result delivered inside the owner's
 // turn is steered into that turn (finding 2 of the review of x8).
 func TestNativeReceiptOwnersStopBeginsNoQueuedDelivery(t *testing.T) {
+	t.Parallel()
 	t.Run("a Stop of the owner", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		s := f.nativeSession
 		keeper := &nativeTurn{t: newRunnerTurn(9), text: "The server's prompt.", typing: true}
@@ -99,6 +102,7 @@ func TestNativeReceiptOwnersStopBeginsNoQueuedDelivery(t *testing.T) {
 	})
 
 	t.Run("a tool result", func(t *testing.T) {
+		t.Parallel()
 		f := newTranscriptReviewFixture(t)
 		h := reviewHookState(f)
 		keeper := &nativeTurn{t: newRunnerTurn(9), text: "The server's prompt.", typing: true}
@@ -128,6 +132,7 @@ func TestNativeReceiptOwnersStopBeginsNoQueuedDelivery(t *testing.T) {
 // which holds the answer; the second was steered into it and has no turn of its own. The Stop with
 // the last identifier ends that one turn.
 func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	first := &nativeTurn{t: newRunnerTurn(8), text: "The server's first prompt.", typing: true}
@@ -175,6 +180,7 @@ func TestNativeReceiptTwoQueuedDeliveries(t *testing.T) {
 // prompt hook that names the delivery's text during its hold is its receipt, and the keeper reports once that the
 // delivery began its turn. The owner's prompt hook with the same text before it reports nothing.
 func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
@@ -198,6 +204,7 @@ func TestNativeReceiptDirectPromptBeganItsTurn(t *testing.T) {
 // names them in the order of the program's queue: the delivery binds the first record's identifier
 // and begins the turn once, and the owner's prompt is the second. Nothing is counted twice or lost.
 func TestNativeReceiptSameTextQueuedInOrder(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	keeper := &nativeTurn{t: newRunnerTurn(4), text: "Fix the build.", typing: true}

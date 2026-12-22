@@ -45,6 +45,7 @@ import (
 // wait for each other, so it takes about 21 seconds, a little over the budget of a new check. It
 // waits for no limit of the product.
 func TestInteractiveWholeMode(t *testing.T) {
+	t.Parallel()
 	const (
 		taskA, taskB     = "x6 builder a task", "x6 builder b task"
 		reviewA, reviewB = "Review the checks from builder A.", "Review the checks from builder B."

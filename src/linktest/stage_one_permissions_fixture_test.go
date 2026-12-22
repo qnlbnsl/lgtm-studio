@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -82,7 +81,7 @@ func newStageOnePermissionsFixture(t *testing.T, options lifecycleOptions) *stag
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "signed-in descriptions of Codex and of Claude Code with all five modes", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.sprintSixFixture.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -137,7 +136,7 @@ func (f *stageOnePermissionsFixture) permissionConfig(id string, start *linkv1.S
 // requestList reads one snapshot of the requests: every open one and the newest closed ones.
 func stageOneRequestList(t *testing.T, client lgtmv1connect.RequestServiceClient) []*webv1.Request {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := client.WatchRequests(ctx, connect.NewRequest(&webv1.WatchRequestsRequest{}))
 	if err != nil {
@@ -435,6 +434,7 @@ func stageOneText(text string) func(*webv1.ThreadItem) bool {
 // TestStageOnePermissionsStandIn proves the stand-in's permission steps, so that a paired check
 // that fails names the product and not the stand-in. It needs no database.
 func TestStageOnePermissionsStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	withdrawn := stageOneClaudeCommand("toolu_withdrawn", "make publish")
 	withdrawn["withdraw"] = "withdraw-now"

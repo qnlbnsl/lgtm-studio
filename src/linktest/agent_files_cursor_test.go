@@ -15,6 +15,7 @@ import (
 // Saving valid Cursor agent files cannot authorize that start in any deployment mode.
 // The client runner tests cover composition without changing the Models policy.
 func TestAgentFilesCursorLeadIsRefused(t *testing.T) {
+	t.Parallel()
 	const rule = "H13 Cursor global rule."
 	const document = `{
   "network": {"useHttp1ForAgent": true},

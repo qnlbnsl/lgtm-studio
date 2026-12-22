@@ -23,6 +23,7 @@ import (
 )
 
 func TestAntigravityReplacesGemini(t *testing.T) {
+	t.Parallel()
 	if KnownHarness("gemini") || !KnownHarness("antigravity") {
 		t.Fatal("The runner must offer Antigravity and refuse the retired Gemini harness.")
 	}
@@ -32,6 +33,7 @@ func TestAntigravityReplacesGemini(t *testing.T) {
 }
 
 func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
+	t.Parallel()
 	for _, target := range []struct {
 		platform                                    adapterPlatform
 		archiveLimit, memberSize                    int64
@@ -64,6 +66,7 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 		{name: "bad archive digest", mode: 0o755, corrupt: true},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
 			body := []byte("fixture executable")
 			var archive bytes.Buffer
 			gz := gzip.NewWriter(&archive)
@@ -101,6 +104,7 @@ func TestAntigravityPinChecksArchiveAndExecutable(t *testing.T) {
 }
 
 func TestAntigravityRecordedProtocol(t *testing.T) {
+	t.Parallel()
 	file, err := os.Open(filepath.Join("testdata", "harnesses", "antigravity", "exchange.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +161,7 @@ func TestAntigravityRecordedProtocol(t *testing.T) {
 }
 
 func TestAntigravityManagedProfileAndToolPipe(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := prepareAntigravityDirectories(home); err != nil {
 		t.Fatal(err)
@@ -239,6 +244,7 @@ func (f *antigravityCredentialFixture) PutSignIn(_ context.Context, req *linkv1.
 }
 
 func TestAntigravityCredentialRenewalAndStaleWriter(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	profiles := filepath.Join(state, harnessHomesName)
 	if err := os.Mkdir(profiles, 0o700); err != nil {
@@ -311,6 +317,7 @@ func TestAntigravityCredentialRenewalAndStaleWriter(t *testing.T) {
 }
 
 func TestAntigravityRefusesCredentialLinksAndIncompleteDocuments(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{
 		`{"oauth_token":"YQ=="}`,
 		`{"oauth_token":"YQ==","oauth_token":"YQ==","credential_user_scope":"Yg=="}`,
@@ -339,6 +346,7 @@ func TestAntigravityRefusesCredentialLinksAndIncompleteDocuments(t *testing.T) {
 }
 
 func TestAntigravityTerminalOnlyRelaysAuthorization(t *testing.T) {
+	t.Parallel()
 	link := "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=fixture"
 	if actual := antigravityAuthorizationLink([]byte("Open in a browser: " + link)); actual != link {
 		t.Fatal("The browser needs the complete authorization link.")
@@ -352,6 +360,7 @@ func TestAntigravityTerminalOnlyRelaysAuthorization(t *testing.T) {
 }
 
 func TestAntigravityReopensRecordedSessionWithRole(t *testing.T) {
+	t.Parallel()
 	recording, err := os.Open(filepath.Join("testdata", "harnesses", "antigravity", "exchange.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -433,6 +442,7 @@ func TestAntigravityReopensRecordedSessionWithRole(t *testing.T) {
 }
 
 func TestAntigravityToolRefusalDistinguishesInstalledAdapter(t *testing.T) {
+	t.Parallel()
 	r := &Runner{antigravity: func(context.Context, bool) (adapterLaunch, error) {
 		return adapterLaunch{Harness: antigravityHarness, AntigravityAuth: antigravityGoogleFiles}, nil
 	}}

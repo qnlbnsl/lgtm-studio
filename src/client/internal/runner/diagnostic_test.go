@@ -19,6 +19,7 @@ func fixtureDiagnosticDisplay(text string, limit int) string {
 }
 
 func TestVendorDiagnosticOnStart(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		a := newBudgetAgent(t)
 		defer a.close()
@@ -38,6 +39,7 @@ func TestVendorDiagnosticOnStart(t *testing.T) {
 }
 
 func TestVendorDiagnosticOnFailedTurn(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, reply string
 		proved      bool
@@ -47,6 +49,7 @@ func TestVendorDiagnosticOnFailedTurn(t *testing.T) {
 			"Usage limit reached. "+acpFixturePrivate), true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			proof := make(chan error, 1)
 			pending := &acpPending{id: 2, turn: make(chan linkv1.TurnOutcome, 1), proved: test.proved, onProof: func(err error) { proof <- err }}
 			session := &acpSession{pending: pending, filter: OutputFilter{Display: fixtureDiagnosticDisplay}}
@@ -68,6 +71,7 @@ func TestVendorDiagnosticOnFailedTurn(t *testing.T) {
 }
 
 func TestRefusedStartReportHasItsOwnReason(t *testing.T) {
+	t.Parallel()
 	dir, err := os.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -89,6 +93,7 @@ func TestRefusedStartReportHasItsOwnReason(t *testing.T) {
 }
 
 func TestKeeperReportsTheScreenedStartDiagnostic(t *testing.T) {
+	t.Parallel()
 	const message = "Usage limit reached. [redacted]"
 	k := &keeper{changed: make(chan struct{}, 1)}
 	k.ended(reasonOther, true, message)
@@ -102,6 +107,7 @@ type diagnosticDiscard struct{ io.Writer }
 func (diagnosticDiscard) Close() error { return nil }
 
 func TestCodexFailedSignInReportsTheScreenedDiagnostic(t *testing.T) {
+	t.Parallel()
 	output := strings.Join([]string{
 		`{"id":1,"result":{}}`,
 		`{"method":"account/login/completed","params":{"loginId":"another","success":false,"error":"Wrong attempt."}}`,

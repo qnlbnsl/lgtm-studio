@@ -20,6 +20,7 @@ import (
 // such as this test or a service manager with a pipe, waits until every holder closes it. The
 // keeper's log goes to a file of the client's state folder instead (issue 1819).
 func TestKilledClientStderrClosesWhileKeeperLives(t *testing.T) {
+	// Serial. Cleanup can kill the client and scripted child process groups.
 	if runtime.GOOS != "linux" {
 		t.Skip("the check reads the keeper's standard error from /proc")
 	}
@@ -29,7 +30,7 @@ func TestKilledClientStderrClosesWhileKeeperLives(t *testing.T) {
 	start := sprint5Start(t, e.home, 311, dir)
 	steps := append([]any{sprint5Fields{"spawn_child": "child-identity"}}, sprint5Initialize()...)
 	steps = append(append(steps, sprint5OpenAndPrompt()...), sprint5Fields{"wait_file": "never-released"})
-	tools.script(t, start.GetId(), steps)
+	e.script(t, start.GetId(), steps)
 
 	client := e.client(t)
 	leg := e.accept(t)

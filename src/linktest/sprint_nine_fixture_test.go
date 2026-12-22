@@ -309,7 +309,7 @@ func sprintNineGuardFile(startID string) string {
 func (f *sprintNineFixture) restartOrExit(t *testing.T) *relayLeg {
 	t.Helper()
 	f.proc = f.startProcess(t, nil)
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 60*time.Second))
 	for time.Now().Before(deadline) {
 		select {
 		case leg := <-f.arrivals:
@@ -344,6 +344,7 @@ func sprintNineClientLog(p *lifecycleProcess) string {
 // TestSprintNineStandIn proves the stand-in's additions of sprint 9, so that a paired check that
 // fails names the product and not the stand-in. It needs no database.
 func TestSprintNineStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	t.Run("Write", parallel(func(t *testing.T) {
 		folder := t.TempDir()

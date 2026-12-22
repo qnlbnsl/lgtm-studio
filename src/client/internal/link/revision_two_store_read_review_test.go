@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/statetest"
 )
 
 const (
@@ -34,12 +35,14 @@ const (
 )
 
 func TestRevisionTwoStoreMetadataRead(t *testing.T) {
+	t.Parallel()
 	if mode := os.Getenv(storeReadChildMode); mode != "" {
 		runStoreReadFaultChild(t, mode)
 		return
 	}
 
 	t.Run("temporary read fault", func(t *testing.T) {
+		t.Parallel()
 		home := t.TempDir()
 		dir := filepath.Join(home, "state")
 		path := seedStoreReadFixture(t, dir)
@@ -90,6 +93,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 	})
 
 	t.Run("readable second header", func(t *testing.T) {
+		t.Parallel()
 		home := t.TempDir()
 		if err := os.Chmod(home, 0o700); err != nil {
 			t.Fatalf("could not make the fixture home private: %v", err)
@@ -99,7 +103,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 			t.Fatalf("could not make the fixture state folder: %v", err)
 		}
 		path := state.PathsIn(dir).Store
-		db, err := bolt.Open(path, 0o600, &bolt.Options{PageSize: storeReadPageSize})
+		db, err := statetest.Bolt(t, path, bolt.Options{PageSize: storeReadPageSize})
 		if err != nil {
 			t.Fatalf("could not create the database with a 16-kibibyte page size: %v", err)
 		}
@@ -111,7 +115,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatalf("could not clear the first metadata page: %v", err)
 		}
-		db, err = bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true})
+		db, err = statetest.Bolt(t, path, bolt.Options{ReadOnly: true})
 		if err != nil {
 			t.Fatalf("bbolt could not open the database through its second header: %v", err)
 		}
@@ -132,6 +136,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 	})
 
 	t.Run("readable invalid metadata", func(t *testing.T) {
+		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "state")
 		path := seedStoreReadFixture(t, dir)
 		data := storeReadBytes(t, path)
@@ -194,7 +199,7 @@ func runStoreReadFaultChild(t *testing.T, mode string) {
 	}
 
 	if mode == "second-header" {
-		db, err := bolt.Open(state.PathsIn(dir).Store, 0o600, &bolt.Options{ReadOnly: true})
+		db, err := statetest.Bolt(t, state.PathsIn(dir).Store, bolt.Options{ReadOnly: true})
 		if db != nil {
 			_ = db.Close()
 		}
@@ -217,7 +222,7 @@ func seedStoreReadFixture(t *testing.T, dir string) string {
 	if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
 		t.Fatalf("could not make the fixture home private: %v", err)
 	}
-	folder, err := state.Open(dir)
+	folder, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not prepare the fixture state: %v", err)
 	}
@@ -237,7 +242,7 @@ func seedStoreReadFixture(t *testing.T, dir string) string {
 	}); err != nil {
 		t.Fatalf("could not save the fixture enrollment: %v", err)
 	}
-	store, err := link.CreateStore(folder, link.StoreOptions{})
+	store, err := statetest.Store(t, link.CreateStore, folder, link.StoreOptions{})
 	if err != nil {
 		t.Fatalf("could not create the fixture store: %v", err)
 	}
@@ -249,12 +254,12 @@ func seedStoreReadFixture(t *testing.T, dir string) string {
 
 func requireStoreReadOpen(t *testing.T, dir string, want error) {
 	t.Helper()
-	folder, err := state.Open(dir)
+	folder, err := statetest.Folder(t, dir)
 	if err != nil {
 		t.Fatalf("could not reopen the fixture state: %v", err)
 	}
 	defer folder.Close()
-	store, err := link.OpenStore(folder, link.StoreOptions{})
+	store, err := statetest.Store(t, link.OpenStore, folder, link.StoreOptions{})
 	if store != nil {
 		if err := store.Close(); err != nil {
 			t.Errorf("could not close the reopened store: %v", err)

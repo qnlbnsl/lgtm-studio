@@ -16,6 +16,7 @@ import (
 )
 
 func TestMachineRepositoryRootFacts(t *testing.T) {
+	t.Parallel()
 	e := newRegEnv(t)
 	if err := e.s.Migrate(t.Context(), machines.Migrations(), agents.Migrations()); err != nil {
 		t.Fatal("The fixture could not migrate the Agents schema.")
@@ -47,6 +48,7 @@ VALUES ('10000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-0000000
 		{0, 0, nil},
 	} {
 		t.Run(fmt.Sprintf("Limit%d", tc.advertised), func(t *testing.T) {
+			// Serial. The cases share the machine records and their state.
 			report := &linkv1.Facts{Os: "Linux", Cores: 4, Workspace: workspace, AgentLimit: tc.advertised, RepositoryRoot: tc.root}
 			err := e.write(t, func(ctx context.Context, tx *store.Tx) error {
 				if _, err := e.reg.Lock(ctx, tx, m.ID); err != nil {

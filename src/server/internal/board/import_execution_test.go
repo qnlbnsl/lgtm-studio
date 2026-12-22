@@ -13,8 +13,12 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"missing", "browser", "outage", "scoped", "progress", "unavailable"} {
-		t.Run(scenario, func(t *testing.T) { testImportInventory(t, scenario) })
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			testImportInventory(t, scenario)
+		})
 	}
 }
 func testImportInventory(t *testing.T, scenario string) {
@@ -339,6 +343,7 @@ func testImportInventory(t *testing.T, scenario string) {
 }
 
 func TestImportCapacityBeforeApproval(t *testing.T) {
+	t.Parallel()
 	items := map[int]statementRow{}
 	for i := range 65 {
 		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
@@ -357,6 +362,7 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 }
 
 func TestInventoryWithoutScreens(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{"Screens: none", "Screens: None.", "Screens: none (this assignment records no screens)."} {
 		text := "Document the repository.\n" + line
 		if got := inventoryScreens(text); len(got) != 0 {

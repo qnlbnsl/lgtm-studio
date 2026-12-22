@@ -14,6 +14,7 @@ import (
 // before the failure closes the rest. A start of the current run that the inventory lacks did not
 // end with a restart of the client, so its requests close only through the failure.
 func TestInventoryRequestsOfOlderRun(t *testing.T) {
+	t.Parallel()
 	f := newInventoryFixture(t)
 	machine := f.machine(t)
 	oldRun, newRun := recordsID(t), recordsID(t)

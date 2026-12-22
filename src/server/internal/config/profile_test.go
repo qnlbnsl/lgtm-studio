@@ -6,6 +6,7 @@ import (
 )
 
 func TestServerProfiles(t *testing.T) {
+	// Serial. The test changes the process environment.
 	t.Setenv("PGSERVICE", "unusable")
 	dir := filepath.Join(t.TempDir(), "server")
 	env := map[string]string{"LGTM_SERVER_PROFILE": "local", "LGTM_DATA_FOLDER": dir}
@@ -29,6 +30,7 @@ func TestServerProfiles(t *testing.T) {
 		"LGTM_STOP_ON_STDIN_EOF":       "sometimes",
 	} {
 		t.Run(setting, func(t *testing.T) {
+			// Serial. The test changes the process environment.
 			before, present := env[setting]
 			env[setting] = value
 			if _, err := Load(lookupOf(env)); err == nil {

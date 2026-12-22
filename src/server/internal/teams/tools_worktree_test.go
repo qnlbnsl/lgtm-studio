@@ -26,6 +26,7 @@ func (f *branchWorkers) StartWorker(ctx context.Context, tx *store.Tx, machineID
 // start_worker passes the choice of the lead's checkout to the Agents part, and its answer names
 // the worker's branch, or no branch for a worker in the lead's checkout.
 func TestStartWorkerBranchAnswer(t *testing.T) {
+	t.Parallel()
 	workers := &branchWorkers{branch: proto.String("lgtm/builder-1-3fa9c2")}
 	f := newToolsFixture(t, "teams_worktree", workers)
 

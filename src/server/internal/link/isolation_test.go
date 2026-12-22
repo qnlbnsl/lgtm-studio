@@ -28,6 +28,7 @@ func workingIsolation() *linkv1.Isolation {
 // TestIsolationFactsBounds checks the bounds of part 12's contract: Facts whose isolation has an
 // unspecified kind or state, or names outside the bounds, are refused as other invalid facts are.
 func TestIsolationFactsBounds(t *testing.T) {
+	t.Parallel()
 	facts := func(change func(*linkv1.Isolation)) *linkv1.Facts {
 		isolation := workingIsolation()
 		if change != nil {
@@ -76,6 +77,7 @@ func TestIsolationFactsBounds(t *testing.T) {
 // TestIsolationReportReasons checks that the client's reasons of part 12 reach the Agents part:
 // isolation unavailable and the memory limit on a failed start, and the memory limit on an end.
 func TestIsolationReportReasons(t *testing.T) {
+	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-000000000001"
 	for _, reason := range []linkv1.AgentReportReason{linkv1.AgentReportReason_AGENT_REPORT_REASON_ISOLATION_UNAVAILABLE,
 		linkv1.AgentReportReason_AGENT_REPORT_REASON_MEMORY_LIMIT} {
@@ -92,6 +94,7 @@ func TestIsolationReportReasons(t *testing.T) {
 // TestStartAgentReadOnlyFolders checks rule 51d of part 12: the staged copy of a start keeps the
 // project's read-only folders, and a start with more than 16, or with a relative one, is refused.
 func TestStartAgentReadOnlyFolders(t *testing.T) {
+	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-000000000001"
 	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/work/sample", Goal: "Build it.",
 		PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW, ReadOnlyFolders: []string{"~/.cargo", "/opt/tools"}}
@@ -117,6 +120,7 @@ func TestStartAgentReadOnlyFolders(t *testing.T) {
 // stores the machine's probe with the time of its event, the Machines page shows it, a later Facts
 // report without a probe keeps it, and a report with an invalid probe changes nothing.
 func TestIsolationStoredFromFacts(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{7}, 32), "isolation facts")
 	s := f.admit(t, m.ID, 1)
@@ -192,6 +196,7 @@ func TestIsolationStoredFromFacts(t *testing.T) {
 }
 
 func TestStartAgentCheckoutRecovery(t *testing.T) {
+	t.Parallel()
 	const id = "019ae900-0000-7aba-8000-000000000001"
 	roots := []string{strings.Repeat("a", 40)}
 	start := &linkv1.StartAgent{AgentId: id, Harness: "claude", ResolvedPath: "/work/team", Goal: "Continue.",

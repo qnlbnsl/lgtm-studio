@@ -11,6 +11,7 @@ import (
 // The link runs SetChoices and Compact on the runner within their bounds, and it numbers and
 // replays ContextObserved and the two notes of a compaction within theirs (s2-extras-C1).
 func TestExtrasBounds(t *testing.T) {
+	t.Parallel()
 	choices := func(model string, effort *string) *linkv1.Command {
 		return &linkv1.Command{Id: "set-choices", Action: &linkv1.Command_SetChoices{SetChoices: &linkv1.SetChoices{
 			AgentId: testAgentID, StartId: testStartID, ModelId: model, EffortId: effort,

@@ -13,6 +13,7 @@ import (
 )
 
 func TestNewMigratedStore(t *testing.T) {
+	t.Parallel()
 	maintenanceURL := os.Getenv("LGTM_TEST_POSTGRES")
 	if maintenanceURL == "" {
 		t.Skip("LGTM_TEST_POSTGRES is not set; run through deploy/test/with-postgres.sh")
@@ -24,6 +25,7 @@ func TestNewMigratedStore(t *testing.T) {
 	var databaseName string
 	// The inner test ends first, so its cleanups have run when the outer test looks again.
 	t.Run("use", func(t *testing.T) {
+		// Serial. The parent checks the database after this cleanup runs.
 		s := NewStore(t, "migrated_fixture", part)
 		if s == nil {
 			t.Fatal("NewStore returned no store")

@@ -2,7 +2,6 @@ package linktest
 
 import (
 	"bytes"
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 //
 // Each case starts a server, a client and the stand-in, and waits for no limit of the product.
 func TestSprintSevenTools(t *testing.T) {
+	t.Parallel()
 	t.Run("StartWorker", parallel(testSprintSevenStartWorker))
 	t.Run("WorktreeBranch", parallel(testSprintSevenWorktreeBranch))
 	t.Run("OtherLead", parallel(testSprintSevenOtherLead))
@@ -56,7 +56,7 @@ func (f *sprintSevenFixture) workerWithTask(t *testing.T, lead, task string) *we
 // snapshot reads one fresh snapshot of every agent from the server.
 func (f *sprintSevenFixture) snapshot(t *testing.T) []*webv1.Agent {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.sprintSixFixture.agents.WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
 	if err != nil {

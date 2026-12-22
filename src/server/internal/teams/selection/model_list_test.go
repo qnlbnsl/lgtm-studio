@@ -3,6 +3,7 @@ package selection
 import "testing"
 
 func TestEmbeddedModelListIsDetachedFromLegacyLaunches(t *testing.T) {
+	t.Parallel()
 	list, err := ShippedModelList()
 	if err != nil {
 		t.Fatal(err)

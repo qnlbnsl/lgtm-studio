@@ -14,6 +14,7 @@ import (
 // Install the real previous board and test schema before recording old tasks.
 // A missing row alone cannot distinguish a legacy exemption from lost proof.
 func TestSQLiteLegacyTaskAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, before                            string
 		advanceTests, exemptReview, exemptBuild bool
@@ -24,6 +25,7 @@ func TestSQLiteLegacyTaskAdmission(t *testing.T) {
 		{"tests upgraded after completion but before board", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := t.Context()
 			db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "evidence.db"))
 			if err != nil {
@@ -111,6 +113,7 @@ INSERT INTO test_task_runs(task_id,run_id,test_ms,wall_ms) VALUES ('review','mis
 // Exercise both SQLite translations with real file names as object keys.
 // These stand-ins contain only the columns read by the two property checks.
 func TestSQLitePropertyDeletion(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "properties.db"))
 	if err != nil {
@@ -169,6 +172,7 @@ INSERT INTO test_runs VALUES ('later','check','passed','{"unit":{}}','{"Logic":[
 // Upgrade a pre-index PostgreSQL sprint and exercise the real owner move.
 // The old review and an otherwise identical new review have different rules.
 func TestLegacyReviewAndOwnerOverride(t *testing.T) {
+	t.Parallel()
 	f := newFixtureAt(t, workflow.Migrations(), migrationsBefore(t, Migrations(), "0017"), migrationsBefore(t, testruns.Migrations(), "0006"))
 	old := f.plan("lead-2", "Older review").GetSprintId()
 	current := f.plan("lead-2", "Current review").GetSprintId()

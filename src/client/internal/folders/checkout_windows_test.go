@@ -22,6 +22,7 @@ func outsideAccessTime(t *testing.T, path string) time.Time {
 }
 
 func TestWindowsContainedPaths(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	for _, path := range []string{base + "\\..\\outside", base + "\\CON", base + "\\file:stream", base + "\\file.", base + "\\folder \\file"} {
 		if file, err := openFolderFile(t.Context(), []string{base}, path); err == nil || errors.Is(err, fs.ErrNotExist) {
@@ -50,6 +51,7 @@ func TestWindowsContainedPaths(t *testing.T) {
 }
 
 func TestWindowsReparsePointRefused(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	other := t.TempDir()
 	if err := os.WriteFile(filepath.Join(other, "config"), []byte("outside"), 0600); err != nil {
@@ -69,6 +71,7 @@ func TestWindowsReparsePointRefused(t *testing.T) {
 }
 
 func TestWindowsPrivatePublication(t *testing.T) {
+	t.Parallel()
 	root, _, err := OpenRepositoryRoot(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +105,7 @@ func TestWindowsPrivatePublication(t *testing.T) {
 }
 
 func TestWindowsCheckoutStatusAndIdentity(t *testing.T) {
+	// Serial. This case changes the process environment.
 	f := newCheckoutFixture(t)
 	root := f.repo(t, "checkout", "main")
 	dir := filepath.Join(root, "nested")

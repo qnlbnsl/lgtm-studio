@@ -15,6 +15,7 @@ import (
 // sentence for an unavailable database, not with the uncertain outcome of a write. A retry with
 // the same key then recovers the settled result (issue 1704).
 func TestProjectOperationWaitReadLost(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	config := f.config.Copy()

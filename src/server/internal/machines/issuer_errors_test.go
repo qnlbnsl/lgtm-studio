@@ -15,6 +15,7 @@ import (
 // is reported with a sentence about that setting, not with the sentence of a database outage.
 // Each case fails before the token service touches the store, so the test needs no database.
 func TestCreateClientTokenNamesAWrongIssuerSetting(t *testing.T) {
+	t.Parallel()
 	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
 	cases := []struct {
 		name     string
@@ -33,6 +34,7 @@ func TestCreateClientTokenNamesAWrongIssuerSetting(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			tokens := machines.NewTokens(nil, machines.NewRegistry(), c.issuer)
 			clients := machines.NewService(nil, nil, machines.NewRegistry(), tokens)
 			_, err := clients.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))

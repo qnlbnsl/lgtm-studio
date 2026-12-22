@@ -7,6 +7,7 @@ import (
 )
 
 func TestMissingNodeNamesProgramOnRun(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, line, jobResult, reason string
 		outcome                       linkv1.RunState
@@ -19,6 +20,7 @@ func TestMissingNodeNamesProgramOnRun(t *testing.T) {
 			"success", "", linkv1.RunState_RUN_STATE_PASSED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			c := &run{id: testRunID, events: newQueue(), keyed: make(map[string]int), counts: NewCounts(t.TempDir())}
 			workflow := Parse(".github/workflows/check.yml", []byte("on: workflow_dispatch\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/local@v1\n"))
 			plan, reason := c.makePlan(workflow)

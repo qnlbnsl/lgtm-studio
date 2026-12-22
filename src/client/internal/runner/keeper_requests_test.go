@@ -32,6 +32,7 @@ func keeperAnswer(id string, request uint64, decision linkv1.RequestDecision) *l
 // to a keeper of the current build, the start's inventory names the agent alive while the new
 // keeper resumes, and the resumed session numbers its requests after the start's earlier ones.
 func TestKeeperRequestsAcrossHandover(t *testing.T) {
+	t.Parallel()
 	older := acpAutoScript().turn(runnerGoal).
 		frame(keeperRequest(41, "make test")).permissionReply("allow-once").mark("first-read").wait("go").
 		reply(acpFields{"stopReason": "end_turn"}).

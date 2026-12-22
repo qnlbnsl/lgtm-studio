@@ -11,6 +11,7 @@ import (
 )
 
 func TestEarlierPlanIsFittedToANewScan(t *testing.T) {
+	t.Parallel()
 	// The check of this test refuses a pattern without a file, and a reference to an area or a
 	// file that is gone, as the graph package does.
 	check := func(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) ([]graph.Problem, []string) {
@@ -124,6 +125,7 @@ func TestEarlierPlanIsFittedToANewScan(t *testing.T) {
 }
 
 func TestMessagesToTheAgentFitTheConversation(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	var added []string
 	for i := 0; i < 500; i++ {

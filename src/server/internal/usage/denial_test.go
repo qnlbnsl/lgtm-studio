@@ -12,6 +12,7 @@ import (
 )
 
 func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
+	t.Parallel()
 	f := newUsageFixture(t, "usage_windowless_harnesses")
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE sign_ins (id text PRIMARY KEY, harness text, kind text, enabled boolean DEFAULT true,
@@ -21,6 +22,7 @@ func TestWindowlessHarnessSubscriptionRecovers(t *testing.T) {
 	})
 	for _, harness := range []string{"antigravity", "cursor"} {
 		t.Run(harness, func(t *testing.T) {
+			// Serial. The cases share the usage fixture and its records.
 			signInID := newID(t)
 			first := f.seedAgent(t, harness, "First")
 			second := f.seedAgent(t, harness, "Second")

@@ -17,6 +17,7 @@ import (
 )
 
 func TestAntigravityPairValidation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, document string
 		valid          bool
@@ -37,6 +38,7 @@ func TestAntigravityPairValidation(t *testing.T) {
 		{"over document limit", strings.Repeat(" ", 32768) + antigravityPair(1), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := validSession("antigravity", []byte(tc.document)); got != tc.valid {
 				t.Fatalf("Pair validation returned %t, want %t.", got, tc.valid)
 			}
@@ -49,6 +51,7 @@ func antigravityPair(size int) string {
 }
 
 func TestAntigravityAndCursorTerminalCredentials(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "sign_in_new_terminals")
 	first := f.addMachine(t, "First sign-in machine", "antigravity", "cursor")
 	second := f.addMachine(t, "Other sign-in machine", "antigravity", "cursor")
@@ -59,6 +62,7 @@ func TestAntigravityAndCursorTerminalCredentials(t *testing.T) {
 		{"cursor", `{"accessToken":"fixture-cursor-terminal"}`},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
+			// Serial. The cases share the sign-in fixture and its records.
 			signIn := f.add(t, tc.harness, tc.harness, "")
 			id := signIn.GetId()
 			if tc.harness == "antigravity" && machineState(record{harness: tc.harness, kind: subscriptionKind}, machineRow{}, false, false) != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION {
@@ -159,6 +163,7 @@ func TestAntigravityAndCursorTerminalCredentials(t *testing.T) {
 }
 
 func TestNewHarnessSignInMethods(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "sign_in_new_methods")
 	machine := f.addMachine(t, "Methods machine", "antigravity", "cursor")
 	f.service.SetCurrentStart(func(context.Context, *store.Tx, string, string) (bool, error) { return true, nil })

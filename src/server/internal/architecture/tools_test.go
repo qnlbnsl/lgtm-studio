@@ -44,6 +44,7 @@ func answer(text string, walkthrough bool, items ...string) *linkv1.Architecture
 }
 
 func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsClient(t *testing.T) {
+	t.Parallel()
 	f, job := withAgent(t)
 	overview := &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{
 		Lookup: &linkv1.ArchitectureLookup{Kind: linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_OVERVIEW},
@@ -102,6 +103,7 @@ func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsClient(t *testing.T) {
 }
 
 func TestReadSourceGrantsOnlyTrackedFilesOfTheCheckoutOnTheCaller(t *testing.T) {
+	t.Parallel()
 	f, _ := withAgent(t)
 	read := func(path string, start, count uint32) *linkv1.ArchitectureToolResult {
 		t.Helper()
@@ -153,6 +155,7 @@ func TestReadSourceGrantsOnlyTrackedFilesOfTheCheckoutOnTheCaller(t *testing.T) 
 }
 
 func TestAnswersAreCheckedStoredAndBounded(t *testing.T) {
+	t.Parallel()
 	f, job := withAgent(t)
 	result := f.tool("agent-1", f.machine, answer("The website calls the server.", true, "web/app.ts", "nope.go", "server", "legacy")).GetArchitecture()
 	if !result.GetAccepted() || !strings.Contains(result.GetText(), "with 3 items") || !strings.Contains(result.GetText(), "nope.go") {
@@ -222,6 +225,7 @@ func TestAnswersAreCheckedStoredAndBounded(t *testing.T) {
 }
 
 func TestPlanOutsideAJobDrawsTheNewestScanAgain(t *testing.T) {
+	t.Parallel()
 	f, job := withAgent(t)
 	smaller := goodPlan()
 	smaller.Name, smaller.Areas = "Shop, redrawn", smaller.Areas[:2]
@@ -265,6 +269,7 @@ func TestPlanOutsideAJobDrawsTheNewestScanAgain(t *testing.T) {
 }
 
 func TestAskSendsTheQuestionToTheDedicatedConversation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ask := func(change func(*lgtmv1.AskArchitectureRequest)) (*lgtmv1.AskArchitectureResponse, error) {
 		request := &lgtmv1.AskArchitectureRequest{RepositoryId: f.repo, Text: "How does a request reach the server?", Harness: "codex", SignInId: "sign-in-2", EffortId: "high"}
@@ -361,6 +366,7 @@ func TestAskSendsTheQuestionToTheDedicatedConversation(t *testing.T) {
 }
 
 func TestJobShowsTheCostOfItsAgent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	started := f.startJob(true, false)
 	f.planning(started.GetId())

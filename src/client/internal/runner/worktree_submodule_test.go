@@ -9,6 +9,7 @@ import (
 // Issue 1514: Git refuses to remove a worktree that holds a submodule without its force option.
 // The runner removes such a worktree when the removal loses no work, and keeps it otherwise.
 func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
+	t.Parallel()
 	f := newWorktreeFixture(t)
 	origin := filepath.Join(filepath.Dir(f.lead), "library")
 	if err := os.Mkdir(origin, 0o700); err != nil {
@@ -30,6 +31,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 	}
 
 	t.Run("a clean submodule on its origin is removed", func(t *testing.T) {
+		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-clean", "lgtm/builder-1-aaaaaa")
 		if !removeWorktree(f.workspace, "worker-clean", path) {
 			t.Fatal("a worktree whose submodule holds no work of its own must be removed")
@@ -38,6 +40,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 	})
 
 	t.Run("a commit only in the submodule keeps the worktree", func(t *testing.T) {
+		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-commit", "lgtm/builder-2-bbbbbb")
 		library := filepath.Join(path, "library")
 		recorded := f.run(t, library, "rev-parse", "HEAD")
@@ -54,6 +57,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 	})
 
 	t.Run("an untracked file in the submodule keeps the worktree", func(t *testing.T) {
+		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-untracked", "lgtm/builder-3-cccccc")
 		if os.WriteFile(filepath.Join(path, "library", "notes.txt"), []byte("draft"), 0o600) != nil {
 			t.Fatal("write an untracked file")
@@ -65,6 +69,7 @@ func TestWorktreeWithSubmoduleRemoval(t *testing.T) {
 	})
 
 	t.Run("a repository left in the worktree's submodule folder keeps the worktree", func(t *testing.T) {
+		// Serial. Each worktree registers a submodule in the same repository.
 		path := withSubmodule(t, "worker-deinit", "lgtm/builder-4-dddddd")
 		f.run(t, path, "submodule", "deinit", "--quiet", "--force", "library")
 		if removeWorktree(f.workspace, "worker-deinit", path) {

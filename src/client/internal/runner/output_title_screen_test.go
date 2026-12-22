@@ -16,6 +16,7 @@ import (
 // Issue 1755: a long title is cut to its display length. A registered value that crosses the cut
 // is masked before the cut, so no part of it stays in the title.
 func TestSprint5TitleCutAfterScreening(t *testing.T) {
+	t.Parallel()
 	const secret = "fixture-sign-in-value-0123456789"
 	cases := []struct {
 		name  string
@@ -41,6 +42,7 @@ func TestSprint5TitleCutAfterScreening(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			// The value starts four bytes before the cut of the ellipsis and runs past the limit.
 			title := strings.Repeat("x", c.limit-len(outputEllipsis)-4) + secret + strings.Repeat("y", 2000)
 			rows := runScreenedOutput(t, secret, c.frame(title))

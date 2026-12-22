@@ -10,6 +10,7 @@ import (
 )
 
 func TestChatStartsKeepTheirScope(t *testing.T) {
+	t.Parallel()
 	global := &linkv1.StartAgent{
 		AgentId: revisionFourAgent, ChatId: revisionFourItem, GlobalChat: true,
 		Harness: "claude", SignInId: proto.String(revisionFourStart), Goal: "Help with Studio.",
@@ -69,6 +70,7 @@ func TestChatStartsKeepTheirScope(t *testing.T) {
 		{"source on worker", promoted, func(s *linkv1.StartAgent) { s.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			start := proto.CloneOf(tc.start)
 			tc.change(start)
 			cmd := &linkv1.Command{Action: &linkv1.Command_StartAgent{StartAgent: start}}

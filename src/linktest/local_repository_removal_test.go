@@ -12,13 +12,14 @@ import (
 )
 
 func TestLocalRepositoryRemovalAndReplacement(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	f := newProjectFixture(t, servertest.Options{}, relayControls{})
 	approve(t, f.page, f.id, "Repository fixture")
 	startClient(t, f.opts)
 	_ = receive(t, f.relay.legs, "the approved fixture stream")
 	waitFor(t, 10*time.Second, "the machine to come online", func() bool {
-		clients, _ := snapshot(t.Context(), f.page)
+		clients, _ := snapshot(t, f.page)
 		for _, client := range clients {
 			if client.GetId() == f.id && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE {
 				return true

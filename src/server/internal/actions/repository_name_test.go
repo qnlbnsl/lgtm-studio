@@ -11,6 +11,7 @@ import (
 // A run names its repository by the owner and the name of its GitHub remote, and a repository
 // without one, such as a repository whose remote is a local path, by "local/" and its own name.
 func TestRunRepositoryComesFromTheRecord(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, remote, want string }{
 		{"shop", "https://github.com/Acme/Shop.git", "Acme/Shop"},
 		{"shop", "git@github.com:acme/shop.git", "acme/shop"},
@@ -33,6 +34,7 @@ func TestRunRepositoryComesFromTheRecord(t *testing.T) {
 
 // RunAction carries the repository's owner/name from the repository record.
 func TestRunActionNamesTheRepository(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	first := f.run("p1", fullPath)
 	f.step(f.part.dispatch(t.Context()))

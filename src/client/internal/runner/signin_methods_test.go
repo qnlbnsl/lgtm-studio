@@ -12,6 +12,7 @@ import (
 )
 
 func TestGuardDiscardsDeclaredSignInMethodVariables(t *testing.T) {
+	t.Parallel()
 	source := AgentEnvironment([]string{
 		"ANTHROPIC_API_KEY=service", "CLAUDE_CODE_USE_VERTEX=1", "AWS_ACCESS_KEY_ID=service",
 		"GOOGLE_APPLICATION_CREDENTIALS=service", "CLOUD_ML_REGION=service", "OPENAI_API_KEY=service",
@@ -32,8 +33,10 @@ func TestGuardDiscardsDeclaredSignInMethodVariables(t *testing.T) {
 }
 
 func TestStartLaunchWithAnAPIKey(t *testing.T) {
+	t.Parallel()
 	for _, harness := range []string{claudeHarness, codexHarness} {
 		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
 			fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
 				return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_ApiKey{ApiKey: "test-start-key"}}, nil
 			}}
@@ -80,6 +83,7 @@ func TestStartLaunchWithAnAPIKey(t *testing.T) {
 }
 
 func TestDescribeWithAnAPIKeyUsesTheGuard(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		harness string
 		key     string
@@ -95,6 +99,7 @@ func TestDescribeWithAnAPIKeyUsesTheGuard(t *testing.T) {
 		{codexHarness, "", "", nil, linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_SIGNED_OUT},
 	} {
 		t.Run(tc.harness+"/"+tc.key, func(t *testing.T) {
+			t.Parallel()
 			fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
 				return &linkv1.GetSignInResponse{Material: &linkv1.GetSignInResponse_ApiKey{ApiKey: tc.key}}, nil
 			}}
@@ -142,6 +147,7 @@ func TestDescribeWithAnAPIKeyUsesTheGuard(t *testing.T) {
 }
 
 func TestCodexKeyKeepsEphemeralStorageWithAgentFiles(t *testing.T) {
+	t.Parallel()
 	const settings = "model = \"fixture-model\"\n[mcp_servers.docs]\ncommand = \"/opt/docs\"\n"
 	files := []*linkv1.AgentFile{{Path: "config.toml", Content: []byte(codexHomeConfig + settings)}}
 	fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
@@ -163,6 +169,7 @@ func TestCodexKeyKeepsEphemeralStorageWithAgentFiles(t *testing.T) {
 }
 
 func TestPlatformLaunchAndCredentialDeletion(t *testing.T) {
+	t.Parallel()
 	const document = `{"type":"service_account","private_key":"fixture-private\nkey"}`
 	platform := &linkv1.PlatformSecret{
 		Platform: "vertex", CredentialsFile: []byte(document),

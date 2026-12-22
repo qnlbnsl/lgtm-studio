@@ -15,6 +15,7 @@ import (
 // the client restarts and its keeper is gone is shown as not delivered, with its note, instead of
 // staying sent. The run change fails nothing; the new client's recovery reports the end.
 func TestSteerWaitingMessageAfterClientRestart(t *testing.T) {
+	t.Parallel()
 	f := newSteerFixture(t)
 	lead := f.idleLead(t, f.connected)
 	f.send(t, lead, "Start the work.", 2, 2)

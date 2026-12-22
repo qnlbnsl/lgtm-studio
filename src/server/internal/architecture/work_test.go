@@ -110,6 +110,7 @@ VALUES ($1, $2, $3, $4, $5, 'The brief.', $6, $7, $7, '', 1, 'done', $8, $9, fal
 // a note that another card carries or that copies the task's words is refused, and a card without
 // an accepted note shows none.
 func TestRecentWorkFollowsTheCommitsOfATeamsTasks(t *testing.T) {
+	t.Parallel()
 	test := func(t *testing.T, f *fixture) {
 		first := f.succeed(false)
 		before := strings.Repeat("1", 40)
@@ -251,6 +252,12 @@ func TestRecentWorkFollowsTheCommitsOfATeamsTasks(t *testing.T) {
 			t.Errorf("The other repository holds %d notes.", got)
 		}
 	}
-	t.Run("sqlite", func(t *testing.T) { test(t, withTeams(t, false)) })
-	t.Run("postgres", func(t *testing.T) { test(t, withTeams(t, true)) })
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		test(t, withTeams(t, false))
+	})
+	t.Run("postgres", func(t *testing.T) {
+		t.Parallel()
+		test(t, withTeams(t, true))
+	})
 }

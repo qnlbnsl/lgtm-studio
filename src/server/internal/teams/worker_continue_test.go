@@ -14,6 +14,7 @@ import (
 // request of a worker in parts of at most 16, from the position that requests_from names, and
 // counts the requests after each part.
 func TestReadWorkerContinues(t *testing.T) {
+	t.Parallel()
 	asked := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	var open []agents.RequestWait
 	for r := range 24 {

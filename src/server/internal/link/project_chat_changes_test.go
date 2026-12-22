@@ -6,6 +6,7 @@ import (
 )
 
 func TestProjectChatChangesValidation(t *testing.T) {
+	t.Parallel()
 	large := strings.Repeat("p", 4096)
 	if !validProjectChatChanges(nil) || !validProjectChatChanges([]string{large, large}) {
 		t.Fatal("The path validator refused a report within the byte limit.")

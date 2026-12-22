@@ -9,6 +9,7 @@ import (
 )
 
 func TestRepairCheckoutAssignments(t *testing.T) {
+	t.Parallel()
 	f := newToolsFixture(t, "teams_repair_checkout", &fakeWorkers{})
 	exec := func(sql string) {
 		t.Helper()

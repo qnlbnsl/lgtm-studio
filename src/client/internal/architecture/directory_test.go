@@ -139,6 +139,7 @@ func summarize(scan *linkv1.ArchitectureScan, detail bool) string {
 // with LGTM_ARCH_SCAN_DETAIL it also logs every endpoint, call, store and external. With
 // LGTM_ARCH_SCAN_STATE it keeps its cache in that folder, so that a second run shows the reuse.
 func TestScanDirectory(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("LGTM_ARCH_SCAN_DIR")
 	if dir == "" {
 		t.Skip("LGTM_ARCH_SCAN_DIR is not set")
@@ -163,6 +164,7 @@ func TestScanDirectory(t *testing.T) {
 
 // TestScanFixtureSummary logs the summary of the fixture, for a person who reads the test output.
 func TestScanFixtureSummary(t *testing.T) {
+	t.Parallel()
 	scan, err := architecture.Scan(t.Context(), architecture.ShopFixture(t), architecture.Options{})
 	if err != nil {
 		t.Fatal(err)

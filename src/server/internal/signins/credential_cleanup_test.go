@@ -13,6 +13,7 @@ import (
 )
 
 func TestPlatformSignOutAndRemovalQueueCredentialDeletion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "platform_cleanup")
 	machine := f.addMachine(t, "Offline machine", HarnessClaude)
 	f.service.commands = link.NewState(f.store, f.service.registry, link.NewHub())

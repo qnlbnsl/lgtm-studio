@@ -36,6 +36,7 @@ func (malformedWatchProbe) WatchClients(context.Context, *connect.Request[webv1.
 }
 
 func TestMalformedWatchClientsRedactsSubmittedBytes(t *testing.T) {
+	t.Parallel()
 	const marker = "WatchSubmittedPayload"
 	fixture := newSessionDatabase(t)
 	token := issueTestSession(t, fixture.sessions)
@@ -45,6 +46,7 @@ func TestMalformedWatchClientsRedactsSubmittedBytes(t *testing.T) {
 	}))
 	for _, contentType := range []string{"application/connect+json", "application/grpc+json", "application/grpc-web+json"} {
 		t.Run(contentType, func(t *testing.T) {
+			t.Parallel()
 			body := []byte(`{"ignored":` + marker + `}`)
 			malformedJSONReply(t, server, webrpc.ClientServiceWatchClientsProcedure, contentType, cookie, body, marker)
 		})
@@ -52,13 +54,16 @@ func TestMalformedWatchClientsRedactsSubmittedBytes(t *testing.T) {
 }
 
 func TestMalformedJoinRedactsGRPCAndCharsetJSON(t *testing.T) {
+	t.Parallel()
 	const message = "The link message broke a rule of the contract."
 	server := startHTTP2(t, api.NewHandler(api.Options{Link: link.NewService(nil, nil, nil)}))
 	validField := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	for _, contentType := range []string{"application/grpc+json", "application/grpc-web+json", "application/json; charset=utf-8"} {
 		t.Run(contentType, func(t *testing.T) {
+			t.Parallel()
 			for _, field := range []string{"tokenSecret", "machinePublicKey"} {
 				t.Run(field, func(t *testing.T) {
+					t.Parallel()
 					const marker = "JoinSubmittedField"
 					fields := map[string]string{
 						"tokenId":          "00000000-0000-7000-8000-000000000001",

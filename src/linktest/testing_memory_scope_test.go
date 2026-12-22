@@ -16,6 +16,7 @@ import (
 // A failed assertion can overlap a memory kill on the same runner. Only the killed test should
 // receive the memory outcome, which must also reach the notice to the agent.
 func TestTestingClientSeparatesMemoryKillFromOrdinaryFailure(t *testing.T) {
+	t.Parallel()
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
 	if runtime.GOOS != "linux" || runtime.NumCPU() < 2 || runtimeDir == "" ||
 		exec.Command("systemctl", "--user", "show-environment").Run() != nil {

@@ -34,6 +34,7 @@ const (
 // The second half is the server's part of G6: a machine's details count the sign-ins of each
 // harness that work there, from the states that the watch of sign-ins shows.
 func TestSignInReachesEveryMachine(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	studio := f.addMachine(t, "Studio", false)
 	laptop := f.addMachine(t, "Laptop", false)
@@ -94,7 +95,7 @@ func TestSignInReachesEveryMachine(t *testing.T) {
 	for _, m := range machines {
 		f.waitState(t, spare, m.id, refused)
 		count := 0
-		for _, signIn := range signInsOf(t.Context(), f.signIns) {
+		for _, signIn := range signInsOf(t, f.signIns) {
 			for _, machine := range signIn.GetMachines() {
 				if signIn.GetHarness() == "claude" && machine.GetClientId() == m.id && machine.GetState() == works {
 					count++
@@ -120,6 +121,7 @@ func TestSignInReachesEveryMachine(t *testing.T) {
 // unchanged, and the agent's own folder holds its conversation. A resume continues it, also after
 // the client is replaced by a newer build. A description leaves no folder behind.
 func TestSignInOwnerFolderStaysApart(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	studio := f.addMachine(t, "Studio", false)
 	owner := ownerClaudeDigest(t, studio.home)
@@ -208,6 +210,7 @@ func requireResumed(t *testing.T, m *signInMachine, startID, session string) {
 // the scripted harness with the new token, on the same conversation, and its thread holds the note
 // of rule 21. An idle third lead takes the new token before its next message.
 func TestSignInRefusedAndRepaired(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	studio := f.addMachine(t, "Studio", false)
 	f.setAccepted(t, signInTokenA)
@@ -315,6 +318,7 @@ func TestSignInRefusedAndRepaired(t *testing.T) {
 // sign-in. The agents of a sign-in are known for the removal dialog; after the removal they are
 // stopped, and a resume uses the preferred sign-in.
 func TestSignInOwnerManagesSignIns(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	studio := f.addMachine(t, "Studio", true)
 	f.setAccepted(t, signInTokenA, signInTokenB)
@@ -407,6 +411,7 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 // G5. Usage counts a sign-in once. Two machines report readings for one sign-in. Usage shows one
 // row for the sign-in, with the newer reading of each window.
 func TestSignInUsageCountedOnce(t *testing.T) {
+	t.Parallel()
 	f := newSignInFixture(t)
 	studio := f.addMachine(t, "Studio", true)
 	laptop := f.addMachine(t, "Laptop", true)

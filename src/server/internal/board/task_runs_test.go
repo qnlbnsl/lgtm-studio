@@ -8,6 +8,7 @@ import (
 )
 
 func TestRunCoverageBelongsToTask(t *testing.T) {
+	t.Parallel()
 	definition, err := testdefinition.Parse(`{"suites":[
 		{"key":"api","kind":"go","paths":["api",":!api/ignored"]},
 		{"key":"web","kind":"playwright","paths":["web"]}
@@ -36,6 +37,7 @@ func TestRunCoverageBelongsToTask(t *testing.T) {
 		{"failure outside the assigned files", nil, runCoverage{known: true, changed: mixed, passed: api, failed: web}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := tc.run.covers(definition, files, tc.reported); got != tc.want {
 				t.Errorf("The run covered the task = %t, want %t.", got, tc.want)
 			}
@@ -44,6 +46,7 @@ func TestRunCoverageBelongsToTask(t *testing.T) {
 }
 
 func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
+	t.Parallel()
 	d, err := testdefinition.Parse(`{"suites":[{"key":"unit","kind":"go","index":[
 		{"paths":["a.go"],"items":["pkg TestA"]},
 		{"paths":["b.go"],"items":["pkg TestB"]}]}]}`)
@@ -64,6 +67,7 @@ func TestTestsFirstRequiresTheRelatedItem(t *testing.T) {
 }
 
 func TestLegacyTaskCoverage(t *testing.T) {
+	t.Parallel()
 	d, err := testdefinition.Parse(`{"suites":[{"key":"api","kind":"command","paths":["api"],"command":{"whole":"check"}}]}`)
 	if err != nil {
 		t.Fatal(err)

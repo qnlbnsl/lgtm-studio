@@ -18,6 +18,7 @@ func mustParse(t *testing.T, text string) Definition {
 }
 
 func TestApprovedFields(t *testing.T) {
+	t.Parallel()
 	const text = `{"full_run":"scheduled","interval_hours":24,"waivers":["legacy/one.go"],"non_logic":["docs"],
 		"suites":[{"key":"unit","kind":"go","go":{"tags":["offline"]},"index":[
 		    {"paths":["src"],"items":["sample/pkg TestUnit"],"tests":["src/unit_test.go"]}]},
@@ -39,6 +40,7 @@ func TestApprovedFields(t *testing.T) {
 }
 
 func TestRejectUnsafeDefinitions(t *testing.T) {
+	t.Parallel()
 	const suite = `"suites":[{"key":"go","kind":"go"}]`
 	for _, bad := range []string{
 		`"full_run":"always"`, `"full_run":""`, `"full_run":null`, `"full_run":"scheduled"`,
@@ -74,6 +76,7 @@ func TestRejectUnsafeDefinitions(t *testing.T) {
 }
 
 func TestDirectCoverageAndExemptions(t *testing.T) {
+	t.Parallel()
 	d := mustParse(t, `{"waivers":["src/old.go"],"non_logic":["assets",":!assets/run.sh"],"suites":[
 		{"key":"api","kind":"go","paths":["api"]},
 		{"key":"ui","kind":"command","paths":["src"],"command":{"list":"list","run":"run {item}"},
@@ -100,6 +103,7 @@ func TestDirectCoverageAndExemptions(t *testing.T) {
 }
 
 func TestConservativeGraph(t *testing.T) {
+	t.Parallel()
 	const goIndex = `{"suites":[{"key":"go","kind":"go","index":[
 		{"paths":["a.go"],"items":["sample TestA"]},
 		{"paths":["b.go"],"items":["sample TestB"]}]}]}`
@@ -124,6 +128,7 @@ func TestConservativeGraph(t *testing.T) {
 }
 
 func TestTransitiveImportsAndCycles(t *testing.T) {
+	t.Parallel()
 	files := map[string][]byte{
 		"lib/value.ts":  []byte("export const answer = 42"),
 		"lib/index.ts":  []byte(`export { answer } from './value.js'`),
@@ -142,6 +147,7 @@ func TestTransitiveImportsAndCycles(t *testing.T) {
 }
 
 func TestDraftDoesNotAmendApprovedIndex(t *testing.T) {
+	t.Parallel()
 	d := mustParse(t, `{"suites":[{"key":"api","kind":"go","paths":["nested"]}]}`)
 	files := map[string][]byte{"nested/go.mod": []byte("module nested.example"),
 		"nested/api/a.go": []byte("package api"),
@@ -163,6 +169,7 @@ func ExampleB() {}
 }
 
 func TestDraftTextPreservesPolicyAndExistingEntries(t *testing.T) {
+	t.Parallel()
 	text := `{"full_run":"before_merge","waivers":["obsolete"],"suites":[
 		{"key":"web","kind":"command","command":{"list":"list","run":"go {item}"},
 		 "index":[{"paths":["app"],"items":["already approved"]}]},

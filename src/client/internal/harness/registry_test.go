@@ -6,6 +6,7 @@ import (
 )
 
 func TestDefinitionsOrderAndPrograms(t *testing.T) {
+	t.Parallel()
 	defs := Definitions()
 	wantNames := []Name{"claude", "codex", "antigravity", "cursor"}
 	if len(defs) != len(wantNames) {
@@ -43,6 +44,7 @@ func TestDefinitionsOrderAndPrograms(t *testing.T) {
 }
 
 func TestVersionPatterns(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name Name
 		line string
@@ -89,6 +91,7 @@ func TestVersionPatterns(t *testing.T) {
 }
 
 func TestDefaultScanOptions(t *testing.T) {
+	t.Parallel()
 	env := map[string]string{"PATH": "/first/bin:/second/bin", "HOME": "/home/someone"}
 	opts := DefaultScanOptions(func(k string) string { return env[k] })
 	if len(opts.SearchPath) != 2 || opts.SearchPath[0] != "/first/bin" || opts.SearchPath[1] != "/second/bin" {

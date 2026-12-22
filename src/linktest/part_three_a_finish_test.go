@@ -17,6 +17,7 @@ import (
 // workers, so it takes longer than 20 seconds on a loaded host; it waits for no limit of the
 // product.
 func TestPartThreeAFinish(t *testing.T) {
+	t.Parallel()
 	const handoffNote = "The parser's grammar is half written; the expressions remain."
 	f := newPartThreeBFixture(t)
 	commit := sprintSevenGit(t, f.checkout, "rev-parse", "HEAD")

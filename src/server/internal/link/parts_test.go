@@ -88,6 +88,7 @@ func requirePartRestartDelivery(t *testing.T, f *handshakeFixture, m machines.Ma
 }
 
 func TestPartEnqueueIsAtomicAndOrdered(t *testing.T) {
+	t.Parallel()
 	t.Run("same-machine commit order", testPartEnqueueCommitOrder)
 	t.Run("bulk enqueue records one wake", testPartEnqueueBulk)
 	t.Run("bulk rollback leaves nothing to send", testPartEnqueueRollback)
@@ -96,6 +97,7 @@ func TestPartEnqueueIsAtomicAndOrdered(t *testing.T) {
 }
 
 func testPartEnqueueCommitOrder(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "ordered part commands")
 	f.approve(t, m.ID)
@@ -181,6 +183,7 @@ func testPartEnqueueCommitOrder(t *testing.T) {
 }
 
 func testPartEnqueueBulk(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "bulk part commands")
 	f.approve(t, m.ID)
@@ -211,6 +214,7 @@ func testPartEnqueueBulk(t *testing.T) {
 }
 
 func testPartEnqueueRollback(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "aborted part commands")
 	f.approve(t, m.ID)
@@ -243,6 +247,7 @@ func testPartEnqueueRollback(t *testing.T) {
 }
 
 func testPartEnqueueMissingMachine(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "removed part machine")
 	head := f.head(t)
@@ -271,6 +276,7 @@ func testPartEnqueueMissingMachine(t *testing.T) {
 }
 
 func testPartEnqueueAdapter(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "legacy part adapter")
 	head := f.head(t)
@@ -291,6 +297,7 @@ func testPartEnqueueAdapter(t *testing.T) {
 }
 
 func TestLinkPartRegistration(t *testing.T) {
+	t.Parallel()
 	f := newPresenceFixture(t, nil)
 	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "part callbacks")
 	outboxFixtureExec(t, f.obs, `CREATE TABLE link_part_hook_fixture (

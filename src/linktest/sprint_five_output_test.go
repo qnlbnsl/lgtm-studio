@@ -80,6 +80,7 @@ var (
 )
 
 func TestSprintFiveOutput(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Pieces", parallel(testSprintFiveOutputPieceControl))
@@ -95,6 +96,7 @@ func TestSprintFiveOutput(t *testing.T) {
 }
 
 func TestSprintFiveOutputFilter(t *testing.T) {
+	t.Parallel()
 	t.Run("Control", func(t *testing.T) {
 		t.Parallel()
 		t.Run("Planted", parallel(testSprintFiveOutputPlantedControl))
@@ -375,6 +377,7 @@ func testSprintFiveOutputPieceControl(t *testing.T) {
 		{"Short", sprintFiveOutputTimerHead, []sprintFiveOutputPiece{{0, 0, len(sprintFiveOutputTimerHead)}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := sprintFiveExpectedPieces(tc.text)
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("The expected pieces were %v, want %v.", got, tc.want)
@@ -433,7 +436,7 @@ type sprintFiveDirectFrame struct {
 func buildSprintFiveOutputAgent(t *testing.T) string {
 	t.Helper()
 	agent := filepath.Join(t.TempDir(), "scripted-agent")
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../client/clienttest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -502,7 +505,7 @@ func (d *sprintFiveDirect) next() sprintFiveDirectFrame {
 	d.t.Helper()
 	select {
 	case d.want <- struct{}{}:
-	case <-time.After(15 * time.Second):
+	case <-time.After(fixtureWait(d.t, 15*time.Second)):
 		d.t.Fatal("Timed out asking for the next scripted frame.")
 	}
 	raw, ok := <-d.frames
@@ -1173,6 +1176,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 	agent := buildSprintFiveOutputAgent(t)
 	const token = "fixture-connection-token-2d9f61a7c3"
 	t.Run("Display", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks, checkout := t.TempDir(), t.TempDir()
 		refresh := sprintFiveOutputFirstSignIn[1]
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputDisplayScenario(t, marks, checkout, token, refresh).encode(t), marks, checkout)
@@ -1197,6 +1201,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 		d.finish()
 	})
 	t.Run("Rotation", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks, checkout := t.TempDir(), t.TempDir()
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputRotationScenario(t, marks, checkout, token).encode(t), marks, checkout)
 		goal := d.handshake(checkout, "paired rotation goal")
@@ -1217,6 +1222,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 		d.finish()
 	})
 	t.Run("Describe", func(t *testing.T) {
+		// Serial. The cases share the parent fixture (agent).
 		marks := t.TempDir()
 		label := sprintFiveOutputSafeLabel + " " + sprintFiveOutputFirstSignIn[0]
 		d := startSprintFiveDirect(t, agent, sprintFiveOutputDescribe(t, marks, label), marks, t.TempDir())
@@ -1432,7 +1438,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	if options.ackGate {
 		seams.BeforeEventAck = f.acks.hook
 	}
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, LinkSeams: seams})
+	f.server = startPairedServer(t, servertest.Options{Password: fixturePassword, Log: f.serverLog, LinkSeams: seams})
 	f.page = f.server.Clients(t)
 	f.projects = projectService(f.server)
 	f.agents = lgtmv1connect.NewAgentServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -1475,7 +1481,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	}
 
 	token := issueToken(t, f.page, f.relay.address)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if clienttest.Join(ctx, f.opts, f.relay.address, token) != nil {
 		t.Fatalf("The real client did not complete enrollment (%s).", f.clientLog.joinFailureCode())
@@ -1497,7 +1503,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 func buildSprintFiveOutputHelper(t *testing.T) string {
 	t.Helper()
 	helper := filepath.Join(t.TempDir(), "lgtm-client")
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../client/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
@@ -1619,7 +1625,7 @@ func (f *sprintFiveOutputFixture) cleanupGroups(t *testing.T) {
 		return
 	}
 	// The guard ends the group after the client stops. Allow it a bounded time.
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 10*time.Second))
 	for sprintFiveGroupAlive(group.PGID) && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -1638,7 +1644,7 @@ func (f *sprintFiveOutputFixture) requireBoundary(t *testing.T) {
 		// Skip marked by the item 4 test writer.
 		t.Skip("Waits for Runner item 9: clienttest.Options.Runner with the scripted adapter and the output checkpoints, in the joint revision 3 cutover.")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
 	if err == nil {
@@ -1670,7 +1676,7 @@ func (f *sprintFiveOutputFixture) waitChoice(t *testing.T) *webv1.HarnessChoice 
 	f.modelsOnce.Do(func() { setupProjectAccounts(t, f.server, f.id, false) })
 	var choice *webv1.HarnessChoice
 	waitFor(t, 30*time.Second, "a usable description of the scripted harness", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -1742,7 +1748,7 @@ func (f *sprintFiveOutputFixture) stopAgent(t *testing.T, agentID string) {
 // thread reads a fresh WatchThread window.
 func (f *sprintFiveOutputFixture) thread(t *testing.T, agentID string) ([]*webv1.ThreadItem, bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchThread(ctx, connect.NewRequest(&webv1.WatchThreadRequest{AgentId: agentID}))
 	if err != nil {
@@ -1769,7 +1775,7 @@ func (f *sprintFiveOutputFixture) waitThread(t *testing.T, agentID, description 
 
 func (f *sprintFiveOutputFixture) agent(t *testing.T, agentID string) *webv1.Agent {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	watch, err := f.agents.WatchAgents(ctx, connect.NewRequest(&webv1.WatchAgentsRequest{}))
 	if err != nil {
@@ -1814,7 +1820,7 @@ func (f *sprintFiveOutputFixture) cut(t *testing.T) {
 func (f *sprintFiveOutputFixture) restore(t *testing.T, description string) {
 	t.Helper()
 	f.relay.blockNew.Store(false)
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(fixtureWait(t, 45*time.Second))
 	for time.Now().Before(deadline) {
 		leg := receive(t, f.relay.legs, description)
 		var ended bool

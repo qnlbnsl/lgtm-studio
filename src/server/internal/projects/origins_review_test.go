@@ -3,6 +3,7 @@ package projects
 import "testing"
 
 func TestProjectOriginComparisonPortDecimal(t *testing.T) {
+	t.Parallel()
 	const want = "ssh://example.test:2222/Checkout.git"
 	for _, origin := range []string{"ssh://example.test:02222/Checkout.git", want} {
 		got, valid := normalizeOrigin(origin)
@@ -13,6 +14,7 @@ func TestProjectOriginComparisonPortDecimal(t *testing.T) {
 }
 
 func TestProjectOriginComparisonKeys(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, left, right string
 		equal             bool
@@ -25,6 +27,7 @@ func TestProjectOriginComparisonKeys(t *testing.T) {
 		{"DifferentNondefaultPort", "ssh://example.test:2222/git/Checkout.git", "ssh://example.test:2223/git/Checkout.git", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			left, leftValid := normalizeOrigin(tt.left)
 			right, rightValid := normalizeOrigin(tt.right)
 			if !leftValid || !rightValid {

@@ -29,6 +29,7 @@ func routedScan(revision, address, symbol string) *linkv1.ArchitectureScan {
 }
 
 func TestAChangedRouteAsksForItsOwnDescription(t *testing.T) {
+	t.Parallel()
 	realOnBothStores(t, aChangedRouteAsksForItsOwnDescription)
 }
 
@@ -77,6 +78,7 @@ func aChangedRouteAsksForItsOwnDescription(t *testing.T, f *fixture) {
 }
 
 func TestASecondClientWaitsForTheRunningAnalysis(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, aSecondClientWaitsForTheRunningAnalysis)
 }
 
@@ -123,6 +125,7 @@ func aSecondClientWaitsForTheRunningAnalysis(t *testing.T, f *fixture) {
 }
 
 func TestALostAgentEndsTheDescribingStepAtOnce(t *testing.T) {
+	t.Parallel()
 	onBothStores(t, aLostAgentEndsTheDescribingStepAtOnce)
 }
 

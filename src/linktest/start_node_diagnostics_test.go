@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +13,7 @@ import (
 )
 
 func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
+	t.Parallel()
 	const cause = "An adapter file is group-writable or world-writable."
 	f := newAccountUsageFixture(t)
 	bound := f.rows(f.accounts(t), "claude")[0].GetAccountId()
@@ -44,7 +44,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 		t.Fatal("The client did not log the start refusal.")
 	}
 	waitFor(t, sprintSixWait, "the automatically refreshed harness choice to show the adapter refusal", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -60,6 +60,7 @@ func TestGuardRefusalNamesCauseOnStartAndHarness(t *testing.T) {
 }
 
 func TestActionRunReportsMissingNode(t *testing.T) {
+	t.Parallel()
 	restFRequireRunner(t)
 	f := newRestFFixtureNode(t, false, false)
 	const path = ".github/workflows/missing-node.yml"

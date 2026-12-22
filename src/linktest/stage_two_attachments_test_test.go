@@ -28,6 +28,7 @@ import (
 // TestStageTwoAttachmentsReachAgent is the paired half of E6. The resized JPEG enters through the
 // owner interface with its original size. The website's check owns resizing and opening pictures.
 func TestStageTwoAttachmentsReachAgent(t *testing.T) {
+	t.Parallel()
 	const message = "Please read the four attachments."
 	const finished = "The attachment turn finished."
 	f := newStageTwoAttachmentFixture(t)
@@ -143,6 +144,7 @@ func TestStageTwoAttachmentsReachAgent(t *testing.T) {
 // TestStageTwoAttachmentsRejectInvalid is the paired half of E7. The relay alters one byte on the
 // way to the real client, and a timestamp in the disposable database controls the sweep's age.
 func TestStageTwoAttachmentsRejectInvalid(t *testing.T) {
+	t.Parallel()
 	f := newStageTwoAttachmentFixture(t)
 	lead, start, _ := f.createLead(t, "Check each attachment before it is used.")
 	f.idle(t, lead)
@@ -281,6 +283,7 @@ func stageTwoSampleAttachments(t *testing.T) []stageTwoAttachmentFile {
 
 // TestStageTwoAttachmentsStandIn checks the scripted reader without starting the client or database.
 func TestStageTwoAttachmentsStandIn(t *testing.T) {
+	t.Parallel()
 	const finished = "The attachment turn finished."
 	root := t.TempDir()
 	file := []byte("A file found through the additional directory.\n")

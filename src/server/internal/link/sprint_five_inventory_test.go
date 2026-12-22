@@ -188,6 +188,7 @@ func requireInventorySteps(t *testing.T, f *presenceFixture, machine string, wan
 }
 
 func TestSprintFiveInventoryCommit(t *testing.T) {
+	t.Parallel()
 	t.Run("UnreportedEnqueue", testInventoryUnreportedEnqueue)
 	t.Run("HelloCutoffAndOrdering", testInventoryHelloCutoff)
 	t.Run("WelcomeCutoff", testInventoryWelcomeCutoff)
@@ -200,6 +201,7 @@ func TestSprintFiveInventoryCommit(t *testing.T) {
 }
 
 func testInventoryUnreportedEnqueue(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "start before inventory")
 	f.approve(t, m.ID)
@@ -217,6 +219,7 @@ func testInventoryUnreportedEnqueue(t *testing.T) {
 }
 
 func testInventoryHelloCutoff(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "inventory Hello cutoff")
 	f.approve(t, m.ID)
@@ -278,6 +281,7 @@ func inventoryBitAlreadyOpen(ctx context.Context, tx *store.Tx, machine string, 
 }
 
 func testInventoryWelcomeCutoff(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "inventory Welcome cutoff")
 	f.approve(t, m.ID)
@@ -295,6 +299,7 @@ func testInventoryWelcomeCutoff(t *testing.T) {
 }
 
 func testInventoryValidation(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "waiting inventory")
 	registerInventoryJournal(t, f, sprintFiveCleanupClear)
@@ -338,6 +343,7 @@ func testInventoryValidation(t *testing.T) {
 	mark := uint64(2)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the machine fixture and its state.
 			mark++
 			event := inventoryEvent(mark, tc.change(inventoryEntries(2))...)
 			// A nil entry is represented as an empty entry on the wire.
@@ -384,6 +390,7 @@ func paddedInventory(t *testing.T, number uint64, size int) *linkv1.Event {
 }
 
 func testInventoryHookRollback(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "inventory hook rollback")
 	f.approve(t, m.ID)
@@ -450,6 +457,7 @@ func testInventoryHookRollback(t *testing.T) {
 }
 
 func testInventoryCommitSeam(t *testing.T) {
+	t.Parallel()
 	var projectsRan, seamSawProjects atomic.Bool
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: Seams{
 		BeforeEventCommit: func(_ context.Context, _ string, number uint64) error {
@@ -498,6 +506,7 @@ func testInventoryCommitSeam(t *testing.T) {
 }
 
 func testInventoryCleanupProvider(t *testing.T) {
+	t.Parallel()
 	providerFailure := store.NewDomainError("The fixture could not read the cleanup intent.")
 	for _, tc := range []struct {
 		name     string
@@ -509,6 +518,7 @@ func testInventoryCleanupProvider(t *testing.T) {
 		{"Error", func(context.Context, *store.Tx, string) (bool, error) { return false, providerFailure }, providerFailure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newServerStreamFixture(t, handshakeFixtureOptions{})
 			m, key := f.register(t, "inventory cleanup provider")
 			f.approve(t, m.ID)
@@ -525,6 +535,7 @@ func testInventoryCleanupProvider(t *testing.T) {
 // hooks ran in the fresh inventory's write (issue 1776). The write rolls back as a whole: the hooks'
 // rows, the inventory bit, the mark and the wake. The prompt stays staged, and the retry settles it once.
 func testInventoryCoveredSettlementRollback(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "inventory covered settlement rollback")
 	f.approve(t, m.ID)
@@ -596,6 +607,7 @@ func testInventoryCoveredSettlementRollback(t *testing.T) {
 // agent identifiers descend (issue 1776). Only the start identifiers must ascend, so the link applies
 // it, and both hooks receive the entries in their original order.
 func testInventoryIdentifierOrders(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "inventory identifier orders")
 	f.approve(t, m.ID)
@@ -627,6 +639,7 @@ func testInventoryIdentifierOrders(t *testing.T) {
 }
 
 func TestSprintFiveDisconnectedReadiness(t *testing.T) {
+	t.Parallel()
 	f := newServerStreamFixture(t, handshakeFixtureOptions{})
 	m, key := f.register(t, "disconnected inventory")
 	f.approve(t, m.ID)
@@ -696,6 +709,7 @@ func inventoryLostWelcome(t *testing.T, seams *Seams) (arm func(), discard func(
 }
 
 func TestSprintFiveDeferredEffectsAtFreshInventory(t *testing.T) {
+	t.Parallel()
 	var seams Seams
 	arm, discard := inventoryLostWelcome(t, &seams)
 	f := newServerStreamFixture(t, handshakeFixtureOptions{seams: seams})
@@ -814,6 +828,7 @@ func (offers *inventoryTestOffers) SendNext(ctx context.Context, machine, stream
 }
 
 func TestSprintFiveRestoredServerStartGate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		result  linkv1.CommandOutcome
@@ -823,6 +838,7 @@ func TestSprintFiveRestoredServerStartGate(t *testing.T) {
 		{"Expired", linkv1.CommandOutcome_COMMAND_OUTCOME_EXPIRED, OutcomeExpired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			testRestoredServerStartGate(t, tc.result, tc.outcome)
 		})
 	}
@@ -982,8 +998,15 @@ func requireInventoryCommand(t *testing.T, peer *openClientStream) *linkv1.Comma
 }
 
 func TestSprintFiveInventoryFeedBudget(t *testing.T) {
-	t.Run("InventoryAlone", func(t *testing.T) { testInventoryFeedBudget(t, false) })
-	t.Run("CoveredBacklog", func(t *testing.T) { testInventoryFeedBudget(t, true) })
+	t.Parallel()
+	t.Run("InventoryAlone", func(t *testing.T) {
+		t.Parallel()
+		testInventoryFeedBudget(t, false)
+	})
+	t.Run("CoveredBacklog", func(t *testing.T) {
+		t.Parallel()
+		testInventoryFeedBudget(t, true)
+	})
 }
 
 func testInventoryFeedBudget(t *testing.T, coverResults bool) {

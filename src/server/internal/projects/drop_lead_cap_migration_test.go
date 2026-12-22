@@ -13,6 +13,7 @@ import (
 // cap of points: migration 21 keeps the project and its other settings and drops the column of the
 // cap (the owner's decision of 2026-12-06, issue 1635).
 func TestMigrationDropsTheLeadCap(t *testing.T) {
+	t.Parallel()
 	db, observer, _ := authtest.ClockStore(t, time.Now(), projectMigrationsBefore(t, "0021_"))
 	storetest.Scalar[string](t, observer, insertIdentifierRepository, "repository", "lake-shore")
 	storetest.Scalar[string](t, observer, insertIdentifierProject, "capped", "repository")

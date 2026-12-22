@@ -44,6 +44,7 @@ func newRestDStallFixture(t *testing.T) *restDStallFixture {
 // database. The normal sweep still reads the owner's settings and sends commands to the real
 // client. Starts and stand-in sessions can take these cases over 20 seconds under load.
 func TestStageTwoRestDStallSettings(t *testing.T) {
+	t.Parallel()
 	f := newRestDStallFixture(t)
 	configureGovernedLead(t, f.sprintSixFixture, false)
 	want := &webv1.StallWatch{
@@ -110,6 +111,7 @@ func TestStageTwoRestDStallSettings(t *testing.T) {
 }
 
 func TestStageTwoRestDStallReplacement(t *testing.T) {
+	t.Parallel()
 	f := newRestDStallFixture(t)
 	f.setStall(t, func(watch *webv1.StallWatch) {
 		watch.WorkerMinutes = 1
@@ -141,6 +143,7 @@ func TestStageTwoRestDStallReplacement(t *testing.T) {
 }
 
 func TestStageTwoRestDStallUsage(t *testing.T) {
+	t.Parallel()
 	f := newRestDStallFixture(t)
 	f.setStall(t, func(watch *webv1.StallWatch) {
 		watch.UsageWaitMinutes = 1
@@ -196,6 +199,7 @@ WHERE agent_id = $1 AND note_kind = $2 AND turn = (SELECT last_turn FROM agents 
 }
 
 func TestStageTwoRestDStallCrash(t *testing.T) {
+	t.Parallel()
 	f := newRestDStallFixture(t)
 	exit := 1
 	f.planMu.Lock()
@@ -237,6 +241,7 @@ func TestStageTwoRestDStallCrash(t *testing.T) {
 }
 
 func TestStageTwoRestDStallIdleTeam(t *testing.T) {
+	t.Parallel()
 	f := newRestDStallFixture(t)
 	f.setStall(t, func(watch *webv1.StallWatch) { watch.TeamIdleMinutes = 5 })
 	f.planMu.Lock()

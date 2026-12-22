@@ -10,6 +10,7 @@ import (
 // Every request field must survive real screening in a populated message.
 // In particular, an empty object does not exercise the map filter.
 func TestToolFieldsSurviveScreening(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	var walk func(protoreflect.Message)
 	seen := map[protoreflect.FullName]bool{}

@@ -12,6 +12,7 @@ import (
 const gitSettingsTestID = "019ae900-0000-7aba-8000-000000000001"
 
 func TestQueuedGitSettingsReachStartsAndMerges(t *testing.T) {
+	t.Parallel()
 	identity := &linkv1.GitIdentity{Name: "Octo", Email: "Octo@users.noreply.github.com"}
 	start := &linkv1.StartAgent{
 		AgentId: gitSettingsTestID, Harness: "claude", ResolvedPath: "/work/sample", Goal: "Make a commit.",
@@ -40,6 +41,7 @@ func TestQueuedGitSettingsReachStartsAndMerges(t *testing.T) {
 }
 
 func TestGetPushTokenRequiresTheCurrentLink(t *testing.T) {
+	t.Parallel()
 	service := NewService(nil, nil, nil)
 	_, err := service.GetPushToken(t.Context(), connect.NewRequest(&linkv1.GetPushTokenRequest{
 		FolderId: gitSettingsTestID,

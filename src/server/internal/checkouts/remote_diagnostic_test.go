@@ -12,8 +12,10 @@ import (
 )
 
 func TestGitRemoteKeepsTheFailureInTheReceipt(t *testing.T) {
+	t.Parallel()
 	const diagnostic = "The remote refused the transfer."
 	t.Run("Fetch", func(t *testing.T) {
+		t.Parallel()
 		f := remoteFixture(t)
 		req := keyed(f, remoteRequest(remoteFetch))
 		f.machines.answer = func(machineCall) (machinecalls.Result, error) {
@@ -32,6 +34,7 @@ func TestGitRemoteKeepsTheFailureInTheReceipt(t *testing.T) {
 	})
 
 	t.Run("Push without a service identity", func(t *testing.T) {
+		t.Parallel()
 		f := remoteFixture(t)
 		queue := new(remoteQueue)
 		f.git.SetRemoteCommands(queue)

@@ -23,6 +23,7 @@ import (
 // the start ends with "exited", not "client updated", which the server reads as a resume. A
 // handover that the client asked for still ends with "client updated".
 func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		heldEnd bool
@@ -32,6 +33,7 @@ func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
 		{name: "handover", heldEnd: false, want: reasonClientUpdated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := &Runner{ctx: t.Context()}
 			link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{}, 0)
 			link.heldEnd, link.handover = tc.heldEnd, make(chan struct{})
@@ -52,6 +54,7 @@ func TestKeeperLostBeforeItsHeldEndEndsExited(t *testing.T) {
 // the Attach skipped that secret, the frames after it began one secret too early, and the client
 // recorded the skipped secret as given.
 func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
+	t.Parallel()
 	// The entry of the large secret fills a whole frame of secrets: a tag, a length of three bytes
 	// and the value.
 	large := "secret-a-" + strings.Repeat("a", keeperSecretsRoom-4-len("secret-a-"))
@@ -140,6 +143,7 @@ func TestKeeperAttachGivesASecretThatFitsOnlyAWholeFrame(t *testing.T) {
 // goes on to the stop's outcome and the keeper's end. The output of an ending agent that cannot be
 // screened is not sent, and the client records no fault.
 func TestKeeperReportWaitingForScreeningGivesWayToAStop(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		l := newLead(runnerAgent, runnerStart, runnerRun)
 		attempts := 0

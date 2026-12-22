@@ -16,6 +16,7 @@ import (
 // not leave the lease held: the helper returns the context's error and lets go
 // of the lock, so another descriptor can take it at once.
 func TestGuardLeaseCanceledAtAcquisition(t *testing.T) {
+	t.Parallel()
 	journal := filepath.Join(t.TempDir(), "runner", "start.json")
 	lease, err := openGuardLease(journal, true)
 	if err != nil {

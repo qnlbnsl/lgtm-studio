@@ -8,6 +8,7 @@ import (
 // TestParseDefinition proves rules 24, 25 and 30: a valid file reads with its defaults, and each
 // broken rule refuses the file with a sentence.
 func TestParseDefinition(t *testing.T) {
+	t.Parallel()
 	definition, err := ParseDefinition(`{"suites":[{"key":"go-unit","kind":"go","go":{"packages":["./..."]},
 		"needs":{"tools":["go>=1.22"],"memory_gigabytes":4}}]}`)
 	if err != nil {
@@ -53,6 +54,7 @@ func TestParseDefinition(t *testing.T) {
 // TestRunnerFit proves rule 37: the system, the architecture, each tool with its version, the
 // memory and the processors decide, and a leg without a fit names the closest runner's needs.
 func TestRunnerFit(t *testing.T) {
+	t.Parallel()
 	suite := Suite{Key: "a", OS: []string{"linux"}, Needs: Needs{
 		Arch: []string{"amd64"}, Tools: []ToolNeed{{Name: "go", Version: "1.22"}}, MemoryGigabytes: 8, Processors: 4,
 	}}

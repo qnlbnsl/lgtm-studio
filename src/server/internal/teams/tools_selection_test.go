@@ -23,6 +23,7 @@ func (f *selectingWorkers) StartWorker(_ context.Context, _ *store.Tx, _ string,
 // start_worker passes the lead's complexity to the Agents part and returns the chosen model and
 // effort, which are empty for the adapter's defaults.
 func TestToolStartWorkerSelection(t *testing.T) {
+	t.Parallel()
 	workers := &selectingWorkers{model: "opus", effort: "xhigh"}
 	f := newToolsFixture(t, "teams_selection", workers)
 	reply, err := f.call(t, toolCall(testStart, "0190a000-0000-7000-8000-000000000201", &linkv1.StartWorkerRequest{

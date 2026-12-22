@@ -7,6 +7,7 @@ import (
 )
 
 func TestVersionPrintsVersion(t *testing.T) {
+	// Serial. This case changes the shared version setting.
 	old := version
 	t.Cleanup(func() { version = old })
 	for _, v := range []string{old, "9.8.7-test"} {
@@ -23,6 +24,7 @@ func TestVersionPrintsVersion(t *testing.T) {
 }
 
 func TestJoinAndRunRequireInputAndEnrollment(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Setenv("LGTM_CLIENT_STATE_DIR", commandStateDir(t))
 	for _, tc := range []struct {
 		cmd        string
@@ -47,6 +49,7 @@ func TestJoinAndRunRequireInputAndEnrollment(t *testing.T) {
 }
 
 func TestUnknownCommandPrintsUsage(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{nil, {"serve"}} {
 		var out, errOut bytes.Buffer
 		code := run(args, &out, &errOut)

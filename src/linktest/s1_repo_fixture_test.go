@@ -116,7 +116,7 @@ func (f *s1RepoFixture) describeLeadChoice(t *testing.T) {
 		t.Fatalf("The protected harness rescan failed (%s).", connect.CodeOf(err))
 	}
 	waitFor(t, sprintSixWait, "a description that offers the registry's choice for a lead", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -332,6 +332,7 @@ func s1RepoCheckout(t *testing.T, checkout string) s1RepoCheckoutState {
 // TestS1RepoBranchRule proves the checks' reading of the branch rule on the design's own form, so
 // that a paired check that fails names the product and not the rule. It needs no database.
 func TestS1RepoBranchRule(t *testing.T) {
+	t.Parallel()
 	id := "01234567-89ab-cdef-0123-456789abcdef"
 	for name, want := range map[string]string{
 		"Build the import page now":                       "lgtm/build-the-import-page-abcdef",

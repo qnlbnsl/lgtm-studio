@@ -47,6 +47,7 @@ func endpointAtAddress(facts *FileFacts, kind, method, address string) *Endpoint
 }
 
 func TestGoAnalyzerFindsSymbolsImportsAndUses(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "internal/api/orders.go")
 	if facts.Package != "api" {
 		t.Errorf("package = %q", facts.Package)
@@ -86,6 +87,7 @@ func TestGoAnalyzerFindsSymbolsImportsAndUses(t *testing.T) {
 }
 
 func TestGoAnalyzerFindsWebEndpoints(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "internal/api/routes.go")
 	for _, want := range []struct{ method, address, symbol string }{
 		{"GET", "/api/orders", "listOrders"},
@@ -107,6 +109,7 @@ func TestGoAnalyzerFindsWebEndpoints(t *testing.T) {
 }
 
 func TestGoAnalyzerFindsAddressesOfAHandWrittenRouter(t *testing.T) {
+	t.Parallel()
 	source := `package api
 
 import "net/http"
@@ -144,6 +147,7 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func TestGoAnalyzerFindsHandlersOfRemoteCalls(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "internal/rpc/order_service.go")
 	var place *Endpoint
 	for i := range facts.Endpoints {
@@ -168,6 +172,7 @@ func TestGoAnalyzerFindsHandlersOfRemoteCalls(t *testing.T) {
 }
 
 func TestGoAnalyzerFindsCallsToAServer(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "internal/agent/report.go")
 	type call struct{ kind, method, address string }
 	var got []call
@@ -198,6 +203,7 @@ func TestGoAnalyzerFindsCallsToAServer(t *testing.T) {
 }
 
 func TestGoAnalyzerFindsTypedMessages(t *testing.T) {
+	t.Parallel()
 	sent := fixtureFacts(t, "internal/link/send.go")
 	var names []string
 	for _, call := range sent.RemoteCalls {
@@ -239,6 +245,7 @@ func TestGoAnalyzerFindsTypedMessages(t *testing.T) {
 }
 
 func TestGoAnalyzerFindsStoresExternalsAndEntries(t *testing.T) {
+	t.Parallel()
 	store := fixtureFacts(t, "internal/store/store.go")
 	writes, reads := map[string]bool{}, map[string]bool{}
 	for _, use := range store.StoreUses {
@@ -292,6 +299,7 @@ func TestGoAnalyzerFindsStoresExternalsAndEntries(t *testing.T) {
 }
 
 func TestGoAnalyzerMarksGeneratedFilesAndKeepsNoEndpointsOfThem(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "gen/shopv1/shopv1connect/shop.connect.go")
 	if !slices.Contains(facts.Hints, hintGenerated) {
 		t.Errorf("the hints are %v", facts.Hints)
@@ -305,6 +313,7 @@ func TestGoAnalyzerMarksGeneratedFilesAndKeepsNoEndpointsOfThem(t *testing.T) {
 }
 
 func TestGoAnalyzerSurvivesBrokenSource(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"", "package", "package x\nfunc (", "\x00\x01\x02", "package x\nfunc f() { if { } }}}"} {
 		facts := (&goAnalyzer{}).Analyze("broken.go", LangGo, []byte(source))
 		if facts == nil {
@@ -314,6 +323,7 @@ func TestGoAnalyzerSurvivesBrokenSource(t *testing.T) {
 }
 
 func TestProtoAnalyzerFindsServicesAndArms(t *testing.T) {
+	t.Parallel()
 	facts := fixtureFacts(t, "proto/shop/v1/shop.proto")
 	if facts.Package != "shop.v1" {
 		t.Errorf("package = %q", facts.Package)
@@ -362,6 +372,7 @@ func TestProtoAnalyzerFindsServicesAndArms(t *testing.T) {
 }
 
 func TestProtoResolverFindsTheImportedFile(t *testing.T) {
+	t.Parallel()
 	repo := &fakeRepository{files: map[string]string{
 		"proto/shop/v1/shop.proto":  "",
 		"proto/shop/v1/money.proto": "",
@@ -380,6 +391,7 @@ func TestProtoResolverFindsTheImportedFile(t *testing.T) {
 }
 
 func TestSQLAnalyzerFindsTablesAndWrites(t *testing.T) {
+	t.Parallel()
 	first := fixtureFacts(t, "internal/store/migrations/001_init.sql")
 	defined := map[string]int{}
 	for _, use := range first.StoreUses {
@@ -415,6 +427,7 @@ func TestSQLAnalyzerFindsTablesAndWrites(t *testing.T) {
 }
 
 func TestSQLTextLeavesOutSubqueriesAndProse(t *testing.T) {
+	t.Parallel()
 	uses := sqlUses("WITH recent AS (SELECT id FROM orders) SELECT id FROM recent JOIN customers ON true FOR UPDATE SKIP LOCKED", 1, "f")
 	var names []string
 	for _, use := range uses {

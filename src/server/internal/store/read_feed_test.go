@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -161,6 +162,7 @@ func rfFixture(t *testing.T) (*Store, *pgx.Conn) {
 }
 
 func TestFeedReaderNotificationAndPolling(t *testing.T) {
+	t.Parallel()
 	if feedPollInterval != 2*time.Second {
 		t.Fatalf("the production poll interval is %v, want 2s", feedPollInterval)
 	}
@@ -210,6 +212,7 @@ func TestFeedReaderNotificationAndPolling(t *testing.T) {
 // TestFeedReaderNotificationWakesAnIdleReader proves the notification path. The registration wake has been
 // consumed before the row is written, and no poll is ever sent.
 func TestFeedReaderNotificationWakesAnIdleReader(t *testing.T) {
+	t.Parallel()
 	s, _ := rfFixture(t)
 	h := rfStart(t, s, 0, nil)
 	storetest.Receive(t, "the listener registration", h.listening)
@@ -225,6 +228,7 @@ func TestFeedReaderNotificationWakesAnIdleReader(t *testing.T) {
 }
 
 func TestFeedReaderCatchupAndRetry(t *testing.T) {
+	t.Parallel()
 	s, cfg, obs := feedFixture(t, nil)
 	const total = 1100
 	last := rfSeed(t, obs, total, "records")
@@ -286,6 +290,7 @@ func TestFeedReaderCatchupAndRetry(t *testing.T) {
 }
 
 func TestFeedReaderReadsAcrossPrunedPrefix(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 	last := rfSeed(t, obs, 1300, "records")
 	rfPrune(t, obs, 600)
@@ -331,6 +336,7 @@ func firstPosition(page feedPage) int64 {
 }
 
 func TestFeedReaderBoundsStalledQuery(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 	var stall atomic.Bool
 	h := rfStart(t, s, 0, func(o *feedReaderOptions) {
@@ -381,6 +387,7 @@ func TestFeedReaderBoundsStalledQuery(t *testing.T) {
 }
 
 func TestSnapshotRetainsPrunedHead(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 
 	loaded := 0
@@ -406,6 +413,7 @@ func TestSnapshotRetainsPrunedHead(t *testing.T) {
 }
 
 func TestSnapshotReadsHeadBeforeLoad(t *testing.T) {
+	t.Parallel()
 	s, obs := rfFixture(t)
 	feedWrite(t, s, "a")
 	headBefore := storetest.Scalar[int64](t, obs, "SELECT max(position) FROM feed")
@@ -434,6 +442,7 @@ func TestSnapshotReadsHeadBeforeLoad(t *testing.T) {
 }
 
 func TestFollowerProgressesUnderReadSaturation(t *testing.T) {
+	t.Parallel()
 	const connections = 8
 	// The pool has exactly eight connections whatever the number of processors.
 	s, cfg, _ := feedFixtureSized(t, nil, connections)
@@ -469,6 +478,7 @@ func TestFollowerProgressesUnderReadSaturation(t *testing.T) {
 }
 
 func TestSnapshotAdmissionLeavesReadCapacity(t *testing.T) {
+	t.Parallel()
 	s, _ := rfFixture(t)
 
 	entered, enter := storetest.Signal(t)
@@ -521,7 +531,7 @@ func TestSnapshotAdmissionLeavesReadCapacity(t *testing.T) {
 	}
 
 	// A session-style read and a write finish while the snapshot is held.
-	poolReadOne(t, s, time.Second)
+	poolReadOne(t, s, testtime.Prompt(t, time.Second))
 	feedWrite(t, s, "while-held")
 
 	// A cancelled queued snapshot returns the caller's cancellation.
@@ -549,7 +559,7 @@ func TestSnapshotAdmissionLeavesReadCapacity(t *testing.T) {
 		_, _ = s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { panic("loader panic") })
 	}()
 	start := time.Now()
-	if _, err := s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { return nil }); err != nil || time.Since(start) > time.Second {
-		t.Fatalf("a snapshot after a panicking loader returned %v after %v, want success within a second", err, time.Since(start))
+	if _, err := s.Snapshot(t.Context(), func(context.Context, *ReadTx) error { return nil }); err != nil || time.Since(start) > testtime.Prompt(t, time.Second) {
+		t.Fatalf("a snapshot after a panicking loader returned %v after %v, want a free snapshot slot", err, time.Since(start))
 	}
 }

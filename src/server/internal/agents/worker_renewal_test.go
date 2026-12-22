@@ -22,8 +22,10 @@ import (
 )
 
 func TestTeamLeadCredentialRenewal(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"message", "resume", "restart", "new login", "login then refresh", "unverified", "old profile", "stale delivery", "disabled"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			f, worker, report, started := idleRegistryTeamLead(t)
 			revision := uint64(7)
 			binding := f.record(t, worker.ID).ModelSelection.ContinuationBinding
@@ -171,6 +173,7 @@ func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportL
 }
 
 func TestReviewWakeSurvivesPendingRenewal(t *testing.T) {
+	t.Parallel()
 	f, lead, report, _ := idleRegistryTeamLead(t)
 	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=8")
 	const text = "Deliverable 1 returned to its team for fixes."

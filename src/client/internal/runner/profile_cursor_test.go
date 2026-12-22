@@ -18,6 +18,7 @@ import (
 )
 
 func TestCursorProfileWithRecordedChoices(t *testing.T) {
+	t.Parallel()
 	fixture, err := os.Open("testdata/harnesses/cursor/exchange.jsonl")
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +58,7 @@ func TestCursorProfileWithRecordedChoices(t *testing.T) {
 }
 
 func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	launch := adapterLaunch{Harness: "cursor", SignIn: &harnessSignIn{Home: home, APIKey: "fixture-cursor-key"},
 		Tools: &acpToolServer{Command: "/tool", Args: []string{"mcp", "/socket"}, Ticket: "fixture-tool-ticket"}}
@@ -153,6 +155,7 @@ func TestCursorHomeIsPrivateAndUsesAnEnvironmentReference(t *testing.T) {
 }
 
 func TestCursorReportsNoTurnUsageRows(t *testing.T) {
+	t.Parallel()
 	count := float64(10)
 	rows := turnUsageRows(cursorHarness, []acpQuotaRow{{Model: "default[]", TokenCount: &acpQuotaCount{InputTokens: &count}}})
 	if len(rows) != 0 {
@@ -161,6 +164,7 @@ func TestCursorReportsNoTurnUsageRows(t *testing.T) {
 }
 
 func TestCursorLoginEnvironmentIsIsolated(t *testing.T) {
+	t.Parallel()
 	description := describer{stateDir: t.TempDir()}
 	launch, cleanup, err := description.withDescriptionHome(t.Context(), adapterLaunch{Harness: cursorHarness, Args: []string{"login"}})
 	if err != nil {
@@ -194,6 +198,7 @@ func TestCursorLoginEnvironmentIsIsolated(t *testing.T) {
 }
 
 func TestCursorRoleBlockOnlyPrecedesTheFirstPrompt(t *testing.T) {
+	t.Parallel()
 	s := &acpSession{harness: "cursor", setup: acpSessionSetup{Instructions: "Use the test fixture."}}
 	original := []map[string]string{{"type": "text", "text": "Check the output."}}
 	blocks := s.cursorPromptBlocks(original)
@@ -212,6 +217,7 @@ func TestCursorRoleBlockOnlyPrecedesTheFirstPrompt(t *testing.T) {
 }
 
 func TestCursorVendorArchivesPreserveTheirRuntimeLayout(t *testing.T) {
+	t.Parallel()
 	for _, platform := range []adapterPlatform{
 		{OS: "linux", Arch: "amd64", GNU: true},
 		{OS: "linux", Arch: "arm64", GNU: true},
@@ -234,6 +240,7 @@ func TestCursorVendorArchivesPreserveTheirRuntimeLayout(t *testing.T) {
 }
 
 func TestCursorArchivePublishesOnlyPinnedNestedMembers(t *testing.T) {
+	t.Parallel()
 	const asset = "agent-cli-package.tar.gz"
 	program, module := []byte("stand-in launcher"), []byte("stand-in module")
 	archive := makeAdapterFixtureArchive(t, asset, []adapterFixtureMember{

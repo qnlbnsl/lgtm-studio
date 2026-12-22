@@ -13,6 +13,7 @@ import (
 )
 
 func TestSavedGitMessageModelReachesGeneration(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "git_message_model_setting", settings.Migrations())
 	service := settings.NewService(db, nil, nil, t.Context(), settings.Options{})
 	chosen := &webv1.GitMessagesModel{Harness: "claude", ModelId: "opus", EffortId: proto.String("high")}

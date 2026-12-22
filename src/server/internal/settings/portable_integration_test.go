@@ -33,6 +33,7 @@ func portableServer(t *testing.T) (*servertest.Server, lgtmv1connect.SettingsSer
 }
 
 func TestPortableSetupBetweenServers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	source, export, origin := portableServer(t)
 	source.Clients(t)

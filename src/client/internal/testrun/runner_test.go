@@ -310,6 +310,7 @@ exit 9
 // process and reports each outcome with the output of a failed item, under the environment of
 // rule 11.
 func TestListJobRunsEveryItem(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"item.sh": itemScript})
 	rec := newRecorder()
 	r := newTestRunner(t, t.TempDir(), source, rec, func(o *Options) {
@@ -353,6 +354,7 @@ func TestListJobRunsEveryItem(t *testing.T) {
 // A runner holds one job at a time: another job is refused with FAILED, and StopTestJob ends the
 // running one as stopped.
 func TestBusyRunnerAndStop(t *testing.T) {
+	// Serial. Stopping the job can kill its running process group.
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
 	r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = time.Minute })
@@ -382,6 +384,7 @@ func TestBusyRunnerAndStop(t *testing.T) {
 }
 
 func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
+	t.Parallel()
 	rec := newRecorder()
 	r := testRunner(t, t.TempDir(), nil, rec, nil)
 	// Hold the list after its last report, before release can start the part.
@@ -406,6 +409,7 @@ func TestStopAllCancelsListAndWaitingPart(t *testing.T) {
 
 // A client that restarts during a part reports it as interrupted (rule 47).
 func TestInterruptedJobAfterRestart(t *testing.T) {
+	// Serial. Stopping the job can kill its running process group.
 	state := t.TempDir()
 	source := packSource(t, map[string]string{"x": ""})
 	first := newRecorder()
@@ -439,6 +443,7 @@ func TestInterruptedJobAfterRestart(t *testing.T) {
 // A source whose digest does not match is unavailable, a missing tool is named, a failed prepare
 // keeps its output, and a definition with a key budget is not valid.
 func TestJobFaults(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"x": ""})
 	rec := newRecorder()
 	r := fixtureRunner(t, t.TempDir(), source, rec, nil)
@@ -485,6 +490,7 @@ func TestJobFaults(t *testing.T) {
 // A part that comes in two pages runs when its last page arrives, and runs only the named items,
 // with the budget of each and the stop at three times it.
 func TestPartInPages(t *testing.T) {
+	t.Parallel()
 	source := packSource(t, map[string]string{"item.sh": "#!/bin/sh\n[ \"$1\" = slow ] && sleep 30\necho ran \"$1\" >> \"$HOME/../ran\"\nexit 0\n"})
 	rec := newRecorder()
 	r := fixtureRunner(t, t.TempDir(), source, rec, func(o *Options) { o.StopMinimum = 500 * time.Millisecond })
@@ -531,6 +537,7 @@ func TestPartInPages(t *testing.T) {
 
 // Every rule of rule 24 and 25 that a careless parser would let through refuses the file.
 func TestParseDefinition(t *testing.T) {
+	t.Parallel()
 	good := `{"suites":[{"key":"go","kind":"go","os":["linux","macos"],"services":{"postgres":{"variable":"LGTM_TEST_POSTGRES"}},
 		"needs":{"tools":["go>=1.24"],"arch":["amd64"]},"go":{"race":true}},
 		{"key":"browser","kind":"command","network":"loopback","command":{"list":"ls e2e","run":"pnpm exec playwright test {item}"}}]}`
@@ -562,6 +569,7 @@ func TestParseDefinition(t *testing.T) {
 
 // Unpacking refuses an entry that leaves the part's folder, also through a link of the source.
 func TestUnpackStaysInside(t *testing.T) {
+	t.Parallel()
 	write := func(entries ...*tar.Header) string {
 		var buf bytes.Buffer
 		zipped := gzip.NewWriter(&buf)
@@ -598,6 +606,7 @@ func TestUnpackStaysInside(t *testing.T) {
 
 // The tools scan reports what it finds on the search path, with a version read by a bounded probe.
 func TestScanToolsReadsVersions(t *testing.T) {
+	t.Parallel()
 	bin := devtest.ToolDir(t)
 	write := func(name, script string) {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
@@ -645,6 +654,7 @@ func waitFor(t *testing.T, condition func() bool) {
 // A suite with network loopback runs each process in a network namespace that holds only
 // loopback, and loopback is up (rule 12).
 func TestLoopbackSuite(t *testing.T) {
+	t.Parallel()
 	if hostOS() != osLinux {
 		t.Skip("the namespace exists on Linux only")
 	}
@@ -672,6 +682,7 @@ func TestLoopbackSuite(t *testing.T) {
 }
 
 func TestMemoryCeilingCanOnlyReduceRunnerSlots(t *testing.T) {
+	t.Parallel()
 	r := &Runner{ctx: t.Context()}
 	for _, tc := range []struct {
 		limit uint32

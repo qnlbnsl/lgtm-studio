@@ -40,6 +40,7 @@ func readDialogTable(t *testing.T) dialogTable {
 // normalized text and its rebuilt rows. A made-up credential divided by a formatting mark is
 // masked, and one wrapped with a continuation marker withholds the dialog.
 func TestDialogTextFollowsTheServersRules(t *testing.T) {
+	t.Parallel()
 	table := readDialogTable(t)
 	for _, c := range table.Normalize {
 		if got := screen.NormalizeDialogText(c.Text); got != c.Want {

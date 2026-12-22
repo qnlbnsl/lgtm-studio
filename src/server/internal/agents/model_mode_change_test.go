@@ -22,6 +22,7 @@ import (
 )
 
 func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
+	t.Parallel()
 	for _, target := range []v1.RunMode{modeInteractive, modeACP} {
 		for _, change := range []string{
 			"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account",
@@ -29,6 +30,7 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 			"crash", "crash-other-account", "crash-other-start", "manual-after-crash",
 		} {
 			t.Run(target.String()+"/"+change, func(t *testing.T) {
+				t.Parallel()
 				f, _, lead := newInteractiveAgent(t)
 				// Sign-ins imports Agents. Load its schema directly so this fixture
 				// can exercise account-specific profile reads without an import cycle.

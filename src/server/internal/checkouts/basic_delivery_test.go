@@ -32,6 +32,7 @@ func (p *basicProvider) MergeReviewPull(_ context.Context, _, _ string, n uint64
 	return connections.PullMerge{Commit: strings.Repeat("d", 40)}, nil
 }
 func TestBasicGithub(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.exec(`CREATE TABLE repository_imports(repository_id text PRIMARY KEY,folder_id text,state text,basic_branch text,basic_base text,commit_id text);
  CREATE TABLE basic_import_delivery(repository_id text PRIMARY KEY,destination text,base_branch text,base_commit text,local_commit text,command_id text,state text,remote_commit text,problem text);`)

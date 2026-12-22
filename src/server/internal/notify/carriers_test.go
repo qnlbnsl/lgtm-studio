@@ -7,6 +7,7 @@ import (
 )
 
 func TestCarrierAggregate(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		states []lgtmv1.DeliveryState
@@ -19,6 +20,7 @@ func TestCarrierAggregate(t *testing.T) {
 		{"disabled carrier does not hide success", []lgtmv1.DeliveryState{5, 2}, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			var deliveries []*lgtmv1.Delivery
 			for _, state := range test.states {
 				deliveries = append(deliveries, &lgtmv1.Delivery{State: state})

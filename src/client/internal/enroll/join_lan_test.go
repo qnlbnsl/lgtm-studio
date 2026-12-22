@@ -17,10 +17,12 @@ import (
 // product. A token for a plain HTTP address of the network, here under the path prefix of a proxy,
 // joins there, and the saved enrollment keeps the whole base address for the next start.
 func TestJoinAtANetworkAddressUnderAPathPrefix(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	joinUnderAPathPrefix(t, testnet.ListenLAN(t))
 }
 
 func TestJoinUnderAPathPrefixOnLoopback(t *testing.T) {
+	// Serial. This case changes the shared joinNow setting.
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func joinUnderAPathPrefix(t *testing.T, listener net.Listener) {
 
 // An https enrollment without a pin is the owner's proxy, and it survives a save and a load.
 func TestHTTPSEnrollmentWithoutPinIsKept(t *testing.T) {
+	t.Parallel()
 	f := newFolder(t)
 	server := Server{
 		Address: "https://proxy.example.test/lgtm", MachineID: fakeMachineID,

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 // TestAccountUsageOwnerClear runs the real server and client for G1. It allows for their
 // startup and machine approval, which can take longer than 20 seconds.
 func TestAccountUsageOwnerClear(t *testing.T) {
+	t.Parallel()
 	const goal = "Check the account clear."
 	const workerTask = "Start after the owner clears the restriction."
 	f := newAccountUsageFixture(t)
@@ -61,7 +61,7 @@ func TestAccountUsageOwnerClear(t *testing.T) {
 		t.Fatalf("The selection was refused with %s. Want the usage limit.", kind)
 	}
 
-	ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, stop := fixtureContext(t, 30*time.Second)
 	defer stop()
 	watch, err := f.usage.WatchAccountUsage(ctx, connect.NewRequest(&webv1.WatchAccountUsageRequest{}))
 	if err != nil {

@@ -41,6 +41,7 @@ import (
 // testdata/stand-in/native.go with native_screen.go and native_hooks.go, and waits for no limit of
 // the product.
 func TestInteractiveC6AgentSession(t *testing.T) {
+	t.Parallel()
 	const (
 		goal      = "c6 the lead's goal"
 		draft     = "c6 the first page's draft"

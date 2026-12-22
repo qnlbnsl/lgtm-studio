@@ -14,6 +14,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
@@ -52,6 +53,7 @@ func (f *fakeStream) Send(msg *linkv1.ServeResponse) error {
 // next returns the server's next frame to the machine, skipping credits.
 func (f *fakeStream) next(t *testing.T) *linkv1.ServeResponse {
 	t.Helper()
+	deadline := time.After(testtime.Wait(t, 5*time.Second))
 	for {
 		select {
 		case msg := <-f.down:
@@ -59,7 +61,7 @@ func (f *fakeStream) next(t *testing.T) *linkv1.ServeResponse {
 				continue
 			}
 			return msg
-		case <-time.After(5 * time.Second):
+		case <-deadline:
 			t.Fatal("The server sent no frame on the service stream.")
 			return nil
 		}
@@ -171,7 +173,7 @@ INSERT INTO repositories VALUES ('r1', 'shop', 'main')`,
 	}); err != nil {
 		t.Fatalf("The stand-in tables could not be made: %v", err)
 	}
-	f := &fixture{t: t, db: db, hub: machinecalls.NewHub(machinecalls.Limits{Reply: 2 * time.Second})}
+	f := &fixture{t: t, db: db, hub: machinecalls.NewHub(machinecalls.Limits{Reply: testtime.Wait(t, 2*time.Second)})}
 	f.restart(limits)
 	return f
 }
@@ -281,7 +283,7 @@ func wantCode(t *testing.T, err error, code connect.Code, sentence string) {
 // nextChange returns the attachment's next change within a few seconds.
 func nextChange(t *testing.T, a *attachment) *lgtmv1.AttachTerminalResponse {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), testtime.Wait(t, 5*time.Second))
 	defer cancel()
 	change, err := a.next(ctx)
 	if err != nil {
@@ -309,6 +311,7 @@ func wantInput(t *testing.T, stream *fakeStream, callID, data string) {
 
 // The switch: an open is refused while terminals are off, and turning them off closes the open one.
 func TestTerminalsSwitch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	stream, _ := f.connect()
 
@@ -336,6 +339,7 @@ func TestTerminalsSwitch(t *testing.T) {
 // One page holds the input: the first attachment holds it, a second watches and is refused, a
 // repeated sequence is dropped, and Take over moves the input.
 func TestInputHolderAndBytes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -405,6 +409,7 @@ func TestInputHolderAndBytes(t *testing.T) {
 // the offset it has, and the page keeps its output. A terminal that the machine no longer holds
 // ends. A restart of the server attaches from the oldest output the machine keeps.
 func TestReattachAfterNewStream(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, drop := f.connect()
@@ -464,6 +469,7 @@ func TestReattachAfterNewStream(t *testing.T) {
 
 // A terminal without a page ends after the idle limit, and the machine closes its shell.
 func TestTerminalWithoutPageEnds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{Idle: 300 * time.Millisecond})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -488,6 +494,7 @@ func TestTerminalWithoutPageEnds(t *testing.T) {
 // Names and the limit: a new terminal is "Terminal {n}", a name is 1 to 64 bytes, and a machine
 // runs at most 8 terminals.
 func TestNamesAndLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -513,7 +520,7 @@ func TestNamesAndLimit(t *testing.T) {
 
 func waitState(t *testing.T, f *fixture, id, state string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testtime.Wait(t, 5*time.Second))
 	for {
 		var got string
 		err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
@@ -534,6 +541,7 @@ func waitState(t *testing.T, f *fixture, id, state string) {
 // machine's refusal of its folder reaches the page with the client's sentence of the fault, apart
 // from a missing checkout.
 func TestOpenNamesItsFolderTarget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()
@@ -572,6 +580,7 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 }
 
 func TestStudioViewFollowsMachineInputHolder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Limits{})
 	f.enable(true)
 	stream, _ := f.connect()

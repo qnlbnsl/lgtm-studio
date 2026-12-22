@@ -13,6 +13,7 @@ import (
 // count as idle while that turn runs, and the prompt is the session's turn again at the turn's end.
 // A cancellation that names the waiting prompt ends the prompt and leaves the owner's turn running.
 func TestNativeOwnerTurnHoldsTheKeepersPrompt(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	f.l.startAbort = make(chan struct{})
@@ -73,6 +74,7 @@ func TestNativeOwnerTurnHoldsTheKeepersPrompt(t *testing.T) {
 }
 
 func TestNativePromptArrivesDuringTheOwnersTurn(t *testing.T) {
+	t.Parallel()
 	f := newTranscriptReviewFixture(t)
 	s := f.nativeSession
 	l := f.l
@@ -117,6 +119,7 @@ func TestNativePromptArrivesDuringTheOwnersTurn(t *testing.T) {
 // it was never typed, so it becomes the next prompt to type, and the screen holds no record of it
 // to erase.
 func TestNativeScreenLeavesTheOwnersTurnAndItsQueuedPrompt(t *testing.T) {
+	t.Parallel()
 	owner := &nativeTurn{t: newRunnerTurn(0), text: "The owner typed this.", submitted: true}
 	waiting := &nativeTurn{t: newRunnerTurn(7), text: "The server's prompt.", displaced: true}
 	s := nativeSession{turn: owner, queued: waiting, screenState: nativeScreenState{hook: nativeWorking}}

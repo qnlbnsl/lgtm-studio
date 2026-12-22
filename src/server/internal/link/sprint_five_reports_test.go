@@ -95,10 +95,15 @@ func repositoryMadeReport() *linkv1.Event {
 }
 
 func TestSprintFiveLinkReportShape(t *testing.T) {
+	t.Parallel()
 	for _, tc := range sprintFiveReportCases() {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			shape := reportShape{event: tc.event, kind: tc.kind}
-			t.Run("Valid", func(t *testing.T) { shape.check(t, tc.event, true) })
+			t.Run("Valid", func(t *testing.T) {
+				t.Parallel()
+				shape.check(t, tc.event, true)
+			})
 			shape.identifiers(t)
 			switch tc.kind {
 			case ReportAgentStarted:
@@ -133,6 +138,7 @@ func TestSprintFiveLinkReportShape(t *testing.T) {
 		})
 	}
 	t.Run("MissingReport", func(t *testing.T) {
+		t.Parallel()
 		for _, event := range []*linkv1.Event{
 			nil, {},
 			{Report: (*linkv1.Event_AgentStarted)(nil)}, {Report: &linkv1.Event_AgentStarted{}},
@@ -172,8 +178,10 @@ func reportMessage(event *linkv1.Event) protoreflect.Message {
 func (s reportShape) field(t *testing.T, path string, cases ...sprintFiveFieldCase) {
 	t.Helper()
 	t.Run(strings.ReplaceAll(path, ".", "/"), func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				input := proto.CloneOf(s.event)
 				message := reportMessage(input)
 				names := strings.Split(path, ".")
@@ -289,7 +297,8 @@ func testThreadReportShape(t *testing.T, s reportShape) {
 	noteShape.text(t, "note.subject", 1024, true)
 
 	t.Run("MissingPart", func(t *testing.T) {
-		for _, event := range []*linkv1.Event{proto.CloneOf(s.event), tool, note} {
+		t.Parallel()
+		for _, event := range []*linkv1.Event{proto.CloneOf(s.event), proto.CloneOf(tool), proto.CloneOf(note)} {
 			switch part := event.GetThreadOutput().Part.(type) {
 			case *linkv1.ThreadOutput_Text:
 				part.Text = nil
@@ -351,12 +360,14 @@ func testHarnessReportShape(t *testing.T, s reportShape) {
 		}
 	}
 	t.Run("Flags", func(t *testing.T) {
+		t.Parallel()
 		input := proto.CloneOf(s.event)
 		input.GetHarnessDescribed().GetDescription().SignedIn = false
 		input.GetHarnessDescribed().GetDescription().Cut = false
 		s.check(t, input, true)
 	})
 	t.Run("EncodedDescription", func(t *testing.T) {
+		t.Parallel()
 		atLimit := descriptionAtSize(t, 32768)
 		s.check(t, harnessDescriptionReport(atLimit), true)
 		over := descriptionAtSize(t, 32769)
@@ -367,6 +378,7 @@ func testHarnessReportShape(t *testing.T, s reportShape) {
 		s.check(t, harnessDescriptionReport(over), false)
 	})
 	t.Run("MissingResult", func(t *testing.T) {
+		t.Parallel()
 		input := proto.CloneOf(s.event)
 		input.GetHarnessDescribed().Result = nil
 		s.check(t, input, false)
@@ -406,6 +418,7 @@ func testRepositoryReportShape(t *testing.T, s reportShape) {
 	s.text(t, "facts.first_commit", 128, true)
 	s.text(t, "facts.remote", 2048, true)
 	t.Run("MissingResult", func(t *testing.T) {
+		t.Parallel()
 		input := proto.CloneOf(s.event)
 		input.GetRepositoryMade().Result = nil
 		s.check(t, input, false)
@@ -420,6 +433,7 @@ func testRepositoryReportShape(t *testing.T, s reportShape) {
 type reportHook = func(context.Context, *store.Tx, string, *linkv1.Event) error
 
 func TestSprintFiveLinkReportRoutes(t *testing.T) {
+	t.Parallel()
 	t.Run("ApprovedWaitingAndReplay", testApprovedReportRoutes)
 	t.Run("ApprovedAlternateForms", testApprovedAlternateReportRoutes)
 	t.Run("LostAcknowledgement", testReportLostAcknowledgement)
@@ -521,6 +535,7 @@ func startReportProof(t *testing.T, f *handshakeFixture, client linkv1connect.Li
 }
 
 func testApprovedReportRoutes(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	approved, key := f.register(t, "approved reports")
 	waiting, waitingKey := f.register(t, "waiting reports")
@@ -546,6 +561,7 @@ func testApprovedReportRoutes(t *testing.T) {
 	peer, _ := openSteady(t, f, client, approved.ID, key, 2)
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases advance the same report stream.
 			number := uint64(i + 1)
 			head := f.head(t)
 			event := numberedReport(tc.event, number)
@@ -575,6 +591,7 @@ func testApprovedReportRoutes(t *testing.T) {
 }
 
 func testApprovedAlternateReportRoutes(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	machine, key := f.register(t, "alternate approved reports")
 	f.approve(t, machine.ID)
@@ -610,6 +627,7 @@ func testApprovedAlternateReportRoutes(t *testing.T) {
 		{"RepositoryRefusal", ReportRepositoryMade, refusal},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases advance the same report stream.
 			number := uint64(i + 1)
 			event := numberedReport(tc.event, number)
 			head := f.head(t)
@@ -621,6 +639,7 @@ func testApprovedAlternateReportRoutes(t *testing.T) {
 }
 
 func testReportLostAcknowledgement(t *testing.T) {
+	t.Parallel()
 	committed := make(chan struct{}, 1)
 	ended := make(chan struct{}, 1)
 	f := newReportFixture(t, handshakeFixtureOptions{seams: Seams{
@@ -662,6 +681,7 @@ func testReportLostAcknowledgement(t *testing.T) {
 }
 
 func testReportOffsets(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	machine, key := f.register(t, "thread report offsets")
 	f.approve(t, machine.ID)
@@ -689,6 +709,7 @@ func testReportOffsets(t *testing.T) {
 		{"Ceiling", 32768, true}, {"AboveCeiling", 32769, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases advance the same report stream.
 			head := f.head(t)
 			event := numberedReport(threadTextReport(tc.offset, "text"), uint64(i+1))
 			sendHandshake(t, peer, eventFrame(event))
@@ -706,6 +727,7 @@ func testReportOffsets(t *testing.T) {
 }
 
 func testReportDescriptionBudget(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	machine, key := f.register(t, "description budget")
 	f.approve(t, machine.ID)
@@ -713,6 +735,7 @@ func testReportDescriptionBudget(t *testing.T) {
 	peer, _ := openSteady(t, f, newReportWire(t, f), machine.ID, key, 1)
 	for i, size := range []int{32768, 32769} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			// Serial. The cases advance the same report stream.
 			head := f.head(t)
 			event := numberedReport(harnessDescriptionReport(descriptionAtSize(t, size)), uint64(i+1))
 			if proto.Size(event) <= size || proto.Size(event) > 49152 {
@@ -730,6 +753,7 @@ func testReportDescriptionBudget(t *testing.T) {
 }
 
 func testRepositoryReportRoutes(t *testing.T) {
+	t.Parallel()
 	f := newReportFixture(t, handshakeFixtureOptions{})
 	machine, key := f.register(t, "repository evidence")
 	f.approve(t, machine.ID)
@@ -773,6 +797,7 @@ func testRepositoryReportRoutes(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases advance the same report stream.
 			event := numberedReport(repositoryMadeReport(), uint64(i+1))
 			tc.edit(event.GetRepositoryMade().GetFacts())
 			head := f.head(t)
@@ -806,6 +831,7 @@ func testRepositoryReportRoutes(t *testing.T) {
 }
 
 func testReportReplacement(t *testing.T) {
+	t.Parallel()
 	ackHeld := make(chan struct{}, 1)
 	ackRelease, resumeAck := storetest.Signal(t)
 	defer resumeAck()
@@ -894,6 +920,7 @@ func testReportReplacement(t *testing.T) {
 }
 
 func testReportRollbackAndSettlement(t *testing.T) {
+	t.Parallel()
 	release, resume := storetest.Signal(t)
 	defer resume()
 	gate := &streamCommitGate{pid: make(chan uint32, 1), release: release}
@@ -1047,6 +1074,7 @@ func testReportRollbackAndSettlement(t *testing.T) {
 }
 
 func testReportHarnessInventory(t *testing.T) {
+	t.Parallel()
 	var attempts, ackCalls atomic.Int32
 	f := newReportFixture(t, handshakeFixtureOptions{seams: Seams{
 		BeforeEventAck: func(context.Context, string, uint64) { ackCalls.Add(1) },

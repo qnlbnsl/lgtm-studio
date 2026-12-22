@@ -13,6 +13,7 @@ import (
 )
 
 func TestInteractiveSeatbeltRunsKeeperAndHooks(t *testing.T) {
+	t.Parallel()
 	program, ok := sandbox.Choose("")
 	if !ok {
 		t.Skip("Seatbelt is unavailable on this machine")

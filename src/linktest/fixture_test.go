@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,71 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
+// Each stack runs a server, client, scripted agents and database work.
+// Budget four processors for those roles. Even four full stacks contended
+// with other packages on the large host, so keep at most three live.
+type stackSlots chan struct{}
+
+func newStackSlots(processors int) stackSlots {
+	return make(stackSlots, min(3, max(1, processors/4)))
+}
+
+var pairedStacks = newStackSlots(runtime.GOMAXPROCS(0))
+
+func (slots stackSlots) acquire(t *testing.T, ctx context.Context) error {
+	t.Helper()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case slots <- struct{}{}:
+		// Register first so the server, clients and database clean up before release.
+		t.Cleanup(func() { <-slots })
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Take a slot after parallel subtests split. Holding one in the parent
+// while a child waits for another could deadlock a single-slot host.
+func startPairedServer(t *testing.T, options servertest.Options) *servertest.Server {
+	t.Helper()
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, beforeCleanup(time.Until(deadline)))
+		defer cancel()
+	}
+	if err := pairedStacks.acquire(t, ctx); err != nil {
+		t.Fatalf("Waiting for a paired server slot: %v", err)
+	}
+	return servertest.Start(t, options)
+}
+
+func beforeCleanup(remaining time.Duration) time.Duration {
+	return max(0, remaining-min(5*time.Second, remaining/10))
+}
+
+// Go shares one deadline across the test binary. Allow a slow observation
+// a share of the remaining time (one minute with 30 minutes left), without
+// giving a single missing event the entire run. Preserve longer protocol
+// waits when possible and leave time to tear down the stack.
+func waitBudget(remaining, minimum time.Duration) time.Duration {
+	return min(beforeCleanup(remaining), max(minimum, remaining/30))
+}
+
+func fixtureWait(t *testing.T, minimum time.Duration) time.Duration {
+	if deadline, ok := t.Deadline(); ok {
+		return waitBudget(time.Until(deadline), minimum)
+	}
+	return minimum
+}
+
+func fixtureContext(t *testing.T, minimum time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(t.Context(), fixtureWait(t, minimum))
+}
+
 func requirePostgres(t *testing.T) {
 	t.Helper()
 	if os.Getenv("LGTM_TEST_POSTGRES") == "" {
@@ -33,7 +99,7 @@ func requirePostgres(t *testing.T) {
 
 func waitFor(t *testing.T, within time.Duration, description string, condition func() bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), within)
+	ctx, cancel := fixtureContext(t, within)
 	defer cancel()
 	ticks := time.NewTicker(25 * time.Millisecond)
 	defer ticks.Stop()
@@ -51,7 +117,7 @@ func receive[T any](t *testing.T, ch <-chan T, what string) T {
 	select {
 	case item := <-ch:
 		return item
-	case <-time.After(15 * time.Second):
+	case <-time.After(fixtureWait(t, 15*time.Second)):
 		t.Fatalf("Timed out waiting for %s.", what)
 		var zero T
 		return zero
@@ -252,7 +318,7 @@ func join(t *testing.T, clients lgtmv1connect.ClientServiceClient, opts clientte
 
 func joinWithToken(t *testing.T, opts clienttest.Options, address, token string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
 	if clienttest.Join(ctx, opts, address, token) != nil {
 		t.Fatalf("The real client did not complete enrollment (%s).", opts.Stderr.(*diagnostics).joinFailureCode())
@@ -295,10 +361,14 @@ func remove(t *testing.T, clients lgtmv1connect.ClientServiceClient, id string) 
 	}
 }
 
-func snapshot(ctx context.Context, clients lgtmv1connect.ClientServiceClient) ([]*webv1.Client, bool) {
+func snapshot(t *testing.T, clients lgtmv1connect.ClientServiceClient) ([]*webv1.Client, bool) {
 	// The first authorized request after a restart may need to derive the session binding.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
+	return clientSnapshot(ctx, clients)
+}
+
+func clientSnapshot(ctx context.Context, clients lgtmv1connect.ClientServiceClient) ([]*webv1.Client, bool) {
 	watch, err := clients.WatchClients(ctx, connect.NewRequest(&webv1.WatchClientsRequest{}))
 	if err != nil {
 		return nil, false
@@ -312,12 +382,12 @@ func snapshot(ctx context.Context, clients lgtmv1connect.ClientServiceClient) ([
 
 func waitForClient(t *testing.T, clients lgtmv1connect.ClientServiceClient, id string, state webv1.ClientState) *webv1.Client {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 29*time.Second)
+	ctx, cancel := fixtureContext(t, 29*time.Second)
 	defer cancel()
 	ticks := time.NewTicker(25 * time.Millisecond)
 	defer ticks.Stop()
 	for {
-		rows, _ := snapshot(ctx, clients)
+		rows, _ := clientSnapshot(ctx, clients)
 		for _, row := range rows {
 			if row.GetId() == id && row.GetState() == state {
 				return row
@@ -349,14 +419,14 @@ func openObserver(t *testing.T, server *servertest.Server) *pgx.Conn {
 		dsn.Host = ""
 		dsn.RawQuery += "&host=" + url.QueryEscape(host) + "&port=" + env["LGTM_POSTGRES_PORT"]
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	db, err := pgx.Connect(ctx, dsn.String())
 	if err != nil {
 		t.Fatal("Could not open the independent PostgreSQL observer.")
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), fixtureWait(t, 5*time.Second))
 		defer cancel()
 		_ = db.Close(ctx)
 	})
@@ -365,7 +435,7 @@ func openObserver(t *testing.T, server *servertest.Server) *pgx.Conn {
 
 func execute(t *testing.T, db *pgx.Conn, statement string, args ...any) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	if _, err := db.Exec(ctx, statement, args...); err != nil {
 		t.Fatal("The disposable database could not execute a test statement.")
@@ -374,7 +444,7 @@ func execute(t *testing.T, db *pgx.Conn, statement string, args ...any) {
 
 func scalar[T any](t *testing.T, db *pgx.Conn, statement string, args ...any) T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := fixtureContext(t, 5*time.Second)
 	defer cancel()
 	var value T
 	if err := db.QueryRow(ctx, statement, args...).Scan(&value); err != nil {

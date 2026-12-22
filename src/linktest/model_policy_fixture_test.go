@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -120,11 +119,14 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 		}
 		reviewerID = other.Msg.GetSignIn().GetId()
 	}
+	// A reconnect can deliver Welcome before the server publishes the
+	// machine as online. A scan requires the latter.
+	waitForClient(t, page, machine, v1.ClientState_CLIENT_STATE_ONLINE)
 	if _, err := page.ScanClientHarnesses(t.Context(), keyed(&v1.ScanClientHarnessesRequest{Id: machine})); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, sprintSixWait, "the fixture's Studio account", func() bool {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := fixtureContext(t, 5*time.Second)
 		defer cancel()
 		watch, err := agents.WatchHarnessChoices(ctx, connect.NewRequest(&v1.WatchHarnessChoicesRequest{}))
 		if err != nil {
@@ -145,6 +147,9 @@ func setupProjectAccounts(t *testing.T, server *servertest.Server, machine strin
 	// finished describing the other harnesses. Keep the signed-in inventory
 	// stable between the preview and the keyed save.
 	observer := openObserver(t, server)
+	// Snapshot cases copy this database before test cleanup. PostgreSQL
+	// needs every observer to have disconnected by then.
+	defer closeSprintFiveObserver(t, observer)
 	waitFor(t, sprintSixWait, "the model inventory used by the fixture", func() bool {
 		return scalar[bool](t, observer, `SELECT NOT EXISTS(SELECT 1 FROM link_commands WHERE machine_id=$1 AND action IN ('scan_harnesses','describe_harness') AND outcome IS NULL)`, machine)
 	})

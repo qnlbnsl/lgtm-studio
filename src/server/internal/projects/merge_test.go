@@ -257,6 +257,7 @@ func keyed[T any](msg *T, key string) *connect.Request[T] {
 // TestMergeIntoWorkingBranch: a merge into a branch other than the base branch is sent at once,
 // as a folder operation on the main checkout's machine, and its report settles the project.
 func TestMergeIntoWorkingBranch(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, lead, branch := f.workProject(t, f.repository, f.main, "team/sprint")
 
@@ -326,6 +327,7 @@ SELECT EXISTS (SELECT FROM feed WHERE topic = 'projects' AND key = $1)`, project
 }
 
 func TestMergeSigningRefusalRecordsOneBellEntry(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, _, _ := f.workProject(t, f.repository, f.main, "integration")
 	outcome, err := f.request(t, project, "Merge the signed work.")
@@ -351,6 +353,7 @@ func TestMergeSigningRefusalRecordsOneBellEntry(t *testing.T) {
 // TestMergeIntoBaseBranch: a merge into the base branch waits for the owner, the owner's approval
 // sends it, and the approval holds after a refusal until the merge succeeds.
 func TestMergeIntoBaseBranch(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, _, _ := f.workProject(t, f.repository, f.main, "main")
 
@@ -432,12 +435,14 @@ func TestMergeIntoBaseBranch(t *testing.T) {
 // TestMergeRefusalsOfTheRuleOfIdentity: a merge that the client refused because its main checkout
 // is not a Git repository or holds another repository keeps that reason (issue 2033).
 func TestMergeRefusalsOfTheRuleOfIdentity(t *testing.T) {
+	t.Parallel()
 	for refusal, want := range map[linkv1.MergeRefusal]webv1.MergeRefusalReason{
 		linkv1.MergeRefusal_MERGE_REFUSAL_FOLDER_MISSING:       webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FOLDER_MISSING,
 		linkv1.MergeRefusal_MERGE_REFUSAL_NOT_A_GIT_REPOSITORY: webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_NOT_A_GIT_REPOSITORY,
 		linkv1.MergeRefusal_MERGE_REFUSAL_OTHER_REPOSITORY:     webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_OTHER_REPOSITORY,
 	} {
 		t.Run(refusal.String(), func(t *testing.T) {
+			t.Parallel()
 			f := newMergeFixture(t)
 			project, _, _ := f.workProject(t, f.repository, f.main, "team/sprint")
 			if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_SENT {
@@ -455,6 +460,7 @@ func TestMergeRefusalsOfTheRuleOfIdentity(t *testing.T) {
 // repository agent, and the notice's delivery needs the lock of the agent's machine. A write that
 // sends a notice without that lock races a message of the owner to the same idle agent.
 func TestMergeNoticesHoldTheMachineLock(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	f.notices.probe, f.notices.machine = f.observer, f.machine
 	declined, _, _ := f.workProject(t, f.repository, f.main, "main")
@@ -480,6 +486,7 @@ func TestMergeNoticesHoldTheMachineLock(t *testing.T) {
 // TestApproveMergeOfArchivedProject: the owner's approval of a merge that waited when its project
 // was archived sends nothing, as a request of an archived project's merge is refused.
 func TestApproveMergeOfArchivedProject(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, _, _ := f.workProject(t, f.repository, f.main, "main")
 	if outcome, err := f.request(t, project, ""); err != nil || outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
@@ -499,6 +506,7 @@ func TestApproveMergeOfArchivedProject(t *testing.T) {
 
 // TestDeclineMerge: the owner declines a waiting merge with a note, and a new request waits again.
 func TestDeclineMerge(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, _, _ := f.workProject(t, f.repository, f.main, "main")
 	if _, err := f.service.DeclineMerge(t.Context(), keyed(&webv1.DeclineMergeRequest{ProjectId: project}, "decline-0")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -533,6 +541,7 @@ func TestDeclineMerge(t *testing.T) {
 // declines, so a merge that was refused after the approval can still be declined, and a later
 // request waits for the owner again (m2 of the conformance review of repositories in full).
 func TestDeclineApprovedRefusedMerge(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	project, _, _ := f.workProject(t, f.repository, f.main, "main")
 	if _, err := f.request(t, project, ""); err != nil {
@@ -565,6 +574,7 @@ func TestDeclineApprovedRefusedMerge(t *testing.T) {
 // TestMergeRefusedRequests: only a work project of the repository, made from the main checkout
 // of a repository with an agent, can be merged.
 func TestMergeRefusedRequests(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	other := mergeID(t)
 	f.exec(t, `INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ($1, 'other', 'main', false)`, other)
@@ -586,6 +596,7 @@ func TestMergeRefusedRequests(t *testing.T) {
 		"NotFromTheMainCheckout":     {inSecond, projects.ErrMergeUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			if _, err := f.request(t, c.project, ""); !errors.Is(err, c.want) {
 				t.Fatalf("The request must be refused with %v, got %v.", c.want, err)
 			}
@@ -594,6 +605,7 @@ func TestMergeRefusedRequests(t *testing.T) {
 	// A project from before the kinds counts as a work project. It has no branch of its own, so it
 	// was not made from the main checkout (m4 of the conformance review).
 	t.Run("WorkProjectWithoutBranch", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		project := mergeID(t)
 		f.exec(t, `
 INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, name, goal)
@@ -605,6 +617,7 @@ VALUES ($1, $2, $3, $4, $5, 'Old work', 'Build it.')`, project, f.repository, f.
 	// Without a main branch, the base branch is unknown, and a merge would not wait for the owner
 	// (M1 of the conformance review).
 	t.Run("RepositoryWithoutMainBranch", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		project, _, _ := f.workProject(t, f.repository, f.main, "main")
 		// Only a tracked repository can be without its main branch.
 		f.exec(t, `UPDATE repositories SET main_branch = '', tracked = true, clone_link = 'https://example.test/owner/repository.git'
@@ -615,6 +628,7 @@ WHERE id = $1`, f.repository)
 		}
 	})
 	t.Run("NoRepositoryAgent", func(t *testing.T) {
+		// Serial. The cases share the project fixture and its database.
 		project, _, _ := f.workProject(t, f.repository, f.main, "main")
 		f.exec(t, "UPDATE projects SET archived = true WHERE kind = 'repository'")
 		if _, err := f.request(t, project, ""); !errors.Is(err, projects.ErrMergeUnavailable) {
@@ -629,6 +643,7 @@ WHERE id = $1`, f.repository)
 // TestMergeOutcomesWithoutReport: an outcome of the command without a report refuses the merge
 // with the reason of the design.
 func TestMergeOutcomesWithoutReport(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	for outcome, want := range map[link.SettlementOutcome]webv1.MergeRefusalReason{
 		link.OutcomeDone:        webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_FAILED,
@@ -640,6 +655,7 @@ func TestMergeOutcomesWithoutReport(t *testing.T) {
 		link.OutcomeRemoved:     webv1.MergeRefusalReason_MERGE_REFUSAL_REASON_MACHINE_REMOVED,
 	} {
 		t.Run(string(outcome), func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			project, _, _ := f.workProject(t, f.repository, f.main, "team/"+string(outcome))
 			if _, err := f.request(t, project, ""); err != nil {
 				t.Fatal(err)
@@ -665,6 +681,7 @@ func TestMergeOutcomesWithoutReport(t *testing.T) {
 // TestReadBaseBranch: the server asks the main checkout's machine for the latest 20 commits of
 // the base branch and returns them.
 func TestReadBaseBranch(t *testing.T) {
+	t.Parallel()
 	f := newMergeFixture(t)
 	read := func(key string) *storetest.Task[operationResult] {
 		return storetest.Start(t, func() operationResult {

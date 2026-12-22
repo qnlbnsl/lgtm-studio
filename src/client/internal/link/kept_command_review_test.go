@@ -37,6 +37,7 @@ func keptCommandAfterRestart(t *testing.T, cmd *linkv1.Command, start string) *S
 // An AnswerRequest of a kept agent that the client took before a restart is handed to the keeper
 // again, as the other commands of an agent are. Review client-link-app, finding M1.
 func TestKeptAnswerRequestIsHandedToItsKeeperAgain(t *testing.T) {
+	t.Parallel()
 	start := sprint5ID(41)
 	answer := scanCommand(42, 1, tNow.Add(2*time.Minute))
 	answer.Action = &linkv1.Command_AnswerRequest{AnswerRequest: &linkv1.AnswerRequest{
@@ -57,6 +58,7 @@ func TestKeptAnswerRequestIsHandedToItsKeeperAgain(t *testing.T) {
 // command, and a recorded result comes before every rule of expiry. Review client-link-app,
 // finding M2.
 func TestAdoptedCommandPastItsExpiryReachesTheRunner(t *testing.T) {
+	t.Parallel()
 	prompt := sprint5Commands("/fixture/repo")[1]
 	prompt.ExpiresAt = timestamppb.New(tNow.Add(-time.Minute))
 	start := prompt.GetPrompt().GetStartId()

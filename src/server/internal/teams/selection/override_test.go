@@ -9,6 +9,7 @@ import (
 )
 
 func TestRegistryOverridesReplaceWholeRows(t *testing.T) {
+	t.Parallel()
 	key := RowKey{Harness: "claude", Role: "builder", Complexity: "medium"}
 	row := func(model string) *webv1.ModelRow {
 		return &webv1.ModelRow{Harness: key.Harness, Role: key.Role, Complexity: key.Complexity,
@@ -33,6 +34,7 @@ func TestRegistryOverridesReplaceWholeRows(t *testing.T) {
 }
 
 func TestResolveStartDefaults(t *testing.T) {
+	t.Parallel()
 	supports := func(model, effort string) bool {
 		return (model == "" || model == "registry" || model == "account" || model == "harness") &&
 			(effort == "" || effort == "low" || effort == "high" && model != "registry")

@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -44,6 +43,7 @@ type dialogListed struct {
 //   - The owner answers the dialog in the terminal. The record no longer carries it, the bell has
 //     no entry, and the lead's list names the builder as not waiting.
 func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
+	t.Parallel()
 	const goal, task = "x1931 lead goal", "x1931 builder task"
 	const question = "Which fixture option should be selected?"
 	f := newInteractiveFixture(t)
@@ -140,7 +140,7 @@ func TestInteractiveWorkerWaitsAtItsDialog(t *testing.T) {
 	http := *f.server.HTTPClient
 	http.Timeout = 0
 	terminal := lgtmv1connect.NewTerminalServiceClient(&http, f.server.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := fixtureContext(t, time.Minute)
 	defer cancel()
 	page, err := terminal.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{TerminalId: start.GetTerminalId()}))
 	if err != nil {

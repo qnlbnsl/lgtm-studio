@@ -13,6 +13,7 @@ import (
 )
 
 func TestSendNowOrder(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		adapter := newReadingSession(t)
 		defer adapter.close()

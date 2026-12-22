@@ -10,6 +10,7 @@ import (
 // resource, an API resource, a resource with only some actions, a nested resource, a shallow nested
 // resource, several resources in one call, and singletons, inside and outside a group.
 func TestLaravelResourceRoutesExpandIntoTheirActions(t *testing.T) {
+	t.Parallel()
 	web := analyze(t, "routes/web.php", `<?php
 use Illuminate\Support\Facades\Route;
 
@@ -81,6 +82,7 @@ Route::apiSingleton('photos.thumbnail', ThumbnailController::class)->creatable()
 // TestLaravelMatchViewAndSplitRoutes follows Route::match with several verbs, Route::view and
 // Route::inertia, which answer GET, and a route whose call runs over several lines.
 func TestLaravelMatchViewAndSplitRoutes(t *testing.T) {
+	t.Parallel()
 	web := analyze(t, "routes/web.php", `<?php
 use Illuminate\Support\Facades\Route;
 
@@ -118,6 +120,7 @@ Route::any('/hook', fn () => 'ok');
 // HEAD and OPTIONS, several routes on the class, and a controller without any route, whose public
 // actions conventional routing may reach.
 func TestASPNETAttributeRoutes(t *testing.T) {
+	t.Parallel()
 	facts := analyze(t, "Shop.Api/Controllers/OrdersController.cs", `namespace Shop.Api.Controllers;
 
 [ApiController]
@@ -208,6 +211,7 @@ public class PagesController : Controller
 // TestASPNETHubsAndMethodLists follows MapHub, which answers any method, and MapMethods, which
 // answers the verbs that it lists.
 func TestASPNETHubsAndMethodLists(t *testing.T) {
+	t.Parallel()
 	program := analyze(t, "Shop.Api/Program.cs", `var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();
 app.MapHub<ChatHub>("/hubs/chat");

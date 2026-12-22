@@ -95,6 +95,7 @@ ON CONFLICT (account_row, key, model_id) DO UPDATE SET used_basis_points = EXCLU
 // history. When usage excluded every permitted choice the lead gets the usage refusal and nothing is
 // stored. The start expects the checked account, and the Usage part records the binding.
 func TestStartWorkerUsageFallback(t *testing.T) {
+	t.Parallel()
 	f := newUsageWorkersFixture(t)
 	lead := f.leadReport
 	builder := func(complexity linkv1.WorkerComplexity, fallbacks ...string) WorkerStart {
@@ -179,6 +180,7 @@ func TestStartWorkerUsageFallback(t *testing.T) {
 // A named harness that offers no choice keeps the refusal of the choice, even with a fallback whose
 // account is usable: a fallback is taken only for a usage limit.
 func TestStartWorkerFallbackOnlyForUsage(t *testing.T) {
+	t.Parallel()
 	f := newUsageWorkersFixture(t)
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, "DELETE FROM harness_choices WHERE machine_id = $1 AND harness = 'claude'", f.connected)
@@ -198,6 +200,7 @@ func TestStartWorkerFallbackOnlyForUsage(t *testing.T) {
 // whose named harness was skipped for usage in favour of a fallback of the subject's vendor.
 // "Other preferred" still starts the reviewer on the subject's vendor with the mark.
 func TestStartReviewerUsageRefusal(t *testing.T) {
+	t.Parallel()
 	f := newUsageWorkersFixture(t)
 	review := func(rule webv1.ReviewVendorRule, harness string, fallbacks ...string) WorkerStart {
 		return WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_REVIEWER, Task: workerTestTask,
@@ -234,6 +237,7 @@ func TestStartReviewerUsageRefusal(t *testing.T) {
 }
 
 func TestGovernedWorkerQuotaRefusal(t *testing.T) {
+	t.Parallel()
 	const quota = webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED
 	rejected := &webv1.ModelRungRejection{Code: quota}
 	r := &webv1.ModelResolution{ScopeFallbacks: []*webv1.ModelScopeFallback{{Rejections: []*webv1.ModelRungRejection{rejected}}}}

@@ -9,6 +9,7 @@ import (
 // The trigger lines are the lines under `on:` of an action file, as the machine returns them and as
 // the mock's actions-data.ts shows them.
 func TestTriggersReadTheLinesUnderOn(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		lines  []string
@@ -79,6 +80,7 @@ func TestTriggersReadTheLinesUnderOn(t *testing.T) {
 }
 
 func TestCronFollowsGitHubFields(t *testing.T) {
+	t.Parallel()
 	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, day, hour, minute, 0, 0, time.UTC) }
 	cases := []struct {
 		spec  string
@@ -112,6 +114,7 @@ func TestCronFollowsGitHubFields(t *testing.T) {
 }
 
 func TestActionPathsStayInTheWorkflowsFolder(t *testing.T) {
+	t.Parallel()
 	for _, good := range []string{".github/workflows/check.yml", ".github/workflows/full run.yaml"} {
 		if !validActionPath(good) {
 			t.Errorf("The path %q was refused.", good)

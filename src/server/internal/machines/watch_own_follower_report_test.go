@@ -35,6 +35,7 @@ func (b *lockedBuffer) String() string {
 // TestWatchClientsOwnFollowerReportsToTheLog covers issue 1665.
 // A service without the shared follower starts one for its watch, and an outage of that follower reaches the log.
 func TestWatchClientsOwnFollowerReportsToTheLog(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	logged := new(lockedBuffer)
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))

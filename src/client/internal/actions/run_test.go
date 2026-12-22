@@ -3,6 +3,8 @@ package actions
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,6 +141,13 @@ func readStepLog(t *testing.T, r *Runner, id string, job, step uint32) string {
 	return string(part.Data)
 }
 
+// The Unix runner reaps processes by LGTM_RUN_ID across the host, even in other workspaces.
+func newActionRunID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
 func approvedRun(t *testing.T, id, checkout, commit, file string) *linkv1.RunAction {
 	t.Helper()
 	return &linkv1.RunAction{
@@ -167,11 +176,12 @@ func approvedDigest(t *testing.T, checkout, file string) string {
 // each of its jobs, needs with an output, a published action, env, continue-on-error, the logs of
 // each step, the JUnit counts, and the removal of the worktree after the run (check F2).
 func TestPinnedActFixture(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "11111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	r.opts.ExtraArgs = []string{"--local-repository", "example/greet@v1=" + filepath.Join(workspace, worktreesFolder, id, ".github", "actions", "greet")}
 	req := approvedRun(t, id, repo, commit, ".github/workflows/check.yml")
 	req.Branch = "feature/x"
@@ -236,11 +246,12 @@ func TestPinnedActFixture(t *testing.T) {
 // with its failure, a failing step reports its exit code and skips the steps after it, and a job with
 // services is refused at its start, naming the key, with the job that needs it skipped.
 func TestPinnedActFailuresAndRefusal(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "21111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	req := approvedRun(t, id, repo, commit, ".github/workflows/edge.yml")
 	req.Branch = "main"
 	r.Run(req, rec.emit)
@@ -272,11 +283,12 @@ func TestPinnedActFailuresAndRefusal(t *testing.T) {
 // TestPinnedActCancellation checks that Cancel stops a running step with its whole process group,
 // also a process that the step left in the background, and that the run ends cancelled.
 func TestPinnedActCancellation(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
-	const id = "31111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
 	waitFor(t, func() bool { return len(r.runProcesses(id, "")) >= 3 }, "the step's processes did not start")
 	if outcome := r.Cancel(&linkv1.CancelActionRun{RunId: id}); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
@@ -297,11 +309,12 @@ func TestPinnedActCancellation(t *testing.T) {
 // and that the run fails naming the limit. A minute of the test is 100 milliseconds, so the job's
 // limit of 10 minutes is one second.
 func TestPinnedActTimeLimit(t *testing.T) {
+	t.Parallel()
 	program := pinnedAct(t)
 	workspace, repo, commit := fixture(t)
 	r := newTestRunner(t, program, workspace, 100*time.Millisecond)
 	rec := newRecorder()
-	const id = "41111111-2222-4333-8444-555555555555"
+	id := newActionRunID()
 	begun := time.Now()
 	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
 	ended := rec.wait(t, 30*time.Second)
@@ -317,6 +330,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 // TestRunRefusesWithoutThePinnedRunner checks that a machine without the pinned release refuses a
 // run, and reports it errored with the reason.
 func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	other := filepath.Join(folder, "act")
 	if err := os.WriteFile(other, []byte("#!/bin/sh\necho 'act version 0.2.80'\n"), 0o755); err != nil {
@@ -342,8 +356,10 @@ func TestRunRefusesWithoutThePinnedRunner(t *testing.T) {
 // TestRestartReportsACutRun checks that a run that a stop of the client cut off is reported errored
 // by the next client, and that its temporary worktree is removed.
 func TestRestartReportsACutRun(t *testing.T) {
+	t.Parallel()
+	id := newActionRunID()
 	state, workspace := t.TempDir(), t.TempDir()
-	worktree := filepath.Join(workspace, worktreesFolder, testRunID)
+	worktree := filepath.Join(workspace, worktreesFolder, id)
 	if err := os.MkdirAll(worktree, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +367,7 @@ func TestRestartReportsACutRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.saveRecord(&record{RunID: testRunID, Worktree: worktree, Scratch: filepath.Join(first.runsRoot(), testRunID)}); err != nil {
+	if err := first.saveRecord(&record{RunID: id, Worktree: worktree, Scratch: filepath.Join(first.runsRoot(), id)}); err != nil {
 		t.Fatal(err)
 	}
 	first.Shutdown()
@@ -363,16 +379,17 @@ func TestRestartReportsACutRun(t *testing.T) {
 	rec := newRecorder()
 	second.Bind(context.Background(), rec.emit)
 	ended := rec.wait(t, 10*time.Second)
-	if ended.GetRunId() != testRunID || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonClientStopped {
+	if ended.GetRunId() != id || ended.GetOutcome() != linkv1.RunState_RUN_STATE_ERRORED || ended.GetReason() != reasonClientStopped {
 		t.Fatalf("end = %v", ended)
 	}
-	waitFor(t, func() bool { return !fileExists(second.recordPath(testRunID)) && !fileExists(worktree) }, "the record or the worktree stays")
+	waitFor(t, func() bool { return !fileExists(second.recordPath(id)) && !fileExists(worktree) }, "the record or the worktree stays")
 }
 
 // TestRecordedOutputOfThePinnedRelease reads the output that the pinned release wrote for the
 // prepared copy of edge.yml, without the runner: the plan's steps by the runner's identifiers, the
 // exit status that follows a failure, and the steps that never ran.
 func TestRecordedOutputOfThePinnedRelease(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "fixture", ".github", "workflows", "edge.yml"))
 	if err != nil {
 		t.Fatal(err)

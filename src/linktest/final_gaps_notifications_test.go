@@ -24,6 +24,7 @@ import (
 // G8 uses a signed machine peer and the real website services, storage and dispatcher.
 // The fixture seeds the work already in progress, so no harness or Actions runner is started.
 func TestFinalGapsNotifications(t *testing.T) {
+	t.Parallel()
 	requirePostgres(t)
 	const username, password = "fixture-relay-user", "fixture-mail-password"
 	email := carriers.NewSMTP(t, false, username, password)
@@ -31,7 +32,7 @@ func TestFinalGapsNotifications(t *testing.T) {
 	options := servertest.Options{Password: fixturePassword, NotifySMTPRoots: email.Roots}
 	options.Limits.NotifyPoll = 30 * time.Millisecond
 	options.Limits.NotifyRetry = 100 * time.Millisecond
-	server := servertest.Start(t, options)
+	server := startPairedServer(t, options)
 	clients := server.Clients(t)
 	f := &restEFixture{
 		server: server, notifications: lgtmv1connect.NewNotificationServiceClient(server.HTTPClient, server.URL),
@@ -95,7 +96,7 @@ VALUES ($1, 'nightly-repository', 'nightly-folder', $2, 'nightly-lead', 'Nightly
 VALUES ($1, $2, 'nightly-repository', '.github/workflows/full.yml', 'Full run', repeat('a', 40),
     'nightly', $3, '/fixture/checkout', 2, 'trigger', 'nightly', 2, true, clock_timestamp())`, runID, projectID, machineID)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	ctx, cancel := fixtureContext(t, 6*time.Second)
 	stream := server.Link().Open(ctx)
 	authenticateScriptedLink(t, stream, server.SigningPublicKey, opts, machineID, 1)
 	for _, number := range []uint64{1, 2} {

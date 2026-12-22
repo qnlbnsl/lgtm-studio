@@ -39,6 +39,7 @@ func heldReceiptProjectRequest() Request {
 }
 
 func TestHeldReceiptUpgrade(t *testing.T) {
+	t.Parallel()
 	s, _, obs := poolOpen(t, "held_upgrade")
 	ctx := t.Context()
 	v1, err := storeMigrations.ReadFile("migrations/0001_store.sql")
@@ -137,12 +138,14 @@ func heldReceiptNoStart(context.Context, *Tx) ([]byte, error) {
 }
 
 func TestHeldReceiptSharedKeys(t *testing.T) {
+	t.Parallel()
 	for _, retainedWins := range []bool{false, true} {
 		name := "ordinary wins"
 		if retainedWins {
 			name = "retained wins"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s, cfg, obs := feedFixture(t, nil)
 			second := storeTestOpen(t, cfg)
 			ordinary := heldReceiptMachineRequest()
@@ -230,6 +233,7 @@ func TestHeldReceiptSharedKeys(t *testing.T) {
 	}
 
 	t.Run("retained requests require a key", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		req := heldReceiptProjectRequest()
 		req.Key = ""
@@ -324,7 +328,9 @@ FOR EACH ROW WHEN (OLD.held) EXECUTE FUNCTION held_receipt_reject_delete();`)
 }
 
 func TestHeldReceiptPruneAndRetire(t *testing.T) {
+	t.Parallel()
 	t.Run("pruning and guarded retirement", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		ctx := t.Context()
 		req := heldReceiptProjectRequest()
@@ -383,6 +389,7 @@ func TestHeldReceiptPruneAndRetire(t *testing.T) {
 	})
 
 	t.Run("failed retirement rolls back both rows", func(t *testing.T) {
+		t.Parallel()
 		s, _, obs := feedFixture(t, nil)
 		ctx := t.Context()
 		req := heldReceiptProjectRequest()
@@ -411,13 +418,21 @@ func TestHeldReceiptPruneAndRetire(t *testing.T) {
 		feedRequireCount(t, obs, "records", 0)
 	})
 
-	t.Run("replay wins the receipt lock", func(t *testing.T) { heldReceiptReplayRace(t, true) })
-	t.Run("retirement wins the receipt lock", func(t *testing.T) { heldReceiptReplayRace(t, false) })
+	t.Run("replay wins the receipt lock", func(t *testing.T) {
+		t.Parallel()
+		heldReceiptReplayRace(t, true)
+	})
+	t.Run("retirement wins the receipt lock", func(t *testing.T) {
+		t.Parallel()
+		heldReceiptReplayRace(t, false)
+	})
 	for _, phase := range []string{"admission", "retirement"} {
 		t.Run(phase+" committed with a lost reply", func(t *testing.T) {
+			t.Parallel()
 			heldReceiptLostCommit(t, phase == "retirement", false)
 		})
 		t.Run(phase+" rolled back with a lost reply", func(t *testing.T) {
+			t.Parallel()
 			heldReceiptLostCommit(t, phase == "retirement", true)
 		})
 	}
@@ -644,6 +659,7 @@ FOR EACH ROW WHEN (NEW.held) EXECUTE FUNCTION held_receipt_reject_insert();`)
 // TestHeldReceiptReplayFailure covers issue 1683: a replay that fails returns its error,
 // gives no reply, and rolls back what it wrote, while the first operation and its held receipt stay.
 func TestHeldReceiptReplayFailure(t *testing.T) {
+	t.Parallel()
 	s, _, obs := feedFixture(t, nil)
 	req := heldReceiptProjectRequest()
 	const identifier = "held operation"

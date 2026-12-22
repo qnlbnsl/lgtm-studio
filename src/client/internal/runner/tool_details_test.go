@@ -105,6 +105,7 @@ func textContent(text string) string {
 // TestSprint6CommandWholeOutput is check M6 at the runner: a command with 300 kibibytes
 // of output that holds a planted secret.
 func TestSprint6CommandWholeOutput(t *testing.T) {
+	t.Parallel()
 	const secret = "planted-secret-c6-3"
 	var output strings.Builder
 	for line := 0; output.Len() < 300<<10; line++ {
@@ -162,6 +163,7 @@ func TestSprint6CommandWholeOutput(t *testing.T) {
 // last, and data before terminal_id. The start report leaves out name, which the command's source
 // decides.
 func TestSprint6CodexCommandOutput(t *testing.T) {
+	t.Parallel()
 	pieces := []string{"go: downloading a v1\ngo: downloading b v1\ncompiling 3 packages\n", "ok  \tpkg/a\t0.4s\nok  \tpk", "g/b\t1.2s\n", "",
 		"--- FAIL: TestC (0.00s)\n    c_test.go:9: wrong\n", "FAIL\tpkg/c\t0.1s\n", "exit status 1"}
 	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-7","kind":"execute","title":"go test ./...",` +
@@ -216,6 +218,7 @@ var acpTerminalCapabilities = acpFields{
 // TestSprint6TerminalDeclaration checks that the runner declares acpTerminalCapabilities to both
 // harnesses, so that the replayed frames are the ones that the pinned adapters send.
 func TestSprint6TerminalDeclaration(t *testing.T) {
+	t.Parallel()
 	build := buildACPFixture(t)
 	for _, harness := range []string{"", codexHarness} {
 		f := build.start(t, acpScript{}.
@@ -231,6 +234,7 @@ func TestSprint6TerminalDeclaration(t *testing.T) {
 
 // TestSprint6WholeOutputCut keeps the first mebibyte of a longer output and says that it was cut.
 func TestSprint6WholeOutputCut(t *testing.T) {
+	t.Parallel()
 	line := strings.Repeat("r", 99) + "\n"
 	output := strings.Repeat(line, toolOutputLimit/len(line)+20)
 	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-2","title":"Read big.log","kind":"read",`+
@@ -251,6 +255,7 @@ func TestSprint6WholeOutputCut(t *testing.T) {
 
 // TestSprint6ChangeAsUnifiedDiff sends a change as a unified diff and previews its path and first lines.
 func TestSprint6ChangeAsUnifiedDiff(t *testing.T) {
+	t.Parallel()
 	change := `"content":[{"type":"diff","path":"/work/a.go","oldText":"a\nb\nc\nd\ne\nf\ng\n","newText":"a\nb\nc\nd\nE\nf\ng\nh"}]`
 	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-3","title":"Edit a.go","kind":"edit",`+
 		`"status":"pending",`+change+`,"locations":[{"path":"/work/a.go"}]`) +
@@ -273,6 +278,7 @@ func TestSprint6ChangeAsUnifiedDiff(t *testing.T) {
 
 // TestSprint6LongChangeLineByLine sends a change beyond the hold as its header and its lines.
 func TestSprint6LongChangeLineByLine(t *testing.T) {
+	t.Parallel()
 	old := strings.Repeat("old line of the file\n", 300)
 	newer := strings.Repeat("new line of the file\n", 300) + "last"
 	script := toolUpdateFrame(`"sessionUpdate":"tool_call","toolCallId":"call-4","title":"Write b.txt","kind":"edit","status":"in_progress",` +

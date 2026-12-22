@@ -13,6 +13,7 @@ import (
 )
 
 func TestMachineSignOutCancelsPendingRestore(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "signout_pending_restore", func(t *testing.T, f *registryFixture) {
 		id := f.login(t, "Personal")
 		start := func() string {
@@ -82,6 +83,7 @@ func TestMachineSignOutCancelsPendingRestore(t *testing.T) {
 }
 
 func TestMachineSignOutBeforeFirstSession(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "signout_first_session", func(t *testing.T, f *registryFixture) {
 		machine := f.addMachine(t, "native", HarnessCodex)
 		id := f.add(t, HarnessCodex, "Personal", "").Id
@@ -111,6 +113,7 @@ func TestMachineSignOutBeforeFirstSession(t *testing.T) {
 }
 
 func TestNativeAttemptReplacementForgetsModels(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "native_attempt_models", func(t *testing.T, f *registryFixture) {
 		machine := f.addMachine(t, "native", HarnessCodex)
 		peer := f.addMachine(t, "other", HarnessCodex)
@@ -125,6 +128,7 @@ func TestNativeAttemptReplacementForgetsModels(t *testing.T) {
 			shared bool
 		}{{"machine session", false}, {"shared session", true}} {
 			t.Run(tc.name, func(t *testing.T) {
+				// Serial. The cases share the sign-in fixture and its records.
 				added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{
 					Harness: HarnessCodex, Name: tc.name, SyncSession: tc.shared,
 				}))

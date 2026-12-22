@@ -25,6 +25,7 @@ func admissionCall() *linkv1.CallToolRequest {
 // agent chose beyond a bound of the contract is admitted, because the answering part refuses it
 // with a ToolRefusal that the agent reads. The whole call stays within the limit of a unary call.
 func TestValidCallToolAdmitsEveryTool(t *testing.T) {
+	t.Parallel()
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
 	// Keep the count independent of the contract so a new tool requires
 	// an admission review. Revision 5 removes the proposal tool.

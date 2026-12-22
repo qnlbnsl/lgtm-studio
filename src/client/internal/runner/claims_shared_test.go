@@ -9,6 +9,7 @@ import (
 )
 
 func TestSprint7SharedCheckoutClaim(t *testing.T) {
+	t.Parallel()
 	const (
 		accepted = linkv1.AgentReportReason_AGENT_REPORT_REASON_UNSPECIFIED
 		changed  = linkv1.AgentReportReason_AGENT_REPORT_REASON_FOLDER_CHANGED
@@ -63,6 +64,7 @@ func TestSprint7SharedCheckoutClaim(t *testing.T) {
 }
 
 func TestSprint7UnnamedClaimNeverShares(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(claimTestRoot(t), "saved")
 	first := newClaimTestDirectory(t, path)
 	var claims checkoutClaims

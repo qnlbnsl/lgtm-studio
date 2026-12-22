@@ -28,8 +28,10 @@ func (tr streamReviewQueryTrace) TraceQueryEnd(ctx context.Context, _ *pgx.Conn,
 type replacementCommitKey struct{}
 
 func TestRemovalAfterReplacementCommitBeforePublication(t *testing.T) {
+	t.Parallel()
 	for _, protocol := range handshakeProtocols {
 		t.Run(protocol.name, func(t *testing.T) {
+			t.Parallel()
 			var armCommit atomic.Bool
 			var admissionConn atomic.Pointer[pgx.Conn]
 			committed := make(chan struct{}, 1)

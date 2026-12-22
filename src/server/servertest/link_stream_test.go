@@ -77,6 +77,7 @@ func fixtureLinkObserver(t *testing.T, server *servertest.Server) *pgx.Conn {
 }
 
 func TestLinkSeamsReachTheService(t *testing.T) {
+	t.Parallel()
 	opts := servertest.Options{Password: "fixture stream password"}
 	options := reflect.ValueOf(&opts).Elem()
 	seams, output := options.FieldByName("LinkSeams"), options.FieldByName("Log")

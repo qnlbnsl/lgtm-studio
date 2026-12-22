@@ -38,6 +38,7 @@ const (
 // The check builds the client and the stand-in and starts a project lead, which can pass 20
 // seconds on a loaded host.
 func TestStageTwoRestG4Map(t *testing.T) {
+	t.Parallel()
 	f := newRestGFixture(t, true)
 	nine := &sprintNineFixture{sprintSevenFixture: f.sprintSevenFixture, starts: make(map[string]int)}
 	nine.plan9 = func(id string, start *linkv1.StartAgent, _ bool) sprintNineConfig {
@@ -169,7 +170,7 @@ func (f *restGFixture) watchMap(t *testing.T, request *webv1.WatchMapRequest) *r
 // until waits for a state of the map that meets the condition, and returns it.
 func (w *restGMapWatch) until(t *testing.T, within time.Duration, what string, condition func(*webv1.CodebaseMap) bool) *webv1.CodebaseMap {
 	t.Helper()
-	deadline := time.After(within)
+	deadline := time.After(fixtureWait(t, within))
 	for {
 		w.mu.Lock()
 		latest, ended := w.latest, w.ended

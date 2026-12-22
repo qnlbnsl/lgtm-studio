@@ -8,6 +8,7 @@ import (
 )
 
 func TestPublicSignInShowsCurrentMachineDescription(t *testing.T) {
+	t.Parallel()
 	description := &webv1.HarnessDescription{
 		SignedIn: true,
 		Models:   []*webv1.HarnessModel{{Id: "account-model"}},
@@ -30,6 +31,7 @@ func TestPublicSignInShowsCurrentMachineDescription(t *testing.T) {
 		{name: "registry stale session", registryID: "registry", state: "works", documentRevision: 3, sessionRevision: 2, descriptionRevision: 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			account := record{harness: HarnessClaude, enabled: true, hasToken: true, registryID: tc.registryID, documentRevision: tc.documentRevision}
 			const machine = "machine"
 			report := machineRow{state: tc.state, description: data, sessionRevision: tc.sessionRevision, descriptionRevision: tc.descriptionRevision}

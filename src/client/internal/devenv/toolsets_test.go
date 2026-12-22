@@ -10,6 +10,7 @@ import (
 )
 
 func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools inside the Linux worker on Windows.")
 	}
@@ -46,6 +47,7 @@ func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
 }
 
 func TestManagedToolSelectionMountsOnlyTheVersion(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The client resolves tools inside the Linux worker on Windows.")
 	}

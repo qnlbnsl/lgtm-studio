@@ -22,6 +22,7 @@ func mountOn(facts *architecture.FileFacts, name, prefix string) *architecture.M
 // default, a router of the same file, and the application itself, which another file may mount or
 // serve when the file exports it.
 func TestScriptMountsNameTheRouterTheyAreMadeOn(t *testing.T) {
+	t.Parallel()
 	index := analyze(t, "src/routes/index.js", `const express = require('express');
 const router = express.Router();
 router.use('/users', require('./users'));
@@ -55,6 +56,7 @@ export default app;
 // mounts through what a function returns or through the function itself: a factory that returns
 // a router, a Fastify plugin that is the default export, and one that module.exports is.
 func TestScriptRoutesOfAFactoryAndOfAPluginAreMountedByTheirName(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, mount string }{
 		{"src/billing.js", `const express = require('express');
 function createBillingRoutes() {
@@ -125,6 +127,7 @@ app.register(createBillingRoutes(), { prefix: '/billing' });
 // names, methods exported from another module, methods of a destructuring, and a file without a
 // method, which answers any method.
 func TestNextRoutesExportTheirMethodsByOtherNames(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, address string
 		want                  []string
@@ -157,6 +160,7 @@ func TestNextRoutesExportTheirMethodsByOtherNames(t *testing.T) {
 // TestSvelteKitServerRoutesGiveTheirMethods checks the +server.ts files of SvelteKit: a method as
 // a function and as a constant, a parameter of the folder, and a file with only a fallback.
 func TestSvelteKitServerRoutesGiveTheirMethods(t *testing.T) {
+	t.Parallel()
 	items := analyze(t, "src/routes/api/items/[id]/+server.ts", "import { json } from '@sveltejs/kit';\nexport async function GET({ params }) { return json({}); }\nexport const POST = async () => new Response('');\n")
 	if get := wantEndpoint(t, items, "http", "GET", "/api/items/:x"); get.Symbol != "GET" || get.Line != 2 {
 		t.Errorf("the GET of the items is %+v", *get)

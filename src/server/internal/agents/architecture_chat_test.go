@@ -155,6 +155,7 @@ func requireArchitectureStart(t *testing.T, f *architectureChatFixture, start *l
 // TestSQLiteArchitectureChatStart checks the start of the dedicated Architecture agent without a
 // web session, the mark, the rule of the tool route, and that a resume sends the tool set again.
 func TestSQLiteArchitectureChatStart(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	chatID := recordsID(t)
 	const opening = "Read the scan and choose the boundaries."
@@ -257,6 +258,7 @@ FROM agents WHERE id = $1`, agentID, chatID) {
 // TestSQLiteArchitectureChatSendAndStop checks a message to the dedicated agent, its stop, and the
 // answer for an agent that can take no message any more.
 func TestSQLiteArchitectureChatSendAndStop(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	chatID := recordsID(t)
 	var agentID string
@@ -369,6 +371,7 @@ func TestSQLiteArchitectureChatSendAndStop(t *testing.T) {
 // repository stops the first agent, a message reaches the agent, and the sweep stops the agent of
 // a repository that was removed.
 func TestSQLiteArchitectureConversations(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	repositoryID := recordsID(t)
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
@@ -490,6 +493,7 @@ FROM chats WHERE id = $1`, first.ChatID, repositoryID, first.AgentID) {
 // The gate of this fixture is closed, so a start that Link's check admits is refused by the gate,
 // and a start that the check refuses never reaches the gate.
 func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	// The fixture stores a start without Link's check. This test puts the real queue back.
 	f.service.commands = f.service.commands.(resumeCommandFixture).actionCommandsDouble
@@ -517,6 +521,7 @@ func TestSQLiteArchitectureChatThroughLink(t *testing.T) {
 // TestSQLiteArchitectureChatWakesIdleAgent checks that a message to an agent that waits begins a
 // turn, as the person's message does.
 func TestSQLiteArchitectureChatWakesIdleAgent(t *testing.T) {
+	t.Parallel()
 	f := newArchitectureChatFixture(t)
 	var agentID string
 	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {

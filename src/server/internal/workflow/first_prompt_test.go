@@ -9,6 +9,7 @@ import (
 // project's phase. Nothing is cut: the largest goal whose whole input fits the limit of a start's
 // goal is accepted, and a goal one byte longer is refused.
 func TestFirstPrompt(t *testing.T) {
+	t.Parallel()
 	if got, ok := FirstPrompt("Goal.", "Steps."); !ok || got != "Goal.\n\nSteps." {
 		t.Fatalf("The first prompt is %q (%t), want the goal, a blank line and the steps.", got, ok)
 	}

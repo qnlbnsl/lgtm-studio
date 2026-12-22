@@ -14,6 +14,7 @@ import (
 )
 
 func TestPushCredentialsAllowLongTokensAndMachineCredentials(t *testing.T) {
+	// Serial. This case changes the shared newCallLinkClient setting.
 	token := strings.Repeat("a", 8192)
 	peer := &pushTokenPeer{reply: &linkv1.GetPushTokenResponse{
 		Token: token, ExpiresAt: timestamppb.New(time.Now().Add(time.Minute)),

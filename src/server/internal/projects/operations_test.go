@@ -28,6 +28,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
@@ -405,11 +406,18 @@ func requireOperationReply(t *testing.T, result operationResult, want []byte) {
 }
 
 func TestProjectOperationAtomicStart(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	t.Run("validation precedes admission", testOperationValidation)
 	t.Run("expiry and exact path boundaries", testOperationPathBoundaries)
 	t.Run("fault after enqueue", testOperationEnqueueRollback)
-	t.Run("one key races", func(t *testing.T) { testOperationRace(t, true) })
-	t.Run("distinct keys share the machine lock", func(t *testing.T) { testOperationRace(t, false) })
+	t.Run("one key races", func(t *testing.T) {
+		t.Parallel()
+		testOperationRace(t, true)
+	})
+	t.Run("distinct keys share the machine lock", func(t *testing.T) {
+		t.Parallel()
+		testOperationRace(t, false)
+	})
 	t.Run("changed request conflicts", testOperationConflicts)
 }
 
@@ -423,6 +431,7 @@ func (trace operationQueryTrace) TraceQueryStart(ctx context.Context, conn *pgx.
 func (operationQueryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func testOperationValidation(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	var queries atomic.Int64
@@ -467,6 +476,7 @@ func testOperationValidation(t *testing.T) {
 	}
 	for _, tc := range invalidInputs {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			before := queries.Load()
 			requireOperationRefusal(t, tc.call.run(t.Context(), s, key), connect.CodeInvalidArgument, operationInvalidInput)
 			if queries.Load() != before {
@@ -488,6 +498,7 @@ func testOperationValidation(t *testing.T) {
 		{"key with invalid text", []string{"invalid\xffkey"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			before := queries.Load()
 			requireOperationRefusal(t, valid.run(t.Context(), s, tc.keys...), connect.CodeInvalidArgument, operationInvalidKey)
 			if queries.Load() != before {
@@ -504,6 +515,7 @@ func testOperationValidation(t *testing.T) {
 }
 
 func testOperationPathBoundaries(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	s := f.service(t, f.db, f.state)
@@ -514,6 +526,7 @@ func testOperationPathBoundaries(t *testing.T) {
 		{"significant path bytes", "exact-path", "~/a//./b/../ checkout "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			call := operationCall{key: tc.key, machine: f.machine, path: tc.path}
 			task := call.start(t, t.Context(), s)
 			id, _ := f.awaitOperation(t, call, task)
@@ -526,6 +539,7 @@ func testOperationPathBoundaries(t *testing.T) {
 }
 
 func testOperationEnqueueRollback(t *testing.T) {
+	// Serial. The test replaces the process logger.
 	f := newOperationFixture(t)
 	f.approve(t)
 	s := f.service(t, f.db, f.state)
@@ -682,6 +696,7 @@ WHERE a.id = $1 AND b.id = $2`, commandA, commandB) {
 }
 
 func testOperationConflicts(t *testing.T) {
+	t.Parallel()
 	f := newOperationFixture(t)
 	f.approve(t)
 	s := f.service(t, f.db, f.state)
@@ -698,6 +713,7 @@ func testOperationConflicts(t *testing.T) {
 		{"changed machine", func(call *operationCall) { call.machine = projectMigrationID(t) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			call := original
 			tc.change(&call)
 			requireOperationRefusal(t, call.run(t.Context(), s, call.key), connect.CodeAlreadyExists, operationConflict)
@@ -728,11 +744,13 @@ func addOperationReply(t *testing.T, machine, repository string) *webv1.AddRepos
 }
 
 func TestProjectOperationReplayAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		add  bool
 	}{{"inspect", false}, {"add to the selected repository", true}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newOperationFixture(t)
 			f.approve(t)
 			call := operationCall{key: "restart-fixture", machine: f.machine, path: "~/checkout ", add: tc.add}
@@ -763,8 +781,14 @@ func TestProjectOperationReplayAfterRestart(t *testing.T) {
 			requireOperationRefusal(t, changed.run(t.Context(), s, changed.key), connect.CodeAlreadyExists, operationConflict)
 		})
 	}
-	t.Run("lost reply for committed acceptance", func(t *testing.T) { testOperationLostCommit(t, false) })
-	t.Run("lost reply for rolled-back acceptance", func(t *testing.T) { testOperationLostCommit(t, true) })
+	t.Run("lost reply for committed acceptance", func(t *testing.T) {
+		t.Parallel()
+		testOperationLostCommit(t, false)
+	})
+	t.Run("lost reply for rolled-back acceptance", func(t *testing.T) {
+		t.Parallel()
+		testOperationLostCommit(t, true)
+	})
 }
 
 func (f *operationFixture) requireTerminalReply(t *testing.T, id, commandID string, reply []byte) {
@@ -871,6 +895,7 @@ func testOperationLostCommit(t *testing.T, rollback bool) {
 // 2026-11-29. A short wait is proven through app.Limits.FolderWait in servertest.TestLimitsFolderWait. Each case
 // opens its own database, so the cases run side by side.
 func TestProjectOperationDeadlineAndDisconnect(t *testing.T) {
+	t.Parallel()
 	t.Run("open wait releases the connection", parallelOperation(testOperationIndependentWrite))
 	t.Run("disconnect leaves the row open at the server deadline", parallelOperation(testOperationWaitDeadline))
 	t.Run("caller cancellation and deadline preserve replay", parallelOperation(testOperationCallerEnd))
@@ -930,7 +955,7 @@ func testOperationIndependentWrite(t *testing.T) {
 	first := storetest.Receive(t, "the immediate operation read", reads)
 	second := storetest.Receive(t, "the next polling read", reads)
 	// Check the cadence with room for scheduling and query latency under concurrent runs.
-	if gap := second.Sub(first); gap < 150*time.Millisecond || gap > 900*time.Millisecond {
+	if gap := second.Sub(first); gap < 150*time.Millisecond || gap > testtime.Prompt(t, 900*time.Millisecond) {
 		t.Errorf("The next operation read was %v later. Want a 250-millisecond polling interval.", gap)
 	}
 
@@ -1020,6 +1045,7 @@ func testOperationCallerEnd(t *testing.T) {
 		{"earlier caller deadline", connect.CodeDeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The cases share the project fixture and its database.
 			var ctx context.Context
 			var cancel context.CancelFunc
 			if tc.code == connect.CodeCanceled {

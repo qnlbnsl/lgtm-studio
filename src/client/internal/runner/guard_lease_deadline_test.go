@@ -21,7 +21,9 @@ const guardLeaseStartupLimit = 200 * time.Millisecond
 // lease's lock is never taken after the deadline, and a startup that runs out
 // of time while a copy holds its lease reports the time-out.
 func TestGuardLeaseDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("a free lease is not taken after the deadline", func(t *testing.T) {
+		t.Parallel()
 		journal := filepath.Join(t.TempDir(), "runner", "start.json")
 		lease, err := openGuardLease(journal, true)
 		if err != nil {
@@ -44,6 +46,7 @@ func TestGuardLeaseDeadline(t *testing.T) {
 	})
 
 	t.Run("a holder that outlives the startup deadline reports the time-out", func(t *testing.T) {
+		t.Parallel()
 		start := newLeaseDeadlineStart(t)
 		holdGuardLeaseCopy(t, start.spec.JournalPath, 0)
 		start.spec.StartupLimit = guardLeaseStartupLimit
@@ -51,6 +54,7 @@ func TestGuardLeaseDeadline(t *testing.T) {
 	})
 
 	t.Run("a holder that lets go at the deadline reports the time-out", func(t *testing.T) {
+		t.Parallel()
 		start := newLeaseDeadlineStart(t)
 		ctx, cancel := context.WithTimeout(context.Background(), guardLeaseStartupLimit)
 		defer cancel()

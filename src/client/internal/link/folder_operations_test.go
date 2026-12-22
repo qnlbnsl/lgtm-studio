@@ -86,6 +86,7 @@ func replaceFolderOperation[T any](t *testing.T, target *T, value T) {
 }
 
 func TestFolderOperationsReport(t *testing.T) {
+	// Serial. The cases replace package-wide folder operations until cleanup.
 	t.Run("clone", func(t *testing.T) {
 		f := newFolderOperationFixture(t)
 		var stateDir string
@@ -182,6 +183,7 @@ func TestFolderOperationsReport(t *testing.T) {
 }
 
 func TestFolderOperationsAdmission(t *testing.T) {
+	// Serial. The cases replace package-wide folder operations until cleanup.
 	t.Run("a second merge while one runs fails at once", func(t *testing.T) {
 		f := newFolderOperationFixture(t)
 		release := make(chan struct{})
@@ -228,6 +230,7 @@ func TestFolderOperationsAdmission(t *testing.T) {
 }
 
 func TestFolderOperationReportScreening(t *testing.T) {
+	t.Parallel()
 	filter := NewOutgoingFilter()
 	filter.AddSecrets("hidden-value-123456")
 	screen := func(t *testing.T, event *linkv1.Event) (*linkv1.Event, error) {
@@ -279,6 +282,7 @@ func TestFolderOperationReportScreening(t *testing.T) {
 }
 
 func TestFolderOperationReportValidity(t *testing.T) {
+	t.Parallel()
 	merged := func(result *linkv1.BranchMerged) *linkv1.Event {
 		result.OperationId, result.CommandId = sprint5ID(1), sprint5ID(2)
 		return &linkv1.Event{Report: &linkv1.Event_BranchMerged{BranchMerged: result}}

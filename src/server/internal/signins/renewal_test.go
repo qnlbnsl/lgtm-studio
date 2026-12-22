@@ -25,6 +25,7 @@ func (f *registryFixture) claim(t *testing.T, machine, id, nonce string) *linkv1
 	return got
 }
 func TestCoordinatedClaudeRenewal(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "coordinated_renewal", func(t *testing.T, f *registryFixture) {
 		old := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"before","refreshToken":"rotate","expiresAt":1}}`)
 		id := f.loginAccount(t, "First", HarnessClaude, "claude-acp", old)
@@ -84,6 +85,7 @@ func TestCoordinatedClaudeRenewal(t *testing.T) {
 }
 
 func TestClaudeSimultaneousRenewal(t *testing.T) {
+	t.Parallel()
 	registryBackends(t, "simultaneous_renewal", func(t *testing.T, f *registryFixture) {
 		id := f.loginAccount(t, "Race", HarnessClaude, "claude-acp", claudeDocument(t, `{"claudeAiOauth":{"accessToken":"old","refreshToken":"single-use","expiresAt":1}}`))
 		f.requestCheck(t, id)

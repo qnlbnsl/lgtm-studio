@@ -16,6 +16,7 @@ import (
 )
 
 func TestGuestIsolationPrerequisites(t *testing.T) {
+	t.Parallel()
 	const kernel = "6.6.87.2-microsoft-standard-WSL2"
 	const mounts = "1 2 3:4 / / rw - ext4 /dev/sda rw"
 	if !guestFiles(kernel, mounts, false) {
@@ -27,6 +28,7 @@ func TestGuestIsolationPrerequisites(t *testing.T) {
 }
 
 func TestGuestEnrollmentStatus(t *testing.T) {
+	// Serial. A concurrent fork can inherit the lock until exec, blocking the immediate reopen.
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
@@ -91,6 +93,7 @@ func TestGuestEnrollmentStatus(t *testing.T) {
 }
 
 func TestWorkerJobIsolation(t *testing.T) {
+	t.Parallel()
 	program, ok := sandbox.Choose("")
 	if !ok {
 		t.Skip("the system bubblewrap installation is unavailable")
@@ -101,6 +104,7 @@ func TestWorkerJobIsolation(t *testing.T) {
 }
 
 func TestWorkerLoopbackBeforeEnrollment(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/healthz" || r.Header.Get("Authorization") != "" {
 			t.Error("unexpected request")

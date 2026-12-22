@@ -1,7 +1,6 @@
 package linktest
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +25,7 @@ import (
 // The case starts a real client and server beside the stand-in, whose interactive part is
 // testdata/stand-in/native.go with native_screen.go.
 func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
+	t.Parallel()
 	const goal, question = "Ask a fixture screen question", "Which fixture option should be selected?"
 	const queued = "Queued fixture prompt"
 	f := newInteractiveFixture(t)
@@ -64,7 +64,7 @@ func TestInteractiveAgentKeepsItsScreenAndDraft(t *testing.T) {
 	http := *f.server.HTTPClient
 	http.Timeout = 0
 	terminal := lgtmv1connect.NewTerminalServiceClient(&http, f.server.URL)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := fixtureContext(t, time.Minute)
 	defer cancel()
 	page, err := terminal.AttachTerminal(ctx, connect.NewRequest(&webv1.AttachTerminalRequest{
 		TerminalId: start.GetTerminalId(),

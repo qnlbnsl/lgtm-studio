@@ -199,7 +199,7 @@ func partThreeATask(title, kind string, files []string, dependsOn ...string) map
 // snapshot opens a watch of WorkService and returns its first message.
 func partThreeASnapshot[T any](t *testing.T, what string, open func(context.Context) (*connect.ServerStreamForClient[T], error)) *T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()
 	watch, err := open(ctx)
 	if err != nil {
@@ -325,6 +325,7 @@ func (f *partThreeAFixture) waitPrompt(t *testing.T, startID, what string, parts
 // TestPartThreeAStandIn proves the stand-in's listing of a tool server's tools, so that a paired
 // check that fails names the product and not the stand-in. It needs no database.
 func TestPartThreeAStandIn(t *testing.T) {
+	t.Parallel()
 	standIn := buildSprintSixStandIn(t, t.TempDir())
 	config := sprintSevenControlConfig([]sprintSevenAction{partThreeAList("listed"), partThreeAList("absent")})
 	config.Turns[0][1].Call.Server = "absent"

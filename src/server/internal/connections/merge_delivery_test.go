@@ -9,6 +9,7 @@ import (
 )
 
 func TestMergePullUsesReviewedHeadAndMergeCommit(t *testing.T) {
+	t.Parallel()
 	sha := strings.Repeat("a", 40)
 	merged := strings.Repeat("b", 40)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,7 @@ func TestMergePullUsesReviewedHeadAndMergeCommit(t *testing.T) {
 }
 
 func TestMergeImportChecksBaseBeforeWriting(t *testing.T) {
+	t.Parallel()
 	head := strings.Repeat("a", 40)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -56,6 +58,7 @@ func TestMergeImportChecksBaseBeforeWriting(t *testing.T) {
 }
 
 func TestMergePullSeparatesRefusalFromOutage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		status  int
@@ -65,6 +68,7 @@ func TestMergePullSeparatesRefusalFromOutage(t *testing.T) {
 		{"GitHub unavailable", http.StatusServiceUnavailable, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			sha := strings.Repeat("a", 40)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPut {

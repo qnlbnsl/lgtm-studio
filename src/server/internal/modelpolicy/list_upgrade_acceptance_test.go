@@ -13,6 +13,7 @@ import (
 )
 
 func TestStaleInventoryReturnsFreshContractProjectionWithoutWrites(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	before := view(t, s, projectScope())
 	load := s.options.Inventory
@@ -44,6 +45,7 @@ func TestStaleInventoryReturnsFreshContractProjectionWithoutWrites(t *testing.T)
 }
 
 func TestEmptyBuilderGroupSaveKeepsBoundedReplayReceipt(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	editorInventory(t, s)
 	var edits []*v1.ModelDefaultsEdit
@@ -79,6 +81,7 @@ func TestEmptyBuilderGroupSaveKeepsBoundedReplayReceipt(t *testing.T) {
 }
 
 func TestListUpgradeChangesGuideBeforeSelectiveDefaultsAcceptance(t *testing.T) {
+	t.Parallel()
 	s, _ := fixture(t)
 	editorInventory(t, s)
 	before := view(t, s, serviceScope())

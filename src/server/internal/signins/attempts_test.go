@@ -158,6 +158,7 @@ func (f *attemptFixture) outputOf(attemptID string) string {
 }
 
 func TestBeginSettlementRestartsAttemptExpiry(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_begin_settlement_expiry")
 	machine := f.addMachine(t, "studio", HarnessClaude)
 	f.link.online[machine] = true
@@ -189,6 +190,7 @@ func TestBeginSettlementRestartsAttemptExpiry(t *testing.T) {
 // PutSignIn and the attempt and becomes the sign-in's token in OpenBao only, and SignInFinished
 // ends the attempt as signed in.
 func TestTerminalAttemptStoresTheToken(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_terminal")
 	studio := f.addMachine(t, "studio", HarnessClaude)
 	laptop := f.addMachine(t, "laptop", HarnessClaude)
@@ -310,6 +312,7 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 // Rules 66 and 68: "Use my existing sign-in" sends BeginSignIn with the method of an existing
 // folder, and the document that the machine read becomes that machine's session.
 func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_folder")
 	studio := f.addMachine(t, "studio", HarnessCodex)
 	laptop := f.addMachine(t, "laptop", HarnessCodex)
@@ -363,6 +366,7 @@ func TestExistingFolderAttemptStoresTheSession(t *testing.T) {
 }
 
 func TestClaudeExistingFolderAttemptIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_claude_folder")
 	studio := f.addMachine(t, "studio", HarnessClaude)
 	f.link.online[studio] = true
@@ -380,6 +384,7 @@ func TestClaudeExistingFolderAttemptIsRefused(t *testing.T) {
 }
 
 func TestAntigravityExistingFolderAttemptIsOffered(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_antigravity_folder")
 	studio := f.addMachine(t, "studio", HarnessAntigravity)
 	f.link.online[studio] = true
@@ -395,6 +400,7 @@ func TestAntigravityExistingFolderAttemptIsOffered(t *testing.T) {
 
 // Rules 50, 51, 56 and 57: the refusals of StartMachineSignIn, and each way an attempt ends.
 func TestAttemptRefusalsAndEnds(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_ends")
 	studio := f.addMachine(t, "studio", HarnessClaude, HarnessCodex)
 	bare := f.addMachine(t, "bare")
@@ -510,6 +516,7 @@ func (f *attemptFixture) reportCode(t *testing.T, machineID string, event *linkv
 // machine's session only, and a second attempt replaces the session and hands it to the living
 // agents after their turn (rule 21), while the first session of a machine restarts no agent.
 func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_attempt_device")
 	studio := f.addMachine(t, "studio", HarnessCodex)
 	laptop := f.addMachine(t, "laptop", HarnessCodex)
@@ -635,6 +642,7 @@ func TestDeviceCodeAttemptStoresTheSession(t *testing.T) {
 // Rules 53, 56 and 57: the bounds of SignInCode, a code that expires before the attempt, and a
 // cancelled device sign-in that forgets its code and stores no session.
 func TestDeviceCodeBoundsAndEnds(t *testing.T) {
+	t.Parallel()
 	valid := &linkv1.SignInCode{
 		AttemptId: "0190a000-0000-7000-8000-00000000abcd", VerificationUrl: "https://auth.openai.com/codex/device",
 		UserCode: "ABCD-1234", ExpiresAt: timestamppb.Now(),
@@ -703,6 +711,7 @@ func TestDeviceCodeBoundsAndEnds(t *testing.T) {
 }
 
 func TestFailedAttemptShowsTheVendorDiagnostic(t *testing.T) {
+	t.Parallel()
 	f := newAttemptFixture(t, "signins_vendor_diagnostic")
 	studio := f.addMachine(t, "studio", HarnessCodex)
 	f.link.online[studio] = true

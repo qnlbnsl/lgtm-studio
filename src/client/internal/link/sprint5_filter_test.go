@@ -26,6 +26,7 @@ const (
 )
 
 func TestSprint5StaleScreeningRetriesAtFinalAppend(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		credential := strings.Join([]string{"planted", "late", "credential", "fixture"}, "-")
 		filter := NewOutgoingFilter()
@@ -145,10 +146,12 @@ func TestSprint5StaleScreeningRetriesAtFinalAppend(t *testing.T) {
 }
 
 func TestSprint5OutgoingSecrets(t *testing.T) {
+	t.Parallel()
 	connection := strings.Join([]string{"planted", "connection", "fixture", "value"}, "-")
 	credential := strings.Join([]string{"planted", "credential", "fixture", "value"}, "-")
 
 	t.Run("timer keeps the split credential suffix", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			filter := NewOutgoingFilter()
 			filter.AddSecrets(connection, credential)
@@ -202,6 +205,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 	})
 
 	t.Run("display and exact keys before numbering", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets(connection, credential)
 		tool := sprint5FilterReport()
@@ -264,6 +268,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 			}},
 		} {
 			t.Run(test.name, func(t *testing.T) {
+				// Serial. The cases change the same filter.
 				original := proto.CloneOf(test.input)
 				screened, err := filter.screenRunnerReport(test.input)
 				if screened == nil || err != nil {
@@ -277,6 +282,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 		}
 
 		t.Run("required session key", func(t *testing.T) {
+			// Serial. The cases change the same filter.
 			if safe, err := filter.screenRunnerReport(started); err != nil || safe.GetAgentStarted().GetSessionId() != "Opaque+Safe/Session" {
 				t.Error("the required safe session key did not survive unchanged")
 			}
@@ -293,6 +299,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 	})
 
 	t.Run("repository path and remote", func(t *testing.T) {
+		t.Parallel()
 		filter := NewOutgoingFilter()
 		filter.AddSecrets(connection, credential)
 		const safePath = "/fixture/repos/new"
@@ -306,6 +313,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 			{"refuse unsafe path", safePath + "/" + connection, safeRemote, "", true, false},
 		} {
 			t.Run(test.name, func(t *testing.T) {
+				// Serial. The cases change the same filter.
 				event := &linkv1.Event{HappenedAt: timestamppb.New(tNow), Report: &linkv1.Event_RepositoryMade{
 					RepositoryMade: &linkv1.RepositoryMade{
 						CommandId: sprint5FilterStart, OperationId: sprint5FilterRun,
@@ -343,6 +351,7 @@ func TestSprint5OutgoingSecrets(t *testing.T) {
 	})
 
 	t.Run("numbering retry uses the newest match", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			filter := NewOutgoingFilter()
 			ctx, cancel := context.WithCancel(t.Context())
@@ -467,6 +476,7 @@ func sprint5CheckFilterBytes(t *testing.T, data string, values ...string) {
 }
 
 func TestSprint5ReplacementCollisionDoesNotRetryRejectedCandidate(t *testing.T) {
+	t.Parallel()
 	result := runSprint5ReplacementCollision(t, true)
 	if result.staleRejects != 1 {
 		t.Fatalf("the append gate saw %d stale candidates, want one", result.staleRejects)
@@ -474,11 +484,13 @@ func TestSprint5ReplacementCollisionDoesNotRetryRejectedCandidate(t *testing.T) 
 }
 
 func TestSprint5ReplacementCollisionFinishes(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name                   string
 		exposeDerivedCandidate bool
 	}{{"unchanged derived candidate", true}, {"production filter", false}} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			result := runSprint5ReplacementCollision(t, test.exposeDerivedCandidate)
 			if !result.returned {
 				t.Fatal("the sender stayed blocked after deriving the same rejected output")

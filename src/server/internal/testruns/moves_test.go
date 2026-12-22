@@ -16,6 +16,7 @@ import (
 )
 
 func TestPoolMovesOnlyUnfinishedItems(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "test_pool_moves")
 	lister := f.addMachine(t, "alpha", "linux", "amd64", true)
 	backup := f.addMachine(t, "beta", "linux", "amd64", true)
@@ -74,6 +75,7 @@ func interruptJob(t *testing.T, f *fixture, machine, job string) {
 }
 
 func TestInterruptedListingRejectsEarlierPagesOnTheSameRunner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "interrupted_listing")
 	machine := f.addMachine(t, "alpha", "linux", "amd64", true)
 	run, err := f.runTests(t, poolSource(t, f))
@@ -120,8 +122,10 @@ func TestInterruptedListingRejectsEarlierPagesOnTheSameRunner(t *testing.T) {
 }
 
 func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"interrupted", "failed delivery", "role withdrawn", "offline without backup", "removed"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, "part_reassignment")
 			original := f.addMachine(t, "alpha", "linux", "amd64", true)
 			replacement := original
@@ -235,6 +239,7 @@ func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
 }
 
 func TestMovedJobStopWaitsForApproval(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "move_without_approval")
 	machine := f.addMachine(t, "alpha", "linux", "amd64", true)
 	backup := f.addMachine(t, "beta", "linux", "amd64", true)
@@ -273,6 +278,7 @@ func TestMovedJobStopWaitsForApproval(t *testing.T) {
 }
 
 func TestStopWhileFetchingThenRemovingTheRunner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "stop_while_fetching")
 	machine := f.addMachine(t, "alpha", "linux", "amd64", true)
 	backup := f.addMachine(t, "beta", "linux", "amd64", true)
@@ -316,8 +322,10 @@ func TestStopWhileFetchingThenRemovingTheRunner(t *testing.T) {
 }
 
 func TestReconnectedRunnerDoesNotShortenTheNextOnlineWait(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"role withdrawn before the next sweep", "lost fit after reconnect"} {
 		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture(t, "reconnected_runner_wait")
 			runner := f.addMachine(t, "alpha", "linux", "amd64", true)
 			backup := f.addMachine(t, "beta", "linux", "amd64", true)
@@ -403,6 +411,7 @@ WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL AND kind = 'part'`
 }
 
 func TestUnassignedRetryGetsFreshWaitAfterBusyReconnect(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -473,6 +482,7 @@ WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL`, run).Scan(&clear
 }
 
 func TestDisconnectedRunnerDoesNotRestartTheOnlineWait(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "offline_wait_deadline")
 	machine := f.addMachine(t, "alpha", "linux", "amd64", true)
 	run := startPoolLeg(t, f, poolSource(t, f), machine, []string{"pkg Test"})
@@ -497,6 +507,7 @@ func TestDisconnectedRunnerDoesNotRestartTheOnlineWait(t *testing.T) {
 }
 
 func TestDispatchRechecksTheSelectedRunner(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "stale_runner_snapshot")
 	runner := f.addMachine(t, "alpha", "linux", "amd64", true)
 	wrongOS := f.addMachine(t, "beta", "darwin", "amd64", true)

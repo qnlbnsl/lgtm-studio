@@ -71,6 +71,7 @@ func largeAddTasks(t *testing.T, id string, size int) *linkv1.CallToolRequest {
 // Finding 1: one frame that the writer refuses no longer closes the connection. The frames behind
 // it still arrive, so the client is not cut off from its keeper.
 func TestKeeperConnDropsOneOversizeFrame(t *testing.T) {
+	t.Parallel()
 	client, keeperSide := net.Pipe()
 	defer client.Close()
 	conn := newKeeperConn(keeperSide)
@@ -93,6 +94,7 @@ func TestKeeperConnDropsOneOversizeFrame(t *testing.T) {
 // agent reads. It never waits in the keeper, so no attach pushes it again. The call fits a message
 // of the link, and only the frame around it is too large.
 func TestKeeperRefusesToolCallAboveTheFrameLimit(t *testing.T) {
+	t.Parallel()
 	k := &keeper{tools: make(map[string]*keeperWait[*keeperv1.ToolAnswer]), changed: make(chan struct{}, 1)}
 	id := newToolCallID()
 	request := largeAddTasks(t, id, 64<<10-8)
@@ -173,6 +175,7 @@ func answerOnce(t *testing.T, r *Runner, l *lead, link *keeperLink, keeperSide n
 // path without a keeper. Only a server that stayed away is answered as unavailable, and its
 // sentence names the call's real budget of 10 minutes.
 func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
+	t.Parallel()
 	var result func() (*linkv1.CallToolResponse, error)
 	tools := &fakeTools{call: func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) { return result() }}
 	r, l, link, keeperSide := keeperToolClient(t, t.Context(), tools)
@@ -225,6 +228,7 @@ func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 // server, so it cannot run after the agent read that it did not. A client that stops answers
 // nothing, and the keeper keeps the call for the next client.
 func TestKeeperToolCallEndsWithTheKeepersWait(t *testing.T) {
+	t.Parallel()
 	tools := &fakeTools{call: func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ListWorkers{ListWorkers: &linkv1.ListWorkersResult{}}}, nil
 	}}
@@ -315,6 +319,7 @@ func inProcessKeeper() *keeper {
 // keeper answers it behind those reports, so the link's result follows the events before it. A
 // client that took the reports gets the outcome at the attach.
 func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
+	t.Parallel()
 	k := inProcessKeeper()
 	output := &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
 		AgentId: "agent-kept", StartId: "start-kept", Turn: 2, ItemId: "item-1",
@@ -358,6 +363,7 @@ func TestKeeperAttachedNamesAnOutcomeAfterItsReports(t *testing.T) {
 // The server closes the request as not delivered, and the runner denies it, on the path without a
 // keeper and through the keeper.
 func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
+	t.Parallel()
 	expired := func() bool { return false }
 	answer := func(id string) *linkv1.Command {
 		return &linkv1.Command{Id: id, Action: &linkv1.Command_AnswerRequest{AnswerRequest: &linkv1.AnswerRequest{
@@ -367,6 +373,7 @@ func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
 	}
 
 	t.Run("without a keeper", func(t *testing.T) {
+		t.Parallel()
 		build := buildACPFixture(t)
 		request := acpFields{"id": 41, "method": "session/request_permission", "params": acpFields{
 			"sessionId": acpFixtureSession,
@@ -409,6 +416,7 @@ func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
 	})
 
 	t.Run("through the keeper", func(t *testing.T) {
+		t.Parallel()
 		link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{AgentId: "fixture-agent", StartId: "fixture-start"}, 0)
 		l := newLead("fixture-agent", "fixture-start", "fixture-run")
 		l.keeper, l.kept = link, true
@@ -444,6 +452,7 @@ func TestExpiredAnswerDeniesTheHeldRequest(t *testing.T) {
 // the rest of the turn with its own run, and reports the end with the keeper's reason instead of
 // "client restarted". The keeper then ends.
 func TestKeeperEndWithoutClientReachesTheNextClient(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		frame(runnerText("written while no client was attached")).reply(acpFields{"stopReason": "end_turn"})
 	f := newKeeperFixture(t, script)
@@ -500,6 +509,7 @@ func TestKeeperEndWithoutClientReachesTheNextClient(t *testing.T) {
 // Finding 4: the inventory names a kept start whose keeper holds the end as living, so that the
 // server adopts it and applies the held reports and the end, instead of failing the agent first.
 func TestInventoryNamesAKeptStartWithAHeldEnd(t *testing.T) {
+	t.Parallel()
 	link := newKeeperLink(newKeeperConn(nil), &keeperv1.Attached{}, 0)
 	link.end = &keeperv1.GroupGone{Reason: reasonExited}
 	l := newLead("agent-kept", "start-kept", "run-two")
@@ -520,7 +530,9 @@ func TestInventoryNamesAKeptStartWithAHeldEnd(t *testing.T) {
 // client marks every agent, including one in its handover, before it waits for the keepers, and it
 // starts no keeper of the current build for an agent that was stopped.
 func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
+	t.Parallel()
 	t.Run("the keeper reports the end", func(t *testing.T) {
+		t.Parallel()
 		k := inProcessKeeper()
 		k.handoff.JournalPath = filepath.Join(t.TempDir(), "start.json")
 		if writeGuardJournal(k.handoff.JournalPath, guardJournal{AgentID: "agent-kept", StartID: "start-kept"}) != nil {
@@ -583,6 +595,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 	}
 
 	t.Run("the client marks an agent in its handover", func(t *testing.T) {
+		t.Parallel()
 		var launches int
 		r := newClient(t, &launches)
 		l, _ := inHandover(t, r)
@@ -625,6 +638,7 @@ func TestRemovalDuringHandoverStartsNoKeeper(t *testing.T) {
 	})
 
 	t.Run("the client resumes no stopped agent", func(t *testing.T) {
+		t.Parallel()
 		var launches int
 		r := newClient(t, &launches)
 		l, old := inHandover(t, r)
@@ -697,6 +711,7 @@ func (m *memoryTaken) emit(buffer *keeperBuffer) func(context.Context, *linkv1.E
 // Finding 8: a client that ends after it numbered a keeper's report, but before any later write of
 // its own, never numbers that report again. The keeper's sequence is in the write of the report.
 func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).mark("first-read").wait("go").
 		frame(runnerText("numbered once")).reply(acpFields{"stopReason": "end_turn"}).wait("stay")
 	f := newKeeperFixture(t, script)
@@ -778,6 +793,7 @@ func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
 }
 
 func TestToolDiagnosticsDoNotEchoTransportText(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, code := range []connect.Code{connect.CodeInvalidArgument, connect.CodeInternal, connect.CodePermissionDenied, connect.CodeFailedPrecondition, connect.CodeResourceExhausted, connect.CodeNotFound, connect.CodeUnimplemented, connect.CodeAlreadyExists} {
 		cause := connect.NewError(code, errors.New("private handler output"))

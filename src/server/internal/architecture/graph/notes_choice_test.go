@@ -40,6 +40,7 @@ func routeGraph(t *testing.T, spans []uint32, notes []ChangeNote) *Graph {
 // its file and takes a note of its own, that a route of the same file whose handler did not change
 // is not marked, and that a route without line evidence is never marked.
 func TestAChangedRouteCarriesItsOwnNote(t *testing.T) {
+	t.Parallel()
 	const (
 		listID   = "e:http GET /orders"
 		placeID  = "e:http POST /orders"
@@ -110,6 +111,7 @@ func TestAChangedRouteCarriesItsOwnNote(t *testing.T) {
 // TestAnAreaCarriesANoteOnlyWhenTheAgentWritesOne checks that an area that holds changed cards
 // shows their count and the task, carries no note of its own, and shows one that the agent wrote.
 func TestAnAreaCarriesANoteOnlyWhenTheAgentWritesOne(t *testing.T) {
+	t.Parallel()
 	g := workGraph(t)
 	area := g.n[g.parent[g.byID["f:server/orders/store.go"]]].id
 	if c := g.card(g.byID[area]); c.GetChanged() == 0 || c.GetChangeTaskId() != queueTask.TaskID || c.GetChangeNote() != "" {
@@ -165,6 +167,7 @@ func catalogNote(i int) ChangeNote {
 // notes that the agent chose and no others, that a test takes no note, that at most fifteen notes
 // apply, that the job asks for three, and that the notes leave the coverage as it is.
 func TestTheAgentChoosesTheNotesOfALargeTask(t *testing.T) {
+	t.Parallel()
 	g := largeTaskGraph(t, nil)
 	if done, wanted := g.ChangeNoteProgress(); done != 0 || wanted != MinChangeNotes {
 		t.Fatalf("progress = %d of %d, want 0 of %d", done, wanted, MinChangeNotes)

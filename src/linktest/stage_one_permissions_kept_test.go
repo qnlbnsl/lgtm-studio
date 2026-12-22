@@ -16,6 +16,7 @@ import (
 // The check runs the real client as a subprocess, so that it can kill it, and waits for no limit
 // of the product.
 func TestStageOnePermissionsKeptRequest(t *testing.T) {
+	t.Parallel()
 	const goal = "stage one permissions kept request goal"
 	const after = "the turn goes on after the restart"
 	f := newStageOnePermissionsFixture(t, lifecycleOptions{process: true})

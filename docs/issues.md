@@ -6174,3 +6174,24 @@ The browser scope must include every screen in a combined click check.
 The evidence must expire when the list of retained screens changes.
 The regression test is in `src/server/internal/board/import_execution_test.go`.
 It does not block the move.
+
+## 2519
+
+**Overhaul the testing once LGTM Studio is imported into itself**
+
+Recorded 2026-12-21 by decision of the owner.
+
+The Go tests are slow and are run more widely than a change needs.
+On 2026-12-21 the client runner package alone took 616 seconds.
+130 of its 672 tests took 572 of those seconds, because they wait out fixed product delays that tests cannot shorten.
+Only 3 of its tests ran in parallel on a 78-core host.
+A change to the runner's tool list was checked by running the whole package, while 67 related tests found the same defect in 6 seconds.
+
+The owner decided on 2026-12-21 that tests run in parallel wherever they can, which pull request `perf/parallel-tests` starts.
+The owner also decided that testing is overhauled after the import of LGTM Studio into itself.
+The overhaul covers these points:
+
+- Selecting the tests a change touches, and running the whole tree only before a merge into the base branch.
+- Turning product time limits into settings with production defaults, so tests can shorten them.
+- A time budget for each package and for the per-change gate, measured on every run.
+- Socket and temporary paths that stay within the 107-byte Unix socket limit on every host.

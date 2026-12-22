@@ -10,6 +10,7 @@ import (
 )
 
 func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	load := s.options.Inventory
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {
@@ -73,6 +74,7 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 }
 
 func TestGenerationUncertainReplayUsesNonexecutingReconciliation(t *testing.T) {
+	t.Parallel()
 	s, db := fixture(t)
 	load := s.options.Inventory
 	s.options.Inventory = func(ctx context.Context, q Querier) (Inventory, error) {

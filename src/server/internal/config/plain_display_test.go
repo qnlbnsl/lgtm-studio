@@ -7,6 +7,7 @@ import (
 
 // The plain display ports name one plain port of the web server for each display port, in order.
 func TestPlainDisplayPorts(t *testing.T) {
+	t.Parallel()
 	secret := writeSecret(t, hexPassword, 0o600)
 	cfg := mustLoad(t, map[string]string{"LGTM_POSTGRES_PASSWORD_FILE": secret,
 		"LGTM_DISPLAY_PORTS": "8790-8791", "LGTM_DISPLAY_PLAIN_PORTS": "8810-8812"})

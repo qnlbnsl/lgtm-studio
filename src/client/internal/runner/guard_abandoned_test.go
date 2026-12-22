@@ -16,6 +16,7 @@ import (
 // deadline and is released after the teardown returned, and the leader must
 // still be an unreaped zombie afterwards.
 func TestGuardAbandonedObservationActsNoMore(t *testing.T) {
+	// Serial. This case changes the shared guardCensus setting.
 	group, watch := startWatchedZombieGroup(t)
 	var mu sync.Mutex
 	killed := false

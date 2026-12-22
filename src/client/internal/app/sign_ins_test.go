@@ -32,6 +32,7 @@ const signInAppTestID = "4b1e0c55-2d6f-4a8e-9c1d-1f2e3a4b5c6d"
 // TestFetchedSignInIsMaskedFirst checks rules 32 and 74 of stage 2, part 6: the output filter masks
 // a token that the client fetched, in every form that secretForms makes, before the runner holds it.
 func TestFetchedSignInIsMaskedFirst(t *testing.T) {
+	t.Parallel()
 	token := strings.Join([]string{"planted", "server", "token"}, "-")
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { return nil, nil })
 	if !strings.Contains(filter.MaskText("before "+token), token) {
@@ -70,6 +71,7 @@ func TestFetchedSignInIsMaskedFirst(t *testing.T) {
 // TestRunnerGetsTheSignInCaller checks that the runner of a client with calls beside the stream
 // fetches its sign-ins through the filter.
 func TestRunnerGetsTheSignInCaller(t *testing.T) {
+	t.Parallel()
 	filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { return nil, nil })
 	getenv := func(string) string { return "" }
 	settings := runnerOptions(&link.RunOptions{Filter: filter, Calls: link.NewCalls()}, Options{Getenv: getenv}, t.TempDir())
@@ -83,6 +85,7 @@ func TestRunnerGetsTheSignInCaller(t *testing.T) {
 }
 
 func TestClaudeModelHistoryIsNotRegisteredAsACredential(t *testing.T) {
+	t.Parallel()
 	doc := registryhome.Document{Agent: "claude-acp", Files: map[string][]byte{
 		registryhome.ClaudeProfile: []byte(`{"claudeAiOauth":{"accessToken":"secret-access","refreshToken":"secret-refresh","expiresAt":1,"REFRESHTOKEN":"secret-refresh","scopes":["user:inference"]}}`),
 		".claude.json":             []byte(`{"model":"claude-opus-5-5"}`),

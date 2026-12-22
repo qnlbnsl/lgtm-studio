@@ -18,6 +18,7 @@ import (
 // with its scores. A worker's start_review_round is refused as "not a lead", and a finding on a
 // task of no round is refused.
 func TestReviewRoundTools(t *testing.T) {
+	t.Parallel()
 	workers := &fakeWorkers{delivered: agents.DeliveredMessage{Turn: 2, Item: 2}}
 	f := newBoardToolsFixture(t, workers)
 	f.part.SetReviews(reviews.New(f.db, board.New(f.db, nil, workflow.NewService(f.db, workflow.New("", nil)))))

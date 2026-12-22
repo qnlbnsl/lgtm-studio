@@ -54,6 +54,7 @@ func catalogFor(t *testing.T, s *Service) *state {
 }
 
 func TestAddonSQLiteRestart(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "local.db")
 	s := openCatalog(t, path)
 	exerciseAddons(t, s)
@@ -63,6 +64,7 @@ func TestAddonSQLiteRestart(t *testing.T) {
 }
 
 func TestAddonPostgres(t *testing.T) {
+	t.Parallel()
 	db := migrated.NewStore(t, "addons", Migrations())
 	s := New(db, nil, nil, t.Context(), testFolders{}, nil, "off")
 	exerciseAddons(t, s)
@@ -146,6 +148,7 @@ func checkSaved(t *testing.T, s *Service) {
 }
 
 func TestIndexFailurePreservesCriticalRemoval(t *testing.T) {
+	t.Parallel()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "local.db"))
 	ctx := t.Context()
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +184,7 @@ func TestIndexFailurePreservesCriticalRemoval(t *testing.T) {
 }
 
 func TestCallerScopeAndRevocation(t *testing.T) {
+	t.Parallel()
 	s := openCatalog(t, filepath.Join(t.TempDir(), "local.db"))
 	ctx := t.Context()
 	requireOK(t, s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {

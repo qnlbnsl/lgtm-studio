@@ -14,6 +14,7 @@ import (
 // another run and an invalid reading change nothing. A start that opens a new session clears the
 // reading, and a resume of the saved session keeps it.
 func TestContextUse(t *testing.T) {
+	t.Parallel()
 	f := newWorkersFixture(t, 4)
 	lead := f.leadReport
 	observe := func(number uint64, run string, used, window uint64) {

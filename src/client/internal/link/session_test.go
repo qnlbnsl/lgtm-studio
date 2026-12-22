@@ -217,12 +217,14 @@ func eventOnLeg(t *testing.T, leg *wireLeg) *linkv1.Event {
 }
 
 func TestRetryStopsForVerifiedRemoval(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, afterWelcome := range []bool{false, true} {
 		name := "before welcome"
 		if afterWelcome {
 			name = "after welcome"
 		}
 		t.Run(name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				f.seed(t)
@@ -310,8 +312,10 @@ func removalNoticeContinues(t *testing.T, leg *wireLeg, revision uint64) {
 }
 
 func TestRetryResumesAfterEventGap(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	for _, p := range protocols {
 		t.Run(p.name, func(t *testing.T) {
+			// Serial. This case changes the shared newRunLinkClient setting.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, p)
 				f.seed(t, fixtureFactsPayload(t, "one"), fixtureFactsPayload(t, "two"), fixtureFactsPayload(t, "three"))
@@ -350,6 +354,7 @@ func TestRetryResumesAfterEventGap(t *testing.T) {
 }
 
 func TestRetryReportsOnApprovalAndOutage(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t, fixtureFactsPayload(t, "standing backlog"))
@@ -471,6 +476,7 @@ func hasFixtureInventory(inventory *linkv1.HarnessesFound) bool {
 }
 
 func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	for _, tc := range []struct {
 		name      string
 		prepare   func(*testing.T, *runPeerFixture)
@@ -525,6 +531,7 @@ func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// Serial. The parent changes shared process state.
 			synctest.Test(t, func(t *testing.T) {
 				f := newRunPeerFixture(t, protocols[0])
 				tc.prepare(t, f)
@@ -564,6 +571,7 @@ func TestRetryFailureExitsAndKeepsStore(t *testing.T) {
 		})
 	}
 	t.Run("cancel without diagnostic", func(t *testing.T) {
+		// Serial. The parent changes shared process state.
 		synctest.Test(t, func(t *testing.T) {
 			f := newRunPeerFixture(t, protocols[0])
 			f.seed(t)
@@ -591,6 +599,7 @@ func useSessionIO(t *testing.T, hook func(context.Context, *session, runSessionI
 }
 
 func TestSessionPrioritizesReadyFrames(t *testing.T) {
+	// Serial. This case changes the shared newRunLinkClient setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t, fixtureFactsPayload(t, "first"), fixtureFactsPayload(t, "second"))
@@ -653,6 +662,7 @@ func TestSessionPrioritizesReadyFrames(t *testing.T) {
 }
 
 func TestSessionAcceptsImmediateAck(t *testing.T) {
+	// Serial. This case changes the shared commit setting.
 	synctest.Test(t, func(t *testing.T) {
 		f := newRunPeerFixture(t, protocols[0])
 		f.seed(t, fixtureFactsPayload(t, "one"), fixtureFactsPayload(t, "two"))

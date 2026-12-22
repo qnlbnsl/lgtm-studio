@@ -54,6 +54,7 @@ var (
 // builders: the consent and its revocation, the lookups that answer, the requests that stay
 // refused, the missing map, and the repository that the caller does not belong to.
 func TestTeamAgentsReadOnlyTheSavedMapOfTheirRepositoryWithConsent(t *testing.T) {
+	t.Parallel()
 	f, job := withAgent(t)
 	find := mapRequest(mapFind, "app", "", "")
 
@@ -111,6 +112,7 @@ func TestTeamAgentsReadOnlyTheSavedMapOfTheirRepositoryWithConsent(t *testing.T)
 // TestMapLookupsReadTheNewestSavedGraphOnly checks that a lookup never answers from the graph that
 // a question of the dedicated agent is about, and that the heading names the graph that answered.
 func TestMapLookupsReadTheNewestSavedGraphOnly(t *testing.T) {
+	t.Parallel()
 	f, first := withAgent(t)
 	f.shareMap(f.repo, true)
 	second := f.succeed(true)
@@ -139,6 +141,7 @@ func TestMapLookupsReadTheNewestSavedGraphOnly(t *testing.T) {
 // complete analysis says so and asks for no check, and every other analysis warns and asks the
 // agent to verify a missing result against the source. A stale checkout is named.
 func TestMapHeadingsSayHowCompleteAndHowFreshTheMapIs(t *testing.T) {
+	t.Parallel()
 	// A scan without the agent is not an analysis.
 	scan := newFixture(t)
 	scanJob := scan.succeed(false)

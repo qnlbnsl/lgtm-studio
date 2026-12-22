@@ -20,6 +20,7 @@ import (
 // the program, a close ends nothing, the owner's limit of terminals leaves it out, and the end of
 // the program reaches the attachment and removes the record.
 func TestAgentTerminalAttachesByItsIdentifier(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	manager := newTestManager(t, state)
 	master, program, err := pty.Open()
@@ -118,6 +119,7 @@ func TestAgentTerminalAttachesByItsIdentifier(t *testing.T) {
 // TestAgentTerminalRefusesBadOptions checks that an agent's terminal needs a valid identifier, an
 // agent, absolute folders and a master.
 func TestAgentTerminalRefusesBadOptions(t *testing.T) {
+	t.Parallel()
 	master, program, err := pty.Open()
 	if err != nil {
 		t.Fatal(err)

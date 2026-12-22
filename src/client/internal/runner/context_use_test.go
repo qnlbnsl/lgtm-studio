@@ -104,6 +104,7 @@ func (s *contextSent) require(t *testing.T, want ...contextReading) {
 // always sends the newest unsent reading before a turn ends. An invalid reading is dropped with a
 // fixed local diagnostic (s2-extras-C1).
 func TestContextReadingsReported(t *testing.T) {
+	t.Parallel()
 	clock := &contextClock{at: time.Unix(1_800_000_000, 0)}
 	sent := new(contextSent)
 	reporter := &contextReporter{send: sent.send, lifetime: t.Context(), now: clock.now, after: clock.after, diagnostic: sent.note}
@@ -164,6 +165,7 @@ func usageUpdateFrame(used, size string) acpFields {
 
 // The runner reads used and size of a usage_update of the session's own session, and nothing else.
 func TestContextUsageFrame(t *testing.T) {
+	t.Parallel()
 	line := func(frame acpFields) []byte {
 		frame["jsonrpc"] = "2.0"
 		body, err := json.Marshal(frame)
@@ -189,6 +191,7 @@ func TestContextUsageFrame(t *testing.T) {
 		{"other_kind", line(runnerText("used 1 size 2")), 0, 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			update, read := readUsageUpdate(tc.frame, acpFixtureSession)
 			if read != tc.read {
 				t.Fatalf("the frame was read as a usage_update: %t, want %t", read, tc.read)
@@ -205,6 +208,7 @@ func TestContextUsageFrame(t *testing.T) {
 // hand runs /compact as a turn with its note, and SetChoices changes the model and the effort of
 // the session between turns, which the start's saved request takes for a handover (s2-extras-C1).
 func TestKeeperExtras(t *testing.T) {
+	t.Parallel()
 	script := acpAutoScript().turn(runnerGoal).
 		frame(usageUpdateFrame("50000", "200000")).reply(acpFields{"stopReason": "end_turn"}).
 		turn("/compact").

@@ -12,6 +12,7 @@ import (
 // not text before the link, hides the deprecated list from new agents, and names the actual
 // harness in its answer. The server still checks authority on compatibility requests.
 func TestStartWorkerFallbackHarnesses(t *testing.T) {
+	t.Parallel()
 	request, refusal := toolRequest("start_worker", json.RawMessage(
 		`{"role":"builder","task":"Build it.","harness":"claude","fallback_harnesses":["codex","claude-next"]}`))
 	if refusal != "" || !slices.Equal(request.GetStartWorker().GetFallbackHarnesses(), []string{"codex", "claude-next"}) {

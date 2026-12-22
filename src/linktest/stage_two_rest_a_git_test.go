@@ -16,6 +16,7 @@ import (
 
 // A3 builds the fixture executables, starts a lead and prepares two full pages of Git history.
 func TestStageTwoRestA3GitReads(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	for _, file := range []string{"staged.txt", "unstaged.txt", "old-name.txt", "large.txt", "history.txt"} {
 		restAWrite(t, f.checkout, file, []byte("original\n"))
@@ -118,6 +119,7 @@ func (f *restAFixture) diff(t *testing.T, ref *webv1.CheckoutRef, path string, s
 
 // A4 builds the real client helper and stand-in before starting a project lead.
 func TestStageTwoRestA4GitChanges(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	const first, second, untracked = "first.txt", "second.txt", "untracked.txt"
 	for _, name := range []string{first, second} {
@@ -194,6 +196,7 @@ func TestStageTwoRestA4GitChanges(t *testing.T) {
 
 // A5 starts a project lead and a team lead before exercising integration and two conflicted merges.
 func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
+	t.Parallel()
 	f := newRestAFixture(t, true)
 	const conflictFile, abortFile = "conflict.txt", "abort.txt"
 	conflictText := func(first, second string) string {

@@ -12,6 +12,7 @@ import (
 )
 
 func TestArchiveRejectsResolvedLinkEscape(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The installer runs in the Linux worker on Windows.")
 	}
@@ -23,6 +24,7 @@ func TestArchiveRejectsResolvedLinkEscape(t *testing.T) {
 		{"target outside extraction root", "../target"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			stage := t.TempDir()
 			root, err := os.OpenRoot(stage)
 			if err != nil {
@@ -47,11 +49,13 @@ func TestArchiveRejectsResolvedLinkEscape(t *testing.T) {
 }
 
 func TestArchiveEntryLimit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("The installer runs in the Linux worker on Windows.")
 	}
 	for _, kind := range []string{"tar", "zip", "delegated"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			stage := t.TempDir()
 			root, err := os.OpenRoot(stage)
 			if err != nil {

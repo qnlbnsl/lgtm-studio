@@ -8,6 +8,7 @@ import (
 )
 
 func TestJobRejectsRedirectedWritableFolder(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	link := filepath.Join(state, "job")
 	if err := os.Symlink(t.TempDir(), link); err != nil {
@@ -21,6 +22,7 @@ func TestJobRejectsRedirectedWritableFolder(t *testing.T) {
 }
 
 func TestJobCommandDefersSuiteVariables(t *testing.T) {
+	t.Parallel()
 	args, env := JobCommand("/part", []string{"true"}, []string{"LD_PRELOAD=/part/lib.so", "HOME=/part/home"})
 	if strings.Contains(strings.Join(args, " "), "/part/lib.so") || len(env) != 2 {
 		t.Fatal("The launcher received the job's variables as arguments or dropped them.")
@@ -33,6 +35,7 @@ func TestJobCommandDefersSuiteVariables(t *testing.T) {
 }
 
 func TestJobRejectsToolsOverlappingState(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	part := filepath.Join(state, "part")
 	if err := os.Mkdir(part, 0o700); err != nil {

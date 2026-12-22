@@ -34,8 +34,11 @@ func remoteHeadFixture(t *testing.T, f checkoutFixture) (checkout, link string) 
 }
 
 func TestInspectFolderMainBranchFromRemote(t *testing.T) {
+	// Serial. This case changes the process environment.
 	t.Run("the remote's default branch wins over the checked-out branch", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
+		useCheckoutHome(t, f)
 		checkout, _ := remoteHeadFixture(t, f)
 		facts, refusal := Inspect(t.Context(), checkout, f.home)
 		if refusal != folderOK || facts == nil {
@@ -48,7 +51,9 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 	})
 
 	t.Run("the locally known remote head wins over the remote", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
+		useCheckoutHome(t, f)
 		checkout, _ := remoteHeadFixture(t, f)
 		f.gitCommand(t, checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
 		f.gitCommand(t, checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -59,7 +64,9 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 	})
 
 	t.Run("an unreachable remote leaves the checked-out branch", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
+		useCheckoutHome(t, f)
 		checkout, _ := remoteHeadFixture(t, f)
 		if err := os.RemoveAll(filepath.Join(f.base, "remote.git")); err != nil {
 			t.Fatal(err)
@@ -71,7 +78,9 @@ func TestInspectFolderMainBranchFromRemote(t *testing.T) {
 	})
 
 	t.Run("a withheld origin is not asked", func(t *testing.T) {
+		// Serial. This case changes the process environment.
 		f := newCheckoutFixture(t)
+		useCheckoutHome(t, f)
 		checkout, _ := remoteHeadFixture(t, f)
 		// The same bare repository behind an account-relative link, which the facts withhold.
 		home := "fixture-user@example.invalid:~/remote.git"
