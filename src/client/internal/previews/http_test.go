@@ -156,6 +156,7 @@ func TestHTTPSPreviewPinsTheLocalServerAndNeverReplaysARequest(t *testing.T) {
 		t.Fatal("accepted a different preview certificate")
 	}
 	srv.Close()
+	portReleased(t, port)
 	ln, err := net.Listen("tcp", srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)

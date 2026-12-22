@@ -81,7 +81,19 @@ func freePort(t *testing.T) uint32 {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
+	portReleased(t, uint32(port))
 	return uint32(port)
+}
+
+// portReleased waits until nothing answers on a port whose listener closed. A process that a parallel
+// test starts holds a copy of the listener between its fork and its exec.
+func portReleased(t *testing.T, port uint32) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); answers(port); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("port %d still answers after its listener closed", port)
+		}
+	}
 }
 
 // reports gathers the reports of the previews.

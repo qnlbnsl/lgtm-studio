@@ -62,7 +62,7 @@ func TestGenerationRequiresIndependentCapabilityAndMatchingObservation(t *testin
 		holds("after dispatch", "machine", account, true)
 		holds("another machine", "other", account, false)
 		holds("another account", "machine", "other", false)
-		if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET updated_at=clock_timestamp()-interval '61 seconds'"); err != nil {
+		if _, err = tx.Exec(ctx, "UPDATE model_policy_attempts SET updated_at=clock_timestamp()-interval '91 seconds'"); err != nil {
 			return err
 		}
 		holds("after the time limit", "machine", account, false)

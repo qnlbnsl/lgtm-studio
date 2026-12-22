@@ -27043,6 +27043,6 @@ The line in `src/server/internal/teams/roles/shipped/team-lead.md` names the imp
 Found on 2026-12-22 by `TestStageTwoRestBGeneratedMessage`. State: closed on 2026-12-22.
 The server chose the account and sent the generation to the machine, and then refused to hand that account's sign-in to the machine.
 A generation is a machine call, so no stored command named the account.
-A machine may now fetch the account while a generation sent to it is unresolved, for at most one minute.
+A machine may now fetch the account while a generation sent to it is unresolved, for at most 90 seconds.
 This extends rule 16 of `docs/specs/2026-12-02-server-holds-every-sign-in-design.md`.
 The code is `GenerationHolds` in `src/server/internal/modelpolicy/generation.go`.

@@ -109,10 +109,11 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 }
 
 // GenerationHolds reports whether a generation that was dispatched to the machine runs with the
-// sign-in, so that the machine may fetch it. The client gives a generation one minute.
+// sign-in, so that the machine may fetch it. The client gives a generation one minute, and the attempt's
+// time precedes the locks and checks of its dispatch, so the fetch may come up to 90 seconds after it.
 func (s *Service) GenerationHolds(ctx context.Context, tx *store.Tx, machine, signIn string) (bool, error) {
 	rows, err := tx.Query(ctx, `SELECT g.request FROM model_policy_generations g JOIN model_policy_attempts a ON a.resolution_id=g.resolution_id
-WHERE g.machine_id=$1 AND NOT g.blocked AND a.state='uncertain' AND a.updated_at>clock_timestamp()-interval '1 minute'`, machine)
+WHERE g.machine_id=$1 AND NOT g.blocked AND a.state='uncertain' AND a.updated_at>clock_timestamp()-interval '90 seconds'`, machine)
 	if err != nil {
 		return false, err
 	}
