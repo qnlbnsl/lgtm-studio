@@ -457,9 +457,14 @@ func TestProgressSharedPageAssignment(t *testing.T) {
 	if _, owners := screenOwners(extras, nil, []string{"apps/skip", "apps/web", "apps/web/other"}); !slices.Equal(owners, []string{"apps/web"}) {
 		t.Fatal("shared screen included unselected owners", owners)
 	}
+	for _, dirs := range [][]string{nil, {"outside"}, {"outside", "unknown"}} {
+		if _, owners := screenOwners(extras, dirs, nil); len(owners) != 0 {
+			t.Errorf("unmapped screen counted for %q: %q", dirs, owners)
+		}
+	}
 	progress := newComponentProgress()
 	out := new(webv1.GetImportProgressResponse)
-	progress.add(out, extras, "s", []string{"now", "later", "skip"}, map[string]string{"now": "apps/web", "later": "apps/web/other", "skip": "apps/skip"}, nil, false)
+	progress.add(out, extras, "s", []string{"now", "later", "skip", "missing", "unknown"}, map[string]string{"unknown": "other", "now": "apps/web", "later": "apps/web/other", "skip": "apps/skip"}, nil, false)
 	progress.totals(out)
 	if len(out.Parts) != 1 || out.Parts[0].ComponentId != "now" || out.ComponentsRecorded.Total != 1 {
 		t.Fatal("non-imported demos counted", out)
@@ -484,8 +489,11 @@ func TestScreenPathInventory(t *testing.T) {
 				t.Fatal(text, err)
 			}
 		}
+		if err := checkScreenPaths(ctx, tx, "p1", "Screens: home"); err == nil || !strings.Contains(err.Error(), "home is unmapped") {
+			t.Fatal("missing screen mapping diagnostic", err)
+		}
 		for _, text := range []string{
-			"Screens: home", one + "\nScreens: settings", one + "\nScreen path: home = apps/web",
+			one + "\nScreens: settings", one + "\nScreen path: home = apps/web",
 			one + "\nScreen path: other = apps/web", one + "\nScreen path: home = apps/web/private",
 			one + "\nScreen path: home = apps/deferred", one + "\nScreen path: home = tests", one + "\nScreen path: home = web", one + "\nScreen path: home",
 		} {
@@ -502,6 +510,8 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 	f.write("selected interface counts", func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, progressItems+`
  INSERT INTO ui_items(repository_id,cell,item_key,source_path,design_path,node_id,snapshot,capture,checked,placement_ok,interaction_ok,visual_ok) VALUES
+ ('r1','','unmapped-screen','unknown/page.ts','design.fig','1:7','f','data',1,1,1,1),
+ ('r1','','unmapped-component','unknown/part.ts','design.fig','1:8','g','data',1,1,1,1),
  ('r1','web','save','web/button.ts','design.fig','1:2','a','data',1,1,1,1),
  ('r1','web','home','','design.fig','1:3','b','data',1,1,0,1),
  ('r1','web','other','','','','',NULL,0,0,0,0),
@@ -510,7 +520,7 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
  ('r1','web/skip','skipped','','design.fig','1:4','c','data',1,1,1,1)`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.Exec(ctx, "UPDATE ui_items SET route='' WHERE item_key='save'"); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE ui_items SET route='' WHERE item_key IN ('save','unmapped-component')"); err != nil {
 			return err
 		}
 		const kind = webv1.ImportPart_IMPORT_PART_INTERFACE
@@ -523,7 +533,7 @@ func TestSQLiteSelectedUIProgress(t *testing.T) {
 		if err := uiMeasures(ctx, tx, "p1", extras, &out, "", nil); err != nil {
 			t.Fatal(err)
 		}
-		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Count != 0 {
+		if len(out.Parts) != 3 || out.ScreensRecorded.Total != 2 || out.ScreensRecorded.Count != 1 || out.ScreensVerified.Count != 0 || out.ComponentsVerified.Total != 1 || out.ComponentsVerified.Count != 0 {
 			t.Fatal(&out)
 		}
 		return nil
@@ -625,11 +635,11 @@ func TestSQLiteUIReviewInventory(t *testing.T) {
  {"component":"later","part":"IMPORT_PART_INTERFACE","timing":2},
  {"component":"skip","part":"IMPORT_PART_INTERFACE","timing":3}]}' WHERE id='p1';
  INSERT INTO import_options(project_id,setup_policy) VALUES('p1','manual');
- INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
+ INSERT INTO ui_items VALUES('r1','p1','','web','web/router.ts','','/home','Ready'),('r1','p1','','web','web/Button.ts','Button','','Active'),('r1','p1','','later','later/page.ts','','/later','Deferred'),('r1','p1','','skip','skip/page.ts','','/skip','Skipped'),('r1','p1','','','other/unknown.ts','Unlinked','','Ready'),('r1','previous','','web','web/old.ts','Old','','Past')`); err != nil {
 			return err
 		}
 		got, err := reviewUIInventory(ctx, tx, "p1", "s1")
-		if err != nil || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
+		if err != nil || !strings.Contains(got, "Unmapped") || !strings.Contains(got, "Unlinked") || !strings.Contains(got, "Button") || !strings.Contains(got, "/home") || !strings.Contains(got, "Ready") || strings.Contains(got, "Past") || strings.Contains(got, "Deferred") || strings.Contains(got, "Skipped") {
 			t.Fatal(got, err)
 		}
 		return nil

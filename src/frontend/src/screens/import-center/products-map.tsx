@@ -51,10 +51,16 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
   }, [scope, sample, graphId, query]);
   const preview = job?.preview;
   const board = useMemo(() => {
-    if (sample) return sampleBoard(paths);
+    if (sample) {
+      const sampleMap = sampleBoard(paths);
+      if (jobId === 'job-import-atlas') {
+        sampleMap.cards.push(create(ArchitectureCardSchema, { id: 'archive', kind: Kind.FOLDER, label: 'Archive', path: 'docs/archive' }));
+      }
+      return sampleMap;
+    }
     if (loaded?.query === query && loaded.board) return loaded.board;
     return preview?.files.length ? scanBoard(name, preview) : null;
-  }, [sample, query, loaded, name, preview]);
+  }, [sample, jobId, query, loaded, name, preview]);
   const placed = useMemo(() => {
     const result = new Map<string, Placed>();
     if (!board) return result;
@@ -70,7 +76,10 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
   }, [board, sample, query]);
   const go = (trail: string[], page = 0) => setPlace({ graphId, trail, page });
   const unavailable = !!error || (job && jobEndedBadly(job)) || (loaded?.query === query && !loaded.board);
-  return { board, placed, trail, go, unavailable };
+  // Use only known folders and every offered product, including unchecked cards.
+  const unassigned = board?.cards.filter(c => c.kind === Kind.FOLDER && c.path &&
+    !paths.some(path => cardHoldsPath(c.path, path))).map(c => c.path) ?? [];
+  return { board, placed, trail, go, unavailable, unassigned };
 }
 
 export function ProductsMap({ graph, paths }: { graph: ReturnType<typeof useProductsGraph>; paths: readonly string[] }) {

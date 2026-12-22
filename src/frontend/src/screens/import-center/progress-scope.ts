@@ -22,7 +22,7 @@ export interface Scope {
 }
 export interface Work extends SprintInput {
   kind?: Capability; component?: string; estimate?: Estimate;
-  pending?: boolean; stale?: boolean; testingStage?: string; runState?: string;
+  pending?: boolean; unmapped?: boolean; stale?: boolean; testingStage?: string; runState?: string;
   sharedSuites?: Map<string, { mapped?: number; run?: number }>;
   repeated?: MeasureInput;
   measures?: Partial<Record<MeasureId, MeasureInput>>;
@@ -150,8 +150,9 @@ export function scopeWork(sprints: SprintInput[], scope: Scope) {
         continue;
       }
       if (saved && (!component || !now.has(component))) {
-        const pending = ensure(undefined, sp, part.suite || part.sprintId);
+        const pending = ensure(undefined, sp, part.suite || part.sprintId || part.screenId || part.componentId);
         pending.pending = true;
+        if (kind === 'interface') pending.unmapped = true;
         continue;
       }
       const asset = part.screenId ? 'screen:' + part.screenId : part.componentId && 'component:' + part.componentId;

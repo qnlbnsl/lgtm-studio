@@ -150,7 +150,23 @@ test('only Now contributes to the total for a mixed decision, even with recorded
   expect(left.filter(i => !i.asYouGo)).toHaveLength(2);
 });
 
-test('unattributed work remains pending even alongside two finished cells and complete tasks', () => {
+test('unmapped screens and demos gain weight only after their owner is mapped', () => {
+  const done = { count: 1, totalKnown: true, total: 1 };
+  const part = { kind: 'interface' as const, sprintId: '', suite: '', directory: '' };
+  const input: ProgressInput = { ...empty, cells: [{ component: 'web', kind: 'interface', timing: Timing.NOW }],
+    parts: [
+      { ...part, screenId: 'inbox', component: 'web', screensRecorded: done, screensVerified: done },
+      { ...part, screenId: 'settings', screensRecorded: done, screensVerified: { ...done, count: 0 } },
+      { ...part, componentId: 'button', componentsRecorded: done, componentsVerified: done },
+    ] };
+  const result = buildProgress(input);
+  expect(result.overall).toMatchObject({ done: 1, total: 1, pct: 100, deliverables: 1 });
+  expect(result.groups.find(g => g.id === 'unresolved')?.items.map(x => x.title)).toEqual(['settings', 'button']);
+  const mapped = buildProgress({ ...input, parts: input.parts.map(p => ({ ...p, component: 'web' })) });
+  expect(mapped.overall).toMatchObject({ done: 2, total: 3, pct: 67 });
+});
+
+test('unmapped interface work stays visible outside the counts of finished cells', () => {
   const m = { count: 1, totalKnown: true, total: 1 };
   const selected = ['apps/web', 'apps/phone'];
   const sprints = [...selected, 'Sign-in'].map(id => ({ id, name: id, phaseId: 'done', stage: 'Verified', counts: { done: 2, total: 2 } }));
@@ -158,9 +174,8 @@ test('unattributed work remains pending even alongside two finished cells and co
     cells: selected.map(component => ({ component, kind: 'interface', timing: Timing.NOW })),
     parts: sprints.map((s, i) => ({ sprintId: s.id, suite: '', directory: '', component: selected[i], screensRecorded: m, screensVerified: m })),
   });
-  expect(projected.overall).toMatchObject({ deliverables: 3, deliverablesDone: 2 });
-  expect(projected.overall?.pct).toBeUndefined();
-  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'pending' });
+  expect(projected.overall).toMatchObject({ deliverables: 2, deliverablesDone: 2, pct: 100 });
+  expect(projected.groups.find(g => g.id === 'unresolved')!.items[0]).toMatchObject({ title: 'Sign-in', reason: 'unmapped' });
   const testSprint = buildProgress({ ...empty, sprints: [{ ...sprints[0], name: 'Tests · Server' }] });
   expect(testSprint.overall?.pct).toBeUndefined();
   expect(testSprint.overall?.deliverablesDone).toBe(0);

@@ -114,6 +114,8 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
           {products.map((product, i) => <ProductCard key={product.label} products={products} product={product} index={i} chosen={chosen} held={held}
             placed={graph.placed} locked={locked} toggle={toggle} />)}
         </ul>
+        {products.every(p => p.paths.length > 0) && graph.unassigned.map(path =>
+          <div key={path} class="icp-unassigned"><Icon name="archive" size={14} />{t('import_center.products.unassigned', { path })}</div>)}
       </div>
       <footer class="icp-foot">
         <span class="muted icp-sum">{t('import_center.products.selected', { chosen: chosen.size, total: products.length, parts: parts.paths.length, shared: parts.shared })}</span>

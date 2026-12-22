@@ -79,6 +79,9 @@ const setDock = (pid: Id, open: boolean) => update((s) => { (s.ui as MissionUi).
 const showAsk = (id: string, pid: Id) => { setDock(pid, true); setAsk(id, true); jump(id, 'talk'); };
 const recut = (r: Request | undefined) => r && (r.kind === 'question' || r.kind === 'approval');
 const askId = (x: { id: Id; kind?: string }) => (x.kind ? 'mc-r-' : 'mc-q-') + x.id;
+export function showSampleRequest(request: Request) {
+  showAsk(askId(request), request.project);
+}
 // Everything in the lead's conversation that waits for an answer, in the order it was asked.
 function waitingOf(s: State, agent: Agent, d: Define | null): (DefineQuestion | Request)[] {
   const list: (DefineQuestion | Request)[] = [];

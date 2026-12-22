@@ -60,13 +60,13 @@ test('the Import step lists questions and discovery without inventing measuremen
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step).toBeVisible();
 
-    // The open questions of the project are the items that need the owner, and each opens its request.
+    // The open questions of the project are the items that need the owner, and each opens its conversation.
     const needs = step.getByRole('list', { name: 'Needs you', exact: true });
     await expect(needs.getByRole('listitem')).toHaveCount(2);
     await expect(needs.getByRole('listitem').first()).toContainText('Blocked');
     for (const id of ['database', 'font']) {
       const row = needs.locator(`[data-item="request:q-import-${id}"]`);
-      await expect(row.getByRole('link', { name: 'Request' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/questions/q-import-${id}$`));
+      await expect(row.getByRole('link', { name: 'Answer in the conversation' })).toHaveAttribute('href', new RegExp(`/p/${PROJECT}/center/import[?]req=q-import-${id}$`));
     }
 
     // The discovery parts that reported are done, and a group without items is not drawn.
@@ -80,6 +80,9 @@ test('the Import step lists questions and discovery without inventing measuremen
     await expect(step).not.toContainText('%');
     await expect(step).not.toContainText(/tokens?\b/i);
     await page.screenshot({ path: info.outputPath('import-progress.png') });
+    await needs.locator('[data-item="request:q-import-database"]').getByRole('link').click();
+    await expect(page.locator('.mc-dock').getByText('A disposable database', { exact: true })).toBeVisible();
+    await expect(step).toBeVisible();
   } finally {
     await web.stop();
   }
@@ -108,6 +111,8 @@ test('the desktop stepper opens a measured import with saved Extras and a deferr
     await open.click();
     const step = page.getByRole('region', { name: 'Import', exact: true });
     await expect(step.getByRole('group', { name: 'Import progress' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+    await expect(page.locator('.tree-row.project[aria-current="page"] .state')).toHaveText('60%');
+    await expect(step.locator('.ip-row')).toContainText('0 of 1 extra done');
     const running = step.getByRole('list', { name: 'Running', exact: true });
     await page.locator('.mc-dock-head').click();
     await page.locator('.mc-dock').getByText('The server tests need a database.', { exact: true }).click();

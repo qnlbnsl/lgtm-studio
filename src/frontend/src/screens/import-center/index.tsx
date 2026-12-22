@@ -17,7 +17,7 @@ import { ProductsStep } from './products';
 import { skipsProducts as singleProduct } from './products-logic';
 import { ExtrasStep } from './extras';
 import { PreviewFailures, usePreviewFailures } from './preview-failures';
-import { ProgressStep } from './progress';
+import { ProgressStep, ImportPercentage } from './progress';
 import '../../css/import-center.css';
 
 export type StepId = 'discover' | 'products' | 'extras' | 'import';
@@ -107,7 +107,9 @@ export function importNavigation(s: State, project: Project, requested: string |
 type Navigation = ReturnType<typeof importNavigation>;
 
 export function ImportSteps({ navigation }: { navigation: Navigation }) {
-  const { reachedAt, skipped, shown, open } = navigation;
+  // The stepper stays mounted when the lead's conversation fills the view.
+  const { reachedAt, skipped, shown, open, replacement } = navigation;
+  useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
   return <ol class="ic-steps" aria-label={t('import_center.steps')}>
     {STEPS.map((id, i) => {
       const skip = id === 'products' && skipped;
@@ -131,9 +133,20 @@ const statusText = {
   [ImportStatus.NEEDS_REFRESH]: 'import_center.status.refresh',
 } as const;
 
+/** Revisiting an earlier step leaves the project's actual state in the tree. */
+export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>) {
+  const status = project.importStatus;
+  if (status && status !== ImportStatus.IN_PROGRESS) return <>{t(statusText[status])}</>;
+  switch (reachedStep(s, project)) {
+    case 'discover': return <>{t('import_center.progress.state.found')}</>;
+    case 'products': return <>{t('import_center.sidebar.products')}</>;
+    case 'extras': return <>{t('import_center.sidebar.extras')}</>;
+    case 'import': return <ImportPercentage s={s} project={project} />;
+  }
+}
+
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
-  const { shown, next, nextStep, replacement, settled, skipped } = navigation;
-  useEffect(() => { if (replacement) swap(replacement); }, [replacement]);
+  const { shown, next, nextStep, settled, skipped } = navigation;
   const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };

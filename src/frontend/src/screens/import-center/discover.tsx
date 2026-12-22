@@ -51,6 +51,8 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
   const architecture = parts.find(p => p.part === 'architecture');
   const name = s.repos.find(r => r.id === project.repo)?.name ?? project.name;
   const single = skipped && parts.some(p => p.part === 'products' && ['reported', 'reused'].includes(p.state));
+  const products = parts.find(p => p.part === 'products');
+  const certain = products && ['reported', 'reused', 'mapped'].includes(products.state);
   const selected = selectedProducts(s, project);
   const map = useDiscoveryMap(s, project, name, architecture?.jobId ?? '', single);
   const job = architecture && map.job;
@@ -85,19 +87,36 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
     </header>
     {architecture && <DiscoveryMap map={map} />}
     <aside class="dc-panel">
-      {architecture && <section class="dc-sec">
-        <h3>{t('import_center.discover.found')}</h3>
-        <div class="dc-found">
+      <section class="dc-sec">
+        <details>
+          <summary>{t('import_center.discover.found')}</summary>
+          {parts.length ? <ul class="dc-parts">
+            {parts.map((part) => {
+              const path = part.part === 'architecture' ? map.path() : part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : '';
+              return <li key={part.part} class="dc-part" data-state={part.state}>
+                {path ? <a href={href(path)}>{partName(part.part)}</a> : <span>{partName(part.part)}</span>}
+                <span class={cx('dc-tag', STATE_TONE[part.state])}>{stateName(part)}</span>
+                {part.detail && <small>{part.detail}</small>}
+              </li>;
+            })}
+          </ul> : <p class="muted">{t('import_center.discover.nothing')}</p>}
+        </details>
+        {architecture && <div class="dc-found">
           {([[t('import_center.step.products'), map.products.length], [t(map.available ? 'import_center.discover.entries' : 'import_center.discover.visible_entries'), map.entries],
             [t('import_center.discover.packages'), map.packages]] as const).map(([label, value]) => <div key={label} class="dc-count">
             <b class="num">{value}</b><span>{label}</span>
           </div>)}
-        </div>
-      </section>}
+        </div>}
+      </section>
       <section class="dc-sec">
         <h3>{t('import_center.discover.parts')}</h3>
         {selected && <span class="muted">{t('import_center.discover.selected', { products: selected })}</span>}
-        {map.products.length ? map.products.map(label => <div class="dc-product" key={label}><Icon name="package" size={15} />{label}</div>)
+        {map.products.length ? map.products.map(label => <div class="dc-product" key={label}><Icon name="package" size={15} />{label}
+          <span class={cx('dc-tag dc-end', certain && 'ok')}>
+            {certain && <Icon name="check" size={11} />}
+            {certain ? t('import_center.discover.certain') : products && UNCERTAIN.has(products.state) ? stateName(products) : t('import_center.discover.in_review')}
+          </span>
+        </div>)
           : <p class="muted">{t('import_center.discover.nothing')}</p>}
       </section>
       <section class="dc-sec">
@@ -111,19 +130,6 @@ export function DiscoverStep({ s, project, next, nextStep, settled, skipped }: S
         <h3>{t('import_center.discover.toolchains')}</h3>
         <div class="dc-tools">{map.tools.map(tool => <span class="dc-tag" key={tool}>{tool}</span>)}</div>
       </section>}
-      <section class="dc-sec">
-        <h3>{t('import_center.discover.assignments')}</h3>
-        {parts.length ? <ul class="dc-parts">
-          {parts.map((part) => {
-            const path = part.part === 'architecture' ? map.path() : part.workerId ? `/p/${project.id}/conversation/${part.workerId}` : '';
-            return <li key={part.part} class="dc-part" data-state={part.state}>
-              {path ? <a href={href(path)}>{partName(part.part)}</a> : <span>{partName(part.part)}</span>}
-              <span class={cx('dc-tag', STATE_TONE[part.state])}>{stateName(part)}</span>
-              {part.detail && <small>{part.detail}</small>}
-            </li>;
-          })}
-        </ul> : <p class="muted">{t('import_center.discover.nothing')}</p>}
-      </section>
       <footer class="dc-next">
         {running && <p class="dc-log" role="status">› {job && jobRunning(job) && job.activity || t('import_center.discover.state.working')}</p>}
         {mapped && <span class="dc-tag ok"><Icon name="circle-check" size={12} />{t('import_center.discover.complete')}</span>}

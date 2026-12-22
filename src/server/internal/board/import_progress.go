@@ -166,11 +166,14 @@ func progressComponent(extras *webv1.ImportExtras, kind webv1.ImportPart, dir st
 	return owner
 }
 
-// Unknown ownership stays pending until the inventory identifies the source.
-// A known deferred or skipped source cannot contribute to the import totals.
+// Only a mapped Now cell counts toward a saved grid. Without a grid,
+// screenMeasures reports the assignment inventory independently of Extras.
 func importInterfaceOwner(extras *webv1.ImportExtras, owner string) bool {
-	if extras == nil || owner == "" {
+	if extras == nil {
 		return true
+	}
+	if owner == "" {
+		return false
 	}
 	return slices.ContainsFunc(extras.Cells, func(c *webv1.ImportExtraChoice) bool {
 		return c.Part == webv1.ImportPart_IMPORT_PART_INTERFACE && c.Component == owner && c.Timing == webv1.ImportExtraChoice_TIMING_NOW
@@ -198,7 +201,7 @@ func screenOwners(extras *webv1.ImportExtras, dirs, assigned []string) (string, 
 		}
 	}
 	if len(owners) == 0 {
-		return "", []string{""}
+		return "", filter([]string{""})
 	}
 	return "", filter(owners)
 }

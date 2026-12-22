@@ -9,7 +9,7 @@ export interface SprintInput {
   id: string; name: string; stage: string; phaseId: string; sprintIds?: string[];
   counts?: { done: number; total: number };
 }
-export interface RequestInput { id: string; title: string; route: string; who: string; sprintName?: string; sprintId?: string }
+export interface RequestInput { id: string; title: string; route: string; conversation?: boolean; who: string; sprintName?: string; sprintId?: string }
 export interface DiscoveryInput { part: string; state: string; detail: string; route: string }
 export interface LeftOutInput { kind: string; label: string; answer: string; component?: boolean; asYouGo?: boolean }
 export interface MeasureInput { count: number; total: number; totalKnown: boolean }
@@ -22,8 +22,8 @@ export interface ProgressItem {
   id: string; state: ItemState; title: string;
   done?: number; total?: number; pct?: number; measures?: MeasureRow[]; primary?: MeasureId;
   sharedSuites?: string[];
-  reason?: 'stale' | 'pending' | 'interrupted' | 'deferred' | 'documentation' | 'documented';
-  stage?: string; detail?: string; who?: string; route?: string; request?: boolean; requests?: RequestInput[];
+  reason?: 'stale' | 'unmapped' | 'pending' | 'interrupted' | 'deferred' | 'documentation' | 'documented';
+  stage?: string; detail?: string; who?: string; route?: string; request?: boolean; conversation?: boolean; requests?: RequestInput[];
   part?: string; discoveryState?: string; estimate?: Estimate; capability?: Capability;
   leftKind?: string; answer?: string; component?: boolean; asYouGo?: boolean;
 }
@@ -104,7 +104,7 @@ function deliverable(row: Work, requests: RequestInput[]): ProgressItem {
       item.stage = undefined;
     } else if (row.pending || (finished && !primary && !row.sharedSuites)) {
       item.state = blocked ? 'blocked' : 'unresolved';
-      item.reason = 'pending';
+      item.reason = row.unmapped ? 'unmapped' : 'pending';
       item.total = item.pct = undefined;
     }
   } else if (row.counts && row.counts.total > 0) {
@@ -167,11 +167,11 @@ export function buildProgress(input: ProgressInput, blockedSprints: readonly str
   }) : [];
   // Decisions for finished work, or with no matching assignment, remain actionable.
   for (const r of input.requests) {
-    if (!attached.has(r.id)) needs.push({ id: 'request:' + r.id, state: 'blocked', title: r.title, who: r.who, route: r.route, request: true, stage: r.sprintName });
+    if (!attached.has(r.id)) needs.push({ id: 'request:' + r.id, state: 'blocked', title: r.title, who: r.who, route: r.route, request: true, conversation: r.conversation, stage: r.sprintName });
   }
   const left: ProgressItem[] = leftOut.map((x, i) => ({ id: 'left:' + i, state: 'deferred', title: x.label, leftKind: x.kind, answer: x.answer, component: x.component, asYouGo: x.asYouGo }));
   const groups: ProgressGroup[] = ([['needs', needs], ['running', running], ['unresolved', unresolved], ['done', done], ['left', left]] as const)
     .filter(([, group]) => group.length).map(([id, group]) => ({ id, items: group }));
-  const executable = items.filter(x => x.reason !== 'documentation' && x.reason !== 'documented' && x.reason !== 'deferred');
+  const executable = items.filter(x => x.reason !== 'unmapped' && x.reason !== 'documentation' && x.reason !== 'documented' && x.reason !== 'deferred');
   return { ...(input.decision && { decision: input.decision }), groups, overall: summary(executable, input.agentsWorking), loading: !input.loaded };
 }

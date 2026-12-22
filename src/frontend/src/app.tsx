@@ -33,7 +33,7 @@ import { Home, AllProjects } from './screens/home';
 import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage, ServerTeams, ServerTeamPage } from './screens/project';
 import { ChatTab, RealAgentThread } from './screens/chat';
 import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
-import { ProjectShell, StageMark, TalkToggle, TalkPick, showLead, showView, EndResultView, leadAsShown } from './screens/mission';
+import { ProjectShell, StageMark, TalkToggle, TalkPick, showLead, showSampleRequest, showView, EndResultView, leadAsShown } from './screens/mission';
 import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
 import { FilesTab, ServerFilesTab } from './screens/files';
@@ -45,7 +45,7 @@ import { RepoDesign } from './screens/design';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
-import { ImportCenter, ImportSteps, importNavigation, isImportProject } from './screens/import-center';
+import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
@@ -252,7 +252,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
           const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!importing && ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
@@ -828,6 +828,16 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
   s: State; project: Project; path: string; tabs: TabItem[]; navigation: ReturnType<typeof importNavigation>; children: ComponentChildren;
 }) {
   const [talk, setTalk] = useState(navigation.shown === 'import');
+  const [requested, setRequested] = useQuery('req');
+  useEffect(() => {
+    if (!requested || navigation.shown !== 'import') return;
+    setTalk(true);
+    // Connected threads already focus the request named in the address.
+    if (s.server.agentMode) return;
+    const request = s.requests.find(r => r.id === requested && r.project === project.id && r.status === 'open');
+    if (request) showSampleRequest(request);
+    setRequested(null);
+  }, [requested, project.id, navigation.shown]);
   return <div class="workspace"><div class="view">
     <ProjectShell s={s} project={project} path={path} flush talkOpen={talk} tabrow={
       <nav class="tabrow ic-nav" aria-label={tx('app.project_view.project_views')}>

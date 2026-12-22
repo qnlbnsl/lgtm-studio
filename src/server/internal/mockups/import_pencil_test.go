@@ -127,6 +127,31 @@ VALUES ('lead',1,1,transaction_timestamp(),1,'user','Import.'), ('team',1,1,tran
 		if _, err := tx.Exec(ctx, `UPDATE projects SET import_extras='{"cells":[{"component":"web","part":"IMPORT_PART_INTERFACE","timing":1}]}' WHERE id='import'`); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id='import'"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES ('import','repo','import',$1)", make([]byte, 32)); err != nil {
+			return err
+		}
+		for _, req := range []*link.CallToolRequest{
+			{Tool: &link.CallToolRequest_CaptureUiPage{CaptureUiPage: &link.CaptureUiPageRequest{}}},
+			{Tool: &link.CallToolRequest_AddUiFlow{AddUiFlow: &link.AddUiFlowRequest{}}},
+		} {
+			req.AgentId, req.StartId, req.RunId = "lead", "start", "run"
+			reply, err := s.CallTool(ctx, tx, "machine", req)
+			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "save") || !strings.Contains(reply.GetRefusal().GetSentence(), "owner") {
+				t.Fatalf("%T: %v, %v", req.Tool, reply, err)
+			}
+		}
+		for _, inventory := range []*link.RecordUiInventoryRequest{
+			{Cell: "web", Components: []*link.UiComponent{{SourcePath: "outside/button.ts"}}},
+			{Cell: "web", Screens: []*link.UiScreen{{SourcePath: "outside/home.ts"}}},
+		} {
+			reply, err := s.CallTool(ctx, tx, "machine", &link.CallToolRequest{AgentId: "lead", Tool: &link.CallToolRequest_RecordUiInventory{RecordUiInventory: inventory}})
+			if err != nil || !strings.Contains(reply.GetRefusal().GetSentence(), "unmapped") {
+				t.Fatal("missing inventory diagnostic", reply, err)
+			}
+		}
 		for _, declared := range []bool{false, true} {
 			if declared {
 				if err := saveUIItems(ctx, tx, "repo", "import", "web", "team", []*link.UiItem{{Key: "k", SourcePath: "web/x", Route: "/", State: "Ready"}}); err != nil {

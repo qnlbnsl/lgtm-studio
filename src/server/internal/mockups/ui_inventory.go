@@ -18,7 +18,10 @@ import (
 
 // Resolve ownership before looking at selection. A deferred nested cell
 // cannot be imported through a selected parent.
-func uiOwner(extras *web.ImportExtras, source string) string {
+func uiSourceCell(extras *web.ImportExtras, source string) *web.ImportExtraChoice {
+	if source == "" {
+		return nil
+	}
 	var match *web.ImportExtraChoice
 	for _, cell := range extras.GetCells() {
 		if cell.Part != web.ImportPart_IMPORT_PART_INTERFACE {
@@ -30,6 +33,11 @@ func uiOwner(extras *web.ImportExtras, source string) string {
 			}
 		}
 	}
+	return match
+}
+
+func uiOwner(extras *web.ImportExtras, source string) string {
+	match := uiSourceCell(extras, source)
 	if match.GetTiming() != web.ImportExtraChoice_TIMING_NOW {
 		return ""
 	}
@@ -200,6 +208,20 @@ func (s *Service) recordUIInventory(ctx context.Context, tx *store.Tx, c caller,
 	}
 	items := uiInventory(extras, req)
 	if len(items) == 0 {
+		// A skipped or deferred source already has an owner. Only a missing
+		// mapping warrants asking the lead for a different source path.
+		if extras != nil {
+			for _, component := range req.Components {
+				if uiSourceCell(extras, component.GetSourcePath()) == nil {
+					return previewUnavailable("An interface component is unmapped. Its source_path must identify the defining file in a Now interface cell."), nil
+				}
+			}
+			for _, screen := range req.Screens {
+				if uiSourceCell(extras, screen.GetSourcePath()) == nil {
+					return previewUnavailable("A screen is unmapped. Its source_path must identify the defining file in a Now interface cell."), nil
+				}
+			}
+		}
 		return toolRefusal(errInvalid)
 	}
 	var commit string

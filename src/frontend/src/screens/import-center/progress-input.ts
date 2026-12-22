@@ -1,6 +1,6 @@
 // Reads the input of the Import step from the website's state and the server's counts. See ./progress-model.ts.
 import type { Project, State } from '../../types';
-import { agentLabel, agentsOfProject, byId, ownerDecisions, routeForRequest, sprintsOf, tasksOfSprint } from '../../data';
+import { agentLabel, agentsOfProject, byId, ownerDecisions, routeForRequest, threadRouteForRequest, sprintsOf, tasksOfSprint } from '../../data';
 import { projectBoardLoaded, sprintCounts } from '../../server/work-records';
 import type { DiscoveryInput, ProgressInput, RequestInput, SprintInput } from './progress-model';
 import type { Scope } from './progress-scope';
@@ -10,7 +10,12 @@ export function progressInputOf(s: State, project: Project, server: Scope & { re
   const requests = ownerDecisions(s, project.id).map((r): RequestInput => {
     const task = r.task ? s.tasks.find((x) => x.id === r.task) : undefined;
     const sprint = s.sprints.find((x) => x.id === (r.sprint ?? task?.sprint));
-    return { id: r.id, title: r.title, route: routeForRequest(s, r), who: agentLabel(s, byId(s.agents, r.agent)), ...(sprint && { sprintName: sprint.name, sprintId: sprint.id }) };
+    const conversation = !r.importRetry && r.proposalNumber === undefined && (r.kind === 'question' || r.kind === 'approval');
+    const route = !conversation ? routeForRequest(s, r) : r.agent === project.lead
+      ? '/p/' + project.id + '/center/import?' + new URLSearchParams({ req: r.id })
+      : threadRouteForRequest(s, r);
+    return { id: r.id, title: r.title, conversation, route,
+      who: agentLabel(s, byId(s.agents, r.agent)), ...(sprint && { sprintName: sprint.name, sprintId: sprint.id }) };
   });
   const discovery = (project.importDiscovery ?? []).map((d): DiscoveryInput => ({
     part: d.part, state: d.state, detail: d.detail,

@@ -1,6 +1,5 @@
 // The Extras step with a choice in each cell: Now, As you go or Skip (owner, 2026-12-21).
-// Shared by extras-mix-a.html to extras-mix-d.html. Each variant draws only its grid; this file draws the
-// page around it, the side panel for the focused cell, the estimate card and the footer.
+// extras-mix.html draws the grid. This file draws the side panel, estimate and footer.
 window.M = (function () {
   const { ic, shell, cx, dur, illus, COMPONENTS, combine } = W;
   const { sel } = X;
