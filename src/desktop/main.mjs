@@ -13,7 +13,7 @@ import { limitLocalCookie } from './local-sessions.mjs';
 import { needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
-import { WEB_CONTRACT } from './contract.mjs';
+import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
@@ -73,6 +73,7 @@ async function signIn(contents) {
       body: JSON.stringify(body),
     }).then((r) => r.json());
     const server = await call('GetServer', {});
+    if (server.product !== '${PRODUCT}') return 'the address does not answer as an LGTM Studio server, so the password was not sent';
     if (server.contract !== ${WEB_CONTRACT}) return 'the server speaks another contract revision, so the password was not sent';
     if (server.signedIn) return 'already signed in';
     const reply = await call('SignIn', { password: ${JSON.stringify(password)} });

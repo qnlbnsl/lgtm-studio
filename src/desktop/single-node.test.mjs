@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WEB_CONTRACT } from './contract.mjs';
+import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { desktopURL, localWebsite, startSingleNode } from './single-node.mjs';
 
 test('the local desktop opens the website root so the first run can start', () => {
@@ -92,7 +92,7 @@ test('an unexpected local runner exit reports the same status to the desktop and
   await writeFile(join(dir, 'bin/lgtm-runner'), '#!/bin/sh\nexit 19\n', { mode: 0o700 });
   const message = await new Promise((resolve, reject) => {
     startSingleNode(dir, dir, new AbortController().signal, resolve, process.env, () => {},
-      async () => ({ body: { contract: WEB_CONTRACT } })).catch(reject);
+      async () => ({ body: { product: PRODUCT, contract: WEB_CONTRACT } })).catch(reject);
   });
   assert.equal(message, 'The local runner stopped. Exit code 19.');
   assert.deepEqual(log.mock.calls.map(call => call.arguments), [[message]]);
@@ -112,25 +112,29 @@ fi
   await writeFile(join(dir, 'website.crt'), '');
   await writeFile(join(dir, 'website.password'), 'fixture');
   await writeFile(join(dir, 'bin/lgtm-runner'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o700 });
-  let contract, asked;
+  let answer, asked;
   const abort = new AbortController();
   t.after(() => abort.abort());
-  const start = revision => {
-    contract = revision;
+  const start = (contract, product = PRODUCT) => {
+    answer = { product, contract };
     asked = [];
     return startSingleNode(dir, dir, abort.signal, () => {}, process.env, () => {}, async (_ca, path) => {
       asked.push(path.split('/').pop());
-      return { body: { contract }, cookies: ['lgtm_session=fixture; Path=/'] };
+      return { body: answer, cookies: ['lgtm_session=fixture; Path=/'] };
     });
   };
   for (const revision of [WEB_CONTRACT - 1, WEB_CONTRACT + 1, undefined]) {
     await assert.rejects(start(revision), /the server speaks revision/);
     assert.deepEqual(asked, ['GetServer']);
   }
-  assert.equal(await readFile(join(dir, 'steps'), 'utf8'), 'start\nstart\nstart\n');
+  for (const product of ['unrelated', null]) {
+    await assert.rejects(start(WEB_CONTRACT, product), /does not answer as an LGTM Studio server/);
+    assert.deepEqual(asked, ['GetServer']);
+  }
+  assert.equal(await readFile(join(dir, 'steps'), 'utf8'), 'start\n'.repeat(5));
   await start(WEB_CONTRACT);
   assert.deepEqual(asked, ['GetServer', 'SignIn', 'ApproveRunner']);
-  assert.equal(await readFile(join(dir, 'steps'), 'utf8'), 'start\nstart\nstart\nstart\nenroll\n');
+  assert.equal(await readFile(join(dir, 'steps'), 'utf8'), 'start\n'.repeat(6) + 'enroll\n');
 });
 
 test('desktop reuses the pinned editor and refuses a corrupted release download', async t => {

@@ -89,7 +89,7 @@ cleanup() {
     for network in edge app data vault; do
         docker network rm "${name}_$network" >/dev/null 2>&1 || :
     done
-    docker image rm "lgtm-server:$name" "lgtm-runner-artifacts:$name" "lgtm-web:$name" >/dev/null 2>&1 || :
+    docker image rm "lgtm-server:$name" "lgtm-runner-artifacts:$name" "lgtm-web:$name" "lgtm-editor:$name" "lgtm-review-browser:$name" >/dev/null 2>&1 || :
     for image in "${old_images[@]}"; do
         docker image rm "$image" >/dev/null 2>&1 || :
     done

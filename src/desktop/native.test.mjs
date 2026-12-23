@@ -7,7 +7,7 @@ import { EventEmitter, once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { readSettings } from './settings.mjs';
-import { WEB_CONTRACT } from './contract.mjs';
+import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { privateFile, startNative } from './native.mjs';
 
@@ -52,7 +52,7 @@ const service = http.createServer(async (req,res) => {
   }
   const cookie = req.headers.cookie?.split(';').map(v => v.trim()).find(v => v.startsWith('lgtm_session='));
   if (fs.existsSync('expire')) { sessions.clear(); fs.unlinkSync('expire'); }
-  if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({contract:fs.existsSync('contract') ? Number(fs.readFileSync('contract')) : ${WEB_CONTRACT},signedIn:sessions.has(cookie)}));
+  if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({product:fs.existsSync('product') ? fs.readFileSync('product','utf8') : '${PRODUCT}',contract:fs.existsSync('contract') ? Number(fs.readFileSync('contract')) : ${WEB_CONTRACT},signedIn:sessions.has(cookie)}));
   if (!sessions.has(cookie)) return res.writeHead(401).end();
   if (req.url.endsWith('/SignOut')) {
     if (fs.existsSync('refuse-logout')) return res.writeHead(503).end();
@@ -162,7 +162,7 @@ async function fixture(t, role = 'single') {
   const cookies = [], removed = [];
   const auth = async () => (await readFile(join(settings.data, 'auth'), 'utf8')).trim().split('\n');
   const start = async ({ expectStopFailure, ...extra } = {}) => {
-    const service = await startNative({ website: async () => Response.json({ contract: WEB_CONTRACT }), settings, safeStorage, cookies: {
+    const service = await startNative({ website: async () => Response.json({ product: PRODUCT, contract: WEB_CONTRACT }), settings, safeStorage, cookies: {
       set: async cookie => cookies.push(cookie), get: async () => cookies.slice(-1),
       remove: async (...args) => removed.push(args),
     },
@@ -206,8 +206,11 @@ test('the local desktop refuses another contract revision before it signs in or 
     await writeFile(join(f.settings.data, 'contract'), String(revision));
     await assert.rejects(f.start(), new RegExp(`the server speaks revision ${revision}`));
   }
-  assert.deepEqual(await f.log(), ['server', 'server stopped', 'server', 'server stopped']);
   await rm(join(f.settings.data, 'contract'));
+  await writeFile(join(f.settings.data, 'product'), 'unrelated');
+  await assert.rejects(f.start(), /does not answer as an LGTM Studio server/);
+  assert.deepEqual(await f.log(), Array(3).fill(['server', 'server stopped']).flat());
+  await rm(join(f.settings.data, 'product'));
   await (await f.start()).stop();
   assert.ok((await f.log()).includes('approved'));
 });
@@ -220,7 +223,10 @@ test('a connected computer refuses another contract revision before its invitati
     return reply();
   };
   for (const contract of [WEB_CONTRACT - 1, WEB_CONTRACT + 1]) {
-    await assert.rejects(f.start({ website: answer(() => Response.json({ contract })) }), /the server speaks revision/);
+    await assert.rejects(f.start({ website: answer(() => Response.json({ product: PRODUCT, contract })) }), /the server speaks revision/);
+  }
+  for (const product of ['unrelated', undefined]) {
+    await assert.rejects(f.start({ website: answer(() => Response.json({ product, contract: WEB_CONTRACT })) }), /does not answer as/);
   }
   await assert.rejects(f.start({ website: answer(() => new Response('', { status: 503 })) }), /could not enroll/);
   await assert.rejects(f.start({ website: answer(() => { throw new Error('private detail'); }) }), /could not enroll/);
