@@ -6323,12 +6323,13 @@ What must hold: a message under the input limit reaches a connected collector wh
 Where: `boundedInput` in `src/client/electron/debug-shipping.mjs`.
 It does not block the move.
 
-## 2540. Ten browser tests describe screens that have since changed
+## 2540. Nine browser tests describe screens that have since changed
 
 Found on 2026-12-23 by a full browser run before and after the move of the website. State: open.
-The same ten tests fail with the same messages on the commit before the split of the client and the runner.
-Seven of them fail at both sizes, and three fail only at the desktop size.
-They are in `agent-create`, `agent-views` (two), `mock-lines`, `settings`, `sprint-six-thread` (two), `stage-two-leftovers`, `terminal-dialog` and `website-access`.
+The same tests fail with the same messages on the commit before the split of the client and the runner.
+A tenth test, in `website-access`, passes since the split.
+Six of them fail at both sizes, and three fail only at the desktop size.
+They are in `agent-create`, `agent-views` (two), `mock-lines`, `settings`, `sprint-six-thread` (two), `stage-two-leftovers` and `terminal-dialog`.
 Each one needs a decision whether the screen or the test is wrong.
 What must hold: a full browser run passes, so a new failure is visible.
 Where: `src/client/ui/e2e/`.
@@ -6417,3 +6418,11 @@ Found on 2026-12-23 in the browser tests of the first run. State: open.
 The agent step shows its Continue button before the page has read the accounts of the server.
 A click in that moment stays on the step and says that no agent is signed in, although one is.
 The step needs to tell accounts that are still loading from a server without a signed-in agent.
+
+## 2550. A browser test sometimes cannot reach its own test server
+
+Found on 2026-12-23 in full browser runs with many workers. State: open.
+Four of about 2,000 tests failed because the first request of the page to its test server failed at once.
+The page then showed "No LGTM Studio server answers", although the test server was already listening.
+The affected tests differ between runs, and 312 repetitions of three affected files passed.
+The reason is unknown. The test fixture now prints the browser's reason for such a failure.
