@@ -152,6 +152,8 @@ async function useCommunity() {
 async function crashCommunity() {
   assert.equal(community().on, true);
   await onHome(true);
+  // The load after the restart must count as good first, or the crashes below start from one.
+  await until(() => community().starts === 0, 'the page counts as started', 30);
   const host = windows()[0].webContents;
   for (const starts of [1, 2, 0]) {
     const gone = new Promise(resolve => host.once('render-process-gone', resolve));
