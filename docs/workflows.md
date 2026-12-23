@@ -11,7 +11,7 @@ The [deployment guide](../deploy/README.md#replace-the-build-loop-with-workflow-
 
 ## Edit and check a workflow
 
-The [Workflows editor](../src/frontend/src/screens/workflows/) uses the [workflow service](../src/contracts/proto/lgtm/v1/workflows.proto).
+The [Workflows editor](../src/client/ui/src/screens/workflows/) uses the [workflow service](../src/contracts/proto/lgtm/v1/workflows.proto).
 The service can validate a definition without saving it.
 A save creates the next version for the chosen scope.
 If the base version is stale, reload the definition and review the intervening edits before saving again.

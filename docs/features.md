@@ -84,7 +84,7 @@ The server keeps the approved view so the folder does not have to remain online.
   A desktop user can inspect logs locally and optionally send new records to a paired collector.
   In each deployment mode, the window shows only the services the app runs on this machine.
   The standalone website has no control over desktop capture.
-  See the [desktop instructions](../src/desktop/README.md#debug-log-shipping).
+  See the [desktop instructions](../src/client/electron/README.md#debug-log-shipping).
 
 ## Studio memory and recovery
 
@@ -417,7 +417,7 @@ This check is deferred in both modes.
   The desktop app contains everything needed for that Personal installation.
   It starts the local server and client itself.
   It opens the website and uses the local server secret so the person needs no Studio password.
-  Packaging covers macOS, Windows and Linux, as listed under “What comes later” in [the desktop README](../src/desktop/README.md#what-comes-later).
+  Packaging covers macOS, Windows and Linux, as listed under “What comes later” in [the desktop README](../src/client/electron/README.md#what-comes-later).
   The current development window does not provide that lifecycle.
   The separate [desktop app design](specs/2026-12-08-snlm-desktop-app-design.md) defines the implementation.
   See [the deployment modes](modes.md) for the distinction from a server with separately joined clients.
@@ -2079,7 +2079,7 @@ OpenBao is an open-source vault, forked from HashiCorp Vault.
 This repository has no code or setting for OpenBao yet, so how the server reaches it is not written down.
 The owner prefers a GitHub App for the server's access to GitHub, so that clients share one delegated access and the owner does not log in on each client.
 The app's private key would be kept in OpenBao.
-Decided by the owner on 2026-11-24: pushes and pull requests appear as the app's bot by default. The owner can choose to appear as themselves, for the whole service or for one project. Both settings are drawn on sample data in `src/frontend/`. The engine has neither.
+Decided by the owner on 2026-11-24: pushes and pull requests appear as the app's bot by default. The owner can choose to appear as themselves, for the whole service or for one project. Both settings are drawn on sample data in `src/client/ui/`. The engine has neither.
 Undecided: whether a project receives the whole repository scope or named values only.
 Undecided: how this relates to the existing stored account secrets.
 
@@ -2723,8 +2723,8 @@ The Questions view of 2026-11-22 lists the questions that agents ask in a projec
 
 ### Where the website and sample screens live
 
-The [website](../src/frontend/README.md) uses Preact, TypeScript and Vite.
-The [sample server](../src/mock-server/README.md) provides example data.
+The [website](../src/client/ui/README.md) uses Preact, TypeScript and Vite.
+The [test server of the browser suite](../src/client/ui/e2e/support/studio/server.ts) provides example data.
 On 2026-12-21, Studio removed the separate TypeScript engine and design prototype.
 
 ## Ideas from the owner's review of the website on 2026-11-23
@@ -2840,7 +2840,7 @@ No Floorplan code is copied into this repository.
 
 ### What remains
 
-The Map view is drawn in the website, `src/frontend/`, since 2026-11-23, with its "Build map" and "Update map" buttons.
+The Map view is drawn in the website, `src/client/ui/`, since 2026-11-23, with its "Build map" and "Update map" buttons.
 It reads the map through the new contract, `src/contracts/proto/lgtm/v1/map.proto`, from the mock server.
 The live website and the engine's `project.map` commands are not joined to it. That is issue 1614.
 Joining "Recent work" to project units remains unbuilt.
@@ -2869,7 +2869,7 @@ What happens when the owner switches projects with the terminal open is not deci
 
 ## A command center for a project and for a repository
 
-State: drawn in `src/frontend/` on sample data. The owner chose the grid for both on 2026-11-24, out of three layouts of each. Nothing is wired.
+State: drawn in `src/client/ui/` on sample data. The owner chose the grid for both on 2026-11-24, out of three layouts of each. Nothing is wired.
 
 The owner decided on 2026-11-23 that a command center is the landing page, because the board is not the right landing page.
 A command center is made of widgets.
@@ -2881,12 +2881,12 @@ A command center can later become a custom dashboard that a person builds.
 - **A repository's command center.** It is the first view of a repository. Its widgets are the projects, the plan, what waits for the owner in any project, the sprints merged, the full runs, the usage by project, the base branch and the checkouts.
 - **A grid of widgets.** Three layouts of each were drawn, and the owner chose the grid. The two that lost, a list of what waits and a wide panel of the current state, are described in [docs/research/2026-11-23-command-center-references.md](research/2026-11-23-command-center-references.md).
 - **Custom dashboards, a first step.** The "Widgets" menu shows and hides widgets. "Arrange the widgets" moves a widget earlier or later and makes it one or two columns wide. The browser remembers it. Dragging a widget, more than one dashboard, and keeping the arrangement on the server are not built.
-- **Add a repository by its link, or from GitHub.** Decided by the owner on 2026-11-24. The server tracks a repository by its link and clones nothing. "Set up" clones it on one client machine and starts its repository agent. A connected GitHub account lists its repositories. Drawn on sample data in `src/frontend/`. The engine, the contract and the GitHub connection are not built. Other hosts than GitHub are an idea for later.
+- **Add a repository by its link, or from GitHub.** Decided by the owner on 2026-11-24. The server tracks a repository by its link and clones nothing. "Set up" clones it on one client machine and starts its repository agent. A connected GitHub account lists its repositories. Drawn on sample data in `src/client/ui/`. The engine, the contract and the GitHub connection are not built. Other hosts than GitHub are an idea for later.
 - **A terminal opens where the agent of the open place works.** Decided by the owner on 2026-11-24. A project's terminal opens in its worktree, a repository's in its main checkout, and any other page asks for the place. The server only passes the session on, so a machine that runs only the server gets no terminal. Drawn on sample data.
 
 ## A repository agent, and the repository's main checkout
 
-State: drawn in `src/frontend/` on sample data. The engine has no repository agent.
+State: drawn in `src/client/ui/` on sample data. The engine has no repository agent.
 
 The owner decided on 2026-11-23 to add a repository agent, so that a repository is equal to a project.
 The repository has its main checkout, and the Browser page and the other views work there.
@@ -2912,7 +2912,7 @@ State: Started on 2026-11-23, by the owner's decision. The website's side is bei
 The owner wants the product split into three parts, so that each part can change without the others.
 The owner will rewrite the server and the client in Go. The website stays in TypeScript.
 
-- **The website** is `src/frontend/`. When no address is set in its environment, it asks for the server's address: a name or an IP address, with a port unless the port is 443 or 80.
+- **The website** is `src/client/ui/`. When no address is set in its environment, it asks for the server's address: a name or an IP address, with a port unless the port is 443 or 80.
 - **The server** holds the projects and answers the website. It lets the website make client tokens. Its own command `lgtm client add` makes one too.
 - **The client** is a machine that joins a server with a token and runs agents.
 - **The contract** between them is `src/contracts/`, in Protocol Buffers. The owner chose Protocol Buffers and gRPC on 2026-11-12.
@@ -2973,7 +2973,7 @@ On 2026-12-13, the owner chose explicit access to one open tab for one agent at 
 The owner selects Browser in the agent chat and approves the named page in the desktop window.
 An external Chrome connection in Settings provides a second source of tabs on the same computer.
 Connecting Chrome leaves every agent without access until the owner shares a tab.
-The [desktop instructions](../src/desktop/README.md#inspect-a-development-page-and-share-one-tab) describe the limits.
+The [desktop instructions](../src/client/electron/README.md#inspect-a-development-page-and-share-one-tab) describe the limits.
 
 The [element picker research](research/2026-11-23-element-picker-and-browser.md) records earlier proposals for other surfaces.
 
@@ -3028,7 +3028,7 @@ Questions that must be answered before it is built, because a screen share shows
 
 ## Versions of a workflow, kept beside its file
 
-State: Decided by the owner on 2026-11-23. Drawn on sample data in `src/frontend/` on 2026-11-24: the version number, the menu of kept versions, restoring by an ordinary save, and the refusal of a save that edited an older version. The engine keeps no versions yet, and the `.gitignore` file is not written.
+State: Decided by the owner on 2026-11-23. Drawn on sample data in `src/client/ui/` on 2026-11-24: the version number, the menu of kept versions, restoring by an ordinary save, and the refusal of a save that edited an older version. The engine keeps no versions yet, and the `.gitignore` file is not written.
 
 This settles issues 728 and 729.
 
@@ -3170,7 +3170,7 @@ A language switch and a second language follow only when the owner asks for them
 This is its own work item after sprint 5 closes, because it touches every screen file.
 
 The first step was done on 2026-11-29.
-The script `scripts/texts-extract.mjs` moved 3,067 texts from 44 files into `src/frontend/src/texts/en.json`, and the screens read them through `t()` in `src/frontend/src/texts/index.ts`.
+The script `scripts/texts-extract.mjs` moved 3,067 texts from 44 files into `src/client/ui/src/texts/en.json`, and the screens read them through `t()` in `src/client/ui/src/texts/index.ts`.
 The type check passes, and the whole browser suite passes with no test changed.
 A second run of the script after later work moves the new texts and keeps every existing key.
 The strings that the script does not move by itself are issue 1813.
@@ -3458,7 +3458,7 @@ The owner requested automatic tool installation on 2026-12-13 after four local v
 On 2026-12-14, Studio adopted the [client tool installer](specs/2026-12-13-toolsets-design.md) in all four deployment modes.
 The client looks for an existing compatible installation before it downloads a missing tool.
 It keeps a verified copy in its own state directory and leaves the person’s version managers alone.
-Set `LGTM_CLIENT_INSTALL_TOOLS=0` on a client to disable downloads.
+Set `LGTM_RUNNER_INSTALL_TOOLS=0` on a client to disable downloads.
 Issues 2286 and 2287 cover slow installations and the selection of test machines.
 
 ## Choose the lead and a first message when a repository is added

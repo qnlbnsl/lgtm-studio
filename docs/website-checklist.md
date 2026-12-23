@@ -6,7 +6,7 @@ A line is ticked when the feature works against the Go server, or when it needs 
 
 ## How this list is kept
 
-- The list was made on 2026-11-27 by reading the source of the website in `src/frontend/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 33 lines on 2026-12-03, bringing it to 294.
+- The list was made on 2026-11-27 by reading the source of the website in `src/client/ui/src/`. It had 248 lines. Ten lines for the features of sprints 6 to 10 were added on 2026-12-01, and three lines for features of stage 1 on 2026-12-02, bringing it to 261. Stage 2 added 33 lines on 2026-12-03, bringing it to 294.
 - "When" names the sprint or design that made a line real. The sprints are in the design [Running an agent](specs/2026-11-27-running-an-agent-design.md), in the order of 2026-11-30.
 - A line with two sprints is ticked when its last part is real.
 - "After the move" names the part of the work after the move into LGTM Studio that makes the rest of a line real. The twelve parts and their order are in the section "The work after the move" of `.plans/epics/go-rewrite/epic.md`.
@@ -511,7 +511,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Open text or images and see file metadata or the binary-file notice.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Open a file at a line from a link, with the line scrolled into view and marked.
-      Where: Files, by the address `files?checkout=<checkout>&f=<path>&line=<number>`. When: Architecture, 2026-12-15. Works in the browser on top of the line above, and needs no new call. The unit test `src/frontend/test/files-line.test.ts` and the specification `src/frontend/e2e/architecture-graph.spec.ts` check it.
+      Where: Files, by the address `files?checkout=<checkout>&f=<path>&line=<number>`. When: Architecture, 2026-12-15. Works in the browser on top of the line above, and needs no new call. The unit test `src/client/ui/test/files-line.test.ts` and the specification `src/client/ui/e2e/architecture-graph.spec.ts` check it.
 - [x] Edit and save a text file in a writable checkout.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Commit a saved changed file with a commit message.
@@ -615,7 +615,7 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 The owner decided on 2026-12-15 that Architecture is built into Studio and opens on demand.
 The lines of this section replace the three lines of the older map, which drew a list of components from one scan.
 The design is [Architecture opens on demand](specs/2026-12-15-architecture-agent.md).
-The browser specifications `src/frontend/e2e/architecture-start.spec.ts` and `src/frontend/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
+The browser specifications `src/client/ui/e2e/architecture-start.spec.ts` and `src/client/ui/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
 A line is ticked when the same walk passes against the Go server and a runner.
 
 - [ ] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.

@@ -27,7 +27,7 @@ If Chromium fails to start, install the `nss`, `alsa-lib` and `gtk3` packages wi
 Run each target from the working tree that should be tested:
 
 - `make remote-check` runs `pnpm check`.
-- `make remote-test FILES="src/frontend/test/addons-page.test.ts"` runs Vitest on
+- `make remote-test FILES="src/client/ui/test/addons-page.test.ts"` runs Vitest on
   some files; leave `FILES` empty to run every Vitest test.
 - `make remote-browser` runs only the browser tests.
 - `make remote-run CMD="pnpm -r typecheck"` runs any command.

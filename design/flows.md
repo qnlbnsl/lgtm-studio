@@ -6,7 +6,7 @@ It says where a Back button belongs.
 It is the index of the flows that the browser tests will cover.
 It tells a builder which control opens which address.
 
-It describes the website in `src/frontend/` as it was at the end of 2026-11-23.
+It describes the website in `src/client/ui/` as it was at the end of 2026-11-23.
 It was made by reading every link in the code.
 The flows marked "walked" were also tried in a browser.
 The Models routes below were added on 2026-12-08.
