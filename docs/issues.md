@@ -6427,3 +6427,30 @@ Four of about 2,000 tests failed because the first request of the page to its te
 The page then showed "No LGTM Studio server answers", although the test server was already listening.
 The affected tests differ between runs, and 312 repetitions of three affected files passed.
 The reason is unknown. The test fixture now prints the browser's reason for such a failure.
+
+## 2555. No screen lets the owner allow a reviewer of the same vendor
+
+Found on 2026-12-23 when Studio was used to change Studio with Codex as the only signed-in harness. State: open.
+The model policy refuses a reviewer from the vendor of the author unless the owner grants an exception.
+The server has a call for that grant, `GrantModelOverride`, and no screen uses it.
+The lead asked the owner a question and got the answer yes, which does not create a grant.
+An owner with one vendor therefore cannot finish a first review.
+The workflow's own setting, "other preferred", says that the same vendor is used with a mark when no other is available.
+What must hold: an owner with one vendor can finish a review from the website.
+The owner decides whether the exception stays a grant for each review or follows the workflow's setting.
+
+## 2556. The desktop blames the server when its own folder has the wrong permissions
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+Personal did not start while its home and data folders were writable by the group.
+The page said "Studio could not enroll this runner. Check the server and invitation, then retry."
+Personal started after the group lost that permission. Which of the two folders the runner refused was not examined.
+What must hold: the message names the folder and its permissions.
+
+## 2557. An agent cannot install the packages of its checkout, and the refusal does not name the test runs
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+A Codex agent at the level Automatic review has no network, and a new worktree has no installed packages.
+Two agents tried to start a browser from their checkout, and both stopped without evidence.
+Studio's test runs install the packages and have a browser. The agents used them only after the owner said so.
+What must hold: a lead and its workers know from their instructions that a check in a browser runs through `run_tests`.
