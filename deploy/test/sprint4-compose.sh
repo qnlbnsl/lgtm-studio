@@ -104,7 +104,7 @@ assert_compose_model() {
     jq -e --arg root "$S4_CANDIDATE_ROOT" '
         .services.server.build == null and .services.server.pull_policy == "never"
         and (.services.web.build | [.context, .dockerfile, .target]) ==
-            [$root, "deploy/website.Dockerfile", "runtime"]
+            [$root, "deploy/web.Dockerfile", "runtime"]
         and .services.postgres.image ==
             "postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
         and (.services.editor.build | [.context, .dockerfile, .target]) ==
@@ -149,8 +149,8 @@ s4_projects_uses_existing_stack() {
                 END {if (last != "") print "# " last}'
         fail 'The normal launcher could not start the selected private stack.'
     fi
-    address="the website is at http://127.0.0.1:$LGTM_WEB_PORT/"
-    secure="the website over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
+    address="the server is at http://127.0.0.1:$LGTM_WEB_PORT/"
+    secure="the server over HTTPS is at https://127.0.0.1:${LGTM_WEB_HTTPS_PORT:-}/"
     for line in 'phase editor done' 'phase server done' 'phase web done' "$secure" "$address"; do
         grep -Fxq -- "$line" <<<"$launcher" || fail 'The launcher did not report the three services ready at the fixture address.'
     done

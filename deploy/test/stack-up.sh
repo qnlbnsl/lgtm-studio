@@ -371,11 +371,11 @@ signed_in() {
         [[ $http_status == 200 ]] && jq -e '.signedIn == true' "$web_folder/body" >/dev/null
 }
 
-website_line() { [[ $(last_line) == "the website is at http://127.0.0.1:$web_port/" ]]; }
+website_line() { [[ $(last_line) == "the server is at http://127.0.0.1:$web_port/" ]]; }
 
 # The HTTPS address and the path of the copied root come before the plain line, which stays last.
 https_lines() {
-    local https="the website over HTTPS is at https://127.0.0.1:$1/" root=$LGTM_STACK_STATE_DIR/web-root.crt
+    local https="the server over HTTPS is at https://127.0.0.1:$1/" root=$LGTM_STACK_STATE_DIR/web-root.crt
     awk -v https="$https" -v root="$root" '
         NF { lines[++n] = $0 }
         END {
@@ -408,7 +408,7 @@ file_only_project_and_port() {
             tar -c --ignore-failed-read --no-recursion --null -T - |
             tar -xf - -C "$checkout"
     ) || return 1
-    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,web-address.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
+    cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,web.Dockerfile,web.Dockerfile.dockerignore,compose.yaml,up.sh,web-address.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
         "$checkout/deploy/" &&
         cp -R -- "$web_root/deploy/editor" "$web_root/deploy/openpencil-tools" "$web_root/deploy/review-browser" "$checkout/deploy/" || return 1
     # Generate a different project and ports for the decoy settings file.
@@ -430,8 +430,7 @@ up_starts_everything_in_order() {
     LGTM_WEB_PASSWORD=$web_password run_up && ((rc == 0)) &&
         completed_phases "${full_phases[@]}" && website_line &&
         healthy postgres && healthy openbao && healthy server && healthy web &&
-        curl --noproxy '*' -fsS --max-time 10 "$url/" >"$web_folder/index.html" &&
-        grep -Fq 'id="app"' "$web_folder/index.html" &&
+        [[ $(curl --noproxy '*' -sS --max-time 10 --output /dev/null --write-out '%{http_code}' "$url/") == 404 ]] &&
         sign_in "$url" && sign_in "http://localhost:$web_port" || return 1
 
     # Run the file-only case on a different disposable project and empty state.
@@ -895,9 +894,9 @@ up_prints_the_https_address_and_copies_only_the_root() {
         [[ $inside == "$(<"$root")" ]] || return 1
     for host in 127.0.0.1 localhost; do
         version=$(curl --noproxy '*' --silent --show-error --max-time 10 --http2 --cacert "$root" \
-            --resolve "localhost:$web_https_port:127.0.0.1" --output "$web_folder/index.html" \
-            --write-out '%{http_version}' "https://$host:$web_https_port/") &&
-            [[ $version == 2 ]] && grep -Fq 'id="app"' "$web_folder/index.html" || return 1
+            --resolve "localhost:$web_https_port:127.0.0.1" --output /dev/null \
+            --write-out '%{http_code} %{http_version}' "https://$host:$web_https_port/") &&
+            [[ $version == '404 2' ]] || return 1
     done
 }
 

@@ -1,7 +1,7 @@
 # Set up the dedicated server on Linux
 
 Use the Linux amd64 server archive from the same release as this guide.
-It includes the website, server, editor, PostgreSQL and OpenBao.
+It includes the server, its web server, the editor, PostgreSQL and OpenBao.
 The server image also contains the installer and runner downloads.
 The host needs neither a source checkout nor a compiler.
 Startup uses local images and does not pull from a registry.
@@ -11,6 +11,7 @@ It leaves the desktop's SQLite workspace and existing Compose installations in p
 One server coordinates the workspace.
 It can run with no runners, with a runner on this host, or with runners on other computers.
 The server host must stay awake for those runners to coordinate.
+It serves no website, because the desktop carries the interface.
 Connecting the desktop to this server does not move local history, keys or approvals.
 
 ## Check the host and the release
@@ -19,7 +20,7 @@ Use a trusted Linux amd64 host with a local Docker Engine 28 or later and Docker
 Use Bash, GNU core utilities, tar, gzip, awk, grep, curl, jq and flock.
 Install missing prerequisites through your usual system administration process.
 The launcher never installs Docker or requests elevated privileges.
-Access to Docker grants extensive control over the host and access to the website password.
+Access to Docker grants extensive control over the host and access to the server password.
 Use a private directory and a trusted operator account.
 
 Compare the archive's `sha256sum` with the checksum published for this release before extracting it.
@@ -35,14 +36,14 @@ sha256sum --check SHA256SUMS
 
 The first command checks the extracted files.
 The second creates a private sibling directory called `lgtm-data`.
-It generates a unique project name and a website password.
+It generates a unique project name and a server password.
 Open `../lgtm-data/stack.env` privately in an editor to get the password.
 Keep the file at mode 600 and its directory at mode 700.
 Never put the password in a command, diagnostic report or log.
 
 ## Choose ports and start the services
 
-The website defaults to port 8787 for Hypertext Transfer Protocol (HTTP).
+The server defaults to port 8787 for Hypertext Transfer Protocol (HTTP).
 It uses port 8788 for Hypertext Transfer Protocol Secure (HTTPS).
 The encrypted display ports default to 8790 through 8809.
 The plain display ports default to 8830 through 8849.
@@ -71,11 +72,11 @@ Confirm the start with the following command.
 ./server.sh start --confirm
 ```
 
-The launcher waits for healthy services and prints the website addresses.
+The launcher waits for healthy services and prints the server addresses.
 The first start may take several minutes.
-Open the printed loopback address on the host and sign in with the generated password.
-For HTTPS, verify the local root certificate against `../lgtm-data/state/web-root.crt` before trusting it.
-A remote administrator can forward the two website ports to the same local ports through a Secure Shell tunnel.
+In the desktop, choose **Connect**, enter a printed address and sign in with the generated password.
+For HTTPS, trust the local root certificate `../lgtm-data/state/web-root.crt` on the desktop's computer first.
+A remote administrator can forward the two server ports to the same local ports through a Secure Shell tunnel.
 Use `./server.sh stop --confirm` to remove the containers and networks while keeping the state and database.
 Always use the release launcher to start the stack again.
 
@@ -90,7 +91,7 @@ Preserve the host header and stream both directions without buffering.
 Run `./server.sh start --confirm` again.
 Configure the proxy and firewall separately.
 
-On an isolated, trusted local area network (LAN), `./server.sh start --lan --confirm` publishes the website and plain display ports on every interface.
+On an isolated, trusted local area network (LAN), `./server.sh start --lan --confirm` publishes the server and plain display ports on every interface.
 Anyone with network access to the host can reach these ports.
 Plain HTTP can expose credentials and invitations to interception or tampering.
 Keep it off untrusted networks and the public internet.
@@ -98,7 +99,7 @@ A subsequent `./server.sh start --confirm` returns the stack to loopback.
 
 For a proxy, save its full address in **Settings** under **Remote access**.
 Include the path prefix if the proxy serves Studio under one.
-For the trusted LAN, open Studio at the printed network address or save that address in **Remote access**.
+For the trusted LAN, connect the desktop to the printed network address or save that address in **Remote access**.
 Verify the route from the runner computer before issuing an invitation.
 To install a runner on the server host itself, keep the stack on loopback and select **Install on the server computer** in the dialog.
 

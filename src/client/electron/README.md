@@ -1,7 +1,7 @@
 # The LGTM Studio desktop
 
 On 2026-12-12, the owner chose a lightweight local installation and a separate dedicated server distribution.
-A fresh desktop opens the bundled website after the local server is ready.
+A fresh desktop opens the bundled interface after the local server is ready.
 The server keeps SQLite and protected secrets in the private `native/server` directory under the application's data directory.
 The desktop protects a random website password with Electron's operating system key store.
 The window receives only a session cookie that its scripts cannot read.
@@ -18,9 +18,9 @@ Quit Studio before changing profiles.
 
 | Profile | What Studio starts |
 | --- | --- |
-| `local` | The app starts the packaged server and, by default, one runner. It serves the website and OpenPencil assets on separate loopback ports. |
-| `client` | The app runs one enrolled runner and opens the configured website. The existing server keeps its own storage. |
-| `dedicated` | The app opens the website of an existing deployment. The operator starts and stops that server separately. |
+| `local` | The app starts the packaged server and, by default, one runner. It serves the interface and OpenPencil assets on separate loopback ports. |
+| `client` | The app runs one enrolled runner and connects its interface to the configured server. The existing server keeps its own storage. |
+| `dedicated` | The app connects its interface to an existing deployment. The operator starts and stops that server separately. |
 | `compose` | The development launcher starts the existing Compose project and its local runner. The stack keeps its PostgreSQL database and OpenBao vault. |
 
 For a local host, set `role` or `LGTM_DESKTOP_ROLE` to `single`, `both` or `server`.
@@ -29,7 +29,7 @@ The `server` role omits the runner.
 The `both` role labels a host with a local runner as a multi-node installation.
 Use Machines to enable incoming runner connections explicitly.
 The default tray label changes to “Server + Runner” when the host saves that choice.
-The website stays on loopback.
+The interface stays on loopback.
 The same server keeps its SQLite database.
 
 To connect a runner to another server, set `url` or `LGTM_DESKTOP_URL`.
@@ -121,7 +121,7 @@ They never import a distribution.
 ## Stage an unpacked desktop with local images
 
 Use a trusted checkout and matching images already installed in the local Docker engine.
-The server and website share a tag.
+The server and its web server share a tag.
 The editor has its own tag and runs on Linux x86-64, including on Arm hosts with emulation.
 The other images must match the host architecture.
 Docker must also have the exact PostgreSQL and OpenBao images pinned in `deploy/compose.yaml`.
@@ -130,7 +130,8 @@ From the repository root, substitute the installed tags and a new output directo
 Use an installed Electron executable and Docker Compose with support for `!reset`.
 
 ```sh
-bash deploy/stage-desktop.sh ./studio-app SERVER_AND_WEB_TAG EDITOR_TAG
+bash src/client/packaging/interface.sh ./studio-interface
+bash deploy/stage-desktop.sh ./studio-app SERVER_AND_WEB_TAG EDITOR_TAG ./studio-interface
 electron ./studio-app/src/client/electron
 ```
 
@@ -148,32 +149,42 @@ Set `COMPOSE_BIN` to the absolute path of a standalone Docker Compose executable
 
 ## Switch between Personal and a running Studio server
 
-In the packaged local app, choose Connect and enter the full server website address, including its protocol and port.
+In the packaged local app, choose Connect and enter the full server address, including its protocol and port.
 The desktop opens a separate window for that server.
 Use the server password in that window.
-The window uses the server website and has no local desktop integrations or Personal cookies.
+The window shows the interface of this app and has no local desktop integrations or Personal cookies.
 Sign out and close that window to return to the chooser.
 Choose Personal on this computer to open the local installation.
 If you signed out of Personal, use “Sign in to local Studio” in the desktop menu.
-Connecting the website does not enroll the laptop as a worker.
+Connecting does not enroll the laptop as a worker.
 Use Machines to add a worker.
 
-Voice works over HTTPS and over plain HTTP, in Connect mode and with a configured website.
-A server over HTTPS needs a certificate this computer trusts.
-Chromium offers the microphone only to a secure page, and a plain HTTP network address is not one.
-The desktop therefore opens such a server from a loopback address on this computer.
-Each port of the server's host gets a loopback port of its own, so preview frames stay on the same site as the website and keep their cookies.
+The app carries the interface for every server, and it never loads one from a server.
+Before it leaves Personal, it checks that the address answers as an LGTM Studio server with the same contract revision.
+The interface opens from a loopback address on this computer.
+Only the routes of the service go on to the server, over HTTPS or plain HTTP.
+A server over HTTPS needs a certificate this computer trusts, or the pinned certificate of a configured server.
+Chromium offers the microphone only to a secure page, and the loopback address is one.
+Each port of a plain HTTP server's host gets a loopback port of its own, so preview frames keep their cookies.
+Preview frames of a server over HTTPS load at their own addresses.
+The session cookie goes to the interface's own port only.
 The server still receives its own address, and the window title, the sidebar and the microphone prompt name the server.
-The loopback ports close with the connected window, or with the app for a configured website.
+The loopback ports close with the connected window, or with the app for a configured server.
 An enrolled runner still joins the server at the server's own address.
-This applies to a server on the local network in multi node local mode.
-A hosted server uses HTTPS and opens at its own address.
+
 Keep the connected window in focus when you start the call and approve the microphone prompt.
 On a Mac, approve Studio’s prompt and the separate macOS microphone request.
 If macOS has already refused access, enable LGTM Studio in System Settings under Privacy & Security, Microphone.
 Quit Studio completely and reopen it after changing that setting.
 
-## Connect the desktop to a configured website
+Creating or authorizing a GitHub App opens GitHub in a window of its own.
+The title of that window names the site that it shows.
+The window closes when GitHub returns, and Connections shows the result.
+
+## Connect the desktop to a configured server or a development server
+
+Without an interface in its resources folder, a checkout opens the page at the configured address.
+A development server gives that page, so an edit reloads the window.
 
 The app installs on its own with npm, outside the pnpm workspace.
 A link to another website opens in the user's browser.
@@ -183,14 +194,14 @@ The window permits clipboard writes for the website's copy buttons.
 The certificate setting pins the development website's Secure Hash Algorithm 256-bit fingerprint for its own host.
 A computer that only runs the app needs Node and this folder, and no other package of the repository.
 
-1. On the computer that serves the website, start the server stack, then start the website with the server behind it:
+1. On the computer with the checkout, start the server stack, then start the interface with the server behind it:
 
    ```
    cd src/client/ui
    LGTM_SERVER_BEHIND=http://127.0.0.1:<server port> pnpm dev
    ```
 
-   The server must accept the website's origin.
+   The server must accept the origin of the development server.
    For the stack in `deploy/`, set `LGTM_WEB_PUBLIC_ORIGIN` to the Vite server's address, such as `https://<host>:4179`.
 
 2. On the same computer, print the fingerprint of the Vite server's certificate:
@@ -221,7 +232,7 @@ A computer that only runs the app needs Node and this folder, and no other packa
    ```
 
 The terminal says whether the window signed in.
-An edit of the website reloads the window by itself.
+An edit of the interface reloads the window by itself.
 An edit of `main.mjs` takes a restart of the app.
 
 ## Inspect a development page and share one tab

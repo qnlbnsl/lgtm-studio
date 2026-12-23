@@ -184,6 +184,6 @@ harness before it is frozen.
 | Replay observations used for C11 | The runner logs `msg: link_event_buffered` with a numeric `sequence` after each event is stored durably. The server logs `msg: link_event_applied` with `machine_id` and numeric `sequence` for every committed application in commit order, including an erroneous repeat. These logs use one JSON object per line. At least three events are enqueued while the server is stopped. | The numbered durable events are specified by the design. The log fields and minimum observed sample are chosen. |
 | OpenBao status | The checks invoke `bao status -format=json` inside `openbao` and read `initialized` and `sealed`. | Chosen observation using the OpenBao command. |
 | Signing-key load used for C13 | The server logs one JSON object with `msg: link_signing_key_loaded`, `source: openbao`, and the public `fingerprint` after reading the signing key from the vault. The check compares fingerprints across container recreation. | Server sign-in plan |
-| Website mount point | The document at `/` includes `id="app"` and a script element. | Existing website |
+| No website | The address `/` answers 404, because the desktop carries the interface. | Owner decision of 2026-12-21 |
 | Website API | The checks use the current `lgtm.v1.SessionService` and `lgtm.v1.RunnerService` Protocol Buffer calls. They read `all.runners` from the first `WatchRunners` message and `saved` from later messages. | Current contract |
 | Change-feed mutation hook | The executable is `deploy/test/mutate-feed-lock.sh`. | Assignment |

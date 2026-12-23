@@ -154,6 +154,7 @@ case "$*" in
   'image tag sha256:'*' lgtm-editor:inputs-'*) touch "$LGTM_STACK_STATE_DIR/tagged" ;;
   'image inspect lgtm-server:'*) exit 1 ;;
   'image inspect lgtm-editor:'*) test -f "$LGTM_STACK_STATE_DIR/tagged" ;;
+  *'interface.Dockerfile --output type=local,dest='*) for a; do case $a in type=local,dest=*) mkdir "\${a#*dest=}" && echo built > "\${a#*dest=}/index.html" ;; esac; done ;;
   *'--progress plain build '*) echo "$*" > "$LGTM_STACK_STATE_DIR/built" ;;
   *'--no-build --wait '*) exit 1 ;;
 esac
@@ -183,6 +184,7 @@ test('a cached server image without the runner files is built again', async t =>
 case "$*" in
   *'exec -T --user 70:70 postgres'*) echo f ;;
   'image inspect --format {{json .Config.Env}} lgtm-server:'*) cat "$LGTM_STACK_STATE_DIR/../environment" ;;
+  *'interface.Dockerfile --output type=local,dest='*) for a; do case $a in type=local,dest=*) mkdir "\${a#*dest=}" && echo built > "\${a#*dest=}/index.html" ;; esac; done ;;
   *'--progress plain build '*) echo "$*" > "$LGTM_STACK_STATE_DIR/built" ;;
   *'--no-build --wait '*) exit 1 ;;
 esac
@@ -193,8 +195,12 @@ esac
   await writeFile(join(root, 'environment'), '["LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner"]\n');
   await assert.rejects(start, /waiting for the local services/);
   await assert.rejects(readFile(built), { code: 'ENOENT' });
+  // The interface is built into the profile, once for this revision.
+  assert.equal(await readFile(join(root, 'web/index.html'), 'utf8'), 'built\n');
+  await writeFile(join(root, 'web/index.html'), 'kept');
   await writeFile(join(root, 'environment'), '["PATH=/usr/bin"]\n');
   await assert.rejects(start, /waiting for the local services/);
+  assert.equal(await readFile(join(root, 'web/index.html'), 'utf8'), 'kept');
   assert.match(await readFile(built, 'utf8'), /-f compose\.build\.yaml --progress plain build server\n$/);
 });
 

@@ -56,15 +56,15 @@ web_network_addresses() {
 print_web_addresses() {
     local plain=$1 https=$2 state_dir=$3 host
     if [[ $plain == 0.0.0.0:* && $https == 0.0.0.0:* ]]; then
-        printf 'the website is at http://127.0.0.1:%s/ and https://127.0.0.1:%s/\n' "${plain##*:}" "${https##*:}"
+        printf 'the server is at http://127.0.0.1:%s/ and https://127.0.0.1:%s/\n' "${plain##*:}" "${https##*:}"
         # The gateway serves the detected network addresses over plain HTTP.
         while IFS= read -r host; do
-            printf 'the website is at http://%s:%s/\n' "$host" "${plain##*:}"
+            printf 'the server is at http://%s:%s/\n' "$host" "${plain##*:}"
         done < <(web_network_addresses | awk '/^[0-9.]+$/ && !/^127\./ && !seen[$0]++')
         printf 'the website root certificate is at %s/web-root.crt\n' "$state_dir"
     else
-        printf 'the website over HTTPS is at https://%s/\n' "$https"
+        printf 'the server over HTTPS is at https://%s/\n' "$https"
         printf 'the website root certificate is at %s/web-root.crt\n' "$state_dir"
-        printf 'the website is at http://%s/\n' "$plain"
+        printf 'the server is at http://%s/\n' "$plain"
     fi
 }

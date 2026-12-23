@@ -389,7 +389,7 @@ images_are_built_from_the_pinned_files() {
         config | jq -e --arg root "$(git -C "$web_root" rev-parse --show-toplevel)" --arg tag "$tag" '
             .services as $s |
             $s.server.build == null and $s.server.pull_policy == "never"
-            and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/website.Dockerfile", "runtime"]
+            and ($s.web.build | [.context, .dockerfile, .target]) == [$root, "deploy/web.Dockerfile", "runtime"]
             and $s.server.image == ("lgtm-server:" + $tag) and $s.web.image == ("lgtm-web:" + $tag)
             and $s["website-port"].image == $s.web.image
             # The editor is built from OpenPencil at one pinned commit, with the integration of this checkout.

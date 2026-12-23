@@ -38,11 +38,9 @@ function guardGitHub(win, address, primary, ownAddress, shell) {
     setImmediate(async () => {
       if (!win.isDestroyed()) win.destroy();
       if (primary.isDestroyed()) return;
-      const query = url.pathname === '/settings' ? url.search : url.hash.startsWith('#/settings?') ? url.hash.slice(10) : '';
-      if (!query) return;
       // The screen may already be open at this address, so it loads again to read the connection.
       try {
-        await primary.loadURL(new URL('/#/settings' + query, primary.getURL()).href);
+        await primary.loadURL(new URL('/' + url.hash, primary.getURL()).href);
         primary.reload();
       } catch { /* The window shows its own error. */ }
     });

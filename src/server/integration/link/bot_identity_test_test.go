@@ -230,7 +230,7 @@ func (f *botPaired) connectApp(t *testing.T) {
 		if !botLoopback(r.URL.String()) || len(hops) > 6 {
 			return errors.New("The fixture redirect left loopback or did not finish.")
 		}
-		if r.URL.Path == "/settings" {
+		if r.URL.Path == "/" {
 			return http.ErrUseLastResponse
 		}
 		if r.URL.Host == studio.Host {
@@ -245,7 +245,7 @@ func (f *botPaired) connectApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if location := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || location != "/settings?section=connections" {
+	if location := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || location != "/#/settings?section=connections" {
 		t.Fatalf("The manifest flow ended with HTTP %d at %q.", res.StatusCode, location)
 	}
 	accounts := botAccounts(t, f.connections)
@@ -983,8 +983,13 @@ func (f *botPaired) checkCallback(t *testing.T, path string, query url.Values, s
 	}
 	defer r.Body.Close()
 	redirect, err := r.Location()
-	if err != nil || r.StatusCode != http.StatusSeeOther || redirect.Query().Get("github_app_error") != sentence {
-		t.Fatalf("The callback returned HTTP %d with redirect %v, want %q.", r.StatusCode, redirect, sentence)
+	if err != nil || r.StatusCode != http.StatusSeeOther {
+		t.Fatalf("The callback returned HTTP %d with redirect %v and error %v.", r.StatusCode, redirect, err)
+	}
+	// The interface reads its route and its query from the fragment.
+	screen, err := url.Parse(redirect.Fragment)
+	if err != nil || screen.Path != "/settings" || screen.Query().Get("github_app_error") != sentence {
+		t.Fatalf("The callback returned to %v, want %q.", redirect, sentence)
 	}
 }
 

@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# This suite builds the site and runtime images from a copy with decoy credentials.
+# This suite builds the web server's image from a copy with decoy credentials.
 set -u -o pipefail
 export LC_ALL=C
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-node=node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216
 caddy=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 work=$(mktemp -d) || exit 1
 project=lgtm-s2w-${work##*.}
 project=${project,,}
-site_image=$project:site
 web_image=$project:web
 snapshot=$work/checkout
 export BUILDX_CONFIG=$work/buildx
-dockerfile=deploy/website.Dockerfile
+dockerfile=deploy/web.Dockerfile
 sentinel=''
 built=0
 passed=0
@@ -24,7 +22,7 @@ cleanup() {
     docker rm -fv "$project-site" "$project-hardening" "$project-scan" "$project-rules" "$project-tools" \
         "$project-server" "$project-relay" >/dev/null 2>&1 || true
     docker network rm "$project-net" >/dev/null 2>&1 || true
-    docker image rm "$web_image" "$site_image" >/dev/null 2>&1 || true
+    docker image rm "$web_image" >/dev/null 2>&1 || true
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -72,9 +70,8 @@ build_images() {
         printf '%s\n' "$value" >"$snapshot/$path"
     done
 
-    docker build --target site --tag "$site_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/site.log" 2>&1 &&
-        docker build --tag "$web_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/build.log" 2>&1 &&
-        docker image inspect "$site_image" "$web_image" |
+    docker build --tag "$web_image" --file "$snapshot/$dockerfile" "$snapshot" >"$work/build.log" 2>&1 &&
+        docker image inspect "$web_image" |
         jq -e 'all(.[]; (.Config.Volumes // {}) | length == 0)' >/dev/null
 }
 
@@ -83,7 +80,7 @@ request() {
         --write-out '%{http_code}' "$site_url$1"
 }
 
-# The web server asks the server whether the website is open before it serves a page. The
+# The web server asks the server whether browser access is open before it passes a call on. The
 # stand-in checks the voice handshake and leaves ordinary contract calls unanswered.
 start_upstream() {
     docker network inspect "$project-net" >/dev/null 2>&1 && return 0
@@ -121,40 +118,20 @@ start_site() {
 web_image_bases_are_pinned() {
     local bases
     bases=$(awk 'toupper($1) == "FROM" { print $2, tolower($3), $4 }' "$root/$dockerfile") || return 1
-    [[ $bases == "$node as site"$'\n'"$caddy as runtime" ]]
+    [[ $bases == "$caddy as runtime" ]]
 }
 
 web_image_context_is_allow_listed() {
     diff -u <(sed -E '/^[[:space:]]*(#|$)/d' "$root/$dockerfile.dockerignore") - <<'ALLOW_LIST'
 *
-!package.json
-!pnpm-lock.yaml
-!pnpm-workspace.yaml
-!tsconfig.base.json
-!src/client/ui/**
-!src/contracts/**
-!src/mock-server/**
-!src/server/internal/workflow/build-loop.json
-!third_party/inter/**
-!third_party/jetbrains-mono/**
-!third_party/codemirror/**
 !deploy/Caddyfile
 !deploy/web-start.sh
-**/node_modules
-**/dist
-**/.cert
 ALLOW_LIST
 }
 
 web_image_leaves_out_state() {
     ((built)) || return 1
-    local files statuses layer
-    files=$(docker run --rm --name "$project-scan" --network none --entrypoint sh "$site_image" -ec '
-        find / -xdev \( -name "$1" -o -path "*/.cert/*" -o -path "*/deploy/.env" \) -print
-        test -s /repo/src/client/ui/dist/index.html
-    ' _ "$sentinel") || return 1
-    [[ -z $files ]] || { printf '  A decoy file reached the site stage.\n'; return 1; }
-
+    local statuses layer
     # Docker can store compressed layers. Scan both the saved metadata and each decoded layer.
     docker save "$web_image" -o "$work/image.tar" || return 1
     grep -aFf "$work/markers" "$work/image.tar" >/dev/null
@@ -169,21 +146,10 @@ web_image_leaves_out_state() {
     done <<<"$layers"
 }
 
-web_image_serves_the_built_site() {
+web_image_serves_no_website() {
     ((built)) || return 1
-    start_site "$project-site" --network-alias web && [[ $(request /) == 200 ]] &&
-        grep -Fq 'id="app"' "$work/body" && grep -Eq '<script([[:space:]]|>)' "$work/body" || return 1
-    local asset
-    local -a assets=()
-    mapfile -d '' -t assets < <(grep -Pizo \
-        "[[:space:]](?:src|href)[[:space:]]*=[[:space:]]*\K(?:\"/[^\"\r\n]*\"|'/[^'\r\n]*'|/[^[:space:]<>]+)" "$work/body")
-    ((${#assets[@]} > 0)) || return 1
-    for asset in "${assets[@]}"; do
-        case $asset in
-            \"*\" | \'*\') asset=${asset:1:-1} ;;
-        esac
-        [[ $(request "$asset") == 200 ]] || { printf '  Asset did not return 200. %s\n' "$asset"; return 1; }
-    done
+    start_site "$project-site" --network-alias web && [[ $(request /) == 404 && $(request /index.html) == 404 ]] &&
+        docker run --rm --name "$project-scan" --network none --entrypoint sh "$web_image" -c '[ ! -e /srv/site ]'
 }
 
 voice_handshake() {
@@ -202,45 +168,6 @@ web_relay_preserves_voice_upgrade() {
     ((built)) && start_site "$project-relay" -e LGTM_WEBSITE_RELAY=1 && web_image_preserves_voice_upgrade
 }
 
-web_image_fixes_the_server_address() {
-    ((built)) && [[ -n $site_url ]] || return 1
-    (cd "$root" && node - "$site_url") <<'NODE'
-const assert = require('node:assert/strict');
-const { chromium, expect } = require('@playwright/test');
-
-async function checkServedSite() {
-    const site = new URL(process.argv[2]);
-    const getServer = new URL('/lgtm.v1.SessionService/GetServer', site).href;
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage();
-        let requestedOwnServer = false;
-        page.on('request', request => {
-            if (request.method() === 'POST' && request.url() === getServer) {
-                requestedOwnServer = true;
-            }
-        });
-        await page.goto(site.href, { timeout: 10_000 });
-        const address = page.getByRole('textbox', { name: 'Server address' });
-        const unavailable = page.getByRole('alert').filter({
-            hasText: `No LGTM Studio server answers at ${site.host}.`,
-        });
-        await expect(unavailable.or(address)).toBeVisible({ timeout: 10_000 });
-        assert.equal(await address.count(), 0, 'The served website asks for a server address.');
-        assert.ok(requestedOwnServer, 'The served website never sent GetServer to its own origin.');
-        await expect(unavailable).toBeVisible();
-    } finally {
-        await browser.close();
-    }
-}
-
-checkServedSite().catch(error => {
-    console.error(error.message);
-    process.exitCode = 1;
-});
-NODE
-}
-
 # The image starts through the launcher, which adds one HTTPS origin for each display port.
 web_image_carries_the_rules() {
     ((built)) || return 1
@@ -257,7 +184,7 @@ web_image_runs_unprivileged() {
     ((built)) || return 1
     start_site "$project-hardening" --user 10003:10003 --read-only --cap-drop ALL \
         --security-opt no-new-privileges:true --tmpfs /tmp &&
-        [[ $(request /) == 200 ]] && grep -Fq 'id="app"' "$work/body"
+        [[ $(request /) == 404 ]]
 }
 
 web_image_has_no_build_tools() {
@@ -271,16 +198,15 @@ check web_image_context_is_allow_listed
 if build_images; then
     built=1
 else
-    printf '  The site or runtime image could not be prepared.\n' >&2
-    for log in "$work/site.log" "$work/build.log"; do
+    printf '  The image could not be prepared.\n' >&2
+    for log in "$work/build.log"; do
         [[ ! -f $log ]] || tail -n 18 "$log" >&2
     done
 fi
 check web_image_leaves_out_state
-check web_image_serves_the_built_site
+check web_image_serves_no_website
 check web_image_preserves_voice_upgrade
 check web_relay_preserves_voice_upgrade
-check web_image_fixes_the_server_address
 check web_image_carries_the_rules
 check web_image_runs_unprivileged
 check web_image_has_no_build_tools

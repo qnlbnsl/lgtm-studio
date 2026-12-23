@@ -387,11 +387,9 @@ check_c1() {
     "$up_file" >/dev/null 2>&1 || fail "$up_file could not start the stack."
     configure_web
     await_server || fail "The website address did not answer with the Go server."
-    page=$(curl -q --silent --fail --noproxy '*' --max-time 5 "$web_url/") ||
-        fail "The loopback address did not serve the website."
-    [[ $page == *'id="app"'* && $page == *'<script'* ]] ||
-        fail "The loopback address returned no website entry point."
-    printf '%s\n' "One command started the stack and opened the website on loopback."
+    page=$(curl -q --silent --noproxy '*' --max-time 5 --output /dev/null --write-out '%{http_code}' "$web_url/") &&
+        [[ $page == 404 ]] || fail "The loopback address served a page of its own."
+    printf '%s\n' "One command started the stack and answered on loopback without a website."
 }
 
 check_c2() {

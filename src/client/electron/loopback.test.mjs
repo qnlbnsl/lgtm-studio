@@ -233,6 +233,8 @@ test('the packaged interface answers itself, and a secure server receives only i
     seen.push([req.url, req.headers.host, req.headers.origin]);
     res.writeHead(200, { 'set-cookie': '__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('server');
   });
+  let connections = 0;
+  site.on('secureConnection', () => { connections++; });
   site.on('upgrade', (req, socket) => { seen.push([req.url, req.headers.host, req.headers.origin]); socket.end('HTTP/1.1 101 Switching Protocols\r\n\r\n'); });
   site.listen(0, '127.0.0.1');
   await once(site, 'listening');
@@ -248,7 +250,6 @@ test('the packaged interface answers itself, and a secure server receives only i
   for (const path of ['/missing.js', '/internal/website-access', '/lgtm.link.v1.LinkService/Open', '/install/a/../../internal/secret', '/%2e%2e/key.pem']) {
     assert.equal((await call(origin + path)).status, 404, path);
   }
-  assert.equal((await call(origin + '/settings?section=connections&state=x')).headers.location, '/#/settings?section=connections&state=x');
   assert.deepEqual(seen, [], 'no interface path reaches the server');
 
   const reply = await call(origin + '/lgtm.v1.SessionService/SignIn', { method: 'POST', body: '{}', headers: { origin } });
@@ -266,6 +267,9 @@ test('the packaged interface answers itself, and a secure server receives only i
   assert.match(String((await once(socket, 'data'))[0]), /^HTTP\/1\.1 101 /);
   assert.deepEqual(seen.at(-1), ['/lgtm.v1.Voice/Call', target.host, target.origin]);
 
+  // Calls share a verified connection instead of a handshake each.
+  assert.ok(connections <= 2, connections + ' connections');
+
   // A certificate that nobody vouches for gets no request, and so no cookie and no password.
   const before = seen.length;
   for (const trust of [undefined, () => false, () => Promise.reject(Error('unreadable'))]) {
@@ -276,4 +280,35 @@ test('the packaged interface answers itself, and a secure server receives only i
     await stranger.close();
   }
   assert.equal(seen.length, before);
+});
+
+test('a server under a path receives its calls there while the interface stays at the root', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-path-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'index.html'), 'packaged interface');
+  const seen = [];
+  const site = await server((req, res) => { seen.push(req.url); res.end('server'); });
+  site.on('upgrade', (req, socket) => { seen.push(req.url); socket.end('HTTP/1.1 101 Switching Protocols\r\n\r\n'); });
+  t.after(() => site.close());
+  const target = new URL(`http://localhost:${site.address().port}/lgtm/`);
+  const bridge = openLoopback(target, { root });
+  t.after(() => bridge.close());
+  const page = await bridge.local(target.href);
+  assert.equal(new URL(page).pathname, '/');
+  assert.equal(await bridge.local(target.href + 'github/app/created?code=c'), page + 'github/app/created?code=c');
+  assert.equal((await call(page)).text, 'packaged interface');
+  assert.equal((await call(page + 'lgtm.v1.SessionService/GetServer', { method: 'POST' })).text, 'server');
+
+  const upgrade = async path => {
+    const socket = connect(new URL(page).port, '127.0.0.1');
+    socket.on('error', () => {});
+    socket.write(`GET ${path} HTTP/1.1\r\nHost: ${new URL(page).host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`);
+    let text = '';
+    socket.on('data', chunk => { text += chunk; });
+    await once(socket, 'close');
+    return text.slice(0, 12);
+  };
+  assert.equal(await upgrade('/lgtm.v1.Voice/Call'), 'HTTP/1.1 101');
+  assert.equal(await upgrade('/internal/website-access'), '');
+  assert.deepEqual(seen, ['/lgtm/lgtm.v1.SessionService/GetServer', '/lgtm/lgtm.v1.Voice/Call']);
 });

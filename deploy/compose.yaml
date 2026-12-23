@@ -236,7 +236,7 @@ services:
   web:
     build:
       context: ..
-      dockerfile: deploy/website.Dockerfile
+      dockerfile: deploy/web.Dockerfile
       target: runtime
     image: lgtm-web:${LGTM_IMAGE_TAG:-local}
     user: "10003:10003"

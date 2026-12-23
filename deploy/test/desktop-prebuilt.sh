@@ -60,7 +60,9 @@ for tool in git curl wget; do
     printf '#!/bin/sh\necho forbidden >> "$LOG"\nexit 92\n' > "$root/$tool"
 done
 chmod +x "$root"/{docker,git,curl,wget}
-stage() { bash deploy/stage-desktop.sh "$1" release-1 editor-2; }
+mkdir "$root/interface"
+echo interface > "$root/interface/index.html"
+stage() { bash deploy/stage-desktop.sh "$1" release-1 editor-2 "$root/interface"; }
 launch() {
     bash "$1/src/client/electron/single-node.sh" "$data" "$1/deploy" || return
     # The desktop checks the server between the two steps, so the first one never enrolls.
@@ -79,7 +81,9 @@ for module in src/client/electron/*.mjs; do
     fi
 done
 reject stage "$app"
-reject bash deploy/stage-desktop.sh "$root/bad" '../invalid' editor-2
+reject bash deploy/stage-desktop.sh "$root/bad" '../invalid' editor-2 "$root/interface"
+reject bash deploy/stage-desktop.sh "$root/bare-interface" release-1 editor-2 "$root"
+cmp "$root/interface/index.html" "$app/resources/web/index.html"
 [[ ! -e "$app/deploy/.state" && ! -e "$app/src/client/electron/local.json" ]]
 if [[ -n ${COMPOSE_BIN:-} ]]; then
     (cd "$app/deploy" && "$COMPOSE_BIN" -f compose.yaml -f compose.desktop.yaml \

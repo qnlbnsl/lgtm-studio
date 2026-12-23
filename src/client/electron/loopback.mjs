@@ -29,9 +29,15 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 export function openLoopback(target, { root, trust } = {}) {
   const secure = target.protocol === 'https:', usualPort = secure ? 443 : 80;
   const website = Number(target.port) || usualPort;
+  // A proxy can serve the service under a path. The interface is at / here, so the path goes back on.
+  const folder = root ? target.pathname.replace(/\/+$/, '') : '';
+  const serverPath = (port, path) => port === website ? folder + path : path;
   const host = target.hostname.replace(/^\[|\]$/g, '');
   // A connection per call: a kept connection that the server has closed would fail the next call.
-  const agent = new Agent();
+  // An idle connection closes here long before a server or a proxy would close it.
+  const agent = new Agent(secure ? { keepAlive: true, timeout: 30000 } : {});
+  // The agent keeps a verified connection for the next call. It takes the socket from the callback only.
+  if (secure) agent.createConnection = ({ port }, done) => { dial(port, done); };
   const ports = new Map(), real = new Map(), tunnels = new Set();
   let closed = false;
   const realOrigin = port => new URL(`${target.protocol}//${target.hostname}:${port}`).origin;
@@ -75,7 +81,8 @@ export function openLoopback(target, { root, trust } = {}) {
     const port = Number(url.port) || usualPort;
     if (closed || url.protocol !== target.protocol || url.hostname !== target.hostname || (secure && port !== website)) return;
     const { origin } = await listen(port);
-    return origin + url.pathname + url.search + url.hash;
+    const inside = folder && port === website && (url.pathname + '/').startsWith(folder + '/');
+    return origin + (inside ? url.pathname.slice(folder.length) || '/' : url.pathname) + url.search + url.hash;
   }
 
   function toServer(req, port, upgrade) {
@@ -127,8 +134,7 @@ export function openLoopback(target, { root, trust } = {}) {
       serveInterface(root, path, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
       return;
     }
-    const out = request({ host, port, method: req.method, path: req.url, headers: toServer(req, port, false),
-      ...(secure ? { createConnection: (_options, done) => { dial(port, done); } } : { agent }) });
+    const out = request({ host, port, method: req.method, path: serverPath(port, req.url), headers: toServer(req, port, false), agent });
     out.on('response', async answer => {
       const head = [];
       for (let i = 0; i < answer.rawHeaders.length; i += 2) {
@@ -153,7 +159,7 @@ export function openLoopback(target, { root, trust } = {}) {
   }
 
   function tunnel(port, req, socket, head) {
-    if (!own(req)) { socket.destroy(); return; }
+    if (!own(req) || (root && port === website && !servicePath(req.url))) { socket.destroy(); return; }
     const end = () => { tunnels.delete(end); up?.destroy(); socket.destroy(); };
     let up;
     tunnels.add(end);
@@ -162,7 +168,7 @@ export function openLoopback(target, { root, trust } = {}) {
       if (error || socket.destroyed) return end();
       up.on('error', end).on('close', end);
       const sent = toServer(req, port, true);
-      let text = `${req.method} ${req.url} HTTP/1.1\r\n`;
+      let text = `${req.method} ${serverPath(port, req.url)} HTTP/1.1\r\n`;
       for (let i = 0; i < sent.length; i += 2) text += `${sent[i]}: ${sent[i + 1]}\r\n`;
       up.write(text + '\r\n');
       if (head.length) up.write(head);

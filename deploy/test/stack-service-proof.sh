@@ -200,7 +200,7 @@ printf 'records: %s\n' "$records"
 
 step 'update with rebuilt images'
 read -r -a old_images <<<"$(image_ids)"
-for file in server.Dockerfile website.Dockerfile; do
+for file in server.Dockerfile web.Dockerfile; do
     printf '\nLABEL dev.lgtmstudio.move-proof="%s"\n' "$name" >>"$copy/deploy/$file" || exit 1
 done
 bash "$copy/deploy/stack-service.sh" update || fail 'The update failed.'

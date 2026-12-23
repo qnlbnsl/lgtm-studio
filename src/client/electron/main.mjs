@@ -284,7 +284,6 @@ async function start() {
     contents.on('will-prevent-unload', event => { if (stopping.signal.aborted) event.preventDefault(); });
   });
   await ses.clearCache();
-  limitLocalCookie(ses.webRequest, settings.url);
   let verifyLocal;
   loading = await openLaunch();
   tray.track(loading);
@@ -293,6 +292,7 @@ async function start() {
     progress('Preparing local services');
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
+      await openInterface(certificate => verifyLocal({ data: certificate.toString() }));
     } else {
       // Enrollment reads the server's revision through the window's own certificate rule.
       trustOwnCertificate(ses);
@@ -303,6 +303,7 @@ async function start() {
   stopping.signal.throwIfAborted();
   if (verifyLocal || settings.role === 'viewer') trustOwnCertificate(ses, verifyLocal);
   attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia, origin => loopback?.shown(origin) ?? origin);
+  limitLocalCookie(ses.webRequest, settings.url);
   // The server names its own host in what it hands the page. Those requests go to its loopback ports.
   loopback?.route(ses);
   ready = true;
@@ -310,18 +311,25 @@ async function start() {
   createWindow(false, loading.isDestroyed() ? undefined : loading);
 }
 
+/**
+ * The packaged interface opens from a loopback address and reaches the configured server from there.
+ * So does a website at a plain HTTP network address, because Chromium offers the microphone there.
+ * The runner still joins the server at its own address.
+ */
+async function openInterface(trust) {
+  root = await packagedInterface(settings.resources, app.isPackaged || settings.profile === 'compose');
+  if (!root && !needsLoopback(settings.url)) return;
+  loopback = openLoopback(settings.url, { root, trust });
+  Object.assign(settings, { server: settings.url, url: new URL(await loopback.local(settings.url.href)) });
+}
+
 async function launch() {
   if (!app.requestSingleInstanceLock()) return app.exit(0);
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
-    // The packaged interface opens from a loopback address and reaches the configured server from
-    // there. So does a website at a plain HTTP network address, because Chromium offers the
-    // microphone there. The runner still joins the server at its own address.
-    root = await packagedInterface(settings.resources, app.isPackaged);
-    if (['client', 'dedicated'].includes(settings.profile) && (root || needsLoopback(settings.url))) {
-      loopback = openLoopback(settings.url, { root, trust: certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate });
-      settings = { ...settings, server: settings.url, url: new URL(await loopback.local(settings.url.href)) };
-    }
+    if (['client', 'dedicated'].includes(settings.profile)) {
+      await openInterface(certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate);
+    } else if (settings.profile === 'local') root = await packagedInterface(settings.resources, app.isPackaged);
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     await app.whenReady();
     app.dock?.setIcon(icon);

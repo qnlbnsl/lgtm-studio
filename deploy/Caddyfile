@@ -1,5 +1,5 @@
-# The web server rules of the stack. Caddy serves the built website as static files and passes
-# the contract's calls on to the server over cleartext HTTP/2 (h2c), so the browser sees one address.
+# The web server rules of the stack. Caddy passes the contract's calls on to the server over
+# cleartext HTTP/2 (h2c). It serves no website, because the desktop carries the interface.
 # No access log is written, because requests carry the session cookie.
 {
 	admin off
@@ -13,7 +13,7 @@
 	}
 }
 
-# The rules of the website and the server, for a request whose host name is served.
+# The rules of the server, for a request whose host name is served.
 (app) {
 	# The machine's link streams may stay silent for ten minutes. Other requests keep Caddy's
 	# default body limit of one minute.
@@ -68,15 +68,7 @@
 				}
 			}
 
-			# The App callback returns to the static website's Connections screen.
-			@connections_return {
-				path /settings
-				query section=connections
-			}
-			redir @connections_return "/#/settings?{http.request.uri.query}"
-
-			root * /srv/site
-			file_server
+			respond 404
 		}
 	}
 }

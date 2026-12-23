@@ -43,24 +43,16 @@ export const servicePath = path => publicPath(path) || path === '/mcp' || /^\/lg
   /^\/github\/app\/(created|installed|authorized)$/.test(path);
 
 /**
- * The folder of the packaged interface. An unpackaged desktop without one opens the website that the
- * server or the development server gives, so an edit reloads.
+ * The folder of the packaged interface. Without one, a checkout opens the address of a development
+ * server, so an edit reloads.
  */
-export async function packagedInterface(resources, packaged) {
-  if (!packaged && !await asset(await realpath(join(resources, 'web')).catch(() => '/nonexistent'), '/')) return;
+export async function packagedInterface(resources, required) {
+  if (!required && !await asset(await realpath(join(resources, 'web')).catch(() => '/nonexistent'), '/')) return;
   return bundle(resources, 'web');
 }
 
-/** Answers a path of the interface: the return from GitHub, a file of the bundle, or 404. */
+/** Answers a path of the interface with a file of the bundle, or 404. */
 export async function serveInterface(root, path, req, res) {
-  if (path === '/settings') {
-    const query = new URL(req.url, 'http://studio.invalid').searchParams;
-    if (query.get('section') === 'connections') return res.writeHead(302, { location: '/#/settings?' + query }).end();
-  }
-  await serve(root, path, req, res);
-}
-
-async function serve(root, path, req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.writeHead(405, { allow: 'GET, HEAD' }).end();
   }
@@ -281,7 +273,7 @@ export async function startHosting({ resources, serverURL, webPort = 0, ready = 
   const web = await listen(webPort, port, website.bind(null, webRoot, backend, authorize),
     voice.bind(null, backend, authorize));
   try {
-    const editor = await listen(0, port, serve.bind(null, editorRoot));
+    const editor = await listen(0, port, serveInterface.bind(null, editorRoot));
     let closing;
     return {
       url: web.url,

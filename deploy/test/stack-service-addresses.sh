@@ -92,11 +92,11 @@ the_printed_links_name_network_addresses_outside_docker_bridges() {
     local out
     published=0.0.0.0:8790 state=$work/state
     out=$(print_addresses 2>&1) || return 1
-    [[ $(grep -c '^the website is at ' <<<"$out") == 4 ]] &&
-        grep -qx 'the website is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
-        grep -qx 'the website is at http://192.0.2.4:8790/' <<<"$out" &&
-        grep -qx 'the website is at http://198.51.100.5:8790/' <<<"$out" &&
-        grep -qx 'the website is at http://192.0.2.8:8790/' <<<"$out"
+    [[ $(grep -c '^the server is at ' <<<"$out") == 4 ]] &&
+        grep -qx 'the server is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
+        grep -qx 'the server is at http://192.0.2.4:8790/' <<<"$out" &&
+        grep -qx 'the server is at http://198.51.100.5:8790/' <<<"$out" &&
+        grep -qx 'the server is at http://192.0.2.8:8790/' <<<"$out"
 }
 
 the_printed_links_use_loopback_if_interface_names_are_unavailable() (
@@ -111,8 +111,8 @@ the_printed_links_use_loopback_if_interface_names_are_unavailable() (
     local out
     published=0.0.0.0:8790 state=$work/state
     out=$(print_addresses 2>&1) || return 1
-    [[ $(grep -c '^the website is at ' <<<"$out") == 1 ]] &&
-        grep -qx 'the website is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
+    [[ $(grep -c '^the server is at ' <<<"$out") == 1 ]] &&
+        grep -qx 'the server is at http://127.0.0.1:8790/ and https://127.0.0.1:8791/' <<<"$out" &&
         grep -q 'The ip command is needed' <<<"$out"
 )
 

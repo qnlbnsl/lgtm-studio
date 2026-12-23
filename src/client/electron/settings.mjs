@@ -70,7 +70,10 @@ export function readSettings({ here, userData, resources, packaged = false, env 
     if (packaged && !existsSync(join(here, 'single-node.sh'))) {
       throw new Error('This profile uses Docker Compose. Open it with the development launcher or configure the dedicated website. Its saved data has been preserved.');
     }
-    return { profile, role: 'single', url: desktopURL(), data: legacy, runnerDir: join(legacy, 'runner'),
+    // A staged app carries the interface, and a checkout builds it into the profile.
+    const staged = join(here, '../../..');
+    return { profile, role: 'single', url: desktopURL(), data: legacy,
+      resources: existsSync(join(staged, 'deploy/desktop.images')) ? join(staged, 'resources') : legacy, runnerDir: join(legacy, 'runner'),
       passwordFile: join(legacy, 'website.password') };
   }
   if (profile !== 'local') throw new Error('Choose the local, client, dedicated or compose desktop profile.');

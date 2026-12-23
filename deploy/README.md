@@ -11,14 +11,14 @@ In **Machines**, select **Add runner**, **This computer**, and **Keep SQLite**.
 Select a private address on a trusted network.
 Confirm **Enable runner access** to open port 18879 on that address.
 The listener uses Transport Layer Security (TLS) for every remote runner connection and installer download.
-The website stays on the local computer.
+The interface stays on the local computer.
 The desktop and its own runner can still connect over loopback.
 These settings leave dedicated servers and their proxies unchanged.
 
 The installation creates a certificate for the selected address.
 The command from **Machines** supplies the public certificate and a fingerprint of its key to curl.
 Every download must match the certificate, the host, the key fingerprint and the expected checksum.
-Copy the command directly from the local website.
+Copy the command directly from the local Studio window.
 Do not bypass a failed check or add the certificate to the system trust store.
 The invitation pins the same public key for enrollment, account synchronization and subsequent connections.
 A runner from the earlier unencrypted preview needs a new enrollment.
@@ -70,7 +70,7 @@ machine, so commit the workflow files before testing them there.
 | [Runner tests](../.github/workflows/runner-tests.yml) | It runs the Go runner test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
-| [Website checks and build](../.github/workflows/website.yml) | It checks the website and mock server types, verifies the text catalog, and uploads the built website. |
+| [Website checks and build](../.github/workflows/website.yml) | It checks the types of the interface and the mock server, verifies the text catalog, and uploads the built interface. |
 | [Website browser tests](../.github/workflows/website-browser.yml) | It runs the desktop and phone Playwright projects as separate matrix jobs. Each job uploads its test report and any test output. |
 | [Paired server and runner checks](../.github/workflows/paired-tests.yml) | It runs the paired Go and browser checks with disposable PostgreSQL. Choose `link` to run just the Actions checks across the runner-server link. |
 | [Deployment script checks](../.github/workflows/deploy-checks.yml) | It checks the installer, runner provisioning, Docker Compose model, workflow folder, startup, test ports and recovery policy with disposable fixtures. |
@@ -98,7 +98,7 @@ counts from the reports. GitHub keeps the uploads on the run page.
 On Linux, `deploy/stack-service.sh` runs the stack as the systemd user service
 `lgtm-stack.service`. The service starts the stack when the computer starts,
 and it retries a start that failed. Docker restarts a container that stopped
-on its own. The everyday stack serves the website over Hypertext Transfer
+on its own. The everyday stack answers over Hypertext Transfer
 Protocol (HTTP) on the loopback port 8790 and over HTTP Secure (HTTPS) on the
 loopback port 8791. The old service keeps the ports 8787 and 8788.
 
@@ -120,8 +120,8 @@ deploy/stack-service.sh runner
 - **install**: The first run writes the settings file `stack.env` in the data
   folder and stops. Set `LGTM_WEB_PASSWORD` in that file with a text editor,
   and run the command again. It builds the images, installs and starts the
-  service, and prints the website's addresses.
-- **update**: It builds new server and website images while the old stack
+  service, and prints the server's addresses.
+- **update**: It builds new server and web server images while the old stack
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
   sign-in stays. A managed runner gets its update from the server when
@@ -250,10 +250,10 @@ Protocol Secure (HTTPS) on separate loopback ports.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter on the website. The server refuses to start with an empty password. |
+| `LGTM_WEB_PASSWORD` | The value is empty. | This is the password you enter in Studio. The server refuses to start with an empty password. |
 | `LGTM_WEB_PORT` | The port is 8787. | This sets the published HTTP port. Enter one number from 1 to 65535. Choose another port if the old engine already uses 8787. |
 | `LGTM_WEB_HTTPS_PORT` | The port is 8788. | This sets the published HTTPS port. Enter one number from 1 to 65535. Choose a port different from the HTTP port. |
-| `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The website accepts its host name, and the server accepts its origin. See [Reach the website from a phone](#reach-the-website-from-a-phone). |
+| `LGTM_WEB_PUBLIC_ORIGIN` | The value is empty. | This is the public HTTPS origin of a proxy on the same computer, such as `https://studio.example.net`. The web server accepts its host name, and the server accepts its origin. See [Reach the server through a proxy](#reach-the-server-through-a-proxy). |
 
 ## Replace the build loop with workflow files
 
@@ -306,25 +306,23 @@ After startup it prints `postgres and openbao are healthy`. It then prints
 the HTTPS address, the path to the copied root certificate, and the HTTP
 address.
 
-Open the HTTPS address in your browser. The default is
-`https://127.0.0.1:8788/`. If your browser runs on another computer, follow
-the steps to [reach the stack from another computer](#reach-the-stack-from-another-computer).
-On the first visit, the browser warns that it does not trust the local
-certificate authority. Chrome shows `Your connection is not private` and
-`NET::ERR_CERT_AUTHORITY_INVALID`. If your browser lets you continue past the
-warning, the site uses HTTP/2, version 2 of HTTP. Enter the configured password
-to sign in.
+The stack serves no website. The desktop carries the interface and connects to
+one of these addresses. A browser that opens an address gets status 404.
+Choose **Connect** on the desktop, enter the address and sign in with the
+configured password. If the desktop runs on another computer, follow the steps
+to [reach the stack from another computer](#reach-the-stack-from-another-computer).
 
 ## Trust the local root certificate once
 
-Trusting the root is optional. It removes the certificate warning, including
-after the web server renews its own certificate. Your browser then trusts
-website certificates this root signs for any name.
+The desktop refuses a certificate that its computer does not trust. The HTTPS
+address uses a certificate of the stack's own local authority. Trust that
+authority once, or connect to the HTTP address on the same computer. A trusted
+root can sign a certificate for any name.
 
 Use the `web-root.crt` file at the path printed by the launcher. Its default
-location is `deploy/.state/web-root.crt`. If you browse from another computer,
-run this copy command there first. Replace `stack-host` with the host name
-you use for Secure Shell (SSH). Replace `stack-checkout` with the path to
+location is `deploy/.state/web-root.crt`. If the desktop runs on another
+computer, run this copy command there first. Replace `stack-host` with the host
+name you use for Secure Shell (SSH). Replace `stack-checkout` with the path to
 the checkout on that host. If you set a custom state directory, use the
 certificate path the launcher printed.
 
@@ -332,30 +330,17 @@ certificate path the launcher printed.
 scp stack-host:stack-checkout/deploy/.state/web-root.crt .
 ```
 
-Apply trust on the computer that runs the browser.
-
 On macOS, run this command from the folder containing `web-root.crt` to trust
-it for websites in your login keychain. You can also add it to the login
-keychain in Keychain Access and set its website trust to **Always Trust**.
+it in your login keychain.
 
 ```bash
 security add-trusted-cert -r trustRoot -p ssl \
   -k "$HOME/Library/Keychains/login.keychain-db" web-root.crt
 ```
 
-For Chrome on Linux, use `certutil` from Network Security Services (NSS).
-Install `libnss3-tools` on Debian or Ubuntu. Install `nss-tools` on Fedora.
-Run this command from the folder containing `web-root.crt`. Use
-`$HOME/.pki/nssdb` instead if your browser uses the older database location.
-
-```bash
-certutil -d "sql:$HOME/.local/share/pki/nssdb" -A -t 'C,,' \
-  -n lgtm-loopback -i web-root.crt
-```
-
-In Firefox, open **Settings**, then **Privacy & Security**. Under
-**Certificates**, open **View Certificates** and select **Authorities**.
-Import `web-root.crt` and choose to trust it to identify websites.
+On Linux, add the file to the certificate authorities of the system. On Debian
+or Ubuntu, copy it to `/usr/local/share/ca-certificates/lgtm-stack.crt` and run
+`update-ca-certificates` as an administrator. Restart the desktop afterwards.
 
 ## Installing the runner
 
@@ -697,7 +682,7 @@ token as an argument exposes it in the process list while the command runs.
 
 Edit `LGTM_WEB_PASSWORD` in `deploy/.env`. Run `unset LGTM_WEB_PASSWORD`
 in the shell so the file supplies the replacement. Run `deploy/up.sh` again
-to apply the change. The change ends all existing website sessions. Sign in
+to apply the change. The change ends all existing sessions. Sign in
 again with the replacement password.
 
 ## Remove the password
@@ -712,26 +697,26 @@ again before setting a password.
 
 ## Reach the stack from another computer
 
-The stack publishes the website on loopback by default. Pass `--lan` to
+The stack publishes its ports on loopback by default. Pass `--lan` to
 `deploy/stack-service.sh install`, `deploy/stack-service.sh update` or
 `deploy/up.sh`, or set `LGTM_WEB_ADDRESS=0.0.0.0` in the environment or in
-`stack.env`, to publish both website ports and the plain display ports on
+`stack.env`, to publish both server ports and the plain display ports on
 every Internet Protocol version 4 (IPv4) address. The standalone launcher saves
 the address in `deploy/stack.env`, and the installed service uses `stack.env`
 in its data folder. Use `--loopback` to save the loopback address again.
 
-Open one of the website addresses listed by the launcher from another
-computer on the network, or use the stack computer's host name.
-Port 8790 is the everyday stack's website port. If your `stack.env` sets
+Connect the desktop to one of the addresses listed by the launcher, or use the
+stack computer's host name.
+Port 8790 is the everyday stack's HTTP port. If your `stack.env` sets
 another `LGTM_WEB_PORT`, use that number. The
-website answers every host name over plain HTTP. The server accepts a page
-whose origin names the host that the request was sent to, and it sends the
-session cookie without the secure attribute. "Add a machine" on that page
+stack answers every host name over plain HTTP. The server accepts a request
+whose origin names the host that it was sent to, and it sends the
+session cookie without the secure attribute. "Add a machine" there
 gives a join token for that address, and the machine connects there over
 plain HTTP. The previews, the codebase map and the mockups open in frames on
 the plain display ports `LGTM_DISPLAY_PLAIN_PORTS`, 8830 to 8849 by default,
 at the host of the page. The stack publishes them on the same address as the
-website, so another computer reaches them too. A page over HTTPS keeps its
+server, so another computer reaches them too. A page over HTTPS keeps its
 frames on the HTTPS display ports, which stay on the loopback address.
 
 Without that setting, forward both loopback ports with SSH. Replace `stack-host`
@@ -742,18 +727,16 @@ ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 stack-host
 ```
 
 If you changed either port, use its configured number at both ends of its
-forward. The server checks the browser's origin against the configured port.
-Open the forwarded HTTPS address in your browser. A phone cannot hold such a
-forward, so it reaches the website through a proxy, as the next section
-describes.
+forward. The server checks the origin against the configured port.
+Connect the desktop to the forwarded address.
 
-## Reach the website from a phone
+## Reach the server through a proxy
 
-A phone reaches the website under a public name, through an HTTPS proxy that
-you run on the computer of the stack. The stack still publishes its two ports
-on the loopback address only, and it never asks for a public certificate. The
-proxy ends the encryption toward the phone with a certificate that the phone
-trusts, and it forwards to one of the stack's loopback ports.
+A desktop or a machine elsewhere reaches the server under a public name,
+through an HTTPS proxy that you run on the computer of the stack. The stack
+still publishes its two ports on the loopback address only, and it never asks
+for a public certificate. The proxy ends the encryption with a certificate that
+the other computers trust, and it forwards to one of the stack's loopback ports.
 
 1. Choose the public name, such as `studio.example.net`, and point it at the
    computer of the stack. Give the proxy a certificate for that name.
@@ -769,7 +752,7 @@ trusts, and it forwards to one of the stack's loopback ports.
 4. Let the proxy forward the public name to the stack's plain loopback port,
    which is 8790 on the everyday stack. The proxy speaks cleartext HTTP/2
    (h2c) to that port, because a machine's link is a stream in both
-   directions, which HTTP/1.1 does not carry. The proxy keeps the browser's
+   directions, which HTTP/1.1 does not carry. The proxy keeps the
    `Host` header and passes a streamed answer on at once. With Caddy as the
    proxy, the site reads as follows.
 
@@ -801,11 +784,11 @@ trusts, and it forwards to one of the stack's loopback ports.
    instead. It then sends no server name, and it trusts the stack's local root
    certificate.
 
-5. Open `https://studio.example.net` on the phone, and sign in.
+5. Connect the desktop to `https://studio.example.net`, and sign in.
 
-Over HTTPS, the website answers the public name and the loopback names. It
+Over HTTPS, the stack answers the public name and the loopback names. It
 refuses every other host name with status 421. The server accepts the public origin beside
-the loopback origins, and it sends the browser the secure session cookie with
+the loopback origins, and it sends the secure session cookie with
 the strict same-site rule. A request from any other origin is refused. Keep
 the proxy on the same computer, because the stack's ports answer only there.
 

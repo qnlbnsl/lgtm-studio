@@ -243,7 +243,7 @@ test('a GitHub App is created in a window of its own and its answer reaches the 
     }
     if (req.url.startsWith('/github/app/')) {
       callbacks.push([req.url, req.headers.cookie]);
-      return res.writeHead(303, { location: '/settings?section=connections&github_app_error=none' }).end();
+      return res.writeHead(303, { location: '/#/settings?section=connections&github_app_error=none' }).end();
     }
     res.writeHead(404).end();
   }, false, '127.0.0.1', `<!doctype html><title>Studio</title><main id="app"><h1>Studio</h1></main>

@@ -112,8 +112,6 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 		case strings.HasPrefix(path, "/lgtm.v1."), path == "/github/app/created",
 			path == "/github/app/installed", path == "/github/app/authorized":
 			proxy.ServeHTTP(w, r)
-		case path == "/settings" && r.URL.Query().Get("section") == "connections":
-			http.Redirect(w, r, "/#"+r.URL.RequestURI(), http.StatusFound)
 		default:
 			files.ServeHTTP(w, r)
 		}
@@ -126,7 +124,7 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c",
 		`ip link set lo up && exec node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module -e "$1"`,
 		"paired-browser", script)
-	cmd.Dir = filepath.Dir(filepath.Dir(frontend))
+	cmd.Dir = filepath.Join(frontend, "../../..")
 	cmd.Env = append(os.Environ(), "LGTM_REAL_SERVER_SOCKET="+socket, "LGTM_REAL_SERVER_PORT="+target.Port(),
 		"LGTM_POOL_URL="+serverURL, "LGTM_REAL_SERVER_PASSWORD="+fixturePassword)
 	if pairedBrowsers != "" {

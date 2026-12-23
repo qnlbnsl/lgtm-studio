@@ -142,15 +142,14 @@ test('the browser proxy retains credentials, origin, status and separate cookies
   assert.equal(checks[0].cookie, undefined);
 });
 
-test('GitHub callbacks retain their query and the return redirect targets the bundled app', async t => {
+test('GitHub callbacks retain their query and return to a route of the bundled app', async t => {
   const { url } = await fixture(t, (req, res) => {
     assert.equal(req.url, '/github/app/installed?state=a%2Bb');
-    res.writeHead(303, { location: '/settings?section=connections&ok=1' }).end();
+    res.writeHead(303, { location: '/#/settings?section=connections&ok=1' }).end();
   });
   const callback = await read(url, '/github/app/installed?state=a%2Bb');
   assert.equal(callback.status, 303);
-  const back = await read(url, callback.headers.location);
-  assert.equal(back.headers.location, '/#/settings?section=connections&ok=1');
+  assert.equal(callback.headers.location, '/#/settings?section=connections&ok=1');
 });
 
 test('an open stream delivers data immediately and ends on cancellation or shutdown', { timeout: 5000 }, async t => {

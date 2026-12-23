@@ -77,11 +77,10 @@ extract() {
     container=''
 }
 mkdir "$static"
-extract web /srv/site web
 extract editor /srv/editor editor /usr/share/lgtm-editor-provenance editor-provenance
 extract server /usr/local/share/lgtm-runner runner-downloads
 [[ -z $(find "$static" ! -type d ! -type f -print -quit) ]] || fail 'Desktop assets must be regular files.'
-required "$static"/{web,editor}/index.html "$static"/editor/THIRD-PARTY-NOTICES.md \
+required "$static"/editor/index.html "$static"/editor/THIRD-PARTY-NOTICES.md \
     "$static"/editor-provenance/{OpenPencil-LICENSE,source.json,distribution.sha256,font-licences/*-OFL.txt} \
     "$runners"/{install-runner.sh,lgtm-runner.service,dev.lgtmstudio.runner.plist}
 cmp "$static/editor-provenance/OpenPencil-LICENSE" "$root/third_party/open-pencil/LICENSE"
@@ -142,7 +141,8 @@ smoke() (
     trap cleanup_stack EXIT
     ./server.sh start --confirm
     fetch() { curl --noproxy '*' -fsS --max-time 30 "http://127.0.0.1:$first/$1"; }
-    fetch '' | cmp - "$static/web/index.html"
+    fetch healthz
+    ! fetch '' >/dev/null 2>&1 || fail 'The server serves a website.'
     fetch install/lgtm-runner.sh >"$work/installer"
     installer_digest=$(sha256sum <"$work/installer")
     fetch "install/${installer_digest%% *}/lgtm-runner.sh" | cmp - "$work/installer"
@@ -154,6 +154,6 @@ smoke() (
 )
 smoke
 
-mv -- "$static"/{web,editor,editor-provenance,runner-downloads} "$assets/"
+mv -- "$static"/{editor,editor-provenance,runner-downloads} "$assets/"
 cp -- server-setup.md "$output/"
 mv -- "$work/$artifact" "$output/"

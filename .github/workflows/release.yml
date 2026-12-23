@@ -65,7 +65,10 @@ jobs:
           mkdir "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
           bash scripts/release/server.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
           node scripts/release/release.mjs stamp "$RUNNER_TEMP/server" server
-      - name: Test native desktop startup with the bundled website
+      - name: Build the interface that the desktop carries
+        shell: bash scripts/ci-shell.sh {0}
+        run: bash src/client/packaging/interface.sh "$RUNNER_TEMP/payload/web"
+      - name: Test native desktop startup with the bundled interface
         shell: bash scripts/ci-shell.sh {0}
         run: |
           STUDIO_TEST_WEB="$RUNNER_TEMP/payload/web" node --test src/client/electron/{native,hosting,settings,tray,work}.test.mjs

@@ -59,7 +59,7 @@ function exitDetail(code, signal) {
 const startupSteps = new Set([
   'checking the packaged desktop images', 'checking the PostgreSQL image', 'preparing PostgreSQL files', 'starting the PostgreSQL container',
   'connecting to PostgreSQL', 'preparing the OpenBao seal', 'starting OpenBao', 'initializing OpenBao',
-  'preparing the OpenPencil editor image', 'building missing Studio images', 'waiting for the local services to become healthy',
+  'preparing the OpenPencil editor image', 'building the interface', 'building missing Studio images', 'waiting for the local services to become healthy',
   'downloading the prebuilt OpenPencil editor', 'verifying and loading the OpenPencil editor',
   'starting the local runner',
 ]);
@@ -88,7 +88,7 @@ function prepareStack(here, data, signal, onProgress, ...action) {
       const stage = /^#\d+ \[(web|server|editor) (?:[\w.-]+ )?(\d{1,3})\/(\d{1,3})\]/.exec(line);
       if (!stage) return;
       const [, service, current, total] = stage;
-      const label = `${service === 'web' ? 'website' : service}: step ${current} of ${total}`;
+      const label = `${service === 'web' ? 'gateway' : service}: step ${current} of ${total}`;
       if (builds.get(service) === label) return;
       builds.set(service, label);
       onProgress('Building local images — ' + [...builds.values()].join(', '));

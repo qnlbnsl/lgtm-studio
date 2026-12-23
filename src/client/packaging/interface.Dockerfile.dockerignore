@@ -1,4 +1,4 @@
-# The build context of deploy/website.Dockerfile is an allow-list. The first line leaves out
+# The build context of interface.Dockerfile is an allow-list. The first line leaves out
 # everything, so the state folder, the settings file and any certificate never reach the build.
 *
 !package.json
@@ -12,8 +12,6 @@
 !third_party/inter/**
 !third_party/jetbrains-mono/**
 !third_party/codemirror/**
-!deploy/Caddyfile
-!deploy/web-start.sh
 **/node_modules
 **/dist
 **/.cert

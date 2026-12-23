@@ -56,7 +56,7 @@ docker compose stop server
 code() {
     curl --noproxy '*' --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' "$1"
 }
-[[ $(code "$moved/") == 200 && $(code "$original/") == 503 ]]
+[[ $(code "$moved/") == 404 && $(code "$original/") == 503 ]]
 [[ $(code "$original/lgtm.link.v1.LinkService/Open") == 405 ]]
 python3 -I "$api" signed-in "$moved" "$cookie"
 printf '%s\n' 'Server startup published the requested website port and kept the original machine endpoint.'

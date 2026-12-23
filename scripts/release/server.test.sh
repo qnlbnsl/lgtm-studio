@@ -68,7 +68,6 @@ case "$*" in
     'create --pull never --network none '*) echo "${!#}" ;;
     'cp '*)
         case $2 in
-            lgtm-web:v1.2.3:/srv/site/.) echo site >"$3/index.html" ;;
             lgtm-editor:v1.2.3:/srv/editor/.)
                 echo editor >"$3/index.html"
                 echo notices >"$3/THIRD-PARTY-NOTICES.md" ;;
@@ -108,7 +107,8 @@ cat >bin/curl <<'CURL'
 set -euo pipefail
 cd ../static/runner-downloads
 case "${!#}" in
-    http://127.0.0.1:12001/) echo site ;;
+    http://127.0.0.1:12001/healthz) ;;
+    http://127.0.0.1:12001/) [[ $fault == website ]] || exit 22 ;;
     http://127.0.0.1:12001/install/*lgtm-runner.sh)
         if [[ $fault == installer && ${!#} == */install/*/lgtm-runner.sh ]]; then exit 22; fi
         for file in lgtm-{act,runner}-*-*; do
@@ -122,7 +122,7 @@ esac
 CURL
 chmod +x bin/{docker,curl}
 
-for fault in none size revision archive checksum platform copy download arch editor version build start installer served; do
+for fault in none size revision archive checksum platform copy download arch editor version build start installer served website; do
     export fault
     mkdir -p "$fault"/{out,assets}
     : >log
@@ -132,7 +132,7 @@ for fault in none size revision archive checksum platform copy download arch edi
         ((result == 0)) || { cat run.log >&2; exit 1; }
         cmp deploy/server-setup.md none/out/server-setup.md
         tar -tzf none/out/LGTM-Studio-server-linux-amd64.tar.gz | grep -qx 'lgtm-server-v1.2.3/images.tar'
-        for file in {web,editor}/index.html editor-provenance/source.json runner-downloads/lgtm-runner-linux-amd64; do
+        for file in editor/index.html editor-provenance/source.json runner-downloads/lgtm-runner-linux-amd64; do
             [[ -s none/assets/$file ]]
         done
     else
@@ -141,7 +141,7 @@ for fault in none size revision archive checksum platform copy download arch edi
     fi
     [[ -z $(ls -A tmp) ]]
     case "$fault" in
-        none|start|installer|served)
+        none|start|installer|served|website)
             grep -qx start log
             grep -q 'down -v$' log ;;
         copy) grep -q '^rm -v lgtm-server:' log ;;

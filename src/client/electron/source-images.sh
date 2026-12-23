@@ -45,6 +45,15 @@ prepare_source_images() {
     else
         LGTM_DESKTOP_EDITOR_TAG="$LGTM_IMAGE_TAG-dirty"
     fi
+    # The interface belongs to the desktop. It is built into the profile once for each revision.
+    if [[ ! -s $data/web/index.html || $(cat "$data/web.revision" 2>/dev/null) != "$LGTM_IMAGE_TAG" ]]; then
+        phase 'building the interface'
+        rm -rf -- "$data/web.new"
+        bash ../src/client/packaging/interface.sh "$data/web.new"
+        rm -rf -- "$data/web"
+        mv -- "$data/web.new" "$data/web"
+        printf '%s\n' "$LGTM_IMAGE_TAG" > "$data/web.revision"
+    fi
     set --
     for service in server web editor review-browser; do
         tag=$LGTM_IMAGE_TAG
