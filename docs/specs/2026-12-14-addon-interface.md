@@ -15,7 +15,7 @@ The server checks what the desktop sends, and it accepts a listed add-on only wi
 `LGTM_ADDONS_URL` is now a setting of the desktop.
 A manifest cannot ask to run on the server any more.
 Each device has one switch for community add-ons.
-The switch is off on a new device, after a reinstallation of the same version, and after two page loads in a row that did not become ready.
+The switch is off on a new device, after any update or reinstallation of the desktop, and after two page loads in a row that did not become ready.
 A template and a local folder count as community add-ons.
 This holds in all [four deployment modes](../modes.md), because the switch and the downloads belong to the desktop.
 Where the text below says that the server fetches, reads the list or runs an add-on, this section replaces it.

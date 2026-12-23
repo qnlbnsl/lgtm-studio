@@ -654,17 +654,20 @@ const EVENT_WORD: Record<number, string> = {
   [TaskEventKind.DROPPED]: tx('board.event.dropped'), [TaskEventKind.REVIEWED]: tx('board.event.reviewed'),
 };
 /** One line of a task's history: who, what, on which harness, model and effort, and the note. */
-function TaskEventLine({ s, e, commitLink }: { s: State; e: WireTask['history'][number]; commitLink?: string }) {
+function TaskEventLine({ s, e, commitLink, reviews }: { s: State; e: WireTask['history'][number]; commitLink?: string; reviews: Task[] }) {
   const agent = e.agentId ? agentOf(s, e.agentId) : undefined;
   const who = e.byOwner ? tx('project.task_doc.you') : e.agentId ? agent?.name || tx('board.event.an_agent') : tx('board.event.lgtm_studio');
   const what = e.kind === TaskEventKind.FINISHED ? tx('board.event.finished', { outcome: e.outcome ? OUTCOME_WORD[e.outcome] || '' : '' }) : EVENT_WORD[e.kind] || '';
   const runs = [e.harness && (HARNESSES[e.harness]?.name || e.harness), e.modelId, e.effortId].filter(Boolean).join(' · ');
+  // The note of a verdict begins with the name of its review, which holds what the reviewer saw.
+  const review = e.kind === TaskEventKind.REVIEWED ? reviews.find((r) => e.note.startsWith(`Review ${r.label} `)) : undefined;
+  const name = review ? `Review ${review.label}` : '';
   return <span>
     {agent && !e.byOwner ? <a class="link" href={href(routeForAgent(s, agent))}>{who}</a> : <b>{who}</b>} {what}
     {runs && <> {tx('board.event.on_runs', { runs })}</>}
     {e.commit && <> {commitLink ? <a class="link mono" href={commitLink} title={e.commit}>{e.commit.slice(0, 12)}</a>
       : <span class="mono">{e.commit.slice(0, 12)}</span>}</>}
-    {e.note && <span class="muted"> {e.note}</span>}
+    {e.note && <span class="muted"> {review && <a class="link" href={href(taskPath(review))}>{name}</a>}{e.note.slice(name.length)}</span>}
   </span>;
 }
 /** One task of the server in full: its brief, its checks, its holder, its outcome and its history. */
@@ -743,7 +746,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
     {w.history.length ? <ol class="timeline" aria-label={tx('board.task.history')}>
       {w.history.map((e, i) => <li key={i}>
         <time>{e.at ? when(timestampMs(e.at)) : ''}</time>
-        <TaskEventLine s={s} e={e} commitLink={commitLink(e.commit, checkout(e.agentId))} />
+        <TaskEventLine s={s} e={e} reviews={s.tasks.filter((r) => w.reviewTaskIds.includes(r.id))} commitLink={commitLink(e.commit, checkout(e.agentId))} />
       </li>)}
     </ol> : <p class="muted">{tx('project.task_doc.no_activity')}</p>}
   </article>;

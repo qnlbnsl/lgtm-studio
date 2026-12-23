@@ -47,7 +47,7 @@ test('a community dashboard leaves Home while the switch is off, and returns wit
   await expect(tab).toBeVisible();
 });
 
-for (const [reason, text] of [['failed', 'Off after repeated failed starts'], ['reinstalled', 'Off after a reinstallation']] as const) {
+for (const [reason, text] of [['failed', 'Off after repeated failed starts'], ['reinstalled', 'Off after an update or reinstallation']] as const) {
   test(`the page says why the switch is off: ${reason}`, async ({ page, studio }) => {
     await desktopAddons(page, { on: false, reason });
     await openStudio(page, studio, '/settings?section=addons');

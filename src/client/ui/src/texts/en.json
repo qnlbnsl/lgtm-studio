@@ -331,7 +331,7 @@
   "addons.shared.state_off": "Off",
   "addons.shared.state_device_off": "Off on this device",
   "addons.community.switch": "Community add-ons on this device",
-  "addons.community.reinstalled": "Off after a reinstallation",
+  "addons.community.reinstalled": "Off after an update or reinstallation",
   "addons.community.failed": "Off after repeated failed starts",
   "addons.community.desktop_only": "Add-ons are downloaded by the Studio desktop.",
   "addons.page.revision": "Revision",

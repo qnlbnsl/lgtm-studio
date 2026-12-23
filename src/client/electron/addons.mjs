@@ -8,7 +8,7 @@ import { join } from 'node:path';
 /** Page loads in a row that did not reach a working page before the switch turns itself off. */
 const FAILED_STARTS = 2;
 
-/** Names the installed copy, so that a second installation over the same data folder is noticed. */
+/** Names the installed copy, so that another copy over the same data folder is noticed. */
 export async function installedCopy({ version, appPath, env = process.env }) {
   try {
     const { birthtimeMs, ino } = await stat(env.APPIMAGE || appPath);
@@ -17,16 +17,16 @@ export async function installedCopy({ version, appPath, env = process.env }) {
 }
 
 /**
- * The switch, in one private file. It is off on a new device. It turns itself off after a
- * reinstallation, and after two page loads in a row that did not become ready.
+ * The switch, in one private file. It is off on a new device. It turns itself off after an update
+ * or a reinstallation, and after two page loads in a row that did not become ready.
  */
 export async function openAddons({ file, installed, resources, signal, env = process.env, platform = process.platform, run = execFile }) {
   let saved;
   try { saved = JSON.parse(await readFile(file, 'utf8')); } catch { /* An unreadable switch is off. */ }
   const state = { on: saved?.on === true, reason: undefined, starts: Number.isInteger(saved?.starts) ? saved.starts : 0, ...installed };
   if (typeof saved?.reason === 'string' && !state.on) state.reason = saved.reason;
-  // Another version in the same place is an update. The same version again is a new installation.
-  if (state.on && saved.version === installed.version && saved.copy !== installed.copy) stop('reinstalled');
+  // Nothing tells an update from a new installation, so only the copy that was switched on stays on.
+  if (state.on && (!installed.copy || saved.version !== installed.version || saved.copy !== installed.copy)) stop('reinstalled');
   let writing = Promise.resolve();
   await save();
 

@@ -24,16 +24,19 @@ test('community add-ons are off on a new device, and the choice survives a resta
   assert.equal((await (await open(file)).command('status')).on, false);
 });
 
-test('an update keeps the choice, and a reinstallation of the same version turns it off', async t => {
-  const file = await folder(t);
-  await (await open(file)).command('set', true);
-  assert.equal((await (await open(file, { installed: { version: '1.1.0', copy: 'b' } })).command('status')).on, true);
-  const again = await open(file, { installed: { version: '1.1.0', copy: 'c' } });
-  assert.deepEqual(await again.command('status'), { on: false, reason: 'reinstalled' });
-  // The reason stays until the person chooses, also after another restart.
-  const later = await open(file, { installed: { version: '1.1.0', copy: 'c' } });
-  assert.deepEqual(await later.command('status'), { on: false, reason: 'reinstalled' });
-  assert.deepEqual(await later.command('set', true), { on: true, reason: undefined });
+test('any other or unknown copy of Studio starts with community add-ons off', async t => {
+  for (const installed of [{ version: '1.0.0', copy: 'b' }, { version: '1.1.0', copy: 'b' }, { version: '0.9.0', copy: 'b' },
+    { version: '1.1.0', copy: 'a' }, { version: '1.0.0', copy: '' }]) {
+    const file = await folder(t);
+    await (await open(file)).command('set', true);
+    // The reason stays until the person chooses, also after another restart.
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await (await open(file, { installed })).command('status'), { on: false, reason: 'reinstalled' }, JSON.stringify(installed));
+    }
+    const chosen = await open(file, { installed });
+    assert.deepEqual(await chosen.command('set', true), { on: true, reason: undefined });
+    assert.equal((await (await open(file, { installed })).command('status')).on, installed.copy !== '', 'an ordinary restart keeps the choice');
+  }
 });
 
 test('two page loads that never became ready turn community add-ons off before the third', async t => {
