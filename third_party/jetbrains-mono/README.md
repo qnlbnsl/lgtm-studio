@@ -22,6 +22,6 @@ and it must stay there for as long as the font is in LGTM Studio.
 
 The design tokens load the font through `design/fonts/jetbrains-mono`.
 
-The website in `src/frontend/` serves it through
-`src/frontend/assets/public/fonts/jetbrains-mono`, a symbolic link to this folder.
+The website in `src/client/ui/` serves it through
+`src/client/ui/assets/public/fonts/jetbrains-mono`, a symbolic link to this folder.
 The built website therefore holds the font and `OFL.txt` in `fonts/jetbrains-mono/`.

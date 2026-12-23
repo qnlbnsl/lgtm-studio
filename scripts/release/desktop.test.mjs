@@ -191,15 +191,15 @@ test('Debian packaging checks the unpacked runtime and withholds a mismatched bu
   const { input, output, work, args } = fixture(t);
   const root = resolve(import.meta.dirname, '../..');
   const script = 'scripts/release/desktop.mjs';
-  for (const name of [script, 'scripts/release/release.mjs', 'LICENSE', 'NOTICE', 'src/desktop/main.mjs', 'src/desktop/package.json',
-    'src/desktop/packaging/mac.mjs', 'src/desktop/packaging/control', 'src/desktop/packaging/lgtm-studio.desktop']) {
+  for (const name of [script, 'scripts/release/release.mjs', 'LICENSE', 'NOTICE', 'src/client/electron/main.mjs', 'src/client/electron/package.json',
+    'src/client/packaging/mac.mjs', 'src/client/packaging/control', 'src/client/packaging/lgtm-studio.desktop']) {
     mkdirSync(dirname(join(work, name)), { recursive: true });
     copyFileSync(join(root, name), join(work, name));
   }
-  cpSync(join(root, 'src/desktop/launch'), join(work, 'src/desktop/launch'), { recursive: true });
-  const dist = join(work, 'src/desktop/node_modules/electron/dist');
+  cpSync(join(root, 'src/client/electron/launch'), join(work, 'src/client/electron/launch'), { recursive: true });
+  const dist = join(work, 'src/client/electron/node_modules/electron/dist');
   mkdirSync(join(dist, 'resources'), { recursive: true });
-  const electron = JSON.parse(readFileSync(join(work, 'src/desktop/package.json'))).devDependencies.electron;
+  const electron = JSON.parse(readFileSync(join(work, 'src/client/electron/package.json'))).devDependencies.electron;
   writeFileSync(join(dist, 'chrome-sandbox'), 'fixture');
   writeFileSync(join(dist, 'electron'), `#!/bin/sh\ntest "$ELECTRON_RUN_AS_NODE" = 1 && echo x64/${electron}\n`);
   chmodSync(join(dist, 'electron'), 0o755);
@@ -228,7 +228,7 @@ echo 'if (process.argv.slice(2).join(" ") !== "install chromium" || !process.env
 test('macOS publication requires Apple acceptance and signs the native downloads only', {
   skip: process.platform === 'win32',
 }, async t => {
-  const { buildMac } = await import('../../src/desktop/packaging/mac.mjs');
+  const { buildMac } = await import('../../src/client/packaging/mac.mjs');
   for (const status of ['Invalid', 'Accepted', 'Candidate']) {
     const publish = status !== 'Candidate';
     const { work } = fixture(t);

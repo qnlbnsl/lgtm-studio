@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { desktopURL, localWebsite, startSingleNode } from '../../src/desktop/single-node.mjs';
+import { desktopURL, localWebsite, startSingleNode } from '../../src/client/electron/single-node.mjs';
 
 async function signInFromWebsite(browser, password, harness, method, provider, registryID) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -55,7 +55,7 @@ const compose = ['compose', '-p', project, '-f', resolve('deploy/compose.yaml')]
 const privateHome = join(data, 'home');
 await mkdir(privateHome, {mode: 0o700});
 try {
-  await startSingleNode(resolve('src/desktop'), data, stop.signal, () => stop.abort(), {
+  await startSingleNode(resolve('src/client/electron'), data, stop.signal, () => stop.abort(), {
     HOME: privateHome, PATH: process.env.PATH, LANG: 'C.UTF-8',
     ...(process.env.XDG_RUNTIME_DIR && {XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR}),
   });

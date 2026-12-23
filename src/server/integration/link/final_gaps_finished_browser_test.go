@@ -78,8 +78,8 @@ VALUES ($1, 'waiting', 'main', now(), $2, $3)`, project, head, pull)
 const finishedBrowserScript = `
 import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const closeBridge = await bridge();
 let browser;

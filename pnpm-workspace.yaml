@@ -1,14 +1,14 @@
 packages:
   - src/*
-  # The desktop app installs on its own with npm, so that a computer that only runs it needs Electron alone.
-  - '!src/desktop'
+  # The desktop app in src/client/electron installs on its own with npm, so that a computer that only runs it needs Electron alone.
+  - src/client/ui
 
 catalog:
   '@types/node': 26.6.6
   vitest: 5.0.5
   typescript: npm:@tsc-rs/typescript@0.8.0
   vite: 8.3.4
-  # The website in src/frontend. Each was published by 2026-11-08.
+  # The website in src/client/ui. Each was published by 2026-11-08.
   preact: 11.2.0
   '@preact/preset-vite': 2.10.6
   '@babel/core': 7.29.13

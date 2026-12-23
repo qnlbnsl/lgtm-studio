@@ -75,7 +75,7 @@ The paths were inline in `design/workbench.html` (static buttons) and in the
 `paths` table near the top of `design/workbench.js`. Those two files were removed on
 2026-11-12.
 
-The current website stores its generated icon paths in `src/frontend/src/icons.ts`.
+The current website stores its generated icon paths in `src/client/ui/src/icons.ts`.
 The names in that file identify the source files in `lucide-static` 0.460.0.
 The website draws the wrapper around each icon.
 The Studio logo is an original drawing.

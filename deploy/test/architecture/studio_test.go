@@ -73,7 +73,7 @@ func TestArchitectureStudio(t *testing.T) {
 
 	// The website calls the Architecture service of the server, and the path between them crosses.
 	traced, err := s.arch.TraceArchitecturePath(t.Context(), connect.NewRequest(&webv1.TraceArchitecturePathRequest{
-		GraphId: graphID, From: "f:src/frontend/src/server/architecture.ts", To: "f:src/server/internal/architecture/service.go",
+		GraphId: graphID, From: "f:src/client/ui/src/server/architecture.ts", To: "f:src/server/internal/architecture/service.go",
 	}))
 	if err != nil {
 		t.Fatalf("TraceArchitecturePath failed (%s: %v).", connect.CodeOf(err), err)

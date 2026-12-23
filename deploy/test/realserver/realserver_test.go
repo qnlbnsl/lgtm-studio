@@ -786,7 +786,7 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), specLimit)
 	defer cancel()
-	script := `ip link set lo up && exec pnpm exec playwright test --config src/frontend/playwright.config.ts --reporter=line --workers=1 --output "$0" "$@"`
+	script := `ip link set lo up && exec pnpm exec playwright test --config src/client/ui/playwright.config.ts --reporter=line --workers=1 --output "$0" "$@"`
 	cmd := exec.CommandContext(ctx, "unshare", "-rn", "sh", "-c", script, output, spec)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),

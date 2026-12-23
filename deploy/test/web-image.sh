@@ -62,11 +62,11 @@ build_images() {
         "$root/deploy/web-start.sh" "$snapshot/deploy/" ||
         return 1
     # The decoys are always created inside the temporary copy.
-    mkdir -p "$snapshot/deploy/.state" "$snapshot/src/frontend/.cert" || return 1
+    mkdir -p "$snapshot/deploy/.state" "$snapshot/src/client/ui/.cert" || return 1
     local path value suffix
     suffix=$(marker) || return 1
     sentinel=sentinel-$suffix
-    for path in "deploy/.state/$sentinel" deploy/.env src/frontend/.cert/key.pem; do
+    for path in "deploy/.state/$sentinel" deploy/.env src/client/ui/.cert/key.pem; do
         value=$(marker) || return 1
         printf '%s\n' "$value" >>"$work/markers"
         printf '%s\n' "$value" >"$snapshot/$path"
@@ -131,7 +131,7 @@ web_image_context_is_allow_listed() {
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig.base.json
-!src/frontend/**
+!src/client/ui/**
 !src/contracts/**
 !src/mock-server/**
 !src/server/internal/workflow/build-loop.json
@@ -151,7 +151,7 @@ web_image_leaves_out_state() {
     local files statuses layer
     files=$(docker run --rm --name "$project-scan" --network none --entrypoint sh "$site_image" -ec '
         find / -xdev \( -name "$1" -o -path "*/.cert/*" -o -path "*/deploy/.env" \) -print
-        test -s /repo/src/frontend/dist/index.html
+        test -s /repo/src/client/ui/dist/index.html
     ' _ "$sentinel") || return 1
     [[ -z $files ]] || { printf '  A decoy file reached the site stage.\n'; return 1; }
 

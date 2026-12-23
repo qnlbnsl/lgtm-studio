@@ -1057,8 +1057,8 @@ func TestBotIdentityBrowserConnections(t *testing.T) {
 
 const botBrowserScript = `
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const closeStudio = await bridge();
 process.env.LGTM_REAL_SERVER_SOCKET = process.env.LGTM_BOT_PROVIDER_SOCKET;

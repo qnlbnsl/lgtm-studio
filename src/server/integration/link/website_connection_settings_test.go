@@ -62,8 +62,8 @@ func openSettingsBrowser(t *testing.T, server *servertest.Server) func() *webv1.
 const openSettingsBrowserScript = `
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const closeBridge = await bridge();
 let browser;

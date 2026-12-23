@@ -35,7 +35,7 @@ import (
 // The paired checks C1 to C6 of stage 2, part 9, sprint C: terminals. They run the real server,
 // the real runner with its terminal keepers, real shells under pseudo-terminals and a real
 // PostgreSQL database. The test plays the pages: it calls TerminalService as the website does.
-// The browser half of each check is in src/frontend/e2e/terminals.spec.ts.
+// The browser half of each check is in src/client/ui/e2e/terminals.spec.ts.
 
 const (
 	restCCols, restCRows = 100, 30
@@ -937,8 +937,8 @@ func TestFinalGapsG11OwnerTerminalBrowser(t *testing.T) {
 
 const ownerTerminalBrowserScript = `
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const closeBridge = await bridge();
 let browser;

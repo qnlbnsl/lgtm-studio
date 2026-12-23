@@ -26,7 +26,7 @@ import (
 // network namespace (rules 52 to 57).
 //
 // The browser half, the row "Private network" on the Machines page, is the website item's spec
-// src/frontend/e2e/isolation-network.spec.ts. This check reads the same value from the server's
+// src/client/ui/e2e/isolation-network.spec.ts. This check reads the same value from the server's
 // watch of machines, which the Machines page shows.
 
 // isolationSystemPasta is preferred over a pinned cache copy (rule 54).

@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     name: "frontend",
     environment: "jsdom",
-    include: ["src/frontend/test/**/*.test.ts"],
+    include: ["src/client/ui/test/**/*.test.ts"],
     maxWorkers: Math.min(4, availableParallelism()),
     hookTimeout: 60_000,
     testTimeout: 60_000,

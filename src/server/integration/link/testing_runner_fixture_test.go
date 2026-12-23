@@ -30,7 +30,7 @@ import (
 // the machine for tests. The design is docs/specs/2026-12-02-testing-runner-design.md.
 //
 // The website draws what the watches and calls of TestService and RunnerService answer. These
-// checks read the same answers; the website's own checks (src/frontend/e2e/testing-runner.spec.ts)
+// checks read the same answers; the website's own checks (src/client/ui/e2e/testing-runner.spec.ts)
 // prove what it draws from them.
 //
 // The checks choose these names, which the design leaves open:

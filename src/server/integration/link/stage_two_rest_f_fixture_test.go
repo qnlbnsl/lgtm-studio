@@ -36,7 +36,7 @@ import (
 //   - "Open in Files" is a read of the action file's path through FileService in the same checkout.
 //   - The failed-full-run mark, the runs of one action, and the current checks of Status are drawn by the
 //     website from WatchActionRuns. These checks observe the runs that the website derives them from, by the
-//     website's rules in src/frontend/src/server/actions.ts.
+//     website's rules in src/client/ui/src/server/actions.ts.
 //   - ActionRun has no field for who started a run. The checks read the server's record of the starter.
 //   - "A runner that never takes the run" is a RunAction whose checkout the runner does not hold: the relay
 //     rewrites the command's checkout, so the runner refuses it at once. A command that only expires would

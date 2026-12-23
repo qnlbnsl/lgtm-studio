@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const frontend = join(root, 'src/frontend');
+const frontend = join(root, 'src/client/ui');
 const wait = 15_000;
 const getServer = '/lgtm.v1.SessionService/GetServer';
 const signIn = '/lgtm.v1.SessionService/SignIn';
@@ -65,12 +65,12 @@ function traceSampleRouter() {
 async function buildWebsite(scratch) {
   const { build } = await import('vite');
   const mirror = join(scratch, 'build');
-  const config = join(mirror, 'src/frontend/vite.config.ts');
+  const config = join(mirror, 'src/client/ui/vite.config.ts');
   const outDir = join(scratch, 'website');
   // The config creates its development certificate beside itself. Keep that write in scratch.
   await mkdir(dirname(config), { recursive: true });
   await copyFile(join(frontend, 'vite.config.ts'), config);
-  for (const from of ['node_modules', 'src/frontend/node_modules', 'design', 'third_party']) {
+  for (const from of ['node_modules', 'src/client/ui/node_modules', 'design', 'third_party']) {
     await symlink(join(root, from), join(mirror, from), 'dir');
   }
   process.env.VITE_LGTM_SERVER = '';

@@ -37,10 +37,10 @@ Run the short checks from the repository root:
 
 ```sh
 go test -race ./src/internal/debuglog/... ./src/server/internal/diagnostics ./src/internal/screening/... ./src/contracts/...
-npm --prefix src/desktop run check
-npm --prefix src/desktop run check-debug
-pnpm --filter @lgtm/frontend typecheck
-pnpm --filter @lgtm/frontend build
+npm --prefix src/client/electron run check
+npm --prefix src/client/electron run check-debug
+pnpm --filter @lgtm/ui typecheck
+pnpm --filter @lgtm/ui build
 pnpm --filter @lgtm/api lint
 node scripts/check-private.mjs
 git diff --check
@@ -64,14 +64,14 @@ Set `LGTM_DEBUG_PROGRAMS` when they are in a folder other than `/tmp`.
 ```sh
 go build -o /tmp/lgtm-debug-forwarder ./src/internal/debuglog/cmd/lgtm-log-forwarder
 go build -o /tmp/lgtm-debug-collector ./src/server/cmd/lgtm-log-collector
-node src/desktop/debug/desktop-acceptance.mjs
-node src/desktop/debug/launcher-acceptance.mjs
-LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_INVALID=1 node src/desktop/debug/desktop-acceptance.mjs
-LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_OUTAGE=1 node src/desktop/debug/desktop-acceptance.mjs
-LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=stall node src/desktop/debug/desktop-acceptance.mjs
-LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=full node src/desktop/debug/desktop-acceptance.mjs
-LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=kill node src/desktop/debug/desktop-acceptance.mjs
-node src/desktop/debug/removal-acceptance.mjs
+node src/client/electron/debug/desktop-acceptance.mjs
+node src/client/electron/debug/launcher-acceptance.mjs
+LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_INVALID=1 node src/client/electron/debug/desktop-acceptance.mjs
+LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_OUTAGE=1 node src/client/electron/debug/desktop-acceptance.mjs
+LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=stall node src/client/electron/debug/desktop-acceptance.mjs
+LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=full node src/client/electron/debug/desktop-acceptance.mjs
+LGTM_ORDINARY_MS=1000 LGTM_DESKTOP_FAILURE=kill node src/client/electron/debug/desktop-acceptance.mjs
+node src/client/electron/debug/removal-acceptance.mjs
 ```
 
 The `blocked` variant additionally expects a disposable helper at `/tmp/lgtm-debug-blocked-helper`.
@@ -130,7 +130,7 @@ A separate disposable-copy smoke test ran `npm run start-debug` with the printed
 It provisioned the credential through standard input, built the helper, and verified both collected component messages.
 That test used a wrapper to add headless Electron switches.
 It disabled version-control stamping only for its non-Git copy.
-The receiving-machine and Mac launch commands are documented in the temporary section of `src/desktop/README.md`.
+The receiving-machine and Mac launch commands are documented in the temporary section of `src/client/electron/README.md`.
 
 ## Input age survives the private pipe
 

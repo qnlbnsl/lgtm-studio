@@ -742,8 +742,8 @@ func testingPoolBrowserAt(t *testing.T, f *testingFixture, action, path, reviewL
 
 const testingPoolBrowserScript = `
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const { LGTM_POOL_URL, LGTM_POOL_PATH, LGTM_POOL_ACTION, LGTM_POOL_REVIEW_LABEL } = process.env;
 const closeBridge = await bridge();

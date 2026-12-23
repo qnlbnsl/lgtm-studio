@@ -9,13 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
-import { attachBrowser } from '../../src/desktop/browser.mjs';
+import { attachBrowser } from '../../src/client/electron/browser.mjs';
 
 const profile = mkdtempSync(join(tmpdir(), 'studio-browser-'));
 app.on('window-all-closed', () => {});
 app.setPath('userData', profile);
 app.once('quit', () => rmSync(profile, { recursive: true, force: true }));
-const preload = fileURLToPath(new URL('../../src/desktop/browser-preload.cjs', import.meta.url));
+const preload = fileURLToPath(new URL('../../src/client/electron/browser-preload.cjs', import.meta.url));
 async function serve(handler) {
   const server = createServer(handler);
   server.listen(0, '127.0.0.1');

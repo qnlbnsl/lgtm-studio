@@ -77,7 +77,7 @@ go test -race ./src/internal/debuglog/... ./src/server/internal/diagnostics ./sr
 go test -race ./src/runner/cmd/lgtm-runner ./src/runner/internal/app ./src/runner/internal/link ./src/runner/runnertest -count=1
 scripts/go-test-pool.sh -p 8 -race ./src/runner/internal/agents
 deploy/test/with-postgres.sh -- scripts/go-test-pool.sh -p 8 -race ./src/server/...
-node --test --test-isolation=none src/desktop/debug/electron.test.mjs src/desktop/debug/frontend.test.mjs
+node --test --test-isolation=none src/client/electron/debug/electron.test.mjs src/client/electron/debug/frontend.test.mjs
 python3 src/internal/debuglog/process-removal-acceptance.py
 node scripts/check-private.mjs
 git diff --check origin/dev

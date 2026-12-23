@@ -5,7 +5,7 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig.base.json
-!src/frontend/**
+!src/client/ui/**
 !src/contracts/**
 !src/mock-server/**
 !src/server/internal/workflow/build-loop.json

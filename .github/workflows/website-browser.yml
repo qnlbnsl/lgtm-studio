@@ -33,7 +33,7 @@ jobs:
         run: |
           test "$(node --version)" = v26.13.0
           test "$(pnpm --version)" = 12.16.1
-          pnpm --filter lgtm-studio --filter @lgtm/frontend... install --frozen-lockfile
+          pnpm --filter lgtm-studio --filter @lgtm/ui... install --frozen-lockfile
       - name: Install Chromium and system libraries on GitHub
         if: ${{ !env.ACT }}
         run: pnpm exec playwright install --with-deps chromium
@@ -48,7 +48,7 @@ jobs:
         run: |
           unshare -rn bash -euc '
             ip link set lo up
-            exec pnpm exec playwright test --config src/frontend/playwright.config.ts \
+            exec pnpm exec playwright test --config src/client/ui/playwright.config.ts \
               --project "$PROJECT" --workers=4 --output "playwright-results/$PROJECT" --reporter=line,junit
           '
       - name: Record test counts in LGTM Studio

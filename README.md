@@ -14,7 +14,7 @@ The product's public site is [lgtmstudio.dev](https://lgtmstudio.dev).
 ## What it looks like
 
 These pictures show the website on sample data.
-The website is in [`src/frontend/`](src/frontend/README.md), and the pictures are of that build.
+The website is in [`src/client/ui/`](src/client/ui/README.md), and the pictures are of that build.
 
 **A project opens on its command center.** It says what waits for you, who is working, and how far the work is.
 The project lead's conversation stays beside every view of a project.
@@ -55,7 +55,7 @@ The project lead's conversation stays beside every view of a project.
 
 LGTM Studio is three parts that meet only through one contract.
 
-- **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/frontend/`.
+- **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/client/ui/`.
 - **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
 - **The runner** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
 
@@ -108,14 +108,14 @@ to do, are not part of LGTM Studio. They live elsewhere and are loaded into it.
 
 ### Start on one computer
 
-The [packaged desktop](src/desktop/README.md) starts its own server and runner without Docker.
+The [packaged desktop](src/client/electron/README.md) starts its own server and runner without Docker.
 On Linux, it needs an unlocked Secret Service keyring.
 Closing the window leaves the service running.
 Use the desktop icon to reopen it or quit.
 To add a second computer, enable runner access in Machines while the host remains online.
 
 The [release guide](scripts/release/README.md) describes how to build the desktop and server packages.
-For a checkout, follow the [desktop development instructions](src/desktop/README.md#run-the-desktop-from-a-checkout).
+For a checkout, follow the [desktop development instructions](src/client/electron/README.md#run-the-desktop-from-a-checkout).
 An existing Compose workspace keeps its original storage.
 The local profile starts a separate workspace.
 
@@ -164,17 +164,17 @@ The development server of the website serves it on port 4179 and passes its call
 
 ```sh
 pnpm --filter @lgtm/mock-server start
-pnpm --filter @lgtm/frontend dev
+pnpm --filter @lgtm/ui dev
 ```
 
 Run each command in its own terminal.
-[`src/frontend/README.md`](src/frontend/README.md) describes how the website reaches a server.
+[`src/client/ui/README.md`](src/client/ui/README.md) describes how the website reaches a server.
 
 ### Check a change
 
 - `bash deploy/test/with-postgres.sh -- scripts/check-go.sh` checks the formatting, the module and the vet diagnostics of the Go code, and runs every Go test against a disposable PostgreSQL.
-- `pnpm --filter @lgtm/frontend typecheck` checks the website's types.
-- `pnpm exec playwright test --config src/frontend/playwright.config.ts` runs the website's browser specs.
+- `pnpm --filter @lgtm/ui typecheck` checks the website's types.
+- `pnpm exec playwright test --config src/client/ui/playwright.config.ts` runs the website's browser specs.
 - `pnpm check:private` refuses private details in tracked files.
 
 A change to what the parts exchange starts in `src/contracts/proto/`.

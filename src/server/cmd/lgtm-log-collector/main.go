@@ -89,7 +89,7 @@ func run() error {
 		}
 		fmt.Printf("Collector ready on %s. Select the private pairing file in Settings > Debug.\n", listener.Addr())
 	} else {
-		fmt.Printf("Collector ready on %s. In src/desktop on the Mac, paste this one command:\n\n%s\n\n", listener.Addr(), diagnostics.LaunchCommand(listener.Addr().String(), pin, token))
+		fmt.Printf("Collector ready on %s. In src/client/electron on the Mac, paste this one command:\n\n%s\n\n", listener.Addr(), diagnostics.LaunchCommand(listener.Addr().String(), pin, token))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

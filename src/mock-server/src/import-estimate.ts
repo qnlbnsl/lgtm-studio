@@ -41,7 +41,7 @@ export function sampleImportScan(files: number) {
   const server = Math.round(files * 0.6), frontend = files - server;
   const components = [
     { name: 'src/server', files: server, tests: Math.round(server * 1.2), screens: 0 },
-    { name: 'src/frontend', files: frontend, tests: Math.round(frontend * 0.4), screens: Math.round(frontend / 12) },
+    { name: 'src/client/ui', files: frontend, tests: Math.round(frontend * 0.4), screens: Math.round(frontend / 12) },
   ];
   return {
     tests: components.reduce((sum, c) => sum + c.tests, 0), screenFiles: components.reduce((sum, c) => sum + c.screens, 0),

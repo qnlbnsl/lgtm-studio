@@ -29,8 +29,8 @@ expect_status "go mod tidy -diff exits 0" 0 go mod tidy -diff
 changed="$(git diff -U0 master 28208cb4 -- src/contracts/gen/lgtm 2>/dev/null | grep '^[-+][^-+]' | grep -vc 'fileDesc(')" || true
 [ "$changed" = "0" ] && pass "only fileDesc lines changed in the old TypeScript" || fail "only fileDesc lines changed in the old TypeScript" "count: $changed"
 
-expect_status "the website type check passes" 0 pnpm --filter ./src/frontend typecheck
-expect_status "the website builds" 0 pnpm --filter ./src/frontend build
+expect_status "the website type check passes" 0 pnpm --filter ./src/client/ui typecheck
+expect_status "the website builds" 0 pnpm --filter ./src/client/ui build
 expect_status "the sample server type check passes" 0 pnpm --filter ./src/mock-server typecheck
 
 # The probes, in a scratch copy.

@@ -11,11 +11,11 @@ RUN npm install --global pnpm@12.16.1
 WORKDIR /repo
 COPY . /repo
 RUN --mount=type=cache,target=/pnpm/store \
-    pnpm install --frozen-lockfile --store-dir /pnpm/store --filter @lgtm/frontend...
-RUN VITE_LGTM_SERVER=/ pnpm --filter @lgtm/frontend build
+    pnpm install --frozen-lockfile --store-dir /pnpm/store --filter @lgtm/ui...
+RUN VITE_LGTM_SERVER=/ pnpm --filter @lgtm/ui build
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS runtime
-COPY --from=site /repo/src/frontend/dist /srv/site
+COPY --from=site /repo/src/client/ui/dist /srv/site
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/web-start.sh /usr/local/bin/web-start.sh
 USER 10003:10003

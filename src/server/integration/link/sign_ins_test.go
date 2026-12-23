@@ -386,7 +386,7 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	f.idle(t, named, "the named lead")
 
 	// The removal dialog and "Used by 2 agents" list the agents of the sign-in from their records
-	// (agentsOf in src/frontend/src/signins.tsx). The check goes on after a failure here, so that
+	// (agentsOf in src/client/ui/src/signins.tsx). The check goes on after a failure here, so that
 	// the removal itself is checked too.
 	if agent := f.log.latest(named); agent.GetSignInId() != first {
 		t.Errorf("The record of the lead names the sign-in %q, want %q, so the removal dialog cannot list it.", agent.GetSignInId(), first)

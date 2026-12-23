@@ -7,12 +7,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { buildMac } from '../../src/desktop/packaging/mac.mjs';
+import { buildMac } from '../../src/client/packaging/mac.mjs';
 import { measure } from './release.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const desktop = join(root, 'src/desktop');
-const packaging = join(desktop, 'packaging');
+const desktop = join(root, 'src/client/electron');
+const packaging = join(root, 'src/client/packaging');
 const electron = join(desktop, 'node_modules/electron/dist');
 const metadata = JSON.parse(readFileSync(join(desktop, 'package.json')));
 const targets = {

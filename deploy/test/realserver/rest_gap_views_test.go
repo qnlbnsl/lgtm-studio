@@ -37,7 +37,7 @@ func TestRestGapViewsBrowser(t *testing.T) {
 	}
 	s := startStack(t, buildTools(t, root), site, "rest-gap-views.spec.ts")
 	s.prepareRestGapViews(t)
-	s.runSpec(t, root, "src/frontend/e2e/real-server/views/rest-gap-views.spec.ts")
+	s.runSpec(t, root, "src/client/ui/e2e/real-server/views/rest-gap-views.spec.ts")
 }
 
 // prepareRestGapViews gives the browser real checkouts and recorded rows in the disposable stack.

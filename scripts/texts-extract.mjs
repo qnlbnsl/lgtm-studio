@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Moves the screen texts of the website into one catalog, src/frontend/src/texts/en.json.
+// Moves the screen texts of the website into one catalog, src/client/ui/src/texts/en.json.
 //
 // Use:
 //   node scripts/texts-extract.mjs [--dry-run [--base <git revision>]] [--report <file.md>] [target ...]
@@ -9,9 +9,9 @@
 // --report writes a Markdown report and, beside it, a TSV file with every string the run left and
 // the catalog as the run leaves it.
 //
-// A target is a file under src/frontend/src/, or a part of one: `file#first..last` takes the
+// A target is a file under src/client/ui/src/, or a part of one: `file#first..last` takes the
 // top-level declarations from the one named `first` to the one named `last`. Without a target,
-// the script takes every file under src/frontend/src/ except the excluded ones below.
+// the script takes every file under src/client/ui/src/ except the excluded ones below.
 //
 // The script replaces each screen text with a call of `t(key, values)` from src/texts, and adds
 // the text to the catalog. A text with values keeps its whole sentence in the catalog, with named
@@ -37,7 +37,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const FRONTEND = join(ROOT, 'src/frontend');
+const FRONTEND = join(ROOT, 'src/client/ui');
 const SRC = join(FRONTEND, 'src');
 const TEXTS = join(SRC, 'texts');
 const CATALOG = join(TEXTS, 'en.json');
@@ -200,7 +200,7 @@ function parseTarget(arg) {
   const [path, range] = arg.split('#');
   const abs = resolve(process.cwd(), path);
   const file = existsSync(abs) ? abs : resolve(ROOT, path);
-  if (!file.startsWith(SRC + '/')) fail(`${arg} is not under src/frontend/src/.`);
+  if (!file.startsWith(SRC + '/')) fail(`${arg} is not under src/client/ui/src/.`);
   if (!existsSync(file)) fail(`${arg} does not exist.`);
   let from, to;
   if (range) { [from, to] = range.split('..'); if (!from || !to) fail(`${arg}: write the range as file#first..last.`); }

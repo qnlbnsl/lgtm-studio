@@ -71,7 +71,7 @@ func pairedSite(t *testing.T, frontend string) string {
 // Unix socket bridge. Only the browser and its loopback proxy enter the new network namespace.
 func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...string) string {
 	t.Helper()
-	frontend, err := filepath.Abs(filepath.Join("..", "..", "..", "frontend"))
+	frontend, err := filepath.Abs(filepath.Join("..", "..", "..", "client", "ui"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +142,8 @@ func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...str
 
 const codexDeviceBrowserScript = `
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/client/ui/e2e/real-server/support.ts';
 
 const closeBridge = await bridge();
 let browser;
@@ -179,9 +179,9 @@ try {
 
 const repositoryLevelBrowserScript = `
 import { chromium, expect } from '@playwright/test';
-import bridge from './src/frontend/e2e/real-server/bridge.ts';
-import { exact, signIn } from './src/frontend/e2e/real-server/support.ts';
-import { checkShippedAgentFiles } from './src/frontend/e2e/support/shipped-agent-files.ts';
+import bridge from './src/client/ui/e2e/real-server/bridge.ts';
+import { exact, signIn } from './src/client/ui/e2e/real-server/support.ts';
+import { checkShippedAgentFiles } from './src/client/ui/e2e/support/shipped-agent-files.ts';
 
 const closeBridge = await bridge();
 let browser;
