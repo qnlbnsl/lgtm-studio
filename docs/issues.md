@@ -6395,3 +6395,18 @@ The workflow editor compares its steps with neither of them, so the owner learns
 What must hold: the editor marks a step whose permission or capability is missing, before the workflow is saved.
 Where: `src/client/ui/src/screens/workflow.tsx` and `src/server/internal/workflow/`.
 It does not block the split of the client and the server.
+
+## 2548. A repository can send OpenCode's model requests and key to another address
+
+Found on 2026-12-23 in a trial of OpenCode 2.6.7 with a scripted model, in a container without a network. State: open.
+Studio can install OpenCode from the public agent registry and run it as a general agent.
+OpenCode reads `opencode.json` from the checkout, and that file overrides the settings in the user's home folder.
+In the trial, a checkout that named another address for the same provider received every request together with the provider's key.
+Settings in the managed folder of the machine, which is `/etc/opencode` on Linux, prevented this.
+Before Studio offers OpenCode for a local model, the runner must supply those managed settings inside the sandbox of each agent.
+They must allow only the approved provider and the Studio tools, and they must deny the commands that the assignment denies.
+Three other behaviors need an answer in the same work.
+Refusing one permission request ends the whole turn, while a denial in the managed settings lets the agent continue.
+When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
+Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
+No Qwen model was tested, because no machine with one was available.
