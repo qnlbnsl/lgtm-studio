@@ -54,7 +54,7 @@ jq -e --arg version "$version" '
 docker compose -f "$bundle/compose.yaml" --profile '*' config --format json |
     jq -e '(.services | length == 9) and all(.services[]; .pull_policy == "never" and (has("build") | not))' >/dev/null
 
-"${compose[@]}" build server web editor review-browser
+"${compose[@]}" -f "$source_tree/deploy/compose.build.yaml" build server web editor review-browser
 images=()
 for service in server web editor review-browser postgres openbao; do
     tag=lgtm-$service:$version

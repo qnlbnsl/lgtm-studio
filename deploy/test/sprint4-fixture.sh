@@ -627,6 +627,8 @@ s4_password_override() (
 
 s4_guard_compose() {
     local base=$s4_tree/deploy/compose.yaml settings command arg status=0
+    # The launcher adds this shipped file to a build alone.
+    local build_file=$s4_tree/deploy/compose.build.yaml with_artifacts=false
     local profiles=()
     settings=$base:$s4_dir/ownership.yaml
     # The launcher and database helper pass the shipped file explicitly. Apply the fixture's
@@ -634,6 +636,11 @@ s4_guard_compose() {
     while (($#)); do
         case $1 in
             -f)
+                if [[ $# -ge 2 && $2 == "$build_file" ]]; then
+                    with_artifacts=true
+                    shift 2
+                    continue
+                fi
                 [[ $# -ge 2 && $2 == "$base" ]] || return 1
                 if [[ ${COMPOSE_FILE:-} == "$base" ]]; then
                     export COMPOSE_FILE=$settings
@@ -650,6 +657,7 @@ s4_guard_compose() {
         esac
     done
     command=${1:-}
+    [[ $with_artifacts == false || $command == build ]] || return 1
     # The moved website listener is never started, removed or addressed here.
     if [[ " ${profiles[*]} " == *' website-port '* && $command != config ]]; then
         return 1
@@ -695,7 +703,12 @@ s4_guard_compose() {
             s4_inventory selected available || return 1
             ;;
     esac
+    if [[ $with_artifacts == true ]]; then export COMPOSE_FILE=$COMPOSE_FILE:$build_file; fi
     "$s4_docker" compose "${profiles[@]}" "$@" 2>/dev/null || status=$?
+    if [[ $with_artifacts == true ]]; then
+        # The server image holds a copy. The fixture's own tag names this image, so nothing else uses it.
+        "$s4_docker" image rm "lgtm-runner-artifacts:$s4_project-4" >/dev/null 2>&1 || :
+    fi
     case $command in
         up|build|run|rm|restart|stop)
             # Containers and application images can change. The stores must

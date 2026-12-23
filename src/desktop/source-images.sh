@@ -55,6 +55,6 @@ prepare_source_images() {
     done
     if (( $# )); then
         phase 'building missing Studio images'
-        compose --progress plain build "$@"
+        compose -f compose.build.yaml --progress plain build "$@"
     fi
 }

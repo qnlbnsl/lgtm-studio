@@ -31,7 +31,7 @@ echo "$*" >>"$FIXTURE/log"
 case "$*" in
     'compose version --short') echo 5.5.0 ;;
     'compose -f '*' config '*) shift; exec "$FIXTURE_COMPOSE" "$@" ;;
-    'compose -f '*' build server web editor review-browser')
+    'compose -f '*'/deploy/compose.yaml -f '*'/deploy/compose.build.yaml build server web editor review-browser')
         [[ $LGTM_BUILD_REVISION == "$REVISION" && $DOCKER_DEFAULT_PLATFORM == linux/amd64 ]] ;;
     'pull --platform=linux/amd64 '*@sha256:*|'image tag '*@sha256:*' lgtm-'*) ;;
     'image inspect '*)
