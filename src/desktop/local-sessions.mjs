@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { checkContract } from './contract.mjs';
 
 const service = '/lgtm.v1.SessionService/';
 const name = 'lgtm_session';
@@ -142,6 +143,9 @@ export function localSessions({ url, data, password, cookies, registerSecret = (
   return {
     request, authorize, signIn,
     async start(signal) {
+      const reply = await call('GetServer', null, signal);
+      if (!reply.ok) throw unavailable;
+      checkContract(await reply.json());
       management = await issue(signal);
       try { await lstat(loggedOut); }
       catch (error) {

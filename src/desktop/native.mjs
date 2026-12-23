@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
 import { startLocalChecks } from './local-checks.mjs';
+import { checkContract } from './contract.mjs';
 import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
@@ -177,7 +178,7 @@ function launch(kind, program, onExit, observe) {
   };
 }
 
-async function enroll(settings, client, server, request, signal, worker, registerSecret) {
+async function enroll(settings, client, server, request, signal, worker, registerSecret, website) {
   const { runnerDir } = settings;
   const identity = join(runnerDir, 'identity.json');
   const pending = join(runnerDir, 'approve-local');
@@ -191,6 +192,16 @@ async function enroll(settings, client, server, request, signal, worker, registe
     } else {
       if (!settings.tokenFile) throw new Error('Choose an enrolled runner folder or provide a private Studio invitation file.');
       token = (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
+      let answer;
+      try {
+        const reply = await website(new URL('/lgtm.v1.SessionService/GetServer', settings.url), {
+          method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+          headers: { 'content-type': 'application/json', 'connect-protocol-version': '1' }, body: '{}',
+        });
+        if (!reply.ok) throw new Error(failure);
+        answer = await reply.json();
+      } catch { throw new Error(failure); }
+      checkContract(answer);
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
     registerSecret(token);
@@ -229,7 +240,7 @@ async function waitForRunner(request, id, signal) {
   throw new Error('The local runner did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ website = fetch, connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
   const { resources, data, runnerDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
@@ -323,7 +334,7 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
     if (role !== 'server') {
       progress('Connecting this computer to Studio…');
       await mkdir(runnerDir, { recursive: true, mode: 0o700 });
-      const id = await enroll(settings, client, server, request, startup, worker, registerSecret);
+      const id = await enroll(settings, client, server, request, startup, worker, registerSecret, website);
       if (worker) workerId = id;
       startup.throwIfAborted();
       runnerProcess = launch('runner', client, exited, diagnostic);

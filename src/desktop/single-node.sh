@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Bootstrap this desktop's own Compose project and enroll its host client.
+# Bootstrap this desktop's own Compose project. The desktop checks the server's contract revision,
+# and then runs this script again with "enroll" to enroll its runner on this computer.
 set +x
 set -euo pipefail
 umask 077
@@ -54,6 +55,14 @@ fi
 IFS= read -r LGTM_WEB_PASSWORD < "$data/website.password"
 [[ $LGTM_WEB_PASSWORD =~ ^[[:xdigit:]]{64}$ ]]
 export LGTM_WEB_PASSWORD
+if [[ ${3:-} == enroll ]]; then
+    if [[ ! -f "$data/runner/identity.json" ]]; then
+        touch "$data/approve-local"
+        compose exec -T server lgtm-server join-token --hosts-server |
+            env -u LGTM_WEB_PASSWORD LGTM_RUNNER_STATE_DIR="$data/runner" "$data/bin/lgtm-runner" join "http://127.0.0.1:$LGTM_WEB_PORT" -
+    fi
+    exit
+fi
 if ! $prebuilt; then
     phase 'checking the PostgreSQL image'
     compose pull --policy missing postgres
@@ -109,9 +118,4 @@ install_runner() (
 stamp="$data/bin/desktop-installed"
 if ! $prebuilt || [[ ! -f $stamp ]] || ! current=$(runner_stamp) || [[ $current != "$(cat "$stamp")" ]]; then
     install_runner
-fi
-if [[ ! -f "$data/runner/identity.json" ]]; then
-    touch "$data/approve-local"
-    compose exec -T server lgtm-server join-token --hosts-server |
-        env -u LGTM_WEB_PASSWORD LGTM_RUNNER_STATE_DIR="$data/runner" "$data/bin/lgtm-runner" join "http://127.0.0.1:$LGTM_WEB_PORT" -
 fi

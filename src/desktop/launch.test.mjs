@@ -1,4 +1,5 @@
 // Run from a repository checkout with the desktop dependencies installed.
+import { WEB_CONTRACT } from './contract.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -49,7 +50,7 @@ test('the launch window stays up through sign-in and hands off once after reload
   const { launch, desktop } = await start(
     t,
     (req, res) => {
-      if (req.url.endsWith('/GetServer')) return res.end('{}');
+      if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT }));
       if (req.url.endsWith('/SignIn'))
         return signIn.promise.then(() => res.end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}'));
       if (req.url === '/') loads++;
@@ -86,7 +87,7 @@ test('a failed load hands off to the retry page of the Studio window', async (t)
     t,
     (req, res) => {
       if (offline) return res.destroy();
-      if (req.url.endsWith('/GetServer')) return res.end('{"signedIn":true}');
+      if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT, signedIn: true }));
       res.setHeader('content-type', 'text/html');
       res.end('<main id="app"><h1>Studio</h1></main>');
     },
@@ -106,7 +107,7 @@ test('reduced motion with an existing session waits for Studio to paint', async 
   const { launch, desktop } = await start(
     t,
     (req, res) => {
-      if (req.url.endsWith('/GetServer')) return res.end('{"signedIn":true}');
+      if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT, signedIn: true }));
       res.setHeader('content-type', 'text/html');
       res.end('<main id="app"></main>');
     },
@@ -130,12 +131,25 @@ test('reduced motion with an existing session waits for Studio to paint', async 
 
 test('a fast connection waits for the mark before showing Ready', async (t) => {
   const { launch } = await start(t, (req, res) => {
-    if (req.url.endsWith('/GetServer')) return res.end('{"signedIn":true}');
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT, signedIn: true }));
     res.setHeader('content-type', 'text/html');
     res.end('<main id="app"><h1>Studio</h1></main>');
   }, false);
   await launch.getByText('Ready', { exact: true }).waitFor();
   assert.equal(await launch.locator('.name').evaluate((name) => getComputedStyle(name).opacity), '1');
+});
+
+test('a website of another contract revision never receives the password', async (t) => {
+  const seen = [];
+  const { launch } = await start(t, (req, res) => {
+    seen.push(req.url);
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT + 1 }));
+    res.setHeader('content-type', 'text/html');
+    res.end('<main id="app"><h1>Studio</h1></main>');
+  }, false);
+  await launch.waitForEvent('close', { timeout: 10000 });
+  assert.ok(seen.some((path) => path.endsWith('/GetServer')));
+  assert.ok(!seen.some((path) => path.endsWith('/SignIn')));
 });
 
 test('a configured website at a plain HTTP network address opens from a loopback address', async (t) => {
@@ -144,7 +158,7 @@ test('a configured website at a plain HTTP network address opens from a loopback
   const seen = [];
   const { launch, desktop, url } = await start(t, (req, res) => {
     seen.push([req.url, req.headers.host, req.headers.origin]);
-    if (req.url.endsWith('/GetServer')) return res.end('{}');
+    if (req.url.endsWith('/GetServer')) return res.end(JSON.stringify({ contract: WEB_CONTRACT }));
     if (req.url.endsWith('/SignIn')) return res.end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
     res.setHeader('content-type', 'text/html');
     res.end('<main id="app"><h1>Studio</h1></main>');

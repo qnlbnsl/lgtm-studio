@@ -61,7 +61,12 @@ for tool in git curl wget; do
 done
 chmod +x "$root"/{docker,git,curl,wget}
 stage() { bash deploy/stage-desktop.sh "$1" release-1 editor-2; }
-launch() { bash "$1/src/desktop/single-node.sh" "$data" "$1/deploy"; }
+launch() {
+    bash "$1/src/desktop/single-node.sh" "$data" "$1/deploy" || return
+    # The desktop checks the server between the two steps, so the first one never enrolls.
+    [[ $(grep -c ' join-token ' "$LOG") == "$([[ -f $data/runner/identity.json ]] && echo 1 || echo 0)" ]] || return 1
+    bash "$1/src/desktop/single-node.sh" "$data" "$1/deploy" enroll
+}
 reject() {
     if "$@" > "$root/output" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
 }

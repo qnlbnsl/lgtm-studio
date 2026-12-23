@@ -13,6 +13,7 @@ import { limitLocalCookie } from './local-sessions.mjs';
 import { needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
+import { WEB_CONTRACT } from './contract.mjs';
 import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
@@ -72,6 +73,7 @@ async function signIn(contents) {
       body: JSON.stringify(body),
     }).then((r) => r.json());
     const server = await call('GetServer', {});
+    if (server.contract !== ${WEB_CONTRACT}) return 'the server speaks another contract revision, so the password was not sent';
     if (server.signedIn) return 'already signed in';
     const reply = await call('SignIn', { password: ${JSON.stringify(password)} });
     return reply.result === 'SIGN_IN_RESULT_SIGNED_IN' ? 'signed in' : 'the server refused the password';
@@ -268,7 +270,7 @@ async function start() {
     signIn: signInLocal,
     open, describeWork: () => ready ? describeWork(work()) : 'Studio is still starting.', stop });
   // Do not present a machine certificate to a site in a guest session.
-  app.on('select-runner-certificate', (event, contents, _url, _list, answer) => {
+  app.on('select-client-certificate', (event, contents, _url, _list, answer) => {
     if (contents?.session === session.defaultSession) return;
     event.preventDefault();
     answer();
@@ -288,12 +290,14 @@ async function start() {
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
-      service = await startNative({ connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      // Enrollment reads the server's revision through the window's own certificate rule.
+      trustOwnCertificate(ses);
+      service = await startNative({ website: (address, options) => ses.fetch(address.href, options), connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }
   stopping.signal.throwIfAborted();
-  trustOwnCertificate(ses, verifyLocal);
+  if (verifyLocal || settings.role === 'viewer') trustOwnCertificate(ses, verifyLocal);
   attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia, origin => loopback?.shown(origin) ?? origin);
   // The server names its own host in what it hands the page. Those requests go to its loopback ports.
   loopback?.route(ses);

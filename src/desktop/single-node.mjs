@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { checkContract } from './contract.mjs';
 import { createInterface } from 'node:readline';
 import { readFile, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -63,9 +64,9 @@ const startupSteps = new Set([
   'starting the local runner',
 ]);
 
-function prepareStack(here, data, signal, onProgress) {
+function prepareStack(here, data, signal, onProgress, ...action) {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy')], {
+    const child = spawn('bash', [join(here, 'single-node.sh'), data, join(here, '../../deploy'), ...action], {
       signal, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let step = 'starting local services';
@@ -133,17 +134,20 @@ function exchange(ca, path, body, cookie, requestKey) {
   });
 }
 
-export async function startSingleNode(here, data, signal, onExit, runnerEnv = process.env, onProgress = () => {}) {
+export async function startSingleNode(here, data, signal, onExit, runnerEnv = process.env, onProgress = () => {}, ask = exchange) {
   await prepareStack(here, data, signal, onProgress);
   const ca = await readFile(join(data, 'website.crt'));
+  const server = await ask(ca, '/lgtm.v1.SessionService/GetServer', {});
+  checkContract(server.body);
+  if (!existsSync(join(data, 'runner/identity.json'))) await prepareStack(here, data, signal, onProgress, 'enroll');
   const approval = join(data, 'approve-local');
   if (existsSync(approval)) {
     const identity = JSON.parse(await readFile(join(data, 'runner/identity.json'), 'utf8'));
     const password = (await readFile(join(data, 'website.password'), 'utf8')).trim();
-    const login = await exchange(ca, '/lgtm.v1.SessionService/SignIn', { password });
+    const login = await ask(ca, '/lgtm.v1.SessionService/SignIn', { password });
     const cookie = login.cookies?.map(value => value.split(';')[0]).join('; ');
     if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local runner.');
-    await exchange(ca, '/lgtm.v1.RunnerService/ApproveRunner', {
+    await ask(ca, '/lgtm.v1.RunnerService/ApproveRunner', {
       id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true,
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);
@@ -160,7 +164,7 @@ export async function startSingleNode(here, data, signal, onExit, runnerEnv = pr
     onExit(message);
   });
   return async (certificate) => {
-    const peer = await exchange(ca, '/healthz');
+    const peer = await ask(ca, '/healthz');
     return new X509Certificate(certificate.data).fingerprint256 === peer.fingerprint;
   };
 }
