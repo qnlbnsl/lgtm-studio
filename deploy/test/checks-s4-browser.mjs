@@ -8,6 +8,8 @@ const wait = 15_000;
 const getServer = '/lgtm.v1.SessionService/GetServer';
 const signIn = '/lgtm.v1.SessionService/SignIn';
 const watchRunners = '/lgtm.v1.RunnerService/WatchRunners';
+// The page runs all its watches on one shared stream, and this call starts each of them.
+const startStream = '/lgtm.v1.StreamService/StartStream';
 const projectService = 'lgtm.v1.ProjectService';
 const watchRepositories = '/' + projectService + '/WatchRepositories';
 
@@ -40,16 +42,16 @@ async function buildInterface(scratch) {
 async function openPage(context, origin, website) {
   const page = await context.newPage();
   page.setDefaultTimeout(wait);
-  const calls = new Set();
   const answers = new Set();
-  page.on('request', request => {
-    const address = new URL(request.url());
-    if (address.origin === origin && address.pathname.startsWith('/lgtm.v1.')) calls.add(address.pathname);
-  });
   page.on('response', response => {
     const address = new URL(response.url());
     if (address.origin === origin && address.pathname.startsWith('/lgtm.v1.') && response.ok()) {
       answers.add(address.pathname);
+      if (address.pathname === startStream) {
+        // The request names the watch by its path.
+        const body = response.request().postDataBuffer()?.toString('latin1') ?? '';
+        for (const [watch] of body.matchAll(/\/lgtm\.v1\.\w+\/Watch\w+/g)) answers.add(watch);
+      }
     }
   });
   // The server answers calls only. The page comes from this build, at the server's origin so that its cookie applies.
@@ -63,7 +65,7 @@ async function openPage(context, origin, website) {
     return route.fulfill({ status: 404, body: '' });
   });
   await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
-  return { page, calls, answers };
+  return { page, answers };
 }
 
 async function login(page, password) {
@@ -87,7 +89,7 @@ async function connectRemote(page, origin) {
 async function repositories(browser, origin, scratch, website) {
   let status = 25;
   try {
-    const { page, calls, answers } = await openPage(await browser.newContext(), origin, website);
+    const { page, answers } = await openPage(await browser.newContext(), origin, website);
     const info = await connectRemote(page, origin);
     requireObservation(info.contract === 3 && info.services?.includes(projectService),
       'The server did not advertise the repository service at web contract revision 3.');
@@ -97,7 +99,7 @@ async function repositories(browser, origin, scratch, website) {
       const state = window.lgtm?.store.state;
       return state?.server.synced && state.session.status === 'in' && state.projects.length === 0;
     }, undefined, { timeout: wait });
-    requireObservation([signIn, watchRunners, watchRepositories].every(path => calls.has(path) && answers.has(path)),
+    requireObservation([signIn, watchRunners, watchRepositories].every(path => answers.has(path)),
       'The page did not sign in and open both watches.');
     return 0;
   } catch (error) {

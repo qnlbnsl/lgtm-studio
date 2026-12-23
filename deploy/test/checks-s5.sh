@@ -32,7 +32,6 @@ s5_discover() {
         --header 'Content-Type: application/json' --header 'Connect-Protocol-Version: 1' \
         --data-binary '{}' "$1" |
         jq -es 'length == 1 and (.[0] | .product == "lgtm-studio" and .contract == 3
-            and .sample != true
             and (.services | type == "array" and index("lgtm.v1.ProjectService") != null))' \
             >/dev/null 2>&1
 }

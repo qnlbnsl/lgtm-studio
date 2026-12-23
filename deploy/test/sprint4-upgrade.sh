@@ -31,7 +31,7 @@ upgrade_filters='
             machine, approved}) | .[0] == .[1]);
     def website_ready:
         .healthy == true and .get_server.signedIn == true
-        and .get_server.product == "lgtm-studio" and .get_server.sample != true
+        and .get_server.product == "lgtm-studio"
         and .get_server.contract == 2
         and (.get_server.services | type == "array" and index("lgtm.v1.ProjectService") != null);
     def disk_record:

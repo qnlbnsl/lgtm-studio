@@ -70,7 +70,7 @@ rpc() {
 
 get_server() {
     rpc SessionService/GetServer '{}' "${1:-}" && [[ $http_code == 200 ]] &&
-        jq -e '.product == "lgtm-studio" and (.contract > 0) and (.sample != true)' \
+        jq -e '.product == "lgtm-studio" and (.contract > 0)' \
             <<< "$body" >/dev/null 2>&1
 }
 

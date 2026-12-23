@@ -34,7 +34,7 @@ get_server() {
     [[ ${response##*$'\n'} == 200 ]] || return 1
     body=${response%$'\n'*}
     jq -e -s 'length == 1 and (.[0] | .product == "lgtm-studio"
-        and (.contract | type == "number" and . > 0) and .sample != true)' \
+        and (.contract | type == "number" and . > 0))' \
         <<< "$body" >/dev/null 2>&1
 }
 

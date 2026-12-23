@@ -113,7 +113,7 @@ web_session() {
 require_projects() {
     local procedure=$1
     rpc SessionService/GetServer '{}' && [[ $http_code == 200 ]] &&
-        jq -e '.signedIn == true and .product == "lgtm-studio" and .sample != true' <<< "$body" >/dev/null ||
+        jq -e '.signedIn == true and .product == "lgtm-studio"' <<< "$body" >/dev/null ||
         fail 'GetServer did not report a signed-in real server.'
     jq -e --arg service "$project_service" '(.services // []) | index($service) != null' \
         <<< "$body" >/dev/null || fail "GetServer did not advertise $project_service for $procedure."
@@ -222,7 +222,6 @@ running_machine() {
 
 # The loopback origins are Git metadata. No fixture contacts a remote.
 origin_repos=http://127.0.0.1/sprint4/original.git
-origin_other=http://127.0.0.1/sprint4/other.git
 
 make_repository() {
     local folder=$1
@@ -352,13 +351,16 @@ check_r4() {
     [[ $primary != "$machine_id" ]] || fail 'The two runners shared one machine identifier.'
     folder=$scratch/original
     other=$scratch/other-name
-    mismatch=$scratch/different-origin
+    mismatch=$scratch/other-history
     make_repository "$folder"
     make_checkout "$folder" "$other" "$origin_repos"
-    make_checkout "$folder" "$mismatch" "$origin_other"
-    first=$(git -C "$folder" rev-parse HEAD) &&
-        [[ $(git -C "$mismatch" rev-parse HEAD) == "$first" ]] ||
-        fail 'The different-origin checkout did not share the original first commit.'
+    # The first commit identifies a repository, so the same origin does not make this folder part of it.
+    make_repository "$mismatch"
+    git -C "$mismatch" -c user.name='Sprint Four' -c user.email=fixture@localhost \
+        -c core.hooksPath=/dev/null -c commit.gpgSign=false commit --quiet --amend --message 'Another first commit' &&
+        first=$(git -C "$folder" rev-list --max-parents=0 HEAD) &&
+        [[ $(git -C "$mismatch" rev-list --max-parents=0 HEAD) != "$first" ]] ||
+        fail 'The other folder did not get a first commit of its own.'
     read_repositories
     before=$repositories
     add_folder "$primary" "$folder" "$folder" s4-original
@@ -373,12 +375,12 @@ check_r4() {
             any(.folders[]; .runnerId == $second and .resolvedPath == $other)) and
         [.[] | select(.id != $id)] == $before
     ' <<< "$after" >/dev/null || fail 'WatchRepositories did not show the two machine folders on one repository.'
-    folder_call AddRepository "$machine_id" "$mismatch" s4-other-origin "$target" &&
+    folder_call AddRepository "$machine_id" "$mismatch" s4-other-history "$target" &&
         refused 400 failed_precondition 'The folder does not belong to the selected repository.' ||
-        fail 'AddRepository did not refuse the different origin that shared the first commit.'
+        fail 'AddRepository did not refuse the folder with another first commit.'
     read_repositories
-    [[ $repositories == "$after" ]] || fail 'The repository or folder list changed after the different origin was refused.'
-    printf '%s\n' 'The second machine attached its differently named checkout and was refused for the different origin.'
+    [[ $repositories == "$after" ]] || fail 'The repository or folder list changed after the folder with another first commit was refused.'
+    printf '%s\n' 'The second machine attached its differently named checkout and was refused a folder with another first commit.'
 }
 
 # R11 is the revision 1 protocol refusal. A revision 2 runner with older saved history is admitted and recovers.

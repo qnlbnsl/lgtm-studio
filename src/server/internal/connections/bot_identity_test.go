@@ -239,15 +239,15 @@ func TestGitHubAppCredentialsFollowTheInstallationAndServerMode(t *testing.T) {
 	create := func(state, code string) *url.URL {
 		return callback("/github/app/created", url.Values{"state": {state}, "code": {code}})
 	}
-	if got := create(strings.Repeat("x", 43), "create").Query().Get("github_app_error"); got != "GitHub's answer did not match this server." {
+	if got := appError(t, create(strings.Repeat("x", 43), "create")); got != "GitHub's answer did not match this server." {
 		t.Fatal(got)
 	}
 	oldState := state()
 	elapsed.Store(int64(time.Hour))
-	if got := create(oldState, "create").Query().Get("github_app_error"); got != "GitHub's answer expired." {
+	if got := appError(t, create(oldState, "create")); got != "GitHub's answer expired." {
 		t.Fatal(got)
 	}
-	if got := create(state(), "expired").Query().Get("github_app_error"); got != "GitHub's answer expired." {
+	if got := appError(t, create(state(), "expired")); got != "GitHub's answer expired." {
 		t.Fatal(got)
 	}
 	createdState := state()
@@ -259,13 +259,13 @@ func TestGitHubAppCredentialsFollowTheInstallationAndServerMode(t *testing.T) {
 	if err != nil || len(pending.Msg.GetAccounts()) != 0 {
 		t.Fatal("A registration without an installation appeared as a connected account.")
 	}
-	if got := create(createdState, "create").Query().Get("github_app_error"); got != "GitHub's answer did not match this server." {
+	if got := appError(t, create(createdState, "create")); got != "GitHub's answer did not match this server." {
 		t.Fatal(got)
 	}
 	result := callback("/github/app/installed", url.Values{
 		"setup_action": {"install"}, "installation_id": {"9"}, "state": {install.Query().Get("state")},
 	})
-	if result.Query().Get("github_app_error") != "" {
+	if appError(t, result) != "" {
 		t.Fatal(result)
 	}
 	list := func() *webv1.ListGitHubAccountsResponse {
@@ -291,7 +291,7 @@ func TestGitHubAppCredentialsFollowTheInstallationAndServerMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	result = callback("/github/app/authorized", url.Values{"state": {authAddress.Query().Get("state")}, "code": {"authorize"}})
-	if result.Query().Get("github_app_error") != "" || !list().Accounts[0].GetOwnerAuthorized() {
+	if appError(t, result) != "" || !list().Accounts[0].GetOwnerAuthorized() {
 		t.Fatal("The signed-in installation owner was not authorized.")
 	}
 	if _, err := service.ConnectGitHub(ctx, keyed(&webv1.ConnectGitHubRequest{Token: personal + "a"}, "oversize")); connect.CodeOf(err) != connect.CodeInvalidArgument {
@@ -419,7 +419,7 @@ INSERT INTO projects (id, repository_id, folder_id, machine_id, lead_agent_id, n
 	}
 	repositorySelection.Store("all")
 	result = callback("/github/app/installed", url.Values{"setup_action": {"update"}, "installation_id": {"9"}})
-	if result.Query().Get("github_app_error") != "" || !list().Accounts[0].GetAllRepositories() {
+	if appError(t, result) != "" || !list().Accounts[0].GetAllRepositories() {
 		t.Fatal("An installation update did not reread its selection.")
 	}
 	rateLimited.Store(true)
@@ -502,4 +502,16 @@ FROM github_accounts WHERE refused`).Scan(&refused); err != nil {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// appError returns the error that a callback leaves in the route of the interface, which is the
+// fragment of the address.
+func appError(t *testing.T, location *url.URL) string {
+	t.Helper()
+	path, query, _ := strings.Cut(location.Fragment, "?")
+	values, err := url.ParseQuery(query)
+	if err != nil || location.Path != "/" || path != "/settings" || values.Get("section") != "connections" {
+		t.Fatalf("The callback went to %s, want the connections of the settings.", location)
+	}
+	return values.Get("github_app_error")
 }
