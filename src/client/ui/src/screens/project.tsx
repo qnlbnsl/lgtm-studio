@@ -1,26 +1,21 @@
 // The project board, sprint and task pages, the team page, and the repository page.
 import { useState, useRef, useEffect } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
-import { sampleTaskLabel } from '@lgtm/mock-server/identifiers';
-import { Icon, cx, href, go, swap, useQuery, useMedia, ago, clock, dayLabel, useNow, update, uid, useKey, store, DAY, live } from '../lib';
+import { Icon, cx, href, go, swap, useQuery, useMedia, clock, dayLabel, useNow, update, useKey, store, DAY } from '../lib';
 import {
-  STAGES, PHASES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, epicsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, teamsOf, agentOf, agentsOfTeam, agentsOfProject,
-  requestsOfSprint, requestsOfTask, openRequests, sprintProgress, agentStatus, agentWaitWord, byId, repoOf, machineOf, leadOf, routeForAgent, agentLabel, HARNESSES, subLabel,
-  moveNeeds, nextLane, LANE_STAGE, laneWord, priorityWord, stageWord, CONTEXT_WARN_PERCENT, threadRouteForRequest,
+  STAGES, COLUMNS, PRIORITIES, TASK_STATES, sprintsOf, tasksOfSprint, tasksOfTeam, teamOf, teamName, agentOf, agentsOfTeam, agentsOfProject,
+  requestsOfSprint, sprintProgress, agentStatus, agentWaitWord, byId, routeForAgent, HARNESSES, laneWord, priorityWord, stageWord, CONTEXT_WARN_PERCENT, threadRouteForRequest,
 } from '../data';
 import * as act from '../actions';
-import * as board from '../live/board';
-import { Avatar, Back, RequestBlock, Empty, StateWord, AgentLine, Menu } from '../ui';
-import { isServerRequest, ServerRequestCard } from '../thread';
+import { Avatar, Back, Empty, AgentLine, Menu } from '../ui';
+import { ServerRequestCard } from '../thread';
 import { RequirementText } from './requirement-text';
 import { AcceptanceLink, AcceptanceList } from './acceptance';
-import { ProjectTable } from './home';
 import { AgentChanges } from './git';
 import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
-import type { LaneNeed } from '../data';
 import { taskPath } from '../data';
 import { AssignmentLabel, currentAssignment, WorkLabel } from '../work-label';
-import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent, TaskSize, Team } from '../types';
+import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskSize, Team } from '../types';
 import { t as tx } from '../texts';
 import * as work from '../server/work-records';
 import { TaskEventKind, TaskKind, TaskOutcome, WorkerComplexity, type WireTask, type WireTeam } from '../server/work-records';
@@ -32,14 +27,8 @@ import * as co from '../server/checkouts';
 // ---- status line ----------------------------------------------------------------
 // The project's stage and phase as one quiet line that links to Workflow.
 export function StatusLine({ s, project }: { s: State; project: Project }) {
-  if (live.on || s.server.agentMode) return <a class="status-link" href={href(`/p/${project.id}/status`)}>
+  return <a class="status-link" href={href(`/p/${project.id}/status`)}>
     <span>{project.stage}</span>
-    <Icon name="arrow-right" size={12} class="faint" />
-  </a>;
-  const phase = PHASES.find((p) => p.id === project.phase)!;
-  return <a class="status-link" href={href(`/p/${project.id}/status`)} title={tx('project.status_line.open_workflow')}>
-    <span>{phase.name}</span>
-    <span class="muted">{tx('project.status_line.phase_n_of_8', { n: phase.n })}</span>
     <Icon name="arrow-right" size={12} class="faint" />
   </a>;
 }
@@ -51,8 +40,7 @@ const PRIO_ICON: Record<string, string> = { Urgent: 'zap', High: 'arrow-up', Med
 // The server's priorities are high, normal and low. Normal is drawn as the sample's Medium.
 const serverPriority = (p: string) => ({ High: tx('board.priority.high'), Medium: tx('board.priority.normal'), Low: tx('board.priority.low') } as Record<string, string>)[p] || p;
 function Priority({ p, label = false }: { p: string; label?: boolean }) {
-  if (live.on) return null;
-  const word = store.state.server.agentMode ? serverPriority(p) : priorityWord(p);
+  const word = serverPriority(p);
   return <span class={cx('prio', 'p-' + p.toLowerCase())} title={tx('project.priority.priority_p', { p: word })}>
     <Icon name={PRIO_ICON[p]!} size={12} />
     {label && <span>{word}</span>}
@@ -62,12 +50,12 @@ interface CardTip { show: (sp: Sprint, el: HTMLElement, now?: boolean) => void; 
 interface CardDrag { can: boolean; cls: string; start: (e: DragEvent) => void; end: () => void }
 function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover: CardTip | null; dnd: CardDrag | false; inRepo?: boolean }) {
   const pr = sprintProgress(s, sp); const reqs = requestsOfSprint(s, sp.id);
-  const t = sp.team ? teamOf(s, sp.team) : undefined; const ep = sp.epic ? byId(s.epics, sp.epic) : undefined;
+  const t = sp.team ? teamOf(s, sp.team) : undefined;
   const failed = reqs.some((r) => r.kind === 'failed');
   return <div class={cx('sprint-card', reqs.length && (failed ? 'error' : 'warn'), sp.column === 'Done' && 'done', dnd && dnd.cls)} data-card={sp.id} draggable={(dnd && dnd.can ? 'true' : 'false') as unknown as boolean} onDragStart={dnd && dnd.can ? dnd.start : undefined} onDragEnd={dnd && dnd.can ? dnd.end : undefined} onMouseEnter={hover ? ((e) => hover.show(sp, e.currentTarget)) : undefined} onMouseLeave={hover ? hover.hide : undefined} onFocusIn={hover ? ((e) => hover.show(sp, e.currentTarget, true)) : undefined} onFocusOut={hover ? hover.hide : undefined}>
     <div class="card-top">
       <span class="tag">{sp.label}</span>
-      {inRepo ? <span class="epic-chip truncate">{byId(s.projects, sp.project)?.name}</span> : s.server.agentMode ? sp.epic && <span class="epic-chip truncate">{sp.epic}</span> : ep && <span class="epic-chip truncate">{ep.name}</span>}
+      {inRepo ? <span class="epic-chip truncate">{byId(s.projects, sp.project)?.name}</span> : sp.epic && <span class="epic-chip truncate">{sp.epic}</span>}
       <span class="grow" />
       <Priority p={sp.priority || 'Medium'} />
     </div>
@@ -76,13 +64,8 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
       <Icon name={failed ? 'circle-alert' : 'bell'} size={13} />
       {reqs.length === 1 ? ({ question: tx('project.sprint_card.question'), approval: tx('project.sprint_card.approval'), merge: tx('project.sprint_card.merge'), failed: tx('project.sprint_card.failed') } as Record<string, string>)[reqs[0]!.kind] : tx('project.sprint_card.reqs_open_requests', { reqs: reqs.length })}
     </div>}
-    {s.server.agentMode ? <ServerCardFoot sp={sp} team={t} /> : <div class="card-foot">
-      <span class="stage-word">{sp.phase}</span>
-      {t ? <span class="muted truncate">{t.area || teamName(t)}</span> : <span class="faint">{tx('project.sprint_card.no_team')}</span>}
-      <span class="grow" />
-      {pr.total > 0 && <span class="faint num">{pr.done}/{pr.total}</span>}
-    </div>}
-    {s.server.agentMode && <AcceptanceLink item={work.wireSprint(sp.id)} />}
+    <ServerCardFoot sp={sp} team={t} />
+    <AcceptanceLink item={work.wireSprint(sp.id)} />
   </div>;
 }
 // A card of the server's Board names its phase and its team, and counts its tasks.
@@ -123,26 +106,20 @@ function useCardTip(): CardTip {
 // A card drags to any lane. A lane whose needs the card has not met takes no card and says what
 // it still needs. A forced move is made from the sprint's own page.
 function BoardView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: boolean }) {
-  // The server's Board has four lanes, and a card moves by a move of its workflow.
-  const real = !!s.server.agentMode; const columns: readonly string[] = real ? work.SERVER_LANES : COLUMNS;
+ const columns: readonly string[] = work.SERVER_LANES;
   const [col, setCol] = useState(tx('project.board_view.in_progress')); const tip = useCardTip();
   const lanes = useRef<HTMLDivElement>(null); const [edge, setEdge] = useState({ l: false, r: false });
   const [drag, setDrag] = useState<Id | null>(null); const [over, setOver] = useState<{ c: string; before: Id | null } | null>(null);
   // The edges fade where lanes are cut off by the scroll.
   const readEdge = () => { const el = lanes.current; if (!el) return; const l = el.scrollLeft > 2, r = el.scrollLeft + el.clientWidth < el.scrollWidth - 2; setEdge((e) => (e.l === l && e.r === r ? e : { l, r })); };
   useEffect(() => { readEdge(); const el = lanes.current; if (!el || typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(readEdge); ro.observe(el); return () => ro.disconnect(); }, []);
-  const sorted = (c: string) => items.filter((x) => x.column === c).sort(real
-    ? (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.label.localeCompare(b.label, undefined, { numeric: true })
-    : (a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || requestsOfSprint(s, b.id).length - requestsOfSprint(s, a.id).length);
-  const canDrag = !live.on; const dragged = drag && byId(s.sprints, drag);
+  const sorted = (c: string) => items.filter((x) => x.column === c).sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+ const dragged = drag && byId(s.sprints, drag);
   const moveInto = (sp: Sprint, c: string) => work.laneMove(sp, c);
-  const lacks = (c: string): LaneNeed[] => (real || !dragged || dragged.column === c ? [] : moveNeeds(s, dragged, c).filter((n) => !n.met));
   // What keeps the dragged card out of a lane, as one short line. Nothing keeps it out of its own lane.
   const why = (c: string): string | null => {
     if (!dragged || dragged.column === c) return null;
-    if (real) { const move = moveInto(dragged, c); return !move ? tx('board.board_view.no_move_leads_here') : move.met ? null : move.sentence || tx('board.status.gate_not_met'); }
-    const need = lacks(c);
-    return need.length ? tx('project.board_view.needs_join', { join: need.map((n) => n.short).join(', ') }) : null;
+    const move = moveInto(dragged, c); return !move ? tx('board.board_view.no_move_leads_here') : move.met ? null : move.sentence || tx('board.status.gate_not_met');
   };
   const onOver = (c: string) => (e: TargetedDragEvent<HTMLElement>) => {
     if (!drag) return;
@@ -155,20 +132,15 @@ function BoardView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
   const onDrop = (c: string) => (e: TargetedDragEvent<HTMLElement>) => {
     if (!drag || why(c)) return;
     e.preventDefault(); const id = drag; const before = over?.c === c ? over.before : null;
-    if (real && dragged) {
+    if (dragged) {
       // Within its lane a card takes its new place. Into another lane it makes the workflow's move, and the server places it.
       const move = moveInto(dragged, c);
       if (dragged.column === c) void work.rankSprint(id, before);
       else if (move) void work.moveSprint(id, move.to);
-      setDrag(null); setOver(null);
-      return;
     }
-    const order = sorted(c).map((x) => x.id).filter((x) => x !== id); order.splice(before ? order.indexOf(before) : order.length, 0, id);
-    update((st) => { for (const sp of st.sprints) { const n = order.indexOf(sp.id); if (n >= 0) sp.rank = n; } });
-    act.moveSprint(id, c);
     setDrag(null); setOver(null);
   };
-  const dndOf = (sp: Sprint): CardDrag | false => canDrag && ({ can: !real || !work.workBusy('sprint:' + sp.id), cls: cx(drag === sp.id && 'dragging', over?.before === sp.id && 'drop-before'),
+  const dndOf = (sp: Sprint): CardDrag | false => ({ can: !work.workBusy('sprint:' + sp.id), cls: cx(drag === sp.id && 'dragging', over?.before === sp.id && 'drop-before'),
     start: (e: DragEvent) => { e.dataTransfer!.setData('text/plain', sp.label); e.dataTransfer!.effectAllowed = 'move'; tip.hide(); setDrag(sp.id); }, end: () => { setDrag(null); setOver(null); } });
   return <>
     <div class="col-jump only-phone-flex" role="tablist" aria-label={tx('project.board_view.board_lanes')}>
@@ -213,9 +185,8 @@ const RCOLS: TCol[] = [
 ];
 function TableView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: boolean }) {
   const [sort, setSort] = useState({ col: 'status', dir: 'asc' });
-  const real = !!s.server.agentMode;
   // A repository's board names the project of each sprint where a project's board names its epic.
-  const cols = (real ? RCOLS : TCOLS).map((x) => (inRepo && x.id === 'epic' ? PCOL : x));
+  const cols = (RCOLS).map((x) => (inRepo && x.id === 'epic' ? PCOL : x));
   const c = cols.find((x) => x.id === sort.col)!;
   const rows = [...items].sort((a, b) => { const x = c.key(s, a), y = c.key(s, b); return (x < y ? -1 : x > y ? 1 : 0) * (sort.dir === 'asc' ? 1 : -1); });
   return <div class="view-scroll" data-main>
@@ -237,15 +208,15 @@ function TableView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
           <span class="tag">{x.label}</span>
           {' '}
           <WorkLabel title={x.name} to={`/p/${x.project}/sprint/${x.id}`} />
-          {real && <AcceptanceLink item={work.wireSprint(x.id)} />}
+          <AcceptanceLink item={work.wireSprint(x.id)} />
           {reqs.length > 0 && <> <Icon name="bell" size={12} class="warn-text" /></>}
         </td>
-        <td class="muted">{inRepo ? <a href={href(`/p/${x.project}`)} onClick={(e) => e.stopPropagation()}>{byId(s.projects, x.project)?.name}</a> : (real ? x.epic : byId(s.epics, x.epic)?.name) || '—'}</td>
+        <td class="muted">{inRepo ? <a href={href(`/p/${x.project}`)} onClick={(e) => e.stopPropagation()}>{byId(s.projects, x.project)?.name}</a> : (x.epic) || '—'}</td>
         <td><Priority p={x.priority || 'Medium'} label={true} /></td>
         <td class="muted">{t ? teamName(t) : '—'}</td>
         <td>{x.phase}</td>
         <td><span class={cx('status-word', 'st-' + x.column.replace(' ', '-').toLowerCase())}>{laneWord(x.column)}</span></td>
-        {real ? <ServerCounts id={x.id} /> : <td class="num muted">{pr.total ? tx('project.table_view.done_of_total', { done: pr.done, total: pr.total }) : '—'}</td>}
+        <ServerCounts id={x.id} />
       </tr>; })}
         {rows.length === 0 && <tr><td colspan={cols.length} class="muted" data-empty>{tx('project.table_view.no_sprints')}</td></tr>}
       </tbody>
@@ -266,7 +237,7 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
   const DAYPX = 96; const now = Date.now();
   // A server's sprint names its epic, so each name is a group.
   const epics: RoadmapGroup[] = repo ? projectsOfRepo(s, repo.id).map((p) => ({ id: p.id, name: p.name, to: `/p/${p.id}` }))
-    : s.server.agentMode ? [...new Set(items.map((sp) => sp.epic).filter(Boolean))].map((name) => ({ id: name, name })) : epicsOf(s, project!.id);
+    : [...new Set(items.map((sp) => sp.epic).filter(Boolean))].map((name) => ({ id: name, name }));
   const keyOf = (sp: Sprint) => (repo ? sp.project : sp.epic);
   const span = items.length ? [Math.min(-1, ...items.map((x) => x.start ?? 0)) - 1, Math.max(7, ...items.map((x) => x.end ?? 1)) + 1] : [-2, 8];
   const from = Math.floor(span[0]), to = Math.ceil(span[1]); const days = Array.from({ length: to - from }, (_, i) => from + i);
@@ -289,10 +260,10 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
       {r.e?.to ? <a class="truncate" href={href(r.e.to)}><b>{r.e.name}</b></a> : <b class="truncate">{r.e ? r.e.name : tx('project.roadmap_view.no_epic')}</b>}
       <span class="count">{r.n}</span>
     </div>
-    : <div class="rm-cell" key={r.id}><span class="tag">{r.sp!.label}</span><a class="truncate" href={sprintHref(r.sp!)}>{r.sp!.name}</a>{s.server.agentMode && <AcceptanceLink item={work.wireSprint(r.sp!.id)} />}</div>;
+    : <div class="rm-cell" key={r.id}><span class="tag">{r.sp!.label}</span><a class="truncate" href={sprintHref(r.sp!)}>{r.sp!.name}</a><AcceptanceLink item={work.wireSprint(r.sp!.id)} /></div>;
   const track = (r: RoadmapRow) => <div class={cx('rm-cell rm-track', r.k === 'epic' && 'epic')} key={r.k + (r.id || '')}>
-    {r.k === 'epic' && !live.on && r.st != null && <span class="rm-bar epic" style={{ left: x(r.st) + 'px', width: (r.en! - r.st) * DAYPX + 'px' }} />}
-    {r.k === 'sprint' && (!live.on || (r.sp!.start != null && r.sp!.end != null)) && <a class={cx('rm-bar', 'st-' + r.sp!.column.replace(' ', '-').toLowerCase())} href={sprintHref(r.sp!)} style={{ left: x(r.sp!.start ?? 0) + 'px', width: Math.max(0.3, (r.sp!.end ?? 1) - (r.sp!.start ?? 0)) * DAYPX + 'px' }} title={`${r.sp!.label} ${r.sp!.name} · ${laneWord(r.sp!.column)}`}>
+    {r.k === 'epic' && r.st != null && <span class="rm-bar epic" style={{ left: x(r.st) + 'px', width: (r.en! - r.st) * DAYPX + 'px' }} />}
+    {r.k === 'sprint' && <a class={cx('rm-bar', 'st-' + r.sp!.column.replace(' ', '-').toLowerCase())} href={sprintHref(r.sp!)} style={{ left: x(r.sp!.start ?? 0) + 'px', width: Math.max(0.3, (r.sp!.end ?? 1) - (r.sp!.start ?? 0)) * DAYPX + 'px' }} title={`${r.sp!.label} ${r.sp!.name} · ${laneWord(r.sp!.column)}`}>
       <span class="truncate">{r.sp!.name}</span>
     </a>}
   </div>;
@@ -320,7 +291,7 @@ const projectsOfRepo = (s: State, rid: Id): Project[] => s.projects.filter((p) =
 export function RepoBoard({ s, repo, route }: { s: State; repo: Repo; route: Route }) {
   const view = ['table', 'roadmap'].includes(route.parts[3]!) ? route.parts[3] : 'board';
   const [qv, setQ] = useQuery('q'); const [pid, setPid] = useQuery('project'); const q = qv || ''; const focus = !!s.ui.focus;
-  work.useBoard(s, s.server.agentMode ? { repositoryId: repo.id } : null);
+  work.useBoard(s, { repositoryId: repo.id });
   const ps = projectsOfRepo(s, repo.id); const all = s.sprints.filter((x) => ps.some((p) => p.id === x.project));
   const only = ps.find((p) => p.id === pid);
   const items = all.filter((x) => (!only || x.project === only.id) && (!q || `${x.label} ${x.name} ${x.goal}`.toLowerCase().includes(q.toLowerCase())));
@@ -351,17 +322,14 @@ export function RepoBoard({ s, repo, route }: { s: State; repo: Repo; route: Rou
 }
 export function Board({ s, project, route }: { s: State; project: Project; route: Route }) {
   const view = ['table', 'roadmap'].includes(route.parts[3]!) ? route.parts[3] : 'board';
-  const f = useBoardFilter(s, project); const focus = !!s.ui.focus; const real = !!s.server.agentMode;
-  work.useBoard(s, real ? { projectId: project.id } : null);
+  const f = useBoardFilter(s, project); const focus = !!s.ui.focus;
+  work.useBoard(s, { projectId: project.id });
   // A server's sprint names its epic, so the filter lists the names.
-  const epics = real ? [...new Set(f.all.map((x) => x.epic).filter(Boolean))].map((name) => ({ id: name, name })) : epicsOf(s, project.id);
+  const epics = [...new Set(f.all.map((x) => x.epic).filter(Boolean))].map((name) => ({ id: name, name }));
   useKey((e) => { if (e.key === 'Escape' && store.state.ui.focus && !store.state.dialog) update((st) => { st.ui.focus = false; }); }, []);
   // A server has no restore of an archived project, so only the sample offers it.
   if (project.archived) return <div class="page">
     <Empty title={tx('project.board.this_project_is_archived')} icon="archive">
-      {!real && <button type="button" class="btn sm" disabled={live.on && board.busy('project:' + project.id)} aria-busy={live.on && board.busy('project:' + project.id)} onClick={() => act.archiveProject(project.id, false)}>
-        {tx('project.board.restore')}
-      </button>}
     </Empty>
   </div>;
   const views = [['board', tx('project.view_tabs.board'), 'kanban'], ['table', tx('project.view_tabs.table'), 'table-2'], ['roadmap', tx('project.view_tabs.roadmap'), 'calendar']];
@@ -410,7 +378,7 @@ export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: S
           <a class="mono" href={href(taskPath(t))} onClick={(e) => e.stopPropagation()}>{t.label}</a>
         </td>
         <td class="work-cell"><WorkLabel title={t.title} to={taskPath(t)} /></td>
-        <td><TaskState t={t} />{s.server.agentMode && <AcceptanceLink item={work.wireTask(t.id)} />}</td>
+        <td><TaskState t={t} /><AcceptanceLink item={work.wireTask(t.id)} /></td>
         <td class={wrap ? "wrap" : undefined}>
           {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span style={wrap ? { minWidth: 0, overflowWrap: "anywhere" } : undefined}>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
         </td>
@@ -422,18 +390,6 @@ export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: S
 }
 
 // ---- sprint page ----------------------------------------------------------------
-// A sprint page has two parts. The middle holds the title and one tab at a time: Requests,
-// Tasks or Plan. The rail on the right holds everything about the sprint: the next lane with
-// what it needs and the button that moves the sprint, the goal, the facts and the evidence.
-// The plan is an HTML page, drawn in a frame. A narrow page has no room for a rail, so the
-// rail's parts sit under the title there.
-function TaskWord({ t }: { t: Task }) {
-  const word = t.state === 'blocked' ? BLOCKED_BY[t.blockedBy!] || tx('project.task_word.blocked') : TASK_STATES[t.state];
-  return <span class={cx('tk-state', t.state === 'blocked' && 'warn-text', t.state === 'done' && 'muted')}>
-    {t.state === 'done' && <Icon name="check" size={12} />}
-    {word}
-  </span>;
-}
 // ---- the plan of a server's sprint ------------------------------------------------
 // The server sends the plan as text. Its Markdown headings cut it into parts, and a task's section of the
 // plan opens the part whose heading names it. A plan without headings is one part with no anchor.
@@ -466,25 +422,11 @@ function flashPlanPart(id: string): void {
   h.scrollIntoView({ behavior: 'smooth', block: 'start' });
   h.classList.remove('mc-flash'); void h.offsetWidth; h.classList.add('mc-flash');
 }
-const STATEMENT_WORD: Record<string, string> = { holds: tx('project.statement_word.holds'), building: tx('project.statement_word.building'), review: tx('project.statement_word.review'), stuck: tx('project.statement_word.stuck'), open: tx('project.statement_word.open') };
-// A saved plan has an opaque origin. It accepts a theme from its parent
-// and uses native section links, without granting access to its document.
-function SamplePlan({ src, label }: { src: string; label: string }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const syncTheme = () => frame.current?.contentWindow?.postMessage(
-    document.documentElement.dataset.theme === 'dark' ? 'plan-dark' : 'plan-light', '*');
-  useEffect(() => {
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-  return <iframe ref={frame} class="tk-frame" src={src} title={tx('project.sprint_page.plan_for_label', { label })} onLoad={syncTheme} />;
-}
 
 export function SprintPage({ s, project, sprintId, tab, task }: { s: State; project: Project; sprintId: Id; tab?: string; task?: string }) {
   const sp = byId(s.sprints, sprintId); const [adding, setAdding] = useState(false); const [title, setTitle] = useState('');
-  const real = !!s.server.agentMode;
-  work.useBoard(s, real ? { projectId: project.id } : null);
+  const real = true;
+  work.useBoard(s, { projectId: project.id });
   // The open tab is in the address, so a link can open the plan. A switch replaces the entry, so Back returns to the board.
   const setTab = (id: string) => swap(`/p/${project.id}/sprint/${sprintId}/${id}`);
   const pending = useRef<string | null>(null);
@@ -494,30 +436,22 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   }, [tab]);
   // On a server the plan is on the page, so a task's part of the plan is marked once the Plan tab shows.
   useEffect(() => {
-    if (!real || tab !== 'plan' || !pending.current) return;
+    if (tab !== 'plan' || !pending.current) return;
     const id = pending.current; pending.current = null; flashPlanPart(id);
   }, [real, tab]);
   // The server's sprints arrive after the page opens. Until then the page waits quietly.
-  if (!sp && real && !work.boardLoaded({ projectId: project.id })) return <div class="page" aria-busy="true" />;
+  if (!sp && !work.boardLoaded({ projectId: project.id })) return <div class="page" aria-busy="true" />;
   if (!sp) return <div class="page">
     <Empty title={tx('project.sprint_page.this_sprint_does_not_exist')}>
       <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.sprint_page.back_to_the_board')}</a>
     </Empty>
   </div>;
   const tasks = tasksOfSprint(s, sp.id); const reqs = requestsOfSprint(s, sp.id); const t = sp.team ? teamOf(s, sp.team) : undefined; const pr = sprintProgress(s, sp);
-  const done = sp.column === 'Done'; const epic = real ? (sp.epic ? { id: sp.epic, name: sp.epic } : undefined) : epicsOf(s, project.id).find((e) => e.id === sp.epic);
-  const adds = live.on && board.busy('task:' + sp.id);
-  const wire = real ? work.wireSprint(sp.id) : undefined;
-  const add = async (e: Event) => { e.preventDefault(); if (!title.trim()) return;
-    if (live.on) { const reply = await board.addTask(project, sp, title); if (reply) { setTitle(''); setAdding(false); } return; }
-    update((st) => {
-      const labels = [...st.sprints, ...st.tasks].filter((work) => work.project === project.id).map((work) => work.label);
-      const label = sampleTaskLabel(repoOf(st, project).prefix, project.prefix, labels);
-      st.tasks.push({ id: uid('t'), project: project.id, label, title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', size: 'medium', files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
-    act.toast(tx('project.sprint_page.task_added_the_project_lead_was')); setTitle(''); setAdding(false); };
+  const done = sp.column === 'Done'; const epic = (sp.epic ? { id: sp.epic, name: sp.epic } : undefined);
+  const wire = work.wireSprint(sp.id);
   // The tabs. Requests is there only while a request waits, and it opens first. Otherwise Tasks opens, or Plan when there is a plan and no task.
   const tabs = ([reqs.length > 0 && ['requests', tx('project.sprint_tabs.requests'), reqs.length], ['tasks', tx('project.sprint_tabs.tasks'), null], !!wire?.acceptance.length && ['acceptance', tx('acceptance.title'), null], ['plan', tx('project.sprint_tabs.plan'), null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);
-  const hasPlan = real ? !!(wire?.plan || wire?.planPath) : !!sp.plan;
+  const hasPlan = !!(wire?.plan || wire?.planPath);
   const first = reqs.length ? 'requests' : tasks.length || !hasPlan ? 'tasks' : 'plan';
   const cur = tabs.some(([id]) => id === tab) ? tab : first;
   // An address with a tab the sprint does not have moves to the tab that opens.
@@ -526,56 +460,24 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   const open = cur === 'tasks' && task ? tasks.find((k) => k.id === task) : undefined;
   const tabKey = (e: TargetedKeyboardEvent<HTMLElement>) => { const step = ({ ArrowRight: 1, ArrowLeft: -1 } as Record<string, number>)[e.key]; if (!step) return; e.preventDefault();
     const i = (tabs.findIndex(([id]) => id === cur) + step + tabs.length) % tabs.length; setTab(tabs[i]![0]); (e.currentTarget.children[i] as HTMLElement | undefined)?.focus(); };
-  const planSrc = section?.sprint === sprintId && sp.plan
-    ? sp.plan.src.split('#')[0] + '#' + encodeURIComponent(section.id) : sp.plan?.src;
   // On a server the plan is text. Its Markdown headings are the anchors that a task's section of the plan names.
-  const parts = real && wire?.plan ? planParts(wire.plan) : [];
-  const anchorOf = (k: Task): string | undefined => (real ? planAnchor(parts, sp.id, k.sectionName) : k.section);
+  const parts = wire?.plan ? planParts(wire.plan) : [];
+  const anchorOf = (k: Task): string | undefined => (planAnchor(parts, sp.id, k.sectionName));
   // A task's plan link opens the plan at that part and marks it for a moment.
   const toSection = (task: Task) => {
     const id = anchorOf(task)!;
-    if (!real) setSection({ sprint: sprintId, id });
-    else if (cur === 'plan') flashPlanPart(id);
+    if (cur === 'plan') flashPlanPart(id);
     else pending.current = id;
     if (cur !== 'plan') setTab('plan');
   };
   const deps = sp.dependsOn.map((id) => byId(s.sprints, id)).filter((d): d is Sprint => !!d);
-  // A move whose needs are met happens at once. Any other move asks first, and names what it skips.
-  const lacks = (lane: string) => moveNeeds(s, sp, lane).filter((n) => !n.met);
-  // A move into another stage stops the team that works on the sprint. The owner then says how it stops.
-  const stops = (lane: string) => (t && t.stage !== LANE_STAGE[lane] && agentsOfTeam(s, t.id).some((a) => a.state === 'working') ? t : null);
-  const moveTo = (lane: string) => { const miss = lacks(lane); const team = stops(lane); const go = () => act.moveSprint(sp.id, lane, { forced: true });
-    if (!miss.length && !team) { act.moveSprint(sp.id, lane); return; }
-    if (team) act.confirm({ title: tx('project.sprint_page.move_label_to_lane', { label: sp.label, lane }), body: tx('project.sprint_page.phase_is_in_progress_team_name', { phase: sp.phase, team_name: teamName(team) }), lost: miss.map((n) => n.miss), action: tx('project.sprint_page.safe_shutdown'), danger: false, onConfirm: go, second: { action: tx('project.sprint_actions.terminate'), onConfirm: go } });
-    else act.confirm({ title: tx('project.sprint_page.move_label_to_lane', { label: sp.label, lane }), lost: miss.map((n) => n.miss), action: tx('project.sprint_page.move_anyway'), onConfirm: go }); };
-  const next = !live.on && !real && nextLane(sp); const needs = next ? moveNeeds(s, sp, next) : []; const ready = needs.every((n) => n.met);
-  // One place moves a sprint: the button at the top of the rail. It names the lane the sprint is in, and its menu
-  // lists every lane. A lane with unmet needs lists them, and choosing it asks first. The agents move a sprint
-  // as the workflow says, so a move by hand is the exception and no button leads to it.
-  const laneItems = () => COLUMNS.map((c) => { const miss = c === sp.column ? [] : lacks(c);
-    return miss.length ? { label: laneWord(c), why: tx('project.sprint_page.needs_join', { join: miss.map((n) => n.short).join(', ') }), onSelect: () => moveTo(c) } : { label: laneWord(c), checked: c === sp.column, onSelect: () => moveTo(c) }; });
   const teamLink = () => (t ? <a class="link" href={href(`/p/${project.id}/team/${t.id}`)}>{teamName(t)}</a> : null);
   const depLinks = () => deps.map((d, n) => <>{n > 0 && ', '}<a class="link" href={href(`/p/${project.id}/sprint/${d.id}`)}>{d.label}</a></>);
   const none = <span class="muted">{tx('project.sprint_page.none')}</span>;
-  const counts = real ? work.sprintCounts(sp.id) : undefined;
-  const facts: [string, ComponentChildren][] = real ? [
+  const facts: [string, ComponentChildren][] = [
     [tx('project.sprint_actions.status'), laneWord(sp.column)], [tx('project.sprint_actions.phase'), stageWord(sp.phase)], [tx('project.sprint_actions.priority'), serverPriority(sp.priority)], [tx('project.sprint_actions.epic'), epic ? epic.name : none],
     [tx('board.team.team'), teamLink() || none], [tx('project.sprint_page.depends_on'), deps.length ? depLinks() : none],
-  ] : [...(live.on ? [[tx('project.sprint_actions.status'), laneWord(sp.column)] as [string, ComponentChildren]] : []), [tx('project.sprint_actions.phase'), stageWord(sp.phase)], [tx('project.sprint_actions.priority'), sp.priority ? priorityWord(sp.priority) : none], [tx('project.sprint_actions.epic'), epic ? epic.name : none], [tx('project.sprint_actions.team'), teamLink() || none], [tx('project.sprint_page.depends_on'), deps.length ? depLinks() : none]];
-  const nextFor = () => <span class="tk-gate-for">
-    <span class="muted">{tx('project.sprint_page.before_next', { next: next && laneWord(next) })}</span>
-    <span class="muted num">{tx('project.sprint_page.met_of_needs', { met: needs.filter((n) => n.met).length, needs: needs.length })}</span>
-  </span>;
-  const needList = () => needs.length > 0 && <ul class="tk-needs" aria-label={tx('project.sprint_page.requirements_for_next', { next: String(next) })}>
-    {needs.map((n, i) => <li key={i} class={cx(n.met && 'met')}>
-    <Icon name={n.met ? 'circle-check' : 'clock'} size={14} title={n.met ? tx('project.sprint_page.met') : tx('project.sprint_page.not_met')} />
-    <span title={n.sprint ? tx('project.sprint_page.name_now_in_column', { name: n.sprint.name, column: n.sprint.column }) : ''}>
-      {n.sprint && <><span class="mono">{n.sprint.label}</span> </>}
-      {n.met ? n.text : n.lack}
-    </span>
-  </li>)}
-  </ul>;
-  // The owner makes any move of the sprint's workflow from its present phase. The menu names each phase it can enter.
+  ];
   // A move past an unmet gate asks first, names the gate, and then overrides it, as on Status → Overview.
   const serverMove = (m: work.SprintMove) => {
     if (m.met) { void work.moveSprint(sp.id, m.to); return; }
@@ -584,21 +486,16 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
   };
   const moveItems = () => work.movesOf(sp).map((m) => ({ label: m.name, sub: m.column, ...(!m.met && { hint: tx('board.status.gate_not_met') }), onSelect: () => serverMove(m) }));
   // The gates of the sprint's next moves: met, or the server's sentence of what the move still needs.
-  const gates = real ? work.movesOf(sp) : [];
+  const gates = work.movesOf(sp);
   const gateList = () => gates.length > 0 && <ul class="tk-needs" aria-label={tx('board.status.next_moves')}>
     {gates.map((m) => <li key={m.to} class={cx(m.met && 'met')}>
       <Icon name={m.met ? 'circle-check' : 'clock'} size={14} title={m.met ? tx('project.sprint_page.met') : tx('project.sprint_page.not_met')} />
       <span><b>{m.name}</b> {m.met ? tx('board.status.gate_met') : m.sentence || tx('board.status.gate_not_met')}</span>
     </li>)}
   </ul>;
-  const moving = real && work.workBusy('sprint:' + sp.id);
-  const statusButton = () => real
-    ? <Menu class="btn tk-status" width={260} label={tx('board.sprint.move_from_phase', { phase: sp.phase })} disabled={moving || !work.movesOf(sp).length}
-      trigger={<><span>{sp.phase}</span><Icon name="chevron-down" size={14} /></>} items={moveItems} />
-    : <Menu class="btn tk-status" width={260} label={tx('project.sprint_page.status_column_move_to_another_lane', { column: laneWord(sp.column) })} trigger={<><span>{laneWord(sp.column)}</span><Icon name="chevron-down" size={14} /></>} items={laneItems} />;
-  // The statements of the end result that this sprint delivers, by their numbers.
-  const result = s.workflow?.[project.id]?.result.statements || [];
-  const delivers = (sp.statements || []).map((n) => ({ n, text: result[n - 1]?.text || '', state: result[n - 1]?.state || 'open' })).filter((x) => x.text);
+  const moving = work.workBusy('sprint:' + sp.id);
+  const statusButton = () => <Menu class="btn tk-status" width={260} label={tx('board.sprint.move_from_phase', { phase: sp.phase })} disabled={moving || !work.movesOf(sp).length}
+      trigger={<><span>{sp.phase}</span><Icon name="chevron-down" size={14} /></>} items={moveItems} />;
   return <div class="tk">
     <div class="tk-main">
       <header class="tk-head">
@@ -612,7 +509,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
           {sp.fix && <span class="badge info">{tx('project.sprint_page.fix_sprint')}</span>}
         </div>
         <div class="tk-narrow tk-statusline">
-          {(live.on || real) && <span class="tk-now">{laneWord(sp.column)}</span>}
+          <span class="tk-now">{laneWord(sp.column)}</span>
           <span>{sp.phase}</span>
           {sp.priority && <span>{tx('project.sprint_page.priority', { priority: priorityWord(sp.priority) })}</span>}
           {epic && <span>{epic.name}</span>}
@@ -620,8 +517,8 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
           {deps.length > 0 && <span>{tx('project.sprint_page.after_dep_links', { dep_links: depLinks() })}</span>}
         </div>
         <div class="tk-narrow tk-goal"><RequirementText text={sp.goal} /></div>
-        {!live.on && <div class="tk-narrow tk-gate">{statusButton()}{needs.length > 0 && <div class="tk-gate-what">{nextFor()}{needList()}</div>}{gates.length > 0 && <div class="tk-gate-what">{gateList()}</div>}</div>}
-        {real && sp.fix && wire?.fixReason && <p class="tk-narrow muted">{wire.fixReason}</p>}
+        <div class="tk-narrow tk-gate">{statusButton()}{gates.length > 0 && <div class="tk-gate-what">{gateList()}</div>}</div>
+        {sp.fix && wire?.fixReason && <p class="tk-narrow muted">{wire.fixReason}</p>}
       </header>
       <div class="tabrow tk-tabrow">
         <div class="tk-tabs" role="tablist" aria-label={tx('project.sprint_page.parts_of_the_sprint')} onKeyDown={tabKey}>
@@ -636,29 +533,18 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
           <Icon name="plus" size={13} />
           {tx('project.sprint_page.add_task')}
         </button>}
-        {cur === 'plan' && real && wire?.planPath && <span class="mono muted truncate tk-tabmeta">{wire.planPath}</span>}
-        {cur === 'plan' && !real && sp.plan && <>
-          <span class="mono muted truncate tk-tabmeta">{sp.plan.file}</span>
-          <span class="badge" title={tx('project.sprint_page.written_by', { by: sp.plan.by })}>{sp.plan.state}</span>
-        </>}
+        {cur === 'plan' && wire?.planPath && <span class="mono muted truncate tk-tabmeta">{wire.planPath}</span>}
       </div>
-      <div class={cx('tk-pane', cur === 'plan' && !real && sp.plan && 'framed')} data-space-waive="empty-pane" role="tabpanel" aria-label={tabs.find(([id]) => id === cur)![1]}>
+      <div class={cx('tk-pane', false)} data-space-waive="empty-pane" role="tabpanel" aria-label={tabs.find(([id]) => id === cur)![1]}>
         {cur === 'requests' && <div class="tk-pad">
           <div class="stack tk-reqs">
-            {reqs.map((r) => isServerRequest(r)
-              ? <ServerRequestCard key={r.id} s={s} r={r} openThread={threadRouteForRequest(s, r)} />
-              : <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
+            {reqs.map((r) => <ServerRequestCard key={r.id} s={s} r={r} openThread={threadRouteForRequest(s, r)} />)}
           </div>
         </div>}
         {cur === 'acceptance' && wire && <div class="tk-pad"><AcceptanceList s={s} item={wire} /></div>}
-        {open && <div class="tk-pad">{real ? <ServerTaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} /> : <TaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} />}</div>}
+        {open && <div class="tk-pad"><ServerTaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} /></div>}
         {cur === 'tasks' && !open && <div class="tk-pad tasks">
-          {adding && real && <AddTaskForm sprintId={sp.id} onDone={() => setAdding(false)} />}
-          {adding && !real && <form class="row tk-add" onSubmit={add}>
-            <input class="input" autofocus placeholder={tx('project.sprint_page.what_should_be_done')} value={title} onInput={(e) => setTitle(e.currentTarget.value)} aria-label={tx('project.sprint_page.task_title')} />
-            <button type="submit" class="btn" disabled={!title.trim() || adds} aria-busy={adds}>{adds ? tx('project.sprint_page.adding') : tx('project.sprint_page.add')}</button>
-            <button type="button" class="btn ghost" onClick={() => setAdding(false)}>{tx('project.sprint_page.cancel')}</button>
-          </form>}
+          {adding && <AddTaskForm sprintId={sp.id} onDone={() => setAdding(false)} />}
           <div class="tk-tablewrap" data-main>
             <table class="table tk-tasks">
               <thead>
@@ -678,12 +564,12 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
                 <a class="link" href={href(taskPath(k))} onClick={(e) => e.stopPropagation()}>{k.label}</a>
               </td>
               <td class="tk-t-title"><WorkLabel title={k.title} to={taskPath(k)} /></td>
-              <td class="tk-t-status">{real ? <><ServerTaskWord t={k} /><AcceptanceLink item={work.wireTask(k.id)} /></> : <TaskWord t={k} />}</td>
+              <td class="tk-t-status">{<><ServerTaskWord t={k} /><AcceptanceLink item={work.wireTask(k.id)} /></>}</td>
               <td class="tk-t-owner">
                 {o ? <span class="row tk-owner" title={o.name}>
                 <Avatar agent={o} s={s} size="sm" />
                 <span class="tk-wide tk-oname">{o.name}</span>
-                {real && work.wireTask(k.id)?.holderEnded && <small class="muted">{tx('board.task.holder_ended')}</small>}
+                {work.wireTask(k.id)?.holderEnded && <small class="muted">{tx('board.task.holder_ended')}</small>}
               </span> : <span class="faint">
                 <span class="tk-wide tk-oname">{tx('project.sprint_page.unassigned')}</span>
                 <span class="tk-tight" aria-label={tx('project.sprint_page.unassigned')}>–</span>
@@ -700,12 +586,11 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
             </table>
           </div>
         </div>}
-        {cur === 'plan' && real && (wire?.plan ? <div class="tk-pad">{parts.map((part, i) => <div key={i}>
+        {cur === 'plan' && (wire?.plan ? <div class="tk-pad">{parts.map((part, i) => <div key={i}>
           {part.heading && <h3 id={planPartId(sp.id, i)} tabindex={-1}>{part.heading}</h3>}
           {part.body && <pre class="tk-plan-text" style="white-space:pre-wrap;font-family:inherit">{part.body}</pre>}
         </div>)}</div>
           : <div class="tk-pad"><p class="tk-none muted" data-empty>{wire?.planPath ? tx('board.sprint.plan_in_file', { path: wire.planPath }) : tx('project.sprint_page.no_plan')}</p></div>)}
-        {cur === 'plan' && !real && (planSrc ? <SamplePlan src={planSrc} label={sp.label} /> : <div class="tk-pad"><p class="tk-none muted" data-empty>{tx('project.sprint_page.no_plan')}</p></div>)}
       </div>
     </div>
     {open ? <nav class="tk-side tk-list" aria-label={tx('project.sprint_page.tasks_of_this_sprint')}>
@@ -713,26 +598,15 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
         {tasks.map((k) => <li key={k.id}>
           <a class="qv-row" aria-current={k.id === open.id ? 'page' : undefined} href={href(taskPath(k))}>
             <WorkLabel title={k.title} />
-            <span class="qv-m"><span class="mono">{k.label}</span><span class={cx('truncate', k.state === 'blocked' && 'warn-text')}>{real ? serverTaskWord(k.state) : k.state === 'blocked' ? BLOCKED_BY[k.blockedBy!] || tx('project.sprint_page.blocked') : TASK_STATES[k.state]}</span></span>
+            <span class="qv-m"><span class="mono">{k.label}</span><span class={cx('truncate', k.state === 'blocked' && 'warn-text')}>{serverTaskWord(k.state)}</span></span>
           </a>
         </li>)}
       </ul>
     </nav> : <aside class="tk-side" data-space-waive="empty-pane" aria-label={tx('project.sprint_page.about_this_sprint')}>
-      {!live.on && <div class="tk-next">{statusButton()}{needs.length > 0 && nextFor()}{needList()}{gateList()}</div>}
+      <div class="tk-next">{statusButton()}{gateList()}</div>
       <div class="tk-about"><span class="muted">{tx('project.sprint_page.goal')}</span><RequirementText text={sp.goal} /></div>
-      {delivers.length > 0 && <div class="tk-about">
-        <span class="muted">{tx('project.sprint_page.statements')}</span>
-        <ul class="tk-states" aria-label={tx('project.sprint_page.statements_of_the_end_result_that')}>
-          {delivers.map((x) => <li key={x.n}>
-            <a href={href(`/p/${project.id}/end-result`)}>
-              <span class="num faint">{x.n}</span>
-              <span>{x.text} <small class={x.state === 'holds' ? 'success-text' : x.state === 'review' ? 'info' : 'muted'}>{STATEMENT_WORD[x.state] || tx('project.sprint_page.not_started')}</small></span>
-            </a>
-          </li>)}
-        </ul>
-      </div>}
       <dl class="tk-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {real && !!wire?.outputs.length && <div class="tk-about">
+      {!!wire?.outputs.length && <div class="tk-about">
         <span class="muted">{tx('board.sprint.outputs')}</span>
         <ul class="tk-proof" aria-label={tx('board.sprint.outputs')}>
           {wire.outputs.map((o, i) => <li key={i}>
@@ -751,64 +625,6 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
 }
 
 // ---- task page ------------------------------------------------------------------
-/** One task in full. It is shown inside the Tasks tab of its sprint. */
-function TaskDoc({ s, project, t, onClose }: { s: State; project: Project; t: Task; onClose: () => void }) {
-  const now = useNow(); const taskId = t.id;
-  useEffect(() => { if (live.on && t.worktreeId) void board.loadTask(project, t); }, [taskId, t.worktreeId, s.boardRevision]);
-  const detail = live.on ? s.taskDetails?.[taskId] : t;
-  const files: string[] = detail?.files || [], history: TaskEvent[] = detail?.history || [];
-  const o = t.owner ? agentOf(s, t.owner) : undefined; const team = t.team ? teamOf(s, t.team) : undefined; const reqs = requestsOfTask(s, t.id);
-  return <article class="tkd" aria-labelledby={'tkd-' + t.id}>
-    <header class="tkd-head">
-      <span class="tag">{t.label}</span>
-      <h2 class="tkd-title" id={'tkd-' + t.id}>{t.title}</h2>
-      {o && <a class="btn" href={href(routeForAgent(s, o))}>
-        <Icon name="message-square" size={14} />
-        {tx('project.task_doc.message_name', { name: o.name })}
-      </a>}
-      <button type="button" class="icon-btn" aria-label={tx('project.task_doc.close_the_task')} data-tip={tx('project.task_doc.all_tasks')} onClick={onClose}><Icon name="x" size={15} /></button>
-    </header>
-    <p class="status-line">
-      <TaskState t={t} />
-      {SIZE_WORD[t.size] && <span>{tx('board.task.size', { size: SIZE_WORD[t.size] })}</span>}
-    </p>
-    {reqs.length > 0 && <div class="stack">
-      {reqs.map((r) => <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
-    </div>}
-    <dl class="dl facts">
-      <dt>{tx('project.task_doc.owner')}</dt>
-      <dd>{o ? <AgentLine s={s} agent={o} /> : <span class="muted">{tx('project.task_doc.unassigned')}</span>}</dd>
-      <dt>{tx('project.task_doc.team')}</dt>
-      <dd>
-        {team ? <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a> : <span class="muted">{tx('project.task_doc.none')}</span>}
-      </dd>
-      <dt>{tx('project.task_doc.worktree')}</dt>
-      <dd class="mono truncate-start" title={live.on ? detail?.branch || '' : team ? team.branch : project.branch}>
-        {live.on ? detail?.branch || '' : team ? team.branch : project.branch}
-      </dd>
-      {o && o.activity && <><dt>{tx('project.task_doc.doing_now')}</dt><dd>{o.activity}</dd></>}
-    </dl>
-    {live.on && detail?.folder && <p class="mono muted">{detail.folder}</p>}
-    {live.on && board.busy('read-task:' + taskId) && <p class="muted" role="status">{tx('project.task_doc.loading_task_details')}</p>}
-    <div class="section-head" style="margin-top:var(--gap-group)">
-      <h2>{tx('project.task_doc.changed_files')}</h2>
-      <span class="grow" />
-      {files.length > 0 && <a class="link" href={href(`/p/${project.id}/git`)}>{tx('project.task_doc.open_in_git')}</a>}
-    </div>
-    {files.length ? <ul class="file-list">
-      {files.map((f) => <li key={f}><Icon name="file-code" size={14} class="faint" /><span class="mono truncate-start">{f}</span></li>)}
-    </ul> : <p class="muted">{tx('project.task_doc.no_changed_files')}</p>}
-    <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('project.task_doc.work_and_handoff')}</h2></div>
-    {history.length ? <ol class="timeline">
-      {history.map((h, i) => { const w = h.who === 'owner' ? null : agentOf(s, h.who);
-      return <li key={i}>
-        <time>{dayLabel(h.ts, now) === 'Today' ? clock(h.ts) : dayLabel(h.ts, now) + ' ' + clock(h.ts)}</time>
-        <span><b>{w ? w.name : live.on ? '' : tx('project.task_doc.you')}</b> {h.text}</span>
-      </li>; })}
-    </ol>
-      : <p class="muted">{tx('project.task_doc.no_activity')}</p>}
-  </article>;
-}
 // ---- the server's tasks ------------------------------------------------------------
 // The server's task states are queued, claimed, review, blocked, done and dropped.
 const SERVER_TASK_WORD: Record<string, string> = {
@@ -968,20 +784,12 @@ function AddTaskForm({ sprintId, onDone }: { sprintId: Id; onDone: () => void })
     </div>
   </form>;
 }
-/** The old address of a task. A task that exists moves to its sprint, so only a missing task is shown here. */
-export function TaskPage({ project }: { s: State; project: Project; taskId: Id }) {
-  return <div class="page">
-    <Empty title={tx('project.task_page.this_task_does_not_exist')}>
-      <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.task_page.back_to_the_board')}</a>
-    </Empty>
-  </div>;
-}
 
 // ---- team page ------------------------------------------------------------------
 // What one agent is doing, beside its conversation: what it works on, what it changed, and its tasks.
 // A team lead shows its team in place of the changes.
 export function AgentPage({ s, project, agent: a }: { s: State; project: Project; agent: Agent }) {
-  const server = s.server.agentMode && work.workOffered();
+  const server = work.workOffered();
   work.useBoard(s, server ? { projectId: project.id } : null);
   work.useTeams(s, server ? project.id : null);
   const team = a.team ? teamOf(s, a.team) as ReturnType<typeof teamOf> | undefined : undefined; const lead = a.role === 'team-lead';
@@ -996,9 +804,9 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
   // open request. The page does not say them again. A narrow window shows one of the two, so there the page names the agent.
   const alone = useMedia('(max-width: 1100px)');
   return <div class="page agp" data-main>
-    {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span>{team && !s.server.agentMode && <span class="muted">{teamName(team)}</span>}</h2>}
+    {alone && <h2 class="agp-who"><Avatar agent={a} s={s} size="sm" /><span>{a.name}</span></h2>}
     <p class="agp-facts muted">
-      {team && s.server.agentMode && <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a>}
+      {team && <a class="link" href={href(`/p/${project.id}/team/${team.id}`)}>{teamName(team)}</a>}
       <span>{HARNESSES[a.harness]?.name || a.harness} · {a.model}{a.effort ? ' · ' + a.effort : ''}</span>
       <span class={cx('num', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')}>{tx('project.agent_page.context', { context: a.context })}</span>
       <span class="num">{tx('project.agent_page.count_turns', { count: a.turns })}</span>
@@ -1010,7 +818,7 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
       {sprint && <span class="muted where truncate">{sprint.label} {sprint.name}</span>}
     </div> : <p class="muted agp-none" data-empty>{tx('project.agent_page.no_task')}</p>}
     {a.activity && <p class="muted truncate">{a.activity}</p>}
-    {(!lead || s.server.agentMode) && <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />}
+    <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />
     {members.length > 0 && <>
       <div class="section-head">
         <h2>{tx('project.agent_page.team')}</h2>
@@ -1036,61 +844,6 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
   </div>;
 }
 
-export function TeamPage({ s, project, teamId }: { s: State; project: Project; teamId: Id }) {
-  const t = teamOf(s, teamId) as ReturnType<typeof teamOf> | undefined;
-  const memberIds = agentsOfTeam(s, teamId).map((a) => a.id).join(',');
-  useEffect(() => { if (live.on && memberIds) void board.loadAgents(memberIds.split(',')); }, [teamId, memberIds, s.boardRevision]);
-  if (!t) return <div class="page">
-    <Empty title={tx('project.team_page.this_team_does_not_exist')}>
-      <a class="link" href={href(`/p/${project.id}/board`)}>{tx('project.team_page.back_to_the_board')}</a>
-    </Empty>
-  </div>;
-  const ags = agentsOfTeam(s, t.id); const tasks = tasksOfTeam(s, t.id); const ch = s.channels.find((c) => c.team === t.id);
-  return <div class="page">
-    <Back path={`/p/${project.id}/team`} class="page-back" />
-    <div class="page-head">
-      <h1 class="page-title">{teamName(t)}</h1>
-      <span class="sub mono">{t.branch}</span>
-      <span class="grow" />
-      {ch && <a class="btn" href={href(`/p/${project.id}/message-board/${ch.id}`)}><Icon name="hash" size={14} />{tx('project.team_page.team_channel')}</a>}
-      <a class="btn" href={href(`/p/${project.id}/git`)}><Icon name="git-branch" size={14} />{tx('project.team_page.git')}</a>
-    </div>
-    <div class="section-head"><h2>{tx('project.team_page.agents')}</h2><span class="count">{ags.length}</span></div>
-    <div class="table-wrap">
-      <table class="table">
-        <thead>
-          <tr><th>{tx('project.team_page.role')}</th><th>{tx('project.team_page.status')}</th><th>{tx('project.team_page.doing_now')}</th><th>{tx('project.team_page.task')}</th><th>{tx('project.team_page.harness_and_model')}</th><th class="num">{tx('project.team_page.context')}</th></tr>
-        </thead>
-        <tbody>
-          {ags.map((a) => { const st = agentStatus(s, a);
-        return <tr key={a.id} class={cx('click', st.tone === 'warn' && 's-warn', st.tone === 'error' && 's-error')} onClick={() => go(routeForAgent(s, a))}>
-          <td class="state-cell">
-            <span class="row" style="gap:8px">
-              <Avatar agent={a} s={s} size="sm" />
-              <a href={href(routeForAgent(s, a))} style="font-weight:var(--weight-medium)" onClick={(e) => e.stopPropagation()}>{a.name}</a>
-            </span>
-          </td>
-          <td><StateWord status={st} /></td>
-          <td class="muted truncate" style="max-width:340px">{a.activity || '—'}</td>
-          <td class="work-cell"><AssignmentLabel s={s} agent={a} /></td>
-          <td class="muted">
-            {HARNESSES[a.harness]?.name || a.harness}
-            {' · '}
-            {live.on ? s.boardAgents?.[a.id]?.models.find((m: { id: string; label?: string }) => m.id === a.model)?.label || a.model : a.model}
-            {' · '}
-            {live.on ? s.boardAgents?.[a.id]?.efforts.find((e: { id: string; label?: string }) => e.id === a.effort)?.label || a.effort : a.effort}
-          </td>
-          <td class={cx('num', a.context >= CONTEXT_WARN_PERCENT ? 'warn-text' : 'muted')}>
-            {live.on ? (s.boardAgents?.[a.id]?.context == null ? '' : s.boardAgents[a.id].context + '%') : a.context + '%'}
-          </td>
-        </tr>; })}
-        </tbody>
-      </table>
-    </div>
-    <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('project.team_page.tasks')}</h2><span class="count">{tasks.length}</span></div>
-    <div class="table-wrap" data-main><TaskTable s={s} tasks={tasks} showSprint={true} /></div>
-  </div>;
-}
 
 // ---- the teams of a project on a server ---------------------------------------------
 // The server sends each team with its lead, its branch and its sprints. The agents of a team are its
@@ -1237,49 +990,3 @@ const TASK_STATE_WORD_OF: Record<number, string> = {
 };
 
 // ---- repository page ------------------------------------------------------------
-export function RepoPage({ s, repoId }: { s: State; repoId: Id }) {
-  const r = byId(s.repos, repoId);
-  if (!r) return <div class="view-body">
-    <div class="page"><Empty title={tx('project.repo_page.this_repository_is_not_known')}><a class="link" href={href('/machines')}>{tx('project.repo_page.machines')}</a></Empty></div>
-  </div>;
-  const ps = s.projects.filter((p) => p.repo === r.id).sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
-  return <div class="view">
-    <div class="tabrow" role="tablist">
-      <a class="tab" role="tab" aria-selected="true" href={href('/r/' + r.id)}>
-        {tx('project.repo_page.projects_archived', { archived: <span class="count">{ps.filter((p) => !p.archived).length}</span> })}
-      </a>
-      <a class="tab" role="tab" aria-selected="false" href={href(`/r/${r.id}/design`)}>{tx('project.repo_page.design')}</a>
-      <div class="tab-end">
-        <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
-          <Icon name="plus" size={14} />
-          {tx('project.repo_page.new_project')}
-        </button>
-      </div>
-    </div>
-    <div class="view-body">
-      <div class="repo-facts">
-        <dl class="dl">
-          <dt>{tx('project.repo_page.remote')}</dt>
-          <dd class="mono">{live.on ? r.remote : r.remote || <span class="muted" style="font-family:var(--font-body)">{tx('project.repo_page.none')}</span>}</dd>
-          <dt>{tx('project.repo_page.base_branch')}</dt>
-          <dd class="mono">{r.main}</dd>
-          <dt>{tx('project.repo_page.folders')}</dt>
-          <dd class="row" style="flex-wrap:wrap;gap:4px 14px">
-            {Object.entries(r.folders).map(([m, f]) => <span key={m}>{machineOf(s, m).name} <span class="mono muted">{f}</span></span>)}
-          </dd>
-        </dl>
-        <section class="repo-desc" aria-label={tx('project.repo_page.product_description')}>
-          <h2>{tx('project.repo_page.product')}</h2>
-          {r.description ? <>
-            <p>{r.description}</p>
-            {r.describedAt && <small class="faint">
-            {tx('project.repo_page.updated_ago_by_the_project_lead', { ago: ago(r.describedAt), name: (s.projects.find((p) => p.lead === r.describedBy) || { name: undefined }).name })}
-          </small>}
-          </>
-            : live.on ? null : <p class="muted">{tx('project.repo_page.not_written')}</p>}
-        </section>
-      </div>
-      <div data-main><ProjectTable s={s} projects={ps} showRepo={false} /></div>
-    </div>
-  </div>;
-}

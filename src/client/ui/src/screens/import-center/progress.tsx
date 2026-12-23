@@ -26,9 +26,9 @@ export function ProgressStep({ s, project, blockedSprints }: StepProps & { block
   const extras = groups.flatMap(group => group.items).filter(item => item.capability && item.component);
   return <section class="ic-progress" aria-label={t('import_center.progress.title')}>
     {overall && <OverallCard o={overall} extras={extras} />}
-    {s.server.agentMode && <div class="ip-scope">
+    <div class="ip-scope">
       <a class="link" href={href(`/p/${project.id}/end-result`)}>{t('import_center.extras.requirements')}</a>
-    </div>}
+    </div>
     {loading && <p class="ip-empty">{t('import_center.progress.loading')}</p>}
     {!loading && !decision && groups.length === 0 && <p class="ip-empty">{t('import_center.progress.empty')}</p>}
     {groups.map((g) => <Group key={g.id} g={g} />)}

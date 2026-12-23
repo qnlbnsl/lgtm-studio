@@ -1,11 +1,9 @@
-import { t } from '../texts';
 import { sha256Hex } from '../secure-context';
 // The owner's GitHub App and personal token connections. Replies carry account metadata and setup information.
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
 import { ConnectionService, GithubMode, GithubSignInState, type GitHubAccount, type GitHubPullTarget, type GitHubRepository } from '@lgtm/api/connections';
-import { SAMPLE } from './address';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
@@ -19,10 +17,6 @@ export function connectionsOffered(): boolean { return offers(ConnectionService.
 // GitHub sign-in of the first run, through the clients of api.ts.
 const clients = new Map<string, Client<typeof ConnectionService>>();
 function connections(scope: SessionScope, sample = false): Client<typeof ConnectionService> {
-  if (scope.url === SAMPLE) {
-    if (sample) return scope.clients.connections;
-    throw new Error(t('server.connections.labels.the_sample_has_no_connections'));
-  }
   let client = clients.get(scope.url);
   if (!client) {
     client = createClient(ConnectionService, createConnectTransport({
@@ -68,8 +62,6 @@ const toAccount = ({ $typeName, $unknown, connectedAt, ...account }: GitHubAccou
 
 /** The longest token that the server takes, in bytes. */
 export const TOKEN_BYTES = 8192;
-/** The longest search text that the server takes, in bytes. */
-export const QUERY_BYTES = 256;
 
 export interface GitHubConnections { accounts: GitHubAccountRow[]; modeInUse: GithubMode }
 

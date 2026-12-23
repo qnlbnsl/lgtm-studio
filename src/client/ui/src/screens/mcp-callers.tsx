@@ -4,7 +4,6 @@ import type { McpCaller } from '@lgtm/api/addons';
 import { copyText } from '../secure-context';
 import { addonFailure, createMcpCaller, listMcpCallers, revokeMcpCaller, type Addon } from '../server/addons';
 import { captureSession } from '../server/sync';
-import { SAMPLE } from '../server/address';
 import { t } from '../texts';
 import type { State } from '../types';
 import { permissionLines } from './addons-shared';
@@ -92,7 +91,7 @@ export function McpCallers({ addon, projects, repos, busy, change }: Props) {
   const [revokeId, setRevokeId] = useState('');
   const [error, setError] = useState('');
   const active = addon.installed?.effective === 'on';
-  const endpoint = session?.url && session.url !== SAMPLE ? session.url + '/mcp' : '/mcp';
+  const endpoint = session?.url ? session.url + '/mcp' : '/mcp';
   const names = new Map((repos ?? []).map((repo) => [repo.id, repo.name]));
   const choices = new Map((projects ?? []).map((project) => {
     const repo = names.get(project.repo);

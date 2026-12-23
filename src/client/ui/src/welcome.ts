@@ -6,8 +6,8 @@ import { update, store } from './lib';
 const KEY = 'lgtm:welcome-passed';
 const PATH_KEY = 'lgtm:welcome-path';
 
-/** The path that the person chose on the welcome: Personal, Studio server, or the sample. */
-export type WelcomePath = 'personal' | 'server' | 'sample';
+/** The path that the person chose on the welcome: Personal or Studio server. */
+export type WelcomePath = 'personal' | 'server';
 
 export function welcomePassed(): boolean {
   if (store.state?.ui.welcomePassed) return true;
@@ -20,7 +20,7 @@ export function welcomePath(): WelcomePath | undefined {
   if (kept) return kept;
   try {
     const path = sessionStorage.getItem(PATH_KEY);
-    return path === 'personal' || path === 'server' || path === 'sample' ? path : undefined;
+    return path === 'personal' || path === 'server' ? path : undefined;
   } catch { return undefined; }
 }
 

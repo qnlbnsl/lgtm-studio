@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx } from '../lib';
 import { passWelcome } from '../welcome';
-import { SAMPLE, fixedAddress, isLoopbackHost, serverUrl } from '../server/address';
+import { fixedAddress, isLoopbackHost, serverUrl } from '../server/address';
 import { connect } from '../server/sync';
 import type { State } from '../types';
 import { t } from '../texts';
@@ -15,7 +15,7 @@ export function Connect({ s }: { s: State }) {
   const [failure, setFailure] = useState('');
   const server = s.server;
   const busy = opening || server.status === 'connecting';
-  const [text, setText] = useState(server.address === SAMPLE || (window.studioConnect && server.address === '/') ? '' : server.address);
+  const [text, setText] = useState((window.studioConnect && server.address === '/') ? '' : server.address);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!busy) field.current?.focus(); }, [busy, server.error]);
   const fixed = fixedAddress();
@@ -28,7 +28,7 @@ export function Connect({ s }: { s: State }) {
     setFailure(''); setOpening(true);
     try {
       const url = serverUrl(address);
-      if (url === SAMPLE || new URL(url).origin === location.origin) {
+      if (new URL(url).origin === location.origin) {
         setFailure('Enter another Studio server address, or choose Personal on this computer.');
         return;
       }
@@ -54,7 +54,6 @@ export function Connect({ s }: { s: State }) {
         </button>
         {!fixed && (window.studioConnect || window.studioBrowser) && isLoopbackHost(location.hostname) && <button class="btn lg block" type="button" disabled={busy}
           onClick={() => { passWelcome('personal'); void connect('/'); }}>Personal on this computer</button>}
-        {!fixed && <button type="button" class="btn lg block" disabled={busy} onClick={() => void connect(SAMPLE)}>{t('connect.connect.use_sample_data')}</button>}
       </form>
     </div>
   </main>;

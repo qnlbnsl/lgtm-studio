@@ -132,10 +132,6 @@
 .ag-totals .warn dd b { color: var(--color-warn); }
 .ag-totals .subs { margin-left: auto; }
 .ag-totals .subs dd { gap: 4px 14px; flex-wrap: wrap; min-height: 26px; align-items: center; }
-.sub-use { font-size: var(--text-sm); color: var(--color-muted); }
-.sub-use b { font-size: var(--text-sm) !important; color: var(--color-text); font-weight: var(--weight-medium) !important; letter-spacing: 0 !important; }
-.sub-use.high b { color: var(--color-warn); }
-.sub-use:hover { color: var(--color-text); }
 .ag-bar { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); min-width: 0; }
 .ag-bar .btn.on { background: var(--color-selected); }
 .ag-note { font-size: var(--text-sm); text-align: right; min-width: 0; }

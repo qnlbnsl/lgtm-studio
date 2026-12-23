@@ -9,14 +9,12 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, store, DAY } from '../lib';
 import {
-  PHASES, KIND_LABEL, byId, repoOf, agentOf, agentLabel, agentsOfProject, answerableRequests, ownerDecisions, pendingProposals, importRetries, proposalRoute, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, defineQuestions, leadOf, agentWaitWord,
+  KIND_LABEL, byId, repoOf, agentOf, agentLabel, ownerDecisions, pendingProposals, importRetries, proposalRoute, machineOf,
+  roleLabel, requestLabel, routeForAgent, routeForRequest, leadOf, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
-import { workflowOf, agentGroups, lastFullRun } from './workflow';
 import type { Agent, Id, Project, Repo, State } from '../types';
-import { showCommit, type Worktree } from './git';
 import { showView } from './mission';
 import { t } from '../texts';
 import { projectActivity, activityLabel, type Activity } from '../project-activity';
@@ -48,18 +46,10 @@ import type { StartState } from './start-state';
 import { StartImportGate } from './start-import';
 
 // ---- made-up numbers that stay the same --------------------------------------------
-function rng(seed: string): () => number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 1000) / 1000; };
-}
-const series = (seed: string, n: number, lo: number, hi: number): number[] => { const r = rng(seed); return Array.from({ length: n }, () => Math.round(lo + r() * (hi - lo))); };
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const fmt = (n: number) => n.toLocaleString('en-US');
-const tokens = (m: number) => (m >= 100 ? Math.round(m) + 'M' : m >= 1 ? m.toFixed(1) + 'M' : Math.round(m * 1000) + 'k');
 const dayName = (ts: number) => new Date(ts).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' });
 const lastDays = (now: number, n: number) => Array.from({ length: n }, (_, i) => dayName(now - (n - 1 - i) * DAY));
-const lastWeeks = (now: number, n: number) => Array.from({ length: n }, (_, i) => t('center.last_weeks.week_of_short', { short: new Date(now - (n - 1 - i) * 7 * DAY).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) }));
 
 // ---- the parts of a chart -----------------------------------------------------------
 /**
@@ -132,111 +122,7 @@ function Widget({ columns, height, title, n, tone, to, end, wide, children }: Wi
 const None = ({ children }: { children: ComponentChildren }) => <p class="cc-none muted" data-empty>{children}</p>;
 
 // ---- what a project's widgets read ---------------------------------------------------
-function facts(s: State, p: Project, now: number) {
-  // The groups and the run are the ones the Status view and the Actions tab show, so the views agree.
-  const agents = agentsOfProject(s, p.id); const groups = agentGroups(s, p);
-  const lane = (l: string) => groups.find((g) => g.id === l)?.agents || [];
-  const sps = sprintsOf(s, p.id); const done = sps.filter((x) => x.column === 'Done').length;
-  const w = workflowOf(s, p); const run = lastFullRun(w); const bad = !!run && run.failed > 0 && !run.expected && !run.running; const cur = Math.max(0, PHASES.findIndex((x) => x.id === p.phase));
-  // A project with no sprint has finished no task, so its chart is flat.
-  const active = sps.length > 0;
-  const daily = active ? series('tasks:' + p.id, 14, 0, 7) : Array(14).fill(0) as number[];
-  const spend = series('tokens:' + p.id, 14, 4, 22).map((v) => (agents.length ? v : 0));
-  void now;
-  return { agents, lane, sps, done, w, run, bad, cur, daily, spend, reqs: answerableRequests(s, { project: p.id }) };
-}
-type Facts = ReturnType<typeof facts>;
-interface PW { s: State; p: Project; f: Facts; now: number }
 
-/** The agents at work in the projects of the list, each a link to its thread. */
-function Working({ s, fs, project }: { s: State; fs: Facts[]; project?: Project | undefined }) {
-  const list = fs.flatMap((f) => f.lane('working')); const waiting = fs.reduce((n, f) => n + f.lane('waiting').length, 0); const idle = fs.reduce((n, f) => n + f.lane('idle').length, 0);
-  const rest = waiting && idle ? t('center.working.waiting_and_idle', { waiting, idle })
-    : waiting ? t('center.working.waiting', { waiting }) : idle ? t('center.working.idle', { idle }) : '';
-  return <Widget title={t('center.working.active_agents')} n={list.length} {...(project && { to: `/p/${project.id}/status` })} end={rest && <span class="muted">{rest}</span>} wide>
-    {list.length === 0 ? <None>{t('center.working.no_active_agents')}</None> : <ul class="cc-rows">
-      {list.map((a: Agent) => <li key={a.id}>
-        <a class="cc-row agent" href={href(routeForAgent(s, a))}>
-          <Avatar agent={a} s={s} size="sm" status={false} />
-          <span class="who truncate">{agentLabel(s, a, { withTeam: true })}</span>
-          <span class="what truncate">{a.activity}</span>
-        </a>
-        <AssignmentLabel s={s} agent={a} />
-      </li>)}
-    </ul>}
-  </Widget>;
-}
-/** Where the project is in the build loop. */
-function Phase({ p, f, now }: PW) {
-  const ph = PHASES[f.cur]!; const holds = f.w.result.statements.filter((x) => x.state === 'holds').length; const all = f.w.result.statements.length;
-  return <Widget title={t('center.phase.progress')} to={`/p/${p.id}/status`}>
-    <ol class="cc-phase" aria-label={t('center.phase.phase_cur_of_phases_name', { cur: f.cur + 1, phases: PHASES.length, name: ph.name })}>
-      {PHASES.map((x, i) => <li key={x.id} class={i < f.cur ? 'done' : i === f.cur ? 'now' : undefined} data-tip={x.name} data-tip-side="top" />)}
-    </ol>
-    <p class="cc-line"><b>{ph.name}</b><span class="muted">{p.createdAt ? t('center.phase.phase_cur_of_phases_day', { cur: f.cur + 1, phases: PHASES.length, day: Math.max(1, Math.ceil((now - p.createdAt) / DAY)) }) : t('center.phase.phase_cur_of_phases', { cur: f.cur + 1, phases: PHASES.length })}</span></p>
-    <dl class="cc-pairs">
-      <dt>{t('center.phase.sprints')}</dt><dd>{f.sps.length ? <>{t('center.phase.done_of_sps_done', { done: <b class="num">{f.done}</b>, sps: f.sps.length })}</> : <span class="muted">{t('center.phase.none')}</span>}</dd>
-      <dt>{t('center.phase.end_result')}</dt><dd>{all ? <a class="link" href={href(`/p/${p.id}/end-result`)}>{t('center.phase.holds_of_all_hold', { holds: <b class="num">{holds}</b>, all })}</a> : <span class="muted">{t('center.phase.not_written')}</span>}</dd>
-    </dl>
-  </Widget>;
-}
-function Sprints({ s, p, f }: PW) {
-  const list = f.sps.filter((x) => x.column === 'In progress' || x.column === 'Review');
-  return <Widget title={t('center.sprints.active_sprints')} n={list.length} to={`/p/${p.id}/board`} wide>
-    {list.length === 0 ? <None>{t('center.sprints.no_active_sprints')}</None> : <ul class="cc-rows">
-      {list.map((sp) => { const ts = tasksOfSprint(s, sp.id); const d = ts.filter((t) => t.state === 'done').length;
-        return <li key={sp.id}>
-          <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
-            <span class="tag">{sp.label}</span>
-            <span class="what"><WorkLabel title={sp.name} /></span>
-            <span class="meter"><span class="progress"><i style={{ width: (ts.length ? d / ts.length * 100 : 0) + '%' }} /></span><span class="num">{d}/{ts.length}</span></span>
-          </a>
-        </li>; })}
-    </ul>}
-  </Widget>;
-}
-function Throughput({ f, now }: PW) {
-  const week = sum(f.daily.slice(7)); const before = sum(f.daily.slice(0, 7));
-  return <Widget title={t('center.throughput.completed_tasks')}>
-    <Figure name={t('center.figures.last_7_days')} value={week} was={week - before} />
-    <Bars data={f.daily} labels={lastDays(now, 14)} from={7} last={t('center.figures.today')} unit="task" label={t('center.throughput.tasks_completed_on_each_of_the')} />
-  </Widget>;
-}
-function Checks({ p, f, now }: PW) {
-  const run = f.run; const rv = f.w.reviews[0]; const round = rv?.rounds[rv.rounds.length - 1];
-  const pts = round ? round.findings.reduce((n, x) => n + ({ minor: 1, major: 3, blocker: 9 } as Record<string, number>)[x.sev]!, 0) : 0;
-  return <Widget title={t('center.checks.checks')} to={`/p/${p.id}/actions`}>
-    <ul class="cc-rows">
-      <li><a class="cc-row check" href={href(`/p/${p.id}/actions`)}>
-        <i class={cx('dot', !run ? 'idle' : f.bad ? 'failed' : 'working')} />
-        <span class="who">{run ? run.kind : t('center.checks.full_run')}</span>
-        <span class={cx('what truncate', f.bad && 'error-text')}>{!run ? t('center.checks.no_run') : run.running ? t('center.checks.running') : run.failed ? t('center.checks.count_failures_of_fmt', { count: run.failed, fmt: fmt(run.passed + run.failed) }) : t('center.checks.fmt_passed', { fmt: fmt(run.passed) })}</span>
-        {run && <span class="age num">{t('center.checks.ago', { ago: ago(run.ts, now) })}</span>}
-      </a></li>
-      <li><a class="cc-row check" href={href(`/p/${p.id}/status/review`)}>
-        <i class={cx('dot', !rv ? 'idle' : pts ? 'waiting' : 'working')} />
-        <span class="who">{t('center.checks.review')}</span>
-        <span class="what truncate">{rv ? pts ? t('center.checks.round_rounds_of_max_rounds_count', { count: pts, rounds: rv.rounds.length, max_rounds: f.w.settings.maxRounds }) : t('center.checks.round_rounds_of_max_rounds_clean', { rounds: rv.rounds.length, max_rounds: f.w.settings.maxRounds }) : t('center.checks.no_review')}</span>
-      </a></li>
-    </ul>
-  </Widget>;
-}
-function Recent({ s, p, now }: PW) {
-  const commits = ((s.worktrees || []) as Worktree[]).filter((w) => w.project === p.id).flatMap((w) => w.commits.map((c) => ({ c, w }))).sort((a, b) => b.c.ts - a.c.ts)
-    .filter((x, i, all) => all.findIndex((y) => y.c.subject === x.c.subject) === i).slice(0, 5);
-  return <Widget title={t('center.recent.latest_commits')} to={`/p/${p.id}/git`} wide>
-    {commits.length === 0 ? <None>{t('center.recent.no_commits')}</None> : <ul class="cc-rows">
-      {commits.map(({ c, w }) => <li key={c.hash}>
-        <a class="cc-row commit" href={href(`/p/${p.id}/git`)} onClick={() => showCommit(s, p, c.hash)}>
-          <Icon name={/^Merge/.test(c.subject) ? 'git-merge' : 'git-commit-horizontal'} size={14} class="faint" />
-          <span class="what truncate">{c.subject}</span>
-          <span class="kind mono truncate">{w.branch.split('/').pop()}</span>
-          <span class="age num">{ago(c.ts, now)}</span>
-        </a>
-      </li>)}
-    </ul>}
-  </Widget>;
-}
 
 // ---- a project's command center --------------------------------------------------------
 // The owner chose the grid on 2026-11-24, out of three layouts. The order below is the order
@@ -279,10 +165,8 @@ function serverOffers(id: string): boolean {
 }
 /** The widgets of the command center for the whole repository, or for one project, as this server offers them. */
 function widgetsOf(s: State, project: Project | undefined): Named[] {
-  const real = s.server.repositoryMode && s.server.agentMode;
-  const list = !s.server.repositoryMode ? SAMPLE_WIDGETS : real ? REAL_REPO_WIDGETS : REPO_WIDGETS;
+  const list = REAL_REPO_WIDGETS;
   const scoped = list.filter((w) => !(project ? WHOLE_ONLY : PROJECT_ONLY).has(w.id));
-  if (!real) return scoped;
   const widgets = scoped.filter((w) => serverOffers(w.id));
   for (const entry of watchCommandCenters()?.widgets ?? []) {
     if (!entry.available || entry.key === 'studio/needs-attention') continue;
@@ -602,44 +486,7 @@ function WorkersBody({ s, project, workers }: { s: State; project?: Project | un
 }
 
 // ---- what a repository's widgets read ---------------------------------------------------
-/** What the sample's widgets read. With a project, only that project counts. */
-function repoFacts(s: State, r: Repo, now: number, project?: Project) {
-  const projects = project ? [project] : s.projects.filter((p) => p.repo === r.id && !p.archived);
-  const rows = projects.map((p) => { const f = facts(s, p, now); return { p, f, st: projectStatus(s, p) }; });
-  const base = ((s.worktrees || []) as Worktree[]).find((w) => w.repo === r.id && w.kind === 'base');
-  const weekly = projects.length ? series('merged:' + (project?.id ?? r.id), 12, 0, 5) : Array(12).fill(0) as number[];
-  const runs = series('runs:' + r.id, 12, 3, 9); const failed = runs.map((v, i) => (i % 5 === 3 ? 1 : 0));
-  const reqs = answerableRequests(s).filter((q) => projects.some((p) => p.id === q.project));
-  // Open questions of Define wait for the owner too. The sidebar and the Projects table count them.
-  const defs = projects.map((p) => ({ p, n: defineQuestions(s, p.id) })).filter((x) => x.n > 0);
-  const agent = r.agent && !project ? byId(s.agents, r.agent) : undefined;
-  return { rows, base, weekly, runs, failed, reqs, defs, agent };
-}
-type RepoFacts = ReturnType<typeof repoFacts>;
-interface RW { s: State; r: Repo; f: RepoFacts; now: number; project?: Project | undefined }
 
-// `real` holds the projects of a real repository. They show as a plain list of names, each a link to its End result.
-function Projects({ r, rows = [], real, project }: { r: Repo; rows?: RepoFacts['rows']; real?: Project[]; project?: Project | undefined }) {
-  const n = real ? real.length : rows.length;
-  return <Widget title={t('center.projects.projects')} n={n} wide end={!project && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
-    {n === 0 ? <None>{t('center.projects.no_projects')}</None> : real ? <ul class="cc-rows">
-      {real.map((p) => <li key={p.id}>
-        {/* The link opens the End result itself, also on a phone where a project in Define first shows its conversation. */}
-        <a class="cc-row" href={href(`/p/${p.id}/end-result`)} onClick={showView}><span class="what truncate">{p.name}</span></a>
-      </li>)}
-    </ul> : <table class="cc-table">
-      <thead><tr><th>{t('center.projects.project')}</th><th>{t('center.projects.phase')}</th><th>{t('center.projects.sprints')}</th><th>{t('center.projects.activity')}</th></tr></thead>
-      <tbody>
-        {rows.map(({ p, f: pf, st }) => <tr key={p.id}>
-          <td><a class="truncate" href={href(`/p/${p.id}/center`)} title={p.name}>{p.name}</a></td>
-          <td class="muted">{PHASES[pf.cur]!.name}</td>
-          <td>{pf.sps.length ? <span class="meter"><span class="progress"><i style={{ width: pf.done / pf.sps.length * 100 + '%' }} /></span><span class="num">{pf.done}/{pf.sps.length}</span></span> : <span class="muted">{t('center.projects.none')}</span>}</td>
-          <td><span class="cc-now"><i class={cx('dot', st.tone === 'warn' ? 'waiting' : pf.lane('working').length ? 'working' : 'idle')} /><span class={cx('truncate', st.tone === 'warn' && 'warn-text')}>{st.tone === 'warn' ? st.word : pf.lane('working').length ? t('center.projects.working', { working: pf.lane('working').length }) : t('center.projects.idle')}</span></span></td>
-        </tr>)}
-      </tbody>
-    </table>}
-  </Widget>;
-}
 /** What the owner wants from the repository. The repository agent keeps it, and makes the projects. */
 function Plan({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
   const plan = (r.plan || []).filter((g) => !project || g.project === project.id); const open = plan.filter((g) => g.state === 'open').length;
@@ -654,7 +501,7 @@ function Plan({ s, r, project }: { s: State; r: Repo; project?: Project | undefi
             <span class="what truncate">{g.title}</span>
             {g.state === 'open' ? <span class="kind truncate">{g.note || t('center.plan.no_project')}</span>
               // On a server the project of a line stays in view on a narrow widget, where the column of kinds is hidden.
-              : p ? <a class={cx(!s.server.agentMode && 'kind', 'link truncate')} style={s.server.agentMode ? { flex: '0 1 auto', maxWidth: '38%', fontSize: 'var(--text-sm)' } : undefined}
+              : p ? <a class={cx(false, 'link truncate')} style={{ flex: '0 1 auto', maxWidth: '38%', fontSize: 'var(--text-sm)' }}
                 href={href(`/p/${p.id}/center`)}>{g.state === 'done' ? g.note || p.name : p.name}</a>
               : g.note && <span class="kind truncate" title={g.note}>{g.note}</span>}
           </div>
@@ -665,67 +512,9 @@ function Plan({ s, r, project }: { s: State; r: Repo; project?: Project | undefi
     {plan.length > 8 && <button type="button" class="cc-more link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('center.plan.show_the_first_8') : t('center.plan.show_all_plan_goals', { plan: plan.length })}</button>}
   </Widget>;
 }
-function Merged({ f, now }: Pick<RW, 'f' | 'now'>) {
-  const month = sum(f.weekly.slice(8)); const before = sum(f.weekly.slice(4, 8)); const weeks = lastWeeks(now, 12);
-  return <Widget title={t('center.merged.sprints_merged')}>
-    <Figure name={t('center.figures.last_4_weeks')} value={month} was={month - before} than={t('repositories.trends.the_4_weeks_before')} />
-    <Bars data={f.weekly.slice(4)} labels={weeks.slice(4)} from={4} last={t('center.figures.this_week')} unit="sprint" label={t('center.merged.sprints_merged_into_the_base_branch')} />
-  </Widget>;
-}
-function UsageBy({ r, f }: RW) {
-  const rows = [...f.rows.map(({ p, f: pf }) => ({ name: p.name, to: `/p/${p.id}/center`, value: sum(pf.agents.map((a) => a.tokens)) })), ...(f.agent ? [{ name: t('center.figures.repository_agent'), to: `/r/${r.id}`, value: f.agent.tokens }] : [])]
-    .sort((a, b) => b.value - a.value).map((x) => ({ ...x, text: tokens(x.value) }));
-  return <Widget title={t('center.usage_by.usage_by_project')} to="/usage">
-    <Figure name={t('center.figures.tokens_used')} value={tokens(sum(rows.map((x) => x.value)))} />
-    <Shares rows={rows} unit={t('center.figures.tokens_of_each_project')} />
-  </Widget>;
-}
-function Base({ s, r, f, now }: RW) {
-  const b = f.base; const c = b?.commits[0];
-  return <Widget title={t('center.base.base_branch')} to={`/r/${r.id}/git`}>
-    <p class="cc-line"><b class="mono">{r.main}</b>{b && <span class="muted truncate">{machineOf(s, b.machine)?.name}</span>}</p>
-    <dl class="cc-pairs">
-      <dt>{t('center.base.last_commit')}</dt><dd class="truncate" title={c?.subject}>{c ? <>{t('center.base.subject_ago', { subject: c.subject, span: (children) => <span class="muted">{children}</span>, ago: ago(c.ts, now) })}</> : <span class="muted">{t('center.base.none')}</span>}</dd>
-      <dt>{t('center.base.full_run')}</dt><dd>{t('center.base.i_passed_7_796_tests', { i: <i class="dot working" />, span: (children) => <span class="muted">{children}</span> })}</dd>
-    </dl>
-  </Widget>;
-}
 /** Nothing waits in the project when the filter is set, and in the repository when it is not. */
 function NoRepoRequests({ r, project }: { r: Repo; project?: Project | undefined }) {
   return <None>{t('center.no_repo_requests.nothing_waits_for_you_in_name', { name: project?.name ?? r.name })}</None>;
-}
-function RepoNeeds({ s, r, f, now, project }: RW) {
-  const n = f.reqs.length + sum(f.defs.map((x) => x.n)); const rows = f.reqs.slice(0, 5); const defs = f.defs.slice(0, Math.max(1, 6 - rows.length));
-  const more = f.reqs.length - rows.length + f.defs.length - defs.length;
-  return <Widget title={t('center.repo_needs.open_requests')} n={n} tone="warn" wide>
-    {n === 0 ? <NoRepoRequests r={r} project={project} /> : <ul class="cc-rows">
-      {rows.map((q) => <li key={q.id}>
-        <a class="cc-row" href={href(routeForRequest(s, q))}>
-          <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
-          <span class="who truncate">{project ? agentLabel(s, agentOf(s, q.agent), { withTeam: true }) : byId(s.projects, q.project)?.name}</span>
-          <span class="what"><WorkLabel title={requestLabel(q)} /></span>
-          <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
-          <span class="age num">{(q.proposalNumber !== undefined || q.importRetry) ? t('chats.waiting') : ago(q.createdAt, now)}</span>
-        </a>
-      </li>)}
-      {defs.map(({ p, n: k }) => <li key={'define:' + p.id}>
-        <a class="cc-row" href={href(`/p/${p.id}/end-result`)}>
-          <Avatar agent={leadOf(s, p)} s={s} size="sm" status={false} />
-          <span class="who truncate">{p.name}</span>
-          <span class="what truncate">{t('center.repo_needs.count_questions_about_the_end_result', { count: k })}</span>
-          <span class="kind">{t('center.repo_needs.define')}</span>
-        </a>
-      </li>)}
-    </ul>}
-    {more > 0 && <a class="cc-more link" href={href('/home')}>{t('center.repo_needs.more', { more })}</a>}
-  </Widget>;
-}
-function Runs({ f, now }: RW) {
-  const all = sum(f.runs); const bad = sum(f.failed);
-  return <Widget title={t('center.runs.full_runs')}>
-    <Figure name={t('center.figures.passed_last_12_weeks')} value={Math.round((all - bad) / Math.max(1, all) * 100)} unit="%" />
-    <Bars data={f.runs} labels={lastWeeks(now, 12)} last={t('center.figures.this_week')} unit="run" label={t('center.runs.full_runs_of_the_base_branch')} />
-  </Widget>;
 }
 
 function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
@@ -763,24 +552,23 @@ function ServerFullRuns({ repositoryId }: { repositoryId: string }) {
 }
 /** The repository's remote and the folders where it lives, and on a server that runs agents, the worktrees of its agents. */
 function Checkouts({ s, r, project }: { s: State; r: Repo; project?: Project | undefined }) {
-  const repositoryMode = s.server.repositoryMode;
-  const every = repositoryMode ? r.folderRecords ?? [] : Object.entries(r.folders).map(([runnerId, resolvedPath]) => ({ id: runnerId, runnerId, resolvedPath }));
+  const every = r.folderRecords ?? [];
   // Filtered, only the folder of the project's own checkout is listed.
-  const folders = !project ? every : every.filter((f) => repositoryMode ? f.id === projectRecord(project.id)?.folderId : f.runnerId === project.machine);
+  const folders = !project ? every : every.filter((f) => f.id === projectRecord(project.id)?.folderId);
   // The main checkout is the folder of the repository's own project, which its agent holds.
-  const agent = s.server.agentMode ? repositoryAgentOf(s, r.id) : undefined;
+  const agent = repositoryAgentOf(s, r.id);
   const mainFolder = agent ? projectRecord(agent.project)?.folderId : undefined;
-  const worktrees = s.server.agentMode ? worktreesOf(s, (a) => project ? a.project === project.id : a === agent || s.projects.some((p) => p.id === a.project && p.repo === r.id)) : [];
-  const origin = r.remote || <span class="muted">{repositoryMode && r.remoteOmitted ? '—' : t('center.checkouts.none')}</span>;
-  const valueClass = cx('mono', !repositoryMode && 'truncate');
+  const worktrees = worktreesOf(s, (a) => project ? a.project === project.id : a === agent || s.projects.some((p) => p.id === a.project && p.repo === r.id));
+  const origin = r.remote || <span class="muted">{r.remoteOmitted ? '—' : t('center.checkouts.none')}</span>;
+  const valueClass = cx('mono', false);
   return <Widget title={t('center.checkouts.checkouts')} to="/machines" wide>
-    <dl class="cc-pairs" style={repositoryMode ? { gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)', overflowWrap: 'anywhere' } : undefined}>
+    <dl class="cc-pairs" style={{ gridTemplateColumns: 'fit-content(40%) minmax(0, 1fr)', overflowWrap: 'anywhere' }}>
       <dt>{t('center.checkouts.remote')}</dt><dd class={valueClass}>{origin}</dd>
       {folders.map(({ id, runnerId, resolvedPath }) => {
         const mc = machineOf(s, runnerId);
         return [
           <dt key={id}>{mc?.name || runnerId}</dt>,
-          <dd key={id + 'f'}><span class={valueClass}>{resolvedPath}</span>{!repositoryMode && mc && mc.status !== 'online' && <span class="muted"> · {mc.status === 'offline' ? t('center.checkouts.offline') : t('center.checkouts.pairing')}</span>}
+          <dd key={id + 'f'}><span class={valueClass}>{resolvedPath}</span>
             {id === mainFolder && <> <span class="tag">{t('repositories.page.main_checkout')}</span></>}</dd>,
         ];
       })}
@@ -830,23 +618,7 @@ const REPO_WIDGETS: Named[] = [
   { id: 'projects', name: t('center.figures.projects') }, { id: 'needs', name: t('center.figures.open_requests') }, { id: 'plan', name: t('center.figures.plan') }, { id: 'merged', name: t('center.figures.sprints_merged') },
   { id: 'runs', name: t('center.figures.full_runs') }, { id: 'usage', name: t('center.figures.usage_by_project') }, { id: 'base', name: t('center.figures.base_branch') }, { id: 'about', name: t('center.figures.checkouts') },
 ];
-// The sample adds the widgets of one project to the repository's: its progress, sprints, checks, tasks and commits.
-const SAMPLE_WIDGETS: Named[] = [
-  ...REPO_WIDGETS.slice(0, 2), { id: 'working', name: t('center.figures.active_agents') }, { id: 'progress', name: t('center.figures.progress') }, { id: 'sprints', name: t('center.figures.active_sprints') },
-  { id: 'checks', name: t('center.figures.checks') }, { id: 'tasks', name: t('center.figures.completed_tasks') }, { id: 'commits', name: t('center.figures.latest_commits') }, ...REPO_WIDGETS.slice(2),
-];
 
-/** The sample's command center. A project narrows each widget to the project. */
-function SampleRepoCenter({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
-  const now = useNow(); const f = repoFacts(s, r, now, project); const w: RW = { s, r, f, now, project };
-  const pf = project && f.rows[0]?.f; const pw = project && pf ? { s, p: project, f: pf, now } : undefined;
-  return <Grid s={s} all={widgetsOf(s, project)} parts={{
-    projects: <Projects r={r} rows={f.rows} project={project} />, needs: <RepoNeeds {...w} />, working: <Working s={s} fs={f.rows.map((x) => x.f)} project={project} />,
-    ...(pw && { progress: <Phase {...pw} />, sprints: <Sprints {...pw} />, checks: <Checks {...pw} />, tasks: <Throughput {...pw} />, commits: <Recent {...pw} /> }),
-    plan: <Plan s={s} r={r} project={project} />, merged: <Merged {...w} />,
-    runs: <Runs {...w} />, usage: <UsageBy {...w} />, base: <Base {...w} />, about: <Checkouts s={s} r={r} project={project} />,
-  }} />;
-}
 
 // ---- a repository's command center on a server that runs agents ------------------------
 const MERGE_WORDS: Partial<Record<ProjectMergeState, string>> = {
@@ -1258,16 +1030,5 @@ export function RepoCenter({ s, repo, start }: { s: State; repo: Repo; start: St
 }
 
 function RepoWidgetGrid({ s, repo: r, project }: { s: State; repo: Repo; project?: Project | undefined }) {
-  if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} project={project} />;
-  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} project={project} />;
-  return <Grid s={s} all={widgetsOf(s, project)} parts={{
-    projects: <Projects r={r} real={project ? [project] : s.projects.filter((p) => p.repo === r.id && !p.archived)} project={project} />,
-    needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests r={r} project={project} /></Widget>,
-    plan: <Widget title={t('center.repo_center.plan')} wide><NotConnected what="This page" /></Widget>,
-    merged: <Widget title={t('center.repo_center.sprints_merged')}><NotConnected what="This page" /></Widget>,
-    runs: <Widget title={t('center.repo_center.full_runs')}><NotConnected what="This page" /></Widget>,
-    usage: <Widget title={t('center.repo_center.usage_by_project')} to="/usage"><NotConnected what="This page" /></Widget>,
-    base: <Widget title={t('center.repo_center.base_branch')} to={`/r/${r.id}/git`}><NotConnected what="This page" /></Widget>,
-    about: <Checkouts s={s} r={r} project={project} />,
-  }} />;
+  return <RealRepoCenter s={s} repo={r} project={project} />;
 }

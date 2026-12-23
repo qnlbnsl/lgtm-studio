@@ -25,7 +25,7 @@ const SIZES: { id: string; label: string; w: number; h: number }[] = [
   { id: 'full', label: t('browser.viewport.full'), w: 0, h: 0 },
 ];
 // The built-in sample serves its own previews without advertising a service.
-export const previewsOffered = (): boolean => store.state.server.sample || offers(PreviewService.typeName);
+export const previewsOffered = (): boolean => offers(PreviewService.typeName);
 export const browserAvailable = () => !!window.studioBrowser || previewsOffered();
 
 export function browserTabs(): [string, string][] {

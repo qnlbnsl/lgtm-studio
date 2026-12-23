@@ -68,8 +68,6 @@ export const cameraAt = (point: BoardPoint, view: { w: number; h: number }): Cam
 
 /** The point of the picture under a point of the window. */
 export const toWorld = (cam: Camera, sx: number, sy: number): { x: number; y: number } => ({ x: (sx - cam.x) / cam.k, y: (sy - cam.y) / cam.k });
-/** The point of the window over a point of the picture. */
-export const toScreen = (cam: Camera, wx: number, wy: number): { x: number; y: number } => ({ x: cam.x + wx * cam.k, y: cam.y + wy * cam.k });
 
 /** The camera at another zoom, with the point of the window at (sx, sy) over the same point of the picture as before. */
 export function zoomAround(cam: Camera, k: number, sx: number, sy: number): Camera {

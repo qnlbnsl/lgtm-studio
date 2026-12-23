@@ -14,7 +14,7 @@ import { ModelsMatrix } from './models/matrix';
 import { useModelsLayout } from './models/layout';
 import { HarnessTag } from './models/model-menu';
 import { ReadOnlyOrder, SelectedWork, panelContext, panelTitle } from './models/panel';
-import { changedCell, fallingBack, harnessName, matrixGroups, orderOf, ownWork, suggestionFor, type Cell } from './models/projection';
+import { changedCell, fallingBack, harnessName, matrixGroups, ownWork, suggestionFor, type Cell } from './models/projection';
 import '../css/models.css';
 
 export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: { s: State; projectId?: string; repositoryId?: string;

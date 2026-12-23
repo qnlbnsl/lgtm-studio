@@ -6,14 +6,12 @@ import type { StepProps } from './index';
 import { Icon, cx, href } from '../../lib';
 import { t } from '../../texts';
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
-import { sampleExtraChoices } from '@lgtm/mock-server/identifiers';
 import { importExtrasInventory } from '../../server/settings';
 import {
-  CAPS, allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
+  allowedCaps, partOf, combine, offeredComponents, eligible, estimateOf, rowsOf, keyOf, type ExtraRow, duration, type Cap, type ExtrasComponent,
 } from './extras-model';
 import { discoveryRunning, discoveryStopped } from './discover';
-import { sampleExtras } from './extras-sample';
-import { sampleProductScope, storeChoice } from './extras-answers';
+import { storeChoice } from './extras-answers';
 import { CellPanel, Complexity, Time, capName, firstUse, timingClass, timingIcon, timingName } from './extras-parts';
 import { ExtrasGrid } from './extras-grid';
 import '../../css/import-extras.css';
@@ -23,12 +21,10 @@ type Scan = { status: 'ready' | 'pending' | 'failed' | 'loading'; components: Ex
 /** Live request changes trigger a refresh, but never decide which paths are in scope. */
 function useExtras({ s, project }: StepProps) {
   const [attempt, retry] = useState(0);
-  const remote = s.server.agentMode;
   const products = s.requests.find(r => r.project === project.id && r.importChoice === 'products');
-  const key = useMemo(() => ({ id: project.id, remote }), [project.id, remote, products?.id, products?.status, attempt]);
+  const key = useMemo(() => ({ id: project.id }), [project.id, products?.id, products?.status, attempt]);
   const [response, setResponse] = useState<{ key: typeof key; scan: Scan }>();
   useEffect(() => {
-    if (!key.remote) return;
     let current = true;
     const publish = (status: Scan['status'], components: ExtrasComponent[] = [], caps: Cap[] = [], guide = false) => {
       if (current) setResponse({ key, scan: { status, components, caps, guide } });
@@ -40,13 +36,8 @@ function useExtras({ s, project }: StepProps) {
     }).catch(() => publish('failed'));
     return () => { current = false; };
   }, [key]);
-  if (remote) {
-    const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [], caps: [], guide: false };
-    return { ...scan, refresh: () => retry(n => n + 1) };
-  }
-  const scope = sampleProductScope(s, project);
-  const components = scope ? sampleExtras.filter(c => scope.paths.has(c.path)).map(c => ({ ...c, shared: scope.shared.has(c.path) })) : sampleExtras;
-  return { components, caps: CAPS, guide: true, status: scope?.pending ? 'pending' as const : 'ready' as const, refresh: undefined };
+  const scan = response?.key === key ? response.scan : { status: 'loading' as const, components: [], caps: [], guide: false };
+  return { ...scan, refresh: () => retry(n => n + 1) };
 }
 
 function BasicImport({ s, project, guide }: Pick<StepProps, 's' | 'project'> & { guide: boolean }) {
@@ -83,7 +74,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const [failed, setFailed] = useState(false);
 
   const locked = busy || !!saved;
-  const initial = saved?.cells ?? (s.server.agentMode ? [] : sampleExtraChoices);
+  const initial = saved?.cells ?? [];
   const rows = rowsOf(components, caps, initial, saved ? undefined : draft);
   const available = rows.filter(r => eligible(r.component[r.cap]));
   const matching = (value: Timing) => available.filter(r => r.timing === value);
@@ -111,9 +102,7 @@ export function ExtrasStep(props: StepProps & { settled: boolean }) {
   const chip = (value: Timing) => <span class={cx('ex-chip', timingClass(value))}>
     <Icon name={timingIcon(value)} size={12} />{timingName(value)} <b>{matching(value).length}</b>
   </span>;
-  const action = s.server.agentMode ? t('import_center.extras.save')
-    : items.length ? t('import_center.extras.start_now', { count: items.length })
-    : later.length ? t('import_center.extras.start_go') : t('import_center.extras.start_skip');
+  const action = t('import_center.extras.save');
 
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
   const stopped = !settled && discoveryStopped(s, project);

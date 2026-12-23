@@ -4,8 +4,6 @@ import { t } from '../texts';
 // The build may fix it with VITE_LGTM_SERVER. When that is not set, the website asks the owner
 // once and keeps the answer in this browser.
 const KEY = 'lgtm:server';
-/** The address that means "the sample server inside this page". */
-export const SAMPLE = 'sample';
 
 /** The address the build fixed, or null when the website asks for one. */
 export function fixedAddress(): string | null {
@@ -35,7 +33,6 @@ export class BadAddress extends Error {}
 export function serverUrl(text: string, page: { protocol: string; hostname: string; host: string } = location): string {
   const typed = text.trim();
   if (!typed) throw new BadAddress(t('server.address.server_url.enter_the_server_s_address'));
-  if (typed === SAMPLE) return SAMPLE;
   // The website's own host passes the calls on to a server.
   if (typed === '/') return `${page.protocol}//${page.host}`;
   if (/^:\d{1,5}$/.test(typed)) return `${page.protocol}//${page.hostname}${typed}`;
@@ -55,6 +52,5 @@ declare global { interface Window { studioServer?: { host: string } } }
 export function pageHost(): string { return window.studioServer?.host || location.host; }
 /** The address as the page shows it: the host, and the port when it is not the usual one. */
 export function addressLabel(url: string): string {
-  if (url === SAMPLE) return t('server.address.address_label.sample_data');
   try { const u = new URL(url); return (u.origin === location.origin ? pageHost() : u.host) + u.pathname.replace(/\/+$/, ''); } catch { return url; }
 }

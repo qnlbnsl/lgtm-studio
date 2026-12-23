@@ -1,15 +1,12 @@
 // The mock's data model in one place: the records the screens read, and the store's state.
 // The sample data is a design aid. The service contract lives in src/contracts.
 // Fields that only some records carry are optional.
+import type { ServerRequest } from './server/requests';
 import type { ImportExtraChoice, ImportStatus } from '@lgtm/api/projects';
 import type { ComponentChildren } from 'preact';
 import type { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import type { UsageState } from './screens/usage';
-import type { ProjectWorkflow } from './screens/workflow';
-import type { TerminalState } from './screens/terminal';
-import type { Mocks } from './screens/mocks';
-import type { RepoDesignRecord } from './screens/design';
-import type { Worktree, GitUi } from './screens/git';
+import type { GitUi } from './screens/git';
 
 export type Id = string;
 /** A time in milliseconds since 1970, as Date.now() returns it. */
@@ -72,8 +69,6 @@ export interface Repo {
   description?: string; describedAt?: Ms; describedBy?: Id;
   /** The repository agent, which works in the main checkout. */
   agent?: Id;
-  /** The sample's own record of the import. A repository without it is imported. */
-  sampleImport?: { state: 'new' | 'importing' | 'imported'; project?: Id };
   /** What the owner wants from the repository, as the repository agent keeps it. */
   plan?: RepoGoal[];
   [more: string]: unknown;
@@ -84,8 +79,6 @@ export type Stage = 'Define' | 'Design' | 'Plan' | 'Build' | 'Review' | 'Hand ov
 export interface Project {
   /** The choice for each cell of the Extras step. */
   importExtras?: { cells: Pick<ImportExtraChoice, 'component' | 'part' | 'timing'>[]; suites: string[] };
-  /** A sample of the records returned by GetImportProgress. */
-  sampleImportParts?: import('@lgtm/api/work').ImportProgressPart[];
   /** Whether the project is ordinary work, the repository's own project or its import project. */
   kind?: 'import' | string;
   importRequestId?: string;
@@ -247,11 +240,8 @@ export interface ServerState {
   /** The address as the owner typed it, and as the page shows it. */
   address: string; label: string;
   /** True for a server that holds sample data only. */
-  sample: boolean;
   /** True when discovery selected the real repository workspace. */
-  repositoryMode: boolean;
   /** True when discovery selected real agent work in the repository workspace. */
-  agentMode?: boolean;
   /** True once the records the server owns have arrived. */
   synced: boolean;
   /** True when the build fixed the address, so the page does not ask for one. */
@@ -284,7 +274,7 @@ export interface UiState {
   /** The welcome of the first run was passed in this tab. */
   welcomePassed?: boolean;
   /** The path chosen on the welcome in this tab. */
-  welcomePath?: 'personal' | 'server' | 'sample';
+  welcomePath?: 'personal' | 'server';
   /** Live only: the Git and service actions in flight, by key. */
   gitPending?: Record<string, boolean>;
   /** Focus hides the shell around the board. panelAuto opens the lead panel on a narrow screen. */
@@ -314,8 +304,8 @@ export type Loose = Record<string, any>;
 // ---- the store's state ------------------------------------------------------------------
 export interface State {
   // The page's own state.
-  prefs: Prefs; drafts: Record<string, string>; pending: Record<string, any>; expanded: Record<string, boolean>;
-  inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null; phoneOffer: string | null;
+  prefs: Prefs; drafts: Record<string, string>; expanded: Record<string, boolean>;
+  inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null;
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
   // Only the numbers needed for navigation. The end result owns the wording and decisions.
   pendingProposals?: Map<Id, number[]>;
@@ -325,28 +315,13 @@ export interface State {
   /** Chats can own requests, but are not members of the project roster. */
   chatAgents?: Map<Id, Agent & { chatId: Id }>;
   machines: Machine[]; subscriptions: Subscription[]; repos: Repo[]; projects: Project[]; teams: Team[]; agents: Agent[];
-  epics: Epic[]; sprints: Sprint[]; tasks: Task[]; requests: Request[]; threads: Record<Id, ThreadItem[]>;
+  epics: Epic[]; sprints: Sprint[]; tasks: Task[]; requests: ServerRequest[]; threads: Record<Id, ThreadItem[]>;
   channels: Channel[]; posts: Post[];
-  /** The time the sample was made. Sample times are counted back from it. */
-  T: Ms;
-  // Slices that each screen seeds.
-  define: Record<Id, Loose>;
-  worktrees: Worktree[];
   gitUi: GitUi;
-  terminal: TerminalState;
-  mocks: Record<Id, Mocks>;
-  design: Record<Id, RepoDesignRecord>;
-  boardRead: Record<Id, number>;
-  workflow: Record<Id, ProjectWorkflow>;
   notifications: Notification[];
   usage: UsageState;
-  /** The sample Files tab's committed text and saved text, by worktree and path. */
-  fileBase?: Record<Id, Record<string, string>>; fileSaves?: Record<Id, Record<string, string>>;
-  // Slices the live website fills.
-  /** Live only: true once the engine's first snapshot is in the store. */
-  snapshotReady?: boolean;
-  boardUnread?: Record<Id, number>; boardRevision?: number; boardDetails?: Loose; taskDetails?: Loose; setupData?: Loose | null;
-  boardAgents?: Loose; projectLeadSettings?: Loose; machineDetails?: Loose | null; accountLimits?: Loose;
+  boardRevision?: number;
+ 
 }
 
 /** What agentStatus() and projectStatus() return: a dot, a short word, and a tone. */

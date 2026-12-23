@@ -4,15 +4,15 @@ import { HomeModelReview } from '../models/team-review';
 // rows that open in place and the phone layout. A command center's scope narrows it, and its size and the "Widgets"
 // panel decide which columns it shows.
 import { requestRepositoryId as repositoryOf } from './views';
-import { loadRequest } from '../../live/chat';
 import { useState } from 'preact/hooks';
 import { Icon, cx, go, ago, clock, useNow, HOUR } from '../../lib';
 import {
   ownerDecisions, routeForRequest, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest,
-  inQuestionsView, STAGES, stageWord,
+  STAGES, stageWord,
 } from '../../data';
-import { RequestBlock, Avatar, Menu } from '../../ui';
-import { ServerRequestCard, isServerRequest } from '../../thread';
+import { Avatar, Menu } from '../../ui';
+import { ServerRequestCard } from '../../thread';
+import type { ServerRequest } from '../../server/requests';
 import * as server from '../../server/sync';
 import { agentFilesOffered, RepositoryFileApprovalRow, useRepositoryFileBellEntries, type RepositoryFileBellEntry } from '../../agent-files';
 import type { Id, Request, Route, State } from '../../types';
@@ -62,8 +62,8 @@ function FilterMenu({ label, value, items, onPick }: { label: string; value: Id 
 function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request; now: number; ex: boolean; onToggle: () => void }) {
   const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a?.team ? teamOf(s, a.team) : undefined;
   const isOpen = r.status === 'open'; const waited = now - r.createdAt;
-  // A question or an approval has a page in the Questions view, so its row opens that page. Another request opens in place.
-  const linked = (r.proposalNumber !== undefined || r.importRetry) || inQuestionsView(r);
+  // A proposal and an import retry have a page of their own. Another request opens in place.
+  const linked = r.proposalNumber !== undefined || !!r.importRetry;
   if (linked) { const to = () => go(routeForRequest(s, r)); toggle = to; ex = false; }
   return <>
     <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={linked ? undefined : ex} onClick={toggle}>
@@ -89,9 +89,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
     </tr>
     {ex && <tr class="rq-detail">
       <td colspan={COLS.length}>
-        {isServerRequest(r)
-          ? <ServerRequestCard s={s} r={r} who={false} openThread={threadRouteForRequest(s, r)} />
-          : <RequestBlock s={s} request={r} variant="detail" primary={true} openThread={threadRouteForRequest(s, r)} />}
+        <ServerRequestCard s={s} r={r as ServerRequest} who={false} openThread={threadRouteForRequest(s, r)} />
       </td>
     </tr>}
   </>;
@@ -140,7 +138,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   const now = useNow();
   // Each request opens and closes on its own, by the owner's rule of 2026-11-20 for every collapsible thing (issue 1549).
   const [openIds, setOpenIds] = useState<ReadonlySet<Id>>(() => new Set());
-  const toggle = (id: Id, readRequest = true) => { const next = new Set(openIds); if (next.has(id)) next.delete(id); else { next.add(id); if (readRequest) void loadRequest(id); } setOpenIds(next); };
+  const toggle = (id: Id) => { const next = new Set(openIds); if (next.has(id)) next.delete(id); else next.add(id); setOpenIds(next); };
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>(FIRST_SORT);
   const [f, setF] = useState<{ repo: Id | null; project: Id | null }>({ repo: null, project: null });
@@ -166,7 +164,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   // Each filter counts what the other filters leave, so its numbers add up to the table.
   const kindItems = KINDS.filter((k) => !scope?.kinds.length || scope.kinds.includes(k))
     .map((k) => ({ id: k, label: KIND_LABEL[k]!, n: all.filter((r) => r.kind === k && inFilters(r, 'kind')).length }));
-  if (s.server.agentMode && agentFilesOffered() && !scope?.kinds.length) kindItems.push({ id: REPOSITORY_FILE, label: fileKind, n: filesInScope('kind').length });
+  if (agentFilesOffered() && !scope?.kinds.length) kindItems.push({ id: REPOSITORY_FILE, label: fileKind, n: filesInScope('kind').length });
   const repoFiles = filesInScope('repo');
   const repoItems = s.repos.filter((r) => !scope?.repositoryIds.length || scope.repositoryIds.includes(r.id))
     .map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project)?.repo === r.id && inFilters(x, 'repo')).length
@@ -238,7 +236,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
       </thead>
       <tbody>
         {rows.map((entry) => 'file' in entry
-          ? <RepositoryFileRow key={entry.file.id} file={entry.file} ex={openIds.has(entry.file.id)} toggle={() => toggle(entry.file.id, false)} />
+          ? <RepositoryFileRow key={entry.file.id} file={entry.file} ex={openIds.has(entry.file.id)} toggle={() => toggle(entry.file.id)} />
           : <RequestRow key={entry.r.id} s={s} r={entry.r} now={now} ex={openIds.has(entry.r.id)} onToggle={() => toggle(entry.r.id)} />)}
         {rows.length === 0 && <tr class="rq-none">
           <td colspan={COLS.length} data-empty>

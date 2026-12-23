@@ -356,49 +356,10 @@ it.each([ImportStatus.PARTIAL, ImportStatus.NEEDS_REFRESH])('restarts import %s 
   }
 });
 
-it('opens a sample import in the Import center during Define', () => {
+it('opens an import in the Import center during Define', () => {
   const s = emptyState() as State;
-  s.server.sample = true;
   const project = { stage: 'Define' } as Project;
   expect(homeTab(s, project)).toBe('end-result');
   expect(homeTab(s, { ...project, importRequestId: 'request' })).toBe('end-result');
   expect(homeTab(s, { ...project, kind: 'import' })).toBe('center');
-});
-
-it('advances a fresh sample from Start importing through Products and Extras to Import', async () => {
-  vi.useFakeTimers();
-  const s = store.state = emptyState() as State;
-  s.server.sample = true;
-  const repo: Repo = { id: 'fresh', name: 'Shop', prefix: 'SH', main: 'main', folders: {}, sampleImport: { state: 'new' } };
-  s.repos.push(repo);
-  const previousHash = location.hash;
-  try {
-    render(h(StartImportGate, { s, repo, state: { view: { kind: 'new' } } as StartState, children: null }), root);
-    const start = root.querySelector('button')!;
-    expect(start.textContent).toContain('Start importing');
-    start.click();
-    const project = s.projects[0]!;
-    expect(location.hash).toBe('#/p/' + project.id + '/center');
-    const show = (step: string) => {
-      const navigation = importNavigation(s, project, undefined);
-      expect(navigation.shown).toBe(step);
-      render(h(ImportCenter, { s, project, navigation }), root);
-    };
-    show('discover');
-    expect(root.querySelectorAll('.dc-parts li')).toHaveLength(5);
-    await vi.advanceTimersByTimeAsync(3000);
-    show('products');
-    expect(s.requests[0]?.project).toBe(project.id);
-    expect(root.querySelectorAll('.icp-input:checked')).toHaveLength(2);
-    root.querySelector<HTMLButtonElement>('.icp-foot button')!.click();
-    show('extras');
-    expect(root.querySelector('.ex-table')?.textContent).toContain('Frontend');
-    expect(root.querySelector('.ex-table')?.textContent).toContain('API server');
-    root.querySelector<HTMLButtonElement>('.ex button.primary')!.click();
-    await vi.advanceTimersByTimeAsync(1);
-    show('import');
-    expect(root.querySelector('.ic-progress')).not.toBeNull();
-  } finally {
-    location.hash = previousHash;
-  }
 });

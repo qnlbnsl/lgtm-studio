@@ -1,4 +1,4 @@
-import { ModelDefaultGroup as G, ModelWorkKind as K, ModelWorkArea as A, ModelComplexity as C, ModelEffort,
+import { ModelDefaultGroup as G, ModelWorkArea as A, ModelComplexity as C, ModelEffort,
   type ModelDefaultsEdit, type ModelEditorChoice, type ModelGroupSlot, type ModelLadder, type ModelSelection,
   type ModelWorkKey, type ResolvedModelDefaults } from '@lgtm/api/model_defaults';
 import { areas, atScope, awaitingAssignment, configuredGroup, configuredLadder, groupOf, groups, keyId, modelName, sameLadder, slotFor, slotId, workLabel } from '../../model-policy';

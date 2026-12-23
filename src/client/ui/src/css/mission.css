@@ -16,22 +16,9 @@
 /* The end of the row sticks, so it is a layer of its own. With the list of stages open it rises above the view below. */
 .tabrow .tab-end:has(.menu) { z-index: 60; }
 /* Below 1280 pixels the tabs need the room. The stage keeps its word alone, and the count stays on the Questions tab. */
-@media (max-width: 1280px) { .tabrow .tab-end .mc-count, .tabrow .tab-end .mc-stage-k { display: none; } }
 /* The stage beside the name of the Status tab. */
 .tab .tab-word { margin-left: 6px; color: var(--color-muted); font-weight: var(--weight-body); }
 .tab .tab-word.error-text { color: var(--color-error); }
-.mc-stage { gap: 6px; font-weight: var(--weight-medium); white-space: nowrap; }
-.mc-stage-k { color: var(--color-muted); font-weight: var(--weight-body); }
-.mc-stage > .icon { color: var(--color-faint); }
-.mc-stages { display: grid; }
-.mc-stages li { display: flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 8px; color: var(--color-muted); white-space: nowrap; }
-.mc-stages li > .icon { flex: none; color: var(--color-faint); }
-.mc-stages li.done > .icon { color: var(--color-success); }
-.mc-stages li.now { color: var(--color-text); font-weight: var(--weight-strong); }
-.mc-stages li.now > .icon { color: var(--color-primary); }
-.mc-count { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--radius-pill); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; flex: none; }
-.mc-count.warn { background: var(--color-warn-soft); color: var(--color-warn); }
-button.mc-count:hover { text-decoration: underline; }
 
 /* ---- the two halves ---- */
 /* The conversation keeps to the left and stops growing at a reading width. The work product takes the rest. */
@@ -59,8 +46,6 @@ button.mc-count:hover { text-decoration: underline; }
 }
 .mc-cols.solo .mc-pane { border-left: 0; }
 .mc-pane .mc-doc { flex: 1; border-left: 0; }
-/* Another agent's thread in the conversation's column. */
-.mc-other { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 /* The two panel buttons of a project: the conversation's at the left end of the row of views, the list's at the right end. */
 .tabrow .tab-start { align-self: center; flex: none; gap: 6px; margin-right: var(--space-2); padding-inline: 8px; }
 /* The menu that chooses the lead to talk to. It hangs on the conversation's button. */
@@ -85,7 +70,7 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-msg { display: grid; gap: 5px; min-width: 0; }
 .mc-who { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); }
 .mc-who b { font-weight: var(--weight-strong); }
-.mc-who time, .mc-msg > time, .mc-note time, .mc-q-said time { color: var(--color-faint); font-size: var(--text-xs); white-space: nowrap; }
+.mc-who time, .mc-msg > time, .mc-note time { color: var(--color-faint); font-size: var(--text-xs); white-space: nowrap; }
 .mc-prose { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: var(--text-read); line-height: var(--leading-read); max-width: var(--measure-read); overflow-wrap: anywhere; }
 .mc-prose ul.bul { list-style: disc; padding-left: 20px; display: grid; gap: 4px; }
 .mc-prose ol.bul { list-style: decimal; padding-left: 22px; display: grid; gap: 6px; }
@@ -93,7 +78,6 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-prose a.ref { color: var(--color-primary); font-weight: var(--weight-medium); }
 .mc-msg.mine { justify-items: end; }
 .mc-msg.mine .mc-prose { max-width: min(var(--measure-read), 86%); padding: 9px 13px; background: var(--color-primary-soft); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); }
-.mc-reqs { display: grid; gap: var(--space-2); max-width: var(--measure-read); }
 
 /* what the lead read and ran: one quiet line that opens */
 .mc-act { color: var(--color-muted); font-size: var(--text-sm); margin-block: -4px; }
@@ -138,10 +122,9 @@ button.mc-count:hover { text-decoration: underline; }
 /* The waiting decisions, the reply target and the message box are one unit with one edge and no gaps. */
 .mc-unit { --r: calc(var(--radius-md) - 1px); border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
 .mc-unit:has(.composer:focus-within) { border-color: var(--color-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 18%, transparent); }
-.mc-unit .composer, .mc-unit .composer:focus-within, .mc-unit .readonly-bar, .mc-unit .composer-state { border: 0; border-radius: 0 0 var(--r) var(--r); box-shadow: none; background: none; }
+.mc-unit .composer, .mc-unit .composer:focus-within, .mc-unit .composer-state { border: 0; border-radius: 0 0 var(--r) var(--r); box-shadow: none; background: none; }
 .mc-unit > :first-child, .mc-unit > .composer-wrap:first-child > * { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
 .mc-unit .composer.drop { outline: 1px dashed var(--color-focus); outline-offset: -2px; }
-.mc-unit .mc-target { margin: 0; border-radius: 0; border-bottom: 1px solid var(--color-line); }
 .chat-decision {
   flex: none; min-width: 0; max-height: min(25vh, 14rem); overflow: auto; overflow-wrap: anywhere;
   margin: var(--space-1) var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3);
@@ -165,78 +148,12 @@ button.mc-count:hover { text-decoration: underline; }
 /* The dock opens upward, so its carets point up while closed and down while open. */
 .mc-dock .mc-dock-head > .chev { transform: rotate(180deg); }
 .mc-dock .mc-dock-head[aria-expanded="true"] > .chev { transform: none; }
-/* A waiting decision opens in place, so its row carries the double caret, which does not turn. */
-.mc-dock .mc-ask-head > .chev.both { transform: none; }
-.mc-ask + .mc-ask { border-top: 1px solid var(--color-line); }
 /* On the dark surface the plain line is too faint to part one decision from the next. */
-:root[data-theme="dark"] .mc-ask + .mc-ask, :root[data-theme="dark"] .mc-dock.open > .mc-dock-head { border-color: var(--color-line-strong); }
-.mc-ask-top { position: relative; }
-.mc-ask-head { display: grid; grid-template-columns: minmax(0, 1fr) 13px; gap: 2px 10px; align-items: start; width: 100%; padding: 8px 12px; font-size: var(--text-md); line-height: 20px; text-align: left; }
+:root[data-theme="dark"] .mc-dock.open > .mc-dock-head { border-color: var(--color-line-strong); }
 /* Room for the arrow that opens the decision in the Questions view. It stands before the fold. */
-.mc-ask.goes .mc-ask-head { grid-template-columns: minmax(0, 1fr) 24px 13px; gap: 2px 6px; }
-.mc-ask.goes .mc-ask-head > .chev { grid-column: 3; }
-.mc-ask-head:hover { background: var(--color-raised); }
-.mc-ask-head:focus-visible, .mc-q-asked:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.mc-ask-t { grid-column: 1; font-weight: var(--weight-medium); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.mc-ask.open .mc-ask-t { display: block; font-size: var(--text-lg); font-weight: var(--weight-strong); line-height: 1.35; }
-.mc-ask-m { grid-column: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--color-faint); font-size: var(--text-sm); line-height: 16px; white-space: nowrap; }
-.mc-ask-m > .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mc-ask-m > .mc-label, .mc-ask-m > time { flex: none; }
-.mc-ask-head .chev, .mc-q-asked .chev { flex: none; color: var(--color-faint); transition: transform var(--motion-fast) var(--ease); }
-.mc-ask-head > .chev { grid-row: 1; margin-top: 3.5px; }
-.mc-ask.open .mc-ask-head > .chev { margin-top: 5px; }
-.mc-ask-go { position: absolute; top: 6px; right: 31px; }
-.mc-ask.open .mc-ask-go { top: 8px; }
 [aria-expanded="true"] > .chev { transform: rotate(180deg); }
-.mc-ask-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 12px 12px; }
-.mc-q.done > .mc-ask-body { padding: 4px 0 2px; }
-.mc-ask-body > p { font-size: var(--text-read); line-height: 1.55; max-width: var(--measure-read); }
-.mc-opts { display: grid; gap: 6px; margin-top: 2px; }
-.mc-opts.pair { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.mc-opt { display: flex; align-items: baseline; gap: 10px; min-height: 38px; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-read); line-height: 20px; transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease); }
-.mc-opt .radio { flex: none; align-self: center; color: var(--color-faint); }
-.mc-opt > .grow { min-width: 0; text-align: left; }
-.mc-opt-note { color: var(--color-muted); font-size: var(--text-md); line-height: 1.55; max-width: var(--measure-read); }
-.mc-opt:not([disabled]):hover { border-color: var(--color-muted); background: var(--color-raised); }
-.mc-opt[aria-checked="true"] { border-color: var(--color-primary); background: var(--color-primary-soft); box-shadow: inset 0 0 0 1px var(--color-primary); }
-.mc-opt[aria-checked="true"] .radio { color: var(--color-primary); }
-.mc-opt:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-.mc-opt .eg { margin-left: 4px; padding: 1px 6px; border-radius: 4px; background: var(--color-raised); color: var(--color-muted); }
-.mc-opt.own { border-style: dashed; color: var(--color-muted); }
-.mc-opt.own[aria-checked="true"] { border-style: solid; color: var(--color-text); }
-.mc-q-note { width: 100%; min-height: 54px; padding: 8px 10px; font-size: var(--text-read); line-height: 1.5; resize: none; overflow-y: auto; }
 .mc-asks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
-.mc-cmd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.mc-cmd pre { margin: 0; padding: 8px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-raised); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; font-feature-settings: 'liga' 0; }
-.mc-cmd pre.hid { font-family: var(--font-body); color: var(--color-muted); }
-.mc-cmd small { color: var(--color-faint); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.mc-standing { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.4; }
-.mc-why { display: grid; gap: 6px; padding-left: 12px; border-left: 1px solid var(--color-line-strong); font-size: var(--text-md); line-height: 1.55; max-width: var(--measure-read); }
-.mc-q-asked small { color: var(--color-faint); font-size: var(--text-sm); font-weight: var(--weight-body); }
-.mc-ask-body > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: var(--text-sm); }
-.mc-q-go { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2) var(--space-3); margin-left: auto; }
 @media (max-width: 640px) { .mc-dock { max-height: 50vh; } }
-.mc-send:not([disabled]) { border-color: var(--color-primary); color: var(--color-primary); font-weight: var(--weight-strong); }
-.mc-send:not([disabled]):hover { background: var(--color-primary-soft); }
-.mc-rec { display: inline-flex; align-items: baseline; gap: 4px; flex: none; line-height: 16px; color: var(--color-primary); font-size: var(--text-xs); font-weight: var(--weight-medium); }
-.mc-q.done { display: grid; gap: 6px; padding: 2px 0 2px 12px; border-left: 2px solid var(--color-line-strong); border-radius: 1px; }
-.mc-q-asked { display: flex; align-items: baseline; gap: 6px; text-align: left; border-radius: var(--radius-sm); color: var(--color-muted); font-size: var(--text-md); font-weight: var(--weight-medium); }
-.mc-q-asked .icon { flex: none; align-self: center; }
-.mc-q-asked > .icon:first-child { color: var(--color-success); }
-.mc-q-asked:hover > span { text-decoration: underline; }
-.mc-rec .icon { align-self: center; }
-.mc-opt[disabled] { cursor: default; opacity: 1; color: var(--color-muted); }
-.mc-opt[disabled][aria-checked="true"] { color: var(--color-text); }
-.mc-q-said { display: grid; grid-template-columns: auto minmax(0, max-content) auto; gap: 8px; align-items: baseline; }
-.mc-q-said .who { color: var(--color-faint); font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; }
-.mc-q-said p > span { display: block; margin-top: 2px; }
-.mc-q-said p { padding: 6px 11px; background: var(--color-primary-soft); border-radius: var(--radius-sm) var(--radius-lg) var(--radius-lg) var(--radius-lg); font-size: var(--text-read); line-height: 1.5; overflow-wrap: anywhere; }
-
-/* what the next message is */
-.mc-target { display: flex; align-items: center; gap: 6px; min-height: 28px; margin-bottom: 6px; padding: 0 4px 0 10px; border-radius: var(--radius-md); background: var(--color-primary-soft); font-size: var(--text-sm); }
-.mc-target > .icon { flex: none; color: var(--color-primary); }
-.mc-target > span { flex: 1; }
-.mc-target b { font-weight: var(--weight-strong); }
 
 /* ---- the end result ---- */
 .mc-doc { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--color-line); background: var(--color-surface); }
@@ -263,8 +180,6 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-st-state.warn { color: var(--color-warn); }
 .mc-tally { display: inline-flex; gap: 12px; color: var(--color-muted); }
 .mc-tally b { color: var(--color-text); font-weight: var(--weight-medium); }
-.mc-needs { gap: 6px; }
-.mc-needs .num { color: var(--color-warn); font-weight: var(--weight-strong); }
 .mc-st + .mc-st { border-top: 1px solid var(--color-line); }
 .mc-st .n { color: var(--color-faint); font-size: var(--text-md); line-height: calc(var(--text-read) * 1.58); text-align: right; }
 .mc-st.changed .n { color: var(--color-info); font-weight: var(--weight-strong); }
@@ -317,9 +232,6 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-open-q:hover, .mc-was-toggle:hover { text-decoration: underline; }
 .mc-was-toggle { display: inline-flex; align-items: center; gap: 3px; color: var(--color-muted); font-size: var(--text-sm); }
 .mc-st .t p.mc-was { padding-left: 10px; border-left: 2px solid var(--color-line-strong); color: var(--color-muted); font-size: var(--text-md); line-height: 1.5; }
-.mc-out { list-style: disc; display: grid; gap: 4px; padding-left: 20px; max-width: 62ch; font-size: var(--text-read); line-height: 1.58; }
-.mc-path { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px 10px; align-items: baseline; max-width: 66ch; font-size: var(--text-read); line-height: 1.5; }
-.mc-path dt { color: var(--color-muted); font-size: var(--text-sm); }
 .mc-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
 .mc-rows .grow { min-width: 0; }
 .mc-rows a { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--row); margin: 0 -8px; padding: 0 8px; border-radius: var(--radius-sm); font-size: var(--text-md); }

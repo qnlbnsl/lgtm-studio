@@ -1,27 +1,21 @@
 import { hasModelDraft, discardModelDraft } from '../server/model-defaults';
 import { ModelsPage } from './model-defaults';
-import { sampleModelHarnesses } from '../server/api';
 // The login page and the guided first run. LGTM Studio has one user and one password,
 // so there is no user name, no account and no pairing here.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { Icon, cx, update, go, live, refuse, FRAMED } from '../lib';
-import { HARNESSES } from '../data';
+import { Icon, cx, go, FRAMED } from '../lib';
 import * as act from '../actions';
-import { SUPPORTED, addable } from './harness-catalog';
 import { AddonsStep } from './addons-step';
-import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
+import { ServerAgents, serverAgents } from './agents-step';
 import { runsAgents } from '../server/tests';
-import { isLoopbackHost, pageHost } from '../server/address';
+import { isLoopbackHost } from '../server/address';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
-import { emptyHarnessesText } from '../auth-copy';
 import { defaultFolderMachine } from '../server/folders';
 import { openRepositoryChat } from '../repository-chat';
 import { saveServiceSettings, serviceSettings, settingsOffered } from '../server/settings';
-import * as board from '../live/board';
-import * as alertsLive from '../live/alerts';
 import type { ComponentChildren, TargetedEvent } from 'preact';
-import type { Loose, Machine, State } from '../types';
+import type { Machine, State } from '../types';
 import { t } from '../texts';
 import {
   DoneList, Guided, RepositoriesStep, Welcome, addLabel, doneTitle, readyRepository, useAdding, useGuidedSteps, usePicker,
@@ -52,14 +46,10 @@ export function Login({ s }: ScreenProps) {
   const [retrying, setRetrying] = useState(false);
   const [caps, setCaps] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  // The live website knows no machine until it is signed in, so it names the page's own address.
-  const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
   // A signed-out page knows no machine. It names the server it is connected to.
-  const address = live.on ? (master ? master.address : pageHost()) : s.server.label;
+  const address = s.server.label;
   const down = status === 'unavailable';
   const blocked = down;
-  // A server with real agents keeps the outcome controls and its statements, without the inherited instructions.
-  const plain = !!s.server.agentMode;
   // A screen drawn inside a frame is a picture: taking the focus there would scroll the page around it.
   useEffect(() => { if (!blocked && !FRAMED) field.current?.focus(); }, [status, blocked]);
 
@@ -67,7 +57,7 @@ export function Login({ s }: ScreenProps) {
     e.preventDefault();
     if (blocked || busy || !pw) return;
     setBusy(true);
-    act.signIn(pw, () => go(live.on ? alertsLive.afterSignIn(s.session.firstRun) : s.session.firstRun ? '/setup' : returnAddress())).then((next) => {
+    act.signIn(pw, () => go(s.session.firstRun ? '/setup' : returnAddress())).then((next) => {
       setBusy(false);
       if (next === 'rejected') setPw('');
     });
@@ -78,19 +68,17 @@ export function Login({ s }: ScreenProps) {
 
   return <main class="auth">
     <div class="auth-card">
-      <Brand sub={plain ? undefined : master ? t('auth.login.sign_in_to_the_service_on', { name: master.name }) : live.on ? t('auth.login.sign_in_to_the_service') : t('auth.login.sign_in_to_the_server')} />
+      <Brand sub={undefined} />
       {status === 'logout-unconfirmed' && <div class="callout error" role="alert">
         <span>
           <b>{t('auth.login.session_revocation_was_not_confirmed')}</b>
           {(" " + t('auth.login.records_were_removed_from_this_browser'))}
-          {live.on && (" " + t('auth.login.sign_in_and_try_logging_out'))}
         </span>
       </div>}
       {status === 'expired' && <div class="callout info" role="status">
         <Icon name="clock" size={14} />
         <span>
           {t('auth.login.you_were_signed_out_because_the')}
-          {!plain && (" " + t('auth.login.sign_in_again_and_you_return'))}
         </span>
       </div>}
       {down && <div class="callout error" role="alert">
@@ -98,7 +86,6 @@ export function Login({ s }: ScreenProps) {
         <span class="grow">
           <b>{t('auth.login.the_service_is_not_answering')}</b>
           {<>{" "}{t('auth.login.this_page_could_not_reach_address', { address: <span class="mono">{address}</span> })}</>}
-          {!plain && <>{<>{" "}{t('auth.login.start_the_service_again_with_code', { code: <span class="mono">lgtm serve --detach</span> })}</>}</>}
         </span>
       </div>}
       <form class="auth-form" onSubmit={submit} novalidate>
@@ -111,7 +98,7 @@ export function Login({ s }: ScreenProps) {
             </button>
           </div>
           <span id="login-note" class={error ? 'error' : 'hint'} role={error ? 'alert' : null!}>
-            {error || (caps ? <span class="warn-text">{t('auth.login.caps_lock_is_on')}</span> : !plain && <>{t('auth.login.the_one_password_set_on_the', { code: <span class="mono">LGTM_WEB_PASSWORD</span> })}</>)}
+            {error || (caps ? <span class="warn-text">{t('auth.login.caps_lock_is_on')}</span> : false)}
           </span>
         </div>
         {down
@@ -122,7 +109,7 @@ export function Login({ s }: ScreenProps) {
             {busy ? <><Spinner /><span>{t('auth.login.signing_in')}</span></> : <span>{t('auth.login.sign_in')}</span>}
           </button>}
       </form>
-      {!live.on && !s.server.fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <>
+      {!s.server.fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <>
         <button type="button" class="btn block" onClick={changeServer}>Switch between Personal and Connect</button>
         {s.server.address === '/' && <p class="muted">To reopen Personal, choose “Sign in to local Studio” from the Studio menu.</p>}
       </>}
@@ -131,7 +118,7 @@ export function Login({ s }: ScreenProps) {
           <i class={cx('dot', down ? 'failed' : 'working')} />
           {down ? t('auth.login.service_unreachable') : t('auth.login.service_reachable')}
         </span>
-        {live.on || s.server.fixed ? <span class="mono">{address}</span>
+        {s.server.fixed ? <span class="mono">{address}</span>
           : <button type="button" class="link mono" aria-label={t('auth.login.change_the_server_it_is_address', { address })} data-tip={t('auth.login.change_server')} onClick={changeServer}>{address}</button>}
       </div>
     </div>
@@ -139,15 +126,10 @@ export function Login({ s }: ScreenProps) {
 }
 
 // ---- first run ------------------------------------------------------------------
-// The guided first run of 2026-12-07: the welcome, Agents, Models, Repositories and Done.
-// The frame and the repository step live in setup.tsx. This file drives the steps for the sample and for a server.
-const CODES: Record<string, string> = { claude: 'WXKP-3QHD', codex: 'R7MN-42TC' };
 const firstStep = (): GuidedStep => welcomePassed() ? 'agents' : 'welcome';
 
 export function FirstRun({ s }: ScreenProps) {
-  if (live.on) return <LiveFirstRun s={s} />;
-  if (s.server.repositoryMode) return <ServerFirstRun s={s} />;
-  return <SampleFirstRun s={s} />;
+  return <ServerFirstRun s={s} />;
 }
 
 /** The foot of the repository step: Back, Skip for now, and the button that adds every pick. */
@@ -195,105 +177,6 @@ function doneStep(adding: ReturnType<typeof useAdding>, machine: Machine | undef
   };
 }
 
-function SampleFirstRun({ s }: ScreenProps) {
-  const master = s.machines.find((m) => m.role === 'master') || s.machines[0];
-  const { step, reach, to } = useGuidedSteps(firstStep);
-  const installing = (s.ui.installing as string | null) || null;
-  const [signin, setSignin] = useState<Record<string, string>>({}); // harness -> 'waiting' | 'done'
-  const [tried, setTried] = useState(false);
-  // A server that holds the sign-ins signs a harness in through its own dialog (stage 2, part 6).
-  const serverSignIns = useSignIns(s.server.agentMode ? captureSession() : null).rows;
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
-  const [scope] = useState(captureSession);
-  const workspace = master?.workspace || '~/studio-test';
-  const picker = usePicker({ s, scope, machine: master, workspace, active: step === 'repositories' });
-  const move = (next: GuidedStep) => { setTried(false); to(next); };
-
-  const antigravitySignedIn = s.subscriptions.some((account) => account.harness === 'antigravity' && account.enabled && account.signedIn);
-  // A custom ACP agent needs no sign-in, so it is ready once it is added.
-  const customReady = Object.entries(s.harnessCatalog).filter(([, h]) => h.custom && h.installed).map(([id]) => id);
-  const connected = s.server.agentMode ? serverAgents(s, captureSession(), serverSignIns).ready
-    : [...Object.keys(signin).filter((h) => signin[h] === 'done'), ...(antigravitySignedIn ? ['antigravity'] : []), ...customReady];
-  useEffect(() => sampleModelHarnesses(connected), [connected.join('/')]);
-  const adding = useAdding({ s, scope, machine: master, workspace });
-  const startSignin = (h: string) => {
-    if (h === 'antigravity') {
-      act.openDialog({ type: 'add-subscription', harness: h });
-      return;
-    }
-    setSignin((v) => ({ ...v, [h]: 'waiting' }));
-    later(() => setSignin((v) => (v[h] === 'waiting' ? { ...v, [h]: 'done' } : v)), 2600);
-  };
-  // A harness is in the list when its program is on this machine. "Add harness" installs one more.
-  const detected: [string, { name: string; version?: string | null }][] = Object.entries(HARNESSES).filter(([id, h]) => h.installed && installing !== id);
-  if (installing) detected.push([installing, { name: SUPPORTED[installing]!.name }]);
-  const emptyHarnesses = emptyHarnessesText(detected.length);
-  const cancelSignin = (h: string) => setSignin((v) => { const n = { ...v }; delete n[h]; return n; });
-  const waiting = step === 'agents' && Object.values(signin).includes('waiting');
-
-  const finish = (repositoryId?: string) => {
-    act.setSession('in');
-    update((st) => { st.session.firstRun = false; });
-    if (repositoryId) openRepositoryChat(repositoryId);
-    else go('/home');
-  };
-  const skipAll = () => { if (hasModelDraft(scope)) { if (!confirm('Discard unsaved model choices and skip setup?')) return; discardModelDraft(scope); } act.setSession('in'); go('/home'); };
-
-  if (step === 'welcome') return <Welcome s={s} onPersonal={() => move('agents')} />;
-  let body: ComponentChildren, foot: ComponentChildren;
-  if (step === 'agents') {
-    body = <>
-      <h1 class="gs-title">{t('setup.agents.title')}</h1>
-      <p class="gs-lede">{t('setup.agents.lede')}</p>
-      {s.server.agentMode ? <ServerAgents s={s} /> : <AgentsStep where={agentsWhere(master ? [master] : [])} busy={!!installing}
-        rows={detected.map(([id, h]): AgentRowView => {
-          const custom = s.harnessCatalog[id]?.custom;
-          const state = (id === 'antigravity' && antigravitySignedIn) || custom ? 'done' : signin[id];
-          return {
-            id, name: h.name,
-            line: installing === id ? undefined : custom ? t('harness_catalog.custom.custom_command', { command: [custom.command, custom.args].filter(Boolean).join(' ') })
-              : h.version ? t('auth.first_run.version', { version: h.version }) : undefined,
-            mono: !!custom,
-            state: installing === id ? 'installing' : state === 'done' ? 'ready' : state === 'waiting' ? 'waiting' : 'signin',
-            onSignIn: () => startSignin(id), onCancel: () => cancelSignin(id),
-            body: state === 'waiting' && <>
-              <p>{t('auth.first_run.a_sign_in_page_opened_in')}</p>
-              <div class="auth-code" aria-label={t('auth.first_run.sign_in_code')}>{CODES[id] || 'K4TZ-9PLW'}</div>
-              <div class="row" style="gap:8px"><Spinner /><span class="muted grow">{t('auth.first_run.waiting_for_you_to_approve')}</span></div>
-            </>,
-          };
-        })}
-        registry={addable(s).map(([id, x]) => ({ id, name: x.name, ...installLine(x), onAdd: () => act.openDialog({ type: 'install-harness', id }) }))}
-        onCustom={() => act.openDialog({ type: 'custom-acp-agent' })} empty={emptyHarnesses} />}
-      {tried && !connected.length && <p class="error-text auth-need" role="alert">{t('auth.first_run.sign_in_to_one_harness_to')}</p>}
-    </>;
-    foot = <>
-      <button type="button" class="btn ghost" onClick={() => move('welcome')}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
-      <span class="grow" />
-      {!connected.length && <button type="button" class="btn ghost" disabled={waiting} onClick={() => move('models')}>{t('auth.first_run.skip_for_now')}</button>}
-      <button type="button" class="btn primary" disabled={waiting} onClick={() => { setTried(true); if (connected.length) move('models'); }}>{t('auth.first_run.continue')}</button>
-    </>;
-  } else if (step === 'models') {
-    body = <ModelsPage s={s} onBack={() => move('agents')} onContinue={() => move('repositories')} />;
-    foot = null;
-  } else if (step === 'repositories') {
-    body = <RepositoriesStep s={s} p={picker} machine={master} workspace={workspace} />;
-    foot = repositoriesFoot(picker, {
-      back: () => move('models'), skip: () => { adding.reset(); move('addons'); },
-      add: () => { adding.add(picker.picks()); picker.clear(); move('addons'); },
-    });
-  } else if (step === 'addons') {
-    body = <AddonsStep machine={master} />;
-    foot = addonsFoot({ back: () => move('repositories'), next: () => move('done'), locked: adding.running });
-  } else {
-    ({ body, foot } = doneStep(adding, master, () => move('addons'), finish));
-  }
-  return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running} onSkip={skipAll} foot={foot}>
-    <div class="gs-step" key={step}>{body}</div>
-  </Guided>;
-}
 
 // ---- the first run on a server (sprint E of the rest of the website) ------------------------------------------------
 // The first run opens on a server with no repository whose first run is not done. The agent step is part 6's sign-ins.
@@ -305,7 +188,7 @@ export function serverFirstRunPending(): boolean | undefined {
 }
 
 /** True when a server opens the first run: it has no repository, and its first run is not done. */
-export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMode && s.repos.length === 0 && serverFirstRunPending() === true;
+export const serverFirstRunOpens = (s: State): boolean => s.repos.length === 0 && serverFirstRunPending() === true;
 
 // Restore navigation only within this history entry and server. Device codes,
 // repository selections and in-flight operations never go into browser history.
@@ -410,149 +293,5 @@ function ServerFirstRun({ s }: ScreenProps) {
 
 
 // ---- the saved engine's first run ------------------------------------------------------------------
-// The live website of the old engine keeps its three steps.
-const STEPS = [t('auth.steps.harnesses'), t('auth.steps.repository'), t('auth.steps.first_project')];
-function Steps({ step, go: goTo, reach, locked }: { step: number; go: (i: number) => unknown; reach: number; locked?: boolean }) {
-  return <ol class="auth-steps" aria-label={t('auth.steps.setup_steps')}>
-    {STEPS.map((label, i) => <li key={label} class={cx(i < step && 'done', i === step && 'now')} aria-current={i === step ? 'step' : undefined}>
-      <button type="button" disabled={locked || i > reach} onClick={() => goTo(i)}>
-        <span class="mark">{i < step ? <Icon name="check" size={11} /> : i + 1}</span>
-        <span class="word">{label}</span>
-      </button>
-    </li>)}
-  </ol>;
-}
 
-export function seedAuth() {}
 
-// The saved engine steps use this same three-step layout. Discovery is a read, and
-// registering a folder is the only operation that establishes whether it is a repository.
-function LiveFirstRun({ s }: ScreenProps) {
-  // The engine's setup record, as the live website maps it.
-  const data = s.setupData as Loose | null | undefined;
-  const [view, setView] = useState<number | null>(null), [path, setPath] = useState(''), [found, setFound] = useState<Loose | null>(null);
-  const [goal, setGoal] = useState(''), [workspace, setWorkspace] = useState(''), [shell, setShell] = useState('');
-  useEffect(() => { void board.loadSetup(); }, []);
-  useEffect(() => { if (data) { setWorkspace(data.workspace); setShell(data.shell); } }, [data?.workspace, data?.shell]);
-  const step = view == null ? data?.step || 0 : view;
-  useEffect(() => { if (data?.completed) go('/home'); }, [data?.completed]);
-  const reach = data?.step || 0;
-  const working = ['read-setup', 'setup', 'setup-settings', 'setup-repository', 'create-project'].some(board.busy);
-  const change = async (next: number) => {
-    if (working) return;
-    if (next <= reach) { setView(next); return; }
-    const reply = await board.advanceSetup(next);
-    if (reply) setView(next);
-  };
-  const next = async (event: SubmitEvent) => {
-    event.preventDefault(); if (working) return;
-    if (step === 0) {
-      if (!workspace.trim() || !shell.trim()) return;
-      const reply = await board.saveSetupSettings({ workspaceFolder: workspace.trim(), shell: shell.trim() });
-      if (reply) await change(1);
-    } else if (step === 1) {
-      const reply = found || await board.registerSetupRepository(path);
-      if (reply) { setFound(reply); await change(2); }
-    } else if (goal.trim() && found) {
-      const created = s.ui.setupCreated as string | undefined;
-      if (created) {
-        const completed = await board.run('setup', () => import('../engine').then((engine) => engine.request('project.setup.complete', { projectId: created })));
-        if (completed) go(`/p/${created}/board`);
-      } else await board.createProject({ repo: found.repo, goal: goal.trim() }, { setup: true });
-    }
-  };
-  return <main class="auth setup">
-    <header class="auth-top"><Brand /><button type="button" class="btn ghost" onClick={refuse}>{t('auth.live_first_run.skip_setup')}</button></header>
-    <form class="auth-card wide" onSubmit={next} novalidate aria-busy={working}>
-      <Steps step={step} reach={reach} go={change} />
-      <div class="auth-step" key={step}>
-        {!data ? <>
-          <p class="muted" role="status">{t('auth.live_first_run.loading_setup')}</p>
-          <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>{t('auth.live_first_run.retry')}</button>
-        </>
-          : step === 0 ? <>
-            <h2>{t('auth.live_first_run.connect_a_subscription')}</h2>
-            <div class="auth-options" role="radiogroup" aria-label={t('auth.live_first_run.harness')}>
-              {data.harnesses.map((h: Loose) => <div class="auth-option" key={h.harness}>
-              <div class="auth-option-head">
-                <span class="grow">
-                  <b>{h.harness}</b>
-                  <small>{h.installed ? t('auth.live_first_run.installed') : t('auth.live_first_run.not_installed')} · {h.configured ? t('auth.live_first_run.configured') : t('auth.live_first_run.not_configured')}</small>
-                </span>
-              </div>
-              <div class="auth-option-body">
-                {h.accounts.map((a: Loose) => <p key={a.accountId}>{a.accountId} · {a.state}</p>)}
-                <button type="button" class="btn" onClick={refuse}>{t('auth.live_first_run.sign_in_with_harness', { harness: h.harness })}</button>
-              </div>
-            </div>)}
-            </div>
-            {!data.available && <p class="error-text" role="alert">{data.reason}</p>}
-            <div class="field">
-              <label for="setup-workspace">{t('auth.live_first_run.workspace_folder')}</label>
-              <input id="setup-workspace" class="input mono" value={workspace} disabled={working} onInput={(e) => setWorkspace(e.currentTarget.value)} />
-            </div>
-            <div class="field">
-              <label for="setup-shell">{t('auth.live_first_run.shell')}</label>
-              <input id="setup-shell" class="input" value={shell} disabled={working} onInput={(e) => setShell(e.currentTarget.value)} />
-            </div>
-            <button type="button" class="btn" disabled={working} onClick={() => board.loadSetup()}>{t('auth.live_first_run.refresh_discovery')}</button>
-          </>
-          : step === 1 ? <>
-            <h2>{t('auth.live_first_run.add_a_repository')}</h2>
-            <div class="field">
-              <label for="setup-path">{t('auth.live_first_run.repository_folder_on_local')}</label>
-              <input id="setup-path" class="input lg mono" value={path} disabled={working} onInput={(e) => { setPath(e.currentTarget.value); setFound(null); }} />
-            </div>
-            <div class="auth-check" aria-live="polite">
-              {found ? <span class="success-text">{(t('auth.live_first_run.repository_registered') + " ")}{found.path}</span> : ''}
-            </div>
-            <div class="auth-suggest">
-              <span class="label">{t('auth.live_first_run.found_in_workspace', { workspace: <span class="mono">{data.workspace}</span> })}</span>
-              <ul>
-                {data.repositories.map((r: Loose) => <li key={r.path}>
-                <button type="button" class="auth-pick" onClick={() => { setPath(r.path); setFound(null); }}>
-                  <Icon name="folder-git-2" size={14} />
-                  <span class="mono">{r.path}</span>
-                </button>
-              </li>)}
-              </ul>
-            </div>
-          </>
-          : <>
-            <h2>{t('auth.live_first_run.start_the_first_project')}</h2>
-            <div class="field">
-              <label for="setup-goal">{t('auth.live_first_run.goal')}</label>
-              <textarea id="setup-goal" class="textarea" rows={4} value={goal} disabled={working} onInput={(e) => setGoal(e.currentTarget.value)} />
-            </div>
-            <div class="field">
-              <label for="setup-git">{t('auth.live_first_run.model_for_commit_and_pull_request')}</label>
-              <select id="setup-git" class="select" onChange={refuse}><option value="" /></select>
-            </div>
-            <dl class="dl auth-summary">
-              <dt>{t('auth.live_first_run.repository')}</dt>
-              <dd>{found?.path || <button type="button" class="link" onClick={() => change(1)}>{t('auth.live_first_run.add_a_repository_first')}</button>}</dd>
-              <dt>{t('auth.live_first_run.project_lead')}</dt>
-              <dd>
-                {data.lead ? t(data.lead.model ? (data.lead.effort ? 'auth.first_run.all_choices' : 'auth.first_run.choices_model')
-            : data.lead.effort ? 'auth.first_run.choices_effort' : 'auth.first_run.choices', {
-            harness: data.lead.harness, account: data.lead.account._tag === 'named' ? data.lead.account.accountId : t('auth.first_run.any_ready_account'),
-            model: data.lead.model, effort: data.lead.effort,
-          }) : ''}
-              </dd>
-              <dt>{t('auth.live_first_run.machine')}</dt>
-              <dd>{t('auth.live_first_run.local')}</dd>
-            </dl>
-            {s.ui.setupCreated && <p class="muted">{t('auth.live_first_run.the_project_exists_retry_to_finish')}</p>}
-          </>}
-      </div>
-      <div class="auth-actions">
-        {step > 0 && <button type="button" class="btn lg" disabled={working} onClick={() => change(step - 1)}>{t('auth.live_first_run.back')}</button>}
-        <span class="grow" />
-        <button type="submit" class="btn primary lg" disabled={working || !data || (step === 0 && (!workspace.trim() || !shell.trim())) || (step === 1 && !path.trim()) || (step === 2 && (!goal.trim() || !found))}>
-          {working ? t('auth.live_first_run.working') : step === 2 ? s.ui.setupCreated ? t('auth.live_first_run.finish_setup') : t('auth.live_first_run.create_project') : t('auth.live_first_run.continue')}
-        </button>
-      </div>
-    </form>
-    <p class="auth-under">{t('auth.live_first_run.step_of_3', { step: step + 1 })}</p>
-  </main>;
-}

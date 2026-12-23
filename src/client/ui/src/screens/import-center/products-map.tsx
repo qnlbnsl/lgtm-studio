@@ -5,7 +5,6 @@ import { ArchitectureItemKind as Kind, type ArchitectureBoard } from '@lgtm/api/
 import { BoardView, type BoardMark } from '../architecture/board';
 import { graphReader, type BoardQuery } from '../../server/architecture';
 import { scanBoard, useImportScan } from './discover-map';
-import { sampleProductsBoard } from './discovery-sample';
 import { jobEndedBadly } from '../architecture/logic';
 import { t } from '../../texts';
 import { cardHoldsPath } from './products-paths';
@@ -16,9 +15,9 @@ export interface Placed { ids: string[]; role: string }
 interface Place { graphId: string; trail: string[]; page: number }
 const root = (graphId: string): Place => ({ graphId, trail: [], page: 0 });
 
-export function useProductsGraph(repositoryId: string, paths: string[], sample: boolean, jobId: string, name: string) {
-  const { scope, state, job, info, error } = useImportScan(!sample, repositoryId, jobId);
-  const graphId = sample ? 'sample' : info?.id ?? '';
+export function useProductsGraph(repositoryId: string, paths: string[], jobId: string, name: string) {
+  const { scope, state, job, info, error } = useImportScan(repositoryId, jobId);
+  const graphId = info?.id ?? '';
   const correctionsVersion = state?.correctionsVersion ?? 0n;
   const [place, setPlace] = useState(() => root(graphId));
   const [loaded, setLoaded] = useState<{ query: BoardQuery; board: ArchitectureBoard | null } | null>(null);
@@ -30,7 +29,7 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
     itemId, page, hiddenKinds: [], hiddenStatuses: [], componentPaths: paths, correctionsVersion,
   }), [scope, graphId, correctionsVersion, itemId, page, JSON.stringify(paths)]);
   useEffect(() => {
-    if (sample || !scope || !graphId) return;
+    if (!scope || !graphId) return;
     const stop = new AbortController();
     graphReader(scope, graphId).board(query, stop.signal).then((board) => {
       if (!stop.signal.aborted) setLoaded({ query, board: board.graphId === graphId ? board : null });
@@ -40,18 +39,17 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
       else setLoaded({ query, board: null });
     });
     return () => stop.abort();
-  }, [scope, sample, graphId, query]);
+  }, [scope, graphId, query]);
   const preview = job?.preview;
   const board = useMemo(() => {
-    if (sample) return sampleProductsBoard(paths, jobId);
     if (loaded?.query === query && loaded.board) return loaded.board;
     return preview?.files.length ? scanBoard(name, preview) : null;
-  }, [sample, jobId, query, loaded, name, preview]);
+  }, [jobId, query, loaded, name, preview]);
   const placed = useMemo(() => {
     const result = new Map<string, Placed>();
     if (!board) return result;
     paths.forEach((path, i) => {
-      if (sample || !board.graphId) {
+      if (!board.graphId) {
         result.set(path, { ids: board.cards.filter((card) => cardHoldsPath(card.path, path, card.kind === Kind.FILE)).map((card) => card.id), role: '' });
       } else {
         const match = board.components[i];
@@ -59,7 +57,7 @@ export function useProductsGraph(repositoryId: string, paths: string[], sample: 
       }
     });
     return result;
-  }, [board, sample, query]);
+  }, [board, query]);
   const go = (trail: string[], page = 0) => setPlace({ graphId, trail, page });
   const unavailable = !!error || (job && jobEndedBadly(job)) || (loaded?.query === query && !loaded.board);
   // Use only known folders and every offered product, including unchecked cards.

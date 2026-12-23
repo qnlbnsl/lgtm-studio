@@ -1,6 +1,6 @@
 import { ImportExtraChoice_Timing as Timing } from '@lgtm/api/projects';
 // A sample import with work in every group, for the model test only.
-import type { ProgressInput } from './progress-model';
+import type { ProgressInput } from '../../src/screens/import-center/progress-model';
 
 export const SAMPLE_PROGRESS: ProgressInput = {
   loaded: true,

@@ -1,7 +1,7 @@
 // The arranged canvas of one Architecture board: cards joined by arrows, which a person reads, pans, zooms and drills into.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
-import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
+import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
 import { Icon, clamp, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
 import { MAX_ZOOM, MIN_ZOOM, PAD, pointOf, READABLE_ZOOM, toWorld, useBoardCanvas, useViewSize } from './canvas';

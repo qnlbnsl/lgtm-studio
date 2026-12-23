@@ -8,16 +8,14 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type RepositorySetupResponse } from '@lgtm/api/checkouts';
-import { Icon, go, href, update, uid } from '../lib';
-import { finishSampleDiscovery, sampleAssignments, sampleFiles } from './import-center/discovery-sample';
-import { startDefine } from '../define';
+import { Icon, go, href } from '../lib';
 import { t } from '../texts';
 import { ThreadView, type ThreadRow } from '../thread';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { expireSession, reason } from '../server/sync';
 import type { StartView } from './repository-entry';
 import { holdStart, type StartState } from './start-state';
-import type { Machine, Repo, State } from '../types';
+import type { Repo, State } from '../types';
 
 // ---- what the panel shows ------------------------------------------------------------
 
@@ -47,9 +45,6 @@ export function languagesOf(data: RepositorySetupResponse | undefined): Language
   return rest > 0 && ranked.length > 3 ? [...shown, { name: t('start_import.other_languages'), share: rest }] : shown;
 }
 
-const SAMPLE = { files: sampleFiles, commit: '4e1c9a2', languages: [
-  { name: 'TypeScript', share: 58 }, { name: 'Go', share: 27 }, { name: 'Swift', share: 12 }, { name: t('start_import.other_languages'), share: 3 },
-] satisfies Language[] };
 const LANGUAGE_COLORS = ['var(--color-primary)', 'var(--color-info)', 'var(--color-success)', 'var(--color-line-strong)'];
 
 interface PanelProps {
@@ -131,8 +126,7 @@ export function StartImportGate({ s, repo, state, children }: { s: State; repo: 
   useLayoutEffect(() => {
     if (!retrying) failedFolder.current = view.kind === 'failed' ? folder : undefined;
   }, [view.kind, folder, retrying]);
-  const machine = state.client ? machineName(s, state.client) : sampleMachine(s, repo)?.name ?? '';
-  const sample = !s.server.repositoryMode;
+  const machine = state.client ? machineName(s, state.client) : '';
   switch (view.kind) {
     case 'none': case 'imported': return <>{children}</>;
     case 'loading': return <><p class="si-reading" role="status">{t('start_import.reading')}</p>{retrying && children}</>;
@@ -140,26 +134,17 @@ export function StartImportGate({ s, repo, state, children }: { s: State; repo: 
     case 'importing': return <><ImportingNote name={repo.name} project={view.project} />{children}</>;
     case 'finish': return <><p class="si-finish">{t('start_import.finish', { name: repo.name })} <a class="link" href={href(`/r/${repo.id}/settings/import`)}>{t('start_import.review_setup')}</a></p>{children}</>;
     default:
-      return sample ? <SamplePanel s={s} repo={repo} machine={machine} />
-        : <RealPanel key={state.scan.folder} repo={repo} machine={machine} state={state}
+      return <RealPanel key={state.scan.folder} repo={repo} machine={machine} state={state}
           error={failure?.folder === state.scan.folder ? failure.message : ''}
           report={message => report(message ? { folder: state.scan.folder, message } : undefined)} />;
   }
 }
 
-function sampleMachine(s: State, repo: Repo): Machine | undefined {
-  return s.machines.find((m) => repo.folders[m.id]) ?? s.machines.find((m) => m.status === 'online') ?? s.machines[0];
-}
 
 function ImportingNote({ name, project }: { name: string; project: string }) {
   return <p class="si-finish" role="status">{t('start_import.importing', { name })} {project && <a class="link" href={href(`/p/${project}/center`)}>{t('start_import.open_import')}</a>}</p>;
 }
 
-function SamplePanel({ s, repo, machine }: { s: State; repo: Repo; machine: string }) {
-  return <StartImportPanel name={repo.name} machine={machine} branch={repo.main} commit={SAMPLE.commit}
-    files={SAMPLE.files} languages={SAMPLE.languages}
-    start={{ busy: false, run: () => startSampleImport(s, repo.id) }} />;
-}
 
 function FailedScan({ name, machine, error, retry }: { name: string; machine: string; error: string; retry: () => void }) {
   return <div class="si-failure" data-start-import>
@@ -293,51 +278,5 @@ export function StartColumn({ repoId, greeting, real, busy, status, goal, canSta
 
 // ---- the sample ------------------------------------------------------------------------
 
-/** Gives a sample repository its Repository agent. The import is a separate state of the repository, so the panel stays. */
-export function startSampleRepositoryAgent(repoId: string, message?: string): void {
-  update((st) => {
-    const repo = st.repos.find((r) => r.id === repoId);
-    if (!repo || repo.agent) return;
-    const aid = repo.id + '-repo';
-    repo.agent = aid; st.expanded['repo:' + repo.id] = true;
-    st.agents.push({ id: aid, project: 'repository:' + repo.id, team: null, role: 'repository-agent', name: 'Repository agent', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Edit files without asking',
-      state: 'working', activity: 'Reading the repository', task: null, context: 3, turns: 1, tokens: 0.1, workState: 'working', stalled: false, startedAt: Date.now() });
-    const now = Date.now();
-    st.threads[aid] = [
-      ...(message ? [{ id: uid('m'), type: 'user', ts: now, text: message }] : []),
-      { id: uid('m'), type: 'agent', ts: now, text: t('start_import.sample_reply', { name: repo.name }) },
-    ];
-  });
-}
 
-/** Starts the import of a sample repository: an Import project with its Import lead, opened on its Import center. */
-export function startSampleImport(s: State, repoId: string): void {
-  let opened = '';
-  update((st) => {
-    const repo = st.repos.find((r) => r.id === repoId);
-    if (!repo || repo.sampleImport?.state === 'importing') return;
-    const id = uid('p'); const lead = id + '-lead'; const machine = sampleMachine(st, repo);
-    st.projects.push({ id, repo: repo.id, name: 'Import', prefix: 'IM', goal: 'Import ' + repo.name, stage: 'Define', phase: 'define', branch: IMPORT_BRANCH,
-      folder: `${machine ? repo.folders[machine.id] ?? '' : ''}/.worktrees/${IMPORT_BRANCH}`, machine: machine?.id ?? '', lead, shell: 'zsh', createdAt: Date.now(),
-      hasMocks: false, tests: 'on', agentReview: 'on', kind: 'import', importRequestId: uid('i'), importDiscovery: sampleAssignments(id) });
-    st.agents.push({ id: lead, project: id, team: null, role: 'project-lead', name: 'Import lead', harness: 'claude', subscription: 'sub-max', model: 'Opus 5.5', effort: 'Medium', permission: 'Automatic review',
-      state: 'working', activity: 'Reading the repository', task: null, context: 2, turns: 1, tokens: 0, workState: 'working', startedAt: Date.now() });
-    st.threads[lead] = [{ id: uid('m'), type: 'agent', ts: Date.now(), text: t('start_import.sample_reply', { name: repo.name }) }];
-    st.expanded['repo:' + repo.id] = true; st.expanded['project:' + id] = true;
-    startDefine(st, id, 'Import ' + repo.name);
-    repo.sampleImport = { state: 'importing', project: id };
-    opened = id;
-  });
-  if (!opened) return;
-  setTimeout(() => update(st => { if (st === s) finishSampleDiscovery(st, opened); }), 1800);
-  go('/p/' + opened + '/center');
-}
 
-/** The column of a sample repository that has no agent yet. */
-export function SampleStartColumn({ s, repo, view }: { s: State; repo: Repo; view: StartView['kind'] }) {
-  const [goal, setGoal] = useState('');
-  const machine = sampleMachine(s, repo);
-  return <StartColumn repoId={repo.id} real={false} busy={false} status={t('mission.state_word.stopped')} goal={goal} canStart={!!goal.trim()}
-    greeting={{ name: repo.name, machine: machine?.name ?? '', branch: repo.main, commit: SAMPLE.commit, view }}
-    onGoal={setGoal} send={() => startSampleRepositoryAgent(repo.id, goal.trim())} />;
-}

@@ -1,6 +1,6 @@
 // What the Extras step of the Import center shows: one cell for each component and each kind of extra, and the estimate of
 // a selection. Only elapsed time and complexity are estimated. The cells come from the scan of the repository
-// (ImportPartEstimate in the contract), or from extras-sample.ts in sample mode.
+// (ImportPartEstimate in the contract).
 import { ImportExtraChoice_Timing as Timing, type ImportExtraChoice } from '@lgtm/api/projects';
 import { t } from '../../texts';
 import { ImportPart, type ArchitectureComponent, type ImportPartEstimate } from '@lgtm/api/checkouts';

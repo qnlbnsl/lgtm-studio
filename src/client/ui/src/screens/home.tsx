@@ -1,12 +1,10 @@
 import { Recommendations, useRecommendations } from './recommendations';
-import { watchHome, busy } from '../live/chat';
 import { openRepositoryChat } from '../repository-chat';
-import { useState, useEffect } from 'preact/hooks';
-import { Icon, cx, href, go, ago, useNow, live } from '../lib';
-import { repoOf, machineOf, projectStatus, leadOf, agentStatus, agentsOfProject, STAGES, stageWord } from '../data';
+import { useState } from 'preact/hooks';
+import { Icon, cx, href, go, ago, useNow } from '../lib';
+import { repoOf, machineOf, projectStatus, leadOf, agentsOfProject } from '../data';
 import { homeTab } from '../define';
 import * as act from '../actions';
-import * as board from '../live/board';
 import { Empty, StateWord } from '../ui';
 import { ProjectKind, ProjectMergeState, type Project as ProjectRecord } from '@lgtm/api/projects';
 import * as server from '../server/sync';
@@ -19,14 +17,7 @@ import { addonsOffered, watchAddons } from '../server/addons';
 import { CommandCenters } from './home/centers';
 
 function PhoneOffer({ s }: { s: State }) {
-  if (s.server.repositoryMode) return notificationsOffered() ? <ServerPhoneOffer /> : null;
-  if (s.phoneOffer !== 'open' || !live.on && s.settings.ntfyServer) return null;
-  return <div class="phone-offer" role="note" aria-busy={busy('phone-offer')}>
-    <Icon name="smartphone" size={14} />
-    <span>{tx('home.phone_offer.notifications_are_off')}</span>
-    <a class="btn sm" href={href('/notifications')}>{tx('home.phone_offer.set_up')}</a>
-    <button type="button" class="btn sm ghost" disabled={busy('phone-offer')} onClick={act.declinePhoneOffer}>{tx('home.phone_offer.dismiss')}</button>
-  </div>;
+  return notificationsOffered() ? <ServerPhoneOffer /> : null;
 }
 // On a server, the invitation shows until ntfy is on or the owner dismisses it, and the dismissal is a setting.
 function ServerPhoneOffer() {
@@ -71,7 +62,7 @@ function RecentRepositories({ s }: { s: State }) {
       <span title={repo.name}>{repo.name}</span>
       <strong>{repo.agent ? tx('home.home.resume') : tx('setup.done.talk_short')}</strong>
     </button>)}
-    {!recent.length && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: s.server.repositoryMode ? 'add-repository' : 'track-repository' })}>
+    {!recent.length && <button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'add-repository' })}>
       {tx('setup.repositories.add')}
     </button>}
   </section>;
@@ -80,7 +71,6 @@ function RecentRepositories({ s }: { s: State }) {
 // Home is a row of command centers. "Default" keeps the recent repositories and the offer of phone notifications above
 // its widgets.
 export function Home({ s, route }: { s: State; route: Route }) {
-  useEffect(watchHome, []);
   const showRecommendations = settingsOffered() && route.query.get('view') === 'recommendations';
   // Older servers and sample mode expose the reports link outside the grid.
   const catalog = watchAddons();
@@ -94,7 +84,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
     <div class="view-body rec-home"><Recommendations s={s} /></div>
   </div>;
   return <CommandCenters s={s} route={route} top={<>
-    {!live.on && (!s.server.repositoryMode || s.server.agentMode) && <RecentRepositories s={s} />}
+    <RecentRepositories s={s} />
     {legacyLink && settingsOffered() && <div class="home-head rec-nav">
       <a class="link" href={href('/home?view=recommendations')}>{tx('recommend.title')}
         {!!summary?.suggestionCount && <span class="count">{summary.suggestionCount}</span>}</a>
@@ -104,13 +94,6 @@ export function Home({ s, route }: { s: State; route: Route }) {
 }
 
 // ---- All projects ------------------------------------------------------------------
-export function StageDots({ stage }: { stage: string }) {
-  const i = STAGES.indexOf(stage);
-  return <span class="stage-dots" title={tx('home.stage_dots.stage', { stage: stageWord(stage) })}>
-    {STAGES.map((x, n) => <i key={x} class={cx(n < i && 'done', n === i && 'now')} />)}
-    <span>{stageWord(stage)}</span>
-  </span>;
-}
 // ---- projects of the server --------------------------------------------------------
 // A project of the server shows the state of its merge in place of the sample's stage words, its lead's state and last
 // output as its activity, its branch as the way into its code, and "Archive" once all its agents are final.
@@ -125,7 +108,7 @@ const LEAD_WORDS: Record<string, string> = {
   starting: tx('mission.state_word.starting'), working: tx('mission.state_word.working'), idle: tx('mission.state_word.idle'),
   stopped: tx('mission.state_word.stopped'), failed: tx('mission.state_word.failed'),
 };
-const serverProject = (s: State, p: Project): ProjectRecord | undefined => (s.server.agentMode ? server.projectRecord(p.id) : undefined);
+const serverProject = (s: State, p: Project): ProjectRecord | undefined => (server.projectRecord(p.id));
 /** The status of a project: an open request first, then its merge, then the state of its agents. */
 function statusOf(s: State, p: Project): Status {
   const status = projectStatus(s, p);
@@ -185,7 +168,6 @@ function ServerPhase({ project }: { project: Project }) {
 
 export function ProjectTable({ s, projects, showRepo = true }: { s: State; projects: Project[]; showRepo?: boolean }) {
   const now = useNow();
-  const real = s.server.agentMode;
   useEveryStage(s, projects.filter((p) => !p.archived).map((p) => p.id));
   return <div class="project-list"><table class="table">
     <thead>
@@ -205,7 +187,7 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
       {projects.map((p) => {
       const st = statusOf(s, p); const lead = leadOf(s, p); const ags = agentsOfProject(s, p.id); const working = ags.filter((a) => a.state === 'working').length;
       const record = serverProject(s, p);
-      const archivable = real && !p.archived && record?.kind !== ProjectKind.REPOSITORY && ags.every(finalState);
+      const archivable = !p.archived && record?.kind !== ProjectKind.REPOSITORY && ags.every(finalState);
       return <tr key={p.id} class={cx('click', st.tone === 'warn' && 's-warn', st.tone === 'ok' && 's-ok')} onClick={() => go(`/p/${p.id}/${homeTab()}`)}>
         <td class="state-cell">
           <a href={href(`/p/${p.id}/${homeTab()}`)} style="font-weight:var(--weight-medium)" onClick={(e) => e.stopPropagation()}>
@@ -213,20 +195,17 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
           </a>
         </td>
         {showRepo && <td class="mono muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.repository')} />{repoOf(s, p).name}</td>}
-        <td><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.stage')} />{p.archived ? <span class="muted">—</span> : real ? <ServerPhase project={p} /> : <StageDots stage={p.stage} />}</td>
+        <td><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.stage')} />{p.archived ? <span class="muted">—</span> : <ServerPhase project={p} />}</td>
         <td><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.status')} /><StateWord status={st} /></td>
-        <td class="muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.project_lead')} />{p.archived ? '—' : real ? leadActivity(lead, now) : (lead.activity || agentStatus(s, lead).word)}</td>
+        <td class="muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.project_lead')} />{p.archived ? '—' : leadActivity(lead, now)}</td>
         <td class="num muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.agents')} />{p.archived ? '—' : tx('home.project_table.working_of_ags', { working, ags: ags.length })}</td>
         <td class="muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.machine')} />{machineOf(s, p.machine)?.name ?? record?.removedMachineName}</td>
-        <td class="mono muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.branch')} />{real && p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
+        <td class="mono muted"><span class="table-key" aria-hidden="true" data-label={tx('home.project_table.branch')} />{p.branch ? <button type="button" class="link mono" aria-label={tx('repositories.code.code_of_name', { name: p.name })}
           onClick={(e) => { e.stopPropagation(); act.openDialog({ type: 'project-code', project: p.id }); }}>{p.branch}</button> : p.branch}</td>
         <td style="text-align:right">
           {archivable && <button type="button" class="btn sm" aria-label={tx('repositories.archive.archive_name_label', { name: p.name })}
             onClick={(e) => { e.stopPropagation(); archiveServerProject(p); }}>{tx('repositories.archive.archive')}</button>}
-          {!real && p.archived && <button type="button" class="btn sm" aria-busy={board.busy('project:' + p.id)} disabled={board.busy('project:' + p.id)} onClick={(e) => { e.stopPropagation(); act.archiveProject(p.id, false); }}>
-          {tx('home.project_table.restore')}
-        </button>}
-          {real && p.archived && settingsOffered() && record?.kind !== ProjectKind.REPOSITORY && <RestoreServerProject p={p} />}
+          {p.archived && settingsOffered() && record?.kind !== ProjectKind.REPOSITORY && <RestoreServerProject p={p} />}
         </td>
       </tr>;
     })}
@@ -236,10 +215,8 @@ export function ProjectTable({ s, projects, showRepo = true }: { s: State; proje
 }
 export function AllProjects({ s }: { s: State }) {
   const [q, setQ] = useState(''); const [status, setStatus] = useState('all');
-  // On a server, All lists the projects that are not archived, and the Archived filter lists the others.
-  const real = s.server.agentMode;
   let ps = [...s.projects].sort((a, b) => (a.archived ? 1 : 0) - (b.archived ? 1 : 0));
-  const inAll = (p: Project) => !real || !p.archived;
+  const inAll = (p: Project) => !p.archived;
   const counts: Record<string, number> = { all: ps.filter(inAll).length, needs: ps.filter((p) => statusOf(s, p).tone === 'warn').length, archived: ps.filter((p) => p.archived).length };
   ps = ps.filter((p) => (!q || `${p.name} ${repoOf(s, p).name} ${p.branch} ${p.goal}`.toLowerCase().includes(q.toLowerCase()))
     && ((status === 'all' && inAll(p)) || (status === 'needs' && statusOf(s, p).tone === 'warn') || (status === 'archived' && p.archived)));

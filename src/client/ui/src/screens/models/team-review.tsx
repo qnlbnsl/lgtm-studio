@@ -17,7 +17,7 @@ import '../../css/team-review.css';
 type Model = ReturnType<typeof useModelDefaults>;
 
 export function HomeModelReview({ s }: { s: State }) {
-  return s.server.agentMode && settingsOffered() ? <HomeReviewFeed s={s} /> : null;
+  return settingsOffered() ? <HomeReviewFeed s={s} /> : null;
 }
 
 function HomeReviewFeed({ s }: { s: State }) {

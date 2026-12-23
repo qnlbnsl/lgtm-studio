@@ -4,84 +4,10 @@ import type { Terminal as XTerminal } from '@xterm/xterm';
 import { measureXterm, newXterm } from './terminal';
 import { fitSize } from '../server/terminals';
 import { copyText } from '../secure-context';
-import { Icon, live, store, engineWrite, update, uid } from '../lib';
+import { Icon, store } from '../lib';
 import { terminalFontStack } from '../font-preferences';
-import * as engine from '../engine';
-import * as liveGit from './git';
-import type { Id, Subscription } from '../types';
 import { t as tx } from '../texts';
 
-/** The result of a local sign-in check. */
-export interface SignInCheck { state: 'local-credential' | 'signed-out' | 'missing-executable' | 'unavailable' | string; signInCommand?: string; [more: string]: unknown }
-export const checkWords = (check: SignInCheck | null | undefined): string => (({ 'local-credential': tx('live.signin.check_words.local_credential'), 'signed-out': tx('live.signin.check_words.signed_out'), 'missing-executable': tx('live.signin.check_words.missing_executable'), unavailable: tx('live.signin.check_words.unavailable') } as Record<string, string>)[check?.state as string] || tx('live.signin.check_words.unavailable'));
-export const folderLabel = (account: Partial<Subscription> | null | undefined): string => account?.home || '~/' + (({ claude: '.claude', codex: '.codex', antigravity: '.gemini/antigravity-cli', cursor: '.cursor' } as Record<string, string>)[account?.harness as string] || 'the harness default folder');
-export async function addAccount(harness: string, name: string, folder: string, home: string, machine: Id): Promise<Subscription> {
-  if (!live.on) {
-    const account: Subscription = { id: uid('sub'), harness, name, machine, enabled: true, signInKnown: true, signedIn: false, home: folder === 'advanced' ? home : folder === 'separate' ? '/home/maya/.lgtm/accounts/' + harness + '/sample-account' : '', usage: null, window: null, model: '' };
-    update(s => s.subscriptions.push(account)); return account;
-  }
-  const { account } = await engine.request('client.harness.account.add', { harnessId: harness, name, folder, ...(folder === 'advanced' ? { home } : {}) });
-  // Only the engine's account reply adds a row. No optimistic record is created.
-  engineWrite({ subscriptions: [...store.state.subscriptions, { id: account.id, harness: account.harness, name: account.displayName || account.id, home: account.home || '', machine: 'local', enabled: account.enabled !== false, signInKnown: false, signedIn: false, model: '', usage: null, window: null }] });
-  await liveGit.refreshAccounts();
-  return account;
-}
-function applyCheck(account: Subscription, check: SignInCheck): void {
-  if (live.on) { void liveGit.run('read-service', liveGit.refreshAccounts); return; }
-  if (!['local-credential', 'signed-out'].includes(check.state)) return;
-  const patch = { subscriptions: store.state.subscriptions.map(a => a.id === account.id ? { ...a, signInKnown: true, signedIn: check.state === 'local-credential' } : a) };
-  update(s => { s.subscriptions = patch.subscriptions; });
-}
-export function useSignIn() {
-  const [session, setSession] = useState<string | null>(null), [output, setOutput] = useState<string[]>([]), [check, setCheck] = useState<SignInCheck | null>(null), [error, setError] = useState(''), [pending, setPending] = useState(false);
-  const current = useRef<string | null>(null), detach = useRef<(() => void) | null>(null), accountRef = useRef<Subscription | null>(null), outputSize = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), alive = useRef(true);
-  const stop = () => {
-    if (!current.current) return;
-    if (live.on) void engine.request('client.harness.signin.stop', { sessionId: current.current }).catch(() => { if (alive.current) setError(tx('live.signin.use_sign_in.the_terminal_disconnected_the_service_stops')); });
-    else { finish({ state: 'signed-out' }); if (alive.current) setError(tx('signins.attempt.cancelled')); }
-  };
-  const finish = (result: SignInCheck) => { clearTimeout(timer.current); current.current = null; if (!alive.current) return; setCheck(result); applyCheck(accountRef.current!, result); };
-  useEffect(() => () => { alive.current = false; stop(); detach.current?.(); clearTimeout(timer.current); }, []);
-  const start = async (account: Subscription) => {
-    if (pending || current.current && !error) return;
-    setPending(true); setError(''); setCheck(null); setSession(null); setOutput([]); outputSize.current = 0; detach.current?.(); accountRef.current = account;
-    try {
-      if (live.on && current.current) {
-        await engine.request('client.harness.signin.stop', { sessionId: current.current });
-        current.current = null;
-      }
-      if (!live.on) {
-        current.current = 'sample';
-        setSession('sample');
-        setOutput([account.harness === 'antigravity'
-          ? tx('live.signin.use_sign_in.sample_google_authorization_code')
-          : tx('live.signin.use_sign_in.sample_code'), '\r\n']);
-        if (!usesAuthorizationCode(account.harness)) timer.current = setTimeout(() => finish({ state: 'local-credential' }), 8000);
-        return;
-      }
-      const reply = await engine.request('client.harness.signin.start', { accountId: account.id });
-      current.current = reply.sessionId;
-      if (!alive.current) { stop(); return; }
-      setSession(reply.sessionId);
-      detach.current = engine.connection().signInOutput!(reply.sessionId, item => {
-        if (item._tag === 'output') {
-          const text = item.text.slice(0, 65536 - outputSize.current);
-          outputSize.current += text.length;
-          if (text) setOutput((pieces) => [...pieces, text]);
-        } else finish(item.check);
-      }, () => { current.current = null; if (alive.current) { setError(tx('live.signin.use_sign_in.the_sign_in_terminal_disconnected_retry')); setCheck({ state: 'unavailable' }); } });
-    } catch (e) { if (alive.current) setError((e as Error).message || tx('live.signin.use_sign_in.the_sign_in_program_could_not')); }
-    finally { if (alive.current) setPending(false); }
-  };
-  const write = (value: TerminalData) => {
-    const text = typeof value === 'string' ? value : new TextDecoder().decode(value);
-    if (!current.current || !text) return;
-    if (!live.on) { finish({ state: 'local-credential' }); return; }
-    void engine.request('client.harness.signin.write', { sessionId: current.current, text }).catch(() => { if (alive.current) setError(tx('live.signin.use_sign_in.the_sign_in_no_longer_accepts')); });
-  };
-  return { start, stop, write, session, output, check, error, pending, running: !!session && !check && !error };
-}
-export type SignIn = ReturnType<typeof useSignIn>;
 type TerminalData = string | Uint8Array;
 
 interface SignInTerminal {
@@ -102,11 +28,6 @@ export function webAddress(value: string): string {
   return '';
 }
 
-/** The sample and the legacy connection expose their address in their output. */
-function localSignInAddress(terminal: SignIn): string {
-  if (!live.on) return 'https://example.test/signin';
-  return outputAddress(terminal.output.join(''));
-}
 
 export function outputAddress(output: string): string {
   const target = /\x1b\]8;[^;]*;(https?:[^\x07\x1b]+)(?:\x07|\x1b\\)/.exec(output)?.[1];
@@ -271,14 +192,3 @@ export function SignInPanel({ terminal, guided, registry, address, harness, acco
 }
 
 
-export function LocalSignInPanel({ terminal, account, harness, retry }: {
-  terminal: SignIn; account: string; harness: string; retry: () => void;
-}) {
-  if (!terminal.session && terminal.pending) return <p class="muted" role="status">{tx('live.signin.terminal_panel.starting_sign_in')}</p>;
-  return <SignInPanel key={terminal.session} terminal={terminal.session ? terminal : undefined}
-    address={localSignInAddress(terminal)} guided={usesAuthorizationCode(harness)} harness={harness === 'antigravity'
-      ? tx('signins.google') : tx('signins.claude_code')} account={account}
-    success={terminal.check?.state === 'local-credential'}
-    error={terminal.error || (terminal.check && terminal.check.state !== 'local-credential' ? tx('signins.program_ended') : '')}
-    retry={retry} />;
-}

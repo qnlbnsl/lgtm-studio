@@ -30,8 +30,6 @@
 .usg-node b { font-weight: var(--weight-medium); }
 .usg-top .usg-node b { font-weight: var(--weight-strong); }
 .usg-leaf { width: 18px; flex: none; }
-.usg-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--color-warn-soft); color: var(--color-warn); font-size: var(--text-xs); font-weight: var(--weight-medium); }
-.usg-flag:hover { text-decoration: underline; }
 /* Findings: one row each, and a row opens into its cause beside the guardrail it proposes. */
 .usg-find td { padding-block: 8px; }
 .usg-find .usg-node { align-items: flex-start; }

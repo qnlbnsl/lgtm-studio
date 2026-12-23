@@ -51,7 +51,7 @@ export function warningWords(s: State, a: AccountView, w: AccountWarning): { lab
 /** The bell's entries for the accounts that warn now, one entry for each account. */
 export function useUsageWarnings(s: State, now: number): { id: string; label: string; hint: string; onSelect: () => void }[] {
   const scope = captureSession();
-  const { rows } = useAccountUsage(scope, !!s.server.agentMode && usageOffered());
+  const { rows } = useAccountUsage(scope, usageOffered());
   return rows.flatMap((a) => {
     const w = accountWarning(a, now);
     if (!w) return [];
@@ -190,7 +190,6 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
 
 // ---- breakdown -----------------------------------------------------------------------------
 type Start = 'project' | 'stage' | 'account' | 'agent';
-const DIM: Record<Start, UsageDimension> = { project: UsageDimension.PROJECT, stage: UsageDimension.STAGE, account: UsageDimension.ACCOUNT, agent: UsageDimension.AGENT };
 // Each start opens into the dimensions after it. An agent is the last level.
 const LEVELS: Record<Start, UsageDimension[]> = {
   project: [UsageDimension.PROJECT, UsageDimension.STAGE, UsageDimension.AGENT],

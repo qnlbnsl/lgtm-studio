@@ -1,4 +1,3 @@
-import { SAMPLE } from './address';
 
 // The server hands out the runner installer and the runner programs under /install/ when its image
 // carries them (issue 1661). A server that was built without them answers 404, and a website that
@@ -95,7 +94,6 @@ export function enrollmentCommand(address: string, digest: string, platform?: Ru
  * on the server's own origin is followed, and one to another origin gives null.
  */
 export async function runnerInstallCommand(url: string, signal?: AbortSignal): Promise<string | null> {
-  if (url === SAMPLE) return null;
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), probeLimit);
   const abort = () => stop.abort();

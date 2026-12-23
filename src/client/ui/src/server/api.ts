@@ -4,7 +4,7 @@
 // typed client from here, and the server may be the real one, the mock server on a port, or
 // the sample engine inside this page.
 import { WEB_CONTRACT } from '@lgtm/api/revision';
-import { createClient, createRouterTransport, type Client, type Transport } from '@connectrpc/connect';
+import { createClient, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
 import { ActionService } from '@lgtm/api/actions';
 import { AgentFilesService } from '@lgtm/api/agent_files';
@@ -31,7 +31,6 @@ import { TestService } from '@lgtm/api/tests';
 import { UsageService } from '@lgtm/api/usage';
 import { WorkService } from '@lgtm/api/work';
 import { WorkflowService } from '@lgtm/api/workflows';
-import { SAMPLE } from './address';
 import { offersSharedStreams, sharingTransport } from './shared-streams';
 import { t } from '../texts';
 
@@ -66,62 +65,42 @@ export interface Api {
   actions: Client<typeof ActionService>;
   connections: Client<typeof ConnectionService>;
 }
-export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void; setModelHarnesses?: (harnesses: string[]) => void }
+export interface ServerCandidate { url: string; clients: Api; server: GetServerResponse; reopenWatches?: () => void }
 let current: ServerCandidate | null = null;
 
 export function selectServer(candidate: ServerCandidate | null): void { current = candidate; }
-
-export function sampleModelHarnesses(harnesses: string[]): void { current?.setModelHarnesses?.(harnesses); }
 
 /** True when the selected server names the service in its discovery reply. */
 export function offers(typeName: string): boolean { return !!current?.server.services.includes(typeName); }
 
 /** Turns an address the server gave, which may be a path on the server, into a full address. */
-export function onServer(address: string, base = current?.url): string { return new URL(address, base === SAMPLE || !base ? location.href : base + '/').href; }
+export function onServer(address: string, base = current?.url): string { return new URL(address, !base ? location.href : base + '/').href; }
 
-/** The typed clients of the server the website is connected to. */
-export function api(): Api {
-  if (!current) throw new Error(t('server.api.labels.the_website_has_no_server_yet'));
-  return current.clients;
-}
 
 /** Thrown when something answers at the address and it is not a server this website can use. */
 export class WrongServer extends Error {}
 
 /** Validates the server's discovery reply and returns the runners that received it. */
-export async function openServer(url: string, sample: { signedIn: boolean }): Promise<ServerCandidate> {
-  let transport: Transport;
-  let sharing: ReturnType<typeof sharingTransport> | undefined;
-  let reopenWatches: (() => void) | undefined;
-  let setModelHarnesses: ((harnesses: string[]) => void) | undefined;
-  if (url === SAMPLE) {
-    // The sample engine is loaded only when it is used, so a website for a real server does not carry it.
-    const { createEngine } = await import('@lgtm/mock-server/engine');
-    const freshAddons = !sample.signedIn || (typeof location !== 'undefined' && /^#\/?setup(?:[/?]|$)/.test(location.hash));
-    const engine = createEngine({ inPage: true, signedIn: sample.signedIn, freshAddons });
-    setModelHarnesses = engine.setModelHarnesses;
-    transport = createRouterTransport(engine.routes);
-  } else {
-    // The session is a cookie of the server, so each call sends the server's cookies.
-    // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
-    sharing = sharingTransport(createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }));
-    const base = sharing.transport;
-    let watches = new AbortController();
-    reopenWatches = () => {
-      const previous = watches;
-      watches = new AbortController();
-      previous.abort();
-      sharing?.reopen();
-    };
-    transport = {
-      unary: base.unary,
-      stream(method, signal, ...args) {
-        const watchSignal = method.name.startsWith('Watch') ?
-          (signal ? AbortSignal.any([signal, watches.signal]) : watches.signal) : signal;
-        return base.stream(method, watchSignal, ...args);
-      },
-    };
-  }
+export async function openServer(url: string): Promise<ServerCandidate> {
+  // The session is a cookie of the server, so each call sends the server's cookies.
+  // A browser keeps six HTTP/1.1 connections to a server, so the watches share one of them when the server offers it.
+  const sharing = sharingTransport(createConnectTransport({ baseUrl: url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) }));
+  const base = sharing.transport;
+  let watches = new AbortController();
+  const reopenWatches = () => {
+    const previous = watches;
+    watches = new AbortController();
+    previous.abort();
+    sharing.reopen();
+  };
+  const transport: Transport = {
+    unary: base.unary,
+    stream(method, signal, ...args) {
+      const watchSignal = method.name.startsWith('Watch') ?
+        (signal ? AbortSignal.any([signal, watches.signal]) : watches.signal) : signal;
+      return base.stream(method, watchSignal, ...args);
+    },
+  };
   const clients: Api = {
     session: createClient(SessionService, transport),
     addons: createClient(AddonService, transport),
@@ -154,6 +133,6 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   const server = await clients.session.getServer({}, { timeoutMs: 6000 });
   if (server.product !== 'lgtm-studio') throw new WrongServer(t('server.api.open_server.what_answers_there_is_not_an'));
   if (server.contract !== CONTRACT) throw new WrongServer(t('server.api.open_server.the_server_speaks_revision_contract_of', { contract: server.contract, contract_2: CONTRACT }));
-  sharing?.enable(offersSharedStreams(server.services));
-  return { url, clients, server, reopenWatches, setModelHarnesses };
+  sharing.enable(offersSharedStreams(server.services));
+  return { url, clients, server, reopenWatches };
 }

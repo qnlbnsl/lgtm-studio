@@ -6,74 +6,63 @@ import { ChatsPage, chatStatus } from './screens/scoped-chat';
 import { VoiceHost } from './screens/lead-voice';
 import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
-import { setDraftNotice } from './drafts';
 import { connectionWord } from './live/startup';
 import { Workflows } from './screens/workflows';
-import * as liveGit from './live/git';
-import * as chat from './live/chat';
 // The application shell: sidebar, top bar, the project tab row, the lead panel, and routing.
 import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { FailedRunnerRequestKind } from '@lgtm/api/runners';
 import {
-  Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
+  Icon, cx, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, swap, parseRoute,
 } from './lib';
 import { holdSideSlot, setSideSlot } from './side-slot';
 import {
-  seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
-  KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
+  emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
+  KIND_LABEL, requestLabel, routeForRequest, routeForAgent, byId, selectHarnessCatalog, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
 import * as act from './actions';
-import * as engine from './engine';
-import { Avatar, Menu, DialogHost, Toasts, Resizer, Composer, Tabs, Kbd, StateWord, canMessage, ReadOnlyBar, Empty, NotConnected, PAGE_NAMES, installRowTips, type TabItem } from './ui';
+import { Avatar, Menu, DialogHost, Toasts, Resizer, Tabs, Kbd, Empty, NotConnected, PAGE_NAMES, installRowTips, type TabItem } from './ui';
 import { ProjectCode } from './dialogs';
-import { ThreadView, samplePageThread } from './thread';
 import { Home, AllProjects } from './screens/home';
-import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage, ServerTeams, ServerTeamPage } from './screens/project';
+import { Board, SprintPage, AgentPage, ServerTeams, ServerTeamPage } from './screens/project';
 import { ChatTab, RealAgentThread } from './screens/chat';
-import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
-import { ProjectShell, StageMark, TalkToggle, TalkPick, showLead, showSampleRequest, showView, EndResultView, leadAsShown } from './screens/mission';
-import { seedDefine, homeTab } from './define';
-import { GitTab, seedGit } from './screens/git';
-import { FilesTab, ServerFilesTab } from './screens/files';
+import { QuestionsTab, waitingQuestions } from './screens/questions';
+import { ProjectShell, TalkToggle, TalkPick, showLead, showView, EndResultView, leadAsShown } from './screens/mission';
+import { homeTab } from './define';
+import { GitTab } from './screens/git';
+import { ServerFilesTab } from './screens/files';
 import { filesOffered, gitOffered } from './server/checkouts';
-import { TerminalTab, TerminalPanel, termPlace, seedTerminal, ServerTerminalPanel, serverTermPlace, openServerAgentTerminal } from './screens/terminal';
+import { termPlace, ServerTerminalPanel, serverTermPlace, openServerAgentTerminal } from './screens/terminal';
 import { terminalsOffered, type Place as TerminalPlace } from './server/terminals';
-import { DesignTab, ServerDesignTab, seedMocks } from './screens/mocks';
-import { RepoDesign } from './screens/design';
+import { ServerDesignTab } from './screens/mocks';
 import { RepoView } from './screens/repo';
 import { AgentFilesPage, agentFilesOffered, useRepositoryFileBellEntries } from './agent-files';
 import { MachineWorktrees, ProjectCenter, ProjectWidgets, resetFilter } from './screens/center';
 import { ImportCenter, ImportSteps, ImportTreeState, importNavigation, isImportProject } from './screens/import-center';
-import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
-import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
+import { MessagesTab, AgentsTab } from './screens/messages';
+import { WorkflowSettings, ActionsTab, isFinishedPhase, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
 import { inDefine, phaseName, projectStage, useStage, useEveryStage, useImportBoards, useWorkspaceTeams, workOffered } from './server/work-records';
-import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
+import { Machines, Notifications, ServiceSettings, SettingsShell, RealProjectSettings, ServerProjectGeneral, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { addonsOffered } from './server/addons';
 import { workflowsOffered } from './server/workflows';
 import { browserAvailable, designPage, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
 import { mockupsOffered } from './server/mockups';
-import { Login, FirstRun, seedAuth, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
+import { Login, FirstRun, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
 import { Connect } from './screens/connect';
 import { Welcome } from './screens/setup';
 import { welcomePassed } from './welcome';
 import * as server from './server/sync';
 import { lostAgents, projectAwaitingJoin, projectWorkers, workerStateWord } from './server/agent-records';
 import { RealHarnesses, agentRunsLine } from './harnesses';
-import { Usage, seedUsage } from './screens/usage';
 import { LiveUsage, useUsageWarnings } from './screens/live-usage';
 import { usageOffered } from './server/usage';
-import { emptyWorkflow } from './screens/workflow';
 import { ServerActions, useProjectRuns, useTestBellEntries, waitingWord } from './screens/tests';
 import { testsOffered } from './server/tests';
-import { emptyMocks } from './screens/mocks';
-import * as mocks from './live/mocks';
 import type { Agent, Id, Project, Repo, Route, State } from './types';
-import type { Connection } from './engine';
 import { t as tx } from './texts';
 
 // ---- named places ---------------------------------------------------------------
@@ -132,10 +121,9 @@ function workerTreeState(s: State, worker: ReturnType<typeof projectWorkers>[num
 }
 // The repository agent stands first under its repository. On a server it shows its state, as a worker does.
 function RepositoryAgentRow({ s, agent, repoId, current }: { s: State; agent: Agent; repoId: string; current: boolean }) {
-  const real = !!s.server.agentMode;
-  return <TreeRow kind="agent" depth={1} to={'/r/' + repoId + (real && chatsOffered() ? '/chats' : '')} current={current} icon={<Avatar agent={agent} s={s} size="sm" status={!real} />}
-    label={tx('app.project_tree.repository_agent')} title={real ? tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent) : undefined}
-    state={real ? waitingWord(agent) ?? workerStateWord(agent) : null} tone={real && agent.state === 'failed' ? 'error' : null} />;
+  return <TreeRow kind="agent" depth={1} to={'/r/' + repoId + (chatsOffered() ? '/chats' : '')} current={current} icon={<Avatar agent={agent} s={s} size="sm" status={false} />}
+    label={tx('app.project_tree.repository_agent')} title={tx('app.project_tree.repository_agent') + ' · ' + agentRunsLine(s, agent)}
+    state={waitingWord(agent) ?? workerStateWord(agent)} tone={agent.state === 'failed' ? 'error' : null} />;
 }
 function RepositoryChatRows({ s, repoId, path }: { s: State; repoId: string; path: string }) {
   const { chats } = useChats({ scope: ChatScope.REPOSITORY, repositoryId: repoId });
@@ -190,10 +178,9 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   const [, setLead] = useQuery('lead');
   const panel = agentOf(s, s.ui.panelAgent);
   const path = route.path; const pinned = s.prefs.pinned || [];
-  const repositoryMode = s.server.repositoryMode;
   const [everyRepository, setEveryRepository] = useState(false);
   // The filter keeps the projects with open requests, on the sample and on a server that runs agents.
-  const only = (!repositoryMode || !!s.server.agentMode) && s.prefs.onlyNeedingYou;
+  const only = s.prefs.onlyNeedingYou;
   const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
@@ -209,14 +196,14 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
     const inChats = ropen && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
     const rn = ownerDecisions(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
-    const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
+    const hasFolders = !!r.folderRecords?.length;
     return <div key={r.id}>
-      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
-        {!live.on && r.agent && byId(s.agents, r.agent) && <RepositoryAgentRow s={s} agent={byId(s.agents, r.agent)!} repoId={r.id} current={inChats && !route.parts[3]} />}
-        {s.server.agentMode && chatsOffered() && r.agent && <RepositoryChatRows s={s} repoId={r.id} path={path} />}
+        {r.agent && byId(s.agents, r.agent) && <RepositoryAgentRow s={s} agent={byId(s.agents, r.agent)!} repoId={r.id} current={inChats && !route.parts[3]} />}
+        {chatsOffered() && r.agent && <RepositoryChatRows s={s} repoId={r.id} path={path} />}
         {projects.length === 0 && <div class="tree-row" style="padding-left:38px"><span class="faint">{tx('app.project_tree.no_projects')}</span></div>}
         {projects.map((p) => {
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
@@ -242,36 +229,34 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           };
           const importing = isImportProject(p);
           const leadLabel = tx(importing ? 'import_center.lead' : 'app.project_tree.project_lead');
-          const mainLink = live.on || importing ? { to: home } : leadLink(null);
+          const mainLink = importing ? { to: home } : leadLink(null);
           const thread = inProject && route.parts[2] === 'conversation';
           const active = thread ? route.parts[3] || lead.id
-            : beside && !live.on && !importing ? (panel?.project === p.id ? panel.id : lead.id) : null;
+            : beside && !importing ? (panel?.project === p.id ? panel.id : lead.id) : null;
           const projectSelected = inProject && (!popen || !active) && !['chat', 'team'].includes(route.parts[2]!);
           // On a server the project lead's own team is the lead's row. Each team of a team lead has a row of its own,
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
-          const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
-          const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
+          const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);
+          const inTeamRow = new Set(teams.map((t) => t.id));
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!importing && ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={importing ? <ImportTreeState s={s} project={p} /> : ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={!importing && ps.n ? 'warn' : null} action={<button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} {...(live.on || importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={s.server.agentMode ? leadLabel + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
-              {s.server.agentMode && projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
+              <TreeRow kind="agent" depth={2} {...(importing ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={leadLabel} title={leadLabel + ' · ' + agentRunsLine(s, lead)} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              {projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
                 current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
               {teams.map((t) => {
                 const owner = t.lead ? agentOf(s, t.lead) : agentsOfTeam(s, t.id).find((a) => a.role === 'team-lead');
-                const link = !live.on && owner?.role === 'team-lead' && owner.project === p.id ? leadLink(owner.id) : undefined;
+                const link = owner?.role === 'team-lead' && owner.project === p.id ? leadLink(owner.id) : undefined;
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
                   <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
                   {topen && <div class="tree-children" style="--guide:41px">
                     {agentsOfTeam(s, t.id).map((a) => {
-                    const agentLink = a.role === 'team-lead' && !live.on ? leadLink(a.id) : undefined;
-                    if (s.server.agentMode) return <ServerWorkerRow link={agentLink} key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
+                    const agentLink = a.role === 'team-lead' ? leadLink(a.id) : undefined;
+                    return <ServerWorkerRow link={agentLink} key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
                       current={active === a.id} />;
-                    const st = agentStatus(s, a);
-                    return <TreeRow key={a.id} kind="agent" depth={3} {...(agentLink || { to: routeForAgent(s, a) })} current={active === a.id} icon={<Avatar agent={a} s={s} size="sm" />} label={a.name} title={a.activity || st.word} state={st.tone ? st.word.replace('Stopped · ', '') : null} tone={st.tone} />;
                   })}
                   </div>}
                 </div>;
@@ -291,7 +276,7 @@ function terminalHere(s: State, route: Route): { fixed: boolean; place: Project 
   return own ? { fixed: true, place: own } : { fixed: false, place: termPlace(s, s.ui.termPlace) };
 }
 // On a server that answers terminals, a project's terminals open in its checkouts and a repository's in its main checkout.
-const serverTerminals = (s: State): boolean => s.server.repositoryMode && terminalsOffered();
+const serverTerminals = (s: State): boolean => terminalsOffered();
 function serverTerminalHere(s: State, route: Route): { fixed: boolean; place: TerminalPlace | null } {
   if (route.parts[0] === 'p') { const p = projectOf(s, route.parts[1]); return { fixed: true, place: p && !isMain(p) ? { projectId: p.id } : null }; }
   if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); return { fixed: true, place: r?.folderRecords?.length ? { repositoryId: r.id } : null }; }
@@ -302,34 +287,11 @@ const terminalShown = (s: State, route: Route): boolean => {
   const t = terminalHere(s, route); return !!s.prefs.termOpen && !!t.place;
 };
 function toggleTerminal(s: State, route: Route, toggleUnavailable: () => void): void {
-  if (s.server.repositoryMode) {
-    if (!s.server.synced || s.session.status !== 'in') return;
-    if (!terminalsOffered()) { toggleUnavailable(); return; }
-    if (serverTerminalHere(s, route).fixed || terminalShown(s, route)) act.setPref('termOpen', !s.prefs.termOpen);
-    else act.openDialog({ type: 'server-terminal-where' });
-    return;
-  }
-  const t = terminalHere(s, route);
-  if (t.fixed || terminalShown(s, route)) act.setPref('termOpen', !s.prefs.termOpen);
-  else act.openDialog({ type: 'terminal-where' });
-}
-function MockControls({ s }: { s: State }) {
-  return <Menu class="icon-btn" label={tx('app.mock_controls.mock_controls')} align="end" side="top" width={260} trigger={<Icon name="sliders-horizontal" size={15} />} items={[
-      { heading: tx('app.mock_controls.show_a_state') },
-      { label: tx('app.mock_controls.connection_live'), checked: s.conn.status === 'live', onSelect: () => act.setConnection('live') },
-      { label: tx('app.mock_controls.connection_reconnecting'), checked: s.conn.status === 'reconnecting', onSelect: () => act.setConnection('reconnecting') },
-      { label: tx('app.mock_controls.connection_offline'), checked: s.conn.status === 'offline', onSelect: () => act.setConnection('offline') },
-      { sep: true },
-      { label: tx('app.mock_controls.peek_at_the_folded_sidebar'), checked: s.prefs.peek, onSelect: () => act.setPref('peek', !s.prefs.peek) },
-      { sep: true },
-      { label: tx('app.mock_controls.login_page'), icon: 'log-in', onSelect: () => { act.setSession('out'); go('/login'); } },
-      { label: tx('app.mock_controls.login_rejected'), onSelect: () => { act.setSession('rejected'); go('/login'); } },
-      { label: tx('app.mock_controls.session_expired'), onSelect: () => { act.setSession('expired'); go('/login'); } },
-      { label: tx('app.mock_controls.service_unavailable'), onSelect: () => { act.setSession('unavailable'); go('/login'); } },
-      { label: tx('app.mock_controls.first_run'), icon: 'sparkles', onSelect: () => go('/setup') },
-      { sep: true },
-      { label: tx('app.mock_controls.reset_the_sample'), icon: 'rotate-ccw', hint: 'Puts every request, message and setting back.', onSelect: act.resetMock },
-    ]} />;
+  if (!s.server.synced || s.session.status !== 'in') return;
+  if (!terminalsOffered()) { toggleUnavailable(); return; }
+  if (serverTerminalHere(s, route).fixed || terminalShown(s, route)) act.setPref('termOpen', !s.prefs.termOpen);
+  else act.openDialog({ type: 'server-terminal-where' });
+  return;
 }
 // The pointer rests on the left edge for this long before the folded sidebar peeks, so a pass over the edge opens nothing.
 const PEEK_DWELL = 1500;
@@ -344,14 +306,10 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   </a>;
   const folded = s.prefs.sidebarFolded;
   const inSettings = ['settings', 'machines', 'harnesses', 'subscriptions', 'notifications', 'workflows'].includes(route.parts[0] || '');
-  // A real server watches its machines, so the sidebar links them. The Go server has no terminal, so the
-  // sidebar leaves it out, and it links Usage only when the server offers the Usage service.
-  const machinesLinked = live.on || s.server.repositoryMode;
-  const sampleOnly = !live.on && !s.server.agentMode;
   // A Go server that offers the Usage service has the live Usage page.
-  const usageLinked = sampleOnly || (!!s.server.agentMode && usageOffered());
+  const usageLinked = (usageOffered());
   // The terminal sits with Home and the search, above the repositories.
-  const terminalItem = (sampleOnly || serverTerminals(s)) && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
+  const terminalItem = (serverTerminals(s)) && <button type="button" class="nav-item" aria-pressed={terminalOpen} onClick={onTerminal}>
     <Icon name="square-terminal" size={15} />
     <span class="truncate">{tx('app.sidebar.terminal')}</span>
     <kbd style="margin-left:auto">{tx('app.shortcut.show_terminal')}</kbd>
@@ -361,8 +319,8 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
     {pip && <i class="pip" />}
   </a>;
   // The folded sidebar keeps the pinned projects, and the open project when it is not pinned.
-  const pins = live.on ? [] : (s.prefs.pinned || []).map((id) => s.projects.find((p) => p.id === id)).filter((p): p is Project => !!p && !p.archived);
-  const here = !live.on && route.parts[0] === 'p' ? s.projects.find((p) => p.id === route.parts[1]) : null;
+  const pins = (s.prefs.pinned || []).map((id) => s.projects.find((p) => p.id === id)).filter((p): p is Project => !!p && !p.archived);
+  const here = route.parts[0] === 'p' ? s.projects.find((p) => p.id === route.parts[1]) : null;
   const activity = projectActivity(s);
   const railProjects = here && !pins.includes(here) ? [...pins, here] : pins;
   // A strip shows on the sidebar's edge while the pointer is on it. Its arrow keeps to the pointer's height.
@@ -415,12 +373,10 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
       </div>}
       <span class="spacer" />
       {workflowsOffered() && rail('/workflows', 'workflow', tx('workflows.list.title'))}
-      {machinesLinked && rail('/machines', 'server', 'Machines')}
-      {live.on && rail('/harnesses', 'key-round', 'Harnesses')}
+      {rail('/machines', 'server', 'Machines')}
       {usageLinked && rail('/usage', 'gauge', 'Usage')}
-      {live.on && rail('/notifications', 'smartphone', 'Notifications', failedNotes > 0)}
-      {live.on ? rail('/settings', 'settings', 'Service settings') : <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>}
-      {(sampleOnly || serverTerminals(s)) && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
+      <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="right" aria-current={inSettings ? 'page' : undefined}><Icon name="settings" size={16} />{failedNotes > 0 && <i class="pip" />}</a>
+      {(serverTerminals(s)) && <button type="button" class="icon-btn" aria-label={tx('app.sidebar.terminal')} data-tip={tx('app.sidebar.terminal')} data-tip-side="right" aria-pressed={terminalOpen} onClick={onTerminal}><Icon name="square-terminal" size={16} /></button>}
     </div>
     <div class="side-top">
       {nav('/home', 'house', 'Home', n > 0 && <span class="count warn">{n}</span>)}
@@ -440,43 +396,35 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         <button type="button" class="icon-btn sm" aria-pressed={s.prefs.onlyNeedingYou} aria-label={tx('app.sidebar.only_projects_needing_you')} data-tip={tx('app.sidebar.only_projects_needing_you')} data-tip-side="left" onClick={() => update((st) => { st.prefs.onlyNeedingYou = !st.prefs.onlyNeedingYou; })}>
           <Icon name="filter" size={13} />
         </button>
-        {live.on
-          ? <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.new_project')} data-tip={tx('app.sidebar.new_project')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project' })}>
+        <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.add_a_repository')} data-tip={tx('app.sidebar.add_a_repository')} data-tip-side="left" onClick={() => act.openDialog({ type: 'add-repository' })}>
             <Icon name="plus" size={14} />
           </button>
-          : <button type="button" class="icon-btn sm" aria-label={tx('app.sidebar.add_a_repository')} data-tip={tx('app.sidebar.add_a_repository')} data-tip-side="left" onClick={() => act.openDialog({ type: s.server.repositoryMode ? 'add-repository' : 'track-repository' })}>
-            <Icon name="plus" size={14} />
-          </button>}
       </div>
       <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} activity={activity} /></nav>
     </div>
     <div class="side-foot">
-      {machinesLinked && nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
+      {nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">
         {s.machines.filter((m) => m.status === 'online').length}
         {' of '}
         {s.machines.length}
         {' online'}
       </span>)}
-      {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
       {addonsOffered() && <a class="nav-item" href={href('/settings?section=addons')} aria-current={route.parts[0] === 'settings' && route.query.get('section') === 'addons' ? 'page' : undefined}>
         <Icon name="package" size={15} /><span class="truncate">{tx('addons.page.title')}</span>
       </a>}
       {usageLinked && nav('/usage', 'gauge', 'Usage')}
-      {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
       {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}
-      {live.on && nav('/settings', 'settings', 'Service settings')}
       <Slot name="sidebar.account" s={s} route={route} />
       <div class="row" style="height:var(--row);padding:0 2px 0 8px;margin-top:4px;gap:8px">
         {/* One person uses this website, so it names no one. The foot says which server it talks to. */}
         <Icon name="server" size={15} class="faint" />
         <span class={cx('mono grow side-server', route.parts[0] !== 'workflows' && 'truncate')} title={tx('app.sidebar.connected_to_host', { host: s.server.label || pageHost() })}>{s.server.label || pageHost()}</span>
         {/* Settings holds the machines, the harnesses, the notifications and the workflows. */}
-        {!live.on && <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
+        <a class="icon-btn" href={href('/settings')} aria-label={tx('app.sidebar.settings')} data-tip={tx('app.sidebar.settings')} data-tip-side="top" aria-current={inSettings ? 'page' : undefined}>
           <Icon name="settings" size={15} />
           {failedNotes > 0 && <i class="pip" />}
-        </a>}
+        </a>
         {/* The controls draw states of the sample. A real connection reports its own, so it has none. */}
-        {!live.on && !s.server.repositoryMode && <MockControls s={s} />}
         <button type="button" class="icon-btn" aria-label={tx('app.sidebar.log_out')} data-tip={tx('app.sidebar.log_out')} data-tip-side="left" onClick={act.signOut}>
           <Icon name="log-out" size={15} />
         </button>
@@ -595,7 +543,7 @@ function Live({ s }: { s: State }) {
   const now = useNow(5000); const c = s.conn;
   const word = connectionWord(c);
   const host = s.machines.find((m) => m.here);
-  const serviceOn = s.server.repositoryMode ? host?.name : (host || s.machines[0])?.name || tx('app.machine.this_computer');
+  const serviceOn = host?.name;
   const connected = serviceOn ? tx('app.live.connected_to_the_service_on_service', { service_on: serviceOn }) : tx('app.live.connected_to_the_service');
   const lastHeard = c.lastHeard ? tx('app.live.last_heard_from_the_service_ago', { ago: ago(c.lastHeard, now) }) : tx('app.live.the_service_has_not_answered_yet');
   return <Menu class={cx('live', c.status)} align="end" width={280} label={tx('app.live.connection_word', { word })} trigger={<>
@@ -604,12 +552,12 @@ function Live({ s }: { s: State }) {
     </>} header={<div style="padding:8px 8px 6px;line-height:1.5">
       <b>{word}</b>
       <div class="muted" style="font-size:var(--text-sm)">
-        {c.notice || (c.status === 'live' ? connected : lastHeard + (c.lastHeard && !s.server.repositoryMode ? (" " + tx('app.live.you_can_read_and_changes_wait')) : ''))}
+        {c.notice || (c.status === 'live' ? connected : lastHeard + (''))}
       </div>
     </div>} items={[
       ...(c.status === 'live' ? [{ label: tx('app.live.service_settings'), icon: 'settings', onSelect: () => go('/settings') }] : []),
       ...(server.canReconnect() ? [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { void server.reconnectNow(); } }]
-        : c.status !== 'live' && !s.server.repositoryMode ? [{ label: tx('app.live.reconnect_now'), icon: 'refresh-cw', onSelect: () => { act.setConnection('live'); if (!live.on) act.toast('Connected'); } }] : []),
+        : []),
     ]} />;
 }
 function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project: Project | null; onMenu: () => void }) {
@@ -625,8 +573,8 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
     if (route.parts[2] === 'task') { const t = byId(s.tasks, route.parts[3]); if (t) crumbs.push({ to: route.path, label: t.label }); }
   } else if (route.parts[0] === 'r') { const r = byId(s.repos, route.parts[1]); crumbs.push({ to: '/r/' + route.parts[1], label: r?.name || tx('app.top_bar.repository'), cls: 'repo' }); }
   else if (route.parts[0] === 'workflows' && route.parts[1]) { crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') }, { to: '/workflows', label: tx('workflows.list.title') }, { label: route.parts[1] === 'default' ? tx('workflows.place.shipped') : route.parts[1] === 'server' ? tx('workflows.place.server') : s.repos.find((r) => r.id === route.parts[2])?.name ?? route.parts[2] ?? tx('workflows.list.repository') }); }
-  else { if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
-    crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: live.on ? tx('app.top_bar.service_settings') : tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
+  else { if (['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows', 'settings'].includes(route.parts[0]!)) crumbs.push({ to: '/settings', label: tx('app.top_bar.settings') });
+    crumbs.push({ to: route.path, label: ({ home: tx('app.top_bar.home'), projects: tx('app.top_bar.all_projects'), machines: tx('app.top_bar.machines'), subscriptions: tx('app.top_bar.harnesses'), harnesses: tx('app.top_bar.harnesses'), usage: tx('app.top_bar.usage'), notifications: tx('app.top_bar.notifications'), settings: tx('app.top_bar.service'), workflows: tx('app.top_bar.workflows') } as Record<string, string>)[route.parts[0]!] || tx('app.top_bar.home') }); }
   return <header class="topbar">
     <button type="button" class="icon-btn only-phone" aria-label={tx('app.top_bar.open_navigation')} onClick={onMenu}><Icon name="menu" size={18} /></button>
     <nav class={cx('crumbs', route.parts[0] === 'workflows' && 'wfb-crumbs')} aria-label={tx('app.top_bar.where_you_are')}>
@@ -646,57 +594,6 @@ function TopBar({ s, route, project, onMenu }: { s: State; route: Route; project
 }
 
 // ---- the project workspace ------------------------------------------------------
-// The panel beside a project view. It shows the project lead, or, after "Open thread" on a
-// question, the asking agent's thread with a way back to the lead.
-// `inline` puts the thread in the conversation's column of the project, in place of the lead's.
-interface SidePanelProps { s: State; agent: Agent; project: Project; inline?: boolean; onBack?: () => void; focusReq?: string | null }
-function SidePanel({ s, agent, project, inline = false, onBack = act.closeSidePanel, focusReq = null }: SidePanelProps) {
-  const st = agentStatus(s, agent); const isLead = agent.role === 'project-lead';
-  const t = agent.team && teamOf(s, agent.team); const now = useNow();
-  useEffect(() => chat.watchThread(agent.id), [agent.id]);
-  const close = () => (matchMedia('(max-width: 1180px)').matches ? update((x) => { x.ui.panelDrawer = false; }) : act.setPref('panelOpen', false));
-  // A div or an aside. Both take the same attributes here, so the type names one of them.
-  const Root = (inline ? 'div' : 'aside') as 'div';
-  return <Root class={inline ? 'mc-other' : 'panel'} aria-label={tx('app.side_panel.name_thread', { name: agent.name })} style={inline ? undefined : { '--panel-w': s.prefs.panelWidth + 'px' }}>
-    {!inline && <Resizer side="left" label={tx('app.side_panel.resize_the_thread_panel')} value={s.prefs.panelWidth} min={340} max={640} reset={420} onChange={(v) => act.setPref('panelWidth', v)} />}
-    <div class={cx('panel-head', !isLead && 'other')}>
-      {!isLead && <button type="button" class="icon-btn" aria-label={tx('app.side_panel.back_to_the_project_lead')} data-tip={tx('app.side_panel.back_to_the_project_lead')} data-tip-side="right" onClick={onBack}>
-        <Icon name="arrow-left" size={16} />
-      </button>}
-      <Avatar agent={agent} s={s} />
-      <span class="who truncate">{agent.name}</span>
-      {t && <span class="muted truncate" style="font-size:var(--text-sm)">{teamName(t)}</span>}
-      <span class="what truncate grow"><StateWord status={st} /></span>
-      {inline
-        ? <Menu class="icon-btn" align="end" label={tx('app.side_panel.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
-          agent.state !== 'stopped' && agent.state !== 'failed' && { label: tx('app.side_panel.stop_agent'), icon: 'circle-stop', onSelect: () => act.stopAgent(agent.id) },
-          agent.state === 'stopped' && { label: tx('app.side_panel.resume'), icon: 'play', onSelect: () => act.resumeAgent(agent.id) },
-          { label: tx('app.side_panel.open_its_terminal'), icon: 'square-terminal', onSelect: () => (live.on ? go(`/p/${project.id}/terminal`) : act.setPref('termOpen', true)) },
-          { label: tx('app.side_panel.open_its_worktree_in_git'), icon: 'git-branch', onSelect: () => go(`/p/${project.id}/git`) },
-        ].filter(Boolean)} />
-        : <>
-          <a class="icon-btn" href={href(routeForAgent(s, agent) + (s.ui.panelReq && !isLead ? '?req=' + s.ui.panelReq : ''))} aria-label={tx('app.side_panel.open_this_thread_in_the_main')} data-tip={tx('app.side_panel.open_in_the_main_view')} data-tip-side="left">
-            <Icon name="maximize-2" size={14} />
-          </a>
-          <button type="button" class="icon-btn only-phone" aria-label={tx('app.side_panel.close')} onClick={close}><Icon name="x" size={16} /></button>
-        </>}
-    </div>
-    <ThreadView key={agent.id} {...samplePageThread(s, agent.id, now, act.openSidePanel)} focusId={!isLead && (focusReq || s.ui.panelReq) ? 'req-' + (focusReq || s.ui.panelReq) : null} />
-    {canMessage(s, agent) ? <Composer s={s} agentId={agent.id} /> : <ReadOnlyBar s={s} agent={agent} onLead={onBack} />}
-  </Root>;
-}
-// The Agents view of the mock: the agents, and the board the agents write to each other on.
-// The message board of a project in the mock. A link from the lead to one message opens that message's channel and thread.
-function BoardView({ s, project, route }: { s: State; project: Project; route: Route }) {
-  const post = route.parts[3] === 'post' ? s.posts.find((p) => p.id === route.parts[4]) : null;
-  useEffect(() => {
-    if (post) { go(`/p/${project.id}/message-board/${post.channel}?t=${post.id}`); setTimeout(() => document.getElementById('post-' + post.id)?.scrollIntoView({ block: 'center' }), 80); }
-  }, [post?.id]);
-  return <div class="ag-view">
-    <StatusNav s={s} project={project} current="messages" />
-    <MessagesTab s={s} project={project} route={route} />
-  </div>;
-}
 // The addresses of a real project, by their view and the further parts each view knows. `ANY` stands
 // for one part of any name, such as a sprint or an agent. A view with a name is one the server does not
 // send yet: each of its addresses keeps the address and says so. Any other address is a missing page.
@@ -833,10 +730,7 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
     if (!requested || navigation.shown !== 'import') return;
     setTalk(true);
     // Connected threads already focus the request named in the address.
-    if (s.server.agentMode) return;
-    const request = s.requests.find(r => r.id === requested && r.project === project.id && r.status === 'open');
-    if (request) showSampleRequest(request);
-    setRequested(null);
+    return;
   }, [requested, project.id, navigation.shown]);
   return <div class="workspace"><div class="view">
     <ProjectShell s={s} project={project} path={path} flush talkOpen={talk} tabrow={
@@ -854,35 +748,28 @@ function ImportWorkspace({ s, project, path, tabs, navigation, children }: {
 function ProjectView({ s, route, project }: { s: State; route: Route; project: Project }) {
   // Closing the filter of the command center lasts until the owner leaves the project.
   useEffect(() => () => resetFilter(), [project.id]);
-  useEffect(() => { if (live.on && route.parts[2] !== 'design') void mocks.loadMocks(project.id); }, [project.id, s.boardRevision]);
+  useEffect(() => { }, [project.id, s.boardRevision]);
   const importing = isImportProject(project);
   const home = homeTab(s, project);
   const tab = route.parts[2] || home; const lead = leadOf(s, project);
   // A project of the real workspace keeps every address it is given. Its views show only what the server sends.
-  const real = !!s.server.agentMode;
+  const real = true;
   const deliverables = importing && tab === 'deliverables' && !route.parts[3];
-  const realPage = real && (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3), project) : null;
+  const realPage = (tab !== 'chats' || chatsOffered()) ? realView(tab, route.parts.slice(3), project) : null;
   // The phase of a project on a server. Past 1 Define, the End result is a view of Status and the Command center is the first view.
-  useStage(s, real ? project.id : null);
+  useStage(s, project.id);
   // The project's test runs stay open while it is shown, so its idle agents can show "Waiting for tests".
   useProjectRuns(project, real);
   // The project's action runs stay open while it is shown, so the Actions tab can carry the failed-full-run mark.
   const realFullRunFailed = useFailedFullRun(project, real);
-  const realDefined = real && !inDefine(project.id);
-  const realStage = real ? projectStage(project.id) : undefined;
-  // An old address moves to the address of the page that took its place, so a page has one address.
-  const oldTask = tab === 'task' ? byId(s.tasks, route.parts[3]) : undefined;
-  // The four words that were in an address before 2026-11-23. Each keeps the rest of its address.
-  const renamed = ({ workflow: 'status', project: 'end-result', messages: 'message-board', mocks: 'design' } as Record<string, string>)[tab];
+  const realDefined = !inDefine(project.id);
+  const realStage = projectStage(project.id);
   const p3 = route.parts[3]; const q = route.query.toString();
   const finishedPage = tab === 'status' && p3 === 'result' && isFinishedPhase(realStage?.phaseId);
   const chatAgent = tab === 'conversation' ? byId(s.agents, p3 || lead.id) : null;
   const chatName = chatAgent?.project === project.id ? chatAgent.name : undefined;
   // An address without a view moves to the project's first view once the project's stage names it.
-  const moved = real ? (!route.parts[2] && home ? home + (q ? '?' + q : '') : null) : oldTask ? `sprint/${oldTask.sprint}/tasks/${oldTask.id}`
-    : renamed ? [renamed, ...route.parts.slice(3).map(encodeURIComponent)].join('/') + (q ? '?' + q : '')
-    : live.on ? null : tab === 'map' ? 'design/architecture' : tab === 'agents' ? 'status' : tab === 'status' && p3 === 'runs' ? 'actions' : tab === 'status' && p3 === 'result' ? 'end-result'
-    : tab === 'terminal' ? 'board' : (tab === 'board' || tab === 'center') && homeTab(s, project) === 'end-result' ? 'end-result' : null;
+  const moved = (!route.parts[2] && home ? home + (q ? '?' + q : '') : null);
   useEffect(() => {
     if (!moved) return;
     if (tab === 'terminal') act.setPref('termOpen', true);
@@ -893,7 +780,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const pageName = (): string => {
     if (deliverables) return tx('workflow.result.deliverables');
     if (importing && tab === 'design' && p3 === 'architecture') return tx('import_center.map');
-    if (real && !realPage) return tx('app.project_view.not_found');
+    if (!realPage) return tx('app.project_view.not_found');
     if (tab === 'center' && importing) return tx('import_center.tab');
     if (tab === 'sprint') return (route.parts[5] && byId(s.tasks, route.parts[5])?.label) || byId(s.sprints, p3)?.label || tx('app.project_page_titles.sprint');
     if (tab === 'task') return byId(s.tasks, p3)?.label || tx('app.project_page_titles.task');
@@ -911,10 +798,9 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // An address that is moving shows nothing for the one frame before it moves.
   if (moved) return null;
   // An address without a view waits for the project's stage.
-  if (real && !tab) return <div class="page" data-main aria-busy="true" />;
+  if (!tab) return <div class="page" data-main aria-busy="true" />;
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
-  const open = answerableRequests(s, { project: project.id }).length;
   const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
   const tabs: TabItem[] = importing ? [
     { id: 'center', label: tx('import_center.tab'), icon: 'layers' },
@@ -929,59 +815,42 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
     // The command center is the first view of a project that is past Define.
-    !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
-    real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
-    (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
+    { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
+    chatsOffered() && { id: 'chats', label: tx('chats.tab') },
+    { id: 'board', label: tx('app.project_navigation.board') },
+    (proposals || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
-    !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
+    { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
     { id: 'status', label: <>{tx('app.project_navigation.status')}<span class="tab-word">{realStage ? phaseName(project.id, realStage.phaseId) : stageWord(project.stage)}</span></> },
     // The server's Message board has its own tab. In the mock it is a page of Status.
-    real && { id: 'message-board', label: tx('app.project_navigation.messages') },
+    { id: 'message-board', label: tx('app.project_navigation.messages') },
     // Actions says in a word when the last full run failed. Its old address was a tab of Status.
-    { id: 'actions', label: (real ? realFullRunFailed : actionsFailed(s, project)) ? <>{tx('app.project_navigation.actions')}<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : tx('app.project_navigation.actions') },
+    { id: 'actions', label: (realFullRunFailed) ? <>{tx('app.project_navigation.actions')}<i class="dot failed" role="img" aria-label={tx('action_runs.tab_mark')} data-tip={tx('action_runs.tab_mark')} /></> : tx('app.project_navigation.actions') },
     // Design holds the drawn screens, the design file, the running product and the architecture.
-    (!live.on || project.hasMocks || project.stage === 'Design' || s.mocks[project.id]?.screens.length) && { id: 'design', label: tx('app.project_navigation.design') },
+    { id: 'design', label: tx('app.project_navigation.design') },
     // The mock has no Chat tab: the conversation keeps to the left of every view.
-    live.on && (chatAgent && chatAgent.role !== 'project-lead'
-      ? { id: 'conversation', label: agentLabel(s, chatAgent, { withTeam: true }), icon: 'eye' }
-      : { id: 'conversation', label: tx('app.project_navigation.chat'), count: open, tone: 'warn' }),
     // In the mock the message board is a tab of Status, and the terminal is a panel under the view.
-    live.on && { id: 'message-board', label: tx('app.project_navigation.messages') },
-    (live.on || real && workOffered()) && { id: 'agents', label: tx('app.project_navigation.agents') },
-    live.on && { id: 'terminal', label: tx('app.project_navigation.terminal') },
+    (workOffered()) && { id: 'agents', label: tx('app.project_navigation.agents') },
     { id: 'files', label: tx('app.project_navigation.files') },
     { id: 'git', label: tx('app.project_navigation.git') },
     { id: 'settings', label: tx('app.project_navigation.settings') },
   ].filter(Boolean);
-  const actions = tab === 'actions' || tab === 'status' && route.parts[3] === 'runs';
   // An address that names an agent the project does not have says so.
-  const lost = !live.on && tab === 'conversation' && !!p3 && (!chatAgent || chatAgent.project !== project.id);
+  const lost = tab === 'conversation' && !!p3 && (!chatAgent || chatAgent.project !== project.id);
   // Another agent's page stands beside its conversation.
-  const viewed = !live.on && tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
-  const serverAgentDetails = real && (workOffered() || filesOffered() && gitOffered()) ? viewed : null;
-  // After Define the end result is a tab of Status, and the lead's own address shows the board.
-  const defined = !live.on && homeTab(s, project) === 'center';
-  const status = tab === 'status' || !live.on && (tab === 'agents' || tab === 'message-board') || defined && tab === 'end-result';
-  // The terminal is a panel under the view, as in a code editor. Its old address opens the board with the panel.
-  const term = !live.on && !real && (!!s.prefs.termOpen || tab === 'terminal');
+  const viewed = tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
+  const serverAgentDetails = (workOffered() || filesOffered() && gitOffered()) ? viewed : null;
   // On a server that answers terminals, the panel holds the project's terminals.
-  const serverTerm = real && terminalsOffered() && !!s.prefs.termOpen;
+  const serverTerm = terminalsOffered() && !!s.prefs.termOpen;
   const withServerTerm = (view: ComponentChildren, fill: boolean) => serverTerm ? <div class="with-term">
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
   const current = deliverables ? 'deliverables' : importing && tab === 'design' && p3 === 'architecture' ? 'design/architecture'
-    : real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !importing ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+    : (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !importing ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null);
   const wizard = current === 'center' && tab === 'center' && importing ? importNavigation(s, project, p3) : null;
-  // The panel docks the lead beside every view except Chat, which is the thread itself.
-  // The Project view holds the lead's conversation itself.
-  const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
-  const wantPanel = docked && s.prefs.panelOpen && !(narrow && s.ui?.panelAuto !== true);
-  const showPanel = docked && (narrow ? s.ui?.panelDrawer : s.prefs.panelOpen || !!side);
-  const togglePanel = () => (narrow ? update((st) => { st.ui = { ...(st.ui || {}), panelDrawer: !st.ui?.panelDrawer }; }) : act.setPref('panelOpen', !s.prefs.panelOpen));
-  const leadChat = importing && tab === 'conversation' && !viewed && !lost && (!real || !!realPage);
+  const leadChat = importing && tab === 'conversation' && !viewed && !lost && (!!realPage);
   if (leadChat || realPage && (tab === 'chats' || tab === 'conversation' && !serverAgentDetails)) return <div class="workspace">
     <div class="view">
       <nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
@@ -1003,7 +872,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   // The import project has a separate, empty Deliverables tab.
   if (deliverables) body = <div class="page" data-main />;
   else if (wizard) body = <ImportCenter s={s} project={project} navigation={wizard} />;
-  else if (real) body = realPage && finishedPage ? <div class="wf" data-main>
+  else body = realPage && finishedPage ? <div class="wf" data-main>
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
@@ -1048,67 +917,13 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
         <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
       </Empty>
     </div>;
-  else if (lost) body = <div class="page">
-    <Empty title={tx('app.project_view.this_agent_does_not_exist')}>
-      <a class="link" href={href(`/p/${project.id}/status`)}>{tx('app.project_view.project_agents')}</a>
-    </Empty>
-  </div>;
-  else if (viewed) body = <AgentPage s={s} project={project} agent={viewed} />;
-  else if (defined && tab === 'end-result') body = <div class="ag-view">
-    <StatusNav s={s} project={project} current="result" />
-    <EndResultView s={s} project={project} />
-  </div>;
-  else if (defined && (tab === 'conversation' || tab === 'center')) body = <ProjectCenter s={s} project={project} />;
-  else if ((tab === 'end-result' || tab === 'conversation') && !live.on) body = <EndResultView s={s} project={project} />;
-  else if (tab === 'board') body = <Board s={s} project={project} route={route} />;
-  else if (tab === 'sprint') body = <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />;
-  else if (tab === 'task') body = <TaskPage s={s} project={project} taskId={route.parts[3]!} />;
-  else if (tab === 'team') body = <TeamPage s={s} project={project} teamId={route.parts[3]!} />;
-  else if (!live.on && tab === 'questions') body = <QuestionsTab s={s} project={project} route={route} />;
-  else if (actions) body = <ActionsTab s={s} project={project} route={route} />;
-  else if (status && tab !== 'message-board' && tab !== 'end-result') body = <WorkflowTab s={s} project={project} route={route} />;
-  else if (tab === 'design') body = <DesignTab s={s} project={project} route={route} />;
-  else if (tab === 'conversation') body = <ChatTab s={s} project={project} agentId={chatAgent?.id || route.parts[3]} route={route} />;
-  else if (!live.on && tab === 'message-board') body = <BoardView s={s} project={project} route={route} />;
-  else if (!live.on && tab === 'terminal') body = <Board s={s} project={project} route={route} />;
-  else if (tab === 'message-board') body = <MessagesTab s={s} project={project} route={route} />;
-  else if (tab === 'agents') body = <AgentsTab s={s} project={project} />;
-  else if (live.on && ['terminal', 'files'].includes(tab)) body = <NotConnected what={tab === 'files' ? 'Files' : 'The terminal'} />;
-  else if (tab === 'terminal') body = <TerminalTab s={s} project={project} route={route} />;
-  else if (tab === 'files') body = <FilesTab s={s} project={project} route={route} />;
-  else if (tab === 'git') body = <GitTab s={s} project={project} />;
-  else if (tab === 'settings') { const page = live.on ? '' : ['agents', 'models', 'workflow', 'previews'].includes(p3 || '') ? p3! : 'general';
-    // Settings has four short pages, so no page needs a long scroll: the project and its code, who
-    // works on it, the rules of its workflow, and what the Browser page can run.
-    body = live.on ? <ProjectSettings s={s} project={project} /> : <div class="wf" data-main>
-      <nav class="wf-nav" aria-label={tx('app.project_view.settings_pages')}>
-        {[['general', tx('app.project_settings_tabs.general'), ''], ['agents', tx('app.project_settings_tabs.agents'), '/agents'], ['models', 'Models', '/models'], ['workflow', tx('app.project_settings_tabs.workflow'), '/workflow'], ['previews', tx('app.project_settings_tabs.previews'), '/previews']].map(([id, label, path]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/p/${project.id}/settings${path}`)}>
-          {label}
-        </a>)}
-        <span class="grow" />
-        <Saved s={s} />
-      </nav>
-      {page === 'models' ? <ModelsPage key={project.id} s={s} projectId={project.id} /> : page === 'workflow' ? <WorkflowSettings s={s} project={project} /> : page === 'previews' ? <PreviewSettings s={s} project={project} />
-        : <ProjectSettings s={s} project={project} page={page as 'general' | 'agents'} />}
-    </div>; }
-  else if (tab === 'board' || live.on) body = <Board s={s} project={project} route={route} />;
-  else body = <div class="page">
-    <Empty title={tx('app.project_view.this_page_does_not_exist')}>
-      <a class="link" href={href(`/p/${project.id}/${homeTab(s, project)}`)}>{tx('app.project_view.open_project')}</a>
-    </Empty>
-  </div>;
   const serverCode = !!realPage && (tab === 'files' && filesOffered() || tab === 'git' && gitOffered());
-  const flush = real ? !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign : ['end-result', 'conversation', 'terminal', 'git', 'files', 'message-board', 'design', 'board', 'sprint', 'questions'].includes(tab);
+  const flush = !!realPage && ['end-result', 'questions', 'board', 'sprint', 'message-board'].includes(tab) || serverCode || serverDesign;
   // With the terminal open, the view keeps the upper part and the terminal takes the lower part.
   const fill = !viewed && (!!wizard || flush || tab === 'conversation');
-  if (term) body = <div class="with-term">
-    <div class={cx('wt-view', fill && 'fill')}>{body}</div>
-    <TerminalPanel s={s} place={project} onClose={() => { if (tab === 'terminal') go(`/p/${project.id}/board`); }} />
-  </div>;
-  else body = withServerTerm(body, fill);
+  body = withServerTerm(body, fill);
   if (wizard) return <ImportWorkspace key={project.id + '/' + wizard.shown} s={s} project={project} path={route.path} tabs={tabs} navigation={wizard}>{body}</ImportWorkspace>;
-  const focus = !!s.ui.focus && (tab === 'board' || tab === 'design' && p3 === 'architecture');
-  if (real) {
+  {
     const home = current === 'end-result' && homeTab(s, project) === 'end-result';
     // A team lead chosen in the switch takes the project lead's place in the conversation's column.
     const talkTo = serverAgentDetails || (side && side.role === 'team-lead' ? side : lead);
@@ -1125,50 +940,8 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       </RealProjectShell>
     </div></div>;
   }
-  if (!live.on) {
-    // Another agent's thread takes the lead's place in the conversation's column, from its address or from "Open thread".
-    const named = tab === 'conversation' && chatAgent && chatAgent.project === project.id && chatAgent.id !== lead.id ? chatAgent : null;
-    const otherAgent = named || side;
-    const back = () => { act.closeSidePanel(); if (named) { if (history.length > 1) history.back(); else go(`/p/${project.id}/${homeTab(s, project)}`); } };
-    // Git, Files, the message board and Questions have a list of their own. It sits on the far right, and it can be hidden.
-    const hasList = ['git', 'files', 'message-board'].includes(tab) || (tab === 'questions' && questionsOf(s, project.id).length > 0);
-    return <div class="workspace">
-      <div class="view">
-        <ProjectShell s={s} project={project} path={route.path} home={current === 'end-result' && homeTab(s, project) === 'end-result'} flush={term || fill} focus={focus} other={otherAgent && <SidePanel s={s} agent={otherAgent} project={project} inline onBack={back} focusReq={route.query.get('req')} />} list={hasList && s.prefs.listOpen} tabrow={<nav class="tabrow" aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-          <TalkToggle s={s} home={current === 'end-result' && homeTab(s, project) === 'end-result'} locked={!!otherAgent} who={otherAgent ? agentLabel(s, otherAgent, { withTeam: true }) : importing ? tx('import_center.lead') : 'Project lead'} short={otherAgent ? otherAgent.name : 'Lead'} />
-          {!importing && !named && <TalkPick s={s} project={project} current={otherAgent || lead} />}
-          <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
-          <div class="tab-end not-phone">
-              {current === 'center' && <ProjectWidgets s={s} project={project} />}
-              <StageMark s={s} project={project} mid={hasList && <button type="button" class="icon-btn" aria-pressed={!!s.prefs.listOpen} aria-label={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} title={s.prefs.listOpen ? tx('app.project_view.hide_the_list') : tx('app.project_view.show_the_list')} onClick={() => act.setPref('listOpen', !s.prefs.listOpen)}>
-                <Icon name="panel-right" size={15} />
-              </button>} />
-          </div>
-        </nav>}>
-          {body}
-        </ProjectShell>
-      </div>
-    </div>;
-  }
-  return <div class="workspace">
-    <div class="view">
-      {!focus && <nav class="tabrow" aria-label={tx('app.project_view.project_views')}>
-        <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
-        {docked && !side && <div class="tab-end">
-          <button type="button" class="btn sm" aria-pressed={!!showPanel} onClick={togglePanel} data-tip={showPanel ? tx('app.project_view.hide_the_project_lead') : tx('app.project_view.show_the_project_lead')} data-tip-side="left">
-            <Avatar agent={lead} s={s} size="sm" />
-            <span>{tx('app.project_view.project_lead')}</span>
-            <Icon name="panel-right" size={14} />
-          </button>
-        </div>}
-      </nav>}
-      <div class="view-body" style={flush ? 'overflow:hidden;display:flex;flex-direction:column' : ''}>{body}</div>
-    </div>
-    {showPanel && !focus && <>
-      {narrow && <div class="drawer-scrim" style="z-index:71" onClick={togglePanel} />}
-      <SidePanel s={s} agent={docked!} project={project} />
-    </>}
-  </div>;
+  // Another agent's thread takes the lead's place in the conversation's column, from its address or from "Open thread".
+  // Git, Files, the message board and Questions have a list of their own. It sits on the far right, and it can be hidden.
 }
 
 // ---- the app --------------------------------------------------------------------
@@ -1185,15 +958,12 @@ function App() {
     }
   };
   const top = route.parts[0] || 'home';
-  const compatibility = !live.on && !s.server.repositoryMode;
-  // The mock has the Questions view, so a question's card opens there.
-  questionsView.on = compatibility;
   const [drawer, setDrawer] = useState(false); const [peek, setPeek] = useState(false);
   const mobile = useMedia('(max-width: 860px)');
   // Keep the desktop preference, and close the drawer when a dialog opens or the window grows.
   useLayoutEffect(() => { if (!mobile || s.dialog) setDrawer(false); }, [mobile, s.dialog]);
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
-  const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
+  const repositoryReady = s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
@@ -1205,7 +975,7 @@ function App() {
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); act.openDialog({ type: 'switcher' }); }
     if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); act.setPref('sidebarFolded', !store.state.prefs.sidebarFolded); }
     // Control and the backtick key open and close the terminal, on every keyboard, as in a code editor.
-    if (!live.on && e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); onTerminal(); }
+    if (e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); onTerminal(); }
   }, []);
   useEffect(() => {
     if (!route.parts.length) go('/home');
@@ -1217,51 +987,43 @@ function App() {
   // A project's page and a repository's page name themselves. Every other page of the menu names itself here, so
   // the browser's tabs and history tell the pages apart. A page without a name keeps the product's name.
   useEffect(() => {
-    if (route.parts[0] === 'p' || !live.on && route.parts[0] === 'r') return;
+    if (route.parts[0] === 'p' || route.parts[0] === 'r') return;
     const name = top === 'projects' ? tx('app.sidebar.all_projects') : top === 'agent-files' ? tx('agent_files.title') : top === 'r' ? undefined : PAGE_NAMES[top === 'subscriptions' ? 'harnesses' : top];
     document.title = name ? tx('app.document_title.page', { page: name }) : tx('app.document_title.default');
   }, [route.parts[0]]);
   // A server with no repository opens its first run after the sign-in, until the run is finished or skipped.
-  useEffect(() => { if (s.server.repositoryMode && s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
+  useEffect(() => { if (s.session.status === 'in' && s.server.synced && top !== 'setup' && top !== 'harnesses' && serverFirstRunOpens(s)) go('/setup'); });
   // The live website opens Home once the engine says this browser is signed in.
-  useEffect(() => { if (live.on && s.session.status === 'in' && (route.parts[0] === 'login' || s.session.firstRun && route.parts[0] !== 'setup')) go(s.session.firstRun ? '/setup' : '/home'); }, [s.session.status, s.session.firstRun, route.path]);
+  useEffect(() => { }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   useEveryStage(s);
   useImportBoards(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.
-  useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
+  useEffect(() => { if (s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
-  if (!live.on && s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
-  if (!live.on && s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
-  if (!live.on && s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
+  if (s.server.status === 'ask' && !welcomePassed()) return <><Welcome s={s} /><Toasts s={s} /></>;
+  if (s.server.status !== 'ready') return <><Connect s={s} /><Toasts s={s} /></>;
+  if (s.session.status === 'in' && !s.server.synced) return <main class="auth" aria-busy={!s.conn.watchError}>
     {s.conn.watchError && <div class="auth-card" role="status">
       <Empty icon="wifi-off" title={tx('app.app.records_did_not_arrive')}>{s.conn.watchError}</Empty>
     </div>}
   </main>;
   // The live website asks the engine whether this browser is signed in before it shows anything.
   if (s.session.status === 'checking') return <main class="auth" aria-busy="true" />;
-  if (top === 'login' || (s.session.status !== 'in' && (top !== 'setup' || !compatibility))) return <><Login s={s} /><Toasts s={s} /></>;
-  const waiting = live.on && !s.snapshotReady;
-  if (top === 'setup' && !s.server.repositoryMode && !waiting) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
-  if (top === 'setup' && s.server.repositoryMode && serverFirstRunPending()) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
+  if (top === 'login' || (s.session.status !== 'in')) return <><Login s={s} /><Toasts s={s} /></>;
+  if (top === 'setup' && serverFirstRunPending()) return <><FirstRun s={s} /><DialogHost s={s} /><Toasts s={s} /></>;
   const project = top === 'p' ? projectOf(s, route.parts[1]) : null;
   let content: ComponentChildren;
-  if (waiting) content = <div class="view-body">
-    <div class="page" role="status" aria-busy={!s.conn.notice || !!s.conn.starting}>
-      <Empty title={!s.conn.starting && s.conn.notice || tx('app.app.loading')} />
-    </div>
-  </div>;
-  // A first run that is done opens Home, and a server without its mark keeps the page unconnected.
-  else if (top === 'setup' && s.server.repositoryMode && serverFirstRunPending() === false && settingsOffered()) {
+  if (top === 'setup' && serverFirstRunPending() === false && settingsOffered()) {
     queueMicrotask(() => {
       // Finishing setup may already have opened the new project before the route hook sees the hash change.
       if (parseRoute().parts[0] === 'setup') swap('/home');
     });
     content = null;
   }
-  else if (top === 'setup' && s.server.repositoryMode && serverFirstRunPending() === undefined) content = <div class="view-body"><div class="page" role="status" aria-busy="true"><Empty title={tx('app.app.loading')} /></div></div>;
-  else if (top === 'setup' && s.server.repositoryMode) content = <div class="view-body"><NotConnected what="This page" /></div>;
+  else if (top === 'setup' && serverFirstRunPending() === undefined) content = <div class="view-body"><div class="page" role="status" aria-busy="true"><Empty title={tx('app.app.loading')} /></div></div>;
+  else if (top === 'setup') content = <div class="view-body"><NotConnected what="This page" /></div>;
   // The repository's own project of a server has the repository's page.
   else if (top === 'p' && project && isMain(project) && !route.parts[1]!.startsWith(MAIN)) { queueMicrotask(() => swap('/r/' + project.repo)); content = null; }
   else if (top === 'p' && project) content = <ProjectView s={s} route={route} project={project} />;
@@ -1277,29 +1039,22 @@ function App() {
     </div>
   </div>;
   // The live website keeps the older repository page until the engine knows a repository agent.
-  else if (top === 'r') content = !live.on ? <RepoView s={s} repoId={route.parts[1]!} route={route} shell={RealProjectShell} /> : route.parts[2] === 'design' ? <RepoDesign s={s} repoId={route.parts[1]!} route={route} /> : <RepoPage s={s} repoId={route.parts[1]!} />;
+  else if (top === 'r') content = <RepoView s={s} repoId={route.parts[1]!} route={route} shell={RealProjectShell} />;
   else if (top === 'projects') content = <AllProjects s={s} />;
-  else if (!live.on && top === 'agent-files' && agentFilesOffered()) content = <SettingsShell s={s} current={top}><div class="svc-page"><AgentFilesPage s={s} levelKey={{}} /></div></SettingsShell>;
+  else if (top === 'agent-files' && agentFilesOffered()) content = <SettingsShell s={s} current={top}><div class="svc-page"><AgentFilesPage s={s} levelKey={{}} /></div></SettingsShell>;
   else if (top === 'workflows' && route.parts[1]) content = <Workflows s={s} route={route} />;
-  else if (!live.on && ['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
-    <div class="svc-page">{top === 'machines' ? <><Machines s={s} />{s.server.agentMode && <MachineWorktrees s={s} />}</> : top === 'notifications' ? <Notifications s={s} /> : s.server.agentMode && top !== 'workflows' ? <RealHarnesses s={s} /> : top === 'workflows' ? <Workflows s={s} route={route} /> : s.server.repositoryMode ? <NotConnected what="This page" /> : <Harnesses s={s} />}</div>
+  else if (['machines', 'subscriptions', 'harnesses', 'notifications', 'workflows'].includes(top)) content = <SettingsShell s={s} current={top === 'subscriptions' ? 'harnesses' : top}>
+    <div class="svc-page">{top === 'machines' ? <><Machines s={s} /><MachineWorktrees s={s} /></> : top === 'notifications' ? <Notifications s={s} /> : top === 'workflows' ? <Workflows s={s} route={route} /> : <RealHarnesses s={s} />}</div>
   </SettingsShell>;
-  else if (top === 'machines') content = <Machines s={s} />;
-  else if (top === 'subscriptions' || top === 'harnesses') content = <Harnesses s={s} />;
-  else if (top === 'usage' && s.server.agentMode && usageOffered()) content = <LiveUsage s={s} route={route} />;
-  else if (top === 'usage' && !live.on) content = s.server.repositoryMode ? <div class="view-body"><NotConnected what="This page" /></div> : <Usage s={s} />;
-  else if (top === 'notifications') content = <Notifications s={s} />;
-  else if (top === 'workflows') content = <Workflows s={s} route={route} />;
+  else if (top === 'usage' && usageOffered()) content = <LiveUsage s={s} route={route} />;
+  else if (top === 'usage') content = <div class="view-body"><NotConnected what="This page" /></div>;
   else if (top === 'settings') content = <ServiceSettings s={s} route={route} />;
-  else if (top === 'home' || top === 'usage') content = <Home s={s} route={route} />;
+  else if (top === 'home') content = <Home s={s} route={route} />;
   else content = <div class="view-body">
     <div class="page">
       <Empty title={tx('app.app.this_page_does_not_exist')}><a class="link" href={href('/home')}>{tx('app.app.go_to_home')}</a></Empty>
     </div>
   </div>;
-  // Outside a project and a repository, the terminal opens under the page, in the place the owner chose.
-  const loose = compatibility && !waiting && top !== 'p' && !terminalHere(s, route).fixed && terminalShown(s, route) ? terminalHere(s, route).place : null;
-  if (loose) content = <div class="with-term"><div class="wt-view fill">{content}</div><TerminalPanel s={s} place={loose} /></div>;
   if (repositoryReady && repositoryTerminal) content = <div class="with-term"><div class="wt-view fill">{content}</div><NotConnected what="The terminal" /></div>;
   // On a server that answers terminals, a page outside a project and a repository shows the place the owner chose.
   const looseServer = repositoryReady && serverTerminals(s) && top !== 'p' && top !== 'r' && terminalShown(s, route) ? serverTerminalHere(s, route).place : null;
@@ -1310,11 +1065,11 @@ function App() {
     <button type="button" class="btn skip" onClick={() => { const m = document.querySelector<HTMLElement>('.view-body'); m?.setAttribute('tabindex', '-1'); m?.focus(); }}>
       {tx('app.app.skip_to_content')}
     </button>
-    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
+    <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={!terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
     <VoiceHost s={s} onNavigate={revealSpeaker}>
       <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
-      {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} hideForVoice={hideStudioChat} />}
+      {repositoryReady && chatsOffered() && <GlobalChat s={s} hideForVoice={hideStudioChat} />}
     </VoiceHost>
     <DialogHost s={s} />
     <Toasts s={s} />
@@ -1324,120 +1079,35 @@ function App() {
 // ---- start ----------------------------------------------------------------------
 // The mock starts through mount(), so that another page can load it as a package.
 // This folder's own page calls it from main.js. A page that loads the package can pass:
-//   connection   receives every engine call and pushed update; see engine.js
 //   slots        components for the named places above, by name
 export { App };
-export interface MountOptions { connection?: Connection | null; slots?: Record<string, SlotFill>; mode?: 'mock' | 'live' | string }
+export interface MountOptions { slots?: Record<string, SlotFill> }
 function selectWorkspace(state: State): void {
   store.state = state;
   selectHarnessCatalog(state);
 }
 
-export function mount(el: Element, { connection, slots: fills, mode = 'mock' }: MountOptions = {}) {
+export function mount(el: Element, { slots: fills }: MountOptions = {}) {
   server.stop();
-  setDraftNotice(() => act.toast(tx('app.mount.this_draft_is_too_long_to'), 'error'));
-  engine.setConnection(connection);
   slots = fills || {};
   installRowTips();
-  act.stopSimulation();
-  live.on = mode === 'live';
-  if (live.on) return mountLive(el);
-  selectWorkspace(emptyWorkspace());
+  selectWorkspace(emptyState());
   act.applyPrefs();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', act.applyPrefs);
-  let hasSampleWorkspace = false;
-  server.start((repositoryMode) => {
-    if (!repositoryMode && hasSampleWorkspace) return;
-    act.stopSimulation();
+  server.start(() => {
     const previous = store.state;
-    const next = repositoryMode ? emptyWorkspace() : sampleWorkspace();
+    const next = emptyState();
     next.server = { ...previous.server };
     next.prefs = { ...previous.prefs, pinned: next.prefs.pinned };
     selectWorkspace(next);
-    hasSampleWorkspace = !repositoryMode;
-    if (hasSampleWorkspace) {
-      act.startSimulation();
-      engine.call('snapshot', {});
-      engine.call('subscribe', { after: 0 });
-    }
   });
   render(<App />, el);
   return { store, act };
 }
 
-function sampleWorkspace(): State {
-  const state = seed() as State;
-  state.ui = {};
-  for (const add of [seedDefine, seedGit, seedTerminal, seedMocks, seedBoard, seedWorkflow, seedService, seedUsage, seedAuth]) add(state);
-  return state;
-}
-
-function emptyWorkspace(): State {
-  const state = emptyState() as State;
-  seedTerminal(state);
-  return Object.assign(state, {
-    ui: {}, define: {}, worktrees: [], gitUi: {}, boardRead: {}, boardUnread: {}, boardRevision: 0,
-    boardDetails: {}, taskDetails: {}, setupData: null, boardAgents: {}, projectLeadSettings: {}, notifications: [],
-    workflow: {}, mocks: {}, design: {}, machineDetails: null,
-    usage: { rows: [], limits: {}, review: { ranAt: 0, findings: [] } },
-  });
-}
-
-// ---- live mode -------------------------------------------------------------------
-// The page that loads the website chooses live mode with mount(el, { connection, mode: 'live' }).
-// The store starts empty, nothing from seed() is read, and the simulation never starts. The
-// connection fills the store from the engine. It calls the function it is given with a patch
-// of whole store keys, such as { repos, projects, agents } or { session } or { conn }, already
-// in the store's shape. See engine.js for what the connection provides.
-/** A patch from the connection: store keys, and a few signals that are not store keys. */
-type LivePatch = Partial<State> & { chatEvent?: Parameters<typeof chat.receive>[0]; git?: Parameters<typeof liveGit.observe>[0]['git'] };
-function mountLive(el: Element) {
-  const state = emptyWorkspace();
-  for (const key of Object.keys(state.settings)) state.settings[key] = typeof state.settings[key] === 'boolean' || typeof state.settings[key] === 'number' ? null : typeof state.settings[key] === 'string' ? '' : {};
-  state.settings.quiet = { on: null, from: '', to: '', failed: null };
-  selectWorkspace(guardStore(state));
-  act.applyPrefs();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', act.applyPrefs);
-  // A screen that changes an engine record outside update() is refused the same way.
-  addEventListener('error', onRefusedError);
-  addEventListener('unhandledrejection', onRefusedError);
-  engine.connection().open?.((patch: LivePatch) => {
-    if (patch.session && patch.session.status !== 'checking' && patch.session.status !== 'in') {
-      chat.reset(patch.session.status); engineWrite({ threads: {}, pending: {} });
-    }
-    if (patch.snapshotReady === undefined && patch.projects) patch.snapshotReady = true;
-    if (patch.chatEvent) { if (patch.git) liveGit.observe({ git: patch.git }); chat.receive(patch.chatEvent); return; }
-    chat.enrich(patch);
-    // The Workflow and Mocks tabs keep one record per project. Each live project gets an
-    // empty one, frozen like the rest, so the tabs show their empty structure.
-    if (patch.projects) Object.assign(patch, {
-      workflow: Object.fromEntries(patch.projects.map((p) => [p.id, store.state.workflow[p.id] || emptyWorkflow()])),
-      mocks: Object.fromEntries(patch.projects.map((p) => [p.id, store.state.mocks[p.id] || emptyMocks()])),
-    });
-    // A harness the page has no words for is named by the engine's id for it.
-    for (const x of [...(patch.agents || []), ...(patch.subscriptions || [])]) {
-      if (x.harness && !HARNESSES[x.harness]) HARNESSES[x.harness] = { name: x.harness, models: [], efforts: [], noEffort: [], runMode: 'ACP' };
-    }
-    liveGit.observe(patch);
-    engineWrite(patch);
-    if (patch.conn?.status === 'live') chat.connected();
-    // The sidebar opens each repository the first time the engine names it, as the sample does.
-    if (patch.repos) for (const r of patch.repos) if (store.state.expanded['repo:' + r.id] === undefined) store.state.expanded['repo:' + r.id] = true;
-  });
-  render(<App />, el);
-  return { store, act };
-}
-function onRefusedError(e: Event) {
-  const error = (e as ErrorEvent).error || (e as PromiseRejectionEvent).reason;
-  if (live.on && refusal(error)) { e.preventDefault(); refuse(); }
-}
-
-// Takes the website out of the element and returns to the default connection.
+// Takes the interface out of the element.
 export function unmount(el: Element): void {
   server.stop();
   render(null, el);
-  act.stopSimulation();
-  if (live.on) { chat.reset(); engine.connection().close?.(); removeEventListener('error', onRefusedError); removeEventListener('unhandledrejection', onRefusedError); live.on = false; }
-  engine.setConnection(null);
   slots = {};
 }

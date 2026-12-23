@@ -5,21 +5,21 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, href, useMedia, ago, clock, dayLabel, useNow, HOUR } from '../lib';
 import { WorkLabel } from '../work-label';
 import { agentOf, agentLabel, requestLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
-import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, isServerRequest, requestActionWord, requestOutcomeText, ruleText } from '../thread';
+import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, requestActionWord, requestOutcomeText, ruleText } from '../thread';
 import { questionFeedback } from '../answer-feedback';
 import * as act from '../actions';
 import { briefOfServer, Avatar, Back, Empty, Cited, CodeBox, ListResizer, Menu } from '../ui';
-import { defineOf } from '../define';
 import { projectStage } from '../server/work-records';
-import type { Id, Project, Request, Route, State } from '../types';
+import type { Id, Project, Route, State } from '../types';
+import type { ServerRequest } from '../server/requests';
 import { t } from '../texts';
 
 // The questions and the approvals of one project that are the owner's to answer, or were. One a
 // lead holds for its team is not among them. Approvals are here for now, by the owner's word of
 // 2026-11-22. They are an agent's actions, not questions, and their own design comes later.
-export const questionsOf = (s: State, pid: Id): Request[] => s.requests.filter((r) => r.project === pid && (r.kind === 'question' || r.kind === 'approval') && (r.status !== 'open' || !r.heldBy));
+export const questionsOf = (s: State, pid: Id): ServerRequest[] => s.requests.filter((r) => r.project === pid && (r.kind === 'question' || r.kind === 'approval') && (r.status !== 'open' || !r.heldBy));
 
-export const waitingQuestions = (s: State, pid: Id): Request[] => questionsOf(s, pid).filter((r) => r.status === 'open').sort((x, y) => x.createdAt - y.createdAt);
+export const waitingQuestions = (s: State, pid: Id): ServerRequest[] => questionsOf(s, pid).filter((r) => r.status === 'open').sort((x, y) => x.createdAt - y.createdAt);
 
 // A section's text as short points, one claim each, so the eye can jump from point to point.
 const Points = ({ list }: { list: string | string[] | undefined }) => { const pts = (Array.isArray(list) ? list : [list]).filter((t): t is string => !!t);
@@ -35,11 +35,10 @@ const OWN = '__own'; const REC = '__rec';
 // Ruled sections follow: its background and its impact, each as short points. The answers are one
 // choice among radio buttons, or several among checkboxes, and one button sends the answer. Deny on
 // a card opens the page with the agent's recommendation declined.
-function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boolean }) {
+function QuestionDoc({ s, r, declined }: { s: State; r: ServerRequest; declined: boolean }) {
   const now = useNow(); const a = agentOf(s, r.agent); const own = useRef<HTMLInputElement>(null);
   // A request from the server answers through its own record: its rule choices, the choices of a Mode request, and a form.
-  const srv = isServerRequest(r) ? r : null;
-  const wireBody = srv?.record.body;
+  const wireBody = r?.record.body;
   const wireQuestions = wireBody?.case === 'question' ? wireBody.value.questions : undefined;
   const [rule, setRule] = useState<number>(); const [busy, setBusy] = useState(false);
   const run = (sent: unknown) => { if (sent instanceof Promise) { setBusy(true); void sent.finally(() => setBusy(false)); } };
@@ -62,8 +61,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     if (!ready) return;
     const only = pick.length === 1 ? pick[0]! : null;
     if (only && only !== OWN && only !== REC) return act.answerRequest(r.id, only);
-    act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '),
-      { ids: pick.filter((id) => id !== OWN && id !== REC), ownText: ownOn ? text.trim() : undefined });
+    act.answerRequest(r.id, null, pick.map((id) => (id === OWN ? text.trim() : choices.find((c) => c.id === id)!.label)).join(', '));
   };
   const when = done && r.answeredAt != null ? answeredWhen(r.answeredAt, now) : null;
   const mine = <span class="qd-mine"><Icon name="check" size={13} />{t('questions.question_doc.answer')}</span>;
@@ -79,12 +77,9 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
       </label>
       {isMine && mine}
     </li>; };
-  const st = r.statement ? (srv ? projectStage(r.project)?.endResult?.statements.find((x) => x.number === r.statement && !x.removed)?.text
-    : defineOf(s, r.project)?.statements.find((x) => x.n === r.statement)?.lead || s.workflow?.[r.project]?.result.statements[r.statement - 1]?.text) : null;
+  const st = r.statement ? projectStage(r.project)?.endResult?.statements.find((x) => x.number === r.statement && !x.removed)?.text : null;
   const asker = <span>{agentLabel(s, a, { withTeam: true })}</span>;
-  const discuss = srv
-    ? <a class="btn sm qd-thread" href={href(threadRouteForRequest(s, r))}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</a>
-    : <button type="button" class="btn sm qd-thread" onClick={() => act.openSidePanel(r.agent)}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</button>;
+  const discuss = <a class="btn sm qd-thread" href={href(threadRouteForRequest(s, r))}><Icon name="message-square" size={13} />{t('questions.question_doc.discuss')}</a>;
   const blocks = r.blocks && (r.task ? <a class="link mono" href={href(taskPathById(r.project, r.task))}>{r.blocks}</a> : <span class="mono">{r.blocks}</span>);
   const about = st && <a class="link" href={href(`/p/${r.project}/end-result`)}>{r.statement}. {st}</a>;
   const state: [string, ComponentChildren, string?] = off ? [t('questions.request_state.status'), t('questions.request_state.cancelled')] : done ? [t('questions.question_labels.answered'), when || t('questions.request_state.yes'), 'num']
@@ -93,7 +88,7 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
   const facts = <p class="qd-meta">{asker}{blocks && <span><i>{t('questions.question_doc.blocks')}</i>{blocks}</span>}{isA && r.tool && <span><i>{t('questions.question_doc.tool')}</i>{r.tool}</span>}<span class={state[2]}><i>{state[0]}</i>{state[1]}</span>{about && <span class="qd-about"><i>{t('questions.question_doc.statement')}</i>{about}</span>}</p>;
   // A section is a ruled part of the report.
   const sec = (name: string, body: ComponentChildren) => <section class="qd-sec" key={name}><h3>{name}</h3>{body}</section>;
-  const command = isA && srv ? sec(requestActionWord(srv) || t('questions.request_state.command'), <div class="qd-body qd-cmd"><RequestSubject r={srv} /></div>)
+  const command = isA && r ? sec(requestActionWord(r) || t('questions.request_state.command'), <div class="qd-body qd-cmd"><RequestSubject r={r} /></div>)
     : isA && sec(t('questions.request_state.command'), <div class="qd-body qd-cmd">
     {r.command ? <CodeBox text={r.command} label={t('questions.question_doc.command')} /> : <p>{t('questions.question_doc.hidden_by_the_harness_you_cannot')}</p>}
     <h4>{t('questions.question_doc.folder')}</h4>
@@ -114,19 +109,19 @@ function QuestionDoc({ s, r, declined }: { s: State; r: Request; declined: boole
     <button type="button" class="btn" onClick={() => act.answerRequest(r.id, o)}><Icon name={icon} size={14} />{label}</button>
     <Menu class="btn split-more" label={t('questions.question_doc.more_ways_to_o', { o })} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => act.answerRequest(r.id, alwaysId) }]} />
   </span>;
-  const outcome = srv && done ? requestOutcomeText(srv) : '';
-  const made = srv && done && srv.record.rule ? ruleText(srv.record.rule.match) : '';
-  const serverAnswers = srv && (isA
+  const outcome = r && done ? requestOutcomeText(r) : '';
+  const made = r && done && r.record.rule ? ruleText(r.record.rule.match) : '';
+  const serverAnswers = r && (isA
     ? sec(t('questions.question_labels.decision'), done ? <p class="qd-body qd-decided">
       {off ? outcome || t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}
       {!off && outcome && <span class="muted"> {outcome}</span>}
       {made && <span class="muted"> {t('permissions.rule.made', { rule: made })}</span>}
     </p> : <div class="qd-body" aria-busy={busy || undefined}>
-      {srv.action !== 'mode' && <RuleChoice r={srv} value={rule} onChange={setRule} />}
-      <div class="qd-decide"><PermissionAnswers r={srv} rule={rule} busy={busy} onAnswer={(o) => run(act.answerRequest(r.id, o))} /></div>
+      {r.action !== 'mode' && <RuleChoice r={r} value={rule} onChange={setRule} />}
+      <div class="qd-decide"><PermissionAnswers r={r} rule={rule} busy={busy} onAnswer={(o) => run(act.answerRequest(r.id, o))} /></div>
     </div>)
     : sec(t('questions.question_labels.answers'), <div class="qd-body">
-      {done ? <><p class="qd-decided">{outcome || r.answer}</p>{questionFeedback(srv, briefOfServer(srv)).feedback}</> : <QuestionForm r={srv} />}
+      {done ? <><p class="qd-decided">{outcome || r.answer}</p>{questionFeedback(r, briefOfServer(r)).feedback}</> : <QuestionForm r={r} />}
     </div>));
   const answers = serverAnswers || (isA
     ? sec(t('questions.question_labels.decision'), done ? <p class="qd-body qd-decided">{off ? t('questions.question_doc.cancelled') : <>{r.answer}{mine}</>}</p> : <div class="qd-body qd-decide">
@@ -166,7 +161,7 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
   // With no question in the address, the one that has waited longest shows. A phone shows the list first.
   const cur = all.find((r) => r.id === asked) || (phone ? null : all[0] || null);
   if (!all.length) return <div class="qv none"><Empty title={t('questions.questions_tab.no_questions')} /></div>;
-  const row = (r: Request) => { const a = agentOf(s, r.agent); const done = r.status !== 'open';
+  const row = (r: ServerRequest) => { const a = agentOf(s, r.agent); const done = r.status !== 'open';
     return <li key={r.id}>
       <a class={cx('qv-row', r.status === 'cancelled' && 'off')} aria-current={cur?.id === r.id ? 'page' : undefined} href={href(questionRoute(r))}>
         <span class="qv-t"><WorkLabel title={r.brief || requestLabel(r)} /></span>
@@ -182,7 +177,7 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
         </span>
       </a>
     </li>; };
-  const group = (label: string, list: Request[]) => list.length > 0 && <><h3>{label}</h3><ul>{list.map(row)}</ul></>;
+  const group = (label: string, list: ServerRequest[]) => list.length > 0 && <><h3>{label}</h3><ul>{list.map(row)}</ul></>;
   const declined = !!cur && !!s.ui.declined?.[cur.id];
   return <div class={cx('qv', phone && (cur ? 'one' : 'all'))}>
     {!phone && <ListResizer s={s} fallback={280} />}

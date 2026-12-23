@@ -7,7 +7,7 @@ import { buildProgress, type ProgressInput } from '../src/screens/import-center/
 import { GetImportExtrasInventoryResponseSchema } from '@lgtm/api/requests';
 import { GetImportProgressResponseSchema } from '@lgtm/api/work';
 import { pollProgress, progressReader } from '../src/screens/import-center/progress-poll';
-import { SAMPLE_PROGRESS } from '../src/screens/import-center/progress-sample';
+import { SAMPLE_PROGRESS } from './support/import-progress-data';
 
 const model = buildProgress(SAMPLE_PROGRESS);
 const group = (id: string) => model.groups.find(g => g.id === id)!.items;

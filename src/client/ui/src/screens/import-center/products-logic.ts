@@ -6,7 +6,7 @@
 // through `active_products`, which the question reports as its suggested options.
 // When discovery establishes exactly one product, the lead records that on the project's Products assignment.
 // In sample mode the same question is a sample request of the project, and an answer is kept on that request.
-import type { Project, Request, State } from '../../types';
+import type { Project, State } from '../../types';
 import type { ServerRequest } from '../../server/requests';
 
 /** One product that the Import lead offers. */
@@ -23,7 +23,7 @@ export interface Product {
 /** The products question of a project and how the owner stands toward it. */
 export interface ProductsView {
   /** The request that holds the question. */
-  request: Request;
+  request: ServerRequest;
   products: Product[];
   /** The indexes that the lead suggested. */
   suggested: number[];
@@ -37,21 +37,19 @@ export interface ProductsView {
   open: boolean;
 }
 
-// Read the wire choice directly when the request comes from the server.
-const recordOf = (request: Request) => (request as Partial<ServerRequest>).record;
-function asked(request: Request): boolean {
-  if (request.kind !== 'question') return false;
-  const body = recordOf(request)?.body;
-  return body ? body.case === 'question' && body.value.importChoice === 'products' : request.importChoice === 'products';
+function asked(request: ServerRequest): boolean {
+  const body = request.record.body;
+  return body.case === 'question' && body.value.importChoice === 'products';
 }
 
 /** The products question of a project: the open one, else the newest that the owner answered. */
-export function productsRequest(s: State, project: Project): Request | undefined {
+export function productsRequest(s: State, project: Project): ServerRequest | undefined {
   const all = s.requests.filter((r) => r.project === project.id && asked(r));
   return all.find((r) => r.status === 'open') ?? all.filter((r) => r.status === 'answered').sort((a, b) => b.createdAt - a.createdAt)[0];
 }
 
-function ofServer(request: Request, record: ServerRequest['record']): ProductsView | null {
+function viewOf(request: ServerRequest): ProductsView | null {
+  const { record } = request;
   const body = record.body;
   const question = body.case === 'question' ? body.value.questions[0] : undefined;
   if (body.case !== 'question' || !question) return null;
@@ -65,24 +63,10 @@ function ofServer(request: Request, record: ServerRequest['record']): ProductsVi
   };
 }
 
-function ofSample(request: Request): ProductsView {
-  const options = request.options ?? [];
-  const open = request.status === 'open';
-  const text = open ? '' : request.answerOwnText ?? '';
-  const selected = new Set(request.answerOptionIds);
-  return {
-    request, open, header: request.title, suggested: options.flatMap((o, i) => o.primary ? [i] : []),
-    products: options.map((o): Product => ({ label: o.label, reason: o.note ?? '', paths: o.paths ?? [], roles: o.roles })),
-    recorded: open ? [] : options.flatMap((o, i) => selected.has(o.id) ? [i] : []), text,
-  };
-}
-
 /** What the lead's question holds. Null when the project has none. */
 export function productsOf(s: State, project: Project): ProductsView | null {
   const request = productsRequest(s, project);
-  if (!request) return null;
-  const record = recordOf(request);
-  return record ? ofServer(request, record) : ofSample(request);
+  return request ? viewOf(request) : null;
 }
 
 /** The snapshot names candidates. Only a recorded answer identifies the selected products. */
@@ -98,9 +82,6 @@ export function skipsProducts(s: State, project: Project): boolean {
     && !productsRequest(s, project);
 }
 
-/** The answer text of a sample answer, which names the chosen products. */
-export const sampleAnswer = (products: readonly Product[], chosen: ReadonlySet<number>): string =>
-  products.filter((_, i) => chosen.has(i)).map((p) => p.label).join(', ');
 
 /** How many products hold each path. */
 export function sharing(products: readonly Product[]): Map<string, number> {

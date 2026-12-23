@@ -9,7 +9,6 @@ import { createConnectTransport } from '@connectrpc/connect-web';
 import { AttachmentKind, type Attachment as AttachmentRecord } from '@lgtm/api/agents';
 import { AttachmentService } from '@lgtm/api/attachments';
 import { toast } from '../actions';
-import { SAMPLE } from './address';
 import { actionOptions, requestKey } from './agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
 import { offers } from './api';
@@ -49,7 +48,6 @@ export function attachmentFailure(error: unknown): string {
 // The upload calls go through a client of their own, beside the clients of api.ts, on the same address and cookies.
 const clientsBySession = new WeakMap<SessionScope, Client<typeof AttachmentService>>();
 function attachmentClient(scope: SessionScope): Client<typeof AttachmentService> | undefined {
-  if (scope.url === SAMPLE) return undefined;
   let client = clientsBySession.get(scope);
   if (!client) {
     const transport = createConnectTransport({ baseUrl: scope.url, fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) });

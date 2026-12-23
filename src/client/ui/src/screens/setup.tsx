@@ -7,12 +7,10 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { GithubAccountKind, GithubSignInState } from '@lgtm/api/connections';
 import { FolderScanRefusal, type ScannedFolder } from '@lgtm/api/projects';
-import { Icon, ago, cx, go, update } from '../lib';
+import { Icon, ago, cx, go } from '../lib';
 import * as act from '../actions';
 import { FolderPickerDialog } from '../folder-picker';
-import { sampleIdentifiers } from '../data';
 import { GITHUB_MARK } from '../brands';
-import { SAMPLE } from '../server/address';
 import { copyText } from '../secure-context';
 import { changeServer, connect, expireSession, type SessionScope } from '../server/sync';
 import {
@@ -45,7 +43,7 @@ export function useGuidedSteps(firstStep: () => GuidedStep, initialReach = 0) {
   return { step, reach, to };
 }
 const STEP_NAMES = { models: t('setup.steps.models'), agents: t('setup.steps.agents'), repositories: t('setup.steps.repositories'), addons: t('setup.addons.step_name'), done: t('setup.steps.done') };
-const PATH_NAMES = { personal: t('setup.welcome.personal'), server: t('setup.welcome.server'), sample: t('setup.steps.sample') };
+const PATH_NAMES = { personal: t('setup.welcome.personal'), server: t('setup.welcome.server') };
 /** The line above a step's title at a desk: the path chosen on the welcome and the step, as "Personal · step 1 of 4". */
 function stepLine(at: number): string {
   const path = welcomePath();
@@ -112,11 +110,6 @@ export function Welcome({ s, onPersonal }: { s: State; onPersonal?: () => void }
     void connect('/');
   };
   const studioServer = () => { passWelcome('server'); if (s.server.status !== 'ask') changeServer(); };
-  const sample = () => {
-    passWelcome('sample');
-    if (s.server.sample && onPersonal) onPersonal();
-    else void connect(SAMPLE);
-  };
   const cards: [string, string, string, string | null, ComponentChildren][] = [
     ['monitor', t('setup.welcome.personal'), t('setup.welcome.personal_text'), t('setup.welcome.free'),
       <button type="button" class="btn primary" onClick={personal}>{t('setup.welcome.start')}</button>],
@@ -126,8 +119,7 @@ export function Welcome({ s, onPersonal }: { s: State; onPersonal?: () => void }
       <button type="button" class="btn" onClick={studioServer}>{t('setup.welcome.connect')}</button>],
   ];
   return <Guided step="welcome" reach={-1} onStep={() => {}} locked wide
-    foot={<><span class="grow" /><span class="faint">{t('setup.welcome.or')}</span>
-      <button type="button" class="btn ghost" disabled={s.server.status === 'connecting'} onClick={sample}>{t('connect.connect.use_sample_data')}</button></>}>
+    foot={null}>
     <h1 class="gs-title">{t('setup.welcome.title')}</h1>
     <p class="gs-lede">{t('setup.welcome.lede')}</p>
     <div class="gs-cards">
@@ -184,7 +176,6 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
 }): Picker {
   const runnerId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
-  const sample = scope?.url === SAMPLE;
   const [tab, setTab] = useState<Picker['tab']>(initialTab ?? 'folders');
   const [roots, setRoots] = useState<ScanRoot[]>([]);
   const [scanError, setScanError] = useState('');
@@ -272,7 +263,7 @@ export function usePicker({ s, scope, machine, workspace, active, initialTab }: 
   // The tab asks once whether the person is already signed in.
   useEffect(() => {
     if (!active || tab !== 'github' || gh.phase !== 'idle' || !scope) return;
-    if (!sample && !connectionsOffered()) { setGh({ phase: 'unavailable' }); return; }
+    if (!connectionsOffered()) { setGh({ phase: 'unavailable' }); return; }
     setGh({ phase: 'checking' });
     void loadAccounts().then((list) => setGh(list?.length ? { phase: 'signed' } : { phase: 'off' }));
   }, [active, tab, gh.phase, scope]);
@@ -665,36 +656,9 @@ export function useAdding({ s, scope, machine, workspace }: {
   const [rows, setRows] = useState<AddRow[]>([]);
   const runnerId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
-  const sample = scope?.url === SAMPLE;
   const patch = (key: string, change: Partial<AddRow>) => setRows((now) => now.map((r) => r.pick.key === key ? { ...r, ...change } : r));
   const clonePath = (pick: RepoPick) => `${pick.kind === 'link' ? pick.parent : workspace}/${pick.name}`;
 
-  const addSample = (picks: RepoPick[]) => {
-    picks.forEach((pick, i) => {
-      const finish = () => act.sampleLater(() => {
-        const path = pick.kind === 'folder' ? pick.shown : clonePath(pick);
-        const id = act.slug(pick.name);
-        update((st) => {
-          const known = st.repos.find((r) => r.id === id);
-          if (known) known.folders[runnerId] = path;
-          else st.repos.push({ id, name: pick.name, prefix: sampleIdentifiers.trackRepository(pick.name), main: pick.kind === 'folder' ? pick.branch ?? 'main' : 'main',
-            remote: pick.kind === 'folder' ? null : pick.link.replace(/^https:\/\//, '').replace(/\.git$/, ''), sampleImport: { state: 'new' }, folders: { [runnerId]: path } });
-          st.expanded['repo:' + (known ? known.id : id)] = true;
-        });
-        patch(pick.key, { phase: pick.kind === 'folder' ? 'added' : 'cloned', repositoryId: id, path });
-      }, (pick.kind === 'folder' ? 500 : 1400) + i * 300);
-      if (pick.kind === 'folder' || !scope) { finish(); return; }
-      const projects = scope.clients.projects;
-      void projects.trackRepository({ link: pick.link }, { signal: scope.signal }).then((reply) => projects.setUpRepository({
-        repositoryId: reply.repository?.id ?? '', runnerId,
-        ...(pick.name !== reply.repository?.name && { name: pick.name }),
-        ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
-      }, { signal: scope.signal })).then(
-        () => { if (scope.isCurrent()) finish(); },
-        (error) => { if (scope.isCurrent()) patch(pick.key, { phase: 'failed', text: actionText(error) }); },
-      );
-    });
-  };
 
   const addOne = async (pick: RepoPick) => {
     if (!scope) return;
@@ -732,17 +696,14 @@ export function useAdding({ s, scope, machine, workspace }: {
   };
 
   const add = (picks: RepoPick[]) => {
-    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : sample ? 'cloning' : 'queued', path: pick.kind === 'folder' ? pick.shown : clonePath(pick) })));
-    if (sample) addSample(picks);
-    else {
-      for (const pick of picks) if (pick.kind === 'folder') void addOne(pick);
-      void cloneInOrder(picks);
-    }
+    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : 'queued', path: pick.kind === 'folder' ? pick.shown : clonePath(pick) })));
+    for (const pick of picks) if (pick.kind === 'folder') void addOne(pick);
+    void cloneInOrder(picks);
   };
 
   // A clone on a server finishes when the repositories watch shows its folder on the machine, or fails with its reason.
   const shown = rows.map((row): AddRow => {
-    if (sample || row.phase !== 'cloning' || !row.repositoryId) return row;
+    if (row.phase !== 'cloning' || !row.repositoryId) return row;
     const repo = s.repos.find((r) => r.id === row.repositoryId);
     if (!repo) return row;
     const setup = repoTracking(repo).setup;

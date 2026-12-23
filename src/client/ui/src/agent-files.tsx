@@ -578,7 +578,7 @@ export interface RepositoryFileBellEntry {
 export function useRepositoryFileBellEntries(s: State): RepositoryFileBellEntry[] {
   const now = useNow(30_000);
   const scope = agentFilesOffered() ? captureSession() : null;
-  const ids = s.server.agentMode ? s.repos.map((r) => r.id) : [];
+  const ids = s.repos.map((r) => r.id);
   const all = useRepositoryFiles(scope, ids);
   const entries: RepositoryFileBellEntry[] = [];
   for (const { id: repositoryId, name: repositoryName } of s.repos) {

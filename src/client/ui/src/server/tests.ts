@@ -54,8 +54,6 @@ export function machineRoles(m: Machine): MachineRoles | undefined {
 }
 /** True unless the server says that the machine does not run agents (rule 5). */
 export const runsAgents = (m: Machine): boolean => machineRoles(m)?.runsAgents ?? true;
-/** True when the server says that the machine runs tests. */
-export const runsTests = (m: Machine): boolean => !!machineRoles(m)?.runsTests;
 /** The test slots that a runner uses: the owner's number, or the number of processors. */
 export const slotsOf = (m: Machine, roles: MachineRoles): number => roles.testSlots || m.cores || 1;
 
@@ -103,9 +101,6 @@ export function needWord(need: TestNeed): string {
 }
 /** A run that has not ended yet. */
 export const runOpen = (run: TestRun): boolean => run.state === TestRunState.QUEUED || run.state === TestRunState.RUNNING;
-/** A leg that has not ended yet. */
-export const legOpen = (leg: TestLeg): boolean =>
-  leg.state === TestLegState.WAITING || leg.state === TestLegState.LISTING || leg.state === TestLegState.RUNNING;
 /** The tone of a run's or a leg's state, as the classes of the Actions view name it. */
 export function tone(state: TestRunState | TestLegState, leg = false): 'run' | 'pass' | 'fail' | 'skip' | 'exp' {
   if (leg) {

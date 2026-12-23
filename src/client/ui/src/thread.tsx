@@ -4,12 +4,11 @@
 // lead's column, and the layout `page` is the Chat screen and the side panel.
 import { Fragment, type ComponentChildren, type RefObject, type VNode } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadOf, threadRouteForRequest } from './data';
-import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, update, useNow, useRoute, useStore } from './lib';
+import { agentLabel, agentOf, byId, isMain, openRequests, placePath, projectOf, taskPath, threadRouteForRequest } from './data';
+import { HOUR, Icon, ago, clock, cx, go, href, update, useNow, useRoute, useStore } from './lib';
 import { AnswerDelivery, type OwnerReply, questionFeedback } from './answer-feedback';
 import * as act from './actions';
-import * as chatLive from './live/chat';
-import { Attachments, Avatar, QuestionForm, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
+import { Attachments, Avatar, QuestionForm, CodeBox, Menu, BriefCard, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
 import { ThreadItemKind, ToolKind, MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
@@ -18,10 +17,10 @@ import { resolvesMessageFile } from './server/agent-thread';
 import { filePath, filesOffered } from './server/checkouts';
 import { projectStage, useBoard, workOffered } from './server/work-records';
 import { ToolOutput, hasWholeToolOutput, toolEditPath, toolKindLabel } from './tool-output';
-import { pasteCommand, pasteServerCommand } from './screens/terminal';
+import { pasteServerCommand } from './screens/terminal';
 import { terminalsOffered } from './server/terminals';
 import { VoiceDecisionCard, useVoiceDecisions, type VoiceDecision } from './screens/lead-voice';
-import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
+import type { Agent, Attachment, Id, Ms, State, ToolDetail } from './types';
 import { t as tx } from './texts';
 
 // ---- "Paste in terminal" on a server ---------------------------------------------------------------------
@@ -66,8 +65,6 @@ function AgentText({ row }: { row: RowOf<'agent'> }) {
   </div>)}</>;
 }
 
-/** One line of a sample run that already has its own summary. */
-export interface ThreadActivityLine { verb: string; arg: string; failed?: boolean | undefined }
 
 /** The tasks and statements that a message of a server's thread names, with the project they belong to. */
 export interface MessageRefs { project: Id; items: MessageReferenceView[] }
@@ -88,7 +85,7 @@ export type ThreadRow = { key: string } & (
     kind: 'agent'; speaker: string; agent: Agent | null | undefined; name: string; text: RichProps; ts?: Ms | undefined;
     /** The requests under the message, as the caller draws them. */
     requests?: ComponentChildren;
-    /** A real lead shows the clock under a message without a speaker head too; a sample column does not. */
+    /** A real lead shows the clock under a message without a speaker head too. */
     everyClock?: boolean | undefined;
     refs?: MessageRefs | undefined;
   }
@@ -102,12 +99,10 @@ export type ThreadRow = { key: string } & (
     raw?: string | undefined; details?: ToolDetail[] | undefined; verb?: string | undefined; arg?: string | undefined;
     tool?: { item: bigint; details: ThreadTool } | undefined;
   }
-  | { kind: 'activity'; text: string; secs: unknown; lines: ThreadActivityLine[] }
   | { kind: 'note'; text: string; icon?: string | undefined; tone?: string | undefined; subject?: string | undefined; ts?: Ms | undefined }
   | { kind: 'post'; label: string; project: Id; post: Id; ts?: Ms | undefined }
   | { kind: 'request'; body: ComponentChildren }
   | { kind: 'question'; body: ComponentChildren }
-  | { kind: 'large'; item: ThreadItem }
   | { kind: 'working'; text: string; typing: boolean; agent: Agent | null | undefined; name: string }
   | { kind: 'older'; text: string }
 );
@@ -162,12 +157,12 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const thread = history?.read();
   const s = useStore(); const route = useRoute();
   // A thread from the server places the card of each request at its item. The address names a request to reach.
-  const asked = real && history ? route.query.get('req') : null;
+  const asked = history ? route.query.get('req') : null;
   const wanted = focusId ?? (asked ? 'req-' + asked : null);
-  const own = real && history ? openRequests(s, { agent: resetKey }).filter(isServerRequest) : [];
+  const own = history ? openRequests(s, { agent: resetKey }) : [];
   const questions = own.filter(r => r.kind === 'question');
   const pinned = new Set(questions.map(r => r.id));
-  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items, pinned, wanted) : rows;
+  const shownRows = thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items, pinned, wanted) : rows;
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
@@ -254,14 +249,14 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const drawn = draw(shownRows, layout);
   // A question belongs to its chat, even when its turn has finished or its history is still loading.
   // The lead column also collects the rest of its project's decisions, as on the Command Center.
-  const lead = column && real && history && byId(s.agents, resetKey);
+  const lead = column && history && byId(s.agents, resetKey);
   const project = lead && lead.role === 'project-lead' ? lead.project : null;
   const voiceAsks = useVoiceDecisions(resetKey);
-  const list = project ? [...questions, ...openRequests(s, { project }).filter(isServerRequest).filter(r => !pinned.has(r.id))] : questions;
+  const list = project ? [...questions, ...openRequests(s, { project }).filter(r => !pinned.has(r.id))] : questions;
   const dock = (list.length > 0 || voiceAsks.length > 0) && <WaitingDock key={resetKey} s={s} agentId={resetKey} list={list} voice={voiceAsks}
     dockBox={dockBox} viewport={box} requested={wanted} />;
   return <><div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
-    <div ref={box} class={column ? cx('mc-thread', real && 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
+    <div ref={box} class={column ? cx('mc-thread', 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
       onWheel={(e) => {
         // A live update may render between the wheel event and the scroll event.
         if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) atEnd.current = false;
@@ -406,14 +401,12 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
       {row.kind === 'agent' && row.requests && <div class="mc-asks">{row.requests}</div>}
       {!head && row.everyClock && row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
-    case 'activity': return activity(row, 'column');
     case 'note': return <div class={cx('mc-note', row.tone)} key={row.key}>
       {row.icon && <Icon name={row.icon} size={13} />}
       {noteText(row)}
       {row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
     case 'request': case 'question': return <Fragment key={row.key}>{row.body}</Fragment>;
-    case 'large': return <LargeItem key={row.key} item={row.item} />;
     case 'working': return <div class="mc-working" role="status" key={row.key}><i class="dot working pulse" /><span>{row.text}</span></div>;
     default: return null;
   }
@@ -445,10 +438,8 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="meta"><span class="who">{row.label}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
     </div>;
-    case 'activity': return activity(row, 'page');
     case 'note': return <div class="day" key={row.key} style="text-transform:none;letter-spacing:0">{noteText(row)}{row.ts != null && <> · {clock(row.ts)}</>}</div>;
     case 'request': case 'question': return <div class="msg" key={row.key}><span /><div class="req-stack">{row.body}</div></div>;
-    case 'large': return <div class="msg" key={row.key}><span /><LargeItem item={row.item} /></div>;
     case 'working': return row.typing ? <div class="msg" key={row.key}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.name}</span></div>
@@ -625,129 +616,11 @@ function pageSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
 }
 
 // A sample run that has its own summary keeps it and its seconds, and uses the same caret and list.
-function activity(item: RowOf<'activity'>, layout: Layout): VNode {
-  const errored = item.lines.filter((l) => l.failed).length;
-  const secs = errored ? tx('thread.activity.secs_s_errored', { secs: String(item.secs), errored }) : tx('thread.activity.secs_s', { secs: String(item.secs) });
-  const calls: RowOf<'tool'>[] = item.lines.map((l, i) => ({
-    kind: 'tool', key: item.key + '-' + i, order: i, title: l.verb + ' ' + l.arg, verb: l.verb, arg: l.arg,
-    status: l.failed ? tx('thread.activity.errored') : undefined, errored: !!l.failed,
-  }));
-  return layout === 'column'
-    ? <details class="mc-act" key={item.key}>
-      <summary>
-        <Icon name="chevron-right" size={13} class="chev" />
-        <span class="truncate">{item.text}</span>
-        <span class="faint num">{secs}</span>
-      </summary>
-      <ol>{calls.map((call) => columnCall(call))}</ol>
-    </details>
-    : <div class="msg" key={item.key}>
-      <span />
-      <details class="tools">
-        <summary><Icon name="wrench" size={13} /><span>{item.text} {secs}</span><Icon name="chevron-right" size={14} class="chev" /></summary>
-        {calls.map((call) => pageCall(call))}
-      </details>
-    </div>;
-}
 
 // ---- sample rows --------------------------------------------------------------------------
-/** What differs between the sample call sites. */
-export interface SampleRowOptions {
-  now: number;
-  /** The label and the jump of a message about a statement. */
-  statement?: ((about: number) => { label: string; jump: () => void }) | undefined;
-  /** A question of Define; null draws nothing. Without it, a question reads as a note. */
-  question?: ((item: ThreadItem) => ComponentChildren | null) | undefined;
-  /** The action of a fenced shell block in an agent's message. */
-  onCommand?: ((command: string) => void) | undefined;
-  /** The requests under a message, or null for none. */
-  requests: (ids: Id[]) => ComponentChildren | null;
-  /** The request of a request item, or null for none. */
-  request: (request: Request) => ComponentChildren | null;
-}
 
-/** Maps the sample thread of an agent into rows. */
-export function sampleRows(s: State, agentId: Id, options: SampleRowOptions): ThreadRow[] {
-  const agent = agentOf(s, agentId); const pid = agent?.project;
-  const rows: ThreadRow[] = []; let lastDay: string | null = null;
-  const items = threadOf(s, agentId);
-  items.forEach((it, order) => {
-    const row = sampleRow(s, agent, pid, it, order, options);
-    if (!row) return;
-    const day = it.ts == null ? null : dayLabel(it.ts, options.now);
-    if (day && day !== lastDay) rows.push({ kind: 'day', key: 'd' + it.id, label: day });
-    if (day) lastDay = day;
-    rows.push(row);
-  });
-  if (agent && (s.pending[agentId] || agent.state === 'working')) {
-    rows.push({ kind: 'working', key: 'working', typing: !!s.pending[agentId], text: agent.activity || tx('thread.sample_rows.working'), agent, name: agent.name });
-  }
-  return rows;
-}
 
-function sampleRow(s: State, agent: Agent, pid: Id | undefined, it: ThreadItem, order: number, options: SampleRowOptions): ThreadRow | null {
-  const key = it.id;
-  if (it.type === 'user' && !it.from) {
-    return {
-      kind: 'mine', key, ts: it.ts, files: it.files, context: it.context as string[] | undefined,
-      text: it.text ? { mode: 'active', text: it.text, pid } : undefined,
-      about: typeof it.about === 'number' && options.statement ? options.statement(it.about) : undefined,
-    };
-  }
-  if (it.type === 'user') {
-    const from = agentOf(s, it.from);
-    return { kind: 'peer', key, speaker: it.from!, agent: from, name: from?.name ?? '', label: agentLabel(s, from, { withTeam: true }), text: { mode: 'active', text: it.text, pid }, ts: it.ts };
-  }
-  if (it.type === 'agent') {
-    return {
-      kind: 'agent', key, speaker: agent.id, agent, name: agent.name, ts: it.ts,
-      text: { mode: 'active', text: it.text, pid, onCommand: options.onCommand },
-      requests: it.requests?.length ? options.requests(it.requests) : null,
-    };
-  }
-  if (it.type === 'tools') {
-    // A source marks an errored call with the status `failed`; the screen names it with the engineering term.
-    const errored = it.status === 'failed';
-    return {
-      kind: 'tool', key, order, title: it.summary ?? '', status: errored ? tx('thread.sample_row.errored') : it.status, errored,
-      raw: it.raw, details: it.details, verb: it.verb, arg: it.arg,
-    };
-  }
-  if (it.type === 'activity') {
-    return { kind: 'activity', key, text: it.text ?? '', secs: it.secs, lines: (it.lines ?? []) as (ToolLine & ThreadActivityLine)[] };
-  }
-  if (it.type === 'large') return { kind: 'large', key, item: it };
-  if (it.type === 'request') {
-    const r = byId(s.requests, it.requestId); const body = r ? options.request(r) : null;
-    return body ? { kind: 'request', key, body } : null;
-  }
-  if (it.type === 'question' && options.question) {
-    const body = options.question(it);
-    return body ? { kind: 'question', key, body } : null;
-  }
-  if (it.type === 'note') return { kind: 'note', key, text: it.text ?? '', icon: it.icon || 'dot', tone: it.tone as string | undefined, ts: it.ts };
-  return it.text ? { kind: 'note', key, text: it.text, ts: it.ts } : null;
-}
 
-/** The properties of the thread of an agent on the Chat screen and in the side panel. */
-export function samplePageThread(s: State, agentId: Id, now: number, onOpenThread?: (agent: Id, request: Id) => void) {
-  const a = agentOf(s, agentId);
-  const opener = (r: Request) => (r.agent === agentId ? null : onOpenThread ? () => onOpenThread(r.agent, r.id) : threadRouteForRequest(s, r));
-  const loading = liveMode.on && chatLive.busy('thread:' + agentId);
-  // A shell block of any agent's message pastes into the project's terminal, as the lead's does (issue 1556).
-  const project = liveMode.on ? undefined : projectOf(s, a.project);
-  const rows = sampleRows(s, agentId, {
-    now,
-    onCommand: project && ((cmd) => { pasteCommand(s, project, cmd); act.setPref('termOpen', true); }),
-    requests: (ids) => ids.map((id) => { const r = byId(s.requests, id); return r ? <RequestBlock key={id} s={s} request={r} openThread={opener(r)} /> : null; }),
-    request: (r) => <RequestBlock s={s} request={r} openThread={opener(r)} who={r.agent !== agentId} />,
-  });
-  return {
-    rows, layout: 'page' as const, resetKey: agentId, busy: loading, below: openRequests(s, { agent: agentId }).length,
-    label: tx('thread.sample_page_thread.thread_with_name', { name: a.name }),
-    empty: loading ? tx('thread.sample_page_thread.loading_thread') : tx('thread.sample_page_thread.no_messages'),
-  };
-}
 
 // Notices and requirements use the same inert prose as the conversation.
 export function NoticeAnswer({ text }: { text: string }) {
@@ -758,8 +631,6 @@ export function NoticeAnswer({ text }: { text: string }) {
 // A request that an agent waits on, from the server's request watch (stage 1, part 2). The card in a
 // thread, the Waiting dock, Home and the Questions view draw it from the same parts below.
 
-/** True when a request of the screens came from the server's request watch. */
-export const isServerRequest = (r: Request): r is ServerRequest => 'record' in r && !!(r as ServerRequest).record;
 
 /** The words of a standing rule, such as "Commands that start with go test". */
 export function ruleText(match: RuleMatch | undefined): string {
@@ -889,7 +760,7 @@ export { QuestionForm } from './ui';
 /** One request of the server as a card: in a thread, in the Waiting dock and on Home. */
 export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; r: ServerRequest; who?: boolean; openThread?: string | null | undefined }) {
   // A question with evidence or a recommendation keeps the same card throughout its lifetime.
-  if (briefOfServer(r)) return <RequestBlock s={s} request={r} openThread={openThread} who={who} />;
+  if (briefOfServer(r)) return <BriefCard s={s} r={r} openThread={openThread} who={who} />;
   const now = useNow();
   const [rule, setRule] = useState<number>();
   const [busy, run] = useAnswer();
@@ -943,8 +814,8 @@ function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: re
   // The request feed includes open cards from outside the loaded window.
   // Key by request so the form survives when its item loads later.
   const cards = new Map<string, { n: bigint; row: ThreadRow }>();
-  const add = (r: Request, n: bigint) => {
-    if (r.agent !== agentId || pinned.has(r.id) || !isServerRequest(r)) return;
+  const add = (r: ServerRequest, n: bigint) => {
+    if (r.agent !== agentId || pinned.has(r.id)) return;
     const card = <ServerRequestCard s={s} r={r} who={false} />;
     const fold = r.status === 'answered' && delivered.has(r.id) && wanted !== 'req-' + r.id;
     const body = fold ? <details class="thread-answered">
@@ -958,7 +829,7 @@ function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: re
     </details> : card;
     cards.set(r.id, { n, row: { kind: 'request', key: 'request-' + r.id, body } });
   };
-  for (const r of openRequests(s, { agent: agentId })) if (isServerRequest(r)) add(r, r.record.threadItem);
+  for (const r of openRequests(s, { agent: agentId })) add(r, r.record.threadItem);
   for (const item of items) {
     const r = item.kind === ThreadItemKind.REQUEST && item.requestId ? byId(s.requests, item.requestId) : undefined;
     if (r) add(r, item.number);

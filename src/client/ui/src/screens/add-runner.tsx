@@ -53,9 +53,7 @@ export function AddRunner({ s, d }: Props) {
   const active = useRef({ d, scope, key: 0 });
   if (active.current.d !== d || active.current.scope !== scope) active.current = { d, scope, key: active.current.key + 1 };
   if (!scope) return null;
-  return s.server.sample
-    ? <Invite key={active.current.key} s={s} d={d} scope={scope} />
-    : <ChooseServer key={active.current.key} s={s} d={d} scope={scope} />;
+  return <ChooseServer key={active.current.key} s={s} d={d} scope={scope} />;
 }
 
 type SessionProps = Props & { scope: server.SessionScope };
@@ -318,7 +316,7 @@ function Approve({ s, d, scope, found }: SessionProps & { found: JoiningRunner }
       if (!current()) return;
       const { machines, joining, server: selected } = store.state;
       const watched = machines.some((m) => m.id === found.id);
-      if (selected.repositoryMode && !watched && !joining.some((j) => j.id === found.id)) { act.closeDialog(); return; }
+      if (!watched && !joining.some((j) => j.id === found.id)) { act.closeDialog(); return; }
       update((st) => { st.expanded['machine:' + found.id] = true; });
       act.closeDialog(); act.toast(t('service.pair_machine.paired', { name: name.trim() }));
     }, (e) => { if (current()) { setBusy(false); setFailed(server.reason(e)); } });

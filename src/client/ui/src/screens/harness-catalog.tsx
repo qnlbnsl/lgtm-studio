@@ -4,10 +4,10 @@
 // registry and is named by at least two of the registry's agent list, T3 Code and Herdr.
 // Claude Code and Codex are not here, because the engine ships them.
 import { useState } from 'preact/hooks';
-import { Icon, cx, update, live, store } from '../lib';
+import { cx } from '../lib';
 import { machineOf } from '../data';
 import * as act from '../actions';
-import { Dialog, registerDialog, Menu, CodeBox } from '../ui';
+import { Dialog, registerDialog, CodeBox } from '../ui';
 import type { State, DialogState } from '../types';
 import { t } from '../texts';
 
@@ -34,9 +34,6 @@ export const SUPPORTED: Record<string, Supported> = {
   amp: { name: t('harness_catalog.harness_names.amp'), version: '0.13.0', licence: 'Apache-2.0', site: 'https://github.com/tao12345666333/amp-acp', from: 'archive', source: 'https://github.com/tao12345666333/amp-acp/releases/download/v0.13.0/amp-acp-linux-x86_64.tar.gz', sha256: '205c819383b6fd389b408120ebea9cdde5c2957530b5ce4ebc912998d4118f8b', run: 'amp-acp' },
 };
 
-/** The supported harnesses that are not on the machine. */
-export const addable = (s: State): [string, Supported][] =>
-  Object.entries(SUPPORTED).filter(([id]) => !s.harnessCatalog[id]?.installed && s.ui.installing !== id);
 
 /** The commands the server runs to install a harness, as the dialog shows them. */
 export function installCommands(id: string, x: Supported): string[] {
@@ -53,24 +50,9 @@ export function installCommands(id: string, x: Supported): string[] {
 }
 
 function install(id: string) {
-  if (store.state.server.repositoryMode) return;
-  const x = SUPPORTED[id]!;
-  update((st) => { st.ui.installing = id; });
-  act.sampleLater(() => update((st) => {
-    const base = st.harnessCatalog[id] || { name: x.name, models: [], efforts: [], noEffort: [], runMode: 'ACP' };
-    st.harnessCatalog[id] = { ...base, installed: true, version: x.version };
-    const m = st.machines.find((y) => y.role === 'master') || st.machines[0]; if (m) { m.harnesses ||= {}; m.harnesses[id] = x.version; }
-    st.ui.installing = null;
-  }), 2200);
+  return;
 }
 
-/** "Add harness": the supported harnesses that are not on the machine. Choosing one asks first. */
-export function AddHarness({ s }: { s: State }) {
-  const list = addable(s);
-  if (live.on || s.server.repositoryMode || !list.length) return null;
-  return <Menu class="btn" label={t('harness_catalog.add_harness.add_harness')} width={240} disabled={!!s.ui.installing} trigger={<><Icon name="plus" size={14} /><span>{t('harness_catalog.add_harness.add_harness')}</span></>}
-    items={[{ heading: t('harness_catalog.add_harness.supported_harnesses') }, ...list.map(([id, x]) => ({ label: x.name, onSelect: () => act.openDialog({ type: 'install-harness', id }) }))]} />;
-}
 
 /** Adds a custom ACP agent to the sample machine. It starts as the command with its arguments and needs no sign-in. */
 function CustomAgent({ s }: { s: State }) {
@@ -83,16 +65,8 @@ function CustomAgent({ s }: { s: State }) {
   const commandError = !command.trim() ? t('harness_catalog.custom.command_empty') : '';
   const submit = () => {
     setTried(true);
-    if (nameError || commandError || store.state.server.repositoryMode) return;
+    return;
     // A harness name is at most 32 bytes in the contract, so the identifier keeps a short part of the name.
-    const base = 'custom-' + act.slug(name).slice(0, 20).replace(/-$/, '');
-    let id = base;
-    for (let n = 2; store.state.harnessCatalog[id]; n++) id = `${base}-${n}`;
-    update((st) => {
-      st.harnessCatalog[id] = { name: name.trim(), models: [], efforts: [], noEffort: [], runMode: 'ACP', installed: true, version: null, custom: { command: command.trim(), args: args.trim() } };
-    });
-    act.closeDialog();
-    act.toast(t('harness_catalog.custom.added', { name: name.trim() }));
   };
   const field = (id: string, label: string, value: string, set: (v: string) => void, error: string, mono: boolean, hint?: string) => <div class="field">
     <label for={id}>{label}</label>

@@ -1,18 +1,16 @@
 import { WorkLabel } from './work-label';
 import { tableCells, tableHeader } from './markdown-table';
-import * as chatLive from './live/chat';
 import { copyText as writeClipboard } from './secure-context';
-import { live as liveMode, refuse } from './lib';
 // Shared parts: avatars, menus, dialogs, the request block, the thread and the composer.
 // These are built by hand, because the mock has no build step and so no component library.
 import { isValidElement, type ComponentChildren, type ComponentType, type HTMLAttributes, type VNode } from 'preact';
 import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import {
-  Icon, cx, ago, clock, useNow, useStore, store, update, go, href, useKey, HOUR, clamp, isMac, uid, cameFrom,
+  Icon, cx, ago, clock, useNow, store, go, href, useKey, HOUR, clamp, isMac, uid, cameFrom,
 } from './lib';
 import {
-  usableSubscription, agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, KIND_LABEL, HARNESSES, subOf, subLabel, machineOf,
-  openRequests, routeForAgent, agentLabel, questionRoute, questionsView, taskPathById, CONTEXT_WARN_PERCENT,
+  agentOf, projectOf, teamOf, teamName, agentStatus, roleIcon, roleLabel, HARNESSES, machineOf,
+  routeForAgent, agentLabel, taskPathById, CONTEXT_WARN_PERCENT,
 } from './data';
 import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
@@ -27,7 +25,7 @@ import type { ServerRequest } from './server/requests';
 import { questionFeedback } from './answer-feedback';
 import { answerRequestOnServer } from './server/agent-actions';
 import { LeadGrantKind, type Request as RequestRecord } from '@lgtm/api/requests';
-import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ThreadItem, ToolDetail as ToolDetailRecord } from './types';
+import type { Agent, Attachment, DialogState, Id, Request, RequestOption, State, Status, ToolDetail as ToolDetailRecord } from './types';
 import { t as tx } from './texts';
 
 // Shared help for settings. A tap pins the explanation until dismissal.
@@ -568,7 +566,6 @@ export function Resizer<R extends number | null>({ side, value, min, max, onChan
 // One width serves the list of Git and the tree of Files, and the project's shell hands it down as
 // `--list-w`. `fallback` is the width before any drag.
 export function ListResizer({ s, fallback }: { s: State; fallback: number }) {
-  if (liveMode.on) return null;
   return <Resizer side="left" class="at-list" label={tx('ui.list_resizer.resize_the_list')} value={s.prefs.listWidth ?? fallback} min={200} max={520} reset={null} onChange={(v) => act.setPref('listWidth', v)} />;
 }
 
@@ -725,7 +722,7 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   </form>;
 }
 
-function BriefCard({ s, r: shown, openThread, who }: CardProps) {
+export function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const asked = askedBrief(shown);
   // The board of the project names the task and the sprint that a question blocks.
   work.useBoard(s, asked?.taskId !== undefined || asked?.sprintId !== undefined ? { projectId: shown.project } : null);
@@ -734,11 +731,10 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const r = asked?.accepted && askedRec ? { ...shown, answer: askedRec.label } : shown;
   const feedback = asked && r.status !== 'open' ? questionFeedback(r, true).feedback : null;
   const now = useNow(); const a = agentOf(s, r.agent); const isQ = r.kind === 'question';
-  const toView = (isQ || r.kind === 'approval') && questionsView.on && !liveMode.on;
-  const [open, setOpen] = useState(() => !toView && s.ui.panelReq === r.id);
+  const [open, setOpen] = useState(() => s.ui.panelReq === r.id);
   const [declined, setDeclined] = useState(false);
   const [text, setText] = useState(''); const own = useRef<HTMLInputElement>(null);
-  const live = r.status === 'open' && (!r.heldBy || liveMode.on && r.kind === 'approval' && r.canAnswer); const waited = now - r.createdAt;
+  const live = r.status === 'open' && (!r.heldBy || false); const waited = now - r.createdAt;
   const approvalEffect = r.projectApprovalEffect;
   const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? tx('ui.brief_card.approval_recorded') : tx('ui.brief_card.approval_not_recorded_ask_again_if'));
   const opts = r.options || [];
@@ -763,26 +759,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
     <button type="button" class="btn" aria-describedby={about} onClick={() => answer(o)}><Icon name={icon} size={14} />{label}</button>
     <Menu class="btn split-more" label={tx('ui.brief_card.more_ways_to_label', { label: label.toLowerCase() })} trigger={<Icon name="chevron-down" size={14} />} items={[{ label: always, onSelect: () => answer(o === 'deny' ? 'never' : 'always') }]} />
   </span>;
-  const deny = () => { if (toView) { act.openQuestion(r, true); return; } setDeclined(true); setOpen(true); requestAnimationFrame(() => own.current?.focus()); };
-  // The live website answers with the options the harness sent. The one-time answer is the
-  // button. A standing answer sits in its menu, with the harness's own wording as the note.
-  const liveSplit = (label: string, icon: string, always: string, onceKind: string, alwaysKind: string) => {
-    const once = opts.find((o) => o.kind === onceKind); if (!once) return null;
-    const standing = opts.filter((o) => o.kind === alwaysKind); const busy = chatLive.requestBusy(r);
-    return <span class="split">
-      <button type="button" class="btn" disabled={busy} title={once.label} aria-describedby={about} onClick={() => answer(once.id)}>
-        <Icon name={icon} size={14} />
-        {label}
-      </button>
-      {standing.length > 0 && <Menu class="btn split-more" label={tx('ui.brief_card.more_ways_to_label', { label: label.toLowerCase() })} trigger={<Icon name="chevron-down" size={14} />} items={standing.map((o) => ({ label: always, why: o.label, disabled: busy, onSelect: () => answer(o.id) }))} width={320} />}
-    </span>;
-  };
-  if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.brief_card.held_brief', { brief })}>
-    <b>{brief}</b>
-    <Rich mode="active" text={r.body} pid={r.project} />
-    {!asked && recShort && <p class="qc-rec"><Rich mode="active" text={recShort} pid={r.project} /></p>}
-    <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>
-  </section>;
+  const deny = () => { setDeclined(true); setOpen(true); requestAnimationFrame(() => own.current?.focus()); };
   // An answered card keeps everything it showed. The answer buttons leave, and one line says
   // what the answer was.
   const done = r.status !== 'open';
@@ -791,7 +768,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   </section>;
   // Read only when the request is done.
   const outcome = (done ? requestOutcome(r, rec, null) : null)!;
-  const thread = openThread && !toView && (typeof openThread === 'string'
+  const thread = openThread && (typeof openThread === 'string'
     ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label={tx('ui.brief_card.open_thread')} title={tx('ui.brief_card.open_thread')} aria-describedby={about}>
       <Icon name="message-square" size={14} />
       <span class="qc-thread-word">{tx('ui.brief_card.open_thread')}</span>
@@ -823,7 +800,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         <ul class="qc-opts">
           {others.map((o) => <li key={o.id}>
             <div><b>{o.label}</b>{o.note && <p>{o.note}</p>}</div>
-            {!done && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
+            {!done && <button disabled={false} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
               {tx('ui.brief_card.choose')}
             </button>}
           </li>)}
@@ -831,7 +808,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
             {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.brief_card.this_answer_does_not_approve_use')}</p>}
             <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
               <input ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-              <button type="submit" class="btn sm" disabled={!text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
+              <button type="submit" class="btn sm" disabled={!text.trim() || false}>{tx('ui.brief_card.send')}</button>
             </form>
           </li>}
         </ul>
@@ -841,8 +818,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         <ol>{(asked ? asked.references : r.refs)!.map((f, i) => <li key={f}><span class="qc-cite">[{i + 1}]</span><span class="mono">{f}</span></li>)}</ol>
       </section>}
   </div>;
-  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? (tx('ui.request_block.answered_prefix') + ' ') : isQ ? (tx('ui.request_block.question_prefix') + ' ') : (tx('ui.request_block.approval_prefix') + ' ')) + brief}>
-    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>}
+  return <section aria-busy={false} class={cx('req qc', r.kind, open && 'open', done && 'done')} id={'req-' + r.id} tabindex={-1} aria-label={(done ? (tx('ui.request_block.answered_prefix') + ' ') : isQ ? (tx('ui.request_block.question_prefix') + ' ') : (tx('ui.request_block.approval_prefix') + ' ')) + brief}>
     {approvalEffect && <p class="qc-sum">{approvalEffect}</p>}
     <div class="qc-top">
       <b class="qc-q" id={about}>{brief}</b>
@@ -877,24 +853,18 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
       </span>}
       </>}
       {!asked && !done && <>
-        {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow_once', 'allow_always')}
-        {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.deny'), 'x', 'Always deny', 'reject_once', 'reject_always')}
-        {!isQ && liveMode.on && opts.filter((o) => !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(o.kind!)
-        || (o.kind === 'allow_always' && !opts.some((x) => x.kind === 'allow_once')) || (o.kind === 'reject_always' && !opts.some((x) => x.kind === 'reject_once')))
-        .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
-        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" aria-describedby={about} onClick={accept}>
+        {rec && !declined && <button disabled={false} type="button" class="btn" aria-describedby={about} onClick={accept}>
         <Icon name="sparkles" size={14} class="qc-star" />
         {tx('ui.brief_card.accept')}
       </button>}
         {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
-        {!isQ && !liveMode.on && split(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow')}
-        {!isQ && !liveMode.on && split(tx('ui.request_actions.deny'), 'x', 'Always deny', 'deny')}
+        {!isQ && split(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow')}
+        {!isQ && split(tx('ui.request_actions.deny'), 'x', 'Always deny', 'deny')}
       </>}
-      {toView && <a class="btn" href={href(questionRoute(r))} aria-describedby={about}>{tx('ui.brief_card.details')}<Icon name="chevron-right" size={14} /></a>}
-      {!toView && <button type="button" class="btn" aria-expanded={open} aria-controls={id} aria-describedby={about} onClick={() => setOpen(!open)}>
+      <button type="button" class="btn" aria-expanded={open} aria-controls={id} aria-describedby={about} onClick={() => setOpen(!open)}>
         {open ? tx('ui.brief_card.hide_details') : tx('ui.brief_card.details')}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
-      </button>}
+      </button>
       {thread}
     </div>
   </section>;
@@ -918,151 +888,7 @@ export function MergeFacts({ s, r }: { s: State; r: Pick<Request, 'evidence' | '
     {cell(tx('ui.merge_facts.into_target', { target: String(r.target) }), cf == null ? null : cf ? 'warn' : 'ok', cf == null ? tx('ui.merge_facts.not_checked') : cf ? tx('ui.merge_facts.count_conflicts', { count: cf }) : tx('ui.merge_facts.no_conflicts'), <span class="mono">{r.source}</span>)}
   </dl>;
 }
-function MergeBrief({ s, r, openThread }: CardProps) {
-  const [back, setBack] = useState(false); const [why, setWhy] = useState(''); const box = useRef<HTMLInputElement>(null);
-  const live = r.status === 'open' && !r.heldBy;
-  const thread = openThread && (typeof openThread === 'string'
-    ? <a class="btn ghost qc-thread" href={href(openThread)} aria-label={tx('ui.merge_brief.open_thread')} title={tx('ui.merge_brief.open_thread')}>
-      <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">{tx('ui.merge_brief.open_thread')}</span>
-    </a>
-    : <button type="button" class="btn ghost qc-thread" aria-label={tx('ui.merge_brief.open_thread')} title={tx('ui.merge_brief.open_thread')} onClick={openThread}>
-      <Icon name="message-square" size={14} />
-      <span class="qc-thread-word">{tx('ui.merge_brief.open_thread')}</span>
-    </button>);
-  const send = (e: Event) => { e.preventDefault(); if (why.trim()) act.answerRequest(r.id, 'decline', why.trim()); };
-  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req mg', !live && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.merge_brief.merge_title', { title: r.title })}>
-    <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice">{<>{tx('ui.merge_brief.users_will_notice', { b: (children) => <b>{children}</b> })}{" "}</>}{r.notice}</p>}
-    <MergeFacts s={s} r={r} />
-    {live && !back && <div class="req-actions qc-actions">
-      <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'merge-review', requestId: r.id })}>
-        <Icon name="git-merge" size={14} />
-        {tx('ui.merge_brief.review_and_merge')}
-      </button>
-      <button type="button" class="btn" onClick={() => { setBack(true); requestAnimationFrame(() => box.current?.focus()); }}>
-        <Icon name="undo-2" size={14} />
-        {tx('ui.merge_brief.send_back')}
-      </button>
-      {thread}
-    </div>}
-    {live && back && <form class="mg-back" onSubmit={send}>
-      <label for={'why-' + r.id}>{tx('ui.merge_brief.requested_change')}</label>
-      <div class="row">
-        <input id={'why-' + r.id} ref={box} class="input" value={why} onInput={(e) => setWhy((e.target as HTMLInputElement).value)} placeholder={tx('ui.merge_brief.the_redirects_should_keep_the_old')} />
-        <button type="submit" class="btn" disabled={!why.trim()}><Icon name="undo-2" size={14} />{tx('ui.merge_brief.send_back')}</button>
-        <button type="button" class="btn ghost" onClick={() => { setBack(false); setWhy(''); }}>{tx('ui.merge_brief.cancel')}</button>
-      </div>
-    </form>}
-    {!live && <div class="answer">
-      <Icon name="check" size={14} />
-      <span>{r.reason ? tx('ui.merge_brief.answer_at_clock_reason', { answer: r.answer, clock: clock(r.answeredAt!), reason: r.reason }) : tx('ui.merge_brief.answer_at_clock', { answer: r.answer, clock: clock(r.answeredAt!) })}</span>
-    </div>}
-  </section>;
-}
 
-export interface RequestBlockProps { s: State; request: Request; variant?: string; openThread?: OpenThread; primary?: boolean; who?: boolean }
-export function RequestBlock({ s, request: r, variant = 'card', openThread = null, primary = false, who = true }: RequestBlockProps) {
-  if (variant === 'card' && (r.kind === 'question' || r.kind === 'approval')) return <BriefCard s={s} r={r} openThread={openThread} who={who} />;
-  if (variant === 'detail' && r.kind === 'merge') return <MergeBrief s={s} r={r} openThread={openThread} />;
-  const now = useNow();
-  const a = agentOf(s, r.agent); const p = projectOf(s, r.project);
-  const [text, setText] = useState('');
-  const open = r.status === 'open' && (!r.heldBy || liveMode.on && r.kind === 'approval' && r.canAnswer);
-  const waited = now - r.createdAt;
-  const fill = (yes: boolean | undefined) => cx('btn', yes && primary && 'primary');
-  const thread = openThread && (typeof openThread === 'string'
-    ? <a class="btn ghost" href={href(openThread)}><Icon name="message-square" size={14} />{tx('ui.request_block.open_thread')}</a>
-    : <button type="button" class="btn ghost" onClick={openThread}><Icon name="message-square" size={14} />{tx('ui.request_block.open_thread')}</button>);
-  const approvalEffect = r.projectApprovalEffect;
-  const approvalOutcome = r.projectApprovalOutcome || (r.answer === 'Accepted' ? tx('ui.request_block.approval_recorded') : tx('ui.request_block.approval_not_recorded_ask_again_if'));
-  const opts = r.options || [];
-  const rec = r.kind === 'question' && (r.recommendation || liveMode.on) ? opts.find((o) => o.primary) : null;
-  const sub = a.failure && subOf(s, a.failure.subscription);
-  const fixed = r.kind === 'failed' && usableSubscription(sub);
-  return <section aria-busy={liveMode.on && chatLive.requestBusy(r)} class={cx('req', variant, r.kind === 'failed' && 'failed', !open && 'closed')} id={'req-' + r.id} tabindex={-1} aria-label={KIND_LABEL[r.kind] + ': ' + r.title}>
-    {liveMode.on && r.kind === 'approval' && r.status === 'open' && r.heldBy && <p class="muted">{tx('ui.request_block.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>}
-    {approvalEffect && <p class="qc-sum">{approvalEffect}</p>}
-    {variant === 'card' && <>
-      <div class="req-head">
-        <span class={cx('kind', open ? r.kind : 'closed')}>{KIND_LABEL[r.kind]}</span>
-        {who && <span class="req-who"><Avatar agent={a} s={s} size="sm" status={false} />{agentLabel(s, a, { withTeam: true })}</span>}
-        <span class={cx('age', open && waited >= HOUR && 'long')}>
-          {open ? ago(r.createdAt, now) : r.answer + ' · ' + clock(r.answeredAt!)}
-        </span>
-      </div>
-      <h4>{r.title}</h4>
-    </>}
-    {r.body && <div class="req-body">{variant === 'detail' && <span class="req-label">{tx('ui.request_block.description')}</span>}<p>{r.body}</p></div>}
-    {r.recommendation && <p class="rec"><Icon name="sparkles" size={14} /><span>{<>{tx('ui.request_block.recommended', { b: (children) => <b>{children}</b> })}{" "}</>}{r.recommendation}</span></p>}
-    {r.kind === 'approval' && <dl class="kv">
-      <dt>{tx('ui.request_block.command')}</dt>
-      <dd>{r.command || <span class="muted" style="font-family:var(--font-body)">{tx('ui.request_block.hidden_by_the_harness')}</span>}</dd>
-      <dt>{tx('ui.request_block.folder')}</dt>
-      <dd>{r.folder}</dd>
-    </dl>}
-    {r.kind === 'merge' && <div class="evidence">
-      <div class={cx('ev', !r.evidence!.tests.ok && 'missing')}>
-        <Icon name={r.evidence!.tests.ok ? 'circle-check' : 'triangle-alert'} size={14} />
-        <span>{r.evidence!.tests.text}</span>
-      </div>
-      <div class={cx('ev', !r.evidence!.review.ok && 'missing')}>
-        <Icon name={r.evidence!.review.ok ? 'circle-check' : 'triangle-alert'} size={14} />
-        <span>{r.evidence!.review.text}</span>
-      </div>
-      <div class="ev">
-        <Icon name="git-commit-horizontal" size={14} class="muted" />
-        <span class="mono">{r.source}</span>
-        <Icon name="arrow-right" size={12} class="muted" />
-        <span class="mono">{r.target}</span>
-        <span class="muted">{tx('ui.request_block.commits_files', { commits: r.evidence!.commits, files: r.evidence!.files })}</span>
-      </div>
-    </div>}
-    {open && r.kind === 'question' && <div class="req-actions">
-      {rec && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class={fill(true)} onClick={() => act.answerRequest(r.id, rec.id)}>
-        <Icon name="check" size={14} />
-        {r.projectApproval ? tx('ui.request_block.accept') : tx('ui.request_block.accept_recommendation')}
-      </button>}
-      {opts.filter((o) => o !== rec).map((o) => <button disabled={liveMode.on && chatLive.requestBusy(r)} key={o.id} type="button" class="btn" onClick={() => act.answerRequest(r.id, o.id)}>
-        {o.label}
-      </button>)}
-      {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.request_block.this_answer_does_not_approve_use')}</p>}
-      <form aria-busy={liveMode.on && chatLive.requestBusy(r)} class="row grow" style="flex:1 1 200px" onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
-        <input class="input" placeholder={tx('ui.request_block.another_answer')} aria-label={tx('ui.request_block.another_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-        {text.trim() && <button disabled={liveMode.on && chatLive.requestBusy(r)} class="btn" type="submit">{tx('ui.request_block.send')}</button>}
-      </form>
-      {thread}
-    </div>}
-    {open && r.kind === 'approval' && <div class="req-actions">
-      {opts.map((o) => <button disabled={liveMode.on && chatLive.requestBusy(r)} key={o.id} type="button" class={cx(fill(o.primary && !r.blind), o.id === 'deny' && 'ghost')} onClick={() => act.answerRequest(r.id, o.id)}>
-        {o.label}
-      </button>)}
-      {thread}
-    </div>}
-    {open && r.kind === 'merge' && <div class="req-actions">
-      <button type="button" class={fill(true)} onClick={() => act.openDialog({ type: 'merge-review', requestId: r.id })}>
-        {tx('ui.request_block.review_and_merge')}
-      </button>
-      <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" onClick={() => act.answerRequest(r.id, 'decline')}>
-        {tx('ui.request_block.send_back')}
-      </button>
-      {thread}
-    </div>}
-    {open && r.kind === 'failed' && <div class="req-actions">
-      {liveMode.on || fixed
-        ? <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class={fill(true)} onClick={() => act.answerRequest(r.id, 'resume')}>
-          <Icon name="play" size={13} />
-          {tx('ui.request_block.resume')}
-        </button>
-        : <button type="button" class={fill(true)} onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: r.id })}>
-          {tx('ui.request_block.sign_in_on_name', { name: machineOf(s, a.failure?.machine || p.machine).name })}
-        </button>}
-      {thread}
-    </div>}
-    {!open && r.projectApproval && <p role="status">{approvalOutcome}</p>}
-    {!open && variant === 'detail' && <div class="answer"><Icon name="check" size={14} /><span>{tx('ui.request_block.answer_at_clock', { answer: r.answer, clock: clock(r.answeredAt!) })}</span></div>}
-  </section>;
-}
 
 // ---- threads ------------------------------------------------------------------
 function ToolDetail({ detail }: { detail: ToolDetailRecord }) {
@@ -1105,55 +931,7 @@ export function ToolBody({ raw, details = [] }: { raw?: string | undefined; deta
     {details.map((detail, i) => <ToolDetail key={i} detail={detail} />)}
   </>;
 }
-export function LargeItem({ item }: { item: ThreadItem }) {
-  const [state, setState] = useState('closed');
-  if (liveMode.on) return <div class="tools">
-    <span>{item.title} ({item.size})</span>
-    <button type="button" class="btn sm" disabled={chatLive.busy('large:' + item.sequence)} onClick={() => chatLive.loadLarge(item)}>
-      {tx('ui.large_item.load')}
-    </button>
-  </div>;
-  const sample = ['round 2 · statement 11 · keyboard order at 390px', '  finding F-21 minor: focus leaves the drawer on Tab', '  finding F-22 major: Escape does not return focus to the menu button', 'round 2 · statement 12 · visible focus ring', '  no findings', 'round 2 · statement 13 · bottom key row', '  finding F-23 minor: Ctrl stays latched after Escape', 'round 2 · statement 14 · drawer order', '  finding F-24 minor: service pages come before agents', 'score: 6 points (1 major, 3 minor)', 'stuck statements: none', 'next: round 3 only if a major stays open'];
-  return <div class="tools" style="grid-column:2">
-    <div class="tool-line" style="border-top:0;min-height:var(--row)">
-      <Icon name="file-text" size={14} class="muted" />
-      <span class="grow"><b style="font-weight:var(--weight-medium)">{item.title}</b> <span class="muted">({item.size})</span></span>
-      {state === 'closed' && <button type="button" class="btn sm" onClick={() => { setState('loading'); setTimeout(() => setState('open'), 600); }}>{tx('ui.large_item.load')}</button>}
-      {state === 'loading' && <span class="muted">{tx('ui.large_item.loading')}</span>}
-      {state === 'open' && <>
-        <button type="button" class="btn sm ghost" onClick={() => { writeClipboard(sample.join('\n')).catch(() => {}); act.toast(tx('ui.request_actions.copied')); }}>
-          <Icon name="copy" size={13} />
-          {tx('ui.large_item.copy')}
-        </button>
-        <button type="button" class="btn sm ghost" onClick={() => act.openDialog({ type: 'large-item', title: item.title, lines: sample, total: item.lines })}>
-          {tx('ui.large_item.open_in_full')}
-        </button>
-      </>}
-    </div>
-    {state === 'open' && <pre class="code" style="border-radius:0;max-height:240px">{sample.join('\n')}{tx('ui.large_item.more_lines', { count: (item.lines as number) - 12 })}</pre>}
-  </div>;
-}
-registerDialog('large-item', ({ d }) => <Dialog title={d.title} size="wide" onClose={act.closeDialog} foot={<button type="button" class="btn" onClick={act.closeDialog}>{tx('ui.large_item.close')}</button>}>
-  <pre class="code" style="max-height:60vh">{d.lines.join('\n')}{tx('ui.large_item.more_lines', { count: d.total - d.lines.length })}</pre>
-</Dialog>);
 
-// Only the project lead takes messages. Another agent's thread is read-only, and gains a
-// reply box only while that agent has an open question for the owner.
-export function canMessage(s: State, a: Agent): boolean {
-  return liveMode.on || a.role === 'project-lead' || a.role === 'repository-agent' || a.role === 'team-lead' || openRequests(s, { agent: a.id }).some((r) => r.kind === 'question');
-}
-export interface ReadOnlyBarProps { s: State; agent: Agent; center?: boolean | undefined; onLead?: (() => void) | undefined }
-export function ReadOnlyBar({ s, agent, center, onLead }: ReadOnlyBarProps) {
-  const st = agentStatus(s, agent); const p = projectOf(s, agent.project);
-  return <div class={cx('composer-wrap', center && 'center')}>
-    <div class="readonly-bar">
-      <Icon name="eye" size={15} class="muted" />
-      <span class="grow truncate"><b>{tx('ui.read_only_bar.read_only')}</b><span class="muted"> · {agent.activity || st.word}</span></span>
-      {onLead ? <button type="button" class="btn sm" onClick={onLead}><Icon name="crown" size={13} />{tx('ui.read_only_bar.project_lead')}</button>
-      : <a class="btn sm" href={href(`/p/${p.id}/conversation`)}><Icon name="crown" size={13} />{tx('ui.read_only_bar.project_lead')}</a>}
-    </div>
-  </div>;
-}
 
 // ---- composer -----------------------------------------------------------------
 /** A task or a file the owner can attach to a message. The live website adds the engine's reference. */
@@ -1167,10 +945,7 @@ const statementItem = (x: { number: number; text: string }): ContextItem => ({
   reference: { _tag: 'statement', number: x.number },
 });
 function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agent: Agent; withFiles: boolean; onAdd: (x: ContextChoice) => void; onClose: () => void }) {
-  // A message to an agent of the server names tasks of the agent's project, and a message to a lead also
-  // statements of the project's end result.
-  const fromServer = !!s.server.agentMode;
-  const withStatements = fromServer && isLeadRole(agent);
+  const withStatements = isLeadRole(agent);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<ContextItem[]>([]);
   const [fileSearch, setFileSearch] = useState<{ query: string; paths: string[]; error?: string }>();
@@ -1193,30 +968,25 @@ function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agen
   }, [withFiles, agent.id, query]);
 
   useEffect(() => {
-    if (!liveMode.on) return;
-    let active = true;
-    chatLive.searchContext(agent, q).then((items: ContextItem[]) => { if (active) setFound(items); }).catch((e) => { if (active) { setFound([]); act.toast(e, 'error'); } });
-    return () => { active = false; };
+    return;
   }, [agent.id, q]);
-  const tasks: ContextItem[] = s.tasks.filter((t) => t.project === agent.project).map((t) => ({ k: t.label, label: `${t.label} ${t.title}`, icon: 'list-checks' }));
-  const files: ContextItem[] = [...new Set(s.tasks.filter((t) => t.project === agent.project).flatMap((t) => t.files))].map((f) => ({ k: f, label: f, icon: 'file-code' }));
   const match = (x: ContextItem) => x.label.toLowerCase().includes(q.toLowerCase());
-  const serverTasks: ContextItem[] = fromServer ? s.tasks.filter((t) => t.project === agent.project && t.state !== 'dropped')
-    .map((t) => ({ k: t.id, label: `${t.label} ${t.title}`, icon: 'list-checks', reference: { _tag: 'task', id: t.id } })) : [];
+  const serverTasks: ContextItem[] = s.tasks.filter((t) => t.project === agent.project && t.state !== 'dropped')
+    .map((t) => ({ k: t.id, label: `${t.label} ${t.title}`, icon: 'list-checks', reference: { _tag: 'task', id: t.id } }));
   const serverStatements: ContextItem[] = withStatements ? (work.projectStage(agent.project)?.endResult?.statements ?? [])
     .filter((x) => !x.removed).map(statementItem) : [];
   const S = serverStatements.filter(match).slice(0, 8);
-  const T = fromServer ? serverTasks.filter(match).slice(0, 8) : liveMode.on ? found.filter((x) => x.reference!._tag === 'task') : tasks.filter(match).slice(0, 6);
+  const T = serverTasks.filter(match).slice(0, 8);
   const result = withFiles && query && fileSearch?.query === query ? fileSearch : undefined;
-  const F: ContextItem[] = fromServer ? (result?.paths ?? []).map((path) => ({
+  const F: ContextItem[] = (result?.paths ?? []).map((path) => ({
     k: path, label: path, icon: 'file-code', reference: { _tag: 'file', checkoutAgentId: agent.id, path },
-  })) : liveMode.on ? found.filter((x) => x.reference!._tag === 'file') : files.filter(match).slice(0, 6);
+  }));
   const searching = withFiles && !!query && new TextEncoder().encode(query).length <= 256 && !result;
   useKey((e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }, []);
   const search = withFiles && withStatements ? tx('board.composer.search_tasks_statements_and_files')
     : withStatements ? tx('board.composer.search_tasks_and_statements')
-      : fromServer && !withFiles ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
-  const row = (x: ContextItem) => <button type="button" key={x.k} class="menu-item" onClick={() => onAdd(liveMode.on || fromServer ? x : x.k)}>
+      : !withFiles ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
+  const row = (x: ContextItem) => <button type="button" key={x.k} class="menu-item" onClick={() => onAdd(x)}>
     <Icon name={x.icon} size={14} />
     {x.icon === 'list-checks' ? <WorkLabel title={x.label} /> : <span class="truncate">{x.label}</span>}
   </button>;
@@ -1345,7 +1115,7 @@ export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsPr
 }
 // `bare` leaves out the status line above the box. The send button then stops a working agent.
 // `voice` is the voice button of a lead's message box. It sits just before the send buttons.
-export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean; leadActions?: LeadActions; voice?: ComponentChildren }
+export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean; leadActions: LeadActions; voice?: ComponentChildren }
 export function Composer({ s, agentId, center, bare = false, leadActions, voice }: ComposerProps) {
   const a = agentOf(s, agentId); const key = 'thread:' + agentId;
   const [, bump] = useState(0); const [picking, setPicking] = useState(false); const [ctx, setCtx] = useState<ContextChoice[]>([]);
@@ -1354,16 +1124,16 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   // On the server, files are uploaded when the owner sends (stage 2, part 8). `smalls` holds the resized copies, and
   // `uploaded` the attachments already uploaded for a staged file and its form, so a second Send uploads only the rest.
   const globalChat = a.role === 'chat' && !a.project;
-  const attach = !!leadActions && !globalChat && attachmentsOffered(); const canAttach = !leadActions || attach;
+  const attach = !globalChat && attachmentsOffered(); const canAttach = attach;
   const smalls = useRef(new Map<Id, Blob>()); const uploaded = useRef(new Map<string, string>()); const [uploading, setUploading] = useState(false);
   const draft = leadActions?.draft ?? (s.drafts[key] || '');
   const unavailable = () => act.toast(act.NOT_CONNECTED, 'error');
-  const st = agentStatus(s, a); const pending = !!s.pending[agentId];
+  const st = agentStatus(s, a);
   const fit = () => { const el = ta.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(220, el.scrollHeight) + 'px'; };
   useLayoutEffect(fit, [draft, agentId]);
   useEffect(() => { setCtx([]); setPicking(false); setFiles([]); smalls.current.clear(); uploaded.current.clear(); }, [agentId]);
   // On the server, a message names tasks of the agent's project. The project's tasks load while the owner picks them.
-  const taskRefs = !!leadActions && !!s.server.agentMode && !globalChat;
+  const taskRefs = !globalChat;
   const fileRefs = taskRefs && filesOffered() && !!placeOf(a).worktreePath;
   work.useBoard(s, taskRefs && (picking || ctx.length > 0) && s.projects.some((p) => p.id === a.project) ? { projectId: a.project } : null);
   // A message to a lead also names statements of the end result. A statement that the owner asked about from the end result arrives as a chip.
@@ -1388,10 +1158,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   });
   const patch = (id: Id, ch: Partial<Attachment>) => setFiles((cur) => cur.map((x) => (x.id === id ? { ...x, ...ch } : x)));
   const addFiles = (list: FileList | File[]) => {
-    if (leadActions && !attach) { unavailable(); return; }
-    if (!leadActions && liveMode.on) { refuse(); return; }
+    if (!attach) { unavailable(); return; }
     let ok = [...list].filter((f) => { if (f.size <= FILE_LIMIT) return true; act.toast(tx('ui.attachment.too_large', { name: f.name }), 'error'); return false; });
-    if (leadActions && files.length + ok.length > MESSAGE_FILES) {
+    if (files.length + ok.length > MESSAGE_FILES) {
       act.toast(tx('ui.composer.the_message_holds_too_many_files'), 'error');
       ok = ok.slice(0, Math.max(0, MESSAGE_FILES - files.length));
     }
@@ -1409,8 +1178,6 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as Element).contains(e.relatedTarget as Node)) setOver(false); },
     onDrop: (e: DragEvent) => { e.preventDefault(); setOver(false); if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); } };
   const onPaste = (e: ClipboardEvent) => { const fl = e.clipboardData?.files; if (fl?.length) { if (!e.clipboardData!.getData('text/plain')) e.preventDefault(); addFiles(fl); } };
-  const live = s.conn.status === 'live';
-  const ready = (draft.trim() || files.length) && !chatLive.busy('agent:' + agentId) && live && !files.some((f) => f.working);
   // The form of a staged file that the owner chose: the resized copy, unless the owner chose the original.
   const uploadOf = (f: Attachment): { key: string; upload: AttachmentUpload } => {
     const small = f.small && !f.useOriginal ? smalls.current.get(f.id!) : undefined;
@@ -1418,7 +1185,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
       ? { key: f.id + ':small', upload: { blob: small, name: f.small!.name, declaredType: 'image/jpeg', resizedFrom: f.size } }
       : { key: f.id + ':original', upload: { blob: f.file!, name: f.name, declaredType: f.file?.type ?? '' } };
   };
-  const filesReady = (sendNow = false) => !!leadActions && files.length > 0 && !uploading && !files.some((f) => f.working) &&
+  const filesReady = (sendNow = false) => files.length > 0 && !uploading && !files.some((f) => f.working) &&
     (leadActions.canSendFiles || (sendNow ? leadActions.canSubmitSendNow : leadActions.canSubmitDraft));
   const sendFiles = async (actions: LeadActions, sendNow: boolean) => {
     const scope = captureSession();
@@ -1434,43 +1201,32 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   };
   const send = async (sendNow = false) => {
     if (account) return;
-    if (leadActions && files.length) { await sendFiles(leadActions, sendNow); return; }
-    if (leadActions) {
-      if (!(sendNow ? leadActions.canSubmitSendNow : canSubmitDraft)) return;
-      if (await leadActions.send([], messageReferences(), sendNow)) { setCtx([]); setPicking(false); }
-      return;
-    }
-    if (!ready) return;
-    if (sendNow && !liveMode.on) act.stopReply(agentId);
-    const sent = await act.sendMessage(agentId, draft, ctx, files.map(sentForm).map(({ file, small, working, useOriginal, ...f }) => f));
-    if (liveMode.on && !sent) return; setCtx([]); setFiles([]); bump((n) => n + 1);
+    if (files.length) { await sendFiles(leadActions, sendNow); return; }
+    if (!(sendNow ? leadActions.canSubmitSendNow : canSubmitDraft)) return;
+    if (await leadActions.send([], messageReferences(), sendNow)) { setCtx([]); setPicking(false); }
+    return;
+    
   };
   const onInput = (e: Event) => {
     const v = (e.target as HTMLTextAreaElement).value;
-    if (leadActions) { leadActions.setDraft(v); return; }
-    act.setDraft(key, v); bump((n) => n + 1);
-    const pos = (e.target as HTMLTextAreaElement).selectionStart; if (v[pos - 1] === '@' && (pos === 1 || /\s/.test(v[pos - 2]))) setPicking(true);
+    leadActions.setDraft(v); return;
+    
+    
   };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
   const contextKey = (choice: ContextChoice) => typeof choice === 'string' ? choice : (choice.reference?._tag ?? '') + ':' + choice.k;
-  const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => contextKey(x) === contextKey(k)) ? c : [...c, k])); setPicking(false); if (!leadActions) act.setDraft(key, draft.replace(/@$/, '')); bump((n) => n + 1); ta.current?.focus(); };
+  const addCtx = (k: ContextChoice) => { setCtx((c) => (c.some((x) => contextKey(x) === contextKey(k)) ? c : [...c, k])); setPicking(false); bump((n) => n + 1); ta.current?.focus(); };
   const pickLabel = fileRefs ? tx('ui.composer.add_a_task_or_a_file') : statementRefs ? tx('board.composer.add_a_task_or_a_statement') : taskRefs ? tx('board.composer.add_a_task') : tx('ui.composer.add_a_task_or_a_file');
   const h = HARNESSES[a.harness]!;
-  const subs = s.subscriptions.filter((x) => x.harness === a.harness);
-  const busyLine = liveMode.on && a.configuration?.status === 'pending' ? tx('ui.composer.model_and_effort_apply_from_the') : liveMode.on && ['refused', 'unsupported', 'unavailable'].includes(a.configuration?.status as string) ? tx('ui.agent_configuration.status_with_reason', { status: a.configuration!.status, reason: a.configuration!.reason || '' }) : pending ? tx('ui.composer.working_on_your_message') : (a.state === 'working' || a.state === 'waiting') && a.activity ? a.activity : null;
-  const canStop = a.state === 'working' || a.state === 'waiting';
   const cancelTurn = leadActions?.cancelTurn;
   const canSubmitDraft = leadActions?.canSubmitDraft ?? leadActions?.canSend;
-  const showSendNow = leadActions ? leadActions.showSendNow : !liveMode.on && (canStop || pending);
-  const canSendNow = leadActions
-    ? (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
-    : !!ready;
-  const bareStop = bare && a.state === 'working' && !ready;
-  const machineId = leadActions ? placeOf(a).runnerId || a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
+  const showSendNow = leadActions.showSendNow;
+  const canSendNow = (files.length ? filesReady(true) : leadActions.canSubmitSendNow);
+  const machineId = placeOf(a).runnerId || a.failure?.machine || projectOf(s, a.project)?.machine;
   const machineName = machineId ? machineOf(s, machineId)?.name : undefined;
   // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
   // and until the machine confirms it the menus show the requested choice with the mock's note as their tip.
-  const choiceScope = leadActions ? captureSession() : null;
+  const choiceScope = captureSession();
   const signIns = useSignIns(SIGN_IN_HARNESSES.includes(a.harness) ? choiceScope : null);
   // SetAgentChoices requires a model. When the new account lacks the
   // current model, wait for the owner to pick one before changing either.
@@ -1480,7 +1236,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
     machineId && usableOn(x, machineId));
   const menus = choiceScope ? agentChoiceMenus(choiceScope, agentId, account?.id) : leadActions?.choices;
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
-  const signInMenu = leadActions && choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
+  const signInMenu = choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
     const current = account ?? signIns.rows.find((x) => x.id === leadActions.signInId);
     const why = (x: (typeof signIns.rows)[number]) => {
       if (!x.enabled) return tx('service.sub_state.turned_off');
@@ -1509,7 +1265,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
         },
       }))]} />;
   })();
-  const choiceMenus = leadActions && menus && <>
+  const choiceMenus = menus && <>
     {signInMenu}
     {account && <button type="button" class="pick" onClick={() => setNextAccount(undefined)}>{tx('service.add_subscription.cancel')}</button>}
     <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.model')} tip={choiceTip} disabled={menus.readOnly || leadActions.choicesBusy || !menus.models.length}
@@ -1527,7 +1283,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
   </>;
 
   // A stopped or failed real lead keeps its message box: Resume sends the box's text, or no message when it is blank.
-  if (leadActions && (a.state === 'failed' || a.state === 'stopped')) {
+  if ((a.state === 'failed' || a.state === 'stopped')) {
     const failed = a.state === 'failed';
     const refusedSignIn = leadActions.refusedSignIn;
     const resumeSentence = leadActions.resumeOpensNewSession ? tx('ui.composer.resume_opens_a_new_session')
@@ -1559,47 +1315,11 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
       </div>
     </div>;
   }
-  if (a.state === 'failed') {
-    return <div class={cx('composer-wrap', center && 'center')}>
-      <div class="composer-state">
-        <Icon name="circle-alert" class="error-text" />
-        <div class="txt"><b>{tx('ui.composer.name_failed_to_start', { name: a.name })}</b><small>{`${a.failure?.reason}.`} {draft ? tx('ui.composer.your_draft_is_kept') : ''}</small></div>
-        <button type="button" class="btn primary" onClick={() => act.openDialog({ type: 'signin', subscription: a.failure?.subscription || a.subscription, then: openRequests(s, { agent: a.id })[0]?.id })}>
-          {tx('ui.composer.sign_in_on_name', { name: machineOf(s, a.failure?.machine || (liveMode.on ? projectOf(s, a.project).machine : 'studio')).name })}
-        </button>
-        <button type="button" class="btn" onClick={() => { const r = openRequests(s, { agent: a.id })[0]; r ? act.answerRequest(r.id, 'resume') : act.resumeAgent(a.id); }}>
-          {tx('ui.composer.resume')}
-        </button>
-      </div>
-    </div>;
-  }
-  if (a.state === 'stopped') {
-    return <div class={cx('composer-wrap', center && 'center')}>
-      <div class="composer-state">
-        <Icon name="circle-stop" class="muted" />
-        <div class="txt">
-          <b>{a.crashed ? a.name + ': ' + a.activity : tx('ui.composer.name_is_stopped', { name: a.name })}</b>
-          <small>{draft ? (tx('ui.composer.your_draft_is_kept_2') + " ") : ''}{tx('ui.composer.resume_continues_from_its_last_turn')}</small>
-        </div>
-        <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn primary" onClick={() => act.resumeAgent(a.id)}>
-          <Icon name="play" size={13} />
-          {tx('ui.composer.resume')}
-        </button>
-      </div>
-    </div>;
-  }
   return <div class={cx('composer-wrap', center && 'center')}>
-    {!leadActions && !bare && (busyLine || canStop) && <div class="statusline">
-      {busyLine && <><i class={cx('dot', st.dot)} /><span class="truncate">{busyLine}</span></>}
-      {canStop && <button type="button" disabled={liveMode.on && chatLive.busy('agent:' + a.id)} class="btn sm" onClick={() => act.stopAgent(a.id)}>
-        <Icon name="square" size={11} />
-        {tx('ui.composer.stop_agent')}
-      </button>}
-    </div>}
     <div class={cx('composer', canAttach && over && 'drop')} style="position:relative" {...dropOn}>
       {canAttach && over && <div class="drop-note" aria-hidden="true"><Icon name="upload" size={16} />{tx('ui.composer.drop_to_attach')}</div>}
-      {(!leadActions || taskRefs) && picking && <ContextPicker s={s} agent={a} withFiles={fileRefs} onAdd={addCtx} onClose={() => setPicking(false)} />}
-      {(!leadActions || taskRefs) && ctx.length > 0 && <div class="ctx">
+      {(taskRefs) && picking && <ContextPicker s={s} agent={a} withFiles={fileRefs} onAdd={addCtx} onClose={() => setPicking(false)} />}
+      {(taskRefs) && ctx.length > 0 && <div class="ctx">
         {ctx.map((c) => <span class="chip" key={contextKey(c)}>
         <span class="mono">{(c as ContextItem).label || c}</span>
         <button type="button" aria-label={tx('ui.composer.remove_c', { c: String((c as ContextItem).label || c) })} onClick={() => setCtx(ctx.filter((x) => x !== c))}>
@@ -1609,17 +1329,17 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
       </div>}
       {canAttach && <Attachments files={files} onRemove={(id) => setFiles(files.filter((f) => f.id !== id))} onOriginal={(id) => patch(id, { useOriginal: !files.find((f) => f.id === id)!.useOriginal })} />}
       {canAttach && <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles((e.target as HTMLInputElement).files!); (e.target as HTMLInputElement).value = ''; }} />}
-      <label class="sr" for={'composer-' + agentId}>{leadActions ? tx('ui.composer.message') : tx('ui.composer.message_name_enter_sends_shift_and', { name: a.name })}</label>
-      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={leadActions ? tx('ui.composer.message') : tx('ui.composer.message_the_name', { name: a.name.toLowerCase() })} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={!leadActions && !live} />
+      <label class="sr" for={'composer-' + agentId}>{tx('ui.composer.message')}</label>
+      <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={tx('ui.composer.message')} value={draft} onInput={onInput} onKeyDown={onKey} onPaste={onPaste} disabled={false} />
       <div class="tools-row">
-        {(!leadActions || taskRefs) && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={pickLabel} data-tip={pickLabel} data-tip-side="top">
+        {(taskRefs) && <button type="button" class="pick" aria-expanded={picking} onClick={() => setPicking(!picking)} aria-label={pickLabel} data-tip={pickLabel} data-tip-side="top">
           <Icon name="at-sign" size={14} />
           <span class="not-narrow">{tx('ui.composer.context')}</span>
         </button>}
-        {!globalChat && <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions && !attach ? unavailable : () => fileIn.current?.click()}>
+        {!globalChat && <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={false} onClick={!attach ? unavailable : () => fileIn.current?.click()}>
           <Icon name="paperclip" size={14} />
         </button>}
-        {leadActions ? <>
+        {<>
           {choiceMenus}
           {voice}
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
@@ -1629,22 +1349,6 @@ export function Composer({ s, agentId, center, bare = false, leadActions, voice 
             disabled={!!account || (files.length ? !filesReady() : !canSubmitDraft)} onClick={() => send()}>
             <Icon name="arrow-up" size={15} />
           </button>
-        </> : <>
-        <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
-        <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
-        <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
-        <ContextMeter key={a.id} a={a} />
-        {voice}
-        {pending
-          ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
-            <Icon name="square" size={12} />
-          </button>
-          : bareStop && <button type="button" class="send stop" aria-label={tx('ui.composer.stop_agent')} data-tip={tx('ui.composer.stop_agent')} data-tip-side="left" onClick={() => act.stopAgent(a.id)}>
-              <Icon name="square" size={12} />
-            </button>}
-        {(showSendNow || (!pending && !bareStop)) && <button type="button" class="send" aria-label={tx('ui.composer.send')} disabled={!ready} onClick={() => send()}>
-          <Icon name="arrow-up" size={15} />
-        </button>}
         </>}
         {showSendNow && <button type="button" class="send" style="width:auto; margin-left:0; padding:0 6px; white-space:nowrap"
           disabled={!!account || !canSendNow} onClick={() => send(true)}>{tx('ui.composer.send_now')}</button>}

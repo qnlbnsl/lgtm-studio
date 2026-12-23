@@ -107,7 +107,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-fig .v b { font-size: var(--text-xl); font-weight: var(--weight-strong); line-height: 1.2; }
 .cc-fig .u { color: var(--color-muted); margin-left: 2px; }
 .cc-fig .d { display: inline-flex; align-items: center; gap: 3px; font-size: var(--text-sm); color: var(--color-muted); }
-.cc-split { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
 .cc-chart { display: grid; gap: 3px; margin-top: 4px; }
 .cc-bars { display: flex; align-items: flex-end; justify-content: space-between; height: 40px; border-bottom: 1px solid var(--color-line-strong); }
 .cc-bars > i { flex: 0 1 10px; min-width: 2px; background: var(--color-series-1); border-radius: 2px 2px 0 0; }
@@ -127,9 +126,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-shares .track { height: 6px; border-radius: 3px; background: var(--color-sunken); overflow: hidden; }
 .cc-shares .track > i { display: block; height: 100%; border-radius: 3px; background: var(--color-series-1); }
 .cc-shares b { text-align: right; font-weight: var(--weight-medium); }
-.cc-limits { display: grid; gap: 3px; border-top: 1px solid var(--color-line); padding-top: 6px; }
-.cc-limits > li.k { font-size: var(--text-xs); }
-.cc-limits > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-muted); }
 
 /* ---- the table of projects ---- */
 .cc-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -142,7 +138,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-table th:nth-child(3), .cc-table td:nth-child(3) { width: 104px; }
 .cc-table th:nth-child(4), .cc-table td:nth-child(4) { width: 30%; }
 .cc-table .meter > .progress { width: 48px; }
-.cc-now { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
 @container (max-width: 460px) {
   .cc-table, .cc-table tbody { display: block; }
@@ -154,7 +149,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 }
 
 /* ---- a repository that has no agent yet ---- */
-.rp-fill { overflow: hidden; display: flex; flex-direction: column; }
 
 .cc-rows > .cc-project { display: block; }
 .cc-project > .cc-row { flex-wrap: wrap; }
@@ -165,8 +159,6 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-activity .subject { min-width: 0; max-width: 32ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- a project's command center on a server: Home's grid, with "Edit" at the top right ---- */
-.cc-now { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
-.cc-now .link { flex: none; font-weight: var(--weight-medium); max-width: 100%; }
 .cc-small { font-size: var(--text-sm); }
 /* A list with a ceiling: the rows scroll inside the widget. A widget the owner gave a height fills it instead. */
 .cc-scroll { max-height: 216px; overflow-y: auto; overscroll-behavior: contain; }

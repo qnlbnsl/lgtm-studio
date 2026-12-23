@@ -9,7 +9,7 @@ import { Icon } from '../../lib';
 import * as act from '../../actions';
 import { questionFeedback } from '../../answer-feedback';
 import { t } from '../../texts';
-import { chosenParts, countedBy, productsOf, productsRequest, sampleAnswer, sharing, skipsProducts, type Product, type ProductsView } from './products-logic';
+import { chosenParts, countedBy, productsOf, productsRequest, sharing, skipsProducts, type Product, type ProductsView } from './products-logic';
 import { ProductsMap, useProductsGraph, type Placed } from './products-map';
 import '../../css/import-products.css';
 
@@ -75,7 +75,7 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
   const repo = s.repos.find((r) => r.id === project.repo);
   const parts = chosenParts(products, chosen);
   const architecture = project.importDiscovery?.find(part => part.part === 'architecture');
-  const graph = useProductsGraph(project.repo, [...held.keys()], !s.server.agentMode, architecture?.jobId ?? '', repo?.name ?? project.name);
+  const graph = useProductsGraph(project.repo, [...held.keys()], architecture?.jobId ?? '', repo?.name ?? project.name);
   const sharedAll = [...held.values()].filter((n) => n > 1).length;
   const settled = !view.open || feedback.submitted;
   const locked = !view.open || feedback.locked || sending;
@@ -89,14 +89,8 @@ function ProductQuestion({ s, project, next, view }: StepProps & { view: Product
     if (locked || !chosen.size) return;
     setSending(true); setFailed(false);
     let ok: boolean;
-    if (s.server.agentMode) {
-      const sent = act.answerQuestions(view.request.id, [{ options: [...chosen].sort((a, b) => a - b) }]);
-      ok = sent ? await sent.catch(() => false) : false;
-    } else {
-      const ids = request.options?.filter((_, i) => chosen.has(i)).map((option) => option.id);
-      act.answerRequest(request.id, null, sampleAnswer(products, chosen), { ids: ids ?? [] });
-      ok = true;
-    }
+    const sent = act.answerQuestions(view.request.id, [{ options: [...chosen].sort((a, b) => a - b) }]);
+    ok = sent ? await sent.catch(() => false) : false;
     if (!mounted.current || productsRequest(s, project)?.id !== request.id) return;
     setSending(false);
     if (ok) next(); else setFailed(true);

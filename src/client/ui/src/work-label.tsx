@@ -18,7 +18,7 @@ interface Assignment extends Work {
 export function heldTask(s: State, agent: Agent): Task | undefined {
   const held = s.tasks.filter((task) => task.project === agent.project && task.owner === agent.id &&
     (task.state === 'active' || task.state === 'blocked' || task.state === 'review'));
-  return held.find((task) => task.id === agent.assignmentTaskId || (!s.server.agentMode && task.label === agent.task))
+  return held.find((task) => task.id === agent.assignmentTaskId || false)
     ?? held.find((task) => task.state === 'active') ?? held.find((task) => task.state === 'blocked') ?? held[0];
 }
 

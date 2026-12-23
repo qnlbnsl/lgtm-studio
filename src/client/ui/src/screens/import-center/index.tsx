@@ -40,7 +40,7 @@ function productsDecision(s: State, project: Project) {
   const open = forms.find(r => r.status === 'open');
   if (open) {
     // An answer from either Products or Questions can be saved before the request watch catches up.
-    const scope = s.server.agentMode && captureSession();
+    const scope = captureSession();
     return scope && questionSubmission(scope, open.id)?.submitted ? 'answered' : 'pending';
   }
   if (saved?.answered || forms.some(r => r.status === 'answered')) return 'answered';
@@ -52,8 +52,7 @@ function productsDecision(s: State, project: Project) {
 // The Import step opens only after the owner has approved the confirmed scope.
 function scopeSettled(s: State, project: Project): boolean {
   // Sample mode has no lead or approval watch. Finish advances its local wizard.
-  if (!s.server.agentMode && project.importExtras) return true;
-  const phase = s.server.agentMode ? projectStage(project.id)?.phaseId : project.phase;
+  const phase = projectStage(project.id)?.phaseId;
   return !!phase && ['import', 'delivery', 'publishing', 'handover'].includes(phase);
 }
 
@@ -94,7 +93,7 @@ export function importNavigation(s: State, project: Project, requested: string |
   const next = () => { if (nextStep) open(nextStep); };
   // A deep link can arrive before either watch has sent its first snapshot.
   const scope = captureSession();
-  const ready = !s.server.agentMode || ((!workOffered() || stageLoaded(project.id))
+  const ready = ((!workOffered() || stageLoaded(project.id))
     && (!requestsOffered() || !!scope && requestRecordsReady(scope)));
   // A completed report and the lead's selection question are separate writes.
   // Keep a Products deep link while the decision is still unknown.
@@ -147,7 +146,7 @@ export function ImportTreeState({ s, project }: Pick<StepProps, 's' | 'project'>
 
 export function ImportCenter({ s, project, navigation }: { s: State; project: Project; navigation: Navigation }) {
   const { shown, next, nextStep, settled, skipped } = navigation;
-  const failures = usePreviewFailures(s.server.agentMode ? project.id : undefined)
+  const failures = usePreviewFailures(project.id)
     .filter(f => !f.sprintId || !s.sprints.some(sp => sp.id === f.sprintId && sp.phaseId === 'done'));
   const props: StepProps = { s, project, next };
   return <div class="ic" data-main>

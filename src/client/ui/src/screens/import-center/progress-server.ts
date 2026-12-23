@@ -53,7 +53,7 @@ function watchProgress(session: SessionScope, project: string, accept: (value: S
 }
 
 export function useServerProgress(s: State, project: Project): Scope & { ready: boolean } {
-  const live = s.server.agentMode && workOffered();
+  const live = workOffered();
   useBoard(s, live ? { projectId: project.id } : null);
   const scope = live ? captureSession() : null;
   const [got, setGot] = useState<Snapshot>();
@@ -62,7 +62,7 @@ export function useServerProgress(s: State, project: Project): Scope & { ready: 
   const current = got?.project === project.id && got.session === scope ? got : undefined;
   const { response, estimates = [] } = current ?? {};
   const settings = live ? projectSettings(project.id) : project;
-  const parts = live ? response?.parts ?? [] : project.sampleImportParts ?? [];
+  const parts = response?.parts ?? [];
   return { ready: !live || !!response, parts: parts.map(p => ({ ...p, testingStage: testingStages[p.testingStage],
     runState: p.runState ? TestRunState[p.runState]?.toLowerCase() : undefined, kind: kindOf(p.capability) })),
     emptyScreenSprintIds: response?.emptyScreenSprintIds, leftOut: response?.leftOut ?? [], estimates, ...decisionOf(settings) };

@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { ComponentChildren } from 'preact';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentState } from '@lgtm/api/agents';
-import { Icon, ago, cx, go, href, useNow } from './lib';
+import { Icon, ago, cx, href, useNow } from './lib';
 import { HARNESSES, USAGE_WARN_PERCENT, byId, routeForAgent } from './data';
 import * as act from './actions';
 import { Dialog, Empty, Menu, registerDialog, type MenuItem } from './ui';
@@ -142,10 +142,6 @@ export function agentsOf(s: State, scope: SessionScope | null, signInId: string)
   });
 }
 
-/** The name of a sign-in, when the website knows it. */
-export function signInName(list: readonly SignIn[], id: string | undefined): string | undefined {
-  return id ? list.find((x) => x.id === id)?.name : undefined;
-}
 
 function fail(scope: SessionScope, e: unknown): void {
   if (scope.isCurrent()) act.toast(reason(e), 'error');
@@ -1167,8 +1163,6 @@ export function workingAnywhere(s: State, rows: readonly SignIn[], harness: stri
   return s.machines.some((m) => workingOn(rows, harness, m.id) > 0);
 }
 
-/** Opens the Harnesses page at a sign-in. */
-export const openSignIn = (id: string): void => go('/harnesses?sign-in=' + id);
 
 // ---- a machine's details ---------------------------------------------------------------------------------
 /** How many sign-ins of a harness work on a machine, beside the harness on the machine's details. */

@@ -33,8 +33,6 @@ export const INPUT_LIMIT = 4096;
 export const GATHER_MS = 10;
 /** The sizes a terminal may have. */
 export const SIZE = { cols: [10, 500], rows: [5, 300] } as const;
-/** A name has 1 to 64 bytes. */
-export const NAME_LIMIT = 64;
 
 const clamp = (n: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, Math.round(n)));
 /** A size that the server accepts. */

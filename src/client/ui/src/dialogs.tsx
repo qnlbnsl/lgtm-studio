@@ -1,27 +1,23 @@
 import { modelOptions } from './model-options';
-import * as liveGit from './live/git';
-import { live, refuse } from './lib';
 // Dialogs that belong to no single screen: the quick switcher, New project,
 // the merge review, and provider sign-in.
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import { Icon, ago, cx, followed, go, store, update, useKey } from './lib';
+import { Icon, ago, cx, followed, go, store } from './lib';
 import {
-  usableSubscription, projectOf, repoOf, agentOf, teamOf, teamName, machineOf, subOf, byId, HARNESSES, openRequests, agentStatus, projectStatus, routeForAgent,
+  projectOf, repoOf, teamOf, teamName, byId, HARNESSES, agentStatus, projectStatus, routeForAgent,
   HARNESS_ORDER, PERMISSION_MODES, permissionModesOf, offeredLevel, stageWord,
 } from './data';
 import { homeTab } from './define';
 import * as act from './actions';
-import * as board from './live/board';
-import * as mocks from './live/mocks';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { RunnerState } from '@lgtm/api/runners';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
 import { verifiedOn } from './server/signins';
-import { realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
+import { realLeadChoiceOptions, resolveRealLeadChoice } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
-import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu, type MenuItem } from './ui';
+import { Dialog, registerDialog, Avatar, Menu, type MenuItem } from './ui';
 import { defaultFolderMachine, folderRejected } from './server/folders';
 import { usageOffered } from './server/usage';
 import {
@@ -34,14 +30,9 @@ import { useHarnessSettings } from './server/harness-settings';
 import * as server from './server/sync';
 import type { SessionScope } from './server/sync';
 import { currentPermissionSettings } from './server/requests';
-import type { Agent, DialogState, Id, Project, State } from './types';
-import type { GitFile, GitReview } from './screens/git';
+import type { Agent, DialogState, Project, State } from './types';
 import { t as tx } from './texts';
 
-// The sample's merge request and the live review share these fields. Only the live review has the heads.
-type ReviewView = Omit<GitReview, 'head' | 'baseHead'> & { head?: string; baseHead?: string };
-// A commit file of the sample: a record, or a [path, , { add, del }] row.
-type SampleFile = GitFile & { 0?: string; 2?: { add?: number; del?: number } };
 
 // ---- quick switcher ---------------------------------------------------------------
 // The real product ranks results with a small embedding model. The mock imitates it here,
@@ -85,24 +76,22 @@ export function searchScore(query: string, item: Pick<SearchItem, 'label' | 'tex
 function Switcher({ s }: { s: State }) {
   const [q, setQ] = useState(''); const [i, setI] = useState(0); const list = useRef<HTMLDivElement>(null);
   const [selectedTo, setSelectedTo] = useState<string>();
-  const repositoryMode = s.server.repositoryMode;
   const all: SwitcherItem[] = [];
-  const text = live.on ? mocks.searchText(s) : null;
   for (const r of s.repos) {
-    const missingRemote = live.on ? '' : s.server.repositoryMode && r.remoteOmitted ? '—' : tx('dialogs.switcher.no_remote');
+    const missingRemote = r.remoteOmitted ? '—' : tx('dialogs.switcher.no_remote');
     all.push({
       kind: 'Repository', label: r.name, sub: r.remote || missingRemote,
-      text: live.on ? text.repositories[r.id] : `${r.description || ''} ${r.remote || ''}`,
-      to: '/r/' + r.id, icon: 'folder-git-2', mono: true, wrapOrigin: repositoryMode && Boolean(r.remote),
+      text: `${r.description || ''} ${r.remote || ''}`,
+      to: '/r/' + r.id, icon: 'folder-git-2', mono: true, wrapOrigin: Boolean(r.remote),
     });
   }
   for (const p of s.projects.filter((x) => !x.archived)) {
     const st = projectStatus(s, p); const sp = s.sprints.filter((x) => x.project === p.id);
-    all.push({ kind: 'Project', label: p.name, sub: repoOf(s, p).name, text: live.on ? text.projects[p.id] : `${repoOf(s, p).name} ${p.goal || ''} ${p.branch || ''} ${sp.map((x) => x.name + ' ' + x.goal).join(' ')}`, note: st.tone === 'warn' ? st.word : stageWord(p.stage), tone: st.tone, to: `/p/${p.id}/${homeTab()}`, icon: 'kanban' });
+    all.push({ kind: 'Project', label: p.name, sub: repoOf(s, p).name, text: `${repoOf(s, p).name} ${p.goal || ''} ${p.branch || ''} ${sp.map((x) => x.name + ' ' + x.goal).join(' ')}`, note: st.tone === 'warn' ? st.word : stageWord(p.stage), tone: st.tone, to: `/p/${p.id}/${homeTab()}`, icon: 'kanban' });
   }
   for (const a of s.agents) {
     const p = projectOf(s, a.project); if (!p || p.archived) continue; const st = agentStatus(s, a); const t = a.team && teamOf(s, a.team);
-    all.push({ kind: 'Agent', label: a.name, sub: `${p.name}${t ? ' · ' + teamName(t) : ''}`, text: live.on ? text.agents[a.id] : `${a.role} ${t ? teamName(t) : ''} ${a.activity || ''} ${p.name} ${repoOf(s, p).name}`, boost: a.role === 'project-lead' ? 0.5 : 0, note: st.word, tone: st.tone, to: routeForAgent(s, a), agent: a });
+    all.push({ kind: 'Agent', label: a.name, sub: `${p.name}${t ? ' · ' + teamName(t) : ''}`, text: `${a.role} ${t ? teamName(t) : ''} ${a.activity || ''} ${p.name} ${repoOf(s, p).name}`, boost: a.role === 'project-lead' ? 0.5 : 0, note: st.word, tone: st.tone, to: routeForAgent(s, a), agent: a });
   }
   // A team is a result of its own, and it opens the team's page (issue 1551).
   for (const t of s.teams) {
@@ -110,13 +99,12 @@ function Switcher({ s }: { s: State }) {
     all.push({ kind: 'Team', label: teamName(t), sub: p.name, text: `${p.name} ${repoOf(s, p).name}`, to: `/p/${p.id}/team/${t.id}`, icon: 'users' });
   }
   // The pages are those that the sidebar links in this workspace, Usage and Workflows among them (issue 1551).
-  const usagePage = s.server.agentMode ? usageOffered() : !live.on;
-  const workflowsPage = live.on || !s.server.repositoryMode;
+  const usagePage = usageOffered();
   const pages: [string, string, string][] = [['/home', tx('dialogs.switcher.home'), 'house'], ['/projects', tx('dialogs.switcher.all_projects'), 'table-2'], ['/machines', tx('dialogs.switcher.machines'), 'server'], ['/harnesses', tx('dialogs.switcher.harnesses'), 'key-round'],
-    ...(usagePage ? [['/usage', tx('dialogs.switcher.usage'), 'gauge'] as [string, string, string]] : []), ...(workflowsPage ? [['/workflows', tx('dialogs.switcher.workflows'), 'workflow'] as [string, string, string]] : []),
+    ...(usagePage ? [['/usage', tx('dialogs.switcher.usage'), 'gauge'] as [string, string, string]] : []),
     ['/notifications', tx('dialogs.switcher.notifications'), 'smartphone'], ['/settings', tx('dialogs.switcher.service_settings'), 'settings']];
   for (const [to, label, icon] of pages) all.push({ kind: 'Page', label, sub: '', text: '', to, icon });
-  if (s.server.agentMode) for (const id of HARNESS_ORDER) {
+  for (const id of HARNESS_ORDER) {
     all.push({ kind: 'Page', label: HARNESSES[id]?.name ?? id, sub: '', text: tx('service.harnesses.harnesses'), to: `/harnesses?harness=${id}`, icon: 'key-round' });
   }
   const ql = q.trim();
@@ -124,25 +112,24 @@ function Switcher({ s }: { s: State }) {
     ? all.map((x): [number, SwitcherItem] => [searchScore(ql, x), x]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0] || KIND_ORDER[a[1].kind]! - KIND_ORDER[b[1].kind]!).map(([, x]) => x)
     : all.filter((x) => x.kind === 'Repository' || x.kind === 'Project' || (x.kind === 'Agent' && x.tone === 'warn'));
   const limit = 14;
-  const watchedIndex = repositoryMode ? found.findIndex((x) => x.to === selectedTo) : -1;
+  const watchedIndex = found.findIndex((x) => x.to === selectedTo);
   const shown = found.slice(0, limit);
   if (watchedIndex >= limit) shown[limit - 1] = found[watchedIndex]!;
-  const activeIndex = repositoryMode ? Math.max(0, Math.min(watchedIndex, limit - 1)) : i;
+  const activeIndex = Math.max(0, Math.min(watchedIndex, limit - 1));
   const active = shown[activeIndex];
-  const watchedActiveTo = repositoryMode ? active?.to : undefined;
-  const watchedRepos = repositoryMode ? s.repos : undefined;
+  const watchedActiveTo = active?.to;
+  const watchedRepos = s.repos;
   useLayoutEffect(() => {
-    if (repositoryMode && selectedTo !== watchedActiveTo) setSelectedTo(watchedActiveTo);
-  }, [repositoryMode, selectedTo, watchedActiveTo]);
+    if (selectedTo !== watchedActiveTo) setSelectedTo(watchedActiveTo);
+  }, [selectedTo, watchedActiveTo]);
   useEffect(() => setI(0), [q]);
   useEffect(() => { list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }); }, [activeIndex, watchedActiveTo, watchedRepos]);
   const search = (value: string) => {
-    if (repositoryMode && value !== q) setSelectedTo(undefined);
+    if (value !== q) setSelectedTo(undefined);
     setQ(value);
   };
   const select = (index: number) => {
-    if (repositoryMode) setSelectedTo(shown[index]?.to);
-    else setI(index);
+    setSelectedTo(shown[index]?.to);
   };
   // A pick is a link, also by the keyboard, so the view it opens offers Back (issue 1616).
   const pick = (x: SearchItem) => { act.closeDialog(); followed(); go(x.to); };
@@ -184,40 +171,12 @@ function Switcher({ s }: { s: State }) {
 registerDialog('switcher', Switcher);
 
 // ---- new project ------------------------------------------------------------------
-// A project starts from a goal, which is the first message to its project lead. The lead
-// names the project in its first turn, so the owner never has to invent a name.
-export interface SubscriptionTableProps { s: State; machine?: Id | null | undefined; value: Id | null | undefined; onPick: (id: Id) => void; name?: string }
-export function SubscriptionTable({ s, machine, value, onPick, name = 'lead-sub' }: SubscriptionTableProps) {
-  const rows = s.subscriptions.filter((x) => x.enabled);
-  return <div class="table-wrap">
-    <table class="table sub-table">
-      <thead><tr><th /><th>{tx('dialogs.subscription_table.harness')}</th><th>{tx('dialogs.subscription_table.subscription')}</th><th>{tx('dialogs.subscription_table.machine')}</th><th>{tx('dialogs.subscription_table.models')}</th></tr></thead>
-      <tbody>
-        {rows.map((x) => { const ok = usableSubscription(x) && (!machine || x.machine === machine); const h = HARNESSES[x.harness]!;
-      return <tr key={x.id} class={cx(ok && 'click', !ok && 'off')} aria-selected={value === x.id} onClick={() => ok && onPick(x.id)}>
-        <td style="width:28px">
-          <input type="radio" name={name} aria-label={`${h.name} · ${x.name}`} checked={value === x.id} disabled={!ok} onChange={() => onPick(x.id)} />
-        </td>
-        <td>{h.name}</td>
-        <td>
-          {x.name}
-          {x.signInKnown === false ? <> <span class="faint">{tx('dialogs.subscription_table.not_reported')}</span></> : !x.signedIn ? <> <span class="faint">{tx('dialogs.subscription_table.signed_out')}</span></> : x.usage ? <> <span class="faint num">{tx('dialogs.subscription_table.pct_used', { pct: x.usage.pct })}</span></> : ''}
-        </td>
-        <td class="muted">{machineOf(s, x.machine).name}</td>
-        <td class="muted wrap">{h.models.join(', ')}</td>
-      </tr>; })}
-      </tbody>
-    </table>
-  </div>;
-}
 interface DialogProps { s: State; d: DialogState }
 function NewProject({ s, d }: DialogProps) {
   // DialogHost keeps the component mounted when one dialog replaces another of the same type.
   const activation = useRef({ dialog: d, key: 0 });
   if (activation.current.dialog !== d) activation.current = { dialog: d, key: activation.current.key + 1 };
-  return s.server.agentMode
-    ? <RealNewProject key={activation.current.key} s={s} d={d} />
-    : <CompatibilityNewProject s={s} d={d} />;
+  return <RealNewProject key={activation.current.key} s={s} d={d} />;
 }
 
 // ---- new project with a real lead ---------------------------------------------------
@@ -712,86 +671,6 @@ function RealNewProject({ s, d }: DialogProps) {
   </Dialog>;
 }
 
-function CompatibilityNewProject({ s, d }: DialogProps) {
-  const repositoryMode = s.server.repositoryMode;
-  const [selectedMachine, setMachine] = useState<string>(() => repositoryMode
-    ? defaultFolderMachine(s.machines, d.machine) : live.on ? 'local' : d.machine || 'studio');
-  const [selectedRepo, setRepo] = useState<string>(d.repo || s.repos[0]?.id || '__new');
-  const [newRepo, setNewRepo] = useState<string>(d.newRepo ?? '');
-  const [goal, setGoal] = useState<string>(d.goal || '');
-  const [unavailable, setUnavailable] = useState(false);
-  const machine = repositoryMode && !byId(s.machines, selectedMachine)
-    ? defaultFolderMachine(s.machines, d.machine) : selectedMachine;
-  const repo = repositoryMode && selectedRepo !== '__new' && !byId(s.repos, selectedRepo)
-    ? s.repos[0]?.id ?? '__new' : selectedRepo;
-  useLayoutEffect(() => {
-    if (machine !== selectedMachine) setMachine(machine);
-    if (repo !== selectedRepo) setRepo(repo);
-  }, [machine, selectedMachine, repo, selectedRepo]);
-  const selection = useProjectLead(s, machine);
-  const creating = live.on && board.busy('create-project');
-  const m = byId(s.machines, machine); const r = byId(s.repos, repo);
-  const isNew = repo === '__new';
-  const hasRepo = isNew || !!r?.folders[machine];
-  const why = !m ? null : m.status !== 'online' ? tx('dialogs.compatibility_new_project.name_is_offline', { name: m.name }) : !hasRepo ? null : !goal.trim() ? tx('dialogs.compatibility_new_project.write_the_goal') : isNew && !newRepo.trim() ? tx('dialogs.compatibility_new_project.name_the_new_repository') : repositoryMode ? null : selection.why;
-  const blocked = m?.status !== 'online' || !!why || !hasRepo || creating;
-  const create = () => {
-    if (blocked) return;
-    if (repositoryMode) {
-      setUnavailable(true);
-      return;
-    }
-    if (!live.on) act.closeDialog();
-    act.createProject({ repo, goal: goal.trim(), machine, subscription: selection.lead?.account.accountId as Id, lead: selection.lead, newRepo: isNew ? newRepo.trim() : null });
-  };
-  return <Dialog title={tx('dialogs.compatibility_new_project.new_project')} size="new-project" onClose={act.closeDialog} onSubmit={create} foot={<>
-      {why && <span class="why" style={repositoryMode ? { overflowWrap: 'anywhere' } : undefined}>{why}</span>}
-      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.compatibility_new_project.cancel')}</button>
-      <button type="submit" class="btn primary" disabled={blocked} aria-busy={creating}>
-        {creating ? tx('dialogs.compatibility_new_project.creating') : tx('dialogs.compatibility_new_project.create_project')}
-      </button>
-    </>}>
-    <div class="field">
-      <label for="np-goal">{tx('dialogs.compatibility_new_project.goal')}</label>
-      <textarea id="np-goal" class="textarea" rows={3} value={goal} onInput={(e) => { setGoal(e.currentTarget.value); setUnavailable(false); }} autofocus onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); create(); } }} />
-    </div>
-    <div class="new-project-rows">
-      <div class="field new-project-row">
-        <label for="np-machine">{tx('dialogs.compatibility_new_project.run_on')}</label>
-        <select id="np-machine" class="select" value={machine} onChange={(e) => { setMachine(e.currentTarget.value); setUnavailable(false); }}>
-          {repositoryMode && !machine && <option value="" />}
-          {s.machines.filter((x) => !live.on || x.id === 'local').map((x) => <option value={x.id} disabled={x.status !== 'online'}>
-            {x.name}
-            {x.status !== 'online' ? (" " + tx('dialogs.compatibility_new_project.offline')) : x.here ? (" " + tx('dialogs.compatibility_new_project.this_computer')) : ''}
-          </option>)}
-        </select>
-      </div>
-      <div class="field new-project-row">
-        <label for="np-repo">{tx('dialogs.compatibility_new_project.repository')}</label>
-        <select id="np-repo" class="select" value={repo} onChange={(e) => { setRepo(e.currentTarget.value); setUnavailable(false); }}>
-          {s.repos.map((x) => <option value={x.id}>{x.name}{m && !x.folders[machine] ? (" " + tx('dialogs.compatibility_new_project.not_on_name', { name: m.name })) : ''}</option>)}
-          <option value="__new">{tx('dialogs.compatibility_new_project.new_repository')}</option>
-        </select>
-      </div>
-    </div>
-    {isNew && <div class="field new-project-row">
-      <label for="np-newrepo">{tx('dialogs.compatibility_new_project.new_repository_name')}</label>
-      <input id="np-newrepo" class="input" value={newRepo} onInput={(e) => { setNewRepo(e.currentTarget.value); setUnavailable(false); }} />
-    </div>}
-    {!hasRepo && r && m && <div class="callout warn" style={repositoryMode ? { minWidth: 0, overflowWrap: 'anywhere' } : undefined}>
-      <Icon name="triangle-alert" size={15} />
-      <span class="grow">{tx('dialogs.compatibility_new_project.name_is_not_on_name_2', { name: r.name, name_2: m.name })}</span>
-      <button type="button" class="btn sm" style={repositoryMode ? { maxWidth: '50%', height: 'auto', minHeight: 24, paddingBlock: 4, display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' } : undefined} onClick={() => {
-        const back = { type: 'new-project', machine, repo, goal, ...(repositoryMode ? { newRepo } : {}) };
-        act.openDialog({ type: 'add-repository', machine, repo, back });
-      }}>
-        {tx('dialogs.compatibility_new_project.add_to_name', { name: m.name })}
-      </button>
-    </div>}
-    {selection.fields}
-    {unavailable && <div role="alert"><Empty title={tx('dialogs.compatibility_new_project.projects_are_not_connected_to_this')} /></div>}
-  </Dialog>;
-}
 registerDialog('new-project', NewProject);
 
 // ---- the code of a project ----------------------------------------------------------
@@ -862,108 +741,5 @@ function ProjectCodeDialog({ s, d }: DialogProps) {
 registerDialog('project-code', ProjectCodeDialog);
 
 // ---- merge review -----------------------------------------------------------------
-function MergeReview({ s, d }: DialogProps) {
-  const r = (live.on && d.worktreeId ? s.worktrees.find((w) => w.id === d.worktreeId)?.review : byId(s.requests, d.requestId)) as ReviewView | undefined; if (!r) return null;
-  const ev = r.evidence; const ok = ev.tests.ok && ev.review.ok;
-  const docs = [['docs/reference/index.md', 212, 0], ['docs/reference/invoices.md', 148, 0], ['docs/reference/customers.md', 131, 0], ['scripts/build-reference.ts', 96, 12], ['docs/api/invoices.md', 0, 304], ['docs/api/customers.md', 0, 271], ['redirects.json', 37, 0]];
-  const wt = (s.worktrees || []).find((w) => w.project === r.project && w.branch === r.source);
-  // The sample's commit files are [path, add, del] rows or { path, add, del } records.
-  const seen = new Map<string, [string, number, number]>();
-  for (const c of wt?.commits || []) for (const f of (c.files || []) as SampleFile[]) { const k = f.path || f[0]!; const o = seen.get(k) || [k, 0, 0] as [string, number, number]; o[1] += f.add ?? f[2]?.add ?? 0; o[2] += f.del ?? f[2]?.del ?? 0; seen.set(k, o); }
-  const files = live.on ? (r.files || []).map((f) => [f.path, '', '']) : r.project === 'apiref' || !seen.size ? (r.project === 'apiref' ? docs : []) : [...seen.values()].slice(0, 8);
-  const subjects = (wt?.commits || []).slice(0, Math.max(1, ev.commits)).map((k) => k.subject);
-  const first = live.on ? { title: r.prTitle || '', body: r.body || '' } : act.pullRequestText(subjects.length ? subjects : [r.title], ev);
-  const [title, setTitle] = useState(first.title); const [body, setBody] = useState(first.body); const [writing, setWriting] = useState(false);
-  const regen = () => { if (live.on) return refuse(); setWriting(true); setTimeout(() => { const t = act.pullRequestText(subjects.length ? subjects : [r.title], ev); setTitle(t.title); setBody(t.body); setWriting(false); }, 900); };
-  const over = title.length > act.PR_TITLE_LIMIT;
-  const approval = { head: r.head!, baseHead: r.baseHead!, decision: ok ? 'approve' : 'approve_without_evidence' };
-  const merge = () => { if (live.on) return liveGit.answerReview(r.id, 'merge', undefined, approval); if (over || !title.trim()) return; act.closeDialog(); act.answerRequest(r.id, 'merge'); };
-  return <Dialog title={r.title} size="wide" onClose={act.closeDialog} foot={<>
-      <span class="why">{tx('dialogs.merge_review.only_you_can_merge_into_target', { target: r.target })}</span>
-      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.merge_review.cancel')}</button>
-      <button type="button" class={cx('btn', ok && 'primary')} disabled={live.on ? liveGit.busy('git') || r.status !== 'open' : over || !title.trim()} onClick={merge}>
-        {live.on && liveGit.busy('git') ? tx('dialogs.merge_review.merging') : ok ? tx('dialogs.merge_review.approve_and_merge') : tx('dialogs.merge_review.approve_without_evidence')}
-      </button>
-    </>}>
-    <p class="mg-brief">{r.brief || r.body}</p>
-    {r.notice && <p class="mg-notice">{<>{tx('dialogs.merge_review.user_visible_change', { b: (children) => <b>{children}</b> })}{" "}</>}{r.notice}</p>}
-    {r.delivery && <p class="mg-brief">
-      {r.delivery.mode === 'github' ? <>
-      {tx('dialogs.merge_review.github_pull_request_a_state', { a: <a class="link" href={r.delivery.url} target="_blank" rel="noopener noreferrer">#{r.delivery.number}</a>, state: r.delivery.state })}
-    </> : r.delivery.reason}
-    </p>}
-    {r.localSync && <p class="mg-brief">{r.localSync}</p>}
-    <div class="pr-text">
-      <div class="field">
-        <div class="row">
-          <label for="pr-title" class="grow">{tx('dialogs.merge_review.pull_request_title')}</label>
-          <span class={cx('num pr-count', over && 'error-text')} aria-live="polite">{title.length} / {act.PR_TITLE_LIMIT}</span>
-          <button type="button" class="btn sm ghost" disabled={writing} data-tip={live.on ? null : s.settings.gitModel ? tx('dialogs.merge_review.writes_the_title_and_description_with', { git_model: s.settings.gitModel }) : tx('dialogs.merge_review.writes_the_title_and_description_with_2')} onClick={regen}>
-            <Icon name={writing ? 'loader-circle' : 'sparkles'} size={13} class={writing ? 'spin' : ''} />
-            {tx('dialogs.merge_review.generate')}
-          </button>
-        </div>
-        <input id="pr-title" class={cx('input', over && 'invalid')} value={title} disabled={writing} onInput={(e) => live.on ? refuse() : setTitle((e.target as HTMLInputElement).value)} />
-        {over && <span class="error" role="alert">{tx('dialogs.merge_review.keep_the_title_to_pr_title', { pr_title_limit: act.PR_TITLE_LIMIT })}</span>}
-      </div>
-      <div class="field">
-        <label for="pr-body">{tx('dialogs.merge_review.description')}</label>
-        <textarea id="pr-body" class="textarea mono" rows={7} value={body} disabled={writing} onInput={(e) => live.on ? refuse() : setBody((e.target as HTMLTextAreaElement).value)} />
-      </div>
-    </div>
-    <MergeFacts s={s} r={r} />
-    {live.on && r.truncated && <p role="alert">{tx('dialogs.merge_review.the_comparison_is_truncated')}</p>}
-    <div>
-      <div class="section-head">
-        <h3>{tx('dialogs.merge_review.files_changed', { files: ev.files })}</h3>
-        <span class="grow" />
-        <a class="link" href={`#/p/${r.project}/git`} onClick={act.closeDialog}>{tx('dialogs.merge_review.open_every_diff_in_git')}</a>
-      </div>
-      <table class="table">
-        <tbody>
-          {files.map(([f, add, del]: (string | number)[]) => <tr>
-        <td class="mono truncate">{f}</td>
-        <td class="num success-text">{add === '' ? '' : '+' + add}</td>
-        <td class="num error-text">{del === '' ? '' : '−' + del}</td>
-      </tr>)}
-          {ev.files > files.length && <tr><td class="muted">{files.length ? (tx('dialogs.merge_review.and') + " ") : ''}{ev.files - files.length}{files.length ? (" " + tx('dialogs.merge_review.more')) : (" " + tx('dialogs.merge_review.files'))}</td><td /><td /></tr>}
-        </tbody>
-      </table>
-    </div>
-  </Dialog>;
-}
-registerDialog('merge-review', MergeReview);
 
 // ---- provider sign-in: the harness's own login, in a terminal on the right machine ---
-function SignIn({ s, d }: DialogProps) {
-  const sub = subOf(s, d.subscription)!; const m = machineOf(s, sub.machine); const h = HARNESSES[sub.harness]!;
-  const [step, setStep] = useState(0);
-  const cmd = sub.harness === 'codex' ? 'codex login' : 'claude /login';
-  useEffect(() => {
-    if (step !== 1) return;
-    const timer = act.sampleLater(() => { if (s.dialog === d) setStep(2); }, 1800);
-    return () => clearTimeout(timer);
-  }, [step, s, d]);
-  const done = () => {
-    if (store.state !== s || s.dialog !== d) return;
-    update((st) => { const x = subOf(st, sub.id)!; x.signInKnown = true; x.signedIn = true; x.usage = x.usage || { pct: 3, resetsAt: Date.now() + 6 * 864e5 }; });
-    act.closeDialog(); act.toast(tx('dialogs.sign_in.signed_in_to_name_2_on', { name: h.name, name_2: sub.name, name_3: m.name }));
-    if (d.then) act.answerRequest(d.then, 'resume');
-  };
-  return <Dialog title={tx('dialogs.sign_in.sign_in_to_name_2', { name: h.name, name_2: sub.name })} onClose={act.closeDialog} foot={<>
-      <span class="why">{tx('dialogs.sign_in.the_sign_in_runs_on_name', { name: m.name })}</span>
-      <button type="button" class="btn" onClick={act.closeDialog}>{tx('dialogs.sign_in.cancel')}</button>
-      {step < 2 ? <button type="button" class="btn primary" disabled={step === 1} onClick={() => setStep(1)}>
-        {step === 1 ? tx('dialogs.sign_in.waiting_for_the_browser') : tx('dialogs.sign_in.open_the_sign_in_link')}
-      </button> : <button type="button" class="btn primary" onClick={done}>{tx('dialogs.sign_in.done')}</button>}
-    </>}>
-    <pre class="code" style="background:var(--color-term-bg);color:var(--color-term-text);min-height:150px;white-space:pre-wrap">
-      {`you@${m.name.toLowerCase()} ~ $ ${cmd}\n`}
-      {tx('dialogs.sign_in.open_this_link_in_a_browser')}
-      <span style="color:var(--color-term-amber)">{tx('dialogs.sign_in.qtrx_7h2m')}</span>
-      {step >= 1 ? ("\n\n" + tx('dialogs.sign_in.waiting_for_the_browser_2')) : ''}
-      {step >= 2 ? <>{<>{tx('dialogs.sign_in.signed_in_as_owner_example_com', { span: (children) => <span style="color:var(--color-term-green)">{children}</span>, name: m.name.toLowerCase() })}{" "}</>}</> : ''}
-    </pre>
-  </Dialog>;
-}
-registerDialog('signin', SignIn);

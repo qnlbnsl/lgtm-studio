@@ -65,7 +65,7 @@ export function useCollection(s: State, view: View, scope: ScopeLike): Collectio
   const runSession = repos.length && actionsOffered() ? captureSession() : null;
   const { runs, ready } = useCombinedRuns(runSession, repos);
   const usage = useUsage(s, view, scope);
-  const board = (view.from === 'sprints' || view.from === 'tasks') && s.server.agentMode && workOffered() ? captureSession() : null;
+  const board = (view.from === 'sprints' || view.from === 'tasks') && workOffered() ? captureSession() : null;
   const ids = board ? s.projects.filter(p => !p.archived && included(p.repo)).map(p => p.id) : [];
   useEffect(() => {
     if (!board) return;

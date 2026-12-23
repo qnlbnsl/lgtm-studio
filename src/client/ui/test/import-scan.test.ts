@@ -46,7 +46,7 @@ it('shows only the assigned preview and historical map, even while a newer scan 
   vi.spyOn(architecture, 'watchArchitecture').mockImplementation((_, __, receive) => { send = receive; return () => {}; });
   const paths = ['web'];
   function MapStep({ jobId }: { jobId: string }) {
-    const graph = useProductsGraph('repo', paths, false, jobId, 'Shop');
+    const graph = useProductsGraph('repo', paths, jobId, 'Shop');
     return h(ProductsMap, { graph, paths });
   }
   render(h(MapStep, { jobId: 'mine' }), root);
@@ -85,12 +85,12 @@ it('only announces basic completion in Extras once the map and scouts are finish
 
 it('a tests-only update follows its scouts and never waits for an unrequested map', () => {
   const s = emptyState() as State;
-  s.server.agentMode = true;
   const project = { id: 'p', name: 'Shop', repo: 'r', importDiscovery: [
     { part: 'products', state: 'reported' }, { part: 'dependencies', state: 'reused' }, { part: 'tests', state: 'working' },
   ] } as Project;
-  s.requests.push({ id: 'q', project: 'p', kind: 'question', importChoice: 'products', status: 'open',
-    options: [{ id: 'web', label: 'Web', paths: ['apps/web'] }] } as State['requests'][number]);
+  s.requests.push({ id: 'q', project: 'p', kind: 'question', status: 'open',
+    record: { body: { case: 'question', value: { importChoice: 'products', suggestedOptions: [], questions: [{ header: 'Products',
+      options: [{ label: 'Web', description: '', componentPaths: ['apps/web'] }] }] } } } } as unknown as State['requests'][number]);
   const props = { s, project, next: () => {} };
   render(h(ProductsStep, props), root);
   expect(root.textContent).toContain('Web');
@@ -114,7 +114,6 @@ it('a tests-only update follows its scouts and never waits for an unrequested ma
 
 it('saves the same mixed Extras grid after a group edit, a panel edit and regrouping', async () => {
   const s = emptyState() as State;
-  s.server.agentMode = true;
   const project = { id: 'p', repo: 'r', importDiscovery: [] } as Project;
   document.body.append(root);
   const cells = [

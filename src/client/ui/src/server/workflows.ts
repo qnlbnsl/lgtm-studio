@@ -124,14 +124,6 @@ export const GATES = ['end_result_agreed', 'tasks_done', 'review_closed', 'fix_u
 /** The lead of a phase: the project lead for a phase of the project, the team lead for a phase of a sprint. */
 export const leadOf = (phase: WorkflowPhase): AgentRole => phase.scope === PhaseScope.PROJECT ? AgentRole.PROJECT_LEAD : AgentRole.TEAM_LEAD;
 
-/**
- * The blocks of a phase as the server runs them. A phase without blocks is one block: the phase's identifier, name and
- * steps, done by its lead. The block of such a phase is `implicit`.
- */
-export function blocksOf(phase: WorkflowPhase): (WorkflowBlock & { implicit?: boolean })[] {
-  if (phase.blocks.length) return phase.blocks;
-  return [{ ...create(WorkflowBlockSchema, { id: phase.id, name: phase.name, role: leadOf(phase), steps: phase.steps }), implicit: true }];
-}
 
 /** A new identifier of the form of a phase's: a lower-case letter, then letters, digits, dashes or underscores. */
 export function newId(prefix: 'phase' | 'block', taken: Set<string>): string {

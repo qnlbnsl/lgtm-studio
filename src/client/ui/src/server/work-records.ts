@@ -120,14 +120,14 @@ function closeBoard(board: Board): void {
 
 /** Keeps a board open while the screen that calls it is shown. A sample workspace opens nothing. */
 export function useBoard(s: State, target: BoardTarget | null): void {
-  const scope = s.server.agentMode ? captureSession() : null;
+  const scope = captureSession();
   const key = target ? boardKey(target) : '';
   useEffect(() => (scope && target ? openBoard(scope, target) : undefined), [scope, key]);
 }
 
 /** Keep retry decisions visible away from the import, sharing any existing watchers. */
 export function useImportBoards(s: State): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   const ids = s.projects.filter(p => p.kind === 'import' && !p.archived && !p.archiving && projectStage(p.id)?.phaseId === 'import').map(p => p.id);
   useEffect(() => {
     if (!scope || !ids.length) return;
@@ -461,7 +461,7 @@ function closeRoom(room: Room): void {
 
 /** Keeps the Message board of a project open while the screen that calls it is shown. A sample workspace opens nothing. */
 export function useMessages(s: State, projectId: Id | null): void {
-  const scope = s.server.agentMode ? captureSession() : null;
+  const scope = captureSession();
   useEffect(() => (scope && projectId ? openMessages(scope, projectId) : undefined), [scope, projectId]);
 }
 
@@ -675,19 +675,7 @@ export function markChannelRead(channelId: Id): void {
     });
 }
 
-/** A task or a statement of the end result that a message names. */
-export type MessageRef = { taskId: Id; statementNumber?: undefined } | { statementNumber: number; taskId?: undefined };
 
-/** Sends the owner's message to an agent with the tasks and statements that it names. */
-export function sendWithReferences(agentId: Id, text: string, refs: MessageRef[]): Promise<boolean> {
-  const body = {
-    agentId, text, references: refs.map((r) => ({
-      target: r.taskId !== undefined ? { case: 'taskId' as const, value: r.taskId } : { case: 'statementNumber' as const, value: r.statementNumber },
-    })),
-  };
-  return act('send:' + agentId, (_, scope, options, request) => scope.clients.agents.sendMessage(request, options),
-    { procedure: 'SendMessage', body }).then((reply) => !!reply);
-}
 
 // ---- the end result ----------------------------------------------------------------------
 // The shell, the project and its owner decisions use one snapshot and one ordered stream.
@@ -703,7 +691,7 @@ export const workOffered = (): boolean => offers(WorkService.typeName);
 
 /** Keeps the stage of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
 export function useStage(s: State, projectId: Id | null): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openStage(scope, projectId) : undefined), [scope, projectId]);
 }
 
@@ -774,7 +762,7 @@ function closeEveryStage(watch: EveryStageWatch): void {
  * project, which names its phases. A sample workspace, or a server without the service, opens nothing.
  */
 export function useEveryStage(s: State, projectIds: readonly Id[] = []): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope ? openEveryStage(scope) : undefined), [scope]);
   const key = projectIds.join(' ');
   useEffect(() => {
@@ -1025,7 +1013,7 @@ function closeTeams(watch: TeamWatch): void {
 
 /** Keeps the teams of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
 export function useTeams(s: State, projectId: Id | null): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openTeams(scope, projectId) : undefined), [scope, projectId]);
 }
 
@@ -1048,7 +1036,7 @@ export const wireTeam = (projectId: Id, teamId: Id): WireTeam | undefined => tea
  * team through the store names it: the Board, a sprint's page, the End result and the tree.
  */
 export function useWorkspaceTeams(s: State): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   const key = s.projects.filter((p) => !p.archived).map((p) => p.id).sort().join('\n');
   useEffect(() => {
     if (!scope || !key) return undefined;
@@ -1131,7 +1119,7 @@ function closeReviews(watch: ReviewWatch): void {
 
 /** Keeps the review series of a project open while the screen that calls it is shown. A sample workspace, or a server without the service, opens nothing. */
 export function useReviews(s: State, projectId: Id | null): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   useEffect(() => (scope && projectId ? openReviews(scope, projectId) : undefined), [scope, projectId]);
 }
 
@@ -1140,7 +1128,7 @@ export function useReviews(s: State, projectId: Id | null): void {
  * whose review waits for the owner also keeps its sprints open, so the bell names the sprint.
  */
 export function useReviewBell(s: State): void {
-  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const scope = workOffered() ? captureSession() : null;
   const ids = s.projects.filter((p) => !p.archived).map((p) => p.id).sort();
   const key = ids.join('\n');
   useEffect(() => {

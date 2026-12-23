@@ -108,7 +108,7 @@ export type StartState = ReturnType<typeof useStartState>;
 export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | 'other') {
   const checkout = useCheckout(s, repo);
   const { agent, folder } = checkout;
-  const real = s.server.repositoryMode && s.server.agentMode && filesOffered();
+  const real = filesOffered();
   const projects = real ? s.projects.filter(p => p.repo === repo.id && p.kind === 'import' && !p.archived) : [];
   const imports = projects.map(p => [p.id, p.importRequestId, p.importStatus, projectStage(p.id)?.phaseId]);
   const revision = JSON.stringify([epochs.get(repo.id), folder?.id, agent?.id, agent && AGENT_BUSY.includes(agent.state), imports]);
@@ -122,10 +122,7 @@ export function useStartState(s: State, repo: Repo, page: 'center' | 'setup' | '
   const full = useInventory(needsFull ? folder?.id ?? '' : '', false, revision);
   const scan = { ...(needsFull ? full : quick), refresh: () => rescan(repo.id) };
   let view: StartView;
-  if (!s.server.repositoryMode) {
-    const sample = repo.sampleImport ?? { state: 'imported' as const };
-    view = sample.state === 'importing' ? { kind: 'importing', project: sample.project ?? '' } : { kind: sample.state };
-  } else if (!real || !folder) view = { kind: 'none' };
+  if (!real || !folder) view = { kind: 'none' };
   else view = startView(scan);
   // A scan describes the instant it ran. A watched agent can already have finished that turn.
   const busyAgent = (scanned = scan.data?.agentState) => {

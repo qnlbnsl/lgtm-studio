@@ -3,7 +3,6 @@ import { useState } from 'preact/hooks';
 import { HARNESSES } from '../data';
 import { href, Icon } from '../lib';
 import { actionOptions, requestKey } from '../server/agent-actions';
-import { SAMPLE } from '../server/address';
 import { downloadSetup, readSetup, type SetupFile } from '../server/portable-setup';
 import { serviceSettings, settingsOffered } from '../server/settings';
 import { captureSession, currentRepositorySnapshot, expireSession, type SessionScope } from '../server/sync';
@@ -38,7 +37,7 @@ export function PortableBackup() {
   const [error, setError] = useState<{ message: string; revision?: bigint }>();
   const [notice, setNotice] = useState('');
   const scope = captureSession();
-  if (!scope || scope.url === SAMPLE || !settingsOffered()) return <p>{t('backup.unavailable')}</p>;
+  if (!scope || !settingsOffered()) return <p>{t('backup.unavailable')}</p>;
   const current = serviceSettings()?.settings;
   const checklist = current?.setupChecklist;
   const localRepos = currentRepositorySnapshot()?.repos;

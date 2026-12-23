@@ -1,11 +1,9 @@
-import * as liveGit from '../live/git';
 import { copyText } from '../secure-context';
-import { live, refuse } from '../lib';
 // The project's Git tab: worktrees, changes, diffs, commits, history, conflicts and integration.
 // Standalone mode uses sample data. Live actions run through the authenticated engine.
-import { useState, useEffect, useMemo } from 'preact/hooks';
-import { Icon, cx, update, ago, useNow, persist, remember, useMedia, href, swap, useRoute, MIN, HOUR, DAY } from '../lib';
-import { byId, agentOf, leadOf, teamOf, teamName, machineOf, placePath, isMain } from '../data';
+import { useState, useEffect } from 'preact/hooks';
+import { Icon, cx, update, ago, useNow, persist, remember, useMedia, href, swap, useRoute } from '../lib';
+import { byId, agentOf, teamOf, teamName, machineOf, placePath } from '../data';
 import * as act from '../actions';
 import { Avatar, Back, OwnerAvatar, Menu, Empty, ListResizer, Dialog, MergeFacts, registerDialog } from '../ui';
 import type { ComponentChildren } from 'preact';
@@ -20,7 +18,6 @@ import { approveMerge } from '../server/repositories';
 import { generateCommitMessage, serviceSettings, settingsOffered } from '../server/settings';
 
 // ---- the Git records --------------------------------------------------------------
-// The sample seeds these records, and the live website writes the same shapes from the engine.
 // Fields marked live only are read only when the page is connected.
 export interface GitLine { t: 'add' | 'del' | 'ctx'; o?: number | undefined; n?: number | undefined; text: string }
 export interface Hunk { oldStart: number; newStart: number; oldCount?: number; newCount?: number; label: string; lines: GitLine[] }
@@ -79,7 +76,7 @@ export interface Worktree {
   parentId?: Id | null; head?: string; mergeHead?: string | null; review?: GitReview; reviewLoaded?: boolean;
   ready?: boolean; truncated?: boolean; historyTruncated?: boolean; gitError?: string | null;
   /** On a server: the checkout's key, its machine's name, its state and its history. */
-  serverKey?: string; machineName?: string; offline?: boolean; busy?: boolean; readOnly?: boolean;
+  serverKey: string; machineName?: string; offline?: boolean; busy?: boolean; readOnly?: boolean;
   historyLoaded?: boolean; historyReading?: boolean; moreHistory?: boolean; historyError?: string; statusReads?: number;
 }
 export type GitTabName = 'changes' | 'history' | 'conflicts';
@@ -89,393 +86,14 @@ export type GitUi = Record<Id, GitView>;
 type DiffMode = 'unified' | 'split';
 
 // ---- sample diffs ---------------------------------------------------------------
-// Written in unified form. A header reads "@@ -old +new @@ label"; the counts are worked out.
-const DIFFS = {
-  sidebar: `@@ -1 +1 @@
- import { useState } from 'react';
--import { NavRail } from './NavRail';
-+import { Rail } from './Rail';
-+import { useAttention } from './useAttention';
- import { ProjectTree } from './ProjectTree';
- import type { Project } from '@lgtm/api';
-
-@@ -18 +19 @@ export function Sidebar({ projects, current }: SidebarProps) {
-   const [folded, setFolded] = useState(readFolded);
--  const waiting = projects.filter((p) => p.requests.length > 0).length;
-+  const attention = useAttention(projects);
-
-   const toggle = () => {
-     setFolded((f) => {
-       writeFolded(!f);
-       return !f;
-     });
-   };
-
--  if (folded) return <NavRail projects={projects} onOpen={toggle} />;
-+  if (folded) {
-+    return <Rail projects={projects} attention={attention} onOpen={toggle} />;
-+  }
-
-   return (
-     <aside className="sidebar" aria-label="Projects">
-@@ -44 +48 @@ export function Sidebar({ projects, current }: SidebarProps) {
-       <header className="sidebar-head">
-         <Brand />
--        {waiting > 0 && <span className="count">{waiting}</span>}
-+        {attention.total > 0 && (
-+          <span className="count" aria-label={attention.label}>
-+            {attention.total}
-+          </span>
-+        )}
-         <button type="button" className="icon-btn" aria-label="Fold the sidebar" onClick={toggle}>
-           <PanelLeft size={16} />
-         </button>
-       </header>
--      <ProjectTree projects={projects} current={current} />
-+      <ProjectTree projects={projects} current={current} counts={attention.byProject} />
-     </aside>
-   );
- }`,
-  sidebarCss: `@@ -12 +12 @@ .sidebar {
-   display: flex;
-   flex-direction: column;
-   width: var(--sidebar-width, 264px);
-+  min-width: 0;
-   background: var(--color-sidebar);
-   border-right: 1px solid var(--color-line);
- }
-@@ -31 +32 @@ .sidebar-head {
--.sidebar.folded { width: 56px; }
--.sidebar.folded .label { display: none; }
-+.rail {
-+  display: grid;
-+  grid-auto-rows: var(--row);
-+  justify-items: center;
-+  width: 48px;
-+  padding-block: var(--space-2);
-+}
-+.rail .pip {
-+  position: absolute;
-+  inset: 4px 4px auto auto;
-+  width: 7px;
-+  height: 7px;
-+  border-radius: 50%;
-+  background: var(--color-warn);
-+}`,
-  useAttention: `@@ -0 +1 @@
-+import { useMemo } from 'react';
-+import type { Project } from '@lgtm/api';
-+
-+export interface Attention {
-+  total: number;
-+  label: string;
-+  byProject: Record<string, number>;
-+}
-+
-+// Counts every open request once, under the project that owns it.
-+export function useAttention(projects: readonly Project[]): Attention {
-+  return useMemo(() => {
-+    const byProject: Record<string, number> = {};
-+    let total = 0;
-+    for (const project of projects) {
-+      const open = project.requests.filter((r) => r.status === 'open').length;
-+      byProject[project.id] = open;
-+      total += open;
-+    }
-+    const label = total === 1 ? '1 request needs you' : total + ' requests need you';
-+    return { total, label, byProject };
-+  }, [projects]);
-+}`,
-  rail: `@@ -1 +1 @@
- import type { Project } from '@lgtm/api';
-+import type { Attention } from './useAttention';
-
--interface NavRailProps {
-+interface RailProps {
-   projects: readonly Project[];
-+  attention: Attention;
-   onOpen: () => void;
- }
-
--export function NavRail({ projects, onOpen }: NavRailProps) {
-+export function Rail({ projects, attention, onOpen }: RailProps) {
-   return (
--    <nav className="sidebar folded">
-+    <nav className="rail" aria-label="Projects">
-       <button type="button" className="icon-btn" aria-label="Open the sidebar" onClick={onOpen}>`,
-  legacy: `@@ -1 +0 @@
--// Kept for the old two-column layout. Nothing imports it since the navigation foundation.
--export const LEGACY_NAV = [
--  { id: 'threads', label: 'Threads' },
--  { id: 'board', label: 'Board' },
--  { id: 'roster', label: 'Roster' },
--] as const;
--
--export type LegacyNavId = (typeof LEGACY_NAV)[number]['id'];`,
-  sidebarTest: `@@ -22 +22 @@ describe('Sidebar', () => {
-     expect(screen.getByRole('navigation', { name: 'Projects' })).toBeVisible();
-   });
-
-+  it('counts a request once when two agents share a project', () => {
-+    render(<Sidebar projects={[withRequests('console', 3)]} current="console" />);
-+    expect(screen.getByLabelText('3 requests need you')).toHaveTextContent('3');
-+  });
-+
-   it('folds into a rail and remembers it', async () => {
-     const user = userEvent.setup();
-     render(<Sidebar projects={projects} current="console" />);
--    await user.click(screen.getByRole('button', { name: 'Fold' }));
-+    await user.click(screen.getByRole('button', { name: 'Fold the sidebar' }));
-     expect(localStorage.getItem('sidebar.folded')).toBe('true');
-   });`,
-  bell: `@@ -9 +9 @@ export function Bell({ requests }: BellProps) {
-   const open = requests.filter((r) => r.status === 'open');
--  const count = open.length + requests.filter((r) => r.kind === 'failed').length;
-+  // An errored start is already an open request. Counting it again doubled the bell.
-+  const count = open.length;
-   return (
-     <button type="button" className="bell" aria-label={label(count)}>`,
-  thread: `@@ -40 +40 @@ export function Thread({ agent, messages }: ThreadProps) {
-   const end = useRef<HTMLDivElement>(null);
-+  const pinned = usePinnedToEnd(end);
-
-   useEffect(() => {
--    end.current?.scrollIntoView();
--  }, [messages.length]);
-+    if (pinned) end.current?.scrollIntoView({ block: 'end' });
-+  }, [messages.length, pinned]);`,
-  reconnect: `@@ -14 +14 @@ it('reconnects after the socket drops', async () => {
-   const client = connect(server.url);
-   server.dropAll();
--  await sleep(250);
--  expect(client.status).toBe('live');
-+  await waitFor(() => expect(client.status).toBe('live'), { timeout: 2000 });
-   client.close();
- });`,
-};
 
 // ---- parsing ---------------------------------------------------------------------
-function parseDiff(text: string): Hunk[] {
-  const hunks: Hunk[] = []; let h: Hunk | null = null; let o = 0; let n = 0;
-  for (const raw of text.split('\n')) {
-    const m = /^@@ -(\d+) \+(\d+) @@ ?(.*)$/.exec(raw);
-    if (m) { o = +m[1]; n = +m[2]; h = { oldStart: o, newStart: n, label: m[3], lines: [] }; hunks.push(h); continue; }
-    if (!h) continue;
-    const t = raw[0] === '+' ? 'add' : raw[0] === '-' ? 'del' : 'ctx'; const text2 = raw.slice(1);
-    if (t === 'add') h.lines.push({ t, n: n++, text: text2 });
-    else if (t === 'del') h.lines.push({ t, o: o++, text: text2 });
-    else h.lines.push({ t, o: o++, n: n++, text: text2 });
-  }
-  for (const k of hunks) {
-    k.oldCount = k.lines.filter((l) => l.t !== 'add').length; k.newCount = k.lines.filter((l) => l.t !== 'del').length;
-  }
-  return hunks;
-}
-const count = (hunks: Hunk[], t: GitLine['t']) => hunks.reduce((a, k) => a + k.lines.filter((l) => l.t === t).length, 0);
-
-// Believable filler for files that have no hand-written diff.
-const POOL: Record<string, string[]> = {
-  ts: ['const next = queue.shift();', 'if (!next) return;', 'await store.append(event);', 'return { ok: true, value };', 'export function resolve(id: string) {', '}', 'const key = id + ":" + revision;', 'for (const item of items) visit(item);', 'throw new NotFound(id);', 'log.debug("resolved", { id });'],
-  css: ['display: flex;', 'gap: var(--space-2);', 'min-width: 0;', 'color: var(--color-muted);', 'border-radius: var(--radius-sm);', 'padding: 0 var(--inset);', '}', '.row:hover { background: var(--color-raised); }'],
-  md: ['Each request names the agent that raised it.', 'The lead answers for its teams.', '', 'Run the full suite before a hand-over.', 'A fix sprint merges on its own after a passing run.', '## What changes for the owner', 'Nothing is merged into the base branch without approval.'],
-  json: ['"name": "@lgtm/web",', '"private": true,', '"type": "module",', '"test": "vitest run",', '"typecheck": "tsc --noEmit"', '},'],
-  yaml: ["  '@types/node@26.1.0':", '    resolution: {integrity: sha512-9fT2k1mQp7Lw3xVbY0aZr8eH}', '    dependencies:', '      undici-types: 7.2.0', "  'vitest@4.0.3':", '    engines: {node: ">=24"}', '    dev: true'],
-};
-function synth(path: string, add: number, del: number, seed = 1, status = 'M'): string {
-  const ext = path.split('.').pop()!; const pool = POOL[({ tsx: 'ts', ts: 'ts', css: 'css', md: 'md', json: 'json', yaml: 'yaml' } as Record<string, string>)[ext]] || POOL.ts;
-  const pick = (i: number) => pool[(i * 5 + (i >> 2) + seed * 3 + path.length) % pool.length];
-  const out: string[] = []; let left = [add, del]; let at = 8 + (seed * 13) % 40; let i = 0;
-  if (status === 'A') return ['@@ -0 +1 @@', ...Array.from({ length: add }, (_, k) => '+' + pick(k))].join('\n');
-  if (status === 'D') return ['@@ -1 +0 @@', ...Array.from({ length: Math.max(del, 4) }, (_, k) => '-' + pick(k))].join('\n');
-  while (left[0] > 0 || left[1] > 0) {
-    const a = Math.min(left[0], 2 + (i + seed) % 5); const d = Math.min(left[1], 1 + (i * 3 + seed) % 4);
-    out.push(`@@ -${at} +${at} @@`);
-    for (let k = 0; k < 3; k++) out.push(' ' + pick(i++));
-    for (let k = 0; k < d; k++) out.push('-' + pick(i++));
-    for (let k = 0; k < a; k++) out.push('+' + pick(i++));
-    for (let k = 0; k < 2; k++) out.push(' ' + pick(i++));
-    left = [left[0] - a, left[1] - d]; at += 30 + d + a;
-    if (out.length > 4000) break;
-  }
-  return out.join('\n');
-}
-
-/** How a sample file is written: a hand-written diff by name, or counts for filler lines. */
-interface FileOpt { diff?: keyof typeof DIFFS; add?: number; del?: number; staged?: boolean; kind?: string; oldPath?: string; size?: string }
-function createSampleGit() {
-  let fileNumber = 0;
-  let commitNumber = 0;
-  function file(path: string, status: string, opt: FileOpt = {}): GitFile {
-    const f: GitFile & { diff?: string } = { id: 'f' + (++fileNumber), path, status, staged: false, kind: 'text', ...opt };
-    if (f.kind === 'text') {
-      f.hunks = parseDiff(opt.diff ? DIFFS[opt.diff] : synth(path, opt.add ?? 6, opt.del ?? (status === 'A' ? 0 : 3), fileNumber, status));
-      f.add = count(f.hunks, 'add'); f.del = count(f.hunks, 'del');
-    } else if (f.kind === 'large') { f.hunks = null; } else { f.add = 0; f.del = 0; }
-    delete f.diff;
-    return f;
-  }
-  function hash(): string {
-    let x = (++commitNumber * 2654435761) >>> 0;
-    x ^= x >>> 13;
-    return ((x * 40503) >>> 0).toString(16).padStart(8, '0').slice(0, 7);
-  }
-  function commit(subject: string, author: Id, agoMs: number, files: [string, string, FileOpt?][], refs: string[] = []): GitCommit {
-    return { hash: hash(), subject, author, ts: Date.now() - agoMs, files: files.map(([p, st, o]) => file(p, st, o || {})), refs };
-  }
-  return { file, hash, commit };
-}
-
-const sampleGit = new WeakMap<State, ReturnType<typeof createSampleGit>>();
-
-// ---- seed -------------------------------------------------------------------------
-type WorktreeSeed = Partial<Worktree> & Pick<Worktree, 'id' | 'repo' | 'kind' | 'branch' | 'parent' | 'machine' | 'folder'>;
-export function seedGit(state: State): void {
-  const git = createSampleGit();
-  sampleGit.set(state, git);
-  const { file, commit } = git;
-  const wts: Worktree[] = []; const P = (id: Id) => byId(state.projects, id);
-  const repoOf = (p: Project) => byId(state.repos, p.repo)!;
-  const wt = (o: WorktreeSeed) => { const w: Worktree = { files: [], commits: [], ahead: 0, behind: 0, merge: null, owner: null, team: null, project: null, ...o }; wts.push(w); return w; };
-
-  // Base branches, one for each repository.
-  for (const r of state.repos) {
-    const machine = Object.keys(r.folders)[0];
-    wt({
-      id: 'base-' + r.id, repo: r.id, kind: 'base', branch: r.main, parent: null, machine, folder: r.folders[machine],
-      commits: [
-        commit('Merge pull request #34 from area/website', 'owner', 2 * DAY, [['packages/web/src/App.tsx', 'M', { add: 14, del: 6 }], ['docs/issues.md', 'M', { add: 9, del: 0 }]], [r.main, 'origin/' + r.main]),
-        commit('Record the open preview issuance failure', 'owner', 2 * DAY + 3 * HOUR, [['docs/issues.md', 'M', { add: 12, del: 1 }]]),
-        commit('Budget the serial journey test', 'owner', 3 * DAY, [['packages/web/test/journey.test.ts', 'M', { add: 8, del: 4 }]]),
-        commit('Recover committed first projects after reload', 'owner', 4 * DAY, [['packages/engine/src/projects.ts', 'M', { add: 31, del: 9 }], ['packages/engine/test/projects.test.ts', 'M', { add: 44, del: 0 }]], ['v0.4.0']),
-      ],
-    });
-  }
-
-  // Agent console: the rich one.
-  const c = P('console');
-  if (c) {
-    const root = repoOf(c).folders[c.machine] || '~/studio-test/lgtm-studio';
-    const nav = [
-      commit(tx('git.seed_git.merge_feat_agent_console_shell_navigation'), 'console-lead', 1 * DAY + 2 * HOUR, [['packages/web/src/shell/NavRail.tsx', 'A', { add: 48 }], ['packages/web/src/shell/Sidebar.tsx', 'M', { add: 22, del: 30 }], ['packages/web/src/routes.ts', 'M', { add: 17, del: 5 }]], ['LS-A01-1']),
-      commit(tx('git.seed_git.start_the_project_from_master'), 'console-lead', 4 * DAY, [['docs/specs/agent-console.md', 'A', { add: 36 }]]),
-    ];
-    wt({
-      id: 'console', repo: c.repo, project: c.id, kind: 'project', branch: c.branch, parent: repoOf(c).main, machine: c.machine, folder: c.folder, owner: c.lead,
-      ahead: 9, behind: 0,
-      commits: [commit('Fix the flaky reconnect test start', 'console-lead', 25 * MIN, [['packages/web/test/reconnect.test.ts', 'M', { diff: 'reconnect' }]], [c.branch]), ...nav],
-    });
-    wt({
-      id: 'console-shell', repo: c.repo, project: c.id, kind: 'team', team: 'console-shell', branch: 'feat/agent-console/shell', parent: c.branch, machine: 'studio', folder: root + '/.worktrees/agent-console-shell', owner: 'shell-lead',
-      ahead: 5, behind: 1,
-      files: [
-        file('packages/web/src/shell/sidebar.css', 'M', { diff: 'sidebarCss', staged: true }),
-        file('packages/web/src/shell/useAttention.ts', 'A', { diff: 'useAttention', staged: true }),
-        file('packages/web/src/shell/Sidebar.tsx', 'M', { diff: 'sidebar' }),
-        file('packages/web/src/shell/Rail.tsx', 'R', { diff: 'rail', oldPath: 'packages/web/src/shell/NavRail.tsx' }),
-        file('packages/web/src/shell/Sidebar.test.tsx', 'M', { diff: 'sidebarTest' }),
-        file('packages/web/src/shell/legacy-nav.ts', 'D', { diff: 'legacy' }),
-        file('packages/web/public/rail-icons.png', 'A', { kind: 'binary', size: '18.4 KB' }),
-        file('pnpm-lock.yaml', 'M', { kind: 'large', add: 1204, del: 988 }),
-      ],
-      commits: [
-        commit('Count each open request once in the bell', 'shell-b2', 38 * MIN, [['packages/web/src/shell/Bell.tsx', 'M', { diff: 'bell' }], ['packages/web/src/shell/Bell.test.tsx', 'M', { add: 14, del: 2 }]], ['feat/agent-console/shell']),
-        commit('Render the folded rail at 48 pixels', 'shell-b1', 1 * HOUR + 20 * MIN, [['packages/web/src/shell/NavRail.tsx', 'M', { add: 26, del: 11 }], ['packages/web/src/shell/sidebar.css', 'M', { add: 19, del: 4 }]]),
-        commit('Split LS-A01-3 into four subitems', 'shell-lead', 2 * HOUR + 40 * MIN, [['.lgtm/sprints/LS-A01-3.md', 'M', { add: 28, del: 3 }]]),
-        commit('Remember the folded sidebar between visits', 'shell-b1', 3 * HOUR, [['packages/web/src/shell/Sidebar.tsx', 'M', { add: 15, del: 2 }], ['packages/web/src/shell/storage.ts', 'A', { add: 21 }]]),
-        commit('Add the attention count fixture', 'shell-test', 3 * HOUR + 30 * MIN, [['packages/web/test/fixtures/attention.ts', 'A', { add: 40 }]]),
-        ...nav,
-      ],
-    });
-    wt({
-      id: 'console-shell-b2', repo: c.repo, project: c.id, kind: 'agent', team: 'console-shell', branch: 'feat/agent-console/shell-builder-2', parent: 'feat/agent-console/shell', machine: 'studio', folder: root + '/.worktrees/agent-console-shell-b2', owner: 'shell-b2',
-      ahead: 1, behind: 0,
-      files: [file('packages/web/src/shell/ProjectTree.tsx', 'M', { add: 11, del: 4 }), file('packages/web/src/shell/ProjectTree.test.tsx', 'M', { add: 23, del: 0 })],
-      commits: [commit('Pass attention counts into the project tree', 'shell-b2', 12 * MIN, [['packages/web/src/shell/ProjectTree.tsx', 'M', { add: 18, del: 6 }]], ['feat/agent-console/shell-builder-2']), ...nav],
-    });
-    wt({
-      id: 'console-threads', repo: c.repo, project: c.id, kind: 'team', team: 'console-threads', branch: 'feat/agent-console/threads', parent: c.branch, machine: 'studio', folder: root + '/.worktrees/agent-console-threads', owner: 'threads-lead',
-      ahead: 4, behind: 1,
-      files: [file('packages/web/src/thread/usePinnedToEnd.ts', 'A', { add: 27, staged: true }), file('packages/web/test/thread-scroll.test.ts', 'A', { add: 34, staged: true })],
-      merge: {
-        from: 'feat/agent-console/threads-builder-1', by: 'threads-lead', startedAt: Date.now() - 9 * MIN,
-        files: [
-          {
-            id: 'cf1', path: 'packages/web/src/thread/Thread.tsx', resolved: false,
-            parts: [
-              { start: 38, ctx: ['export function Thread({ agent, messages }: ThreadProps) {', '  const end = useRef<HTMLDivElement>(null);'] },
-              {
-                id: 'k1', choice: null,
-                ours: ['  const pinned = usePinnedToEnd(end);', '', '  useEffect(() => {', "    if (pinned) end.current?.scrollIntoView({ block: 'end' });", '  }, [messages.length, pinned]);'],
-                base: ['  useEffect(() => {', '    end.current?.scrollIntoView();', '  }, [messages.length]);'],
-                theirs: ['  useLayoutEffect(() => {', "    end.current?.scrollIntoView({ behavior: 'instant' });", '  }, [messages.length, agent.id]);'],
-              },
-              { start: 46, ctx: ['', '  return (', '    <section className="thread" aria-label={agent.name}>'] },
-              {
-                id: 'k2', choice: null,
-                ours: ['      {messages.map((m) => <Message key={m.id} message={m} collapseOver={24} />)}'],
-                base: ['      {messages.map((m) => <Message key={m.id} message={m} />)}'],
-                theirs: ['      {messages.map((m) => (', '        <Message key={m.id} message={m} draft={drafts[m.id]} />', '      ))}'],
-              },
-              { start: 49, ctx: ['      <div ref={end} />', '    </section>', '  );', '}'] },
-            ],
-          },
-          {
-            id: 'cf2', path: 'packages/web/src/thread/thread.css', resolved: false,
-            parts: [
-              { start: 20, ctx: ['.msg .body {', '  line-height: var(--leading-body);'] },
-              { id: 'k3', choice: null, ours: ['  max-width: var(--measure);', '  overflow-wrap: anywhere;'], base: ['  max-width: 72ch;'], theirs: ['  max-width: 72ch;', '  white-space: pre-wrap;'] },
-              { start: 23, ctx: ['}'] },
-            ],
-          },
-        ],
-      },
-      commits: [
-        commit('Keep the thread pinned to the end while reading', 'threads-b1', 50 * MIN, [['packages/web/src/thread/Thread.tsx', 'M', { diff: 'thread' }]], ['feat/agent-console/threads']),
-        commit('Collapse long replies over 24 lines', 'threads-b1', 2 * HOUR, [['packages/web/src/thread/Message.tsx', 'M', { add: 33, del: 7 }], ['packages/web/src/thread/thread.css', 'M', { add: 12, del: 1 }]]),
-        commit('Write the thread scroll test first', 'threads-tw', 2 * HOUR + 30 * MIN, [['packages/web/test/thread-scroll.test.ts', 'A', { add: 52 }]]),
-        ...nav,
-      ],
-    });
-    wt({
-      id: 'console-review', repo: c.repo, project: c.id, kind: 'team', team: 'console-review', branch: 'feat/agent-console/review', parent: c.branch, machine: 'studio', folder: root + '/.worktrees/agent-console-review', owner: 'review-lead',
-      ahead: 0, behind: 1, commits: nav,
-    });
-  }
-
-  // Every other project: its own branch and one worktree for each team. A project that has
-  // not reached Plan has no worktree yet.
-  for (const p of state.projects) {
-    if (p.id === 'console' || p.stage === 'Design') continue;
-    const teams = state.teams.filter((t) => t.project === p.id); const lead = p.lead;
-    const merged = p.phase === 'running';
-    wt({
-      id: p.id, repo: p.repo, project: p.id, kind: 'project', branch: p.branch, parent: repoOf(p).main, machine: p.machine, folder: p.folder, owner: lead,
-      ahead: merged ? 0 : p.id === 'apiref' ? 14 : 3, behind: 0, merged: merged ? Date.now() - 6 * DAY : null,
-      commits: [
-        commit(p.id === 'apiref' ? 'Redirect the old page addresses' : 'Merge the first sprint', lead, 3 * HOUR, [[p.id === 'apiref' ? 'redirects.json' : 'src/index.ts', p.id === 'apiref' ? 'A' : 'M', { add: 37, del: 0 }], ['README.md', 'M', { add: 6, del: 2 }]], [p.branch]),
-        commit('Write the plan and its statements', lead, 1 * DAY, [['.lgtm/plan.md', 'A', { add: 58 }]]),
-      ],
-    });
-    for (const t of teams) {
-      const ag = state.agents.find((a) => a.team === t.id && a.role === 'team-lead'); const busy = p.stage === 'Build';
-      wt({
-        id: t.id, repo: p.repo, project: p.id, kind: 'team', team: t.id, branch: t.branch, parent: p.branch, machine: p.machine, folder: p.folder + '-' + t.id.split('-').pop(), owner: ag?.id || lead,
-        ahead: busy ? 2 : 0, behind: 0,
-        files: busy ? [file('src/exports/csv.ts', 'M', { add: 24, del: 8 }), file('src/exports/query.ts', 'M', { add: 9, del: 3, staged: true }), file('src/exports/csv.test.ts', 'A', { add: 41 })] : [],
-        commits: [commit(busy ? 'Write voided invoices as their own rows' : 'Finish the last review round', ag?.id || lead, 2 * HOUR, [[busy ? 'src/exports/csv.ts' : 'docs/review/round-2.md', busy ? 'M' : 'A', { add: 19, del: busy ? 5 : 0 }]], [t.branch])],
-      });
-    }
-  }
-  state.worktrees = wts.map((w) => ({ ...w, stale: false }));
-  state.gitUi = {};
-}
 
 // ---- helpers ----------------------------------------------------------------------
 const STATUS: Record<string, string> = { M: tx('git.status.m'), A: tx('git.status.a'), D: tx('git.status.d'), R: tx('git.status.r') };
 const baseName = (p: string) => p.split('/').pop();
 const dirName = (p: string) => p.split('/').slice(0, -1).join('/');
-function findWt(s: State, id: Id): Worktree { return byId(s.worktrees, id)!; }
-function who(s: State, id: Id | null | undefined): string { return id === 'owner' ? tx('git.changes.you') : agentOf(s, id)?.name || (live.on || s.server.repositoryMode ? id || '' : tx('git.changes.agent')); }
+function who(s: State, id: Id | null | undefined): string { return id === 'owner' ? tx('git.changes.you') : agentOf(s, id)?.name || (id || ''); }
 function Author({ s, id }: { s: State; id: Id }) {
   const a = id !== 'owner' && agentOf(s, id);
   return <span class="git-author">
@@ -507,88 +125,6 @@ function Counts({ f }: { f: GitFile }) {
 }
 
 // ---- actions ----------------------------------------------------------------------
-function stage(wid: Id, ids: Id[], staged: boolean, all = false) { if (live.on) return liveGit.stage(wid, ids, staged, all); update((s) => { for (const f of findWt(s, wid).files) if (ids.includes(f.id)) f.staged = staged; }); }
-function discard(s: State, w: Worktree, files: GitFile[]) { if (live.on) return liveGit.discard(w, files);
-  act.confirm({
-    title: files.length === 1 ? tx('git.discard.discard_changes_to_base_name', { base_name: String(baseName(files[0].path)) }) : tx('git.discard.discard_files_changed_files', { files: files.length }),
-    body: tx('git.discard.the_files_in_branch_go_back', { branch: w.branch }),
-    lost: files.slice(0, 6).map((f) => f.path), action: tx('git.changes.discard'),
-    onConfirm: () => { update((st) => { const x = findWt(st, w.id); x.files = x.files.filter((f) => !files.some((g) => g.id === f.id)); }); act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : tx('git.discard.files_discarded', { count: files.length })); },
-  });
-}
-function doCommit(wid: Id, message: string) { if (live.on) return liveGit.commit(wid, message);
-  let n = 0;
-  update((s) => {
-    const { hash } = sampleGit.get(s)!;
-    const w = findWt(s, wid); const staged = w.files.filter((f) => f.staged); n = staged.length;
-    for (const k of w.commits) k.refs = k.refs.filter((r) => r !== w.branch);
-    w.commits.unshift({ hash: hash(), subject: message.split('\n')[0], body: message.split('\n').slice(1).join('\n').trim(), author: 'owner', ts: Date.now(), files: staged.map((f) => ({ ...f, staged: false })), refs: [w.branch] });
-    w.files = w.files.filter((f) => !f.staged); w.ahead += 1;
-  });
-  act.toast(tx('git.do_commit.committed_count_files_to_the_worktree', { count: n }));
-}
-function updateFromBase(wid: Id) { if (live.on) return refuse();
-  update((s) => {
-    const { file, hash } = sampleGit.get(s)!;
-    const w = findWt(s, wid); const n = w.behind!;
-    for (const k of w.commits) k.refs = k.refs.filter((r) => r !== w.branch);
-    w.commits.unshift({ hash: hash(), subject: tx('git.update_from_base.merge_parent_into_branch', { parent: String(w.parent), branch: w.branch }), author: 'owner', ts: Date.now(), files: [file('packages/web/test/reconnect.test.ts', 'M', { diff: 'reconnect' })], refs: [w.branch], merge: true });
-    w.behind = 0; w.ahead += n;
-  });
-  act.toast(tx('git.update_from_base.updated_from_the_base_no_conflicts'));
-}
-function integrate(wid: Id) { if (live.on) return liveGit.integrate(wid);
-  let msg = '';
-  update((s) => {
-    const { hash } = sampleGit.get(s)!;
-    const w = findWt(s, wid); const parent = s.worktrees.find((x) => x.repo === w.repo && x.branch === w.parent);
-    if (parent) {
-      const mine = w.commits.slice(0, w.ahead).map((k) => ({ ...k, refs: [] }));
-      for (const k of parent.commits) k.refs = k.refs.filter((r) => r !== parent.branch);
-      parent.commits.unshift({ hash: hash(), subject: tx('git.integrate.merge_branch', { branch: w.branch }), author: 'owner', ts: Date.now(), files: mine.flatMap((k) => k.files).slice(0, 8), refs: [parent.branch], merge: true }, ...mine);
-      parent.ahead += w.ahead + 1;
-      for (const x of s.worktrees) if (x.id !== w.id && x.repo === w.repo && x.parent === parent.branch) x.behind! += 1;
-    }
-    msg = tx('git.integrate.integrated_count_commits_into_parent', { count: w.ahead, parent: String(w.parent) }); w.ahead = 0; w.integratedAt = Date.now();
-  });
-  act.toast(msg);
-}
-function openReview(s: State, w: Worktree, project: Project) { if (live.on) return liveGit.openReview(w, project);
-  let r = s.requests.find((x) => x.kind === 'merge' && x.project === project.id && x.source === w.branch && x.status === 'open');
-  if (!r) {
-    const dirty = s.worktrees.filter((x) => x.project === project.id && x.kind !== 'project' && (x.ahead || x.files.length || x.merge)).length;
-    r = {
-      id: 'q-merge-' + project.id, kind: 'merge', agent: project.lead, project: project.id, title: `Merge ${w.branch} into ${w.parent}`,
-      body: dirty ? tx('git.open_review.early', { count: dirty, branch: w.branch }) : 'Every team has integrated its work. Users will notice this change.',
-      createdAt: Date.now(), status: 'open', source: w.branch, target: w.parent!,
-      brief: dirty ? tx('git.open_review.early', { count: dirty, branch: w.branch }) : 'Every team has integrated its work.', notice: dirty ? null : 'This change reaches users.',
-      evidence: { tests: { ok: false, text: `No full run on the latest commit ${w.commits[0]?.hash || ''}`, value: 'No full run', sub: 'On the latest commit' }, review: { ok: false, text: 'The review team has not finished its last round', value: 'Not finished', sub: 'Last round still open' }, commits: w.ahead, files: Math.max(7, w.ahead * 4) },
-    };
-    update((st) => { st.requests = st.requests.filter((x) => x.id !== r!.id); st.requests.push(r!); });
-  }
-  act.openDialog({ type: 'merge-review', requestId: r!.id });
-}
-function choose(wid: Id, fid: Id, kid: string, choice: ConflictChoice | null) { if (live.on) return liveGit.choose(wid, fid, kid, choice);
-  update((s) => { const f = findWt(s, wid).merge!.files.find((x) => x.id === fid)!; f.parts.find((p) => p.id === kid)!.choice = choice; if (!choice) f.resolved = false; });
-}
-function markResolved(wid: Id, fid: Id, value = true) { if (live.on) return liveGit.resolve(wid, fid, value); update((s) => { findWt(s, wid).merge!.files.find((x) => x.id === fid)!.resolved = value; }); }
-function continueMerge(wid: Id) { if (live.on) return liveGit.continueMerge(wid);
-  update((s) => {
-    const { file, hash } = sampleGit.get(s)!;
-    const w = findWt(s, wid); const m = w.merge!;
-    for (const k of w.commits) k.refs = k.refs.filter((r) => r !== w.branch);
-    w.commits.unshift({ hash: hash(), subject: tx('git.continue_merge.merge_from_into_branch', { from: m.from, branch: w.branch }), author: 'owner', ts: Date.now(), refs: [w.branch], merge: true, files: m.files.map((f) => file(f.path, 'M', { add: 5, del: 3 })) });
-    w.merge = null; w.ahead += 1;
-    const a = agentOf(s, m.by); if (a && a.state !== 'stopped') { a.state = 'working'; a.activity = tx('git.continue_merge.running_the_team_checks_after_the'); }
-  });
-  act.toast(tx('git.continue_merge.merge_finished'));
-}
-function abortMerge(s: State, w: Worktree) { if (live.on) return refuse();
-  act.confirm({
-    title: tx('git.abort_merge.abort_this_merge'), body: tx('git.abort_merge.branch_goes_back_to_how_it', { branch: w.branch, from: w.merge!.from }), action: tx('git.abort_merge.abort_merge'),
-    onConfirm: () => { update((st) => { findWt(st, w.id).merge = null; }); act.toast(tx('git.abort_merge.merge_aborted')); },
-  });
-}
 
 // ---- the server's actions -------------------------------------------------------------
 // On a server each action is a call to the checkout's machine. Its answer reads the status again, and a refusal shows
@@ -596,19 +132,19 @@ function abortMerge(s: State, w: Worktree) { if (live.on) return refuse();
 const failed = (error: unknown) => act.toast(co.failure(error), 'error');
 function serverStage(w: Worktree, files: GitFile[], staged: boolean, all = false) {
   const paths = all ? [] : files.flatMap((f) => !staged && f.status === 'R' && f.oldPath ? [f.path, f.oldPath] : [f.path]);
-  co.stageFiles(w.serverKey!, paths, all, !staged).catch(failed);
+  co.stageFiles(w.serverKey, paths, all, !staged).catch(failed);
 }
 function serverDiscard(w: Worktree, files: GitFile[], all: boolean) {
   act.confirm({
     title: files.length === 1 ? tx('git.discard.discard_changes_to_base_name', { base_name: String(baseName(files[0].path)) }) : tx('git.discard.discard_files_changed_files', { files: files.length }),
     body: tx('git.discard.the_files_in_branch_go_back', { branch: w.branch }),
     lost: files.slice(0, 6).map((f) => f.path), action: tx('git.changes.discard'),
-    onConfirm: () => co.discardChanges(w.serverKey!, all ? [] : files.map((f) => f.path), all)
+    onConfirm: () => co.discardChanges(w.serverKey, all ? [] : files.map((f) => f.path), all)
       .then(() => act.toast(files.length === 1 ? tx('git.discard.changes_discarded') : tx('git.discard.files_discarded', { count: files.length })), failed),
   });
 }
 function serverUpdate(w: Worktree) {
-  co.updateFromBase(w.serverKey!).then((result) => act.toast(mergeWord(result)), failed);
+  co.updateFromBase(w.serverKey).then((result) => act.toast(mergeWord(result)), failed);
 }
 function mergeWord(result: { outcome: co.GitMergeOutcome; conflicted: string[] } | undefined): string {
   if (result?.outcome === co.GitMergeOutcome.CONFLICTS) return tx('checkouts.merge.conflicts', { count: result.conflicted.length });
@@ -629,14 +165,11 @@ function splitRows(h: Hunk) {
   return rows;
 }
 function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
-  const [showLarge, setShowLarge] = useState(false);
-  const large = useMemo(() => (f.kind === 'large' && showLarge ? parseDiff(synth(f.path, 160, 120, 5)) : null), [f.id, showLarge]);
-  useEffect(() => setShowLarge(false), [f.id]);
   // On a server a patch is read when its file is shown.
   useEffect(() => { if (f.load && !f.loaded) f.load(); });
-  if ((live.on || f.load) && !f.loaded) return <div class="diff-note" role="status">{tx('git.diff.loading_diff')}</div>;
-  if ((live.on || f.load) && f.diffError) return <div class="diff-note" role="status">{f.diffError}</div>;
-  if (f.load && f.kind === 'large') {
+  if ((f.load) && !f.loaded) return <div class="diff-note" role="status">{tx('git.diff.loading_diff')}</div>;
+  if ((f.load) && f.diffError) return <div class="diff-note" role="status">{f.diffError}</div>;
+  if (f.kind === 'large') {
     return <div class="diff-note">
       <Icon name="file-diff" size={18} />
       <strong>{tx('git.diff.large_diff_hidden')}</strong>
@@ -652,17 +185,7 @@ function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
           : (f.size ? tx('git.diff.changed_file_with_size', { size: f.size }) : tx('git.diff.changed_file'))}</span>
     </div>;
   }
-  if (f.kind === 'large' && !showLarge) {
-    return <div class="diff-note">
-      <Icon name="file-diff" size={18} />
-      <strong>{tx('git.diff.large_diff_hidden')}</strong>
-      <span>
-        {tx('git.diff.gb_changed_lines_lock_files_and', { gb: (f.add! + f.del!).toLocaleString('en-GB') })}
-      </span>
-      <button type="button" class="btn" onClick={() => setShowLarge(true)}>{tx('git.diff.show_anyway')}</button>
-    </div>;
-  }
-  const hunks = (large || f.hunks)!;
+  const hunks = f.hunks!;
   if (!hunks.length) return <div class="diff-note"><strong>{tx('git.diff.no_text_changes')}</strong><span>{tx('git.diff.only_the_file_s_name_or')}</span></div>;
   const head = (h: Hunk) => `@@ −${h.oldStart},${h.oldCount} +${h.newStart},${h.newCount} @@`;
   if (mode === 'split') {
@@ -678,7 +201,6 @@ function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
           <td class={cx('code', b && b.t === 'add' && 'add', !b && 'none')}>{b ? b.text || ' ' : ''}</td>
         </tr>)}
       </tbody>)}
-        {large && <tbody><tr class="hunk"><td colspan={4}><span>{tx('git.diff.the_first_hunks_of_many_hunks', { hunks: hunks.length })}</span></td></tr></tbody>}
       </table>
     </div>;
   }
@@ -693,7 +215,6 @@ function Diff({ f, mode }: { f: GitFile; mode: DiffMode }) {
         <td class="code">{l.text || ' '}</td>
       </tr>)}
     </tbody>)}
-      {large && <tbody><tr class="hunk"><td colspan={4}><span>{tx('git.diff.the_first_hunks_of_many_hunks', { hunks: hunks.length })}</span></td></tr></tbody>}
     </table>
   </div>;
 }
@@ -711,18 +232,8 @@ function FileHead({ f, children, onBack }: { f: GitFile; children?: ComponentChi
 }
 
 // ---- what one agent changed -------------------------------------------------------------
-// The files a worker has changed and not committed, and its commits. A file opens its diff under
-// its row. An agent with a worktree of its own shows that worktree's files. An agent that writes in
-// its team's worktree shows the files its task names.
-/** Puts one commit in the Git view: its worktree, the History page, and the commit. A link to Git calls it. */
-export function showCommit(s: State, project: Project, hash: string): void {
-  const w = (s.worktrees || []).find((x) => (x.project === project.id || (x.kind === 'base' && x.repo === project.repo)) && x.commits.some((c) => c.hash === hash));
-  if (w && !live.on) update((st) => { st.inspecting[project.id] = w.branch; st.gitUi[w.id] = { ...(st.gitUi[w.id] || {}), tab: 'history', commit: hash }; });
-}
 export function AgentChanges({ s, agent, taskFiles, project }: { s: State; agent: { id: Id; team: Id | null; project: Id }; taskFiles: string[]; project: Project }) {
-  return s.server.agentMode
-    ? <ServerAgentChanges key={agent.id} s={s} agent={agent} taskFiles={taskFiles} project={project} />
-    : <SampleAgentChanges s={s} agent={agent} taskFiles={taskFiles} project={project} />;
+  return <ServerAgentChanges key={agent.id} s={s} agent={agent} taskFiles={taskFiles} project={project} />;
 }
 type AgentChangesProps = Parameters<typeof AgentChanges>[0];
 
@@ -745,16 +256,6 @@ function ServerAgentChanges({ s, agent, taskFiles, project }: AgentChangesProps)
     commitHref={(hash) => href(co.commitPath(placePath(project), key!, hash))} />;
 }
 
-function SampleAgentChanges({ s, agent, taskFiles, project }: AgentChangesProps) {
-  const wts = s.worktrees.filter((w) => w.project === agent.project);
-  const own = wts.find((w) => w.owner === agent.id && w.kind === 'agent');
-  const shared = own ? undefined : wts.find((w) => w.kind === 'team' && w.team === agent.team);
-  const files = own ? own.files : shared ? shared.files.filter((f) => taskFiles.includes(f.path)) : [];
-  const seen = new Set<string>();
-  const commits = wts.flatMap((w) => w.commits).filter((c) => c.author === agent.id && !seen.has(c.hash) && seen.add(c.hash)).sort((a, b) => b.ts - a.ts);
-  return <AgentChangeRows files={files} commits={commits} branch={(own || shared)?.branch}
-    commitHref={() => href(`${placePath(project)}/git`)} onCommit={(hash) => showCommit(s, project, hash)} />;
-}
 
 function AgentChangeRows({ files, commits, branch, status, history, commitHref, onCommit }: {
   files: GitFile[]; commits: GitCommit[]; branch?: string | undefined; status?: string | undefined; history?: string | undefined;
@@ -823,41 +324,30 @@ function Changes({ s, w, mode, phone }: ViewProps) {
   const staged = w.files.filter((f) => f.staged); const unstaged = w.files.filter((f) => !f.staged);
   const sel = byId(w.files, ui.file) || (phone ? null : unstaged[0] || staged[0]);
   const msg = ui.message || ''; const readOnly = w.kind === 'base';
-  const can = staged.length > 0 && msg.trim().length > 0 && (live.on ? !w.files.some((f) => f.conflict) && w.ready
-    : w.serverKey ? !w.files.some((f) => f.conflict) && !w.merge && !!w.ready && !w.busy : !w.merge);
-  const commitNow = () => { if (!can) return; if (live.on) { doCommit(w.id, msg.trim()); return; }
-    if (w.serverKey) {
-      const n = staged.length;
-      co.commitChanges(w.serverKey, msg.trim()).then(() => { setUi({ message: '', file: null }); act.toast(tx('git.do_commit.committed_count_files_to_the_worktree', { count: n })); }, failed);
-      return;
-    }
-    doCommit(w.id, msg.trim()); setUi({ message: '', file: null }); };
-  const stageFiles = (files: GitFile[], staged: boolean, all = false) => w.serverKey ? serverStage(w, files, staged, all) : stage(w.id, files.map((f) => f.id), staged, all);
-  const discardFiles = (files: GitFile[], all: boolean) => w.serverKey ? serverDiscard(w, files, all) : discard(s, w, files);
+  const can = staged.length > 0 && msg.trim().length > 0 && (!w.files.some((f) => f.conflict) && !w.merge && !!w.ready && !w.busy);
+  const commitNow = () => { if (!can) return; 
+    const n = staged.length;
+    co.commitChanges(w.serverKey, msg.trim()).then(() => { setUi({ message: '', file: null }); act.toast(tx('git.do_commit.committed_count_files_to_the_worktree', { count: n })); }, failed);
+    return;
+    };
+  const stageFiles = (files: GitFile[], staged: boolean, all = false) => serverStage(w, files, staged, all);
+  const discardFiles = (files: GitFile[], all: boolean) => serverDiscard(w, files, all);
   const [writing, setWriting] = useState(false);
   const generate = () => {
-    if (live.on) return refuse();
     if (!staged.length || writing) return;
     // On a server, the model for Git messages writes one line from the staged changes.
-    if (w.serverKey) {
-      setWriting(true);
-      generateCommitMessage(w.serverKey).then((message) => setUi({ message }), (e) => act.toast(reason(e), 'error')).finally(() => setWriting(false));
-      return;
-    }
     setWriting(true);
-    act.sampleLater(() => {
-      setWriting(false);
-      setUi({ message: act.commitMessage(staged.map((f) => f.path)) });
-    }, 900);
+    generateCommitMessage(w.serverKey).then((message) => setUi({ message }), (e) => act.toast(reason(e), 'error')).finally(() => setWriting(false));
+    return;
   };
-  const why = w.merge && !live.on ? tx('git.changes.finish_or_abort_the_merge_first') : w.files.some((f) => f.conflict) ? tx('git.changes.resolve_the_conflicted_files_first') : !staged.length ? tx('git.changes.stage_a_file_first') : '';
-  if (w.serverKey && !w.ready) return <div class="git-clean">
+  const why = w.merge ? tx('git.changes.finish_or_abort_the_merge_first') : w.files.some((f) => f.conflict) ? tx('git.changes.resolve_the_conflicted_files_first') : !staged.length ? tx('git.changes.stage_a_file_first') : '';
+  if (!w.ready) return <div class="git-clean">
     <Empty title={w.gitError || tx('checkouts.reading')} icon={w.gitError ? 'triangle-alert' : 'loader-circle'} />
   </div>;
   if (!w.files.length) {
     return <div class="git-clean">
       <Empty title={tx('git.changes.nothing_to_commit')} icon="circle-check">
-        <a class="link" href="#" onClick={(e) => { e.preventDefault(); if (live.on) return liveGit.selectGit(w.id, 'history'); setUi({ tab: 'history' }); }}>
+        <a class="link" href="#" onClick={(e) => { e.preventDefault(); setUi({ tab: 'history' }); }}>
           {tx('git.changes.open_the_history')}
         </a>
       </Empty>
@@ -894,8 +384,8 @@ function Changes({ s, w, mode, phone }: ViewProps) {
         <div class="row">
           {/* The list under this line counts the staged files, so the line says only what blocks a commit. */}
           <span class="muted grow truncate" title={why}>{why}</span>
-          {(!w.serverKey || settingsOffered()) && <button type="button" class="btn sm ghost" disabled={!staged.length || writing || !!w.merge || (!!w.serverKey && (readOnly || !!w.readOnly || !!w.busy))}
-            data-tip={w.serverKey ? serverGitModel() : s.settings.gitModel ? tx('git.changes.writes_the_message_with_git_model', { git_model: s.settings.gitModel }) : tx('git.changes.writes_the_message_with_haiku_5')} onClick={generate}>
+          {(settingsOffered()) && <button type="button" class="btn sm ghost" disabled={!staged.length || writing || !!w.merge || ((readOnly || !!w.readOnly || !!w.busy))}
+            data-tip={serverGitModel()} onClick={generate}>
             <Icon name={writing ? 'loader-circle' : 'sparkles'} size={13} class={writing ? 'spin' : ''} />
             {tx('git.changes.generate')}
           </button>}
@@ -927,18 +417,18 @@ function Ref({ name, w }: { name: string; w: Worktree }) { return <span class={c
 </span>; }
 function History({ s, w, mode, phone, linked, clearLink }: ViewProps & { linked?: string | null; clearLink: () => void }) {
   const now = useNow(); const ui = s.gitUi[w.id] || {}; const setUi = (patch: GitView) => update((st) => { st.gitUi[w.id] = { ...(st.gitUi[w.id] || {}), ...patch }; });
-  const detail = w.serverKey && linked ? co.checkoutView(w.serverKey).details.get(linked) : undefined;
-  const commits = w.serverKey && detail?.reply?.commit && !w.commits.some((k) => k.hash === linked)
+  const detail = linked ? co.checkoutView(w.serverKey).details.get(linked) : undefined;
+  const commits = detail?.reply?.commit && !w.commits.some((k) => k.hash === linked)
     ? [serverCommit(w.serverKey, detail.reply.commit), ...w.commits] : w.commits;
   const sel = commits.find((k) => k.hash === (linked || ui.commit)) || (!linked && !phone ? commits[0] : null);
   const [closed, setClosed] = useState<Record<Id, boolean>>({});
   // On a server the history and each commit are read when they are shown.
-  useEffect(() => { if (w.serverKey && !w.historyLoaded) void co.loadHistory(w.serverKey); }, [w.serverKey, w.historyLoaded]);
+  useEffect(() => { if (!w.historyLoaded) void co.loadHistory(w.serverKey); }, [w.serverKey, w.historyLoaded]);
   useEffect(() => {
-    if (w.serverKey && linked) co.wantCommit(w.serverKey, linked);
+    if (linked) co.wantCommit(w.serverKey, linked);
     else sel?.load?.();
   }, [w.serverKey, linked, sel?.hash]);
-  if (!linked && w.serverKey && (!w.historyLoaded || w.historyError) && !commits.length) return <div class="git-clean">
+  if (!linked && (!w.historyLoaded || w.historyError) && !commits.length) return <div class="git-clean">
     <Empty title={w.historyError || tx('checkouts.reading')} icon={w.historyError ? 'triangle-alert' : 'loader-circle'} />
   </div>;
   if (!linked && !commits.length) return <div class="git-clean">
@@ -950,8 +440,7 @@ function History({ s, w, mode, phone, linked, clearLink }: ViewProps & { linked?
       <ol class="git-log">
     {commits.map((k, i) => <li key={k.hash}>
       <button type="button" class={cx('git-commit-row', sel?.hash === k.hash && 'sel', i >= w.ahead && w.kind !== 'base' && 'shared')} aria-current={sel?.hash === k.hash ? 'true' : undefined} onClick={() => {
-        if (live.on) liveGit.selectGit(w.id, 'history', k.hash);
-        else { setUi({ tab: 'history', commit: k.hash }); clearLink(); }
+        setUi({ tab: 'history', commit: k.hash }); clearLink();
       }}>
         <span class={cx('node', k.merge && 'merge')} />
         <span class="subject"><span class="truncate">{k.subject}</span></span>
@@ -964,8 +453,8 @@ function History({ s, w, mode, phone, linked, clearLink }: ViewProps & { linked?
       </button>
     </li>)}
       </ol>
-      {w.serverKey && w.moreHistory && <div class="row" style="padding:var(--space-2) var(--inset)">
-        <button type="button" class="btn sm" disabled={w.historyReading} aria-busy={w.historyReading} onClick={() => void co.loadHistory(w.serverKey!, true)}>{tx('checkouts.history.older')}</button>
+      {w.moreHistory && <div class="row" style="padding:var(--space-2) var(--inset)">
+        <button type="button" class="btn sm" disabled={w.historyReading} aria-busy={w.historyReading} onClick={() => void co.loadHistory(w.serverKey, true)}>{tx('checkouts.history.older')}</button>
       </div>}
       {w.kind !== 'base' && <p class="git-hint">
         {w.ahead ? tx('git.history.the_first_count_commits_are_not', { count: w.ahead, parent: String(w.parent) }) : tx('git.history.every_commit_here_is_on_parent', { parent: String(w.parent) })}
@@ -987,7 +476,7 @@ function History({ s, w, mode, phone, linked, clearLink }: ViewProps & { linked?
                 <Icon name="copy" size={10} />
               </button>
               <span class="muted">
-                {sel.loaded ? tx('git.history.count_files', { count: sel.files.length }) : live.on || sel.load ? tx('git.history.loading_files') : tx('git.history.count_files', { count: sel.files.length })}
+                {sel.loaded ? tx('git.history.count_files', { count: sel.files.length }) : sel.load ? tx('git.history.loading_files') : tx('git.history.count_files', { count: sel.files.length })}
               </span>
             </div>
             {sel.body && <p class="muted" style="white-space:pre-wrap">{sel.body}</p>}
@@ -1035,16 +524,16 @@ function Conflicts({ s, w, phone }: { s: State; w: Worktree; phone: boolean }) {
         <div class="row" style="gap:6px"><Icon name="git-merge" size={14} class="warn-text" /><b>{tx('git.conflicts.merge_in_progress')}</b></div>
         <p>
           {<>{tx('git.conflicts.merging_from_into_branch', { from: <span class="mono">{m.from}</span>, branch: <span class="mono">{w.branch}</span> })}{" "}</>}
-          {live.on || w.serverKey ? '' : tx('git.conflicts.who_started_it_ago_and_stopped', { count: m.files.length, who: who(s, m.by), ago: ago(m.startedAt!) })}
+          {''}
         </p>
         <div class="row" style="gap:6px">
-          <button type="button" class="btn primary sm" disabled={!allDone} title={allDone ? '' : tx('git.conflicts.resolve_every_file_first')} onClick={() => w.serverKey ? co.finishMerge(w.serverKey, false).then(() => act.toast(tx('git.continue_merge.merge_finished')), failed) : continueMerge(w.id)}>
+          <button type="button" class="btn primary sm" disabled={!allDone} title={allDone ? '' : tx('git.conflicts.resolve_every_file_first')} onClick={() => co.finishMerge(w.serverKey, false).then(() => act.toast(tx('git.continue_merge.merge_finished')), failed)}>
             {tx('git.conflicts.continue_merge')}
           </button>
-          <button type="button" class="btn sm ghost" onClick={() => w.serverKey ? act.confirm({
+          <button type="button" class="btn sm ghost" onClick={() => act.confirm({
             title: tx('git.abort_merge.abort_this_merge'), body: tx('git.abort_merge.branch_goes_back_to_how_it', { branch: w.branch, from: m.from }), action: tx('git.abort_merge.abort_merge'),
-            onConfirm: () => co.finishMerge(w.serverKey!, true).then(() => act.toast(tx('git.abort_merge.merge_aborted')), failed),
-          }) : abortMerge(s, w)}>{tx('git.conflicts.abort')}</button>
+            onConfirm: () => co.finishMerge(w.serverKey, true).then(() => act.toast(tx('git.abort_merge.merge_aborted')), failed),
+          })}>{tx('git.conflicts.abort')}</button>
         </div>
       </div>
       <section class="git-group">
@@ -1078,19 +567,18 @@ function Conflicts({ s, w, phone }: { s: State; w: Worktree; phone: boolean }) {
           <span class="muted not-phone">
             {sel.resolved ? tx('git.conflicts.resolved') : left(sel) ? tx('git.conflicts.count_conflicts_left', { count: left(sel) }) : tx('git.conflicts.every_conflict_has_a_choice')}
           </span>
-          {sel.resolved ? !w.serverKey && <button type="button" class="btn sm" onClick={() => markResolved(w.id, sel.id, false)}>{tx('git.conflicts.reopen')}</button>
-            : <button type="button" class="btn sm primary" disabled={left(sel) > 0 || ((live.on || !!sel.load) && !sel.loaded) || !!w.busy} onClick={() => {
-              if (live.on) return markResolved(w.id, sel.id);
-              if (w.serverKey) { co.resolveConflict(w.serverKey, sel.path).then(() => act.toast(tx('git.conflicts.marked_resolved', { name: String(baseName(sel.path)) })), failed); return; }
-              markResolved(w.id, sel.id); act.toast(tx('git.conflicts.marked_resolved', { name: String(baseName(sel.path)) })); }}>
+          {sel.resolved ? false
+            : <button type="button" class="btn sm primary" disabled={left(sel) > 0 || ((!!sel.load) && !sel.loaded) || !!w.busy} onClick={() => {
+              co.resolveConflict(w.serverKey, sel.path).then(() => act.toast(tx('git.conflicts.marked_resolved', { name: String(baseName(sel.path)) })), failed); return;
+              }}>
               {tx('git.conflicts.mark_resolved')}
             </button>}
         </header>
         <div class="cf-body">
-          {w.serverKey && !sel.resolved && (sel.conflictError || sel.tooLarge) && <div class="diff-note" role="status">
+          {!sel.resolved && (sel.conflictError || sel.tooLarge) && <div class="diff-note" role="status">
             <strong>{sel.conflictError || tx('checkouts.conflict.too_large')}</strong>
           </div>}
-          {w.serverKey && !sel.resolved && !sel.loaded && <div class="diff-note" role="status">{tx('checkouts.reading')}</div>}
+          {!sel.resolved && !sel.loaded && <div class="diff-note" role="status">{tx('checkouts.reading')}</div>}
           {(() => { let n = 0; return sel.parts.map((p) => {
           if (!p.id) return <div class="cf-ctx">{p.ctx!.map((line, i) => <div><span class="ln">{p.start! + i}</span>{line || ' '}</div>)}</div>;
           n += 1; const result = p.choice === 'ours' ? p.ours : p.choice === 'theirs' ? p.theirs : p.choice === 'both' ? [...p.ours, ...p.theirs] : null;
@@ -1103,7 +591,7 @@ function Conflicts({ s, w, phone }: { s: State; w: Worktree; phone: boolean }) {
               </span> : <span class="warn-text">{tx('git.conflicts.unresolved')}</span>}
               <span class="grow" />
               <div class="seg">
-                {CHOICES.map(([id, label]) => <button type="button" aria-pressed={p.choice === id} disabled={sel.resolved} onClick={() => { if (p.choice === id) return; if (w.serverKey) co.chooseBlock(w.serverKey, sel.path, p.hunk!, CHOICE_ON_SERVER[id]); else choose(w.id, sel.id, p.id, id); }}>
+                {CHOICES.map(([id, label]) => <button type="button" aria-pressed={p.choice === id} disabled={sel.resolved} onClick={() => { if (p.choice === id) return; co.chooseBlock(w.serverKey, sel.path, p.hunk!, CHOICE_ON_SERVER[id]); }}>
                 {label}
               </button>)}
               </div>
@@ -1144,7 +632,7 @@ function ServerMergeDelivery({ merge }: { merge: ProjectMerge }) {
 function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; project: Project; lead: Worktree | undefined }) {
   const now = useNow();
   const teamId = w.kind === 'team' ? agentOf(s, w.owner)?.team ?? null : null;
-  useEffect(() => { if (teamId) void co.checkIntegration(w.serverKey!, teamId); }, [teamId, w.serverKey, w.statusReads]);
+  useEffect(() => { if (teamId) void co.checkIntegration(w.serverKey, teamId); }, [teamId, w.serverKey, w.statusReads]);
   const parent = <span class="mono">{w.parent}</span>;
   const update = w.kind !== 'base' && (w.behind ?? 0) > 0 && <button type="button" class="btn sm" disabled={!!w.merge || !!w.busy} onClick={() => serverUpdate(w)}>{tx('git.integrate.update_from_base')}</button>;
   if (w.kind === 'base') return <div class="git-integrate">
@@ -1193,7 +681,7 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
     <span class="grow">{line}</span>
     {update}
   </div>;
-  const blockers = co.checkoutView(w.serverKey!).blockers ?? [];
+  const blockers = co.checkoutView(w.serverKey).blockers ?? [];
   const block = w.merge ? tx('git.integrate.finish_the_merge_first') : !w.ahead ? tx('git.integrate.nothing_to_integrate') : blockers.length ? tx('checkouts.integrate.blocked') : '';
   return <div class={cx('git-integrate', blockers.length > 0 && !!w.ahead && 'warn')}>
     <Icon name="git-merge" size={14} class="muted" />
@@ -1204,7 +692,7 @@ function ServerIntegrate({ s, w, project, lead }: { s: State; w: Worktree; proje
       </ul>}
     </span>
     {update}
-    <button type="button" class="btn sm" disabled={!!block || !!w.busy} title={block} onClick={() => co.integrateTeam(w.serverKey!, teamId, lead?.serverKey).then((r) => act.toast(mergeWord(r)), failed)}>
+    <button type="button" class="btn sm" disabled={!!block || !!w.busy} title={block} onClick={() => co.integrateTeam(w.serverKey, teamId, lead?.serverKey).then((r) => act.toast(mergeWord(r)), failed)}>
       {tx('git.integrate.integrate_into_parent', { parent: w.parent })}
     </button>
   </div>;
@@ -1281,67 +769,7 @@ function ServerMergeReview({ d, s }: { d: DialogState; s: State }) {
 }
 registerDialog('server-merge-review', ServerMergeReview);
 function Integrate({ s, w, project, lead }: { s: State; w: Worktree; project: Project; lead?: Worktree | undefined }) {
-  if (w.serverKey) return <ServerIntegrate s={s} w={w} project={project} lead={lead} />;
-  return <SampleIntegrate s={s} w={w} project={project} />;
-}
-function SampleIntegrate({ s, w, project }: { s: State; w: Worktree; project: Project }) {
-  const now = useNow();
-  if (w.kind === 'base') return <div class="git-integrate">
-    <Icon name="lock" size={14} class="faint" />
-    <span class="muted">{tx('git.integrate.the_base_branch_work_reaches_it')}</span>
-  </div>;
-  const parent = <span class="mono">{w.parent}</span>;
-  const dirty = w.files.length > 0;
-  if (w.kind === 'project') {
-    const req = live.on ? w.review : s.requests.find((x) => x.kind === 'merge' && x.project === project.id && x.source === w.branch);
-    if (project.merged || w.merged) {
-      return <div class="git-integrate ok">
-        <Icon name="git-merge" size={14} class="success-text" />
-        <span>
-          {tx('git.integrate.merged_into_parent', { b: (children) => <b>{children}</b>, parent })}
-          {w.merged ? (" " + tx('git.integrate.ago', { ago: ago(w.merged, now) })) : req?.answeredAt ? (ago(req.answeredAt, now) === 'now') ? (" " + tx('git.integrate.just_now')) : (" " + tx('git.integrate.ago', { ago: ago(req.answeredAt, now) })) : ''}
-          {'. '}
-          {req?.delivery?.mode === 'github' && <>
-        <a class="link" href={req.delivery.url} target="_blank" rel="noopener noreferrer">#{req.delivery.number}</a>
-        {' · '}
-        {req.delivery.state}
-        {'. '}
-      </>}
-          {req?.localSync || tx('git.integrate.the_branch_can_be_deleted')}
-        </span>
-      </div>;
-    }
-    const open = req && req.status === 'open';
-    return <div class={cx('git-integrate', open && 'warn')}>
-      <Icon name="git-pull-request" size={14} class={open ? 'warn-text' : 'muted'} />
-      <span class="grow">
-        {req?.delivery && (req.delivery.mode === 'github' ? <>
-        {<>{tx('git.integrate.github_a_state', { a: <a class="link" href={req.delivery.url} target="_blank" rel="noopener noreferrer">#{req.delivery.number}</a>, state: req.delivery.state })}{" "}</>}
-      </> : req.delivery.reason + ' ')}
-        {' '}
-        {open ? <>{<>{tx('git.integrate.awaiting_merge', { b: (children) => <b>{children}</b> })}{" "}</>}{tx('git.integrate.count_commits_ahead_of_parent', { count: w.ahead, parent })}</> : <>{w.behind ? tx('git.integrate.count_commits_ahead_of_parent_and', { count: w.ahead, parent, behind: w.behind }) : tx('git.integrate.count_commits_ahead_of_parent_only', { count: w.ahead, parent })}</>}
-      </span>
-      {w.behind! > 0 && <button type="button" class="btn sm" onClick={() => updateFromBase(w.id)}>{tx('git.integrate.update_from_base')}</button>}
-      <button type="button" class={cx('btn sm', open && 'primary')} disabled={!w.ahead} onClick={() => openReview(s, w, project)}>
-        {tx('git.integrate.open_merge_review')}
-      </button>
-    </div>;
-  }
-  const block = w.merge ? tx('git.integrate.finish_the_merge_first') : dirty ? tx('git.integrate.commit_or_discard_the_changes_first') : w.behind ? tx('git.integrate.update_from_the_base_first') : !w.ahead ? tx('git.integrate.nothing_to_integrate') : '';
-  return <div class="git-integrate">
-    <Icon name="git-merge" size={14} class="muted" />
-    <span class="grow">
-      {!w.ahead && !w.behind ? <>{w.integratedAt ? tx('git.integrate.up_to_date_with_parent_integrated', { parent }) : tx('git.integrate.up_to_date_with_parent', { parent })}</>
-      : <>
-        {w.ahead ? tx('git.integrate.count_commits_ahead_of', { count: w.ahead }) : tx('git.integrate.up_to_date_with')}
-        {' '}
-        {parent}
-        {w.behind ? <>{<>{" "}{tx('git.integrate.and_behind', { b: (children) => <b class="warn-text">{children}</b>, behind: w.behind })}</>}</> : ''}
-      </>}
-    </span>
-    {w.behind! > 0 && <button type="button" class="btn sm" disabled={!!w.merge} onClick={() => updateFromBase(w.id)}>{tx('git.integrate.update_from_base')}</button>}
-    <button type="button" class="btn sm" disabled={!!block} title={block} onClick={() => integrate(w.id)}>{tx('git.integrate.integrate_into_parent', { parent: w.parent })}</button>
-  </div>;
+  return <ServerIntegrate s={s} w={w} project={project} lead={lead} />;
 }
 
 // ---- the server's checkouts ------------------------------------------------------------
@@ -1470,31 +898,27 @@ function GitRemoteControls({ checkout, offline, writable }: { checkout: string; 
 }
 
 /** A server's Git view names its place: a project's checkouts, or a repository's main checkout. */
-export function GitTab({ s, project, place }: { s: State; project: Project; place?: co.Place | undefined }) {
-  useEffect(() => liveGit.openScreen('git', project.id), [project.id]);
+export function GitTab({ s, project, place }: { s: State; project: Project; place: co.Place }) {
   const phone = useMedia('(max-width: 860px)');
   const route = useRoute();
-  const linkedCheckout = place ? route.query.get('checkout') : null;
-  const linkedCommit = place ? route.query.get('commit') : null;
+  const linkedCheckout = route.query.get('checkout');
+  const linkedCommit = route.query.get('commit');
   const [modePref, setModePref] = useState(() => persist<DiffMode>('gitDiffMode', 'unified'));
   const setMode = (m: DiffMode) => { setModePref(m); remember('gitDiffMode', m); };
   const mode = phone ? 'unified' : modePref;
-  const server = place && co.placeView(place);
-  const all = server ? co.ordered(server.checkouts).map((c) => serverWorktree(s, c, project.repo))
-    : (s.worktrees || []).filter((w) => w.project === project.id || (w.kind === 'base' && w.repo === project.repo));
+  const server = co.placeView(place);
+  const all = co.ordered(server.checkouts).map((c) => serverWorktree(s, c, project.repo));
   // A repository's own Git view is its main checkout, which is the base worktree.
-  const mine = server || isMain(project) ? all : all.filter((w) => w.kind !== 'base');
-  const order: Record<string, number> = { project: 0, team: 1, agent: 2, base: 3 };
-  const list = server ? all : [...all].sort((a, b) => order[a.kind] - order[b.kind]);
+  const mine = all;
+  const list = all;
   // Files and Git share the chosen checkout of a place.
-  const chosen = place && (linkedCheckout || s.inspecting[co.placeKey(place)]);
-  const w = place ? list.find((x) => x.id === chosen) || (linkedCheckout ? undefined : list[0])
-    : list.find((x) => x.branch === s.inspecting[project.id]) || list.find((x) => x.branch === project.branch) || list[0];
+  const chosen = (linkedCheckout || s.inspecting[co.placeKey(place)]);
+  const w = list.find((x) => x.id === chosen) || (linkedCheckout ? undefined : list[0]);
   useServerStatus(w?.serverKey, !!w && machineOf(s, w.machine)?.status === 'online');
   if (!mine.length || !w) {
     return <div class="git">
       <div class="git-clean">
-        {server && (!server.loaded || server.error) ? <Empty title={server.error || tx('checkouts.reading')} icon={server.error ? 'triangle-alert' : 'loader-circle'} />
+        {(!server.loaded || server.error) ? <Empty title={server.error || tx('checkouts.reading')} icon={server.error ? 'triangle-alert' : 'loader-circle'} />
           : <Empty title={tx(linkedCheckout ? 'checkouts.not_found' : 'git.git_tab.no_worktrees')} icon="git-branch">
             <a class="link" href={`#/p/${project.id}/status`}>{tx('git.git_tab.project_status')}</a>
           </Empty>}
@@ -1506,19 +930,16 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
     if (linkedCommit) swap(route.path + (linkedCheckout ? '?' + new URLSearchParams({ checkout: linkedCheckout }) : ''));
   };
   const setTab = (t: GitTabName) => {
-    if (live.on) { liveGit.selectGit(w.id, t); return; }
     update((st) => { st.gitUi[w.id] = { ...(st.gitUi[w.id] || {}), tab: t, ...(linkedCommit && t === 'history' ? { commit: linkedCommit } : {}) }; });
     clearLink();
   };
   const pick = (x: Worktree) => {
-    if (live.on) { liveGit.selectGit(x.id); return; }
-    if (!place) { update((st) => { st.inspecting[project.id] = x.branch; }); return; }
     update((st) => { st.inspecting[co.placeKey(place)] = x.id; });
     if (linkedCheckout || linkedCommit) swap(route.path);
   };
   const conflictCount = w.merge ? w.merge.files.filter((f) => !f.resolved).length : 0;
   const owner = agentOf(s, w.owner);
-  return <fieldset class="git" disabled={live.on && (liveGit.busy('git') || liveGit.busy('git-plan')) || !!w.busy} aria-busy={live.on && liveGit.busy('git') || !!w.busy} style="border:0;padding:0;margin:0;min-width:0">
+  return <fieldset class="git" disabled={!!w.busy} aria-busy={!!w.busy} style="border:0;padding:0;margin:0;min-width:0">
     <div class="git-bar">
       <Back path={`${placePath(project)}/git`} />
       <Menu class="git-pick" width={400} label={tx('git.git_tab.choose_a_worktree')} header={<div class="menu-label">{tx('git.git_tab.worktrees_of_name', { name: project.name })}</div>} trigger={<>
@@ -1530,7 +951,7 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
           sub: <span class="git-pick-sub">
             {x.merge ? <span class="warn-text">{tx('git.git_tab.conflict')}</span> : x.files.length ? <span>{tx('git.git_tab.files_changed', { files: x.files.length })}</span> : null}
             <span>{KIND_WORD[x.kind]}</span>
-            {x.serverKey && <span>{x.machineName}</span>}
+            <span>{x.machineName}</span>
           </span>,
         }))} />
       <span class="git-owner not-phone">
@@ -1539,16 +960,10 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
         <span class="faint truncate">{tx('git.git_tab.on_name', { name: w.machineName ?? machineOf(s, w.machine)?.name })}</span>
       </span>
       <AheadBehind w={w} />
-      {live.on && <>
-        <button type="button" class="btn sm" onClick={() => liveGit.refreshGit(project.id)}>{tx('git.git_tab.refresh_git')}</button>
-        {['fetch', 'pull', 'push'].map((op) => <button type="button" class="btn sm" onClick={() => liveGit.syncGit(w.id, op)}>{op[0].toUpperCase() + op.slice(1)}</button>)}
-        {liveGit.busy('git') && <span role="status">{tx('git.git_tab.working')}</span>}
-      </>}
-      {live.on && w.truncated && <span role="alert">{tx('git.git_tab.the_change_list_is_incomplete')}</span>}
       {w.stale && <span role="alert">{tx('git.git_tab.this_worktree_could_not_be_refreshed')}</span>}
-      {w.serverKey && w.offline && <span role="status" class="warn-text">{tx('checkouts.not_connected')}</span>}
-      {w.serverKey && !w.offline && w.ready && w.gitError && <span role="alert" class="warn-text">{w.gitError}</span>}
-      {w.serverKey && w.truncated && <span role="alert">{tx('git.git_tab.the_change_list_is_incomplete')}</span>}
+      {w.offline && <span role="status" class="warn-text">{tx('checkouts.not_connected')}</span>}
+      {!w.offline && w.ready && w.gitError && <span role="alert" class="warn-text">{w.gitError}</span>}
+      {w.truncated && <span role="alert">{tx('git.git_tab.the_change_list_is_incomplete')}</span>}
       <span class="grow" />
       <div class="seg" role="tablist" aria-label={tx('git.git_tab.git_views')}>
         <button type="button" aria-pressed={tab === 'changes'} onClick={() => setTab('changes')}>
@@ -1570,7 +985,7 @@ export function GitTab({ s, project, place }: { s: State; project: Project; plac
         </button>
       </div>}
     </div>
-    {w.serverKey && <GitRemoteControls checkout={w.serverKey} offline={!!w.offline} writable={w.kind !== 'base' && !w.readOnly} />}
+    <GitRemoteControls checkout={w.serverKey} offline={!!w.offline} writable={w.kind !== 'base' && !w.readOnly} />
     <Integrate s={s} w={w} project={project} lead={list.find((x) => x.kind === 'project')} />
     {w.merge && tab !== 'conflicts' && <div class="git-integrate warn">
       <Icon name="triangle-alert" size={14} class="warn-text" />
