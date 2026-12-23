@@ -203,9 +203,16 @@ test('the response head reaches the page before the first message of a stream', 
 });
 
 test('a server keeps its loopback port across launches when the port is free', async t => {
-  const site = await server((_req, res) => res.end('reached'));
-  t.after(() => site.close());
-  const target = new URL(`http://localhost:${site.address().port}/`);
+  // Another program can hold the port that belongs to a server, so take a server whose port is free.
+  let site, target, free = false;
+  while (!free) {
+    site = await server((_req, res) => res.end('reached'));
+    t.after(() => site.close());
+    target = new URL(`http://localhost:${site.address().port}/`);
+    const probe = createServer().listen(20000 + createHash('sha256').update(target.origin).digest().readUInt32BE(0) % 40000, '127.0.0.1');
+    free = await once(probe, 'listening').then(() => true, () => false);
+    if (free) await new Promise(done => probe.close(done));
+  }
   const first = openLoopback(target);
   const page = await first.local(target.href);
   // A second window for the same server while the first is open takes another port.

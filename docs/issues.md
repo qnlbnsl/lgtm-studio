@@ -6378,3 +6378,13 @@ At 1440 pixels the row of views is wider than its space, so the menu can leave t
 What must hold: the button and the menu stay in view together at every width.
 Where: `.tabrow .tab-pick` in `src/client/ui/src/css/mission.css`.
 It does not block the split of the client and the server.
+
+## 2544. The desktop does not reach a server through a system proxy
+
+Found on 2026-12-23 by reading, while the findings of the earlier website download were checked. State: open.
+The desktop checks a server with Chromium, which uses the proxy of the operating system.
+The window then reaches the server through the desktop's own forwarder, which connects directly.
+A server that is reachable only through the proxy therefore passes the check, and its page cannot sign in.
+What must hold: both use the same route.
+Where: `dial` in `src/client/electron/loopback.mjs`.
+It does not block the split of the client and the server.
