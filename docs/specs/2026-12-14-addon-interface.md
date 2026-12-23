@@ -480,7 +480,7 @@ The `run` object of a manifest:
 
 | Field | Rule |
 |---|---|
-| `where` | `machine`, or `server` for shipped add-ons only. |
+| `where` | `machine`, or `browser` for shipped add-ons only. |
 | `node` | For `machine`: a range of Node.js versions, such as `>=22`. |
 | `entry` | For `machine`: one bundled JavaScript file inside the package, such as `process/main.js`. Nothing is installed at add time. |
 
@@ -748,7 +748,6 @@ Shipped add-ons carry Studio's version.
     "projects.read", "sprints.read", "tasks.read", "requests.read", "agents.read", "runs.read", "usage.read",
     "requests.answer", "agents.message", "agents.control", "tasks.write", "runs.start"
   ],
-  "run": {"where": "server"},
   "provides": {
     "services": [
       {
@@ -775,7 +774,7 @@ Shipped add-ons carry Studio's version.
     "label": "OpenAI API key", "vendor": "OpenAI", "get": "https://platform.openai.com/api-keys",
     "pattern": "^sk-"
   },
-  "run": {"where": "server"}, "provides": {"composer": [{"id": "talk", "does": "talk", "speaks": true}]}
+  "run": {"where": "browser"}, "provides": {"composer": [{"id": "talk", "does": "talk", "speaks": true}]}
 }
 ```
 
