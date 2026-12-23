@@ -6498,3 +6498,22 @@ That path has not been tested for a reviewer with such a permission.
 A new permission for each start is the safe default and stays in force.
 The owner can decide whether it should also cover a resume of the same agent, task and commit.
 This belongs with issue 2555.
+
+## 2572. The sandbox shows an agent a clean main checkout as thousands of deleted files
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+The sandbox hides the files of the main checkout from a project's lead, but the shared Git metadata stays visible.
+`git status` in that folder therefore reports every tracked file as deleted.
+The lead took this for the state of the owner's folder, stopped before the merge and asked about it.
+The same command outside the sandbox reported a clean folder.
+The lead should learn that the folder is hidden, and that the repository agent merges a finished project.
+This is related to issue 2496.
+
+## 2573. An agent cannot find a test run that another agent started
+
+Found on 2026-12-23 when Studio was used to change Studio. State: open.
+An agent can read a test run only by its identifier, and no tool lists the runs of a task or a commit.
+A reviewer started a run and was stopped before it passed the identifier on.
+The run finished and passed, but the next reviewer and the lead could not find it, and the review waited.
+A tool that lists the runs of a commit would close this gap.
+Where: `read_test_run` in `src/runner/internal/agents/tools.go`.
