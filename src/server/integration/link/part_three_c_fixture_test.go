@@ -29,7 +29,7 @@ import (
 //     WatchReviews. The design gives the lead no tool that lists them, so the check writes them
 //     into the lead's close_review_round, as a lead reads them from its reviewers' summaries.
 //   - The browser halves of LC3 and LC4 are not in this item, whose files are Go files of
-//     src/linktest. The checks observe what the website reads: WatchReviews, WatchTasks and
+//     src/server/integration/link. The checks observe what the website reads: WatchReviews, WatchTasks and
 //     WatchProjectStages.
 
 // partThreeCFixture is the fixture of sprint B with the owner's calls of sprint C.

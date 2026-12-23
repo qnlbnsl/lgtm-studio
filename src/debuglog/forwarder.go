@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	debugv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/debug/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/screening"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/screening"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

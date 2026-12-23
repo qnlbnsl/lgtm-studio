@@ -51,10 +51,10 @@ run_launcher_case() (
     if [[ $variant == receipt-above ]]; then
         # A copy of the launcher reads a shared shape with one more ordering pair.
         launcher=$case_dir/tree/deploy/test/checks-s5.sh
-        mkdir -p -- "$case_dir/tree/deploy/test" "$case_dir/tree/src/linktest/testdata" &&
+        mkdir -p -- "$case_dir/tree/deploy/test" "$case_dir/tree/src/server/integration/link/testdata" &&
             cp -- "$test_dir/checks-s5.sh" "$launcher" &&
             jq '.above.retained_cutoff = ["welcome.last_event_number"]' "$cutover_shape" \
-                >"$case_dir/tree/src/linktest/testdata/s5-cutover-receipt.json" || return 1
+                >"$case_dir/tree/src/server/integration/link/testdata/s5-cutover-receipt.json" || return 1
     fi
 
     source "$test_dir/sprint4-fixture.sh" || return 1
@@ -441,7 +441,7 @@ prepare_driver_records() {
         done
         action=pass
         [[ $terminal != failed ]] || action=fail
-        printf '{"Action":"%s","Package":"./src/linktest"}\n' "$action"
+        printf '{"Action":"%s","Package":"./src/server/integration/link"}\n' "$action"
     } >"$case_dir/go-events" || return 1
 
     # This stand-in emits records only for the intended test in the selected checkout.
@@ -452,7 +452,7 @@ set -u
 name=$(<"$case_dir/expected-test")
 if [[ $# != 9 || $1 != test || $2 != -mod=readonly || $3 != -count=1 ||
     $4 != -timeout || $5 != 20m || $6 != -json || $7 != -run || $8 != "^$name\$" ||
-    $9 != ./src/linktest || $PWD != "$case_dir/fixture/candidate" ||
+    $9 != ./src/server/integration/link || $PWD != "$case_dir/fixture/candidate" ||
     ${LGTM_S5_CANDIDATE_COMMIT:-} != "$(<"$case_dir/expected-commit")" ||
     ${LGTM_S5_HTTPS_ORIGIN:-} != https://127.0.0.1:43181 ||
     ${LGTM_S5_HTTPS_ROOT:-} != "$case_dir/fixture/state/web-root.crt" ]]; then
@@ -946,8 +946,8 @@ CASES
 
 # The test writer added the cases below for issues 1759, 1760 and 1761 and for
 # the certificate predicate, which now expects revision 7. They share the record shape with the
-# paired test in src/linktest.
-cutover_shape=$test_dir/../../src/linktest/testdata/s5-cutover-receipt.json
+# paired test in src/server/integration/link.
+cutover_shape=$test_dir/../../src/server/integration/link/testdata/s5-cutover-receipt.json
 
 # A receipt variant changes the folders, the interpreter or the record of the
 # accepted control. It runs inside run_launcher_case, so it sees its locals.
@@ -1200,7 +1200,7 @@ assert_receipt_after_teardown() {
 }
 
 shape_readers() {
-    grep -Fq '"testdata/s5-cutover-receipt.json"' "$test_dir/../../src/linktest/sprint_five_cutover_test.go" &&
+    grep -Fq '"testdata/s5-cutover-receipt.json"' "$test_dir/../../src/server/integration/link/sprint_five_cutover_test.go" &&
         jq -e '.test == "TestSprintFiveCutoverAdmission" and (.fields | type == "object")
             and (.example | type == "object")' "$cutover_shape" >/dev/null
 }

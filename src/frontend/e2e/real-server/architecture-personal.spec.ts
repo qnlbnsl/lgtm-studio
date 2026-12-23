@@ -6,7 +6,7 @@
 // the local profile with SQLite, the runner that it enrolled with the local join token, and a checkout that copies the
 // fixture application of the runner's scanner. The person starts a scan on the page, the runner reads the checkout,
 // and the server saves the graph. The person then asks one question. The dedicated agent is the stand-in of
-// src/linktest/, which calls architecture_answer as the spec scripts it. No model and no real harness take part.
+// src/server/integration/link/, which calls architecture_answer as the spec scripts it. No model and no real harness take part.
 import { expect, test, type Page } from '@playwright/test';
 import { exact, machine, plan, signIn, text } from './support';
 

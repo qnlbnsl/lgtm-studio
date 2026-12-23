@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="lgtm-debug-removal-") as folder:
     copy = Path(folder)
     for name in ("go.mod", "go.sum"):
         shutil.copy2(root / name, copy / name)
-    for name in ("src/runner", "src/server", "src/contracts", "src/internal", "src/screening", "third_party", "tools/ui-capture"):
+    for name in ("src/runner", "src/server", "src/contracts", "src/internal", "third_party", "tools/ui-capture"):
         shutil.copytree(root / name, copy / name, ignore=shutil.ignore_patterns("node_modules"))
     for name in ("runner", "server"):
         for path in (copy / "src" / name).rglob("debug_shipping*.go"):

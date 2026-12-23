@@ -2,8 +2,8 @@
 // (docs/specs/2026-12-02-guardrail-files-design.md, "How part 10 is proven done"), item P8 of
 // docs/specs/2026-12-04-final-gaps-design.md: the owner sets the levels, skills, secrets and history on the page Agent
 // files of the real Go server and restarts the changed agents, and the stand-in of the real runner reports what each
-// start received. It reuses the fixture of agent-files.ts. The paired checks of src/linktest/agent_files_test.go and
-// src/linktest/agent_files_cursor_test.go prove the same outcomes through the server's calls, with Codex and Cursor.
+// start received. It reuses the fixture of agent-files.ts. The paired checks of src/server/integration/link/agent_files_test.go and
+// src/server/integration/link/agent_files_cursor_test.go prove the same outcomes through the server's calls, with Codex and Cursor.
 import { expect, test, type Page } from '@playwright/test';
 import {
   addSkill, agentStart, done, newProject, openSetup, part, saveDocument, saveText, seen, skillText, stopLead, type AgentStart,

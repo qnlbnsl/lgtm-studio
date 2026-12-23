@@ -84,7 +84,7 @@ func (d *orderDrawing) capture(a *uiActor, item *pb.UiItem, preview, label strin
 func (d *orderDrawing) editor(f *uiFixture, dir, mode string) {
 	t := f.t
 	t.Helper()
-	script := uiRead(t, "../../deploy/test", "ui-import-editor.mjs")
+	script := uiRead(t, "../../../../deploy/test", "ui-import-editor.mjs")
 	data := f.editor(uiRead(t, dir, drawing), uiArgs{"mode": mode, "master": d.master.NodeId, "home": d.home.NodeId, "instance": d.instance, "receipt": d.receipt.NodeId}, string(script))
 	if mode == "edit" {
 		if len(data) == 0 {

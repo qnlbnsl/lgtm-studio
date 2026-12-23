@@ -156,7 +156,7 @@ func sprintSixTools(t *testing.T, scripts string, checkpoint func(context.Contex
 	}
 	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../runner/cmd/lgtm-runner")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../../../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the real runner helper.")

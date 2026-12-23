@@ -198,7 +198,7 @@ const sprintFiveUnmatchedInstructions = "No shipped role file composes the instr
 
 // sprintFiveShippedRoles holds the server's shipped role files, read once.
 var sprintFiveShippedRoles = sync.OnceValue(func() [][]byte {
-	folder := filepath.Join("..", "server", "internal", "teams", "roles", "shipped")
+	folder := filepath.Join("..", "..", "..", "server", "internal", "teams", "roles", "shipped")
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return nil

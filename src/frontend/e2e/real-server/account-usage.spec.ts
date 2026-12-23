@@ -4,7 +4,7 @@
 //
 // The stack is the one of deploy/test/realserver. A copy of the stand-in plays the companion of Claude Code, through
 // which the real runner reads the account's limits, and each reading is injected by a rescan of the machine. The
-// paired check testAccountUsageReadings in src/linktest/ proves the account watch that the bell reads.
+// paired check testAccountUsageReadings in src/server/integration/link/ proves the account watch that the bell reads.
 import { expect, test } from '@playwright/test';
 import { exact, readings, signIn } from './support';
 

@@ -15,7 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/linktest/testdata/carriers"
+	"github.com/qnlbnsl/lgtm-studio/src/server/integration/link/testdata/carriers"
 )
 
 const (

@@ -52,7 +52,7 @@ export async function readings(request: APIRequestContext, windows: Record<strin
   expect((await request.post('/.harness/usage', { data: answers })).status()).toBe(204);
 }
 
-/** The server of the stand-in's permission steps (src/linktest/testdata/stand-in/permissions.go). */
+/** The server of the stand-in's permission steps (src/server/integration/link/testdata/stand-in/permissions.go). */
 const permissionServer = 'stand-in-permissions';
 
 type Options = { optionId: string; name: string; kind: string }[];

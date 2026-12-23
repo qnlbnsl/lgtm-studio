@@ -4,7 +4,7 @@
 // lead, and changes permission while preserving the team lead's governed model.
 //
 // The stack is the one of deploy/test/realserver: the server with its PostgreSQL, a real runner, and the stand-in of
-// src/linktest/ as the adapter of Claude Code. No real harness starts.
+// src/server/integration/link/ as the adapter of Claude Code. No real harness starts.
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { exact, plan, release, signIn, text, wait } from './support';
 

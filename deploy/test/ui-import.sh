@@ -59,4 +59,4 @@ curl -fsS --max-time 10 "$LGTM_REVIEW_BROWSER_URL/ready" || {
     exit 1
 }
 bash deploy/test/with-postgres.sh --network "$network" -- \
-    go test -v -count=1 -timeout 8m -run '^TestUIImportEndToEnd$' ./src/linktest
+    go test -v -count=1 -timeout 8m -run '^TestUIImportEndToEnd$' ./src/server/integration/link

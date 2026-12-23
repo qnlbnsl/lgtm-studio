@@ -120,7 +120,7 @@ func restBCommitAsWorker(t *testing.T, f *s1RepoFixture, workerID string) string
 func restBServerProgram(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "lgtm-server")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-p", "4", "-o", binary, "../server/cmd/lgtm-server")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-p", "4", "-o", binary, "../../../server/cmd/lgtm-server")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Could not build the server program: %v. %s", err, out)
 	}

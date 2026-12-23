@@ -14,7 +14,6 @@
         "src/server",
         "src/runner",
         "src/contracts",
-        "src/linktest",
         "deploy",
         "scripts/check-go.sh",
         "scripts/go-test-pool.sh"

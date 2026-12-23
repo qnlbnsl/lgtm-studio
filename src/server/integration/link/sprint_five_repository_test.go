@@ -81,7 +81,7 @@ func itemSevenTools(t *testing.T, scripts string, checkpoint func(context.Contex
 	}
 	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../runner/cmd/lgtm-runner")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", runner.HelperExecutable, "../../../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the real runner helper.")
@@ -103,7 +103,7 @@ func buildItemSevenAgent(t *testing.T, dir string) string {
 	agent := filepath.Join(dir, "scripted-agent")
 	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../runner/runnertest/testdata/scripted-agent")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../../../runner/runnertest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the scripted agent.")

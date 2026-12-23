@@ -1,7 +1,7 @@
 // The browser observations of checks H1 to H8 of stage 2, part 10 (docs/specs/2026-12-02-guardrail-files-design.md,
 // "How part 10 is proven done"), item P5 of docs/specs/2026-12-04-final-gaps-design.md: the owner sets the agent files
 // on the page Agent files of the real Go server, receives repository instructions automatically, and reads Setup, and the stand-in of the
-// real runner reports what each start received. The paired checks of src/linktest/agent_files_test.go prove the same
+// real runner reports what each start received. The paired checks of src/server/integration/link/agent_files_test.go prove the same
 // outcomes through the server's calls, also for Codex, which this stack does not run.
 import { expect, test } from '@playwright/test';
 import {

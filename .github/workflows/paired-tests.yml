@@ -80,11 +80,11 @@ jobs:
           export LGTM_TEST_POOL_SITE="$PWD/src/frontend/dist"
           case "$CHECKS" in
             full)
-              bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/linktest/... -- -test.timeout=30m
+              bash deploy/test/with-postgres.sh -- bash scripts/go-test-pool.sh -p 4 -race ./src/server/integration/link/... -- -test.timeout=30m
               ;;
             link)
               bash deploy/test/with-postgres.sh -- go test -race -count=1 -timeout=10m \
-                -run '^(TestWorkflowCompatibilityAcrossTheLink|TestActionDispatchDescriptionCrossesTheRunnerLink|TestStageTwoRestF[1-5].*)$' ./src/linktest
+                -run '^(TestWorkflowCompatibilityAcrossTheLink|TestActionDispatchDescriptionCrossesTheRunnerLink|TestStageTwoRestF[1-5].*)$' ./src/server/integration/link
               ;;
             *)
               printf 'Choose full or link for the paired checks.\n' >&2

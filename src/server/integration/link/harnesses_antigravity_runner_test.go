@@ -94,7 +94,7 @@ func TestAntigravityRunnerRecordedChoices(t *testing.T) {
 
 func recordedAntigravityChoices(t *testing.T) []map[string]any {
 	t.Helper()
-	path := filepath.Join("..", "runner", "internal", "agents", "testdata", "harnesses", "antigravity", "exchange.jsonl")
+	path := filepath.Join("..", "..", "..", "runner", "internal", "agents", "testdata", "harnesses", "antigravity", "exchange.jsonl")
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

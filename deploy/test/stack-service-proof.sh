@@ -191,7 +191,7 @@ chmod 0700 "$fixture/restart-server" || exit 1
         LGTM_S5_ORIGIN=$origin LGTM_S5_OWNERSHIP_RECORD=$fixture/objects \
             LGTM_S5_RESTART=$fixture/restart-server LGTM_WEB_PASSWORD=$password \
             LGTM_S5_CANDIDATE_COMMIT=$commit GOPROXY=off GOFLAGS=-mod=readonly \
-            go test -v -count=1 -timeout 15m -run '^TestSprintFiveDeployed$/^Lead$' ./src/linktest
+            go test -v -count=1 -timeout 15m -run '^TestSprintFiveDeployed$/^Lead$' ./src/server/integration/link
 ) || fail 'The link test could not create the records.'
 records=$(api records) || fail 'The records could not be read.'
 jq -e '[.machines, .repositories, .projects, .agents] | all(length > 0)' <<<"$records" >/dev/null ||

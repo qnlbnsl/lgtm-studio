@@ -20,7 +20,7 @@
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
 !src/runner/**
-!src/screening/**
+!src/internal/screening/**
 !src/debuglog/**
 !deploy/install-runner.sh
 !deploy/lgtm-runner.service

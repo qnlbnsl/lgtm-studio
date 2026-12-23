@@ -441,7 +441,7 @@ func buildSprintFiveOutputAgent(t *testing.T) string {
 	agent := filepath.Join(t.TempDir(), "scripted-agent")
 	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../runner/runnertest/testdata/scripted-agent")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../../../runner/runnertest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the scripted agent.")
@@ -1508,7 +1508,7 @@ func buildSprintFiveOutputHelper(t *testing.T) string {
 	helper := filepath.Join(t.TempDir(), "lgtm-runner")
 	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../runner/cmd/lgtm-runner")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../../../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the runner helper.")

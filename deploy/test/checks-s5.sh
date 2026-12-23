@@ -343,7 +343,7 @@ s5_go_current() {
 
 s5_driver() (
     local mode=$1 completion=$2 test_name admission_records certificate_observation='' certificate_reason=''
-    local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/linktest/testdata/s5-cutover-receipt.json receipt_prefix=''
+    local cutover_shape=${BASH_SOURCE[0]%/*}/../../src/server/integration/link/testdata/s5-cutover-receipt.json receipt_prefix=''
     local -a required
     export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off GOFLAGS=
     unset LGTM_TEST_POSTGRES
@@ -401,7 +401,7 @@ SH
         s5_owned running &&
         sprint4_fixture_run bash -c '
             cd -- "$S4_CANDIDATE_ROOT" &&
-                exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/linktest
+                exec go test -mod=readonly -count=1 -timeout 20m -json -run "^$1\$" ./src/server/integration/link
         ' bash "$test_name" 2>/dev/null |
         jq -c --arg test "$test_name" --arg mode "$mode" --arg prefix "$receipt_prefix" '
             select(.Test == $test or (.Test // "" | startswith($test + "/"))) |

@@ -996,7 +996,7 @@ try {
 // a page that stopped reading.
 func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
 	t.Parallel()
-	config, err := os.ReadFile("../../deploy/Caddyfile")
+	config, err := os.ReadFile("../../../../deploy/Caddyfile")
 	if err != nil {
 		t.Fatal(err)
 	}

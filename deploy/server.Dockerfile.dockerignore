@@ -4,6 +4,7 @@
 !go.mod
 !go.sum
 !src/server/**
+src/server/integration/**
 !src/internal/platform/**
 !src/internal/addonpkg/**
 !src/contracts/schemas/**
@@ -20,7 +21,7 @@
 !src/contracts/importpaths/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
-!src/screening/**
+!src/internal/screening/**
 !src/debuglog/**
 **/*_test.go
 !third_party/acp_registry/**

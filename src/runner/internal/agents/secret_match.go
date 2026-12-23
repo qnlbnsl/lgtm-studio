@@ -1,7 +1,7 @@
 package agents
 
 import (
-	"github.com/qnlbnsl/lgtm-studio/src/screening"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/screening"
 	"iter"
 )
 

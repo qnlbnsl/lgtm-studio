@@ -52,7 +52,7 @@ func TestMain(m *testing.M) {
 }
 
 // usePrivateTempFolder moves the temporary folders of this process out of the shared temporary
-// folder, as TestMain of src/linktest does. The runner's scan runs a scripted harness only when no
+// folder, as TestMain of src/server/integration/link does. The runner's scan runs a scripted harness only when no
 // folder above it holds a .git entry and no other account can write those folders, and other
 // programs leave such entries in the shared /tmp. The user's runtime folder, or else the user's
 // cache folder, is written by this user only. Its short name also keeps the runner's socket paths
@@ -109,7 +109,7 @@ func buildTools(t *testing.T, root string) tools {
 	dir := t.TempDir()
 	built := tools{helper: filepath.Join(dir, "lgtm-runner"), standIn: filepath.Join(dir, "stand-in")}
 	for _, target := range []struct{ output, source string }{
-		{built.helper, "./src/runner/cmd/lgtm-runner"}, {built.standIn, "./src/linktest/testdata/stand-in"},
+		{built.helper, "./src/runner/cmd/lgtm-runner"}, {built.standIn, "./src/server/integration/link/testdata/stand-in"},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", target.output, target.source)

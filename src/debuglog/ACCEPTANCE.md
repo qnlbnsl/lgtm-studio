@@ -36,7 +36,7 @@ The queue fixture counts final encoded bytes rather than source-text bytes.
 Run the short checks from the repository root:
 
 ```sh
-go test -race ./src/debuglog/... ./src/screening/... ./src/contracts/...
+go test -race ./src/debuglog/... ./src/internal/screening/... ./src/contracts/...
 npm --prefix src/desktop run check
 npm --prefix src/desktop run check-debug
 pnpm --filter @lgtm/frontend typecheck

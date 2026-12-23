@@ -22,13 +22,13 @@ import (
 // application of the runner's scanner, so that the scan finds a website, a server and a worker.
 //
 // The browser is a Chromium of Playwright, not the window of the packaged desktop. The dedicated
-// agent is the stand-in of src/linktest/, which calls the Architecture tools that the spec scripts.
+// agent is the stand-in of src/server/integration/link/, which calls the Architecture tools that the spec scripts.
 // It is a global chat, so the runner starts it inside bubblewrap, as on a real desktop. No model and
 // no real harness take part.
 const architectureSpec = "architecture-personal.spec.ts"
 
 // bubblewrap finds a bubblewrap that can confine on this machine, as the paired checks of
-// isolation do (src/linktest/isolation_fixture_test.go): LGTM_TEST_BUBBLEWRAP, or else the
+// isolation do (src/server/integration/link/isolation_fixture_test.go): LGTM_TEST_BUBBLEWRAP, or else the
 // system's copy. The spec needs one, so it fails without it.
 func bubblewrap(t *testing.T) string {
 	t.Helper()
@@ -49,7 +49,7 @@ func bubblewrap(t *testing.T) string {
 }
 
 // scriptBeforeSend writes the stand-in's configuration of a start before its command leaves the
-// server, as the paired checks of global chats do (src/linktest/sign_ins_fixture_test.go). The
+// server, as the paired checks of global chats do (src/server/integration/link/sign_ins_fixture_test.go). The
 // identifier of a start is the identifier of its command. A command that starts nothing leaves an
 // unused script behind.
 func (s *stack) scriptBeforeSend(_ context.Context, _, command string) error {

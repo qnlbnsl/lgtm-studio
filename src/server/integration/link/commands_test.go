@@ -206,7 +206,7 @@ func testLegacyScanReplay(t *testing.T) {
 			}
 		}
 	}})
-	legacy, err := os.ReadFile(filepath.Join("..", "runner", "internal", "link", "testdata", "client-v1.db"))
+	legacy, err := os.ReadFile(filepath.Join("..", "..", "..", "runner", "internal", "link", "testdata", "client-v1.db"))
 	if err != nil || os.WriteFile(filepath.Join(f.opts.StateDir, "runner.db"), legacy, 0o600) != nil {
 		t.Fatal("Could not copy the genuine revision 1 runner database.")
 	}

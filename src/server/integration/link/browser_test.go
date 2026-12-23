@@ -71,7 +71,7 @@ func pairedSite(t *testing.T, frontend string) string {
 // Unix socket bridge. Only the browser and its loopback proxy enter the new network namespace.
 func runPairedBrowser(t *testing.T, serverURL, action, script string, env ...string) string {
 	t.Helper()
-	frontend, err := filepath.Abs(filepath.Join("..", "frontend"))
+	frontend, err := filepath.Abs(filepath.Join("..", "..", "..", "frontend"))
 	if err != nil {
 		t.Fatal(err)
 	}

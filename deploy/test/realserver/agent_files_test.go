@@ -18,7 +18,7 @@ import (
 
 // The shared fixture of the browser checks of agent files (stage 2, part 10, checks H1 to H8, H13 to
 // H15, H17 and H18; items P5 and P8 of docs/specs/2026-12-04-final-gaps-design.md). Every start of
-// the stack reports its harness folder through the stand-in (src/linktest/testdata/stand-in/
+// the stack reports its harness folder through the stand-in (src/server/integration/link/testdata/stand-in/
 // agentfiles.go), and these controls hand that report and the start's opening request to the spec:
 //
 //   - GET /agent-start?agent=A, or ?project=P for the lead of a project, answers the newest start of
@@ -99,7 +99,7 @@ func (s *stack) leadOf(r *http.Request, project string) string {
 }
 
 // opening reads the method and the system prompt of the opening request from a start's journal, as
-// the paired checks read them (src/linktest/agent_files_fixture_test.go).
+// the paired checks read them (src/server/integration/link/agent_files_fixture_test.go).
 func (s *stack) opening(start string) (string, string) {
 	body, err := os.ReadFile(filepath.Join(s.markers, start+"-journal"))
 	if err != nil {
