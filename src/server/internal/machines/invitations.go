@@ -1,6 +1,7 @@
 package machines
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -57,7 +58,9 @@ func (i invitation) project() *lgtmv1.RunnerInvitation {
 	return out
 }
 
-// lockHost serializes the joins and the requests of one computer for the rest of the write.
+// lockHost serializes the joins and the requests of one computer for the rest of the write. Every
+// write takes this lock before the row of an invitation or of a token, so that two never wait for
+// each other.
 func lockHost(ctx context.Context, tx *store.Tx, hostKey []byte) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO runner_hosts (host_key) VALUES ($1)
@@ -107,7 +110,8 @@ SELECT `+invitationColumns+` FROM runner_invitations WHERE host_key = $1 ORDER B
 		if err != nil && err != pgx.ErrNoRows {
 			return err
 		}
-		if err == pgx.ErrNoRows || (req.Msg.GetAgain() && latest.state != "open") {
+		// A joined request without its machine has nothing left to say, so it counts as none.
+		if err == pgx.ErrNoRows || latest.state == "joined" || (req.Msg.GetAgain() && latest.state == "canceled") {
 			latest, err = scanInvitation(tx.QueryRow(ctx, `
 INSERT INTO runner_invitations (id, host_key, host_name, state, requested_at)
 VALUES ($1, $2, $3, 'open', clock_timestamp()) RETURNING `+invitationColumns, id, key, name))
@@ -127,7 +131,8 @@ VALUES ($1, $2, $3, 'open', clock_timestamp()) RETURNING `+invitationColumns, id
 	return connect.NewResponse(reply), nil
 }
 
-// ListRunnerInvitations returns the latest request of each computer that is open or canceled.
+// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+// computer that is a machine has none.
 func (s *Service) ListRunnerInvitations(ctx context.Context, _ *connect.Request[lgtmv1.ListRunnerInvitationsRequest]) (*connect.Response[lgtmv1.ListRunnerInvitationsResponse], error) {
 	reply := &lgtmv1.ListRunnerInvitationsResponse{}
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -135,6 +140,7 @@ func (s *Service) ListRunnerInvitations(ctx context.Context, _ *connect.Request[
 SELECT `+invitationColumns+` FROM runner_invitations AS i
 WHERE state <> 'joined' AND NOT EXISTS (
     SELECT 1 FROM runner_invitations AS later WHERE later.host_key = i.host_key AND later.id > i.id)
+  AND NOT EXISTS (SELECT 1 FROM machines WHERE machines.host_key = i.host_key)
 ORDER BY id`)
 		if err != nil {
 			return err
@@ -152,7 +158,19 @@ ORDER BY id`)
 	return connect.NewResponse(reply), nil
 }
 
+// lockInvitation locks the computer of a request, and then the request.
 func lockInvitation(ctx context.Context, tx *store.Tx, id string) (invitation, error) {
+	var hostKey []byte
+	err := tx.QueryRow(ctx, `SELECT host_key FROM runner_invitations WHERE id = $1`, id).Scan(&hostKey)
+	if err == pgx.ErrNoRows {
+		return invitation{}, errNoInvitation
+	}
+	if err != nil {
+		return invitation{}, err
+	}
+	if err := lockHost(ctx, tx, hostKey); err != nil {
+		return invitation{}, err
+	}
 	i, err := scanInvitation(tx.QueryRow(ctx, `SELECT `+invitationColumns+` FROM runner_invitations WHERE id = $1 FOR UPDATE`, id))
 	if err == pgx.ErrNoRows {
 		return invitation{}, errNoInvitation
@@ -176,6 +194,13 @@ func (s *Service) ApproveRunnerInvitation(ctx context.Context, req *connect.Requ
 		i, err := lockInvitation(ctx, tx, req.Msg.GetId())
 		if err != nil {
 			return err
+		}
+		machine, _, err := hostMachine(ctx, tx, i.hostKey)
+		if err != nil {
+			return err
+		}
+		if i.state == "joined" || machine != "" {
+			return errInvitationJoined
 		}
 		if i.state != "open" {
 			return errInvitationEnded
@@ -239,6 +264,54 @@ UPDATE runner_invitations SET state = 'canceled', canceled_at = clock_timestamp(
 	return recordInvitationChange(tx)
 }
 
+// checkInvited refuses the token of an approved request on every computer but the one that asked,
+// and there once that computer is a machine. The identity of a computer is a hint that a runner
+// reports about itself. The token's secret is the proof, and this check keeps an approval from
+// reaching another computer by mistake. An ordinary token has no request and passes.
+func checkInvited(ctx context.Context, tx *store.Tx, tokenID string, hostKey []byte, machine string) error {
+	var asked []byte
+	err := tx.QueryRow(ctx, `SELECT host_key FROM runner_invitations WHERE token_id = $1`, tokenID).Scan(&asked)
+	switch {
+	case err == pgx.ErrNoRows:
+		return nil
+	case err != nil:
+		return err
+	case !bytes.Equal(asked, hostKey):
+		return ErrWrongComputer
+	case machine != "":
+		return ErrHostJoined
+	}
+	return nil
+}
+
+// supersedeInvited ends the open request of a computer that joined with an ordinary token, together
+// with the request's token. The request then belongs to that machine.
+func (t *Tokens) supersedeInvited(ctx context.Context, tx *store.Tx, machineID, tokenID string, hostKey []byte) error {
+	var id, asked string
+	err := tx.QueryRow(ctx, `
+SELECT id, token_id FROM runner_invitations WHERE host_key = $1 AND state = 'open' AND token_id <> $2`, hostKey, tokenID).
+		Scan(&id, &asked)
+	if err == pgx.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if asked != "" {
+		if _, err := t.Revoke(ctx, tx, asked); err != nil {
+			return err
+		}
+	}
+	return joinInvitation(ctx, tx, id, machineID)
+}
+
+func joinInvitation(ctx context.Context, tx *store.Tx, id, machineID string) error {
+	if _, err := tx.Exec(ctx, `UPDATE runner_invitations SET state = 'joined', machine_id = $2 WHERE id = $1`, id, machineID); err != nil {
+		return err
+	}
+	return recordInvitationChange(tx)
+}
+
 // admitInvited approves the machine that joined with the token of an approved request. The owner
 // decided on the request already, so the machine never waits.
 func (r *Registry) admitInvited(ctx context.Context, tx *store.Tx, machineID, tokenID string) error {
@@ -253,10 +326,7 @@ SELECT id, name, runs_agents, runs_tests FROM runner_invitations WHERE token_id 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE runner_invitations SET state = 'joined', machine_id = $2 WHERE id = $1`, id, machineID); err != nil {
-		return err
-	}
-	if err := recordInvitationChange(tx); err != nil {
+	if err := joinInvitation(ctx, tx, id, machineID); err != nil {
 		return err
 	}
 	if _, err := r.SetRoles(ctx, tx, machineID, runsAgents, runsTests, 0); err != nil {

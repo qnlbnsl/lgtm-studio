@@ -23,6 +23,7 @@ const (
 	RefusalRevoked        Refusal = "token_revoked"
 	RefusalUsed           Refusal = "token_used"
 	RefusalMachineRemoved Refusal = "machine_removed"
+	RefusalWrongComputer  Refusal = "wrong_computer"
 	RefusalHostJoined     Refusal = "host_already_joined"
 )
 
@@ -33,6 +34,7 @@ var (
 	ErrTokenRevoked    = store.NewDomainError("This join token was revoked.")
 	ErrTokenUsed       = store.NewDomainError("This join token was already used.")
 	ErrMachineRemoved  = store.NewDomainError("The machine that used this join token was removed.")
+	ErrWrongComputer   = store.NewDomainError("This join token is for another computer.")
 	ErrHostJoined      = store.NewDomainError("This computer is already a machine of this server.")
 	ErrInvalidHostName = store.NewDomainError("The host name is not valid.")
 )
@@ -50,6 +52,8 @@ func RefusalOf(err error) (Refusal, bool) {
 		return RefusalUsed, true
 	case ErrMachineRemoved:
 		return RefusalMachineRemoved, true
+	case ErrWrongComputer:
+		return RefusalWrongComputer, true
 	case ErrHostJoined:
 		return RefusalHostJoined, true
 	default:
@@ -78,26 +82,39 @@ type Joined struct {
 func (t *Tokens) Redeem(ctx context.Context, in Redemption) (Joined, error) {
 	var joined Joined
 	err := t.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		var verifier, usedKey []byte
-		var expiresAt time.Time
-		var revoked, hostsServer bool
-		var usedBy string
-		err := tx.QueryRow(ctx, `
-SELECT secret_sha256, expires_at, revoked_at IS NOT NULL, used_key, COALESCE(used_by, ''), hosts_server
-FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
-			Scan(&verifier, &expiresAt, &revoked, &usedKey, &usedBy, &hostsServer)
+		digest := tokenVerifier(in.Secret)
+		// Check the secret before the lock of the computer, so that a stranger cannot hold that lock.
+		var verifier []byte
+		err := tx.QueryRow(ctx, `SELECT secret_sha256 FROM runner_join_tokens WHERE id = $1`, in.TokenID).Scan(&verifier)
 		if err == pgx.ErrNoRows {
 			return ErrTokenUnknown
 		}
 		if err != nil {
 			return err
 		}
-		digest := tokenVerifier(in.Secret)
 		matches := subtle.ConstantTimeCompare(verifier, digest[:])
 		if matches != 1 {
 			return ErrTokenUnknown
 		}
-
+		if len(in.HostKey) != 0 {
+			if err := lockHost(ctx, tx, in.HostKey); err != nil {
+				return err
+			}
+		}
+		var usedKey []byte
+		var expiresAt time.Time
+		var revoked, hostsServer bool
+		var usedBy string
+		err = tx.QueryRow(ctx, `
+SELECT expires_at, revoked_at IS NOT NULL, used_key, COALESCE(used_by, ''), hosts_server
+FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
+			Scan(&expiresAt, &revoked, &usedKey, &usedBy, &hostsServer)
+		if err == pgx.ErrNoRows {
+			return ErrTokenUnknown
+		}
+		if err != nil {
+			return err
+		}
 		// Read the clock after acquiring the row lock so that time spent waiting counts.
 		var now time.Time
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
@@ -124,18 +141,19 @@ FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
 			return nil
 		}
 
+		var present string
+		var serverRunner bool
 		if len(in.HostKey) != 0 {
-			if err := lockHost(ctx, tx, in.HostKey); err != nil {
+			if present, serverRunner, err = hostMachine(ctx, tx, in.HostKey); err != nil {
 				return err
 			}
-			machine, serverRunner, err := hostMachine(ctx, tx, in.HostKey)
-			if err != nil {
-				return err
-			}
-			// Two machines of the owner may share a computer. The server's own runner never does.
-			if machine != "" && (serverRunner || hostsServer) {
-				return ErrHostJoined
-			}
+		}
+		if err := checkInvited(ctx, tx, in.TokenID, in.HostKey, present); err != nil {
+			return err
+		}
+		// Two machines of the owner may share a computer. The server's own runner never does.
+		if present != "" && (serverRunner || hostsServer) {
+			return ErrHostJoined
 		}
 		if len(in.HostName) > 255 || !utf8.ValidString(in.HostName) || strings.ContainsRune(in.HostName, 0) {
 			return ErrInvalidHostName
@@ -156,6 +174,11 @@ WHERE id = $1`, in.TokenID, in.PublicKey, machine.ID); err != nil {
 		}
 		if err := t.registry.admitInvited(ctx, tx, machine.ID, in.TokenID); err != nil {
 			return err
+		}
+		if len(in.HostKey) != 0 {
+			if err := t.supersedeInvited(ctx, tx, machine.ID, in.TokenID, in.HostKey); err != nil {
+				return err
+			}
 		}
 		joined = Joined{MachineID: machine.ID}
 		return nil

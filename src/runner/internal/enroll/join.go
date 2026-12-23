@@ -408,7 +408,7 @@ func joinRefusal(err error, status int, contentType string) error {
 	switch remote.Code() {
 	case connect.CodePermissionDenied:
 		switch reason := remote.Meta().Get("Lgtm-Join-Refusal"); reason {
-		case "token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed", "host_already_joined":
+		case "token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed", "wrong_computer", "host_already_joined":
 			return JoinError{Code: reason}
 		default:
 			return JoinError{Code: "token_refused"}

@@ -129,9 +129,11 @@ type LinkServiceClient interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - wrong_computer: the token is not used yet and answers the request of a computer, and
+	//     host_key is empty or names another one. The token stays usable on its own computer.
 	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
-	//     same computer, by host_key. A token of the server's own command is refused for the same
-	//     reason when any machine of that computer exists.
+	//     same computer, by host_key. A token of the server's own command, and one that answers the
+	//     request of a computer, are refused for the same reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against
@@ -575,9 +577,11 @@ type LinkServiceHandler interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - wrong_computer: the token is not used yet and answers the request of a computer, and
+	//     host_key is empty or names another one. The token stays usable on its own computer.
 	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
-	//     same computer, by host_key. A token of the server's own command is refused for the same
-	//     reason when any machine of that computer exists.
+	//     same computer, by host_key. A token of the server's own command, and one that answers the
+	//     request of a computer, are refused for the same reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against

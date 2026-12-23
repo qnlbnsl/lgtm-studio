@@ -125,10 +125,14 @@ type RunnerServiceClient interface {
 	// owner confirms.
 	RequestRunnerInvitation(context.Context, *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error)
 	// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+	// computer that is a machine has none, because a join with any token ends its open request. A
 	// change of a request makes WatchRunners send its whole list again, so a page reads this then.
 	ListRunnerInvitations(context.Context, *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error)
 	// ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
 	// approved under the name and with the roles of this call. A second call ends the earlier token.
+	// The token works only on the computer of the request. A computer that is a machine by now is
+	// refused with `failed_precondition`. A computer without an identity joins with a token of
+	// CreateRunnerToken.
 	// The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
 	// `invalid_argument`.
 	ApproveRunnerInvitation(context.Context, *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error)
@@ -413,10 +417,14 @@ type RunnerServiceHandler interface {
 	// owner confirms.
 	RequestRunnerInvitation(context.Context, *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error)
 	// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+	// computer that is a machine has none, because a join with any token ends its open request. A
 	// change of a request makes WatchRunners send its whole list again, so a page reads this then.
 	ListRunnerInvitations(context.Context, *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error)
 	// ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
 	// approved under the name and with the roles of this call. A second call ends the earlier token.
+	// The token works only on the computer of the request. A computer that is a machine by now is
+	// refused with `failed_precondition`. A computer without an identity joins with a token of
+	// CreateRunnerToken.
 	// The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
 	// `invalid_argument`.
 	ApproveRunnerInvitation(context.Context, *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error)

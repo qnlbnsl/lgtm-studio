@@ -1463,6 +1463,7 @@ export declare const RunnerService: GenService<{
   },
   /**
    * ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+   * computer that is a machine has none, because a join with any token ends its open request. A
    * change of a request makes WatchRunners send its whole list again, so a page reads this then.
    *
    * @generated from rpc lgtm.v1.RunnerService.ListRunnerInvitations
@@ -1475,6 +1476,9 @@ export declare const RunnerService: GenService<{
   /**
    * ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
    * approved under the name and with the roles of this call. A second call ends the earlier token.
+   * The token works only on the computer of the request. A computer that is a machine by now is
+   * refused with `failed_precondition`. A computer without an identity joins with a token of
+   * CreateRunnerToken.
    * The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
    * `invalid_argument`.
    *

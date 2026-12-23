@@ -963,7 +963,7 @@ type JoinRequest struct {
 	HostName string `protobuf:"bytes,4,opt,name=host_name,json=hostName,proto3" json:"host_name,omitempty"`
 	// The identity of the computer: 32 bytes, SHA-256 of "lgtm-host-v1", a zero byte and the
 	// operating system's own machine identifier. Empty when the system has none, and then the server
-	// cannot tell whether the computer is a machine already.
+	// cannot tell whether the computer is a machine already. It is a hint and proves nothing.
 	HostKey       []byte `protobuf:"bytes,5,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

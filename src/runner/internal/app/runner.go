@@ -723,6 +723,8 @@ func joinRefusalDiagnostic(code, address string, pending bool) (string, string) 
 		return code, "The join token was revoked."
 	case "token_used":
 		return code, "The join token was already used."
+	case "wrong_computer":
+		return code, "The join token is for another computer."
 	case "host_already_joined":
 		return code, "This computer is already a machine of this server."
 	case "machine_removed":

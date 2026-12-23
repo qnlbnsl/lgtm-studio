@@ -251,3 +251,120 @@ func TestSimultaneousRequestsOfOneComputerMakeOne(t *testing.T) {
 		}
 	}
 }
+
+// A join with an ordinary token answers the request of its computer, before and after the approval.
+func TestManualJoinEndsTheRequest(t *testing.T) {
+	t.Parallel()
+	for name, approved := range map[string]bool{"before the approval": false, "after the approval": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInviteEnv(t)
+			id := e.request(t, keyOf(1), false).GetInvitation().GetId()
+			var invited string
+			if approved {
+				var err error
+				if invited, err = e.approve(t, id, "Desk"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manual, _ := e.create(t, machines.TokenOptions{})
+			joined, err := e.join(t, manual.Text, keyOf(8), keyOf(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.request(t, keyOf(1), true); got.GetRunnerId() != joined.MachineID || len(e.list(t)) != 0 {
+				t.Errorf("after the join the request is %v and the list %v, want the machine and no request", got, e.list(t))
+			}
+			if _, err := e.approve(t, id, "Desk"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Errorf("approving the request of a machine gives %v", err)
+			}
+			if approved {
+				_, err := e.join(t, invited, keyOf(9), keyOf(1))
+				requireRefusal(t, "the token of the ended request", err, machines.RefusalRevoked)
+			}
+			// The owner may still add a second runner on purpose.
+			second, _ := e.create(t, machines.TokenOptions{})
+			if _, err := e.join(t, second.Text, keyOf(9), keyOf(1)); err != nil {
+				t.Errorf("a second ordinary runner: %v", err)
+			}
+		})
+	}
+}
+
+// The end of the machine that answered a request keeps the desktop from asking again by itself.
+func TestRevokedManualJoinLeavesTheRequestCanceled(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	e.request(t, keyOf(1), false)
+	manual, _ := e.create(t, machines.TokenOptions{})
+	if _, err := e.join(t, manual.Text, keyOf(8), keyOf(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.RevokeRunnerToken(t.Context(), connect.NewRequest(&lgtmv1.RevokeRunnerTokenRequest{TokenId: manual.ID})); err != nil {
+		t.Fatal(err)
+	}
+	got := e.request(t, keyOf(1), false).GetInvitation()
+	if got.GetState() != lgtmv1.RunnerInvitationState_RUNNER_INVITATION_STATE_CANCELED || len(e.list(t)) != 1 {
+		t.Errorf("the request is %v with the list %v, want one canceled request", got, e.list(t))
+	}
+}
+
+func TestInvitationWorksOnlyOnItsComputer(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	id := e.request(t, keyOf(1), false).GetInvitation().GetId()
+	token, err := e.approve(t, id, "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, host := range map[string][]byte{"another computer": keyOf(2), "a computer without an identity": nil} {
+		_, err := e.join(t, token, keyOf(9), host)
+		requireRefusal(t, name, err, machines.RefusalWrongComputer)
+	}
+	if listed := e.list(t); len(listed) != 1 || listed[0].GetId() != id {
+		t.Errorf("after the refusals the list is %v, want the open request", listed)
+	}
+	if _, err := e.join(t, token, keyOf(9), keyOf(1)); err != nil {
+		t.Errorf("the computer of the request cannot join: %v", err)
+	}
+}
+
+// An approval, its join, a manual join and a cancel of one computer never deadlock, and the token of
+// the request never adds a second machine.
+func TestSimultaneousDecisionsOnOneComputer(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	for round := range byte(20) {
+		host := keyOf(100 + round)
+		id := e.request(t, host, false).GetInvitation().GetId()
+		name := string(rune('a' + round))
+		invited, err := e.approve(t, id, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manual, _ := e.create(t, machines.TokenOptions{})
+		var wait sync.WaitGroup
+		var invitedErr, manualErr, approveErr, cancelErr error
+		wait.Go(func() { _, invitedErr = e.join(t, invited, keyOf(2*round+1), host) })
+		wait.Go(func() { _, manualErr = e.join(t, manual.Text, keyOf(2*round+2), host) })
+		wait.Go(func() { _, approveErr = e.approve(t, id, name) })
+		wait.Go(func() { cancelErr = e.cancel(t, id) })
+		wait.Wait()
+		if manualErr != nil {
+			t.Fatalf("round %d: the ordinary join failed: %v", round, manualErr)
+		}
+		if invitedErr != nil {
+			if _, refused := machines.RefusalOf(invitedErr); !refused {
+				t.Fatalf("round %d: the invited join failed: %v", round, invitedErr)
+			}
+		}
+		for _, err := range []error{approveErr, cancelErr} {
+			if err != nil && connect.CodeOf(err) != connect.CodeFailedPrecondition && connect.CodeOf(err) != connect.CodeAlreadyExists {
+				t.Fatalf("round %d: a decision failed: %v", round, err)
+			}
+		}
+		if n := len(e.list(t)); n != 0 {
+			t.Fatalf("round %d: %d requests are listed beside the machine, want none", round, n)
+		}
+	}
+}

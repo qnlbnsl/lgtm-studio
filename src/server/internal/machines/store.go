@@ -284,6 +284,9 @@ func (r *Registry) DeleteWaiting(ctx context.Context, tx *store.Tx, id string) (
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
+	if err := cancelInvited(ctx, tx, id); err != nil {
+		return false, err
+	}
 	if err := recordMachineChange(tx, id, store.Removed); err != nil {
 		return false, err
 	}

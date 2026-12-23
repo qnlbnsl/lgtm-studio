@@ -1,0 +1,132 @@
+// Run through deploy/test/desktop-real.sh. The real desktop, server and runner work in one container
+// without a network: Personal with its own key store, and a second server with PostgreSQL.
+// Each launch is a new desktop on the same profile. The steps go through the page, as a person's do.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const root = process.env.STUDIO_CHECK_ROOT, launch = process.env.STUDIO_CHECK_LAUNCH;
+const address = process.env.STUDIO_CHECK_SERVER;
+
+if (!process.versions.electron) {
+  for (const launch of ['cancel', 'approve', 'return']) {
+    execFileSync(createRequire(import.meta.url)('electron'), ['--no-sandbox', '--disable-gpu', '--password-store=gnome-libsecret', import.meta.filename],
+      { env: { ...process.env, STUDIO_CHECK_LAUNCH: launch }, stdio: 'inherit', timeout: 240_000 });
+    console.log('launch passed: ' + launch);
+  }
+  process.exit(0);
+}
+const { app, BrowserWindow, dialog } = await import('electron');
+
+async function until(check, what, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) {
+    const value = await check();
+    if (value) return value;
+  }
+  throw new Error('Timed out: ' + what);
+}
+const run = code => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => { ${code} })()`);
+const windows = () => BrowserWindow.getAllWindows();
+/** Waits until the one window shows every text. */
+const shows = (...texts) => until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
+  await run(`return ${JSON.stringify(texts)}.every(text => document.body.innerText.includes(text))`).catch(() => false), 'the page shows ' + texts.join(', '));
+const click = (name, within = 'body') => until(() => run(`
+  const button = [...document.querySelectorAll(${JSON.stringify(within)} + ' button')].find(one => one.innerText.trim() === ${JSON.stringify(name)} && !one.disabled);
+  button?.click(); return !!button;`).catch(() => false), 'the button ' + name);
+const type = (selector, value) => until(() => run(`
+  const field = document.querySelector(${JSON.stringify(selector)});
+  if (!field || field.disabled) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;`).catch(() => false), 'the field ' + selector);
+const go = hash => run(`location.hash = ${JSON.stringify(hash)}`);
+const desktop = (action, value) => windows()[0].webContents.executeJavaScript(`studioDesktop.command(${JSON.stringify(action)}, ${JSON.stringify(value ?? null)})`);
+/** The machines of the server that the window shows, from the server itself. */
+const machines = () => windows()[0].webContents.executeJavaScript(`(async () => {
+  const body = new TextEncoder().encode('{}'), frame = new Uint8Array(5 + body.length);
+  new DataView(frame.buffer).setUint32(1, body.length); frame.set(body, 5);
+  const stop = new AbortController();
+  const reply = await fetch('/lgtm.v1.RunnerService/WatchRunners', { method: 'POST', credentials: 'include', signal: stop.signal,
+    headers: { 'content-type': 'application/connect+json', 'connect-protocol-version': '1' }, body: frame });
+  const { value } = await reply.body.getReader().read();
+  stop.abort();
+  const size = new DataView(value.buffer, value.byteOffset).getUint32(1);
+  return JSON.parse(new TextDecoder().decode(value.slice(5, 5 + size))).all?.runners ?? [];
+})()`);
+const online = (...names) => until(async () => {
+  const all = await machines().catch(() => []);
+  return all.length === names.length && names.every(name => all.some(one => one.name === name && one.state === 'RUNNER_STATE_ONLINE'));
+}, 'online machines: ' + names.join(', '), 90);
+
+app.setPath('userData', join(root, 'profile'));
+process.env.LGTM_DESKTOP_RESOURCES = join(root, 'resources');
+const prompts = [];
+dialog.showMessageBox = async (...args) => { prompts.push(args.at(-1)); return { response: 2 }; };
+dialog.showErrorBox = (_title, text) => { prompts.push({ error: text }); };
+const saved = () => JSON.parse(readFileSync(join(root, 'profile/studio.json'), 'utf8'));
+
+const steps = {
+  async cancel() {
+    await shows('Server address', 'Personal on this computer');
+    assert.equal(existsSync(join(root, 'profile/native')), false, 'nothing of Personal exists before the choice');
+    await click('Personal on this computer');
+    await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens', 150);
+    await online('This computer');
+
+    void desktop('server', address).catch(() => {});
+    await type('input[type=password]', process.env.STUDIO_CHECK_PASSWORD);
+    await run(`document.querySelector('input[type=password]').form.requestSubmit()`);
+    await shows('Add this computer');
+    await click('Cancel request');
+    await go('#/machines');
+    await shows('Computers', 'Canceled');
+    assert.deepEqual(await machines(), []);
+    assert.deepEqual((await desktop('list')).items.map(one => [one.key, one.running]), [['personal', true], [address, false]]);
+  },
+  async approve() {
+    // The session of the server survives the restart, and the canceled request is not made again.
+    await until(async () => (await desktop('list').catch(() => {}))?.active === address, 'the server opens again');
+    await until(() => run(`return !!document.querySelector('nav')`).catch(() => false), 'the signed-in page');
+    await go('#/machines');
+    await shows('Computers', 'Canceled', 'Request again');
+    assert.equal(await run(`return !!document.querySelector('[role=dialog]')`), false);
+    await click('Request again');
+    await click('Approve', 'section');
+    await until(async () => (await machines().catch(() => [])).length === 1, 'the computer joins');
+    const [machine] = await machines();
+    await online(machine.name);
+    assert.deepEqual([machine.runsAgents, machine.runsTests], [true, true]);
+    assert.equal((await desktop('computer')).runnerId, machine.id);
+    assert.equal(Object.keys(saved().runners).length, 1);
+    await until(() => run(`return !document.body.innerText.includes('Canceled') && !document.body.innerText.includes('Request again')`), 'the request leaves the page');
+  },
+  async return() {
+    await until(async () => (await desktop('list').catch(() => {}))?.active === address, 'the server opens again');
+    const [machine] = await until(async () => { const all = await machines().catch(() => []); return all.length && all; }, 'the machine is still there');
+    await online(machine.name);
+    // The computer already runs a runner of this server, so nothing asks for it again.
+    await sleep(2000);
+    assert.equal(await run(`return !!document.querySelector('[role=dialog]')`), false);
+    await until(async () => (await desktop('list')).items.every(one => one.running), 'Personal and the server both run');
+    // Stopping this computer's runner leaves the server and Personal running.
+    assert.deepEqual(await desktop('stop', address), { stopped: true });
+    await until(async () => (await machines())[0].state !== 'RUNNER_STATE_ONLINE', 'the machine goes offline');
+    void desktop('personal').catch(() => {});
+    await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens from the server');
+    await online('This computer');
+    assert.equal((await desktop('server', address.replace(/:\d+/, ':18877'))).error, 'This address is Personal on this computer.');
+  },
+};
+
+await import('../main.mjs');
+app.whenReady().then(steps[launch]).then(() => {
+  assert.deepEqual(prompts.filter(one => one.error), []);
+  app.quit();
+}).catch(async error => {
+  const page = await run('return document.body.innerText.slice(0, 1500)').catch(() => '');
+  writeSync(2, (error?.stack ?? error) + '\n' + JSON.stringify({ prompts, page }) + '\n');
+  app.exit(1);
+});
