@@ -454,6 +454,19 @@ message GetTestSettingsResponse {
   uint32 interval_hours = 7;
   // The number of base merges since the last passing full run.
   uint32 merges_since_pass = 8;
+  // The parts of a run that no approved machine fits now. Work that comes before them can start.
+  // Every run reads the machines again.
+  repeated TestPending pending = 9;
+}
+
+// TestPending is a suite on one operating system that waits for a machine.
+message TestPending {
+  // The key of the suite.
+  string suite_key = 1;
+  // The operating system, such as "macos".
+  string os = 2;
+  // What the closest machine lacks.
+  repeated TestNeed needs = 3;
 }
 
 // TestDefinitionSource is where a test definition came from.

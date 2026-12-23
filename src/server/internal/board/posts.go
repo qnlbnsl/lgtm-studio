@@ -467,8 +467,8 @@ const repeatAfter = 15 * time.Minute
 // checkRepeat refuses a post that would wake its recipient again for what the author already asked.
 // An earlier post that woke nobody, such as one to a stopped agent, does not count.
 // The kind and the flags do not matter, because another label makes no new request. A question
-// repeats while it is open. An action has no answer to wait for, so it repeats until the recipient
-// writes to the author, and for at most repeatAfter.
+// repeats while it is open. An action needs no answer, so it repeats for repeatAfter, or until its
+// recipient replies to that post. Another message of the recipient says nothing about it.
 func checkRepeat(ctx context.Context, tx *store.Tx, d draft) error {
 	if !d.needsReply && !d.actionRequired || d.eventKey != "" {
 		return nil
@@ -477,8 +477,7 @@ func checkRepeat(ctx context.Context, tx *store.Tx, d draft) error {
 SELECT p.id, p.text FROM posts p
 WHERE p.project_id = $1 AND p.author_agent_id = $2 AND NOT p.purged AND p.woke AND p.to_owner = $3 AND p.to_agent_ids = $4
     AND coalesce(p.task_id, '') = $5 AND (p.status = 2 OR p.action_required AND p.event_key IS NULL AND p.sent_at > $6
-        AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.project_id = p.project_id AND r.sent_at > p.sent_at
-            AND r.author_agent_id = ANY(p.to_agent_ids) AND p.author_agent_id = ANY(r.to_agent_ids)))
+        AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.reply_to_post_id = p.id AND r.author_agent_id = ANY(p.to_agent_ids)))
 ORDER BY p.sent_at DESC, p.id`, d.project.ID, d.author.ID, d.toOwner, nonNil(d.toAgents), taskIDOf(d.task), time.Now().Add(-repeatAfter))
 	if err != nil {
 		return err
@@ -510,16 +509,21 @@ func taskIDOf(task *taskRow) string {
 	return task.ID
 }
 
-// samePost compares two texts without their case, spacing and punctuation.
+// samePost compares two texts without their case, their spacing, quotation marks around a word and
+// the punctuation that ends one. Every other sign can change what is asked: x < 10 is not x > 10,
+// and +5 is not -5.
 func samePost(a, b string) bool {
 	words := func(text string) []string {
-		return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+		list := strings.Fields(strings.ToLower(text))
+		for i, word := range list {
+			plain := strings.TrimRight(strings.Trim(word, "\"'`“”‘’"), ".,;:!?\"'`“”‘’")
+			if strings.ContainsFunc(plain, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) {
+				list[i] = plain
+			}
+		}
+		return list
 	}
-	first, second := words(a), words(b)
-	if len(first) == 0 && len(second) == 0 {
-		return a == b
-	}
-	return slices.Equal(first, second)
+	return slices.Equal(words(a), words(b))
 }
 
 func (b *Board) submit(ctx context.Context, tx *store.Tx, d draft, saved bool) (*linkv1.PostResult, error) {

@@ -186,7 +186,7 @@ func (l *Library) ComposeIn(ctx context.Context, q Querier, role webv1.AgentRole
 	if len(composed) > MaxInstructionsBytes || !validText(composed) {
 		return plain, nil
 	}
-	return Instructions{Role: plain.Role, Text: composed, SHA256: sha256.Sum256([]byte(composed))}, nil
+	return Instructions{Role: plain.Role, Text: composed, RoleText: text, SHA256: sha256.Sum256([]byte(composed))}, nil
 }
 
 // WithGuardrail returns the instructions followed by a blank line and the guardrail text of the
@@ -199,7 +199,7 @@ func (i Instructions) WithGuardrail(guardrail string) (Instructions, error) {
 	if len(text) > MaxComposedBytes || !validText(text) {
 		return Instructions{}, errInvalidComposition
 	}
-	return Instructions{Role: i.Role, Text: text, SHA256: sha256.Sum256([]byte(text))}, nil
+	return Instructions{Role: i.Role, Text: text, RoleText: i.RoleText, SHA256: sha256.Sum256([]byte(text))}, nil
 }
 
 func replacingText(ctx context.Context, q Querier, role webv1.AgentRole) (string, bool, error) {

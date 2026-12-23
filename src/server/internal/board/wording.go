@@ -3,23 +3,92 @@ package board
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// recordWording keeps the wording that a worker receives with its task. Another hand-over replaces
-// it. A review that asks for changes does not, because the author repairs the same assignment.
-func recordWording(ctx context.Context, tx *store.Tx, taskID string) error {
+// maxWordingBytes limits the statements in one brief. The worker reads the rest with read_task.
+const maxWordingBytes = 8192
+
+// lockWording keeps the statements of a project as they are until the write ends, so that the
+// recorded wording is the one that the worker receives. Every change of a statement writes this row.
+func lockWording(ctx context.Context, tx *store.Tx, projectID string) error {
+	_, err := tx.Exec(ctx, "SELECT 1 FROM project_stages WHERE project_id = $1 FOR SHARE", projectID)
+	return err
+}
+
+// taskWording returns the statements that a worker receives with a task: those of its sprint and
+// the exclusions of the project. A reviewer receives the whole scope of the project. next is the
+// last number of a page that does not hold them all.
+func taskWording(ctx context.Context, q querier, task taskRow) (text string, next *uint32, err error) {
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		page, err := scopePage(ctx, q, task.ProjectID, 0)
+		if err != nil {
+			return "", nil, err
+		}
+		return page.GetScope(), page.NextScopeAfter, nil
+	}
+	rows, err := q.Query(ctx, `
+SELECT e.number, e.text, e.exclusion
+FROM sprints s JOIN end_result_statements e ON e.project_id = s.project_id
+WHERE s.id = $1 AND NOT e.removed AND NOT e.dropped_by_owner AND (e.exclusion OR e.number = ANY(s.statements))
+ORDER BY e.number`, task.SprintID)
+	if err != nil {
+		return "", nil, err
+	}
+	type statement struct {
+		Number    uint32
+		Text      string
+		Exclusion bool
+	}
+	statements, err := pgx.CollectRows(rows, pgx.RowToStructByPos[statement])
+	if err != nil {
+		return "", nil, err
+	}
+	var b strings.Builder
+	for i, s := range statements {
+		label := "requested"
+		if s.Exclusion {
+			label = "excluded"
+		}
+		line := fmt.Sprintf("E%d (%s) %q\n", s.Number, label, s.Text)
+		if i > 0 && b.Len()+len(line) > maxWordingBytes {
+			return b.String(), &statements[i-1].Number, nil
+		}
+		b.WriteString(line)
+	}
+	return b.String(), nil, nil
+}
+
+// recordWording keeps the wording that a worker receives with its task, up to the last statement
+// that it was given. Another hand-over replaces it. A review that asks for changes does not,
+// because the author repairs the same assignment.
+func recordWording(ctx context.Context, tx *store.Tx, taskID string, through *uint32) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM task_wordings WHERE task_id = $1", taskID); err != nil {
 		return err
 	}
+	last := int64(math.MaxInt32)
+	if through != nil {
+		last = int64(*through)
+	}
+	return addWording(ctx, tx, taskID, 0, last)
+}
+
+// addWording records the statements after one number and up to another. It keeps what the worker
+// already received: a statement that changed since then is new work.
+func addWording(ctx context.Context, tx *store.Tx, taskID string, after, last int64) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO task_wordings (task_id, number, revision, exclusion)
 SELECT t.id, e.number, e.revision, e.exclusion
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id JOIN end_result_statements e ON e.project_id = s.project_id
-WHERE t.id = $1 AND NOT e.removed AND NOT e.dropped_by_owner AND (e.exclusion OR e.number = ANY(s.statements))`, taskID)
+WHERE t.id = $1 AND NOT e.removed AND NOT e.dropped_by_owner AND (e.exclusion OR e.number = ANY(s.statements))
+    AND e.number > $2::bigint AND e.number <= $3::bigint
+ON CONFLICT (task_id, number) DO NOTHING`, taskID, after, last)
 	return err
 }
 

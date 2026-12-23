@@ -213,6 +213,10 @@ func (f *fixture) finish(workerID string, req *linkv1.FinishTaskRequest) *linkv1
 		(kind == webv1.TaskKind_TASK_KIND_BUILD || kind == webv1.TaskKind_TASK_KIND_TESTS) {
 		req.Commit = proto.String(strings.Repeat("a", 40))
 	}
+	// The runner names the tree of a commit that it found.
+	if req.Commit != nil && req.TreeId == nil {
+		req.TreeId = proto.String(strings.Repeat("c", 40))
+	}
 	return must(f, "finish_task", func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		return f.board.FinishTask(ctx, tx, workerID, req)
 	})

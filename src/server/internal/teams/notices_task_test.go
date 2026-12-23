@@ -93,7 +93,7 @@ INSERT INTO agents VALUES
 			return err
 		}
 		_, err := work.FinishTask(ctx, tx, "builder-1", &linkv1.FinishTaskRequest{
-			TaskId: taskIDs[0], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", Commit: proto.String(strings.Repeat("a", 40)),
+			TaskId: taskIDs[0], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The lexer is done.", Commit: proto.String(strings.Repeat("a", 40)), TreeId: proto.String(strings.Repeat("c", 40)),
 		})
 		return err
 	})

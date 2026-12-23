@@ -284,7 +284,7 @@ func TestStaleWorkOnSQLite(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'done' WHERE id = $1", task); err != nil {
 			return err
 		}
-		return recordWording(ctx, tx, task)
+		return recordWording(ctx, tx, task, nil)
 	})
 	require := func(want ...int) {
 		t.Helper()
@@ -305,7 +305,7 @@ func TestStaleWorkOnSQLite(t *testing.T) {
 		if err := nameStatements(ctx, tx, task, []uint32{1}); err != nil {
 			return err
 		}
-		return recordWording(ctx, tx, task)
+		return recordWording(ctx, tx, task, nil)
 	})
 	require(2)
 }

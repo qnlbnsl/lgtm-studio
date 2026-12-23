@@ -2323,8 +2323,11 @@ type GetTestSettingsResponse struct {
 	IntervalHours uint32 `protobuf:"varint,7,opt,name=interval_hours,json=intervalHours,proto3" json:"interval_hours,omitempty"`
 	// The number of base merges since the last passing full run.
 	MergesSincePass uint32 `protobuf:"varint,8,opt,name=merges_since_pass,json=mergesSincePass,proto3" json:"merges_since_pass,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The parts of a run that no approved machine fits now. Work that comes before them can start.
+	// Every run reads the machines again.
+	Pending       []*TestPending `protobuf:"bytes,9,rep,name=pending,proto3" json:"pending,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetTestSettingsResponse) Reset() {
@@ -2413,6 +2416,77 @@ func (x *GetTestSettingsResponse) GetMergesSincePass() uint32 {
 	return 0
 }
 
+func (x *GetTestSettingsResponse) GetPending() []*TestPending {
+	if x != nil {
+		return x.Pending
+	}
+	return nil
+}
+
+// TestPending is a suite on one operating system that waits for a machine.
+type TestPending struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key of the suite.
+	SuiteKey string `protobuf:"bytes,1,opt,name=suite_key,json=suiteKey,proto3" json:"suite_key,omitempty"`
+	// The operating system, such as "macos".
+	Os string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	// What the closest machine lacks.
+	Needs         []*TestNeed `protobuf:"bytes,3,rep,name=needs,proto3" json:"needs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestPending) Reset() {
+	*x = TestPending{}
+	mi := &file_lgtm_v1_tests_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestPending) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestPending) ProtoMessage() {}
+
+func (x *TestPending) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_tests_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestPending.ProtoReflect.Descriptor instead.
+func (*TestPending) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *TestPending) GetSuiteKey() string {
+	if x != nil {
+		return x.SuiteKey
+	}
+	return ""
+}
+
+func (x *TestPending) GetOs() string {
+	if x != nil {
+		return x.Os
+	}
+	return ""
+}
+
+func (x *TestPending) GetNeeds() []*TestNeed {
+	if x != nil {
+		return x.Needs
+	}
+	return nil
+}
+
 // TestProposal is a proposed test definition.
 type TestProposal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2434,7 +2508,7 @@ type TestProposal struct {
 
 func (x *TestProposal) Reset() {
 	*x = TestProposal{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[24]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2446,7 +2520,7 @@ func (x *TestProposal) String() string {
 func (*TestProposal) ProtoMessage() {}
 
 func (x *TestProposal) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[24]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2459,7 +2533,7 @@ func (x *TestProposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestProposal.ProtoReflect.Descriptor instead.
 func (*TestProposal) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TestProposal) GetId() string {
@@ -2526,7 +2600,7 @@ type TestBudget struct {
 
 func (x *TestBudget) Reset() {
 	*x = TestBudget{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[25]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2538,7 +2612,7 @@ func (x *TestBudget) String() string {
 func (*TestBudget) ProtoMessage() {}
 
 func (x *TestBudget) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[25]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2551,7 +2625,7 @@ func (x *TestBudget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestBudget.ProtoReflect.Descriptor instead.
 func (*TestBudget) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TestBudget) GetSuiteKey() string {
@@ -2609,7 +2683,7 @@ type TestBudgetItem struct {
 
 func (x *TestBudgetItem) Reset() {
 	*x = TestBudgetItem{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[26]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2621,7 +2695,7 @@ func (x *TestBudgetItem) String() string {
 func (*TestBudgetItem) ProtoMessage() {}
 
 func (x *TestBudgetItem) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[26]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2634,7 +2708,7 @@ func (x *TestBudgetItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestBudgetItem.ProtoReflect.Descriptor instead.
 func (*TestBudgetItem) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TestBudgetItem) GetItem() string {
@@ -2664,7 +2738,7 @@ type DecideTestProposalRequest struct {
 
 func (x *DecideTestProposalRequest) Reset() {
 	*x = DecideTestProposalRequest{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[27]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2676,7 +2750,7 @@ func (x *DecideTestProposalRequest) String() string {
 func (*DecideTestProposalRequest) ProtoMessage() {}
 
 func (x *DecideTestProposalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[27]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2689,7 +2763,7 @@ func (x *DecideTestProposalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideTestProposalRequest.ProtoReflect.Descriptor instead.
 func (*DecideTestProposalRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DecideTestProposalRequest) GetProposalId() string {
@@ -2715,7 +2789,7 @@ type DecideTestProposalResponse struct {
 
 func (x *DecideTestProposalResponse) Reset() {
 	*x = DecideTestProposalResponse{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[28]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2727,7 +2801,7 @@ func (x *DecideTestProposalResponse) String() string {
 func (*DecideTestProposalResponse) ProtoMessage() {}
 
 func (x *DecideTestProposalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[28]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2740,7 +2814,7 @@ func (x *DecideTestProposalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecideTestProposalResponse.ProtoReflect.Descriptor instead.
 func (*DecideTestProposalResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{29}
 }
 
 // SetTestBudgetsRequest sets the budgets of a suite.
@@ -2756,7 +2830,7 @@ type SetTestBudgetsRequest struct {
 
 func (x *SetTestBudgetsRequest) Reset() {
 	*x = SetTestBudgetsRequest{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[29]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2768,7 +2842,7 @@ func (x *SetTestBudgetsRequest) String() string {
 func (*SetTestBudgetsRequest) ProtoMessage() {}
 
 func (x *SetTestBudgetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[29]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2781,7 +2855,7 @@ func (x *SetTestBudgetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTestBudgetsRequest.ProtoReflect.Descriptor instead.
 func (*SetTestBudgetsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SetTestBudgetsRequest) GetRepositoryId() string {
@@ -2807,7 +2881,7 @@ type SetTestBudgetsResponse struct {
 
 func (x *SetTestBudgetsResponse) Reset() {
 	*x = SetTestBudgetsResponse{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[30]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2819,7 +2893,7 @@ func (x *SetTestBudgetsResponse) String() string {
 func (*SetTestBudgetsResponse) ProtoMessage() {}
 
 func (x *SetTestBudgetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[30]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2832,7 +2906,7 @@ func (x *SetTestBudgetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTestBudgetsResponse.ProtoReflect.Descriptor instead.
 func (*SetTestBudgetsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{31}
 }
 
 // GetTestTrendRequest names a suite of a repository. Sprint 2.
@@ -2848,7 +2922,7 @@ type GetTestTrendRequest struct {
 
 func (x *GetTestTrendRequest) Reset() {
 	*x = GetTestTrendRequest{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[31]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2860,7 +2934,7 @@ func (x *GetTestTrendRequest) String() string {
 func (*GetTestTrendRequest) ProtoMessage() {}
 
 func (x *GetTestTrendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[31]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2873,7 +2947,7 @@ func (x *GetTestTrendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTestTrendRequest.ProtoReflect.Descriptor instead.
 func (*GetTestTrendRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetTestTrendRequest) GetRepositoryId() string {
@@ -2901,7 +2975,7 @@ type GetTestTrendResponse struct {
 
 func (x *GetTestTrendResponse) Reset() {
 	*x = GetTestTrendResponse{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[32]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2913,7 +2987,7 @@ func (x *GetTestTrendResponse) String() string {
 func (*GetTestTrendResponse) ProtoMessage() {}
 
 func (x *GetTestTrendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[32]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2926,7 +3000,7 @@ func (x *GetTestTrendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTestTrendResponse.ProtoReflect.Descriptor instead.
 func (*GetTestTrendResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetTestTrendResponse) GetPoints() []*TestTrendPoint {
@@ -2955,7 +3029,7 @@ type TestTrendPoint struct {
 
 func (x *TestTrendPoint) Reset() {
 	*x = TestTrendPoint{}
-	mi := &file_lgtm_v1_tests_proto_msgTypes[33]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +3041,7 @@ func (x *TestTrendPoint) String() string {
 func (*TestTrendPoint) ProtoMessage() {}
 
 func (x *TestTrendPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_tests_proto_msgTypes[33]
+	mi := &file_lgtm_v1_tests_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +3054,7 @@ func (x *TestTrendPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestTrendPoint.ProtoReflect.Descriptor instead.
 func (*TestTrendPoint) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_v1_tests_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *TestTrendPoint) GetRunId() string {
@@ -3164,7 +3238,7 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x15\n" +
 	"\x13StopTestRunResponse\"=\n" +
 	"\x16GetTestSettingsRequest\x12#\n" +
-	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\x83\x03\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"\xb3\x03\n" +
 	"\x17GetTestSettingsResponse\x12#\n" +
 	"\n" +
 	"definition\x18\x01 \x01(\tH\x00R\n" +
@@ -3175,8 +3249,13 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\abudgets\x18\x05 \x03(\v2\x13.lgtm.v1.TestBudgetR\abudgets\x12\x19\n" +
 	"\bfull_run\x18\x06 \x01(\tR\afullRun\x12%\n" +
 	"\x0einterval_hours\x18\a \x01(\rR\rintervalHours\x12*\n" +
-	"\x11merges_since_pass\x18\b \x01(\rR\x0fmergesSincePassB\r\n" +
-	"\v_definition\"\xcd\x01\n" +
+	"\x11merges_since_pass\x18\b \x01(\rR\x0fmergesSincePass\x12.\n" +
+	"\apending\x18\t \x03(\v2\x14.lgtm.v1.TestPendingR\apendingB\r\n" +
+	"\v_definition\"c\n" +
+	"\vTestPending\x12\x1b\n" +
+	"\tsuite_key\x18\x01 \x01(\tR\bsuiteKey\x12\x0e\n" +
+	"\x02os\x18\x02 \x01(\tR\x02os\x12'\n" +
+	"\x05needs\x18\x03 \x03(\v2\x11.lgtm.v1.TestNeedR\x05needs\"\xcd\x01\n" +
 	"\fTestProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -3311,7 +3390,7 @@ func file_lgtm_v1_tests_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_tests_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_lgtm_v1_tests_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_lgtm_v1_tests_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_lgtm_v1_tests_proto_goTypes = []any{
 	(TestRunFailure)(0),                // 0: lgtm.v1.TestRunFailure
 	(TestScope)(0),                     // 1: lgtm.v1.TestScope
@@ -3345,28 +3424,29 @@ var file_lgtm_v1_tests_proto_goTypes = []any{
 	(*StopTestRunResponse)(nil),        // 29: lgtm.v1.StopTestRunResponse
 	(*GetTestSettingsRequest)(nil),     // 30: lgtm.v1.GetTestSettingsRequest
 	(*GetTestSettingsResponse)(nil),    // 31: lgtm.v1.GetTestSettingsResponse
-	(*TestProposal)(nil),               // 32: lgtm.v1.TestProposal
-	(*TestBudget)(nil),                 // 33: lgtm.v1.TestBudget
-	(*TestBudgetItem)(nil),             // 34: lgtm.v1.TestBudgetItem
-	(*DecideTestProposalRequest)(nil),  // 35: lgtm.v1.DecideTestProposalRequest
-	(*DecideTestProposalResponse)(nil), // 36: lgtm.v1.DecideTestProposalResponse
-	(*SetTestBudgetsRequest)(nil),      // 37: lgtm.v1.SetTestBudgetsRequest
-	(*SetTestBudgetsResponse)(nil),     // 38: lgtm.v1.SetTestBudgetsResponse
-	(*GetTestTrendRequest)(nil),        // 39: lgtm.v1.GetTestTrendRequest
-	(*GetTestTrendResponse)(nil),       // 40: lgtm.v1.GetTestTrendResponse
-	(*TestTrendPoint)(nil),             // 41: lgtm.v1.TestTrendPoint
-	(*FeedPosition)(nil),               // 42: lgtm.v1.FeedPosition
-	(*timestamppb.Timestamp)(nil),      // 43: google.protobuf.Timestamp
+	(*TestPending)(nil),                // 32: lgtm.v1.TestPending
+	(*TestProposal)(nil),               // 33: lgtm.v1.TestProposal
+	(*TestBudget)(nil),                 // 34: lgtm.v1.TestBudget
+	(*TestBudgetItem)(nil),             // 35: lgtm.v1.TestBudgetItem
+	(*DecideTestProposalRequest)(nil),  // 36: lgtm.v1.DecideTestProposalRequest
+	(*DecideTestProposalResponse)(nil), // 37: lgtm.v1.DecideTestProposalResponse
+	(*SetTestBudgetsRequest)(nil),      // 38: lgtm.v1.SetTestBudgetsRequest
+	(*SetTestBudgetsResponse)(nil),     // 39: lgtm.v1.SetTestBudgetsResponse
+	(*GetTestTrendRequest)(nil),        // 40: lgtm.v1.GetTestTrendRequest
+	(*GetTestTrendResponse)(nil),       // 41: lgtm.v1.GetTestTrendResponse
+	(*TestTrendPoint)(nil),             // 42: lgtm.v1.TestTrendPoint
+	(*FeedPosition)(nil),               // 43: lgtm.v1.FeedPosition
+	(*timestamppb.Timestamp)(nil),      // 44: google.protobuf.Timestamp
 }
 var file_lgtm_v1_tests_proto_depIdxs = []int32{
 	10, // 0: lgtm.v1.WatchTestRunsResponse.all:type_name -> lgtm.v1.TestRunList
 	11, // 1: lgtm.v1.WatchTestRunsResponse.saved:type_name -> lgtm.v1.TestRun
-	42, // 2: lgtm.v1.WatchTestRunsResponse.position:type_name -> lgtm.v1.FeedPosition
+	43, // 2: lgtm.v1.WatchTestRunsResponse.position:type_name -> lgtm.v1.FeedPosition
 	11, // 3: lgtm.v1.TestRunList.runs:type_name -> lgtm.v1.TestRun
 	1,  // 4: lgtm.v1.TestRun.scope:type_name -> lgtm.v1.TestScope
 	2,  // 5: lgtm.v1.TestRun.state:type_name -> lgtm.v1.TestRunState
-	43, // 6: lgtm.v1.TestRun.created_at:type_name -> google.protobuf.Timestamp
-	43, // 7: lgtm.v1.TestRun.finished_at:type_name -> google.protobuf.Timestamp
+	44, // 6: lgtm.v1.TestRun.created_at:type_name -> google.protobuf.Timestamp
+	44, // 7: lgtm.v1.TestRun.finished_at:type_name -> google.protobuf.Timestamp
 	12, // 8: lgtm.v1.TestRun.legs:type_name -> lgtm.v1.TestLeg
 	0,  // 9: lgtm.v1.TestRun.failure:type_name -> lgtm.v1.TestRunFailure
 	3,  // 10: lgtm.v1.TestLeg.state:type_name -> lgtm.v1.TestLegState
@@ -3384,45 +3464,47 @@ var file_lgtm_v1_tests_proto_depIdxs = []int32{
 	19, // 22: lgtm.v1.ListTestResultsResponse.results:type_name -> lgtm.v1.TestResult
 	24, // 23: lgtm.v1.WatchTestBellResponse.all:type_name -> lgtm.v1.TestBellEntryList
 	25, // 24: lgtm.v1.WatchTestBellResponse.saved:type_name -> lgtm.v1.TestBellEntry
-	42, // 25: lgtm.v1.WatchTestBellResponse.position:type_name -> lgtm.v1.FeedPosition
+	43, // 25: lgtm.v1.WatchTestBellResponse.position:type_name -> lgtm.v1.FeedPosition
 	25, // 26: lgtm.v1.TestBellEntryList.entries:type_name -> lgtm.v1.TestBellEntry
-	32, // 27: lgtm.v1.TestBellEntry.proposal:type_name -> lgtm.v1.TestProposal
+	33, // 27: lgtm.v1.TestBellEntry.proposal:type_name -> lgtm.v1.TestProposal
 	11, // 28: lgtm.v1.TestBellEntry.failed_run:type_name -> lgtm.v1.TestRun
 	11, // 29: lgtm.v1.StartTestRunResponse.run:type_name -> lgtm.v1.TestRun
 	7,  // 30: lgtm.v1.GetTestSettingsResponse.source:type_name -> lgtm.v1.TestDefinitionSource
-	32, // 31: lgtm.v1.GetTestSettingsResponse.proposals:type_name -> lgtm.v1.TestProposal
-	33, // 32: lgtm.v1.GetTestSettingsResponse.budgets:type_name -> lgtm.v1.TestBudget
-	43, // 33: lgtm.v1.TestProposal.seen_at:type_name -> google.protobuf.Timestamp
-	34, // 34: lgtm.v1.TestBudget.exceptions:type_name -> lgtm.v1.TestBudgetItem
-	33, // 35: lgtm.v1.SetTestBudgetsRequest.budget:type_name -> lgtm.v1.TestBudget
-	41, // 36: lgtm.v1.GetTestTrendResponse.points:type_name -> lgtm.v1.TestTrendPoint
-	43, // 37: lgtm.v1.TestTrendPoint.finished_at:type_name -> google.protobuf.Timestamp
-	3,  // 38: lgtm.v1.TestTrendPoint.state:type_name -> lgtm.v1.TestLegState
-	8,  // 39: lgtm.v1.TestService.WatchTestRuns:input_type -> lgtm.v1.WatchTestRunsRequest
-	15, // 40: lgtm.v1.TestService.GetTestRun:input_type -> lgtm.v1.GetTestRunRequest
-	20, // 41: lgtm.v1.TestService.ListTestResults:input_type -> lgtm.v1.ListTestResultsRequest
-	22, // 42: lgtm.v1.TestService.WatchTestBell:input_type -> lgtm.v1.WatchTestBellRequest
-	26, // 43: lgtm.v1.TestService.StartTestRun:input_type -> lgtm.v1.StartTestRunRequest
-	28, // 44: lgtm.v1.TestService.StopTestRun:input_type -> lgtm.v1.StopTestRunRequest
-	30, // 45: lgtm.v1.TestService.GetTestSettings:input_type -> lgtm.v1.GetTestSettingsRequest
-	35, // 46: lgtm.v1.TestService.DecideTestProposal:input_type -> lgtm.v1.DecideTestProposalRequest
-	37, // 47: lgtm.v1.TestService.SetTestBudgets:input_type -> lgtm.v1.SetTestBudgetsRequest
-	39, // 48: lgtm.v1.TestService.GetTestTrend:input_type -> lgtm.v1.GetTestTrendRequest
-	9,  // 49: lgtm.v1.TestService.WatchTestRuns:output_type -> lgtm.v1.WatchTestRunsResponse
-	16, // 50: lgtm.v1.TestService.GetTestRun:output_type -> lgtm.v1.GetTestRunResponse
-	21, // 51: lgtm.v1.TestService.ListTestResults:output_type -> lgtm.v1.ListTestResultsResponse
-	23, // 52: lgtm.v1.TestService.WatchTestBell:output_type -> lgtm.v1.WatchTestBellResponse
-	27, // 53: lgtm.v1.TestService.StartTestRun:output_type -> lgtm.v1.StartTestRunResponse
-	29, // 54: lgtm.v1.TestService.StopTestRun:output_type -> lgtm.v1.StopTestRunResponse
-	31, // 55: lgtm.v1.TestService.GetTestSettings:output_type -> lgtm.v1.GetTestSettingsResponse
-	36, // 56: lgtm.v1.TestService.DecideTestProposal:output_type -> lgtm.v1.DecideTestProposalResponse
-	38, // 57: lgtm.v1.TestService.SetTestBudgets:output_type -> lgtm.v1.SetTestBudgetsResponse
-	40, // 58: lgtm.v1.TestService.GetTestTrend:output_type -> lgtm.v1.GetTestTrendResponse
-	49, // [49:59] is the sub-list for method output_type
-	39, // [39:49] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	33, // 31: lgtm.v1.GetTestSettingsResponse.proposals:type_name -> lgtm.v1.TestProposal
+	34, // 32: lgtm.v1.GetTestSettingsResponse.budgets:type_name -> lgtm.v1.TestBudget
+	32, // 33: lgtm.v1.GetTestSettingsResponse.pending:type_name -> lgtm.v1.TestPending
+	13, // 34: lgtm.v1.TestPending.needs:type_name -> lgtm.v1.TestNeed
+	44, // 35: lgtm.v1.TestProposal.seen_at:type_name -> google.protobuf.Timestamp
+	35, // 36: lgtm.v1.TestBudget.exceptions:type_name -> lgtm.v1.TestBudgetItem
+	34, // 37: lgtm.v1.SetTestBudgetsRequest.budget:type_name -> lgtm.v1.TestBudget
+	42, // 38: lgtm.v1.GetTestTrendResponse.points:type_name -> lgtm.v1.TestTrendPoint
+	44, // 39: lgtm.v1.TestTrendPoint.finished_at:type_name -> google.protobuf.Timestamp
+	3,  // 40: lgtm.v1.TestTrendPoint.state:type_name -> lgtm.v1.TestLegState
+	8,  // 41: lgtm.v1.TestService.WatchTestRuns:input_type -> lgtm.v1.WatchTestRunsRequest
+	15, // 42: lgtm.v1.TestService.GetTestRun:input_type -> lgtm.v1.GetTestRunRequest
+	20, // 43: lgtm.v1.TestService.ListTestResults:input_type -> lgtm.v1.ListTestResultsRequest
+	22, // 44: lgtm.v1.TestService.WatchTestBell:input_type -> lgtm.v1.WatchTestBellRequest
+	26, // 45: lgtm.v1.TestService.StartTestRun:input_type -> lgtm.v1.StartTestRunRequest
+	28, // 46: lgtm.v1.TestService.StopTestRun:input_type -> lgtm.v1.StopTestRunRequest
+	30, // 47: lgtm.v1.TestService.GetTestSettings:input_type -> lgtm.v1.GetTestSettingsRequest
+	36, // 48: lgtm.v1.TestService.DecideTestProposal:input_type -> lgtm.v1.DecideTestProposalRequest
+	38, // 49: lgtm.v1.TestService.SetTestBudgets:input_type -> lgtm.v1.SetTestBudgetsRequest
+	40, // 50: lgtm.v1.TestService.GetTestTrend:input_type -> lgtm.v1.GetTestTrendRequest
+	9,  // 51: lgtm.v1.TestService.WatchTestRuns:output_type -> lgtm.v1.WatchTestRunsResponse
+	16, // 52: lgtm.v1.TestService.GetTestRun:output_type -> lgtm.v1.GetTestRunResponse
+	21, // 53: lgtm.v1.TestService.ListTestResults:output_type -> lgtm.v1.ListTestResultsResponse
+	23, // 54: lgtm.v1.TestService.WatchTestBell:output_type -> lgtm.v1.WatchTestBellResponse
+	27, // 55: lgtm.v1.TestService.StartTestRun:output_type -> lgtm.v1.StartTestRunResponse
+	29, // 56: lgtm.v1.TestService.StopTestRun:output_type -> lgtm.v1.StopTestRunResponse
+	31, // 57: lgtm.v1.TestService.GetTestSettings:output_type -> lgtm.v1.GetTestSettingsResponse
+	37, // 58: lgtm.v1.TestService.DecideTestProposal:output_type -> lgtm.v1.DecideTestProposalResponse
+	39, // 59: lgtm.v1.TestService.SetTestBudgets:output_type -> lgtm.v1.SetTestBudgetsResponse
+	41, // 60: lgtm.v1.TestService.GetTestTrend:output_type -> lgtm.v1.GetTestTrendResponse
+	51, // [51:61] is the sub-list for method output_type
+	41, // [41:51] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_tests_proto_init() }
@@ -3452,15 +3534,15 @@ func file_lgtm_v1_tests_proto_init() {
 	}
 	file_lgtm_v1_tests_proto_msgTypes[18].OneofWrappers = []any{}
 	file_lgtm_v1_tests_proto_msgTypes[23].OneofWrappers = []any{}
-	file_lgtm_v1_tests_proto_msgTypes[24].OneofWrappers = []any{}
 	file_lgtm_v1_tests_proto_msgTypes[25].OneofWrappers = []any{}
+	file_lgtm_v1_tests_proto_msgTypes[26].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_tests_proto_rawDesc), len(file_lgtm_v1_tests_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   34,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

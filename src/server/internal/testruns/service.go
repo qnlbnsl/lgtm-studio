@@ -272,9 +272,24 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 			if definition, err := ParseDefinition(effective.Text); err == nil {
 				response.FullRun = definition.FullRun
 				response.IntervalHours = uint32(definition.IntervalHours)
+				runners, err := p.readRunners(ctx, tx)
+				if err != nil {
+					return err
+				}
 				for _, suite := range definition.Suites {
 					keys = append(keys, suite.Key)
 					byKey[suite.Key] = suite
+					for _, os := range suite.OS {
+						unmet := closestUnmet(suite, os, runners)
+						if len(unmet) == 0 {
+							continue
+						}
+						pending := &lgtmv1.TestPending{SuiteKey: suite.Key, Os: os}
+						for _, n := range unmet {
+							pending.Needs = append(pending.Needs, &lgtmv1.TestNeed{Kind: lgtmv1.TestNeedKind(n.Kind), Value: n.Value})
+						}
+						response.Pending = append(response.Pending, pending)
+					}
 				}
 			}
 		}

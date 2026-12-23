@@ -35,11 +35,11 @@ func (i Instructions) Save(ctx context.Context, tx *store.Tx, machineID, agentID
 		return errInvalidComposition
 	}
 	_, err := tx.Exec(ctx, `
-INSERT INTO role_instructions (agent_id, machine_id, start_id, role, text, sprint_id)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO role_instructions (agent_id, machine_id, start_id, role, text, sprint_id, role_text)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (agent_id) DO UPDATE
-SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id, role = EXCLUDED.role, text = EXCLUDED.text, sprint_id = EXCLUDED.sprint_id`,
-		agentID, machineID, startID, int32(i.Role), i.Text, i.Sprint)
+SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id, role = EXCLUDED.role, text = EXCLUDED.text, sprint_id = EXCLUDED.sprint_id, role_text = EXCLUDED.role_text`,
+		agentID, machineID, startID, int32(i.Role), i.Text, i.Sprint, i.RoleText)
 	return err
 }
 

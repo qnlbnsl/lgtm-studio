@@ -4235,6 +4235,8 @@
   "tests.view.no_exceptions": "No exceptions",
   "tests.view.no_proposals": "No proposals",
   "tests.view.no_suites": "No suites",
+  "tests.view.pending": "Waiting for a machine",
+  "tests.view.pending_needs": "No machine has {needs}",
   "tests.view.proposal": "Proposal",
   "tests.view.proposals": "Proposals",
   "tests.view.proposed_budget": "Proposed budget",

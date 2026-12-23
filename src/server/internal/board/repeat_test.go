@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -85,14 +86,14 @@ func TestCompletionNamesItsCommit(t *testing.T) {
 			if _, err := f.claim(c.worker, nil); err != nil {
 				t.Fatal(err)
 			}
-			finish := func(commit *string) error {
+			finish := func(commit, tree *string) error {
 				_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 					return f.board.FinishTask(ctx, tx, c.worker, &linkv1.FinishTaskRequest{TaskId: task, Summary: "Wrote the notes.",
-						Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, FilesChanged: c.files, Commit: commit})
+						Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, FilesChanged: c.files, Commit: commit, TreeId: tree})
 				})
 				return err
 			}
-			err := finish(nil)
+			err := finish(nil, nil)
 			if !c.refused {
 				if err != nil {
 					t.Fatal(err)
@@ -103,7 +104,11 @@ func TestCompletionNamesItsCommit(t *testing.T) {
 				t.Fatalf("A completion without a commit returned %v, want a refusal.", err)
 			}
 			commit := "0123456789012345678901234567890123456789"
-			if err := finish(&commit); err != nil {
+			// The runner sends no tree for a commit that is missing, stale or beside uncommitted work.
+			if err := finish(&commit, nil); !isRefusal(err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST) {
+				t.Fatalf("A commit that the runner did not find returned %v, want a refusal.", err)
+			}
+			if err := finish(&commit, new(strings.Repeat("c", 40))); err != nil {
 				t.Fatal(err)
 			}
 		})

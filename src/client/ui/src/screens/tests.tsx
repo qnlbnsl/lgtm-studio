@@ -389,6 +389,15 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
         </button>)}
       <RunsView s={s} runs={runs} ready={ready} base={`/r/${repo.id}/tests`} route={route} empty={tx('tests.runs.no_runs')} />
       {failed && <p class="error-text" role="alert">{failed}</p>}
+      {settings && settings.pending.length > 0 && <section class="svc-section" aria-label={tx('tests.view.pending')} style="max-width:none">
+        <div class="section-head"><h2>{tx('tests.view.pending')}</h2><span class="count">{settings.pending.length}</span></div>
+        <ul class="svc-lines">
+          {settings.pending.map((p) => <li key={p.suiteKey + ':' + p.os}>
+            <span class="mono">{p.suiteKey}</span><span>{tests.osWord(p.os)}</span>
+            <span class="muted">{tx('tests.view.pending_needs', { needs: p.needs.map(tests.needWord).join(', ') })}</span>
+          </li>)}
+        </ul>
+      </section>}
       <section class="svc-section" aria-label={tx('tests.view.definition')} style="max-width:none">
         <div class="section-head">
           <h2>{tx('tests.view.definition')}</h2>

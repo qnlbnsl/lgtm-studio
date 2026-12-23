@@ -6398,3 +6398,13 @@ The function `publicError` replaces every unknown error with one sentence, and n
 What must hold: the server's log names the database error, and an error that a caller can retry says so.
 Where: `src/server/internal/modelpolicy/store.go`.
 It does not block the split of the client and the server.
+
+## 2546. The workflow editor accepts a step that no worker may do
+
+Found on 2026-12-23 by the review of the collaboration checks. State: open.
+The server refuses an edit task to a read-only worker when the task is given out.
+The Tests page shows the suites that no approved machine fits.
+The workflow editor compares its steps with neither of them, so the owner learns of the conflict only later.
+What must hold: the editor marks a step whose permission or capability is missing, before the workflow is saved.
+Where: `src/client/ui/src/screens/workflow.tsx` and `src/server/internal/workflow/`.
+It does not block the split of the client and the server.

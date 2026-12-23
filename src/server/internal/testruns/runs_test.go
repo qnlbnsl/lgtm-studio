@@ -427,3 +427,32 @@ func TestFirstToolSubmissionKeepsProposal(t *testing.T) {
 		t.Fatal("the first tool submissions must leave one proposal awaiting approval")
 	}
 }
+
+// The settings name what no approved machine fits before a run is asked for. A machine that joins
+// clears it.
+func TestSettingsShowPendingMachines(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "testruns_pending")
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO test_definitions (repository_id, definition, sha256) VALUES ($1, $2, sha256(convert_to($2, 'UTF8')))`,
+			f.repository, goDefinition)
+		return err
+	})
+	check := func(want string) {
+		t.Helper()
+		settings, err := f.part.GetTestSettings(t.Context(), connect.NewRequest(&lgtmv1.GetTestSettingsRequest{RepositoryId: f.repository}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range settings.Msg.GetPending() {
+			got = append(got, p.GetSuiteKey()+" on "+p.GetOs()+" needs "+p.GetNeeds()[0].GetValue())
+		}
+		if strings.Join(got, ", ") != want {
+			t.Fatalf("The pending parts are %q, want %q.", strings.Join(got, ", "), want)
+		}
+	}
+	check("unit on linux needs linux, mac on macos needs macos")
+	f.addMachine(t, "runner", "Linux", "amd64", true)
+	check("mac on macos needs macos")
+}

@@ -80,7 +80,7 @@ func TestStartReviewerThroughTools(t *testing.T) {
 		GetStartWorker().GetWorkerId()
 	commit := strings.Repeat("d", 40)
 	if state := mustCall(builder, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-		Summary: "The lexer is built.", Commit: proto.String(commit)}).GetFinishTask().GetState(); state != linkv1.TaskState_TASK_STATE_REVIEW {
+		Summary: "The lexer is built.", Commit: proto.String(commit), TreeId: proto.String(strings.Repeat("c", 40))}).GetFinishTask().GetState(); state != linkv1.TaskState_TASK_STATE_REVIEW {
 		t.Fatalf("The finished build task is %v, want review.", state)
 	}
 	var review string
@@ -107,7 +107,7 @@ func TestStartReviewerThroughTools(t *testing.T) {
 	for i, revision := range []string{"e", "f"} {
 		mustCall(started.WorkerId, &linkv1.FinishTaskRequest{TaskId: review, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Handle incomplete input.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Grade: proto.Uint32(4)})
 		commit = strings.Repeat(revision, 40)
-		mustCall(builder, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Repaired the parser.", Commit: proto.String(commit)})
+		mustCall(builder, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Repaired the parser.", Commit: proto.String(commit), TreeId: proto.String(strings.Repeat("c", 40))})
 		review = ""
 		for _, listed := range mustCall(testLead, &linkv1.ListTasksRequest{}).GetListTasks().GetTasks() {
 			if listed.GetKind() == linkv1.TaskKind_TASK_KIND_REVIEW && listed.GetState() == linkv1.TaskState_TASK_STATE_QUEUED {

@@ -314,7 +314,7 @@ VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',f
 			return err
 		}
 		// The reviewer received the current wording with the assignment.
-		return recordWording(ctx, tx, "verdict")
+		return recordWording(ctx, tx, "verdict", nil)
 	})
 	if err := f.leadMove(clean, "handover", false); err != nil {
 		t.Fatal(err)
@@ -360,7 +360,7 @@ INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends
 VALUES ('work','p1',$1,1,'Report','Show the report.',4,'{}','{}','',1,'done',false)`, waiting); err != nil {
 			return err
 		}
-		if err := recordWording(ctx, tx, "work"); err != nil {
+		if err := recordWording(ctx, tx, "work", nil); err != nil {
 			return err
 		}
 		candidate, err := ProductCandidate(ctx, tx, waiting)

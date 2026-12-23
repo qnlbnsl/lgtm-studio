@@ -3,9 +3,11 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
@@ -55,4 +57,28 @@ WHERE s.project_id = $1 AND s.id = coalesce(
 		return "", "", nil
 	}
 	return sprintID, text, err
+}
+
+// checkRoleText refuses a task of a sprint whose instructions for the worker's role differ from
+// those that the worker started with. A worker that starts without a task reads the oldest open
+// sprint, so its text is right for other tasks only when their sprint keeps the same one.
+func (b *Board) checkRoleText(ctx context.Context, tx *store.Tx, task taskRow, workerID string) error {
+	if !b.keepsRoleTexts {
+		return nil
+	}
+	var differs bool
+	err := tx.QueryRow(ctx, `
+SELECT i.role_text <> k.text FROM role_instructions i JOIN sprint_role_texts k ON k.role = i.role
+WHERE i.agent_id = $1 AND k.sprint_id = $2
+    AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = $3 AND p.import_request_id IS NOT NULL)`,
+		workerID, task.SprintID, task.ProjectID).Scan(&differs)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil || !differs {
+		return err
+	}
+	return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, fmt.Sprintf(
+		"Sprint %d keeps other instructions for this role than the worker started with. The lead starts a worker on task %s with start_worker and its task_id.",
+		task.SprintNumber, task.label()))
 }

@@ -91,6 +91,7 @@ const settings: MessageInitShape<typeof GetTestSettingsResponseSchema> = {
     { id: BROKEN, definition: '{"suites":[{"key":"go","kind":"go","budget":5}]}', sha256: 'c'.repeat(64), error: 'The key "budget" is not allowed.', seenAt: ts(NOW - 4 * MIN), runId: RUN },
   ],
   budgets: [{ suiteKey: 'go', suiteBudgetSeconds: 600, testBudgetSeconds: 20, exceptions: [{ item: 'example.com/app/web TestSlowPage', budgetSeconds: 45 }] }],
+  pending: [{ suiteKey: 'go', os: 'macos', needs: [{ kind: TestNeedKind.OS, value: 'macos' }, { kind: TestNeedKind.TOOL, value: 'cargo' }] }],
 };
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -300,6 +301,9 @@ testingTest('the repository\'s Tests view shows the approved definition, decides
   const view = page.locator('[data-main]').filter({ hasText: 'Test definition' });
   await expect(view.getByRole('region', { name: 'Test definition', ...exact })).toContainText('"race":true');
   await expect(view.getByRole('region', { name: 'Test definition', ...exact })).toContainText('From the file');
+
+  const pending = view.getByRole('region', { name: 'Waiting for a machine', ...exact });
+  await expect(pending.getByRole('listitem')).toHaveText(['gomacOSNo machine has macOS, cargo']);
 
   const proposals = view.getByRole('region', { name: 'Proposals', ...exact });
   const good = proposals.getByRole('group').filter({ hasText: '"race":false' });
