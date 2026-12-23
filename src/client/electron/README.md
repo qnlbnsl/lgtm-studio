@@ -313,6 +313,7 @@ Disconnect in Settings and close the test profile when finished.
 
 To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
 To check Connect's loopback address, run `node_modules/.bin/electron acceptance/loopback.mjs` on a computer with a network address besides loopback.
+To check Personal, a second server and the enrollment with the real programs, run `bash deploy/test/desktop-real.sh` from the repository root. It needs Docker and uses no network.
 Add `--ozone-platform=headless` on a Linux computer without a display.
 The check uses disposable pages, a scripted approval and a substitute clipboard.
 

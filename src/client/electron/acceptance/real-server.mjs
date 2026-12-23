@@ -28,7 +28,7 @@ async function until(check, what, seconds = 60) {
   }
   throw new Error('Timed out: ' + what);
 }
-const run = code => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => { ${code} })()`);
+const run = async code => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => { ${code} })()`);
 const windows = () => BrowserWindow.getAllWindows();
 /** Waits until the one window shows every text. */
 const shows = (...texts) => until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
@@ -43,9 +43,9 @@ const type = (selector, value) => until(() => run(`
   field.dispatchEvent(new Event('input', { bubbles: true }));
   return true;`).catch(() => false), 'the field ' + selector);
 const go = hash => run(`location.hash = ${JSON.stringify(hash)}`);
-const desktop = (action, value) => windows()[0].webContents.executeJavaScript(`studioDesktop.command(${JSON.stringify(action)}, ${JSON.stringify(value ?? null)})`);
+const desktop = async (action, value) => windows()[0].webContents.executeJavaScript(`studioDesktop.command(${JSON.stringify(action)}, ${JSON.stringify(value ?? null)})`);
 /** The machines of the server that the window shows, from the server itself. */
-const machines = () => windows()[0].webContents.executeJavaScript(`(async () => {
+const machines = async () => windows()[0].webContents.executeJavaScript(`(async () => {
   const body = new TextEncoder().encode('{}'), frame = new Uint8Array(5 + body.length);
   new DataView(frame.buffer).setUint32(1, body.length); frame.set(body, 5);
   const stop = new AbortController();
@@ -70,9 +70,9 @@ const saved = () => JSON.parse(readFileSync(join(root, 'profile/studio.json'), '
 
 const steps = {
   async cancel() {
-    await shows('Server address', 'Personal on this computer');
+    await shows('How do you want to use Studio?');
     assert.equal(existsSync(join(root, 'profile/native')), false, 'nothing of Personal exists before the choice');
-    await click('Personal on this computer');
+    await click('Start');
     await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens', 150);
     await online('This computer');
 
@@ -81,6 +81,9 @@ const steps = {
     await run(`document.querySelector('input[type=password]').form.requestSubmit()`);
     await shows('Add this computer');
     await click('Cancel request');
+    // A new server opens its setup first.
+    await click('Skip setup');
+    await until(() => run(`return !document.body.innerText.includes('Skip setup')`), 'the setup ends');
     await go('#/machines');
     await shows('Computers', 'Canceled');
     assert.deepEqual(await machines(), []);
@@ -115,7 +118,8 @@ const steps = {
     assert.deepEqual(await desktop('stop', address), { stopped: true });
     await until(async () => (await machines())[0].state !== 'RUNNER_STATE_ONLINE', 'the machine goes offline');
     void desktop('personal').catch(() => {});
-    await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens from the server');
+    await until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
+      await run('return studioDesktop.site').catch(() => {}) === 'personal', 'Personal replaces the window of the server');
     await online('This computer');
     assert.equal((await desktop('server', address.replace(/:\d+/, ':18877'))).error, 'This address is Personal on this computer.');
   },
