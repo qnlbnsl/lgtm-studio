@@ -230,29 +230,43 @@ export const HANDOFF_REQUEST = 'The owner is about to stop this computer. Bring 
 
 /**
  * Asks every working agent on this computer for a handoff, and returns once each has ended its turn
- * and no test of this computer runs. `waiting` receives the names of what still runs.
+ * and no test of this computer runs. `waiting` receives the names of what still runs. An agent that
+ * fails, stops or disappears during its turn leaves its handoff unconfirmed, and then this throws
+ * after the other work has ended.
  */
 export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { signal, waiting = () => {}, every = 2000 }) {
   if (!hasRunner(role)) return;
   const id = await machineId(runnerDir, workerId);
+  // The agents last seen in a turn, and those whose turn never had a confirmed end.
+  const pending = new Map(), lost = new Map();
   const read = async () => {
     const { sessions, runs, incomplete } = await snapshot(fetch, AbortSignal.any([signal, AbortSignal.timeout(10000)]), true);
     signal.throwIfAborted();
     if (incomplete) throw new Error('Studio could not check all running work.');
-    const agents = sessions.filter(agent => agent.runnerId === id && busyAgent(agent));
+    const here = new Map(sessions.filter(agent => agent.runnerId === id).map(agent => [agent.id, agent]));
+    const agents = [...here.values()].filter(busyAgent);
+    for (const agent of agents) pending.set(agent.id, agent);
+    for (const [key, agent] of pending) {
+      const now = here.get(key);
+      if (now && busyAgent(now)) continue;
+      pending.delete(key);
+      // A request that waits for usage has not reached the agent, although the agent is idle.
+      if (now?.state !== 'AGENT_STATE_IDLE' || now.stopping || now.hasUsageHeldMessages) lost.set(key, agent);
+      else lost.delete(key);
+    }
     const tests = runs.filter(run => run.legs?.some(leg => leg.parts?.some(part => livePart(part) && part.runnerId === id)));
-    return { agents, names: [...agents.map(agent => 'Agent ' + label(agent)), ...tests.map(run => 'Tests in ' + label(run.repo))] };
+    waiting([...agents.map(agent => 'Agent ' + label(agent)), ...tests.map(run => 'Tests in ' + label(run.repo)),
+      ...[...lost.values()].map(agent => 'Agent ' + label(agent) + ' (no confirmed handoff)')]);
+    return { agents, quiet: !agents.length && !tests.length };
   };
-  const { agents, names } = await read();
-  waiting(names);
+  const { agents } = await read();
   await each(agents, signal, agent => call(fetch, signal, '/lgtm.v1.AgentService/SendMessage', { agentId: agent.id, text: HANDOFF_REQUEST }));
   // One quiet look is not enough: a handoff can wake a lead right after its author ends the turn.
   for (let quiet = 0; quiet < 2;) {
     await sleep(every, undefined, { signal });
-    const now = await read();
-    waiting(now.names);
-    quiet = now.names.length ? 0 : quiet + 1;
+    quiet = (await read()).quiet ? quiet + 1 : 0;
   }
+  if (lost.size) throw new Error('Studio could not confirm every handoff.');
 }
 
 // StopTestRun cancels the whole run. A waiting or listing leg can involve a

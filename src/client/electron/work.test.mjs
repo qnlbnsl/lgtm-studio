@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { finishFirst } from './stopping.mjs';
 import { describeWork, finishLocalWork, stopLocalWork, watch } from './work.mjs';
 
 const local = '00000000-0000-7000-8000-000000000001';
@@ -260,4 +261,53 @@ test('a clean exit never reports work as finished when the server does not answe
   replies['AgentService/WatchAgents'] = undefined;
   await assert.rejects(finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(5000), every: 1 }));
   assert.deepEqual(writes, []);
+});
+
+// Each change happens after the server accepted the request for a handoff.
+for (const [situation, change] of Object.entries({
+  fails: agent => { agent.state = 'AGENT_STATE_FAILED'; },
+  'is stopped': agent => { agent.state = 'AGENT_STATE_STOPPED'; },
+  disappears: (agent, list) => { list.agents = list.agents.filter(one => one !== agent); },
+  'has no usage left': agent => { Object.assign(agent, { state: 'AGENT_STATE_IDLE', hasUsageHeldMessages: true }); },
+})) {
+  test(`a clean exit asks again when an agent ${situation} before its handoff`, { timeout: 4000 }, async t => {
+    const runnerDir = await enrolled(t), f = fixture(), boxes = [];
+    const list = f.replies['AgentService/WatchAgents'], [writer, assistant] = list.agents;
+    assistant.state = 'AGENT_STATE_WORKING';
+    let looks = 0;
+    const fetch = async (path, init) => {
+      if (path.endsWith('/SendMessage')) {
+        if (JSON.parse(init.body).agentId === writer.id) change(writer, list);
+        return Response.json({});
+      }
+      // The other work still gets its time.
+      if (path.endsWith('/WatchAgents') && ++looks === 4) { assistant.state = 'AGENT_STATE_IDLE'; f.replies['TestService/WatchTestRuns'].runs = []; }
+      return f.fetch(path, init);
+    };
+    const dialog = { async showMessageBox({ signal, type, detail }) {
+      if (type === 'warning') boxes.push(detail);
+      if (signal && !signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      return { response: 0 };
+    } };
+    const stop = await finishFirst({ dialog, title: 'Studio', finish: options => finishLocalWork({ role: 'client', fetch, runnerDir }, { ...options, every: 1 }) });
+    assert.deepEqual({ stop, boxes }, { stop: false, boxes: ['Agent Writer (no confirmed handoff)'] });
+    assert.ok(looks >= 5);
+  });
+}
+
+test('an agent that leaves after its turn ended has confirmed its handoff', async t => {
+  const runnerDir = await enrolled(t), f = fixture();
+  const list = f.replies['AgentService/WatchAgents'];
+  f.replies['TestService/WatchTestRuns'].runs = [];
+  let looks = 0;
+  const fetch = async (path, init) => {
+    if (path.endsWith('/SendMessage')) return Response.json({});
+    if (path.endsWith('/WatchAgents')) {
+      looks++;
+      if (looks === 2) list.agents[0].state = 'AGENT_STATE_IDLE';
+      if (looks === 3) list.agents = list.agents.slice(1);
+    }
+    return f.fetch(path, init);
+  };
+  await finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(3000), every: 1 });
 });

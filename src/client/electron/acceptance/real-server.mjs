@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = process.env.STUDIO_CHECK_ROOT, launch = process.env.STUDIO_CHECK_LAUNCH;
 const address = process.env.STUDIO_CHECK_SERVER;
+const ticks = join(root, 'job');
 
 if (!process.versions.electron) {
   for (const launch of ['cancel', 'approve', 'away', 'stopped', 'return']) {
@@ -44,18 +45,48 @@ const type = (selector, value) => until(() => run(`
   return true;`).catch(() => false), 'the field ' + selector);
 const go = hash => run(`location.hash = ${JSON.stringify(hash)}`);
 const desktop = async (action, value) => windows()[0].webContents.executeJavaScript(`studioDesktop.command(${JSON.stringify(action)}, ${JSON.stringify(value ?? null)})`);
-/** The machines of the server that the window shows, from the server itself. */
-const machines = async () => windows()[0].webContents.executeJavaScript(`(async () => {
-  const body = new TextEncoder().encode('{}'), frame = new Uint8Array(5 + body.length);
+/** The first message of a watch on the server that the window shows. `then` runs before the watch ends. */
+const watch = async (method, request = {}, then = 'message') => windows()[0].webContents.executeJavaScript(`(async () => {
+  const body = new TextEncoder().encode(${JSON.stringify(JSON.stringify(request))}), frame = new Uint8Array(5 + body.length);
   new DataView(frame.buffer).setUint32(1, body.length); frame.set(body, 5);
   const stop = new AbortController();
-  const reply = await fetch('/lgtm.v1.RunnerService/WatchRunners', { method: 'POST', credentials: 'include', signal: stop.signal,
+  const reply = await fetch('/lgtm.v1.${method}', { method: 'POST', credentials: 'include', signal: stop.signal,
     headers: { 'content-type': 'application/connect+json', 'connect-protocol-version': '1' }, body: frame });
   const { value } = await reply.body.getReader().read();
-  stop.abort();
   const size = new DataView(value.buffer, value.byteOffset).getUint32(1);
-  return JSON.parse(new TextDecoder().decode(value.slice(5, 5 + size))).all?.runners ?? [];
+  const message = JSON.parse(new TextDecoder().decode(value.slice(5, 5 + size)));
+  const call = async (method, body) => {
+    const reply = await fetch('/lgtm.v1.' + method, { method: 'POST', credentials: 'include', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'lgtm-request-key': crypto.randomUUID() } });
+    if (!reply.ok) throw new Error(method + ': ' + await reply.text());
+    return reply.json();
+  };
+  try { return await (${then}); } finally { stop.abort(); }
 })()`);
+const machines = async () => (await watch('RunnerService/WatchRunners')).all?.runners ?? [];
+/** Starts a job in a terminal of the machine. It writes its process and a count twice a second. */
+async function startJob(runnerId) {
+  // A new server has terminals turned off.
+  await watch('SettingsService/WatchServiceSettings', {}, `(async () => {
+    const { settings } = message.all.views[0];
+    await call('SettingsService/SetServiceSettings', { baseRevision: settings.revision, settings: { ...settings, terminalsEnabled: true } });
+  })()`);
+  const { terminal } = await watch('RunnerService/WatchRunners', {}, `call('TerminalService/OpenTerminal', ${JSON.stringify({ place: { runnerId }, name: 'Job', cols: 80, rows: 24 })})`);
+  const line = `n=0; while sleep 0.5; do n=$((n+1)); echo $$ $n > ${ticks}.new; mv ${ticks}.new ${ticks}; done\n`;
+  await watch('TerminalService/AttachTerminal', { terminalId: terminal.id }, `(async () => {
+    const { attachId } = message.attached;
+    await call('TerminalService/WriteTerminal', { terminalId: '${terminal.id}', attachId, sequence: '1', data: btoa(${JSON.stringify(line)}) });
+  })()`);
+  await until(() => existsSync(ticks), 'the job runs');
+  return terminal.id;
+}
+const job = () => { const [process, count] = readFileSync(ticks, 'utf8').trim().split(' ').map(Number); return { process, count }; };
+/** The job is the same process, and it has counted on since `before`. */
+const continues = async (before, what) => {
+  await until(() => job().count >= before.count + 4, what);
+  assert.equal(job().process, before.process);
+  return job();
+};
 const online = (...names) => until(async () => {
   const all = await machines().catch(() => []);
   return all.length === names.length && names.every(name => all.some(one => one.name === name && one.state === 'RUNNER_STATE_ONLINE'));
@@ -129,6 +160,15 @@ const steps = {
     await online(machine.name);
     assert.deepEqual(await listed(), both);
     assert.equal((await desktop('computer')).running, true);
+    // Work on this computer goes on while the window shows Personal, and it is still there afterwards.
+    const terminal = await startJob(machine.id), before = job();
+    await toPersonal();
+    const during = await continues(before, 'the job counts on behind Personal');
+    await signIn();
+    await online(machine.name);
+    await continues(during, 'the job counts on after the return');
+    const open = (await watch('TerminalService/WatchTerminals')).all.terminals.filter(one => one.state === 'TERMINAL_STATE_OPEN');
+    assert.deepEqual(open.map(one => one.id), [terminal]);
     assert.deepEqual(await desktop('stop', address), { stopped: true });
     await until(async () => (await machines())[0].state !== 'RUNNER_STATE_ONLINE', 'the machine goes offline');
     assert.equal(saved().runners[address].on, false);

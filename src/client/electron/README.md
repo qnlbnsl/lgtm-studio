@@ -99,6 +99,7 @@ A window that only displays a dedicated website has no background role.
 “Cancel” keeps the services running.
 “Clean exit” asks every working agent on this computer for a handoff, and waits until the agents end their turns and the local tests finish.
 The window lists what Studio still waits for, and “Stop now” ends the wait.
+If an agent fails, stops or disappears before the end of its turn, Studio asks again before it stops anything.
 “Stop now” requests a stop for local agents and test runs assigned entirely to this computer.
 The tray offers the same answers for one installation.
 A stopped installation stays stopped at the next launch, also when the window opens on its server.
