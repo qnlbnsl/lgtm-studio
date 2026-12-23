@@ -298,7 +298,8 @@ async function stop() {
 async function start() {
   const ses = session.defaultSession;
   tray = installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role: desktop ? 'studio' : settings.role, profile: settings.profile,
-    signIn: signInLocal, installations: () => desktop?.running().map(({ key, name }) => ({ name,
+    signIn: signInLocal, installations: () => desktop?.installations().map(({ key, name, running }) => ({ name, running,
+      start: () => void desktop.start(key).catch(error => dialog.showErrorBox('LGTM Studio', error.message)),
       open: () => void desktop.open(key).then(open, error => dialog.showErrorBox('LGTM Studio', error.message)),
       stop: () => void desktop.requestStop(key).catch(error => dialog.showErrorBox('LGTM Studio', error.message)) })) ?? [],
     update: () => updates?.offer && { ...updates.offer, accept: () => updates.accept() },

@@ -10,7 +10,7 @@ const failed = error => ({ error: error?.message || 'Studio could not do this.' 
 export function createDesktop({ settings, choice, root, session, dialog, macMedia, signal, currentWindow, choiceSite, personalSite,
   startNative, computer, enrolled, show, changed = () => {}, updates = () => undefined, open = openServer }) {
   const running = new Map(), starting = new Map(), attempts = new Map();
-  let active, opening = false, failure, stopping = false;
+  let active, opening = false, failure, stopping = false, enrolments = {};
 
   const name = key => key === PERSONAL ? 'Personal' : URL.parse(key).host;
 
@@ -60,13 +60,26 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
     return entry;
   }
 
-  function startRunner(site, address, folder, token) {
+  /**
+   * Starts this computer's runner of the server `key`. The runner connects to `address`, which the
+   * server chose and which can differ from the key, so it never identifies the installation.
+   */
+  function startRunner(key, { address, folder }, token) {
+    const site = active?.key === key ? active : undefined;
     const runnerDir = settings.runnerFolder(folder);
     const url = site?.url ?? new URL(address);
-    return start(site?.key ?? address, {
+    return start(key, {
       runnerDir, website: site && ((target, init) => site.session.fetch(target.href, init)),
       settings: { profile: 'client', role: 'client', resources: settings.resources, runnerDir, runnerURL: address, url, token },
     });
+  }
+
+  /** Starts an enrolled runner because the person asked, so it belongs to the running set again. */
+  async function startSaved(key) {
+    const runner = (await choice.read()).runners[key];
+    if (!runner) return;
+    await startRunner(key, runner);
+    await mark(key, true);
   }
 
   async function show_(site, forget = true) {
@@ -77,9 +90,15 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
     changed();
   }
 
-  /** Opens an installation in the window. The current one stays open until the new one has answered. */
-  async function openSite(key) {
-    if (active?.key === key) return;
+  /**
+   * Opens an installation in the window. The current one stays open until the new one has answered.
+   * Opening also starts its runner, except when a launch restores the window.
+   */
+  async function openSite(key, { restore = false } = {}) {
+    if (active?.key === key) {
+      if (key !== PERSONAL) await startSaved(key);
+      return;
+    }
     if (opening) throw new Error('Studio is already opening an installation.');
     opening = true;
     try {
@@ -88,9 +107,8 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
         await show_(personalSite());
       } else {
         await show_(await open(key, { session, dialog, macMedia, root, currentWindow, signal }));
-        const saved = (await choice.read()).runners[key];
         // The runner may belong to a machine that the owner removed. The page then asks again.
-        if (saved) void startRunner(active, saved.address, saved.folder).then(() => mark(key, true), () => {});
+        if (!restore) void startSaved(key).catch(() => {});
       }
       failure = undefined;
       await choice.change(saved => { saved.active = key; if (key === PERSONAL) saved.personal = true; });
@@ -174,7 +192,7 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
     async update() { await updates()?.accept(); },
     async later() { updates()?.later(); },
     async enroll(invitation) {
-      const site = active, key = serverAddress(site?.key);
+      const key = serverAddress(active?.key);
       const address = invitation?.address;
       if (!key || typeof invitation?.token !== 'string' || !serverAddress(address)) throw new Error('This invitation is not complete.');
       // An earlier enrollment ended when the owner removed its machine. Its folder stays as it is.
@@ -182,7 +200,7 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
       // A failed attempt keeps its folder, because the server may already know the key in it.
       const folder = attempts.get(key) ?? runnerFolder(key);
       attempts.set(key, folder);
-      await startRunner(site, address, folder, invitation.token);
+      await startRunner(key, { address, folder }, invitation.token);
       attempts.delete(key);
       await choice.change(saved => { saved.runners[key] = { address, folder, on: true }; });
     },
@@ -197,21 +215,25 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
     /** Opens the remembered installation, or asks for one. Then it starts what belongs to the running set. */
     async begin() {
       const saved = await choice.read();
-      if (!saved.active) return show_(await choiceSite());
-      try { await openSite(saved.active); } catch (error) {
+      enrolments = saved.runners;
+      if (!saved.active) await show_(await choiceSite());
+      else try { await openSite(saved.active, { restore: true }); } catch (error) {
         signal.throwIfAborted();
         failure = { key: saved.active, message: error.message };
         await show_(await choiceSite());
       }
       if (saved.personal) void start(PERSONAL).catch(() => {});
       for (const [key, runner] of Object.entries(saved.runners)) {
-        if (runner.on) void startRunner(key === active?.key ? active : undefined, runner.address, runner.folder).catch(() => {});
+        if (runner.on) void startRunner(key, runner).catch(() => {});
       }
     },
     get active() { return active; },
     get service() { return running.get(PERSONAL)?.service; },
     running: () => [...running.keys()].map(key => ({ key, name: name(key) })),
-    open: openSite, requestStop,
+    /** What the tray offers: every running installation, and the enrolled runners that are stopped. */
+    installations: () => [...new Set([...running.keys(), ...Object.keys(enrolments)])]
+      .map(key => ({ key, name: name(key), running: running.has(key) })),
+    open: openSite, start: startSaved, requestStop,
     describeAll: () => describe([...running.values()]),
     finishAll: options => finish([...running.values()])(options),
     /** Interrupts the work, then cancels what still starts and stops every service. */

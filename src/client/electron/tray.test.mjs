@@ -198,3 +198,14 @@ test('only a deliberate local menu action signs the window back in, including on
   assert.equal(count, 2);
   assert.ok(!desktop({ profile: 'client' }).tray.menu.some(item => item.label === 'Sign in to local Studio'));
 });
+
+test('the tray stops a running installation and starts a stopped one', () => {
+  const asked = [];
+  const entry = (name, running) => ({ name, running, ...Object.fromEntries(['open', 'start', 'stop'].map(action => [action, () => asked.push(action + ' ' + name)])) });
+  const { tray } = desktop({ installations: () => [entry('Personal', true), entry('one.example.org', false)] });
+  const items = tray.menu.filter(item => item.submenu);
+  assert.deepEqual(items.map(item => [item.label, item.submenu.map(action => action.label)]),
+    [['Personal · Running', ['Open', 'Stop…']], ['one.example.org · Stopped', ['Open', 'Start']]]);
+  for (const item of items) item.submenu[1].click();
+  assert.deepEqual(asked, ['stop Personal', 'start one.example.org']);
+});

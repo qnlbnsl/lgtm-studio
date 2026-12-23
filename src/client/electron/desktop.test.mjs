@@ -175,3 +175,54 @@ test('an address of Personal does not open it a second time as a server', async 
   }
   assert.deepEqual(f.take(), []);
 });
+
+test('a runner that starts in the background is the runner of its server, at any transport address', async t => {
+  const f = fixture(t), address = 'http://192.0.2.1:1';
+  await f.desktop.begin();
+  await f.command('server', one);
+  await f.command('enroll', invitation(address));
+  await f.command('personal');
+  const next = fixture(t, { dir: f.dir });
+  await next.desktop.begin();
+  await settle();
+  const servers = async () => (await next.command('list')).items.filter(item => item.key !== PERSONAL).map(item => [item.key, item.running]);
+  assert.deepEqual(await servers(), [[one, true]]);
+  await next.command('server', one);
+  await settle();
+  assert.deepEqual(await servers(), [[one, true]]);
+  assert.equal((await next.command('computer')).running, true);
+  assert.equal(next.take().filter(call => call === 'start ' + address).length, 1);
+});
+
+test('a stopped runner stays stopped at a launch on its server, and starts when asked', async t => {
+  const f = fixture(t, { answers: [2] }), address = 'http://192.0.2.1:1', file = join(f.dir, 'studio.json');
+  await f.desktop.begin();
+  await f.command('server', one);
+  await f.command('enroll', invitation(address));
+  assert.deepEqual(await f.command('stop', one), { stopped: true });
+  assert.deepEqual(f.desktop.installations(), [{ key: one, name: 'one.example.org', running: false }]);
+  for (const restart of [next => next.command('server', one), next => next.desktop.start(one)]) {
+    const next = fixture(t, { dir: f.dir, answers: [2] });
+    await next.desktop.begin();
+    await settle();
+    assert.deepEqual(next.take(), ['check ' + one, 'show ' + one]);
+    assert.equal((await savedChoice(file).read()).runners[one].on, false);
+    await restart(next);
+    assert.deepEqual(next.take(), ['start ' + address]);
+    assert.equal((await savedChoice(file).read()).runners[one].on, true);
+    await next.command('stop', one);
+  }
+});
+
+test('stopping Personal does not keep the other runners from starting', async t => {
+  const f = fixture(t, { answers: [2] }), address = 'http://192.0.2.1:1';
+  await f.desktop.begin();
+  await f.command('server', one);
+  await f.command('enroll', invitation(address));
+  await f.command('personal');
+  await f.command('stop', PERSONAL);
+  const next = fixture(t, { dir: f.dir });
+  await next.desktop.begin();
+  await settle();
+  assert.deepEqual(next.take(), ['show null', 'start ' + address]);
+});

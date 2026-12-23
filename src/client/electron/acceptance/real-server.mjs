@@ -12,7 +12,7 @@ const root = process.env.STUDIO_CHECK_ROOT, launch = process.env.STUDIO_CHECK_LA
 const address = process.env.STUDIO_CHECK_SERVER;
 
 if (!process.versions.electron) {
-  for (const launch of ['cancel', 'approve', 'return']) {
+  for (const launch of ['cancel', 'approve', 'away', 'stopped', 'return']) {
     execFileSync(createRequire(import.meta.url)('electron'), ['--no-sandbox', '--disable-gpu', '--password-store=gnome-libsecret', import.meta.filename],
       { env: { ...process.env, STUDIO_CHECK_LAUNCH: launch }, stdio: 'inherit', timeout: 240_000 });
     console.log('launch passed: ' + launch);
@@ -68,6 +68,19 @@ dialog.showMessageBox = async (...args) => { prompts.push(args.at(-1)); return {
 dialog.showErrorBox = (_title, text) => { prompts.push({ error: text }); };
 const saved = () => JSON.parse(readFileSync(join(root, 'profile/studio.json'), 'utf8'));
 
+/** Opens the server from another installation, which left no session behind. */
+async function signIn() {
+  void desktop('server', address).catch(() => {});
+  await type('input[type=password]', process.env.STUDIO_CHECK_PASSWORD);
+  await run(`document.querySelector('input[type=password]').form.requestSubmit()`);
+}
+async function toPersonal() {
+  void desktop('personal').catch(() => {});
+  await until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
+    await run('return studioDesktop.site').catch(() => {}) === 'personal', 'Personal replaces the window of the server');
+}
+const listed = async () => (await desktop('list')).items.map(one => [one.key, one.running]);
+
 const steps = {
   async cancel() {
     await shows('How do you want to use Studio?');
@@ -76,9 +89,7 @@ const steps = {
     await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens', 150);
     await online('This computer');
 
-    void desktop('server', address).catch(() => {});
-    await type('input[type=password]', process.env.STUDIO_CHECK_PASSWORD);
-    await run(`document.querySelector('input[type=password]').form.requestSubmit()`);
+    await signIn();
     await shows('Add this computer');
     await click('Cancel request');
     // A new server opens its setup first.
@@ -105,6 +116,34 @@ const steps = {
     assert.equal((await desktop('computer')).runnerId, machine.id);
     assert.equal(Object.keys(saved().runners).length, 1);
     await until(() => run(`return !document.body.innerText.includes('Canceled') && !document.body.innerText.includes('Request again')`), 'the request leaves the page');
+    await toPersonal();
+  },
+  async away() {
+    // The runner started behind Personal, and it is the server's one entry before and after the switch.
+    await until(async () => (await desktop('list').catch(() => {}))?.active === 'personal', 'Personal opens again', 150);
+    const both = [['personal', true], [address, true]];
+    await until(async () => (await listed()).every(([, running]) => running), 'both services run');
+    assert.deepEqual(await listed(), both);
+    await signIn();
+    const [machine] = await until(async () => { const all = await machines().catch(() => []); return all.length && all; }, 'the machine is still there');
+    await online(machine.name);
+    assert.deepEqual(await listed(), both);
+    assert.equal((await desktop('computer')).running, true);
+    assert.deepEqual(await desktop('stop', address), { stopped: true });
+    await until(async () => (await machines())[0].state !== 'RUNNER_STATE_ONLINE', 'the machine goes offline');
+    assert.equal(saved().runners[address].on, false);
+  },
+  async stopped() {
+    // The launch opens on the server and leaves its stopped runner alone.
+    await until(async () => (await desktop('list').catch(() => {}))?.active === address, 'the server opens again');
+    const [machine] = await until(async () => { const all = await machines().catch(() => []); return all.length && all; }, 'the machine is still there');
+    await sleep(5000);
+    assert.notEqual((await machines())[0].state, 'RUNNER_STATE_ONLINE');
+    assert.deepEqual((await listed())[1], [address, false]);
+    assert.equal(saved().runners[address].on, false);
+    assert.deepEqual(await desktop('server', address), { open: true });
+    await online(machine.name);
+    assert.equal(saved().runners[address].on, true);
   },
   async return() {
     await until(async () => (await desktop('list').catch(() => {}))?.active === address, 'the server opens again');
@@ -117,9 +156,7 @@ const steps = {
     // Stopping this computer's runner leaves the server and Personal running.
     assert.deepEqual(await desktop('stop', address), { stopped: true });
     await until(async () => (await machines())[0].state !== 'RUNNER_STATE_ONLINE', 'the machine goes offline');
-    void desktop('personal').catch(() => {});
-    await until(async () => windows().length === 1 && !windows()[0].webContents.isLoading() &&
-      await run('return studioDesktop.site').catch(() => {}) === 'personal', 'Personal replaces the window of the server');
+    await toPersonal();
     await online('This computer');
     assert.equal((await desktop('server', address.replace(/:\d+/, ':18877'))).error, 'This address is Personal on this computer.');
   },

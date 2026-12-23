@@ -104,9 +104,9 @@ export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, ro
       { type: 'separator' },
       { label: 'Open Studio', click: reopen },
       ...(offer ? [{ label: (offer.installed ? 'Restart to use ' : 'Download ') + offer.version, click: () => state === 'running' && offer.accept() }] : []),
-      ...items.map(({ name, open, stop }) => ({ label: name + ' · Running', submenu: [
+      ...items.map(({ name, running, open, start, stop }) => ({ label: name + (running ? ' · Running' : ' · Stopped'), submenu: [
         { label: 'Open', click: () => state === 'running' && open() },
-        { label: 'Stop…', click: () => state === 'running' && stop() },
+        running ? { label: 'Stop…', click: () => state === 'running' && stop() } : { label: 'Start', click: () => state === 'running' && start() },
       ] })),
       ...actions,
       { label: 'Quit', click: () => quit() },

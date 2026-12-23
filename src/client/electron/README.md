@@ -101,7 +101,8 @@ A window that only displays a dedicated website has no background role.
 The window lists what Studio still waits for, and “Stop now” ends the wait.
 “Stop now” requests a stop for local agents and test runs assigned entirely to this computer.
 The tray offers the same answers for one installation.
-A stopped installation stays stopped at the next launch until you open it.
+A stopped installation stays stopped at the next launch, also when the window opens on its server.
+It starts again when you open it, or when you choose “Start” in the tray.
 Studio cannot list or finish the work of a server that the window has left, because it holds no session there.
 The question says so.
 Shared test runs rely on local runner shutdown to avoid cancelling other machines' work.
@@ -174,7 +175,7 @@ After the sign-in, the app asks the server to add this computer.
 “Approve” enrolls the computer and starts its runner.
 “Cancel request” keeps a canceled entry on Machines, and “Request again” makes a new request.
 A computer that already runs that server's own runner is not added a second time.
-The runner starts again with the app, also while the window shows another installation.
+The runner starts again with the app unless you stopped it, also while the window shows another installation.
 
 Choose “Switch between Personal and Connect” on the sign-in screen, or choose a running installation from the tray.
 If you signed out of Personal, use “Sign in to local Studio” in the desktop menu.
