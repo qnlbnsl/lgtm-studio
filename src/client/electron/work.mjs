@@ -225,6 +225,36 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
   return lines.join('\n\n');
 }
 
+const busyAgent = agent => ['AGENT_STATE_STARTING', 'AGENT_STATE_WORKING'].includes(agent.state) && !agent.stopping;
+export const HANDOFF_REQUEST = 'The owner is about to stop this computer. Bring your current step to a safe point, record a handoff of your work, and then end your turn. Do not start anything new.';
+
+/**
+ * Asks every working agent on this computer for a handoff, and returns once each has ended its turn
+ * and no test of this computer runs. `waiting` receives the names of what still runs.
+ */
+export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { signal, waiting = () => {}, every = 2000 }) {
+  if (!hasRunner(role)) return;
+  const id = await machineId(runnerDir, workerId);
+  const read = async () => {
+    const { sessions, runs, incomplete } = await snapshot(fetch, AbortSignal.any([signal, AbortSignal.timeout(10000)]), true);
+    signal.throwIfAborted();
+    if (incomplete) throw new Error('Studio could not check all running work.');
+    const agents = sessions.filter(agent => agent.runnerId === id && busyAgent(agent));
+    const tests = runs.filter(run => run.legs?.some(leg => leg.parts?.some(part => livePart(part) && part.runnerId === id)));
+    return { agents, names: [...agents.map(agent => 'Agent ' + label(agent)), ...tests.map(run => 'Tests in ' + label(run.repo))] };
+  };
+  const { agents, names } = await read();
+  waiting(names);
+  await each(agents, signal, agent => call(fetch, signal, '/lgtm.v1.AgentService/SendMessage', { agentId: agent.id, text: HANDOFF_REQUEST }));
+  // One quiet look is not enough: a handoff can wake a lead right after its author ends the turn.
+  for (let quiet = 0; quiet < 2;) {
+    await sleep(every, undefined, { signal });
+    const now = await read();
+    waiting(now.names);
+    quiet = now.names.length ? 0 : quiet + 1;
+  }
+}
+
 // StopTestRun cancels the whole run. A waiting or listing leg can involve a
 // machine that has no visible part yet. Leave those jobs and shared runs to
 // the runner's shutdown so no other machine receives a stop request.
@@ -234,14 +264,14 @@ function localRun(run, id) {
       && leg.parts?.length && leg.parts.every(part => part.runnerId === id));
 }
 
-async function stop(fetch, signal, path, body) {
+async function call(fetch, signal, path, body) {
   const response = await fetch(path, {
     method: 'POST', signal, redirect: 'error',
     headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'lgtm-request-key': randomUUID() },
     body: JSON.stringify(body),
   });
   await response.body?.cancel();
-  if (!response.ok) throw new Error('Studio could not request a stop.');
+  if (!response.ok) throw new Error('Studio could not reach this work.');
 }
 
 /** Only call after Quit is confirmed, while the runner can still report its final status. */
@@ -259,7 +289,7 @@ export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
   await each(requests, signal, async ([path, body]) => {
     // A turn can end between the snapshot and this request. Verify the result
     // below, even if the server already considers that agent stopped.
-    try { await stop(fetch, signal, path, body); } catch { /* Check the next snapshot. */ }
+    try { await call(fetch, signal, path, body); } catch { /* Check the next snapshot. */ }
   });
   const pending = new Set(localAgents.map(agent => agent.id));
   const repos = new Set(localRuns.map(run => run.repo.id));

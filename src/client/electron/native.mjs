@@ -190,8 +190,8 @@ async function enroll(settings, client, server, request, signal, worker, registe
       if (!existsSync(pending)) await writeFile(pending, '', { mode: 0o600, flag: 'wx' });
       token = await command(server, ['join-token', '--hosts-server'], signal, failure);
     } else {
-      if (!settings.tokenFile) throw new Error('Choose an enrolled runner folder or provide a private Studio invitation file.');
-      token = (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
+      if (!settings.token && !settings.tokenFile) throw new Error('Choose an enrolled runner folder or provide a private Studio invitation file.');
+      token = settings.token ?? (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
       let answer;
       try {
         const reply = await website(new URL('/lgtm.v1.SessionService/GetServer', settings.url), {
@@ -229,6 +229,24 @@ async function enroll(settings, client, server, request, signal, worker, registe
     await unlink(pending);
   }
   return saved.machineId;
+}
+
+/** The name and the identity of this computer, as its runner reports them when it joins. */
+export async function readComputer({ resources, env = process.env, platform = process.platform, signal }) {
+  const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^LGTM_/i.test(key)));
+  const runner = { file: join(resources, 'bin', 'lgtm-runner' + (platform === 'win32' ? '.exe' : '')), prefix: [],
+    options: { windowsHide: true, env: clean } };
+  const { hostName, hostKey } = JSON.parse(await command(runner, ['host'], signal, 'This computer has no identity of its own.'));
+  if (typeof hostName !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(hostKey)) throw new Error('This computer has no identity of its own.');
+  return { hostName, hostKey };
+}
+
+/** The machine that a runner folder is enrolled as, or nothing. */
+export async function enrolledMachine(runnerDir, resources) {
+  try {
+    const { machineId } = JSON.parse(await privateFile(join(runnerDir, 'identity.json'), 4096, resources));
+    return typeof machineId === 'string' ? machineId : undefined;
+  } catch { return undefined; }
 }
 
 async function waitForRunner(request, id, signal) {

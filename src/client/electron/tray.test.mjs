@@ -92,7 +92,7 @@ test('Cancel preserves the runner and allows another attempt through the applica
   assert.equal(prompt.buttons[prompt.defaultId], 'Cancel');
   assert.equal(prompt.cancelId, prompt.defaultId);
   assert.deepEqual(calls, []);
-  dialog.answer = async () => ({ response: 1 });
+  dialog.answer = async () => ({ response: 2 });
   app.quit();
   await new Promise(setImmediate);
   assert.equal(prompts.length, 2);
@@ -116,7 +116,7 @@ test('concurrent quit requests share one prompt and wait for one local shutdown'
   assert.equal(prompts.length, 1);
   assert.equal(prompts[0].title, 'lgtm-studio · Server');
   assert.match(prompts[0].detail, /Two runners are connected/);
-  answer.resolve({ response: 1 });
+  answer.resolve({ response: 2 });
   await new Promise(setImmediate);
   app.quit();
   tray.click('Quit');
@@ -160,7 +160,7 @@ test('failed work and shutdown checks warn without exposing raw errors', async (
   await tray.click('Quit');
   assert.deepEqual(calls, []);
   assert.match(errors[0].detail, /still running/);
-  dialog.answer = async () => ({ response: 1 });
+  dialog.answer = async () => ({ response: 2 });
   await tray.click('Quit');
   assert.match(prompts[1].detail, /may be interrupted/);
   assert.match(errors[1].detail, /local services/);
@@ -192,7 +192,7 @@ test('only a deliberate local menu action signs the window back in, including on
   tray.click('Sign in to local Studio');
   menu.studio.submenu[0].click();
   assert.equal(count, 2);
-  dialog.answer = async () => ({ response: 1 });
+  dialog.answer = async () => ({ response: 2 });
   await controller.quit();
   tray.click('Sign in to local Studio');
   assert.equal(count, 2);

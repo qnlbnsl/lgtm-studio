@@ -1,6 +1,23 @@
-// Connect exposes guest browser controls and microphone consent. No Personal, debug or Chrome access.
+// A server's window gets the desktop's own choices, guest browser controls and microphone consent.
+// It gets no debug or Chrome access.
 const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
+  const site = process.argv?.find(argument => argument.startsWith('--studio-site='))?.slice(14);
+  if (site && location.hostname === '127.0.0.1') {
+    contextBridge.exposeInMainWorld('studioDesktop', {
+      site,
+      command(action, value) {
+        if (['list', 'personal', 'server', 'stop', 'computer', 'enroll', 'update', 'later'].includes(action)) {
+          return ipcRenderer.invoke('studio:desktop', action, value);
+        }
+      },
+      listen(callback) {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('studio:desktop-state', listener);
+        return () => ipcRenderer.removeListener('studio:desktop-state', listener);
+      },
+    });
+  }
   if (process.platform === 'darwin' && globalThis.isSecureContext) contextBridge.exposeInMainWorld('studioVoice', {
     requestMicrophone: () => ipcRenderer.invoke('studio:microphone'),
     finish: () => ipcRenderer.invoke('studio:microphone-finished'),

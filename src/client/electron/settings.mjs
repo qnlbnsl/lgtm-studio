@@ -81,7 +81,10 @@ export function readSettings({ here, userData, resources, packaged = false, env 
   if (!['single', 'server', 'both'].includes(role)) throw new Error('Choose the single, server or both role for a local host.');
   const data = stateDirectory('native');
   const root = platform === 'win32' && role !== 'server' && windowsRoot();
-  return { profile, role, data, resources: bundle, runnerDir: join(data, 'runner'),
+  // Only a launch without a configured profile or role asks the person which Studio to open.
+  const choose = !(env.LGTM_DESKTOP_PROFILE || local.profile || env.LGTM_DESKTOP_ROLE || local.role);
+  const runnerFolder = folder => stateDirectory('runners', folder);
+  return { profile, role, choose, runnerFolder, choiceFile: join(userData, 'studio.json'), data, resources: bundle, runnerDir: join(data, 'runner'),
     workerDir: root ? join(root, 'worker') : undefined,
     url: new URL('http://127.0.0.1:18878'), serverURL: new URL('http://127.0.0.1:18877') };
 }

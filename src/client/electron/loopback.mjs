@@ -78,6 +78,8 @@ export function openLoopback(target, { root, trust } = {}) {
   async function local(address) {
     let url;
     try { url = new URL(address); } catch { return; }
+    // A server at 127.0.0.1 shares its host with the forwarders, and theirs is already the address to use.
+    if (real.has(url.origin)) return;
     const port = Number(url.port) || usualPort;
     if (closed || url.protocol !== target.protocol || url.hostname !== target.hostname || (secure && port !== website)) return;
     const { origin } = await listen(port);

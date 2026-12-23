@@ -18,7 +18,7 @@ try {
  }
  for(const name of ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml'])await cp(join(root,name),join(copy,name));
  for(const name of ['node_modules','third_party'])await symlink(join(root,name),join(copy,name));
- for(const name of ['contracts','mock-server'])await symlink(join(root,'src',name),join(copy,'src',name));
+ await symlink(join(root,'src/contracts'),join(copy,'src/contracts'));
  for(const [part,name] of [['electron','main.mjs'],['ui/src','main.ts']]) {
   const path=join(copy,'src/client',part,name);
   let text=await readFile(path,'utf8');

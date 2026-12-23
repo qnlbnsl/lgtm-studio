@@ -20,12 +20,12 @@ app.on('window-all-closed', () => {});
 const desktop = join(import.meta.dirname, '..');
 
 async function run() {
-  const { attachConnect } = await import(join(desktop, 'connect.mjs'));
+  const { openServer } = await import(join(desktop, 'sites.mjs'));
   const address = Object.values(networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address;
   assert.ok(address, 'this check needs a network address besides loopback');
 
   const seen = [];
-  const site = createServer((req, res) => {
+  const web = createServer((req, res) => {
     const own = req.headers.host === new URL(origin).host && (!req.headers.origin || req.headers.origin === origin);
     seen.push(`${req.method} ${req.url} ${own ? 'own' : 'foreign ' + req.headers.host + ' ' + req.headers.origin}`);
     if (req.url === '/lgtm.v1.SessionService/GetServer') return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, services: ['lgtm.v1.ProjectService'] }));
@@ -36,7 +36,7 @@ async function run() {
     res.end('<title>Stand-in Studio</title>');
   });
   // One echoed binary message is enough to show the call's connection passes both ways.
-  site.on('upgrade', (req, socket) => {
+  web.on('upgrade', (req, socket) => {
     if (req.url !== '/lgtm.v1.Voice/Call' || req.headers.origin !== origin || !/lgtm_session=s/.test(req.headers.cookie ?? '')) return socket.destroy();
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
@@ -51,11 +51,11 @@ async function run() {
     if (req.url === '/?key=k') return res.writeHead(200, { 'set-cookie': 'lgtm_frame=k; Path=/; HttpOnly; SameSite=Lax', 'content-type': 'text/html' }).end('<title>Frame</title>');
     res.writeHead(/lgtm_frame=k/.test(req.headers.cookie ?? '') ? 200 : 404).end('frame cookie kept');
   });
-  for (const http of [site, frames]) {
+  for (const http of [web, frames]) {
     http.listen(0, address);
     await once(http, 'listening');
   }
-  const origin = `http://${address}:${site.address().port}`;
+  const origin = `http://${address}:${web.address().port}`;
 
   // Without the loopback address, the page has no microphone to ask for.
   const plain = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition('plain-check', { cache: false }) } });
@@ -63,30 +63,22 @@ async function run() {
   assert.deepEqual(await plain.webContents.executeJavaScript('[isSecureContext, typeof navigator.mediaDevices]'), [false, 'undefined']);
   plain.destroy();
 
-  // Headless Chromium has no focused window. Consent still requires the window Connect opened.
+  // Headless Chromium has no focused window. Consent still requires the window that the desktop shows.
   let win;
-  class Focused extends BrowserWindow {
-    constructor(options) { super(options); win = this; }
-    isFocused() { return true; }
-  }
+  class Focused extends BrowserWindow { isFocused() { return true; } }
   const prompts = [];
-  const local = 'http://127.0.0.1:1/';
-  let connect;
-  const personal = {
-    isDestroyed: () => false, show() {}, hide() {}, focus() {},
-    webContents: { mainFrame: { url: local }, isDestroyed: () => false, ipc: { handle(_name, handler) { connect = handler; } } },
-  };
-  attachConnect(personal, {
-    BrowserWindow: Focused, session, shell: { openExternal() {} }, attachBrowser() {},
+  const site = await openServer(origin + '/', {
+    session, currentWindow: () => win, signal: new AbortController().signal,
     dialog: { async showMessageBox(_win, options) { prompts.push(options.detail); return { response: 1 }; } },
-  }, url => url === local, new AbortController().signal);
-  assert.equal(await connect({ senderFrame: personal.webContents.mainFrame }, origin + '/'), true);
+  });
+  win = new Focused({ show: false, webPreferences: { session: site.session, contextIsolation: true, sandbox: true,
+    preload: join(desktop, 'connected-browser.cjs'), additionalArguments: ['--studio-server=' + site.server.host] } });
+  site.loopback.frames(win.webContents);
+  site.attachMicrophone(win.webContents);
+  await win.loadURL(site.url.href);
   const page = win.webContents;
   const evaluate = code => page.executeJavaScript(code, true);
 
-  // The page cannot rename the window that names its server.
-  await evaluate(`document.title = 'Spoofed'; new Promise(resolve => setTimeout(resolve, 100))`);
-  assert.equal(win.getTitle(), 'LGTM Studio · ' + origin);
   assert.match(page.getURL(), /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.deepEqual(await evaluate('[isSecureContext, typeof navigator.mediaDevices.getUserMedia, window.studioServer.host]'),
     [true, 'function', new URL(origin).host]);
@@ -128,11 +120,10 @@ async function run() {
 
   const loopbackFrame = inner.url;
   assert.equal(seen.some(line => line.includes('foreign')), false, seen.join('\n'));
-  const closed = once(win, 'closed');
   win.destroy();
-  await closed;
-  await assert.rejects(fetch(loopbackFrame, { signal: AbortSignal.timeout(2000) }), 'closing the window closes its loopback ports');
-  site.close();
+  await site.close();
+  await assert.rejects(fetch(loopbackFrame, { signal: AbortSignal.timeout(2000) }), 'leaving the server closes its loopback ports');
+  web.close();
   frames.close();
   writeSync(1, 'loopback check passed at ' + origin + '\n');
 }

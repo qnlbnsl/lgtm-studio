@@ -1,4 +1,7 @@
+import { askStop, finishFirst } from './stopping.mjs';
+
 const titles = {
+  studio: 'lgtm-studio',
   single: 'lgtm-studio',
   server: 'lgtm-studio · Server',
   client: 'lgtm-studio · Runner',
@@ -39,6 +42,8 @@ function studioIcon(nativeImage, template) {
 }
 
 function impact(role, profile) {
+  // The description of several installations names the effect on each.
+  if (role === 'studio') return '';
   if (profile === 'compose') {
     return 'Quitting stops the local runner. The Compose server and other runners keep running.';
   }
@@ -62,7 +67,7 @@ async function workSummary(describeWork) {
 }
 
 /** Install once in the primary process, after Electron is ready. */
-export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role, profile, open, signIn, describeWork, stop, platform = process.platform }) {
+export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, role, profile, open, signIn, describeWork, finish, stop, installations = () => [], update = () => undefined, platform = process.platform }) {
   const mac = platform === 'darwin';
   let state = 'running';
   function reopen() {
@@ -74,7 +79,7 @@ export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, ro
   // A website-only window has no local services to keep alive or shut down.
   if (role === 'viewer') {
     if (mac) app.on('window-all-closed', () => {});
-    return { track() {}, setRole() {}, quit: () => app.quit() };
+    return { track() {}, setRole() {}, quit(beforeExit) { beforeExit?.(); app.quit(); } };
   }
 
   const tray = new Tray(studioIcon(nativeImage, mac));
@@ -88,17 +93,23 @@ export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, ro
       Menu.setApplicationMenu(menu);
     }
   }
-  function setRole(next) {
+  function setRole(next = role) {
     role = next;
     const label = titles[role];
+    const items = installations(), offer = update();
     tray.setToolTip(label);
     if (mac) tray.setTitle(label);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label, enabled: false },
       { type: 'separator' },
       { label: 'Open Studio', click: reopen },
+      ...(offer ? [{ label: (offer.installed ? 'Restart to use ' : 'Download ') + offer.version, click: () => state === 'running' && offer.accept() }] : []),
+      ...items.map(({ name, open, stop }) => ({ label: name + ' · Running', submenu: [
+        { label: 'Open', click: () => state === 'running' && open() },
+        { label: 'Stop…', click: () => state === 'running' && stop() },
+      ] })),
       ...actions,
-      { label: 'Quit', click: quit },
+      { label: 'Quit', click: () => quit() },
     ]));
   }
   setRole(role);
@@ -123,18 +134,16 @@ export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, ro
     event.preventDefault();
     void quit();
   });
-  async function quit() {
+  async function quit(beforeExit) {
     if (state !== 'running') return;
     state = 'confirming';
     const work = await workSummary(describeWork);
     try {
-      const answer = await dialog.showMessageBox({
-        type: 'warning', title: titles[role], message: 'Quit LGTM Studio?',
+      const title = titles[role];
+      const answer = await askStop({ dialog, title, message: 'Quit LGTM Studio?',
         detail: [work || 'Studio could not check for running work. Active work may be interrupted.',
-          impact(role, profile), 'Unsaved edits in open windows will be lost.'].join('\n\n'),
-        buttons: ['Cancel', 'Stop and Quit'], defaultId: 0, cancelId: 0,
-      });
-      if (answer.response !== 1) {
+          impact(role, profile), 'Unsaved edits in open windows will be lost.'].filter(Boolean).join('\n\n') });
+      if (answer === 'cancel' || (answer === 'clean' && !await finishFirst({ dialog, title, finish }))) {
         state = 'running';
         return;
       }
@@ -150,6 +159,7 @@ export function installTray({ app, Tray, Menu, MenuItem, nativeImage, dialog, ro
       dialog.showErrorBox('LGTM Studio', 'Some local services may still be running. Check their status before reopening Studio.');
     }
     state = 'exiting';
+    beforeExit?.();
     app.quit();
   }
 

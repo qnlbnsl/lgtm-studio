@@ -1,9 +1,22 @@
 // Only the trusted Studio window gets a preload. Never expose IPC or its event.
 const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
-  if (process.argv.includes('--studio-personal') && location.hostname === '127.0.0.1') contextBridge.exposeInMainWorld('studioConnect', {
-    open(address) { return ipcRenderer.invoke('studio:connect', address); },
-  });
+  const site = process.argv?.find(argument => argument.startsWith('--studio-site='))?.slice(14);
+  if (site && location.hostname === '127.0.0.1') {
+    contextBridge.exposeInMainWorld('studioDesktop', {
+      site,
+      command(action, value) {
+        if (['list', 'personal', 'server', 'stop', 'computer', 'enroll', 'update', 'later'].includes(action)) {
+          return ipcRenderer.invoke('studio:desktop', action, value);
+        }
+      },
+      listen(callback) {
+        const listener = (_event, state) => callback(state);
+        ipcRenderer.on('studio:desktop-state', listener);
+        return () => ipcRenderer.removeListener('studio:desktop-state', listener);
+      },
+    });
+  }
   const server = process.argv.find(argument => argument.startsWith('--studio-server='))?.slice(16);
   if (server) contextBridge.exposeInMainWorld('studioServer', { host: server });
   contextBridge.exposeInMainWorld('studioDebug', {

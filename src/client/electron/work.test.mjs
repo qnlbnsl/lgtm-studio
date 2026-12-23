@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { describeWork, stopLocalWork, watch } from './work.mjs';
+import { describeWork, finishLocalWork, stopLocalWork, watch } from './work.mjs';
 
 const local = '00000000-0000-7000-8000-000000000001';
 const other = '00000000-0000-7000-8000-000000000002';
@@ -224,4 +224,40 @@ test('the Windows worker uses its verified guest identity without a second clien
   assert.match(detail, /lose their connection.*\nBuilder/);
   await stopLocalWork(work);
   assert.deepEqual(writes.map(row => row.body), [{agentId: 'writer'}, {agentId: 'assistant'}, {runId: 'only'}]);
+});
+
+test('a clean exit asks each working local agent for a handoff and waits for two quiet looks', async t => {
+  const runnerDir = await enrolled(t);
+  const f = fixture();
+  const names = [];
+  const agents = f.replies['AgentService/WatchAgents'].agents;
+  let looks = 0;
+  const fetch = async (path, options) => {
+    if (path.endsWith('/SendMessage')) {
+      const body = JSON.parse(options.body);
+      f.writes.push(body);
+      assert.ok(options.headers['lgtm-request-key']);
+      return new Response('{}');
+    }
+    if (path.endsWith('/WatchAgents')) {
+      looks++;
+      // The writer ends its turn, and its handoff wakes the assistant for one turn.
+      if (looks === 3) { agents[0].state = 'AGENT_STATE_IDLE'; f.replies['TestService/WatchTestRuns'].runs = []; }
+      if (looks === 4) agents[1].state = 'AGENT_STATE_WORKING';
+      if (looks === 5) agents[1].state = 'AGENT_STATE_IDLE';
+    }
+    return f.fetch(path, options);
+  };
+  await finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(5000), every: 1, waiting: next => names.push(next.length) });
+  assert.deepEqual(f.writes.map(write => write.agentId), ['writer']);
+  assert.match(f.writes[0].text, /handoff/);
+  assert.deepEqual(names, [2, 2, 0, 1, 0, 0]);
+});
+
+test('a clean exit never reports work as finished when the server does not answer', async t => {
+  const runnerDir = await enrolled(t);
+  const { fetch, replies, writes } = fixture();
+  replies['AgentService/WatchAgents'] = undefined;
+  await assert.rejects(finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(5000), every: 1 }));
+  assert.deepEqual(writes, []);
 });

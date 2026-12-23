@@ -312,3 +312,11 @@ test('a server under a path receives its calls there while the interface stays a
   assert.equal(await upgrade('/internal/website-access'), '');
   assert.deepEqual(seen, ['/lgtm/lgtm.v1.SessionService/GetServer', '/lgtm/lgtm.v1.Voice/Call']);
 });
+
+test('a server at 127.0.0.1 is forwarded once', async t => {
+  const bridge = openLoopback(new URL('http://127.0.0.1:8790/'));
+  t.after(() => bridge.close());
+  const page = await bridge.local('http://127.0.0.1:8790/');
+  assert.notEqual(new URL(page).port, '8790');
+  assert.equal(await bridge.local(page), undefined);
+});

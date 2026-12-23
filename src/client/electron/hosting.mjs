@@ -258,6 +258,12 @@ async function listen(port, serverPort, handle, upgrade) {
   return { url, close };
 }
 
+/** Serves the packaged interface alone, for the window that asks which Studio to open. */
+export async function serveChoice(root) {
+  const { url, close } = await listen(0, 0, serveInterface.bind(null, root));
+  return { url, close };
+}
+
 // Go fetches editor assets through its frame handler. Only the website forwards browser calls.
 export async function startHosting({ resources, serverURL, webPort = 0, ready = () => true, verify, authorize }) {
   const target = new URL(serverURL);

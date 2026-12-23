@@ -11,6 +11,13 @@ Keep the encrypted password and the server's protected files together when prese
 
 ## Choose what runs on this computer
 
+An installation without a configured profile or role asks on its first launch, and it starts nothing before the answer.
+“Personal” starts the server and the runner of this computer.
+“Connect” opens a server that already runs.
+The app keeps the answer in `studio.json` inside Electron's user data directory, and it opens the same installation at the next launch.
+See [the two installations in one window](#switch-between-personal-and-a-running-studio-server).
+
+A configured profile skips the question.
 Set `profile` in `desktop.json` inside Electron's user data directory, or set `LGTM_DESKTOP_PROFILE`.
 Environment variables take precedence.
 A checkout also reads `local.json` beside `main.mjs` when there is no `desktop.json`.
@@ -88,9 +95,15 @@ Use “Open Studio” from the tray or launch the app again to return to the sam
 The tray identifies the configured roles even while a runner is disconnected.
 A window that only displays a dedicated website has no background role.
 
-“Quit” checks for work and other runners before asking for confirmation.
+“Quit” shows the running work and the other runners that it affects, and then offers three answers.
 “Cancel” keeps the services running.
-“Stop and Quit” requests a stop for local agents and test runs assigned entirely to this computer.
+“Clean exit” asks every working agent on this computer for a handoff, and waits until the agents end their turns and the local tests finish.
+The window lists what Studio still waits for, and “Stop now” ends the wait.
+“Stop now” requests a stop for local agents and test runs assigned entirely to this computer.
+The tray offers the same answers for one installation.
+A stopped installation stays stopped at the next launch until you open it.
+Studio cannot list or finish the work of a server that the window has left, because it holds no session there.
+The question says so.
 Shared test runs rely on local runner shutdown to avoid cancelling other machines' work.
 The native server stays available until the local runner exits.
 A remote server or a separately managed Compose stack keeps running.
@@ -149,18 +162,24 @@ Set `COMPOSE_BIN` to the absolute path of a standalone Docker Compose executable
 
 ## Switch between Personal and a running Studio server
 
-In the packaged local app, choose Connect and enter the full server address, including its protocol and port.
-The desktop opens a separate window for that server.
-Use the server password in that window.
-The window shows the interface of this app and has no local desktop integrations or Personal cookies.
-Sign out and close that window to return to the chooser.
-Choose Personal on this computer to open the local installation.
+The app has one window, and the window shows one installation at a time.
+Choose Connect and enter the full server address, including its protocol and port.
+The app first checks that the address answers as an LGTM Studio server with the same contract revision.
+A refused address leaves the open installation as it is.
+The server then takes the place of the open installation in the window.
+Its cookies and storage stay apart from Personal and from every other server, and the app deletes them when you leave.
+The services of both installations keep running, so their agents continue.
+
+After the sign-in, the app asks the server to add this computer.
+“Approve” enrolls the computer and starts its runner.
+“Cancel request” keeps a canceled entry on Machines, and “Request again” makes a new request.
+A computer that already runs that server's own runner is not added a second time.
+The runner starts again with the app, also while the window shows another installation.
+
+Choose “Switch between Personal and Connect” on the sign-in screen, or choose a running installation from the tray.
 If you signed out of Personal, use “Sign in to local Studio” in the desktop menu.
-Connecting does not enroll the laptop as a worker.
-Use Machines to add a worker.
 
 The app carries the interface for every server, and it never loads one from a server.
-Before it leaves Personal, it checks that the address answers as an LGTM Studio server with the same contract revision.
 The interface opens from a loopback address on this computer.
 Only the routes of the service go on to the server, over HTTPS or plain HTTP.
 A server over HTTPS needs a certificate this computer trusts, or the pinned certificate of a configured server.
@@ -169,10 +188,10 @@ Each port of a plain HTTP server's host gets a loopback port of its own, so prev
 Preview frames of a server over HTTPS load at their own addresses.
 The session cookie goes to the interface's own port only.
 The server still receives its own address, and the window title, the sidebar and the microphone prompt name the server.
-The loopback ports close with the connected window, or with the app for a configured server.
+The loopback ports close when you leave the server, or with the app for a configured server.
 An enrolled runner still joins the server at the server's own address.
 
-Keep the connected window in focus when you start the call and approve the microphone prompt.
+Keep the window in focus when you start the call and approve the microphone prompt.
 On a Mac, approve Studio’s prompt and the separate macOS microphone request.
 If macOS has already refused access, enable LGTM Studio in System Settings under Privacy & Security, Microphone.
 Quit Studio completely and reopen it after changing that setting.
@@ -180,6 +199,14 @@ Quit Studio completely and reopen it after changing that setting.
 Creating or authorizing a GitHub App opens GitHub in a window of its own.
 The title of that window names the site that it shows.
 The window closes when GitHub returns, and Connections shows the result.
+
+## Get a newer version
+
+An installed app looks for a newer release when it starts and every six hours after that.
+“Download” opens the page of the release in your browser, and the app installs nothing by itself.
+After an installer replaced the files of the running app, the notice offers “Restart”, which asks the same question as “Quit”.
+“Later” hides that version until the next launch.
+A checkout does not look for releases.
 
 ## Connect the desktop to a configured server or a development server
 
