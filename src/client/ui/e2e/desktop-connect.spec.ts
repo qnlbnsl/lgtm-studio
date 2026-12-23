@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { build } from 'vite';
 import { serveWebsite } from './support/repository-server';
 
@@ -13,6 +13,7 @@ test('Connect retries the typed server without opening Personal in a packaged ap
   try {
     const web = process.env.STUDIO_TEST_WEB;
     if (!web) await build({
+      root: resolve(import.meta.dirname, '..'),
       define: { 'import.meta.env.VITE_LGTM_SERVER': JSON.stringify('/') },
       build: { outDir: directory }, logLevel: 'error',
     });
