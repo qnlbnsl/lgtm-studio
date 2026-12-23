@@ -6410,3 +6410,10 @@ Refusing one permission request ends the whole turn, while a denial in the manag
 When the model server is away, OpenCode reported nothing for the 45 seconds of the check, so the runner must notice a stalled turn.
 Studio's tools reach the model through one tool named `execute`, so a permission request does not name the Studio tool as its title.
 No Qwen model was tested, because no machine with one was available.
+
+## 2549. Setup says that no agent is signed in while it still reads the accounts
+
+Found on 2026-12-23 in the browser tests of the first run. State: open.
+The agent step shows its Continue button before the page has read the accounts of the server.
+A click in that moment stays on the step and says that no agent is signed in, although one is.
+The step needs to tell accounts that are still loading from a server without a signed-in agent.

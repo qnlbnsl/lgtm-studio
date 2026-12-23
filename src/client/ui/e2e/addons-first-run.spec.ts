@@ -27,11 +27,11 @@ guided.use({ ignoreHTTPSErrors: true });
 async function addonStep(page: Page, studio: StudioSite) {
   await page.goto(studio.origin + '/#/setup');
   await startSetup(page);
-  // The workspace has a signed-in agent, so the agent step offers Continue instead of a skip.
+  // The workspace has a signed-in agent. Continue leaves the step only after the page has read the accounts.
+  await expect(page.getByRole('button', { name: 'Add another Codex account', ...exact })).toBeVisible();
   await page.getByRole('button', { name: 'Continue', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
-  await expect(page.getByRole('alert').or(page.getByRole('table', { name: 'What runs for each kind of work', ...exact })).first()).toBeVisible();
-  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
+  await page.getByRole('button', { name: 'Keep defaults and continue', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toBeVisible();
