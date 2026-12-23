@@ -689,8 +689,9 @@ func (r *Runner) runKeeperStart(ctx, setupCtx context.Context, l *lead, request 
 	if err != nil {
 		return r.finishStartup(ctx, l, startupReason(err))
 	}
-	// A client that stops leaves the agent to its keeper (issue 1871).
-	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil && r.ctx.Err() == nil {
+	// A client that stops leaves the agent to its keeper (issue 1871). The command's context can end
+	// before the runner's own.
+	if err := r.checkpoint(ctx, "after-guard-spawn", l, 0); err != nil && ctx.Err() == nil && r.ctx.Err() == nil {
 		r.mu.Lock()
 		r.signalEndLocked(l, reasonOther, true)
 		r.mu.Unlock()

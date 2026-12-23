@@ -52,7 +52,8 @@ func (s *Service) AgentStartsApplied(ctx context.Context, tx *store.Tx, machineI
 // is adopted: that run becomes the agent's run, and its state, active turn and waiting messages
 // stay. The notices that waited while the agent belonged to the older run are then sent. A living
 // start that is reported with the run that the agent already has stays as it is, because the
-// runner reports its end. Every other working or idle agent fails with "process not reported".
+// runner reports its end. A start of that run whose processes are gone also stays while a stop of it
+// waits, because the report of its end follows the inventory. Every other working or idle agent fails with "process not reported".
 func (s *Service) reconcileAgentStarts(ctx context.Context, tx *store.Tx, machineID string, starts []*linkv1.HeldAgentStart) error {
 	currentRun, err := machineCurrentRun(ctx, tx, machineID)
 	if err != nil {
@@ -114,6 +115,15 @@ WHERE agent_id = $1 AND start_id = $2 AND run_id = $3`, lead.AgentID, lead.Start
 				}
 				adopted = append(adopted, lead.AgentID)
 				continue
+			}
+			if start != nil && lead.RunID != nil && *lead.RunID == start.GetRunId() {
+				// The runner still holds the start and carries out its stop. Its report of the end
+				// follows this inventory and says how the agent ended.
+				if stopping, err := Stopping(ctx, tx, machineID, lead.AgentID, lead.StartID); err != nil {
+					return err
+				} else if stopping {
+					continue
+				}
 			}
 			var note webv1.ThreadNoteKind
 			var turn int64

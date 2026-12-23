@@ -304,6 +304,7 @@ Another pool ran on the same machine at the time.
 By the owner's rule of 2026-11-30, a single failure under load is recorded and not chased.
 What must hold: a second failure of this case is examined, and its cause gets an issue of its own.
 Added on 2026-12-04: another case of the same test, `TestSprintFiveTermination/StopOffline`, timed out once while the load average of the host was above 100. By the same rule it was recorded and not examined.
+The cause of `StopOffline` was found and repaired on 2026-12-23 (issue 2551). `CancelIgnoredWhileFull` stays open.
 Where: `src/linktest/sprint_five_lifecycle_test.go`.
 It does not block the move.
 
@@ -1578,7 +1579,7 @@ Found on 2026-12-06 at the merge of the removal of the attachment mark (issue 20
 The paired check `TestSprintFiveHistoryEffects` still races in its case `LostCancellationTerminal/LostEnd`, with "The fresh cancellation result did not name its terminal evidence."
 The paired check `TestStageTwoRestA5MergesAndConflicts` failed once in a full run with "The agent of this checkout is working".
 In the run of every paired check at this merge, four at a time beside the server's pool, `TestIsolationPrivateNetwork` failed once, with the messages that the first agent's fetches were refused and that its resume on the machine without the network helper pasta was refused as unavailable.
-In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840.
+In the same run, the case `StopOffline` of `TestSprintFiveTermination` timed out waiting for the final stopped lead, which is its second such failure after issue 1840. Issue 2551 repaired its cause.
 Both passed on their first run alone.
 `TestSprintFiveHistoryEffects` and `TestStageTwoRestA5MergesAndConflicts` passed in that run.
 Issue 1983 holds the runner checks that fail under a long temporary folder.

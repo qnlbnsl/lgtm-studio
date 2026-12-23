@@ -89,7 +89,9 @@ func testKeeperClientStopAt(t *testing.T, script acpScript, park func(*linkv1.Ev
 		t.Fatalf("the runner's runner did not recover: %v", err)
 	}
 
-	// The start command runs under the session's context, which the stop cancels.
+	// The start command runs under a context of the session, which the stop cancels.
+	command, endCommand := context.WithCancel(ctx)
+	defer endCommand()
 	execute, err := r.Admit(runnerStartCommand(runnerAgent, runnerStart, f.dir, nil), func() bool { return true })
 	if err != nil || execute == nil {
 		t.Fatal("the runner did not admit the start")
@@ -97,7 +99,7 @@ func testKeeperClientStopAt(t *testing.T, script acpScript, park func(*linkv1.Ev
 	started := make(chan struct{})
 	go func() {
 		defer close(started)
-		_, _ = execute(ctx)
+		_, _ = execute(command)
 	}()
 	f.marker(t, "first-read")
 	select {
@@ -108,9 +110,11 @@ func testKeeperClientStopAt(t *testing.T, script acpScript, park func(*linkv1.Ev
 	record := f.record(t, r)
 
 	// SIGTERM: the session cancels its context, and then shuts the runner down. The session stops
-	// its link before the runner, so a reader that waited for space has left by then.
-	cancel()
+	// its link before the runner, so a reader that waited for space has left by then. The contexts
+	// of the command and of the runner end one after the other, and the command can be first.
+	endCommand()
 	<-started
+	cancel()
 	if park != nil && !guardFixtureWait(f.ctx, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()

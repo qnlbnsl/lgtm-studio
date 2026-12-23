@@ -27097,3 +27097,21 @@ GitHub and GitLab start each archive with a header that names the commit and hol
 The archive reader refused that header, so adding an add-on from a Git link could not work.
 The tests built their archives without the header, so they passed.
 The reader now takes the exact commit from the header, and the test archives contain it.
+
+## 2551. An agent that was stopped while its computer was away could end as errored
+
+Found on 2026-12-23 by a full Go run, in `TestSprintFiveTermination/StopOffline`. State: closed on 2026-12-23.
+The owner stops an agent while its computer has no connection, and the runner carries out the stop when it returns.
+The runner's list of agents could reach the server after the process had ended and before the report of that end.
+The server then ended the agent with "process not reported", although the owner had stopped it.
+Now the server waits for the report of the end while the same run of the runner still lists the start and a stop of it waits.
+The check is `TestAgentStartsWaitForTheEndOfAStop` in `src/server/internal/agents/inventory_test.go`.
+
+## 2552. A runner that stopped during the start of an agent could end that agent
+
+Found on 2026-12-23 by a full Go run, in `TestKeeperClientStopWhileAReportWaits/AfterKeeperSpawn`. State: closed on 2026-12-23.
+A runner that stops leaves each agent to its keeper process, also during a start (issue 1871).
+The context of the start command could end a moment before the context of the runner.
+In that moment the start took the stop for a failure, and told the keeper to end the agent.
+Now the start checks both contexts.
+The check ends the context of the command first in every run.

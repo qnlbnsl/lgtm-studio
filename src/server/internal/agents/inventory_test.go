@@ -227,6 +227,34 @@ FROM agents WHERE id = $1`, idle.agent, run) {
 	})
 }
 
+// TestAgentStartsWaitForTheEndOfAStop lets a runner reconnect while it carries out a stop. The group
+// is gone before the inventory, and the report of its end follows. The agent then ends as stopped,
+// and not as a process that nobody reported. Without a stop, a dead group still fails the agent.
+func TestAgentStartsWaitForTheEndOfAStop(t *testing.T) {
+	t.Parallel()
+	f := newInventoryFixture(t)
+	machine, run := f.machine(t), recordsID(t)
+	stopping, crashed := f.boundLead(t, machine, "working", run), f.boundLead(t, machine, "working", run)
+	intent := f.installIntentCommand(t, f.intent(t, stopping, false, true))
+	before := f.snapshot(t, stopping)
+
+	requireRecordsWrite(t, f.applyStarts(t, f.service, machine, stopping.held(run, false), crashed.held(run, false)),
+		"The inventory during the stop did not commit.")
+	if f.snapshot(t, stopping).rows != before.rows {
+		t.Error("The inventory ended an agent whose stop the runner still reports.")
+	}
+	f.requireIntent(t, intent, true)
+	f.requireCheckout(t, stopping, true, nil)
+	f.requireLead(t, crashed, "failed", run, 0, "process_not_reported", false, true, 2)
+
+	f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, machine, stopping.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	f.requireLead(t, stopping, "stopped", run, 0, "", false, false, 2)
+	f.requireIntent(t, intent, false)
+	f.requireCheckout(t, stopping, false, nil)
+}
+
 func TestAgentStartsCutoffOrder(t *testing.T) {
 	t.Parallel()
 	f := newInventoryFixture(t)
