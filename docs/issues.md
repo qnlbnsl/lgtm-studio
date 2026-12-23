@@ -6388,3 +6388,13 @@ A server that is reachable only through the proxy therefore passes the check, an
 What must hold: both use the same route.
 Where: `dial` in `src/client/electron/loopback.mjs`.
 It does not block the split of the client and the server.
+
+## 2545. A failed save of the model defaults hides its cause
+
+Found on 2026-12-23 in one full run of the Go tests. State: open.
+`TestSignInMethodsKeys` saved the first model defaults, and the server answered with an internal error.
+The test then passed six times in a row, so the cause is not known.
+The function `publicError` replaces every unknown error with one sentence, and nothing records the original.
+What must hold: the server's log names the database error, and an error that a caller can retry says so.
+Where: `src/server/internal/modelpolicy/store.go`.
+It does not block the split of the client and the server.
