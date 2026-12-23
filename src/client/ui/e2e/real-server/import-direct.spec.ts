@@ -48,6 +48,7 @@ test('the repository opens an independent import project from the Start importin
   expect(workers.size).toBe(2);
   const discovery = page.getByRole('region', { name: 'Discover', ...exact });
   await expect(discovery.getByText('Report ready', exact)).toHaveCount(2);
+  await discovery.getByText('Found so far', exact).click();
   await expect(discovery.getByRole('link', { name: 'Products', ...exact })).toBeVisible();
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
   const architecture = discovery.getByRole('link', { name: 'Architecture', ...exact });
@@ -69,9 +70,9 @@ test('the repository opens an independent import project from the Start importin
   await dock.getByRole('checkbox', { name: /Website/ }).uncheck();
   await dock.getByRole('button', { name: /Send/ }).click();
   await expect(dock).toHaveCount(0);
-  await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
+  await expect(discovery.locator('span').filter({ hasText: /^Selected products · Legacy app$/ })).toBeVisible();
   await page.reload();
   await lead.click();
-  await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
+  await expect(discovery.locator('span').filter({ hasText: /^Selected products · Legacy app$/ })).toBeVisible();
   await expect(dock).toHaveCount(0);
 });

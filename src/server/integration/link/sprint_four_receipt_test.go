@@ -144,7 +144,11 @@ WHERE machine_id=$1 AND action='describe_harness' AND finished_at IS NULL)`, f.i
 		}
 		described = max(described, result.lastEventNumber)
 	}
-	waitForAck(t, leg, described)
+	// A retried command can name a report committed before this stream.
+	// The runner replays only the suffix above the Welcome mark.
+	if described > leg.observe().mark {
+		waitForAck(t, leg, described)
+	}
 	return described
 }
 
