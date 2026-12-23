@@ -29,6 +29,14 @@ type keeperPieceEnd struct {
 // keeperPieceItems bounds the items whose ends the runner keeps. An item older than that has ended.
 const keeperPieceItems = 64
 
+// An answer often ends in a letter that a new secret begins with. An end of at most keeperOpenEnd bytes therefore
+// stays when it could only begin a secret of keeperLongSecret bytes or more, of which it tells next to nothing. The
+// next piece still loses the rest of that secret (issue 2575).
+const (
+	keeperOpenEnd    = 3
+	keeperLongSecret = 32
+)
+
 func stringBytes(values []string) [][]byte {
 	out := make([][]byte, len(values))
 	for i, value := range values {
@@ -95,9 +103,13 @@ func (k *keeperLink) guardPiece(event *linkv1.Event, secrets, stale []string) {
 	}
 	// The end: text that can still grow into a secret that the keeper lacked.
 	if len(stale) > 0 {
-		lacked := slices.Values(stale)
+		short := slices.DeleteFunc(slices.Clone(stale), func(secret string) bool { return len(secret) >= keeperLongSecret })
 		for q := max(0, len(original)-window); q < len(original); q++ {
-			if _, hold := SecretSpan(original[q:], lacked, false); hold {
+			lacked := stale
+			if len(original)-q <= keeperOpenEnd {
+				lacked = short
+			}
+			if _, hold := SecretSpan(original[q:], slices.Values(lacked), false); hold {
 				maskSameLength(masked, q, len(original))
 				break
 			}

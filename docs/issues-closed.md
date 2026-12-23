@@ -27258,3 +27258,15 @@ A choice made within that moment went back to the stored value.
 The page now clears an old choice before it is drawn.
 A test chooses a subscription at the moment the list appears. It failed before the repair at both window sizes.
 Where: `RealProjectSettings` in `src/client/ui/src/screens/service.tsx`.
+
+## 2575. The last letter of an answer could become a star after a new connection token
+
+Found on 2026-12-23 by `TestSprintFiveOutput/AppliedAckLost` in a full Go run. Closed on 2026-12-23.
+An answer that ended in "it" arrived as "i*". All its bytes were sent, stored and shown.
+A runner that connects again gets a new connection token.
+A piece of text that its keeper screened without that token gets a second check for a token that is cut across two pieces.
+That check hid every end that could begin the token, also a single letter that only happened to match.
+An end of at most three bytes now stays when it could only begin a secret of 32 bytes or more.
+The next piece still loses the rest of such a secret, and a shorter secret keeps the strict rule.
+The check is `TestKeeperPieceKeepsAnOrdinaryEnd`. The first cases failed before the repair.
+Where: `guardPiece` in `src/runner/internal/agents/keeper_pieces.go`, which came from issue 1876.

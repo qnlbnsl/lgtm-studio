@@ -6511,15 +6511,3 @@ A tool that lists the runs of a commit would close this gap.
 The list must include runs that finished before their task was accepted.
 The table `test_task_runs` is not enough, because Studio writes it only when it accepts a task.
 Where: `read_test_run` in `src/runner/internal/agents/tools.go`.
-
-## 2575. The test of a lost acknowledgement once waited in vain for the whole answer
-
-Found on 2026-12-23 in a full Go run. State: open.
-`TestSprintFiveOutput/AppliedAckLost` restarts the server and then waits for the second part of an answer.
-The wait lasts at least 45 seconds, and longer when the test has more time left.
-The wait ran out once in a full run, and the test then passed five of five times alone.
-An independent run reproduced the failure on the same day.
-In that run the last watch succeeded and the runner had sent both parts, but the thread did not show the whole answer.
-The reason is unknown, so a fault in Studio is not ruled out.
-The test reports the last watch, the number of items and the number of output pieces that the runner sent.
-Where: `waitThread` in `src/server/integration/link/sprint_five_output_test.go`.

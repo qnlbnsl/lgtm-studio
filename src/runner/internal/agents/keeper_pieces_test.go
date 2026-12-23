@@ -171,3 +171,34 @@ func keeperQueueHolds(link *keeperLink, value string) bool {
 	}
 	return false
 }
+
+// TestKeeperPieceKeepsAnOrdinaryEnd covers issue 2575: a new connection token that begins with the last letter of an
+// answer replaced that letter with a star.
+func TestKeeperPieceKeepsAnOrdinaryEnd(t *testing.T) {
+	long, short := "tok3nQ"+strings.Repeat("x7", 16), "tiny-secret"
+	for _, test := range []struct {
+		name, secret string
+		pieces, want []string
+	}{
+		{"one letter of a long secret", long, []string{"the answer after it"}, []string{"the answer after it"}},
+		{"three letters of a long secret", long, []string{"it is tok"}, []string{"it is tok"}},
+		{"four letters of a long secret", long, []string{"it is tok3"}, []string{"it is ****"}},
+		{"a long secret cut after one letter", long, []string{"it is t", long[1:] + " end"}, []string{"it is t", sameLengthMark(len(long)-1) + " end"}},
+		{"a long secret cut after three letters", long, []string{"it is tok", long[3:] + " end"}, []string{"it is tok", sameLengthMark(len(long)-3) + " end"}},
+		{"one letter of a short secret", short, []string{"the answer after it"}, []string{"the answer after i*"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			link, position := &keeperLink{}, 0
+			for i, piece := range test.pieces {
+				event := &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
+					ItemId: "answer", Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: piece, Position: uint32(position)}},
+				}}}
+				link.guardPiece(event, []string{test.secret}, []string{test.secret})
+				if got := event.GetThreadOutput().GetText().GetText(); got != test.want[i] {
+					t.Errorf("piece %d became %q, want %q", i, got, test.want[i])
+				}
+				position += len(piece)
+			}
+		})
+	}
+}

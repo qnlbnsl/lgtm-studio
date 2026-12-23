@@ -1769,10 +1769,10 @@ func (f *sprintFiveOutputFixture) waitThread(t *testing.T, agentID, description 
 	t.Helper()
 	var items []*webv1.ThreadItem
 	var ok bool
-	// A failed watch and an incomplete thread look the same from outside, so a timeout says which one it was (issue 2575).
+	// A failed watch, a missing part and a changed letter look the same from outside, so a timeout says which it was.
 	defer func() {
 		if t.Failed() {
-			t.Logf("The last thread watch succeeded: %t, with %d items. The runner had sent %d output pieces.", ok, len(items), len(f.tap.outputs(agentID)))
+			t.Logf("The last thread watch succeeded: %t, with %d items and the answer %+q.", ok, len(items), sprintFiveJoinedText(sprintFiveAgentItems(items, 0)))
 		}
 	}()
 	waitFor(t, 45*time.Second, description, func() bool {
@@ -2069,6 +2069,19 @@ func testSprintFiveOutputAppliedAckLost(t *testing.T) {
 	waitForSprintFiveMarker(t, marks, "first-written", nil)
 	number := receive(t, f.acks.entered, "the committed output to reach its acknowledgement gate")
 	f.requireNoFixtureError(t)
+
+	// The tap counts a piece before it is sent, so a failure also reports what the server stored.
+	defer func() {
+		if !t.Failed() {
+			return
+		}
+		for _, piece := range f.tap.outputs(lead) {
+			t.Logf("Output piece %d on connection %d at position %d has %d bytes.", piece.number, piece.leg, piece.position, len(piece.text))
+		}
+		t.Logf("The server's mark is %d, its audit is %+v, and it stored %d bytes of the answer.", mark(t, f.db, f.id), readSprintFiveOutputAudit(t, f.db, lead),
+			scalar[int64](t, f.db, "SELECT coalesce(sum(octet_length(text)),0)::bigint FROM thread_items WHERE agent_id=$1 AND kind='agent'", lead))
+		t.Logf("The agent is %s.", scalar[string](t, f.db, "SELECT state || ' ' || coalesce(failure_reason,'') FROM agents WHERE id=$1", lead))
+	}()
 
 	// The output write committed before the gate, and its acknowledgement never left.
 	if got := mark(t, f.db, f.id); got != number {
