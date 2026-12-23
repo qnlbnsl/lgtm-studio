@@ -6,7 +6,7 @@ import "testing"
 // can still hold its keys there, so no agent sees those folders or a folder that holds them.
 func TestSafeReadOnlyRefusesFormerStateFolders(t *testing.T) {
 	t.Parallel()
-	const home, app = "/srv/sample", "/home/sample/.config/lgtm-studio"
+	const home, app = "/srv/sample", "/srv/sample/.config/lgtm-studio"
 	for _, tc := range []struct {
 		state, path string
 		safe        bool
