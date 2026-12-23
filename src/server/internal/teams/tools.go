@@ -110,6 +110,28 @@ WHERE agent_id = $1 AND start_id = $2 AND call_id = $3`,
 }
 
 // call runs the tool. A *agents.WorkerRefusal becomes the reply's refusal.
+// closeImportReport refuses to end an import whose lesson is unresolved. The refusal also undoes the
+// end of the import, because both are in one savepoint.
+func (p *Part) closeImportReport(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) error {
+	if p.CloseImportReport == nil {
+		return nil
+	}
+	accepted, err := proto.Marshal(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}})
+	if err != nil {
+		return err
+	}
+	var reported bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tool_call_receipts WHERE agent_id=$1 AND start_id=$2 AND reply=$3)",
+		req.GetAgentId(), req.GetStartId(), accepted).Scan(&reported); err != nil {
+		return err
+	}
+	sentence, err := p.CloseImportReport(ctx, tx, machineID, req, reported)
+	if err != nil || sentence == "" {
+		return err
+	}
+	return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}
+}
+
 func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	var reply *linkv1.CallToolResponse
 	err := tx.Savepoint(ctx, func(child *store.Tx) error {
@@ -270,6 +292,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 	case *linkv1.CallToolRequest_FinishImport:
 		id, status, err := board.FinishImport(ctx, tx, machineID, req)
 		if err != nil {
+			return nil, err
+		}
+		if err := p.closeImportReport(ctx, tx, machineID, req); err != nil {
 			return nil, err
 		}
 		repositories := p.parts().repositories

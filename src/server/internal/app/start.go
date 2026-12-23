@@ -512,6 +512,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	projectService.SetSavedReadUp(chats.SavedReadUp)
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
+	tools.CloseImportReport = settings.CloseImportReport
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}

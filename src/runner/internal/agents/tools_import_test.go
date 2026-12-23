@@ -60,6 +60,18 @@ func TestImportToolScopeAndResults(t *testing.T) {
 	if refusal != "" || req.GetFinishImport().GetSessionReport() != "Guide reviewed." || slices.Contains(team.names(), "finish_import") || slices.Contains(worker.names(), "finish_import") {
 		t.Fatal(req, refusal)
 	}
+	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Done.","retrospective":{"outcome":"A timeout","improvement":"Set a deadline","category":"rule"}}`))
+	if lesson := req.GetFinishImport().GetRetrospective(); refusal != "" || lesson.GetImprovement() != "Set a deadline" || lesson.GetCategory() != "rule" {
+		t.Fatal(req, refusal)
+	}
+	req, refusal = toolRequest("finish_import", json.RawMessage(`{"session_report":"Done.","no_lesson":"Nothing new."}`))
+	if refusal != "" || req.GetFinishImport().GetNoLesson() != "Nothing new." {
+		t.Fatal(req, refusal)
+	}
+	both := `{"session_report":"Done.","no_lesson":"None.","retrospective":{"outcome":"A","improvement":"B"}}`
+	if req, why := toolRequest("finish_import", json.RawMessage(both)); why == "" {
+		t.Fatal("Both kinds of lesson were accepted: ", req)
+	}
 	if _, why := toolRequest("finish_import", json.RawMessage(`{"status":"complete","session_report":"Guide reviewed."}`)); why == "" {
 		t.Fatal("The lead chose its own status.")
 	}

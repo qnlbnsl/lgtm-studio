@@ -15277,8 +15277,17 @@ func (x *AddUiFlowResult) GetDestinationNodeId() string {
 // The Import lead supplies no project, status or selection.
 type FinishImportRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A compact account of the session, without secrets, up to 4096 bytes.
+	// A compact account of the session, without secrets, up to 4096 bytes. The next session of the
+	// import reads it.
 	SessionReport string `protobuf:"bytes,1,opt,name=session_report,json=sessionReport,proto3" json:"session_report,omitempty"`
+	// What the owner can learn from the session. While session recording is on, the server needs one
+	// of the two, unless this start already submitted a report. While it is off, both are ignored.
+	//
+	// Types that are valid to be assigned to Lesson:
+	//
+	//	*FinishImportRequest_Retrospective
+	//	*FinishImportRequest_NoLesson
+	Lesson        isFinishImportRequest_Lesson `protobuf_oneof:"lesson"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15319,6 +15328,49 @@ func (x *FinishImportRequest) GetSessionReport() string {
 	}
 	return ""
 }
+
+func (x *FinishImportRequest) GetLesson() isFinishImportRequest_Lesson {
+	if x != nil {
+		return x.Lesson
+	}
+	return nil
+}
+
+func (x *FinishImportRequest) GetRetrospective() *SubmitSessionReportRequest {
+	if x != nil {
+		if x, ok := x.Lesson.(*FinishImportRequest_Retrospective); ok {
+			return x.Retrospective
+		}
+	}
+	return nil
+}
+
+func (x *FinishImportRequest) GetNoLesson() string {
+	if x != nil {
+		if x, ok := x.Lesson.(*FinishImportRequest_NoLesson); ok {
+			return x.NoLesson
+		}
+	}
+	return ""
+}
+
+type isFinishImportRequest_Lesson interface {
+	isFinishImportRequest_Lesson()
+}
+
+type FinishImportRequest_Retrospective struct {
+	// One concrete lesson, saved like a report of submit_session_report.
+	Retrospective *SubmitSessionReportRequest `protobuf:"bytes,2,opt,name=retrospective,proto3,oneof"`
+}
+
+type FinishImportRequest_NoLesson struct {
+	// The reason that the session has no concrete lesson, 1 to 500 bytes.
+	NoLesson string `protobuf:"bytes,3,opt,name=no_lesson,json=noLesson,proto3,oneof"`
+}
+
+func (*FinishImportRequest_Retrospective) isFinishImportRequest_Lesson() {}
+
+func (*FinishImportRequest_NoLesson) isFinishImportRequest_Lesson() {}
 
 // Studio returns the reconciled status.
 type FinishImportResult struct {
@@ -16689,9 +16741,12 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x0fAddUiFlowResult\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12.\n" +
-	"\x13destination_node_id\x18\x02 \x01(\tR\x11destinationNodeId\"<\n" +
+	"\x13destination_node_id\x18\x02 \x01(\tR\x11destinationNodeId\"\xb7\x01\n" +
 	"\x13FinishImportRequest\x12%\n" +
-	"\x0esession_report\x18\x01 \x01(\tR\rsessionReport\"C\n" +
+	"\x0esession_report\x18\x01 \x01(\tR\rsessionReport\x12P\n" +
+	"\rretrospective\x18\x02 \x01(\v2(.lgtm.link.v1.SubmitSessionReportRequestH\x00R\rretrospective\x12\x1d\n" +
+	"\tno_lesson\x18\x03 \x01(\tH\x00R\bnoLessonB\b\n" +
+	"\x06lesson\"C\n" +
 	"\x12FinishImportResult\x12-\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x15.lgtm.v1.ImportStatusR\x06status\"\x80\x01\n" +
 	"\rImportSession\x12\x16\n" +
@@ -17418,15 +17473,16 @@ var file_lgtm_link_v1_tools_proto_depIdxs = []int32{
 	27,  // 262: lgtm.link.v1.UiReviewEntry.verdict:type_name -> lgtm.link.v1.UiVerdict
 	27,  // 263: lgtm.link.v1.DecideUiRegionRequest.verdict:type_name -> lgtm.link.v1.UiVerdict
 	27,  // 264: lgtm.link.v1.DecideUiRegionResult.verdict:type_name -> lgtm.link.v1.UiVerdict
-	214, // 265: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
-	186, // 266: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
-	215, // 267: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
-	216, // 268: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
-	269, // [269:269] is the sub-list for method output_type
-	269, // [269:269] is the sub-list for method input_type
-	269, // [269:269] is the sub-list for extension type_name
-	269, // [269:269] is the sub-list for extension extendee
-	0,   // [0:269] is the sub-list for field type_name
+	161, // 265: lgtm.link.v1.FinishImportRequest.retrospective:type_name -> lgtm.link.v1.SubmitSessionReportRequest
+	214, // 266: lgtm.link.v1.FinishImportResult.status:type_name -> lgtm.v1.ImportStatus
+	186, // 267: lgtm.link.v1.ImportSession.remaining:type_name -> lgtm.link.v1.ImportRemainder
+	215, // 268: lgtm.link.v1.ImportRemainder.cells:type_name -> lgtm.v1.ImportExtraChoice
+	216, // 269: lgtm.link.v1.RunActionRequest.InputsEntry.value:type_name -> google.protobuf.Value
+	270, // [270:270] is the sub-list for method output_type
+	270, // [270:270] is the sub-list for method input_type
+	270, // [270:270] is the sub-list for extension type_name
+	270, // [270:270] is the sub-list for extension extendee
+	0,   // [0:270] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_tools_proto_init() }
@@ -17605,6 +17661,10 @@ func file_lgtm_link_v1_tools_proto_init() {
 	file_lgtm_link_v1_tools_proto_msgTypes[129].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[130].OneofWrappers = []any{}
 	file_lgtm_link_v1_tools_proto_msgTypes[148].OneofWrappers = []any{}
+	file_lgtm_link_v1_tools_proto_msgTypes[155].OneofWrappers = []any{
+		(*FinishImportRequest_Retrospective)(nil),
+		(*FinishImportRequest_NoLesson)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

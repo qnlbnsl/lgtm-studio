@@ -2,7 +2,11 @@ package teams_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -13,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/previews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -185,5 +190,137 @@ func TestSQLiteFinishImportReceipt(t *testing.T) {
 	reply, err := f.call(t, req)
 	if err != nil || reply.GetRefusal() == nil {
 		t.Fatal(reply, err)
+	}
+}
+
+func TestFinishImportSettlesTheLesson(t *testing.T) {
+	t.Parallel()
+	lesson := &link.SubmitSessionReportRequest{Outcome: "The preview timed out.", Improvement: "Raise the start limit.", Category: "workflow"}
+	with := func(retrospective *link.SubmitSessionReportRequest) *link.FinishImportRequest {
+		return &link.FinishImportRequest{SessionReport: "Resume here.", Lesson: &link.FinishImportRequest_Retrospective{Retrospective: retrospective}}
+	}
+	without := func(reason string) *link.FinishImportRequest {
+		return &link.FinishImportRequest{SessionReport: "Resume here.", Lesson: &link.FinishImportRequest_NoLesson{NoLesson: reason}}
+	}
+	silent := &link.FinishImportRequest{SessionReport: "Resume here."}
+	// The migrations run once, and each case works on a copy.
+	template := filepath.Join(t.TempDir(), "template.sqlite")
+	base, err := store.OpenSQLite(t.Context(), template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := base.Migrate(t.Context(), projects.Migrations(), agents.Migrations(), teams.Migrations(), board.Migrations(), previews.Migrations(), settings.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	base.Close()
+	if left, _ := filepath.Glob(template + "-wal"); len(left) > 0 {
+		t.Fatal("The closed template still has a write-ahead log.")
+	}
+	migrated, err := os.ReadFile(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		off  bool
+		// earlier is submitted once for each of these starts before the import ends.
+		earlier  []string
+		finish   *link.FinishImportRequest
+		refused  string
+		outcomes []string
+	}{
+		{name: "a lesson", finish: with(lesson), outcomes: []string{lesson.Outcome}},
+		{name: "a reason without a lesson", finish: without(" The session only read files. "), outcomes: []string{"No new lesson: The session only read files."}},
+		{name: "neither", finish: silent, refused: "Session recording is on."},
+		{name: "an earlier report", earlier: []string{"start"}, finish: silent, outcomes: []string{lesson.Outcome}},
+		{name: "the same report again", earlier: []string{"start", "start"}, finish: with(lesson), outcomes: []string{lesson.Outcome}},
+		{name: "another lesson", earlier: []string{"start"}, finish: with(&link.SubmitSessionReportRequest{Outcome: "The map was stale.", Improvement: "Refresh it first."}),
+			outcomes: []string{lesson.Outcome, "The map was stale."}},
+		{name: "a report of an earlier start", earlier: []string{"before"}, finish: silent, refused: "Session recording is on.", outcomes: []string{lesson.Outcome}},
+		{name: "an invalid lesson", finish: with(&link.SubmitSessionReportRequest{Outcome: "The map was stale."}), refused: "The retrospective is invalid."},
+		{name: "an empty reason", finish: without(" "), refused: "The reason in no_lesson"},
+		{name: "recording off", off: true, finish: silent},
+		{name: "a lesson with recording off", off: true, finish: with(lesson)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			file := filepath.Join(t.TempDir(), "lesson.sqlite")
+			if err := os.WriteFile(file, migrated, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.OpenSQLite(ctx, file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			seedImportLead(t, db)
+			exec := func(query string, args ...any) {
+				t.Helper()
+				if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { _, err := tx.Exec(ctx, query, args...); return err }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec("INSERT INTO project_stages(project_id,repository_id,phase_id,workflow_sha256) VALUES('project','repo','define',zeroblob(32))")
+			exec("CREATE TABLE IF NOT EXISTS chats(agent_id text PRIMARY KEY,repository_id text)")
+			exec("UPDATE session_report_settings SET enabled=$1", !c.off)
+			f := toolsFixture{db: db, part: teams.New(nil)}
+			stops := &importStopRecorder{}
+			f.part.SetRepositories(stops)
+			f.part.SubmitReport, f.part.CloseImportReport = settings.SubmitAgentReport, settings.CloseImportReport
+			for i, start := range c.earlier {
+				exec("UPDATE agents SET start_id=$1 WHERE id='lead'", start)
+				reply, err := f.call(t, &link.CallToolRequest{AgentId: "lead", StartId: start, RunId: "run", CallId: "report-" + strconv.Itoa(i),
+					Tool: &link.CallToolRequest_SubmitSessionReport{SubmitSessionReport: lesson}})
+				if err != nil || reply.GetSubmitSessionReport() == nil {
+					t.Fatal(reply, err)
+				}
+			}
+			exec("UPDATE agents SET start_id='start' WHERE id='lead'")
+			// The same call twice stands for a lost reply.
+			for range 2 {
+				reply, err := f.call(t, &link.CallToolRequest{AgentId: "lead", StartId: "start", RunId: "run", CallId: "finish", Tool: &link.CallToolRequest_FinishImport{FinishImport: c.finish}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sentence := reply.GetRefusal().GetSentence(); c.refused == "" && reply.GetFinishImport() == nil || !strings.HasPrefix(sentence, c.refused) || (sentence == "") != (c.refused == "") {
+					t.Fatalf("finish_import answered %v, want the refusal %q", reply, c.refused)
+				}
+			}
+			var outcomes []string
+			var status int32
+			var resume []byte
+			if err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				rows, err := tx.Query(ctx, "SELECT outcome FROM session_reports ORDER BY outcome DESC")
+				if err != nil {
+					return err
+				}
+				defer rows.Close()
+				for rows.Next() {
+					var outcome string
+					if err := rows.Scan(&outcome); err != nil {
+						return err
+					}
+					outcomes = append(outcomes, outcome)
+				}
+				if err := rows.Err(); err != nil {
+					return err
+				}
+				return tx.QueryRow(ctx, "SELECT import_status,coalesce(import_session,zeroblob(0)) FROM projects WHERE id='project'").Scan(&status, &resume)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(outcomes, c.outcomes) {
+				t.Errorf("the reports are %q, want %q", outcomes, c.outcomes)
+			}
+			ended := web.ImportStatus(status) != web.ImportStatus_IMPORT_STATUS_IN_PROGRESS
+			if ended != (c.refused == "") || (len(stops.stopped) == 1) != ended {
+				t.Errorf("the import ended: %t, and its agents stopped: %v", ended, stops.stopped)
+			}
+			session := new(link.ImportSession)
+			if err := proto.Unmarshal(resume, session); err != nil || ended && session.GetReport() != "Resume here." {
+				t.Errorf("the resume record is %v, %v", session, err)
+			}
+		})
 	}
 }

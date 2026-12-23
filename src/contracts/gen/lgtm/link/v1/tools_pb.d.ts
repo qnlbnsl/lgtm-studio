@@ -7375,11 +7375,36 @@ export declare const AddUiFlowResultSchema: GenMessage<AddUiFlowResult>;
  */
 export declare type FinishImportRequest = Message<"lgtm.link.v1.FinishImportRequest"> & {
   /**
-   * A compact account of the session, without secrets, up to 4096 bytes.
+   * A compact account of the session, without secrets, up to 4096 bytes. The next session of the
+   * import reads it.
    *
    * @generated from field: string session_report = 1;
    */
   sessionReport: string;
+
+  /**
+   * What the owner can learn from the session. While session recording is on, the server needs one
+   * of the two, unless this start already submitted a report. While it is off, both are ignored.
+   *
+   * @generated from oneof lgtm.link.v1.FinishImportRequest.lesson
+   */
+  lesson: {
+    /**
+     * One concrete lesson, saved like a report of submit_session_report.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportRequest retrospective = 2;
+     */
+    value: SubmitSessionReportRequest;
+    case: "retrospective";
+  } | {
+    /**
+     * The reason that the session has no concrete lesson, 1 to 500 bytes.
+     *
+     * @generated from field: string no_lesson = 3;
+     */
+    value: string;
+    case: "noLesson";
+  } | { case: undefined; value?: undefined };
 };
 
 /**

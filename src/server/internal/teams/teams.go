@@ -47,7 +47,9 @@ type Workers interface {
 type Part struct {
 	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
-	workers      Workers
+	// CloseImportReport settles the lesson of an import that ends. It returns the sentence of a refusal.
+	CloseImportReport func(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest, reported bool) (string, error)
+	workers           Workers
 }
 
 // New makes the Teams part over the Agents part.

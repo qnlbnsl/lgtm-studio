@@ -903,8 +903,11 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"command":      str("The application start command."),
 			"port":         map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
 		}, "name", "command", "port")},
-		toolSchema{"finish_import", object("Only after the owner explicitly ends the import, even with work outstanding. Wait for pending publication. This final call archives the lead. Studio reconciles Now cells, architecture and delivery and returns complete or partial.", map[string]any{
+		toolSchema{"finish_import", object("Only after the owner explicitly ends the import, even with work outstanding. Wait for pending publication. This final call archives the lead. Studio reconciles Now cells, architecture and delivery and returns complete or partial. While session recording is on, Studio needs retrospective or no_lesson.", map[string]any{
 			"session_report": str("A compact account of results, decisions, blockers and outstanding work for a fresh conversation. No secrets. At most 4096 bytes."),
+			"retrospective": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"outcome", "improvement"}, "properties": reportFields(),
+				"description": "One concrete lesson for the owner to review, unless you already sent it with submit_session_report. Omit secrets, paths, raw output and conversation excerpts."},
+			"no_lesson": str("The reason that this session has no concrete lesson. Use it instead of retrospective. At most 500 bytes."),
 		}, "session_report")},
 		toolSchema{"read_import_extras", object("Read the owner’s saved Extras on startup, on resume, before scope questions and before assigning work. If preview_failure is present, pause the affected interface work and report its reason. Continue independent work. The pinned inventory is available before Products. Use the names in inventory.components or in each component’s subpaths. Absent extras means undecided. Ask about existing test suites only while undecided and testing_candidate is true. Otherwise keep unsupported commands in the guide. Read timing on each entry in extras.cells. Only 'now' selects work for this import. With 'as_you_go', defer test proposals until first use and capture the original screen before its first edit. 'skip' excludes the cell. On resume, remaining lists unfinished work, changed paths and the base revision to inspect. On refresh, complete any reported merge conflict in the import worktree without asking the owner for Git work. Wait for any pending map, reconcile the guide, then call move_project to delivery even for a map-only refresh. For the baseline use exactly extras.suites. An empty list forbids a run.", map[string]any{})},
 		toolSchema{"defer_import_baseline", object(
@@ -1202,13 +1205,7 @@ func askToolDefinitions(str func(string) map[string]any,
 		}}
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
-			"The owner reviews these suggestions. Omit secrets, paths, raw output and conversation excerpts. If recording is off, skip this step.", map[string]any{
-			"outcome":         text(2000, "What happened, in your own words."),
-			"what_went_wrong": text(2000, "The obstacle and its cause, if known."),
-			"prevention":      text(2000, "How to prevent a recurrence."),
-			"improvement":     text(2000, "A specific change for the owner to consider."),
-			"category":        map[string]any{"type": "string", "description": "What should change.", "enum": []string{"rule", "skill", "workflow", "product", "reliability", "other"}},
-		}, "outcome", "improvement")},
+			"The owner reviews these suggestions. Omit secrets, paths, raw output and conversation excerpts. If recording is off, skip this step.", reportFields(), "outcome", "improvement")},
 		{"ask_owner", object("Ask the owner a question or a decision. The owner sees it as a request with your "+
 			"recommendation, its rationale, its references, and the task or statement that it is about, and may accept "+
 			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+
@@ -1898,6 +1895,20 @@ func boardToolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest
 	return request, ""
 }
 
+// reportFields are the fields of one retrospective.
+func reportFields() map[string]any {
+	text := func(description string) map[string]any {
+		return map[string]any{"type": "string", "description": description, "maxLength": 2000}
+	}
+	return map[string]any{
+		"outcome":         text("What happened, in your own words."),
+		"what_went_wrong": text("The obstacle and its cause, if known."),
+		"prevention":      text("How to prevent a recurrence."),
+		"improvement":     text("A specific change for the owner to consider."),
+		"category":        map[string]any{"type": "string", "description": "What should change.", "enum": []string{"rule", "skill", "workflow", "product", "reliability", "other"}},
+	}
+}
+
 // fillToolMessage fills message from the object of arguments that schema describes. prefix names
 // the place of a nested object, such as "tasks[2].".
 func fillToolMessage(tool string, message protoreflect.Message, schema map[string]any, arguments map[string]any, prefix string) string {
@@ -1916,6 +1927,12 @@ func fillToolMessage(tool string, message protoreflect.Message, schema map[strin
 		if arguments[key] == nil {
 			// null is an absent argument.
 			continue
+		}
+		if choice := field.ContainingOneof(); choice != nil {
+			// The second choice would replace the first without a word.
+			if chosen := message.WhichOneof(choice); chosen != nil {
+				return fmt.Sprintf("The arguments %s%s and %s%s cannot be used together.", prefix, chosen.Name(), prefix, key)
+			}
 		}
 		if refusal := fillToolField(tool, message, field, node, arguments[key], prefix+key); refusal != "" {
 			return refusal

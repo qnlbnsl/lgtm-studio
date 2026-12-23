@@ -525,6 +525,8 @@ message lgtm.link.v1.AddUiFlowResult
   2 destination_node_id string
 message lgtm.link.v1.FinishImportRequest
   1 session_report string
+  2 retrospective lgtm.link.v1.SubmitSessionReportRequest oneof=lesson
+  3 no_lesson string oneof=lesson
 message lgtm.link.v1.FinishImportResult
   1 status lgtm.v1.ImportStatus
 message lgtm.link.v1.ImportSession
