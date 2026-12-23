@@ -6485,12 +6485,16 @@ When saving that report fails, the runner reports a failed start and leaves out 
 The server treats such a start as uncertain, so a review of the task is refused and no work is credited wrongly.
 The report should carry the observed model, so that the server knows that the agent ran.
 
-## 2571. A restart ends a reviewer that the owner had allowed for one start
+## 2571. A reviewer with a permission for one start cannot be resumed after the owner quits Studio
 
-Found on 2026-12-23 when Studio was restarted during a review. State: open.
-The owner allowed a reviewer of the same vendor as the author, because no other vendor was signed in.
-After the restart the task, the claim and the conversation of the reviewer were intact.
-Studio refused to resume the reviewer, because such a permission covers one start and never passes to a new process.
+Found on 2026-12-23 when the owner's choice to stop now was tested during a review. State: open.
+A quit with that choice stops every agent on this computer, and the agents stay stopped by design.
+The task, the claim and the conversation of the reviewer were intact when Studio opened again.
+The reviewer was of the same vendor as the author, and the owner had allowed that for one start.
+Studio refused to resume it by hand, because such a permission never passes to a new process.
 The lead then needs a new permission and a new reviewer, which starts the review again.
-The owner should decide whether the permission also covers a resume of the same agent, task and commit.
+A crash or an update takes another path, where Studio can keep the process or resume the agent by itself.
+That path has not been tested for a reviewer with such a permission.
+A new permission for each start is the safe default and stays in force.
+The owner can decide whether it should also cover a resume of the same agent, task and commit.
 This belongs with issue 2555.
