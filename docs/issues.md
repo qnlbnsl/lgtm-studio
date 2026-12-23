@@ -6299,3 +6299,10 @@ Found and fixed on 2026-12-22.
 A separate installation of Claude Code could report a new version while Studio still offered Opus and Sonnet 5.5.
 The managed adapter now offers 5.6 and the server resolves aliases by adapter version.
 The Harnesses page can request a fresh installation check and model report.
+
+## 2536. Updating a harness left its saved account on the older model list
+
+Found and fixed on 2026-12-23.
+An update could refresh the machine card while the preferred registry account kept its old model list.
+The server now binds the update to the current account revision on that machine.
+The regression test checks the account after replacing a previously working profile on both database engines.

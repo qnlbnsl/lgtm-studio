@@ -135,6 +135,40 @@ func (f *registryFixture) accountResult(t *testing.T, harness, machine, command 
 	f.settle(t, command)
 }
 
+func TestRegistryHarnessUpdateRefreshesAccountModels(t *testing.T) {
+	t.Parallel()
+	registryBackends(t, "registry_harness_update", func(t *testing.T, f *registryFixture) {
+		id := f.loginAccount(t, "Personal", HarnessClaude, "claude-acp", claudeDocument(t, `{"claudeAiOauth":{"accessToken":"fixture"}}`))
+		f.accountResult(t, HarnessClaude, f.peer, f.checkID(t, f.peer, id), 1, 0)
+		previous := f.checkID(t, f.peer, id)
+		describe := func(command, version string) {
+			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+				return f.agents.ApplyHarnessDescribed(ctx, tx, f.peer, &linkv1.HarnessDescribed{
+					Harness: HarnessClaude, CommandId: command,
+					Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+						SignedIn: true, AdapterVersion: version, Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "auto"}},
+					}},
+				})
+			})
+			f.settle(t, command)
+		}
+		describe(previous, "0.113.0")
+		var update string
+		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			update, err = f.agents.QueueHarnessInstall(ctx, tx, f.peer, HarnessClaude)
+			return err
+		})
+		if update == previous || f.checkID(t, f.peer, id) != update {
+			t.Fatal("The new install command must own the account profile check.")
+		}
+		describe(update, "0.119.2")
+		if got := f.machineState(t, id, f.peer).GetDescription().GetAdapterVersion(); got != "0.119.2" {
+			t.Fatalf("The saved account still reports %q after the harness update.", got)
+		}
+	})
+}
+
 func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 	t.Parallel()
 	f := newRegistryFixture(t, "registry_peer_profiles")
