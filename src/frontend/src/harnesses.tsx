@@ -10,6 +10,7 @@ import { Icon, cx, parseRoute, store } from './lib';
 import { modelName } from './model-policy';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
+import { runsAgents } from './server/tests';
 import { agentHarnessDescription, currentChoices, currentMachine, harnessMissing } from './server/agent-records';
 import { choiceSignedIn, machineOnlySignIn } from './server/harness-signin';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
@@ -318,6 +319,7 @@ export function RealHarnesses({ s }: { s: State }) {
         </section>}
         {ids.map((harness) => {
           const entry = catalogue.agents.find((e) => harnessId(e) === harness);
+          const updatable = offered ? s.machines.filter((m) => canUpdate(m, harness)) : [];
           const installable = offered ? s.machines.filter((m) => canInstall(m, harness)) : [];
           const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m) || workingOn(signIns, harness, m.id) > 0 || registryProblemOn(signIns, harness, m.id));
           const signedIn = machines.filter((m) => {
@@ -329,6 +331,9 @@ export function RealHarnesses({ s }: { s: State }) {
               <h2>{harnessName(harness)}</h2>
               <span class={cx('badge outline', !signedIn && 'warn')}>{t('harnesses.card.signed_in_on', { count: signedIn })}</span>
               <span class="grow" />
+              {updatable.length > 0 && <button type="button" class="btn sm" onClick={() => act.openDialog({
+                type: 'real-harness-install', harness, update: true, machine: updatable.length === 1 ? updatable[0]?.id : undefined,
+              })}><Icon name="refresh-cw" size={13} />{t('harness_settings.update')}</button>}
               {entry ? <button type="button" class="btn sm" disabled={!online} onClick={() => act.openDialog({type:'agent-sign-in', harness, registryId:entry.id, registryName:entry.name, another:true})}>{t('service.harnesses.add_account')}</button>
                 : catalogue.loading || catalogue.error ? <AddSignInButton harness={harness} />
                 : installable.length > 0 && signInsOffered() && (harness === 'claude' || harness === 'codex')
@@ -354,8 +359,16 @@ export function canInstall(machine: Machine, harness: string): boolean {
     harnessMissing(machine, harness, false);
 }
 
+function canUpdate(machine: Machine, harness: string): boolean {
+  return INSTALLABLE_HARNESSES.includes(harness) && machine.status === 'online' &&
+    runsAgents(machine) && !!machine.harnesses?.[harness];
+}
+
 function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const harness: string = d.harness;
+  const update = d.update === true;
+  const eligible = update ? canUpdate : canInstall;
+  const progress = t(update ? 'harness_settings.updating' : 'service.add_subscription.installing');
   const [scope] = useState(server.captureSession);
   const [machineId, setMachineId] = useState<string | undefined>(d.machine);
   const [stage, setStage] = useState<'recipe' | 'requested' | 'import'>('recipe');
@@ -371,8 +384,8 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
   const current = () => scope?.isCurrent() && store.state.dialog === d;
   useEffect(() => () => readController.current?.abort(), []);
   useEffect(() => {
-    if (stage === 'requested' && !installId && installed) setStage('import');
-  }, [stage, installId, installed]);
+    if (!update && stage === 'requested' && !installId && installed) setStage('import');
+  }, [stage, installId, installed, update]);
   useEffect(() => {
     if (!scope || !installId) return;
     const controller = new AbortController();
@@ -383,25 +396,26 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
       if (state === HarnessInstallState.INSTALLED) setStage('import');
       if (state === HarnessInstallState.FAILED) {
         setStage('recipe');
-        setError(t('harness_settings.install_failed'));
+        setInstallId('');
+        setError(t(update ? 'harness_settings.update_failed' : 'harness_settings.install_failed'));
       }
     }).catch((failure) => {
       if (!controller.signal.aborted && current()) setError(server.reason(failure));
     });
     return () => controller.abort();
-  }, [scope, installId]);
+  }, [scope, installId, update]);
 
   const finish = (id: string) => {
     if (d.forAccount) act.openDialog({ type: 'sign-in-add', harness, machine: id });
     else act.closeDialog();
   };
   const install = async () => {
-    if (!scope || !machine || pending || !canInstall(machine, harness)) return;
+    if (!scope || !machine || pending || !eligible(machine, harness)) return;
     setPending(true);
     setError('');
     setOutput('');
     try {
-      const receipt = await installHarness(scope, machine.id, harness);
+      const receipt = await installHarness(scope, machine.id, harness, update);
       if (current()) {
         setInstallId(receipt.installId);
         setStage('requested');
@@ -445,37 +459,40 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
     }
   };
   const close = () => { if (!pending) act.closeDialog(); };
-  const title = t(d.forAccount ? 'service.add_subscription.add_account_name' : 'harness_catalog.install_harness.install_name', { name: harnessName(harness) });
+  const title = t(update ? 'harness_settings.update_name' : d.forAccount ? 'service.add_subscription.add_account_name' : 'harness_catalog.install_harness.install_name', { name: harnessName(harness) });
   if (!machine && !machineId) return <Dialog title={title} onClose={close} foot={
     <button type="button" class="btn" onClick={close}>{t('service.add_subscription.cancel')}</button>
   }>
     <h3>{t('service.add_subscription.machine')}</h3>
     <div class="svc-rows">
-      {s.machines.filter((item) => canInstall(item, harness) || (item.status === 'online' && reportedHarnesses(item).includes(harness))).map((item) =>
-        <button key={item.id} type="button" class="btn" onClick={() => canInstall(item, harness) ? setMachineId(item.id) : finish(item.id)}>
+      {s.machines.filter((item) => update ? canUpdate(item, harness) : canInstall(item, harness) || (item.status === 'online' && reportedHarnesses(item).includes(harness))).map((item) =>
+        <button key={item.id} type="button" class="btn" onClick={() => update || canInstall(item, harness) ? setMachineId(item.id) : finish(item.id)}>
           {canInstall(item, harness) ? t('harness_catalog.install_harness.install_on_name', { name: item.name }) : item.name}
         </button>)}
     </div>
   </Dialog>;
 
-  const importing = stage === 'import';
+  const updated = update && stage === 'import';
+  const importing = !update && stage === 'import';
   const importOffered = agentFilesOffered();
   const importLabel = t('harness_settings.import_from', { machine: machine?.name ?? '' });
   return <Dialog title={title} onClose={close} foot={<>
-    {importing && machine ? <>
+    {updated ? <button type="button" class="btn primary" onClick={close}>{t('service.add_subscription.done')}</button>
+    : importing && machine ? <>
       <button type="button" class="btn" onClick={() => finish(machine.id)} disabled={pending}>{t('harness_settings.skip')}</button>
       {importOffered && (preview?.found
         ? <button type="button" class="btn primary" onClick={() => void importPreview()} disabled={pending}>{t('harness_settings.import')}</button>
         : <button type="button" class="btn primary" onClick={() => void read()} disabled={pending || !!preview}>{importLabel}</button>)}
     </> : <>
       <button type="button" class="btn" onClick={close} disabled={pending}>{t('service.add_subscription.cancel')}</button>
-      {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !canInstall(machine, harness)}>
-        {pending ? t('service.add_subscription.installing') : t('service.add_subscription.install')}
+      {stage === 'recipe' && <button type="button" class="btn primary" onClick={() => void install()} disabled={pending || !machine || !eligible(machine, harness)}>
+        {pending ? progress : t(update ? 'harness_settings.update' : 'service.add_subscription.install')}
       </button>}
     </>}
   </>}>
     {machine ? <>
-      {importing ? <>
+      {updated ? <p class="success-text" role="status">{t('harness_settings.updated', { machine: machine.name })}</p>
+      : importing ? <>
         <p class="success-text" role="status">{t('harness_settings.installed_on', { machine: machine.name })}</p>
         {importOffered && <h3>{importLabel}</h3>}
         {preview && (preview.found ? <>
@@ -487,8 +504,12 @@ function InstallHarnessDialog({ s, d }: { s: State; d: DialogState }) {
         </> : <p role="status">{t('harness_settings.no_settings_file')}</p>)}
       </> : <>
         <p>{machine.name}</p>
+        {update && <>
+          <p>{t('harness_settings.update_version', { version: machine.harnesses?.[harness] ?? '—' })}</p>
+          <p>{t('harness_settings.update_info')}</p>
+        </>}
         <InstallRecipe harness={harness} os={record?.os} arch={record?.arch} />
-        {(pending || stage === 'requested') && <p role="status">{t('service.add_subscription.installing')}</p>}
+        {(pending || stage === 'requested') && <p role="status">{progress}</p>}
       </>}
     </> : <p role="alert">{t('harness_settings.machine_unavailable')}</p>}
     {output && <CodeBox text={output} label={t('service.add_subscription.install_output')} />}
@@ -503,7 +524,7 @@ const claudeRelease = 'https://github.com/agentclientprotocol/claude-agent-acp/r
 const codexRelease = 'https://github.com/openai/codex/releases';
 const ripgrepRelease = 'https://github.com/BurntSushi/ripgrep/releases';
 const pinFacts = {
-  claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_331_claude'), '0.113.0', claudeRelease + '/tag/v0.113.0', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.113.0/'],
+  claudeBundle: [t('harnesses.pin_facts.claude_code_2_1_355_claude'), '0.119.2', claudeRelease + '/tag/v0.119.2', 'Apache-2.0 · Anthropic terms', claudeRelease + '/download/v0.119.2/'],
   codexAdapter: [t('harnesses.codex_adapter.codex_acp_adapter'), '2.12.1', 'https://www.npmjs.com/package/@agentclientprotocol/codex-acp/v/2.12.1', t('harnesses.codex_adapter.apache_2_0'), 'https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/'],
   codexProgram: [t('harnesses.pin_display.codex'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
   codexHost: [t('harnesses.pin_facts.codex_tool_host'), '0.172.0', codexRelease + '/tag/rust-v0.172.0', 'Apache-2.0', codexRelease + '/download/rust-v0.172.0/'],
@@ -518,12 +539,12 @@ const installPins: readonly (readonly [string, string, keyof typeof pinFacts, st
   ['cursor', 'linux-arm64', 'cursor', 'agent-cli-package.tar.gz', '5b1ec6f3b3653ff71e69e4ad835bbee44dac839ec229e6160c97687bbb38e2ff', 'linux/arm64/'],
   ['cursor', 'darwin-arm64', 'cursor', 'agent-cli-package.tar.gz', '6b96bc56d27652673462397e17c977db6560405646c226335e1c2a4d3694cfb9', 'darwin/arm64/'],
   ['codex', '', 'codexAdapter', 'codex-acp-2.12.1.tgz', 'eb0823ed12856193624dd1aeaf293f4fe63d4d44ef82666a35a4567923986cce'],
-  ['claude', 'darwin-arm64', 'claudeBundle', 'claude-agent-acp-darwin-arm64.zip', '68064a101b35cb4b671861270909435c083fdcd35701043394d6e376b192b482'],
-  ['claude', 'darwin-amd64', 'claudeBundle', 'claude-agent-acp-darwin-x64.zip', '3ecfe12daa3171bc9a2dbdb07b616ac053e360aa548f69c61f051b8450d9078b'],
-  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64.tar.gz', 'b695145e2ef07bb8ff9ce8aa9277e5538ff834a6c625fc4b5710116ded228abf'],
-  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64.tar.gz', '493595c4caef6dfb5d20f187ae96f887188262a281b0db95bb794d1977ddaf02'],
-  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64-musl.tar.gz', '1d0bc41870ea7eab5cd1c0d499143fc6ee8a47bdfa59cad0daf467166c32a04f'],
-  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64-musl.tar.gz', 'f57b8a21a9519f7864449f835a9d99dddebd630d94c352ebd23b946569f1a9b8'],
+  ['claude', 'darwin-arm64', 'claudeBundle', 'claude-agent-acp-darwin-arm64.zip', '0a17566de066e66845f328516ac9aa0bb9831c9abc3232efdf8762359d4ef294'],
+  ['claude', 'darwin-amd64', 'claudeBundle', 'claude-agent-acp-darwin-x64.zip', 'f6fe77f61ccb7c2e723fcd554c1c244cdce3332d2817c32ccbc7a6eb61d52021'],
+  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64.tar.gz', 'aabd21e155e23adcc9ee79eb832ea5da3f7a5abf163638472b762c7c2a47cf64'],
+  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64.tar.gz', 'ab2a823c1f5d6c724b2fdea075ee8c7998f4a0507357d574c94f01cd71d36979'],
+  ['claude', 'linux-arm64', 'claudeBundle', 'claude-agent-acp-linux-arm64-musl.tar.gz', 'f608095ad8607143fdddb5b4ddb9153c0bebe5f8a3fa1f46e50aa973fe7000bf'],
+  ['claude', 'linux-amd64', 'claudeBundle', 'claude-agent-acp-linux-x64-musl.tar.gz', '1dcbdc0f06caa7123a9ce8fc17dbed25965ce3e2b8ca01cc40af0ded644d0fd8'],
   ['codex', 'linux-amd64', 'node', 'node-v26.13.1-linux-x64.tar.gz', '518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778'],
   ['codex', 'linux-arm64', 'node', 'node-v26.13.1-linux-arm64.tar.gz', '80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d'],
   ['codex', 'darwin-arm64', 'node', 'node-v26.13.1-darwin-arm64.tar.gz', 'aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735'],

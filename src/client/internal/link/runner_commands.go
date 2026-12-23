@@ -770,7 +770,10 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 		if request.GetInstall() && ctx.Err() == nil && h.scan != nil {
 			// After an installation the machine scans again, so that the harness counts as installed
 			// (stage 2, part 10, rule 52).
-			_, _ = h.scan(ctx, false)
+			_, scanErr := h.scan(ctx, false)
+			if err == nil {
+				err = scanErr
+			}
 		}
 		switch {
 		case ctx.Err() != nil:
@@ -785,6 +788,11 @@ func (h *commandHandler) runDescription(ctx context.Context, id string, request 
 			completion.outcome, completion.err = appendRequired(ctx, emit, &linkv1.Event{
 				HappenedAt: timestamppb.Now(), Report: &linkv1.Event_HarnessDescribed{HarnessDescribed: described},
 			})
+			// A system executable can remain visible even when the Studio bundle failed.
+			// Publish the diagnostic but never settle a failed update as installed.
+			if request.GetInstall() && described.GetFailure() == linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_ADAPTER_MISSING {
+				completion.outcome = outcomeFailed
+			}
 		}
 	}
 	if ctx.Err() != nil {

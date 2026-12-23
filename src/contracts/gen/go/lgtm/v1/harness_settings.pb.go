@@ -859,7 +859,9 @@ type InstallHarnessRequest struct {
 	// The machine.
 	ClientId string `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	// The harness slug.
-	Harness       string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
+	Harness string `protobuf:"bytes,2,opt,name=harness,proto3" json:"harness,omitempty"`
+	// Verify or install the current Studio bundle for a harness the machine already has.
+	Update        bool `protobuf:"varint,3,opt,name=update,proto3" json:"update,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -906,6 +908,13 @@ func (x *InstallHarnessRequest) GetHarness() string {
 		return x.Harness
 	}
 	return ""
+}
+
+func (x *InstallHarnessRequest) GetUpdate() bool {
+	if x != nil {
+		return x.Update
+	}
+	return false
 }
 
 // InstallHarnessResponse identifies the queued installation.
@@ -1242,10 +1251,11 @@ const file_lgtm_v1_harness_settings_proto_rawDesc = "" +
 	"proposedBy\"E\n" +
 	"\vModelChoice\x12\x19\n" +
 	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\x02 \x01(\tR\beffortId\"N\n" +
+	"\teffort_id\x18\x02 \x01(\tR\beffortId\"f\n" +
 	"\x15InstallHarnessRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x18\n" +
-	"\aharness\x18\x02 \x01(\tR\aharness\"7\n" +
+	"\aharness\x18\x02 \x01(\tR\aharness\x12\x16\n" +
+	"\x06update\x18\x03 \x01(\bR\x06update\"7\n" +
 	"\x16InstallHarnessResponse\x12\x1d\n" +
 	"\n" +
 	"install_id\x18\x01 \x01(\tR\tinstallId\"<\n" +

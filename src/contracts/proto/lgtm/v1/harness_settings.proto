@@ -20,9 +20,8 @@ service HarnessSettingsService {
   // INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
   // "Interactive is not available for this harness." A saved mode affects new agents only.
   rpc SetHarnessSettings(SetHarnessSettingsRequest) returns (SetHarnessSettingsResponse);
-  // InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-  // claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
-  // `failed_precondition`.
+  // InstallHarness installs or updates the parts pinned by the online machine's Studio client.
+  // An update requires an installed harness. The client leaves external programs untouched.
   rpc InstallHarness(InstallHarnessRequest) returns (InstallHarnessResponse);
   // FollowHarnessInstall sends the installation's retained output and state, then each change.
   // The stream ends after the terminal state and may be reopened with the same identifier.
@@ -168,6 +167,8 @@ message InstallHarnessRequest {
   string client_id = 1;
   // The harness slug.
   string harness = 2;
+  // Verify or install the current Studio bundle for a harness the machine already has.
+  bool update = 3;
 }
 
 // InstallHarnessResponse identifies the queued installation.

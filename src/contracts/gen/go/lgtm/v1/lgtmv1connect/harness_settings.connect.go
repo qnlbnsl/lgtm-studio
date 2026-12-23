@@ -63,9 +63,8 @@ type HarnessSettingsServiceClient interface {
 	// INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
 	// "Interactive is not available for this harness." A saved mode affects new agents only.
 	SetHarnessSettings(context.Context, *connect.Request[v1.SetHarnessSettingsRequest]) (*connect.Response[v1.SetHarnessSettingsResponse], error)
-	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
-	// `failed_precondition`.
+	// InstallHarness installs or updates the parts pinned by the online machine's Studio client.
+	// An update requires an installed harness. The client leaves external programs untouched.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.
 	// The stream ends after the terminal state and may be reopened with the same identifier.
@@ -163,9 +162,8 @@ type HarnessSettingsServiceHandler interface {
 	// INTERACTIVE_SUPPORT_HARNESS_UNPROVEN is refused with `failed_precondition` and
 	// "Interactive is not available for this harness." A saved mode affects new agents only.
 	SetHarnessSettings(context.Context, *connect.Request[v1.SetHarnessSettingsRequest]) (*connect.Response[v1.SetHarnessSettingsResponse], error)
-	// InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-	// claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
-	// `failed_precondition`.
+	// InstallHarness installs or updates the parts pinned by the online machine's Studio client.
+	// An update requires an installed harness. The client leaves external programs untouched.
 	InstallHarness(context.Context, *connect.Request[v1.InstallHarnessRequest]) (*connect.Response[v1.InstallHarnessResponse], error)
 	// FollowHarnessInstall sends the installation's retained output and state, then each change.
 	// The stream ends after the terminal state and may be reopened with the same identifier.

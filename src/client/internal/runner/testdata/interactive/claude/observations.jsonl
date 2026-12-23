@@ -1,4 +1,4 @@
-{"phase": "pin", "event": "pin", "adapter": "0.113.0", "program": "2.1.331"}
+{"phase": "pin", "event": "pin", "adapter": "0.119.2", "program": "2.1.355"}
 {"phase": "pin", "event": "profile-seed", "keys": ["hasCompletedOnboarding", "theme", "projects.<worktree>.hasTrustDialogAccepted"], "signIn": "apiKeyHelper"}
 {"phase": "native-start", "event": "ready", "dialogs": [], "promptBox": true}
 {"phase": "native-start", "event": "idle-screen", "promptBox": true}

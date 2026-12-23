@@ -26827,6 +26827,20 @@ Where: `go.mod`.
 It does not block the move.
 
 
+## 2104. A refused harness installation reports a database outage
+
+Found on 2026-12-08 while checking issue 2101. Fixed on 2026-12-22.
+An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
+The store sanitizes that error inside the transaction.
+The website receives `unavailable` with a message that the server cannot reach its database.
+What must hold: a refused installation reports the actual precondition without implying a database outage.
+Changing the error mapping is outside the bounded fix for Cursor installation.
+An assertion for `failed_precondition` after the unsupported harness request in `TestServerInstallsAHarnessReportedWithoutAVersion` fails with `unavailable`.
+Where: `CheckHarnessInstall` in `src/server/internal/machines/commands.go`, `write` in `src/server/internal/harnesssettings/service.go`, and `sanitizeError` in `src/server/internal/store/pool.go`.
+It does not block the move.
+The installation service now preserves the public refusal across a transaction rollback.
+The server test checks both an unsupported installation and an update of a missing harness.
+
 ## 2169. A refreshed registry account could pass verification and fail to start an agent
 
 On 2026-12-11, a remote client verified the current portable account document, but the server authorized a new agent with the original sign-in revision.

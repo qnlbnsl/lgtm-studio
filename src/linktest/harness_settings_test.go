@@ -329,6 +329,16 @@ func TestHarnessSettingsInstallCodex(t *testing.T) {
 	codex := &codexMachine{f: f.signInFixture, id: m.id, scripts: m.scripts, markers: m.markers}
 	f.signInWithDevice(t, f.addCodexSignIn(t, "Work"), codex, tokens)
 	waitInstalledChoice(t, f, "codex")
+	if _, err := harnessSettingsPage(f).InstallHarness(t.Context(), keyed(&webv1.InstallHarnessRequest{
+		ClientId: m.id, Harness: "codex", Update: true,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	update := receive(t, tap.commands, "the explicit harness update")
+	if update.GetId() == command || !update.GetDescribeHarness().GetInstall() {
+		t.Fatalf("Expected a fresh installation command, got %v", update)
+	}
+	tap.untilDescription(t, "codex", update.GetId(), nil)
 	repository := settingsRepository(t, m)
 	_, lead := m.createProject(t, repository, "Start the newly installed Codex", "codex")
 	id, start := m.latestStart(t, lead, 0)

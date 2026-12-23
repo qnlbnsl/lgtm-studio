@@ -370,6 +370,13 @@ export declare type InstallHarnessRequest = Message<"lgtm.v1.InstallHarnessReque
    * @generated from field: string harness = 2;
    */
   harness: string;
+
+  /**
+   * Verify or install the current Studio bundle for a harness the machine already has.
+   *
+   * @generated from field: bool update = 3;
+   */
+  update: boolean;
 };
 
 /**
@@ -658,9 +665,8 @@ export declare const HarnessSettingsService: GenService<{
     output: typeof SetHarnessSettingsResponseSchema;
   },
   /**
-   * InstallHarness installs the pinned parts of a harness on a machine. A harness other than
-   * claude, codex, antigravity or cursor, an offline machine, or a harness that is installed gets
-   * `failed_precondition`.
+   * InstallHarness installs or updates the parts pinned by the online machine's Studio client.
+   * An update requires an installed harness. The client leaves external programs untouched.
    *
    * @generated from rpc lgtm.v1.HarnessSettingsService.InstallHarness
    */

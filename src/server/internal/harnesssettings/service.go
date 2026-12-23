@@ -22,7 +22,7 @@ type Options struct {
 	Sessions *auth.Sessions
 	Follower *store.Follower
 	Shutdown context.Context
-	Install  func(context.Context, *store.Tx, string, string) (string, error)
+	Install  func(context.Context, *store.Tx, string, string, bool) (string, error)
 	Machines interface {
 		Call(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	}
@@ -37,9 +37,13 @@ var _ lgtmv1connect.HarnessSettingsServiceHandler = (*Service)(nil)
 
 func New(options Options) *Service { return &Service{options: options} }
 
+var errInstallRefused = store.NewDomainError("Harness installation refused.")
+
 func changeError(err error) error {
 	var ce *connect.Error
 	switch {
+	case errors.Is(err, errInstallRefused):
+		return err
 	case err == nil:
 		return nil
 	case errors.As(err, &ce):
@@ -106,10 +110,16 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Harness installation is unavailable."))
 	}
 	response := &webv1.InstallHarnessResponse{}
+	// Only a store domain error survives a transaction rollback. Preserve the
+	// public refusal separately, without exposing arbitrary database errors.
+	var refusal *connect.Error
 	err := s.write(ctx, req.Header(), lgtmv1connect.HarnessSettingsServiceInstallHarnessProcedure, req.Msg, response,
 		func(ctx context.Context, tx *store.Tx) error {
 			machine, harness := req.Msg.GetClientId(), req.Msg.GetHarness()
-			id, err := s.options.Install(ctx, tx, machine, harness)
+			id, err := s.options.Install(ctx, tx, machine, harness, req.Msg.Update)
+			if errors.As(err, &refusal) && refusal.Code() == connect.CodeFailedPrecondition {
+				return errInstallRefused
+			}
 			if err != nil {
 				return err
 			}
@@ -117,6 +127,9 @@ func (s *Service) InstallHarness(ctx context.Context, req *connect.Request[webv1
 			_, err = tx.Exec(ctx, "INSERT INTO harness_installs (id, machine_id, harness) VALUES ($1, $2, $3)", id, machine, harness)
 			return err
 		})
+	if errors.Is(err, errInstallRefused) {
+		return nil, refusal
+	}
 	if err != nil {
 		return nil, err
 	}

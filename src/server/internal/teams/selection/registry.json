@@ -1,8 +1,15 @@
 {
   "schema_version": 2,
-  "list_version": "2026-12-08.1",
-  "evaluated_through": "2026-12-08",
+  "list_version": "2026-12-22.1",
+  "evaluated_through": "2026-12-22",
   "evidence": [
+    {
+      "id": "claude-56-transition",
+      "date": "2026-12-22",
+      "conclusion": "The new pinned adapter offers Opus and Sonnet 5.6 at the same effort levels.",
+      "limitations": "The order carries forward provisionally from 5.5. No new benchmark was run.",
+      "status": "reviewed"
+    },
     {
       "id": "design-initial-mapping",
       "date": "2026-12-08",
@@ -41,12 +48,12 @@
   ],
   "models": [
     {
-      "canonical_model": "claude-sonnet-5-5",
+      "canonical_model": "claude-sonnet-5-6",
       "vendor": "anthropic",
       "verified_aliases": []
     },
     {
-      "canonical_model": "claude-opus-5-5",
+      "canonical_model": "claude-opus-5-6",
       "vendor": "anthropic",
       "verified_aliases": []
     },
@@ -66,6 +73,16 @@
       "verified_aliases": []
     },
     {
+      "canonical_model": "claude-sonnet-5-5",
+      "vendor": "anthropic",
+      "verified_aliases": []
+    },
+    {
+      "canonical_model": "claude-opus-5-5",
+      "vendor": "anthropic",
+      "verified_aliases": []
+    },
+    {
       "canonical_model": "grok-4.7",
       "vendor": "xai",
       "verified_aliases": []
@@ -74,9 +91,9 @@
   "harness_models": [
     {
       "harness": "claude",
-      "model_id": "claude-sonnet-5-5",
-      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "sonnet"}],
-      "canonical_model": "claude-sonnet-5-5",
+      "model_id": "claude-sonnet-5-6",
+      "adapter_aliases": [{"adapter_version": "0.119.2", "model_id": "sonnet"}],
+      "canonical_model": "claude-sonnet-5-6",
       "efforts": [
         "medium",
         "high"
@@ -93,13 +110,13 @@
         "reviews"
       ],
       "tag_source": "shipped",
-      "policy_revision": "2026-12-08.1"
+      "policy_revision": "2026-12-22.1"
     },
     {
       "harness": "claude",
-      "model_id": "claude-opus-5-5",
-      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "opus"}],
-      "canonical_model": "claude-opus-5-5",
+      "model_id": "claude-opus-5-6",
+      "adapter_aliases": [{"adapter_version": "0.119.2", "model_id": "opus"}],
+      "canonical_model": "claude-opus-5-6",
       "efforts": [
         "medium",
         "high"
@@ -116,12 +133,12 @@
         "reviews"
       ],
       "tag_source": "shipped",
-      "policy_revision": "2026-12-08.1"
+      "policy_revision": "2026-12-22.1"
     },
     {
       "harness": "claude",
       "model_id": "claude-haiku-5-5",
-      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "haiku"}],
+      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "haiku"}, {"adapter_version": "0.119.2", "model_id": "haiku"}],
       "canonical_model": "claude-haiku-5-5",
       "efforts": [
         "medium",
@@ -175,6 +192,52 @@
         "writes_tests",
         "writes_messages",
         "read_only_scouting"
+      ],
+      "tag_source": "shipped",
+      "policy_revision": "2026-12-08.1"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-sonnet-5-5",
+      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "sonnet"}],
+      "canonical_model": "claude-sonnet-5-5",
+      "efforts": [
+        "medium",
+        "high"
+      ],
+      "launch_tiers": [
+        "standard"
+      ],
+      "capability_tags": [
+        "writes_code",
+        "writes_tests",
+        "writes_messages",
+        "read_only_scouting",
+        "coordinates",
+        "reviews"
+      ],
+      "tag_source": "shipped",
+      "policy_revision": "2026-12-08.1"
+    },
+    {
+      "harness": "claude",
+      "model_id": "claude-opus-5-5",
+      "adapter_aliases": [{"adapter_version": "0.113.0", "model_id": "opus"}],
+      "canonical_model": "claude-opus-5-5",
+      "efforts": [
+        "medium",
+        "high"
+      ],
+      "launch_tiers": [
+        "standard"
+      ],
+      "capability_tags": [
+        "writes_code",
+        "writes_tests",
+        "writes_messages",
+        "read_only_scouting",
+        "coordinates",
+        "reviews"
       ],
       "tag_source": "shipped",
       "policy_revision": "2026-12-08.1"
@@ -3795,6 +3858,19 @@
       "complexity": "none",
       "candidates": [
         {
+          "rung_id": "v56-repository_agent-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "repository_agent-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -3891,6 +3967,19 @@
       "work_area": "none",
       "complexity": "none",
       "candidates": [
+        {
+          "rung_id": "v56-project_lead-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "project_lead-claude",
           "harness": "claude",
@@ -3989,6 +4078,19 @@
       "complexity": "none",
       "candidates": [
         {
+          "rung_id": "v56-team_lead-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "team_lead-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4073,6 +4175,19 @@
       "complexity": "low",
       "candidates": [
         {
+          "rung_id": "v56-contracts-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "contracts-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4120,6 +4235,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-contracts-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "contracts-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4140,6 +4268,19 @@
       "work_area": "contracts",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-contracts-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "contracts-high-claude",
           "harness": "claude",
@@ -4188,6 +4329,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-backend-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "backend-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4217,6 +4371,19 @@
           "launch_tier": "standard",
           "evidence_ids": [
             "design-initial-mapping"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
+          "rung_id": "v56-backend-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
           ],
           "origin": "evaluation",
           "provisional": true
@@ -4256,6 +4423,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-backend-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "backend-high-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4276,6 +4456,19 @@
       "work_area": "migrations",
       "complexity": "low",
       "candidates": [
+        {
+          "rung_id": "v56-migrations-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "migrations-low-claude",
           "harness": "claude",
@@ -4324,6 +4517,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-migrations-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "migrations-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4344,6 +4550,19 @@
       "work_area": "migrations",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-migrations-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "migrations-high-claude",
           "harness": "claude",
@@ -4379,6 +4598,19 @@
       "complexity": "low",
       "candidates": [
         {
+          "rung_id": "v56-mobile-ui-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "mobile-ui-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4413,6 +4645,19 @@
       "complexity": "medium",
       "candidates": [
         {
+          "rung_id": "v56-mobile-ui-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "mobile-ui-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4446,6 +4691,19 @@
       "work_area": "mobile-ui",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-mobile-ui-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "mobile-ui-high-claude",
           "harness": "claude",
@@ -4494,6 +4752,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-native-ios-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "native-ios-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4528,6 +4799,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-native-ios-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "native-ios-medium-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4548,6 +4832,19 @@
       "work_area": "native-ios",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-native-ios-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "native-ios-high-claude",
           "harness": "claude",
@@ -4596,6 +4893,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-debugging-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "debugging-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4616,6 +4926,19 @@
       "work_area": "debugging",
       "complexity": "medium",
       "candidates": [
+        {
+          "rung_id": "v56-debugging-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "debugging-medium-claude",
           "harness": "claude",
@@ -4650,6 +4973,19 @@
       "work_area": "debugging",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-debugging-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "debugging-high-claude",
           "harness": "claude",
@@ -4700,6 +5036,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-infra-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "infra-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4729,6 +5078,19 @@
           "launch_tier": "standard",
           "evidence_ids": [
             "design-initial-mapping"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
+          "rung_id": "v56-infra-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
           ],
           "origin": "evaluation",
           "provisional": true
@@ -4768,6 +5130,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-infra-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "infra-high-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4802,6 +5177,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-planning-low-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "planning-low-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4822,6 +5210,19 @@
       "work_area": "planning",
       "complexity": "medium",
       "candidates": [
+        {
+          "rung_id": "v56-planning-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "planning-medium-claude",
           "harness": "claude",
@@ -4856,6 +5257,19 @@
       "work_area": "planning",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-planning-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "planning-high-claude",
           "harness": "claude",
@@ -4893,6 +5307,19 @@
       "complexity": "low",
       "candidates": [
         {
+          "rung_id": "v56-docs-research-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "docs-research-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -4926,6 +5353,19 @@
       "work_area": "docs-research",
       "complexity": "medium",
       "candidates": [
+        {
+          "rung_id": "v56-docs-research-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "docs-research-medium-claude",
           "harness": "claude",
@@ -4961,6 +5401,19 @@
       "complexity": "high",
       "candidates": [
         {
+          "rung_id": "v56-docs-research-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "docs-research-high-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -4994,6 +5447,19 @@
       "work_area": "any",
       "complexity": "low",
       "candidates": [
+        {
+          "rung_id": "v56-test_writer-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-low-claude",
           "harness": "claude",
@@ -5034,6 +5500,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-low-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-low-distinct-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -5054,6 +5533,19 @@
       "work_area": "any",
       "complexity": "medium",
       "candidates": [
+        {
+          "rung_id": "v56-test_writer-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-medium-claude",
           "harness": "claude",
@@ -5094,6 +5586,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-medium-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-medium-distinct-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -5114,6 +5619,19 @@
       "work_area": "any",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-test_writer-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-high-claude",
           "harness": "claude",
@@ -5154,6 +5672,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-high-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-high-distinct-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5174,6 +5705,19 @@
       "work_area": "any",
       "complexity": "low",
       "candidates": [
+        {
+          "rung_id": "v56-reviewer-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "reviewer-low-claude",
           "harness": "claude",
@@ -5209,6 +5753,19 @@
       "complexity": "medium",
       "candidates": [
         {
+          "rung_id": "v56-reviewer-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "reviewer-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5242,6 +5799,19 @@
       "work_area": "any",
       "complexity": "high",
       "candidates": [
+        {
+          "rung_id": "v56-reviewer-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "reviewer-high-claude",
           "harness": "claude",
@@ -5299,6 +5869,19 @@
       "complexity": "none",
       "rungs": [
         {
+          "rung_id": "v56-leads-claude-opus-medium",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "owner-leads"
+          ],
+          "origin": "owner_preference",
+          "provisional": true
+        },
+        {
           "rung_id": "leads-claude-opus-medium",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -5330,7 +5913,7 @@
         "project_lead",
         "team_lead"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "owner_preference"
     },
     {
@@ -5338,6 +5921,19 @@
       "work_area": "contracts",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-contracts-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "contracts-low-claude",
           "harness": "claude",
@@ -5368,7 +5964,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5390,6 +5986,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-contracts-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "contracts-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5406,7 +6015,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5414,6 +6023,19 @@
       "work_area": "contracts",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-contracts-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "contracts-high-claude",
           "harness": "claude",
@@ -5444,7 +6066,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5466,6 +6088,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-backend-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "backend-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5482,7 +6117,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5504,6 +6139,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-backend-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "backend-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5520,7 +6168,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5542,6 +6190,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-backend-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "backend-high-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -5558,7 +6219,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5566,6 +6227,19 @@
       "work_area": "migrations",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-migrations-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "migrations-low-claude",
           "harness": "claude",
@@ -5596,7 +6270,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5618,6 +6292,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-migrations-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "migrations-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5634,7 +6321,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5642,6 +6329,19 @@
       "work_area": "migrations",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-migrations-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "migrations-high-claude",
           "harness": "claude",
@@ -5672,7 +6372,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5680,6 +6380,19 @@
       "work_area": "mobile-ui",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-mobile-ui-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "mobile-ui-low-claude",
           "harness": "claude",
@@ -5710,7 +6423,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5718,6 +6431,19 @@
       "work_area": "mobile-ui",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-mobile-ui-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "mobile-ui-medium-claude",
           "harness": "claude",
@@ -5748,7 +6474,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5756,6 +6482,19 @@
       "work_area": "mobile-ui",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-mobile-ui-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "mobile-ui-high-claude",
           "harness": "claude",
@@ -5786,7 +6525,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5808,6 +6547,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-native-ios-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "native-ios-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5824,7 +6576,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5846,6 +6598,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-native-ios-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "native-ios-medium-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -5862,7 +6627,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5870,6 +6635,19 @@
       "work_area": "native-ios",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-native-ios-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "native-ios-high-claude",
           "harness": "claude",
@@ -5900,7 +6678,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5922,6 +6700,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-debugging-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "debugging-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -5938,7 +6729,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5946,6 +6737,19 @@
       "work_area": "debugging",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-debugging-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "debugging-medium-claude",
           "harness": "claude",
@@ -5976,7 +6780,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -5984,6 +6788,19 @@
       "work_area": "debugging",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-debugging-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "debugging-high-claude",
           "harness": "claude",
@@ -6014,7 +6831,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6036,6 +6853,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-infra-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "infra-low-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -6052,7 +6882,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6074,6 +6904,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-infra-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "infra-medium-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -6090,7 +6933,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6112,6 +6955,19 @@
           "provisional": true
         },
         {
+          "rung_id": "v56-infra-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "infra-high-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -6128,7 +6984,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6150,6 +7006,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-planning-low-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "planning-low-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -6166,7 +7035,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6174,6 +7043,19 @@
       "work_area": "planning",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-planning-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "planning-medium-claude",
           "harness": "claude",
@@ -6204,7 +7086,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6212,6 +7094,19 @@
       "work_area": "planning",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-planning-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "planning-high-claude",
           "harness": "claude",
@@ -6242,7 +7137,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6250,6 +7145,19 @@
       "work_area": "docs-research",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-docs-research-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "docs-research-low-claude",
           "harness": "claude",
@@ -6280,7 +7188,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6288,6 +7196,19 @@
       "work_area": "docs-research",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-docs-research-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "docs-research-medium-claude",
           "harness": "claude",
@@ -6318,7 +7239,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6326,6 +7247,19 @@
       "work_area": "docs-research",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-docs-research-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "docs-research-high-claude",
           "harness": "claude",
@@ -6356,7 +7290,7 @@
       "members": [
         "builder"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6364,6 +7298,19 @@
       "work_area": "any",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-test_writer-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-low-claude",
           "harness": "claude",
@@ -6404,6 +7351,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-low-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-low-distinct-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -6420,7 +7380,7 @@
       "members": [
         "test_writer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6428,6 +7388,19 @@
       "work_area": "any",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-test_writer-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-medium-claude",
           "harness": "claude",
@@ -6468,6 +7441,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-medium-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-medium-distinct-claude",
           "harness": "claude",
           "model_id": "claude-opus-5-5",
@@ -6484,7 +7470,7 @@
       "members": [
         "test_writer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6492,6 +7478,19 @@
       "work_area": "any",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-test_writer-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "test_writer-high-claude",
           "harness": "claude",
@@ -6532,6 +7531,19 @@
           "provisional": false
         },
         {
+          "rung_id": "v56-tests-high-distinct-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
+        {
           "rung_id": "tests-high-distinct-claude",
           "harness": "claude",
           "model_id": "claude-sonnet-5-5",
@@ -6548,7 +7560,7 @@
       "members": [
         "test_writer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6556,6 +7568,19 @@
       "work_area": "any",
       "complexity": "low",
       "rungs": [
+        {
+          "rung_id": "v56-reviewer-low-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "reviewer-low-claude",
           "harness": "claude",
@@ -6586,7 +7611,7 @@
       "members": [
         "reviewer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6594,6 +7619,19 @@
       "work_area": "any",
       "complexity": "medium",
       "rungs": [
+        {
+          "rung_id": "v56-reviewer-medium-claude",
+          "harness": "claude",
+          "model_id": "claude-sonnet-5-6",
+          "canonical_model": "claude-sonnet-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "reviewer-medium-claude",
           "harness": "claude",
@@ -6624,7 +7662,7 @@
       "members": [
         "reviewer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6632,6 +7670,19 @@
       "work_area": "any",
       "complexity": "high",
       "rungs": [
+        {
+          "rung_id": "v56-reviewer-high-claude",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "high",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "claude-56-transition"
+          ],
+          "origin": "evaluation",
+          "provisional": true
+        },
         {
           "rung_id": "reviewer-high-claude",
           "harness": "claude",
@@ -6675,7 +7726,7 @@
       "members": [
         "reviewer"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "evaluation"
     },
     {
@@ -6713,7 +7764,7 @@
       "members": [
         "git_messages"
       ],
-      "source_list_version": "2026-12-08.1",
+      "source_list_version": "2026-12-22.1",
       "origin": "owner_preference"
     }
   ],
@@ -6723,6 +7774,19 @@
       "date": "2026-12-08",
       "reason": "The owner prefers a shared lead ladder independently of Guide winners.",
       "rungs": [
+        {
+          "rung_id": "v56-leads-claude-opus-medium",
+          "harness": "claude",
+          "model_id": "claude-opus-5-6",
+          "canonical_model": "claude-opus-5-6",
+          "effort_id": "medium",
+          "launch_tier": "standard",
+          "evidence_ids": [
+            "owner-leads"
+          ],
+          "origin": "owner_preference",
+          "provisional": true
+        },
         {
           "rung_id": "leads-claude-opus-medium",
           "harness": "claude",

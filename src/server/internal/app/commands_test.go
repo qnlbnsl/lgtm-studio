@@ -44,6 +44,11 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	appLinkAgentStarts(t, open, 3)
 	settings := lgtmv1connect.NewHarnessSettingsServiceClient(server.HTTPClient, server.URL)
+	update := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "claude", Update: true})
+	update.Header().Set(store.RequestKeyHeader, "update-missing-claude")
+	if _, err := settings.InstallHarness(t.Context(), update); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Updating an absent harness returned %v.", err)
+	}
 	for _, harness := range []string{"claude", "codex", "antigravity", "cursor"} {
 		request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: harness})
 		request.Header().Set(store.RequestKeyHeader, "install-missing-"+harness)
@@ -57,9 +62,8 @@ func TestServerInstallsAHarnessReportedWithoutAVersion(t *testing.T) {
 	}
 	request := connect.NewRequest(&webv1.InstallHarnessRequest{ClientId: machine.ID, Harness: "unknown"})
 	request.Header().Set(store.RequestKeyHeader, "install-unknown")
-	// Issue 2104 tracks the public error code of this refusal.
-	if _, err := settings.InstallHarness(t.Context(), request); err == nil {
-		t.Fatal("An unsupported harness was allowed to install.")
+	if _, err := settings.InstallHarness(t.Context(), request); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Installing an unsupported harness returned %v.", err)
 	}
 }
 

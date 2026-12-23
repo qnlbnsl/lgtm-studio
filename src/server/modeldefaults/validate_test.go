@@ -226,7 +226,7 @@ func TestAliasSeparationAndEncodedEffort(t *testing.T) {
 	req := request(l, Key{TestWriter, "backend", Low})
 	req.BuilderModel = "verified-sol"
 	seed := l.Seed(req.Key)
-	alias := seed.Rungs[1]
+	alias := seed.Rungs[2]
 	alias.ID = "alias-rung"
 	alias.Harness = "reseller"
 	alias.ModelID = "verified-sol"
@@ -316,7 +316,7 @@ func TestInitialBuilderMapping(t *testing.T) {
 				t.Fatalf("wrong Guide mapping for %+v", key)
 			}
 			seed := l.Seed(key)
-			if seed.Rungs[0].Harness != strings.Fields(row.preferred)[i] || len(seed.Rungs) != 2 {
+			if seed.Rungs[0].Harness != strings.Fields(row.preferred)[i] || len(seed.Rungs) != 3 {
 				t.Fatalf("wrong ranked seed for %+v", key)
 			}
 			if row.area == "contracts" || row.area == "migrations" {
@@ -375,7 +375,7 @@ func TestNewLadderNeedsPositiveInventoryWhileSavedChoiceSurvives(t *testing.T) {
 	}
 	req.Scopes = []Scope{workScope("project", key, seed)}
 	r := resolve(t, l, req)
-	if r.Selection.Rung.Harness != "codex" || len(req.Scopes[0].Work[0].Ladder.Rungs) != 2 {
+	if r.Selection.Rung.Harness != "codex" || len(req.Scopes[0].Work[0].Ladder.Rungs) != 3 {
 		t.Fatal("saved unavailable rung should survive and use its next rung")
 	}
 }

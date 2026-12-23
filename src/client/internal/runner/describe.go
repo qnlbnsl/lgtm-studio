@@ -370,9 +370,9 @@ func appendDescriptionModel(description *linkv1.HarnessDescription, option *link
 // machine again afterwards.
 
 // adapterCompanionVersion is the version of Claude Code that the pinned adapter's archive carries
-// as its companion: the companion of 0.113.0 answers --version with "2.1.331 (Claude Code)". The
+// as its companion: the companion of 0.119.2 answers --version with "2.1.355 (Claude Code)". The
 // scan reports it for Claude Code that runs from the client's cache.
-const adapterCompanionVersion = "2.1.331"
+const adapterCompanionVersion = "2.1.355"
 
 // PinnedPart is one archive of the pinned parts of a harness on this machine, with the facts that
 // the recipe of an installation shows.
