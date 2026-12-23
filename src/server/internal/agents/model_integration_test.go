@@ -482,6 +482,12 @@ func TestGovernedReviewerRepair(t *testing.T) {
 	if _, err := f.start(t, request); !errors.Is(err, errWorkerTaskRole) {
 		t.Fatalf("A reviewer of a task for a builder was refused with %v.", err)
 	}
+	storetest.Exec(t, f.observer, "UPDATE tasks SET kind=$2 WHERE id=$1", observation, int32(linkv1.TaskKind_TASK_KIND_TESTS))
+	writer := request
+	writer.Role, writer.PermissionLevel = v1.AgentRole_AGENT_ROLE_TEST_WRITER, v1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+	if _, err := f.start(t, writer); !errors.Is(err, errWorkerTestsUnpaired) {
+		t.Fatalf("A test writer without a build task was refused with %v.", err)
+	}
 	request.TaskID = ""
 	request.ReviewedSubjectID = builder.Resolution.AssignmentId
 	first, err := f.start(t, request)

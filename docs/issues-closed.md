@@ -27131,4 +27131,6 @@ Found on 2026-12-23 when Studio was used to change Studio. State: closed.
 What happened: a lead started a reviewer to look at a fault before any work was submitted, once without a task and once on a task for a builder.
 Studio refused both, which is correct. It answered that the model assignment was stale, and then that the complexity must be low, medium or high.
 The lead could not correct its call and stopped.
+Later the lead started a test writer on a tests task that no build task named yet.
+Studio answered that the machine did not offer the model. The lead asked the owner for a grant that would not have helped.
 What changed: each case has its own sentence, which names the role to use.

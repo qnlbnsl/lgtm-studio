@@ -69,6 +69,7 @@ var (
 	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for an explorer or a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
 	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
 	errWorkerTaskRole        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role does not fit the kind of this task. A builder takes a build or other task, a test writer a tests task, and a reviewer a review task.")
+	errWorkerTestsUnpaired   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "No build task names this tests task. Add the build task with this tests task in tests_task_id, then start the test writer.")
 	errWorkerReviewSubject   = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A reviewer needs submitted work: its review task, or the assignment of the reviewed worker in reviewed_subject_id. To look at something before work is submitted, start a builder with permission_level read_only.")
 	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
@@ -395,6 +396,18 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
 				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
+			}
+			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER {
+				// The model of a test writer is chosen together with that of the builder (issue 2554).
+				var unpaired bool
+				if err := tx.QueryRow(ctx, `SELECT kind = $2 AND tests_task_id IS NULL AND paired_build_task_id IS NULL
+ AND NOT EXISTS (SELECT 1 FROM tasks b WHERE b.tests_task_id = t.id) FROM tasks t WHERE t.id = $1`,
+					request.TaskID, int32(linkv1.TaskKind_TASK_KIND_TESTS)).Scan(&unpaired); err != nil {
+					return StartedWorker{}, err
+				}
+				if unpaired {
+					return StartedWorker{}, errWorkerTestsUnpaired
+				}
 			}
 			if e != nil {
 				return StartedWorker{}, errWorkerChoice
