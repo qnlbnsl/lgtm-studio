@@ -62,7 +62,7 @@ func (s *Service) ValidateLaunch(ctx context.Context, tx *store.Tx, machine, sta
 	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 		return err
 	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent); err != nil {
+	if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed"); err != nil {
 		return err
 	}
 	var original ResolveRequest

@@ -29,7 +29,22 @@ func testGateInstalled(ctx context.Context, q querier) (bool, error) {
 	return installed, err
 }
 
+// namesReviewedCommit reports whether a reviewer changed no file and named the very commit that it
+// reviewed. That commit is its author's work, which passed its own gate, so the review needs no run
+// of its own. The commit of a tests task fails its tests on purpose (issue 2569).
+func namesReviewedCommit(ctx context.Context, q querier, task taskRow, req *linkv1.FinishTaskRequest) (bool, error) {
+	if task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW || task.SubjectID == nil || req.GetCommit() == "" || len(req.GetFilesChanged()) > 0 {
+		return false, nil
+	}
+	var same bool
+	err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=$1 AND project_id=$2 AND commit=$3)", *task.SubjectID, task.ProjectID, req.GetCommit()).Scan(&same)
+	return same, err
+}
+
 func taskRun(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) (*taskTestEvidence, error) {
+	if reviewed, err := namesReviewedCommit(ctx, tx, task, req); err != nil || reviewed {
+		return nil, err
+	}
 	if (task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && req.GetCommit() == "" && len(req.GetFilesChanged()) == 0) ||
 		(task.Kind == linkv1.TaskKind_TASK_KIND_OTHER && req.GetCommit() == "" && len(req.GetFilesChanged()) == 0) {
 		return nil, nil

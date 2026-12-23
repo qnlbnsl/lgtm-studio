@@ -97,6 +97,42 @@ func TestBuildFinishRequiresPassedTree(t *testing.T) {
 	})
 }
 
+// A reviewer that names the commit it reviewed did not write it, so the review needs no passed run
+// (issue 2569). Its own commit or its own changed files still do.
+func TestReviewFinishNamesTheReviewedCommit(t *testing.T) {
+	t.Parallel()
+	f, _, req, finish := newTaskGate(t, linkv1.TaskKind_TASK_KIND_REVIEW)
+	subject := newID(t)
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO tasks
+(id, project_id, sprint_id, number, title, brief, kind, files, depends_on, done_when, complexity, state, holder_agent_id, added_by_owner, commit)
+SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}', '', 1, 'review', $4, false, $5 FROM tasks WHERE id = $2`,
+			subject, req.TaskId, int32(linkv1.TaskKind_TASK_KIND_TESTS), f.agent, req.GetCommit())
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "UPDATE tasks SET subject_task_id = $2 WHERE id = $1", req.TaskId, subject)
+		return err
+	})
+	req.Summary, req.Verdict, req.Grade = "The tests fail for the right reason.", linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, proto.Uint32(10)
+	refuse := func(why string) {
+		t.Helper()
+		var refusal *board.Refusal
+		if err := finish(); !errors.As(err, &refusal) || refusal.Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TESTS_NOT_PASSED {
+			t.Fatalf("%s gave %v.", why, err)
+		}
+	}
+	reviewed := req.Commit
+	req.Commit = proto.String(strings.Repeat("c", 40))
+	refuse("A review with a commit of its own")
+	req.Commit, req.FilesChanged = reviewed, []string{"api/data.go"}
+	refuse("A review that changed a file")
+	req.FilesChanged = nil
+	if err := finish(); err != nil {
+		t.Fatalf("A review that names the reviewed commit gave %v.", err)
+	}
+}
+
 // A run belongs to a tree, not to the agent that requested it. A different task
 // can have the same tree but a different worktree base and different changed files.
 func TestTaskGateMatchesTheChange(t *testing.T) {

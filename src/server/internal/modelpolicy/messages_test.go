@@ -144,3 +144,59 @@ func TestContinuationChecksActualMachineAccountRevisionAndMode(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A blocked task stays with its worker until the lead decides, so the lead can reach the worker and
+// the worker can finish it. No other holder or state gains that, and no start does (issue 2568).
+func TestContinuationReachesTheHolderOfABlockedTask(t *testing.T) {
+	t.Parallel()
+	s, db := fixture(t)
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer,work_area integer,required_capabilities integer[] DEFAULT '{}',complexity_reason text,classification_revision bigint DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,files text[] DEFAULT '{}',state text,holder_agent_id text,read_only_boundary boolean DEFAULT false);
+INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,state,holder_agent_id) VALUES('task','project',1,2,4,'Build the feature.','claimed','worker')`); err != nil {
+			return err
+		}
+		req, err := s.TaskRequest(ctx, tx, "task")
+		if err != nil {
+			return err
+		}
+		req.LaunchID, req.AssignmentID = "launch", "assignment"
+		r, err := s.ResolveInTx(ctx, tx, req)
+		if err != nil {
+			return err
+		}
+		if err = s.BindAssignment(ctx, tx, "worker", "start", r); err != nil {
+			return err
+		}
+		if err = s.Observe(ctx, tx, "worker", "start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: proto.CloneOf(r.Selection), Placement: proto.CloneOf(r.Placement)}); err != nil {
+			return err
+		}
+		b, err := s.Binding(ctx, tx, "worker")
+		if err != nil {
+			return err
+		}
+		for _, tc := range []struct {
+			state, holder string
+			reached       bool
+		}{{"claimed", "worker", true}, {"blocked", "worker", true}, {"blocked", "other", false}, {"queued", "worker", false}, {"review", "worker", false}, {"done", "worker", false}} {
+			if _, err := tx.Exec(ctx, "UPDATE tasks SET state=$1,holder_agent_id=$2", tc.state, tc.holder); err != nil {
+				return err
+			}
+			if _, err := s.ValidateContinuation(ctx, tx, b); (err == nil) != tc.reached {
+				t.Errorf("A message to the worker of a %s task held by %s gave %v.", tc.state, tc.holder, err)
+			}
+			if err := s.CheckCompletion(ctx, tx, "worker", "task"); (err == nil) != tc.reached {
+				t.Errorf("A finish of a %s task held by %s gave %v.", tc.state, tc.holder, err)
+			}
+			if err := s.checkTaskBinding(ctx, tx, r, "worker", "claimed"); (err == nil) != (tc.state == "claimed") {
+				t.Errorf("A start for a %s task gave %v.", tc.state, err)
+			}
+			if _, err := s.ResumeTaskRequest(ctx, tx, "worker", "task"); (err == nil) != (tc.state == "claimed") {
+				t.Errorf("A resume for a %s task gave %v.", tc.state, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

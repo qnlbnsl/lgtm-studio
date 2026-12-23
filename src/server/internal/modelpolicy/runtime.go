@@ -141,7 +141,9 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	if err = s.checkAssignmentPair(ctx, tx, r); err != nil {
 		return nil, err
 	}
-	if err = s.checkTaskBinding(ctx, tx, r, agent); err != nil {
+	// A blocked task stays with its worker, so its lead can still answer and the worker can still
+	// finish it (issue 2568).
+	if err = s.checkTaskBinding(ctx, tx, r, agent, "claimed", "blocked"); err != nil {
 		return nil, err
 	}
 	// A post may wait for the original machine to reconnect. The stored binding
@@ -241,7 +243,7 @@ func (s *Service) VerifiedProcess(ctx context.Context, q Querier, agent, start s
 	return nil
 }
 
-func (s *Service) checkTaskBinding(ctx context.Context, q Querier, r *v1.ModelResolution, agent string) error {
+func (s *Service) checkTaskBinding(ctx context.Context, q Querier, r *v1.ModelResolution, agent string, states ...string) error {
 	if r.TaskId == "" {
 		return nil
 	}
@@ -252,7 +254,7 @@ func (s *Service) checkTaskBinding(ctx context.Context, q Querier, r *v1.ModelRe
 	if err != nil {
 		return err
 	}
-	if revision != r.ClassificationRevision || state != "claimed" || holder == nil || *holder != agent {
+	if revision != r.ClassificationRevision || !slices.Contains(states, state) || holder == nil || *holder != agent {
 		return ErrAssignment
 	}
 	return nil
