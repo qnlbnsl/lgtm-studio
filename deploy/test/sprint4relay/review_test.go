@@ -561,18 +561,10 @@ type reviewRelayProcess struct {
 
 func startReviewRelay(t *testing.T, upstream, dir string) *reviewRelayProcess {
 	t.Helper()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal("Could not reserve a private relay address.")
-	}
-	address := listener.Addr().String()
-	if listener.Close() != nil || strings.HasSuffix(address, ":8787") {
-		t.Fatal("Could not select a nondefault relay port.")
-	}
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd := relayCommand(t, ctx, address, upstream, dir)
+	cmd := relayCommand(t, ctx, "127.0.0.1:0", upstream, dir)
 	cmd.WaitDelay = time.Second
-	relay := &reviewRelayProcess{done: make(chan struct{}), url: "http://" + address}
+	relay := &reviewRelayProcess{done: make(chan struct{})}
 	cmd.Stderr = &relay.stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
@@ -590,16 +582,14 @@ func startReviewRelay(t *testing.T, upstream, dir string) *reviewRelayProcess {
 	}
 	t.Cleanup(relay.stop)
 
-	ready := make(chan struct{})
+	ready := make(chan string, 1)
 	go func() {
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {
-			line := scanner.Text()
-			if line == "relay ready" || strings.HasPrefix(line, "relay ready ") {
+			if address, found := strings.CutPrefix(scanner.Text(), "relay ready "); found {
 				select {
-				case <-ready:
+				case ready <- address:
 				default:
-					close(ready)
 				}
 			}
 		}
@@ -607,7 +597,8 @@ func startReviewRelay(t *testing.T, upstream, dir string) *reviewRelayProcess {
 		close(relay.done)
 	}()
 	select {
-	case <-ready:
+	case address := <-ready:
+		relay.url = "http://" + address
 	case <-relay.done:
 		t.Fatal("The private relay exited before announcing readiness.")
 	case <-time.After(waitLimit):

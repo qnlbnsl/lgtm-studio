@@ -693,7 +693,12 @@ func TestReadBaseBranch(t *testing.T) {
 		})
 	}
 	awaitSent := func(n int) mergeSentCommand {
-		storetest.Poll(t, "the branch log command", func() bool { return len(f.link.sent()) >= n })
+		// The double records a command before its write commits, and a report before the commit finds no read.
+		storetest.Poll(t, "the committed branch log command", func() bool {
+			sent := f.link.sent()
+			return len(sent) >= n && storetest.Scalar[bool](t, f.observer,
+				"SELECT EXISTS (SELECT 1 FROM branch_log_operations WHERE command_id = $1)", sent[n-1].id)
+		})
 		return f.link.sent()[n-1]
 	}
 	apply := func(sent mergeSentCommand, seen *linkv1.BranchLogSeen) {
