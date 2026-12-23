@@ -18,7 +18,7 @@ test('browser rejects Studio, embedded credentials and non-web protocols', () =>
 });
 
 test('guest cannot navigate to loopback aliases of Studio services', () => {
-  const blocked = studioDestination({ url: 'http://127.0.0.1:18878', serverURL: 'http://localhost:18877', clientURL: 'https://studio.example' });
+  const blocked = studioDestination({ url: 'http://127.0.0.1:18878', serverURL: 'http://localhost:18877', runnerURL: 'https://studio.example' });
   for (const url of ['http://localhost:18878/', 'http://test.localhost:18877/', 'http://[::1]:18877/', 'http://127.0.0.2:18878', 'https://studio.example./']) {
     assert.equal(webAddress(url, blocked), null, url);
   }

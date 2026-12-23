@@ -23,7 +23,7 @@ import (
 func TestToolsSessionOptions(t *testing.T) {
 	t.Parallel()
 	const instructions = "the builder's instructions"
-	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}}
+	tools := &acpToolServer{Command: "/opt/lgtm-runner", Args: []string{ToolsRole, "/state/runner/tools.sock"}}
 	var params struct {
 		MCPServers []struct {
 			Name    string   `json:"name"`
@@ -179,7 +179,7 @@ func TestToolsPermission(t *testing.T) {
 		named  = `"_meta":{"claudeCode":{"toolName":"mcp__lgtm__start_worker"}},"title":"mcp__lgtm__start_worker"`
 		other  = `"_meta":{"claudeCode":{"mcpServer":{"name":"lgtmx","source":"dynamic"}}}`
 	)
-	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/tmp/tools.sock"}}
+	tools := &acpToolServer{Command: "/opt/lgtm-runner", Args: []string{ToolsRole, "/tmp/tools.sock"}}
 	for _, tc := range []struct {
 		name     string
 		tools    *acpToolServer

@@ -3,7 +3,7 @@ import * as act from '../actions';
 import { Icon, MIN, href, store, update, useNow } from '../lib';
 import { copyText } from '../secure-context';
 import { isLoopbackHost } from '../server/address';
-import { type ClientPlatform, enrollmentCommand, shellArgument, validClientAddress, validClientTls } from '../server/client-installer';
+import { type ClientPlatform, enrollmentCommand, shellArgument, validClientAddress, validClientTls } from '../server/runner-installer';
 import * as server from '../server/sync';
 import { t } from '../texts';
 import type { DialogState, JoiningClient, State } from '../types';
@@ -24,9 +24,9 @@ function Cancel() {
 // Keep the token out of the shell's arguments, variables and history. Only the client reads it.
 // Restore terminal echo even when the join fails or the user interrupts it.
 function manualCommand(address: string) {
-  const join = 'set -e; saved=$(stty -g); trap \'stty "$saved"\' EXIT; stty -echo; printf "Paste invitation and press Enter: "; ~/.local/bin/lgtm-client join "$1" -';
-  return 'mkdir -p ~/.local/bin && go build -o ~/.local/bin/lgtm-client ./src/runner/cmd/lgtm-client' +
-    ' && bash -c ' + shellArgument(join) + ' join ' + shellArgument(address) + ' && ~/.local/bin/lgtm-client run';
+  const join = 'set -e; saved=$(stty -g); trap \'stty "$saved"\' EXIT; stty -echo; printf "Paste invitation and press Enter: "; ~/.local/bin/lgtm-runner join "$1" -';
+  return 'mkdir -p ~/.local/bin && go build -o ~/.local/bin/lgtm-runner ./src/runner/cmd/lgtm-runner' +
+    ' && bash -c ' + shellArgument(join) + ' join ' + shellArgument(address) + ' && ~/.local/bin/lgtm-runner run';
 }
 
 // A local listener can supply its certificate only once it is running. The manual

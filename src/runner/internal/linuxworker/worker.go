@@ -15,7 +15,7 @@ const (
 	distribution = "LGTM-Studio"
 	account      = "lgtm"
 	home         = "/var/lib/lgtm-worker"
-	client       = "/usr/local/bin/lgtm-client"
+	client       = "/usr/local/bin/lgtm-runner"
 	search       = "/usr/local/bin:/usr/bin:/bin"
 )
 

@@ -17,7 +17,7 @@ const http = require('node:http');
 const env = process.env;
 const record = text => log('events', text + '\\n');
 if (env.LGTM_SERVER_PROFILE !== 'local' || env.LGTM_POSTGRES_URL || env.LGTM_OPENBAO_ADDR ||
-    !env.LGTM_WEB_PASSWORD || !env.LGTM_DATA_FOLDER || !env.LGTM_CLIENT_DOWNLOADS) process.exit(2);
+    !env.LGTM_WEB_PASSWORD || !env.LGTM_DATA_FOLDER || !env.LGTM_RUNNER_DOWNLOADS) process.exit(2);
 if (process.argv[2]) {
   if (process.argv.slice(2).join(' ') !== 'join-token --hosts-server') process.exit(3);
   record('token');
@@ -111,7 +111,7 @@ const op = process.argv[2];
 record(op);
 if (op === 'join') {
   if (process.argv[4] !== '-' || fs.readFileSync(0,'utf8').trim() !== 'lgtm1_private_fixture') process.exit(4);
-  fs.writeFileSync(env.LGTM_CLIENT_STATE_DIR + '/identity.json', JSON.stringify({machineId:'local',address:process.argv[3]}),{mode:0o600});
+  fs.writeFileSync(env.LGTM_RUNNER_STATE_DIR + '/identity.json', JSON.stringify({machineId:'local',address:process.argv[3]}),{mode:0o600});
 } else if (op === 'run') {
   console.error(JSON.stringify({msg:'client_starting'}));
   process.stdin.resume().on('end', () => setTimeout(() => {record('client stopped'); process.exit(0);}, 50));
@@ -148,7 +148,7 @@ async function fixture(t, role = 'single') {
     await writeFile(settings.tokenFile, 'lgtm1_private_fixture\n', { mode: 0o600 });
   }
   await mkdir(join(resources, 'bin'), { recursive: true });
-  for (const [name, text] of [['server', server], ['client', client]]) {
+  for (const [name, text] of [['server', server], ['runner', client]]) {
     if (name === 'server' && role === 'client') continue;
     await writeFile(join(resources, 'bin/lgtm-' + name), text, { mode: 0o700 });
   }
@@ -170,7 +170,7 @@ async function fixture(t, role = 'single') {
     t.after(() => expectStopFailure ? assert.rejects(service.stop(), /clean shutdown/) : service.stop());
     return service;
   };
-  const log = async () => (await readFile(join(settings.data || settings.clientDir, 'events'), 'utf8')).trim().split('\n');
+  const log = async () => (await readFile(join(settings.data || settings.runnerDir, 'events'), 'utf8')).trim().split('\n');
   return { settings, safeStorage, cookies, removed, auth, start, log, secrets };
 }
 
@@ -206,7 +206,7 @@ test('a host without a client never enrolls or stops a client', async t => {
 
 test('the Windows permission check receives the open file and fails closed', { skip: process.platform === 'win32' }, async t => {
   const { settings: { resources, tokenFile } } = await fixture(t, 'client');
-  const helper = join(resources, 'bin/lgtm-client.exe');
+  const helper = join(resources, 'bin/lgtm-runner.exe');
   const read = () => privateFile(tokenFile, 4098, resources, 'win32');
   await assert.rejects(read(), /private file/);
   await writeFile(helper, '#!/bin/sh\necho private_fixture >&2\nexit 1\n', { mode: 0o700 });
@@ -231,16 +231,16 @@ test('a remote client starts without server resources and keeps its own enrollme
   await rm(f.settings.tokenFile);
   await (await f.start()).stop();
   assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'client stopped', 'run', 'end-agents', 'client stopped']);
-  f.settings.clientURL = 'https://different.test';
+  f.settings.runnerURL = 'https://different.test';
   await assert.rejects(f.start(), /enrollment/);
 });
 
 async function clientWithInheritedPipes(t, linger) {
   const f = await fixture(t, 'client');
-  const { clientDir, clientURL, resources } = f.settings;
-  await mkdir(clientDir, { recursive: true });
-  await writeFile(join(clientDir, 'identity.json'), JSON.stringify({ machineId: 'local', address: clientURL }), { mode: 0o600 });
-  await writeFile(join(resources, 'bin/lgtm-client'), `#!/usr/bin/env node
+  const { runnerDir, runnerURL, resources } = f.settings;
+  await mkdir(runnerDir, { recursive: true });
+  await writeFile(join(runnerDir, 'identity.json'), JSON.stringify({ machineId: 'local', address: runnerURL }), { mode: 0o600 });
+  await writeFile(join(resources, 'bin/lgtm-runner'), `#!/usr/bin/env node
 const fs = require('node:fs');
 if (process.argv[2] === 'end-agents') process.exit(0);
 fs.writeSync(2, '{"msg":"client_starting"}\\n');
@@ -292,7 +292,7 @@ test('an unavailable key store or unreadable password never resets a saved insta
 
 test('failed enrollment rolls back the server and hosting without leaking diagnostics', async t => {
   const f = await fixture(t);
-  await writeFile(join(f.settings.resources, 'bin/lgtm-client'), '#!/bin/sh\necho private_fixture >&2\nexit 9\n');
+  await writeFile(join(f.settings.resources, 'bin/lgtm-runner'), '#!/bin/sh\necho private_fixture >&2\nexit 9\n');
   await assert.rejects(f.start(), error => /enroll/i.test(error.message) && !error.message.includes('private_fixture'));
   assert.deepEqual(await f.log(), ['server', 'signed in', 'token', 'server stopped']);
   assert.deepEqual((await f.auth()).sort(), ['issue 1', 'issue 2', 'revoke 1', 'revoke 2']);
@@ -399,7 +399,7 @@ async function windowsFixture(t) {
   await writeFile(join(resources, 'worker/rootfs.tar'), 'fixture');
   await writeFile(join(resources, 'worker/rootfs.tar.sha256'), 'fixture');
   await writeFile(join(resources,'bin/lgtm-server.exe'),server.replace("id:'local'", "id:'00000000-0000-7000-8000-000000000007'"), {mode:0o700});
-  await writeFile(join(resources,'bin/lgtm-client.exe'),worker,{mode:0o700});
+  await writeFile(join(resources,'bin/lgtm-runner.exe'),worker,{mode:0o700});
   const prompts = [];
   const start = (choice, extra) => f.start({ platform: 'win32', promptWorker: async options => {
     prompts.push(options);

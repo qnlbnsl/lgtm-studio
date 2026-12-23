@@ -1,11 +1,11 @@
-// Package clientupdate defines the signed authorization for a managed client update.
-package clientupdate
+// Package runnerupdate defines the signed authorization for a managed client update.
+package runnerupdate
 
 import "encoding/binary"
 
 func ValidArtifact(name string) bool {
 	switch name {
-	case "lgtm-client-darwin-arm64", "lgtm-client-linux-amd64", "lgtm-client-linux-arm64":
+	case "lgtm-runner-darwin-arm64", "lgtm-runner-linux-amd64", "lgtm-runner-linux-arm64":
 		return true
 	}
 	return false

@@ -41,7 +41,7 @@ func newTestManager(t *testing.T, state string) *Manager {
 		StateDir: state, Helper: helper, ClientWait: time.Minute,
 		Env: []string{
 			"SHELL=/bin/sh", "HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"),
-			"LGTM_CLIENT_SECRET=hidden", "TERM=dumb", "PS1=$ ", "TERMINAL_TEST_HELPER=" + helper,
+			"LGTM_RUNNER_SECRET=hidden", "TERM=dumb", "PS1=$ ", "TERMINAL_TEST_HELPER=" + helper,
 		},
 	})
 }
@@ -156,7 +156,7 @@ func TestShellRunsInAPseudoTerminal(t *testing.T) {
 		t.Fatalf("a new terminal starts at %d", attachment.Oldest)
 	}
 	out := read(attachment)
-	if err := attachment.Write([]byte(`printf 'T=%s C=%s L=%s Z=%s\n' "$TERM" "$COLORTERM" "${LGTM_CLIENT_SECRET-none}" "$0"; stty size; pwd` + "\n")); err != nil {
+	if err := attachment.Write([]byte(`printf 'T=%s C=%s L=%s Z=%s\n' "$TERM" "$COLORTERM" "${LGTM_RUNNER_SECRET-none}" "$0"; stty size; pwd` + "\n")); err != nil {
 		t.Fatal(err)
 	}
 	seen := out.until(t, "T=xterm-256color C=truecolor L=none Z=-sh")

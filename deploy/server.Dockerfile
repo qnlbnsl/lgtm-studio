@@ -10,9 +10,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # The pinned Actions runner of each platform that the server hands out, from the release archives
-# that deploy/act.sha256 pins for deploy/install-client.sh too (issue 1661).
+# that deploy/act.sha256 pins for deploy/install-runner.sh too (issue 1661).
 COPY deploy/act.sha256 deploy/act.sha256
-RUN mkdir -p /out/client /tmp/act && cd /tmp/act && \
+RUN mkdir -p /out/runner /tmp/act && cd /tmp/act && \
     fetch() { \
         for attempt in 1 2 3; do \
             echo "Downloading $1 (attempt $attempt)" && \
@@ -25,8 +25,8 @@ RUN mkdir -p /out/client /tmp/act && cd /tmp/act && \
         mkdir -p "${path%/*}" && \
         fetch "$path" && \
         printf '%s\n' "$pin" | sha256sum -c - && \
-        tar -xzOf "$path" act >"/out/client/lgtm-act-${pair#*:}" && \
-        chmod 0755 "/out/client/lgtm-act-${pair#*:}" || exit 1; \
+        tar -xzOf "$path" act >"/out/runner/lgtm-act-${pair#*:}" && \
+        chmod 0755 "/out/runner/lgtm-act-${pair#*:}" || exit 1; \
     done && rm -rf /tmp/act
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
@@ -38,14 +38,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     for platform in linux/amd64 linux/arm64 darwin/arm64; do \
         CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false \
             -ldflags="-s -w -X main.version=0.0.0-${LGTM_BUILD_REVISION}" \
-            -o /out/client/lgtm-client-${platform%/*}-${platform#*/} ./src/runner/cmd/lgtm-client || exit 1; \
+            -o /out/runner/lgtm-runner-${platform%/*}-${platform#*/} ./src/runner/cmd/lgtm-runner || exit 1; \
     done && \
-    cp deploy/install-client.sh deploy/lgtm-client.service deploy/dev.lgtmstudio.client.plist /out/client/
+    cp deploy/install-runner.sh deploy/lgtm-runner.service deploy/dev.lgtmstudio.runner.plist /out/runner/
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 COPY --from=build /out/lgtm-server /usr/local/bin/lgtm-server
-COPY --from=build /out/client/ /usr/local/share/lgtm-client/
-ENV LGTM_CLIENT_DOWNLOADS=/usr/local/share/lgtm-client
+COPY --from=build /out/runner/ /usr/local/share/lgtm-runner/
+ENV LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner
 USER 10001:10001
 # Running the image with no arguments starts the server.
 ENTRYPOINT ["/usr/local/bin/lgtm-server"]

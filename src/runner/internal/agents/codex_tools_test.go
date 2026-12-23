@@ -97,7 +97,7 @@ func codexOpen(steering bool) acpScript {
 func TestCodexToolsSessionOptions(t *testing.T) {
 	t.Parallel()
 	const ticket = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	tools := &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket}
+	tools := &acpToolServer{Command: "/opt/lgtm-runner", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket}
 	encode := func(s *acpSession) string {
 		t.Helper()
 		data, err := json.Marshal(s.sessionParams("/work"))
@@ -132,7 +132,7 @@ func TestCodexToolsSessionOptions(t *testing.T) {
 			config = rest
 		}
 	}
-	wantConfig := `{"mcp_servers":{"lgtm":{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-client",` +
+	wantConfig := `{"mcp_servers":{"lgtm":{"args":["tools","/state/runner/tools.sock"],"command":"/opt/lgtm-runner",` +
 		`"env":{"LGTM_TOOLS_TICKET":"` + ticket + `"},"tool_timeout_sec":720}},"notify":[],"project_doc_max_bytes":0}`
 	if config != wantConfig {
 		t.Fatalf("the Codex adapter's configuration is %s, want %s", config, wantConfig)

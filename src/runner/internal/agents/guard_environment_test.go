@@ -17,7 +17,7 @@ func TestGuardEnvironmentOfAgents(t *testing.T) {
 		"PATH=/usr/bin:/bin", "HOME=/home/owner",
 		"XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
 		"OPENAI_API_KEY=secret", "CLAUDE_CONFIG_DIR=/elsewhere", "CODEX_HOME=/elsewhere",
-		"LGTM_CLIENT_STATE_DIR=/state", "UNDECLARED=x",
+		"LGTM_RUNNER_STATE_DIR=/state", "UNDECLARED=x",
 	}, AgentEnvironment([]string{
 		"SSH_AUTH_SOCK=/run/user/1000/ssh-agent.socket", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
 		"ANTHROPIC_API_KEY=secret", "DISABLE_AUTOUPDATER=0",
@@ -48,7 +48,7 @@ func TestGuardEnvironmentOfAgents(t *testing.T) {
 		for _, entry := range first {
 			name, _, _ := strings.Cut(entry, "=")
 			if strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "OPENAI_") || name == "CLAUDE_CONFIG_DIR" ||
-				name == "CODEX_HOME" || name == "LGTM_CLIENT_STATE_DIR" || name == "UNDECLARED" || entry == "DISABLE_AUTOUPDATER=0" {
+				name == "CODEX_HOME" || name == "LGTM_RUNNER_STATE_DIR" || name == "UNDECLARED" || entry == "DISABLE_AUTOUPDATER=0" {
 				t.Errorf("harness %q: the environment carries %q", launch.Harness, name)
 			}
 		}

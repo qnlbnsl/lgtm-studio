@@ -78,7 +78,7 @@ jobs:
             bash scripts/release/build.sh "$VERSION" "$target" "$RUNNER_TEMP/payload/$target"
           done
           cd "$RUNNER_TEMP/payload"
-          tar -cf ../payload.tar web editor editor-provenance client-downloads "${targets[@]}"
+          tar -cf ../payload.tar web editor editor-provenance runner-downloads "${targets[@]}"
           echo "digest=$(sha256sum ../payload.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Export the Windows worker with the Linux desktop client
         id: worker

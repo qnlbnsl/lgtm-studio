@@ -67,7 +67,7 @@ machine, so commit the workflow files before testing them there.
 | Workflow | What it checks |
 | --- | --- |
 | [Go formatting and vet](../.github/workflows/go-quality.yml) | It checks Go formatting and vet diagnostics across the module. It also vets the client for macOS from the same machine. |
-| [Client tests](../.github/workflows/client-tests.yml) | It runs the Go client test pool with the race detector. The `packages` input can select one package pattern. |
+| [Client tests](../.github/workflows/runner-tests.yml) | It runs the Go client test pool with the race detector. The `packages` input can select one package pattern. |
 | [Server tests](../.github/workflows/server-tests.yml) | It runs the Go server test pool with the race detector and a disposable PostgreSQL instance. |
 | [Protocol contracts](../.github/workflows/contracts.yml) | It lints the Protocol Buffers, regenerates the bindings, runs the contract tests, and checks that generation leaves the bindings clean. |
 | [Website checks and build](../.github/workflows/website.yml) | It checks the website and mock server types, verifies the text catalog, and uploads the built website. |
@@ -139,7 +139,7 @@ deploy/stack-service.sh client
   starts the service. Use it to recover the matching stack files after a loss.
   See [Recover when saved history has rolled back](#recover-when-saved-history-has-rolled-back)
   if machines have connected since the backup was taken.
-- **client**: It runs `deploy/install-client.sh` against the everyday stack,
+- **client**: It runs `deploy/install-runner.sh` against the everyday stack,
   with any arguments you add. Run it again to update the client. An update
   keeps the client's state folder, its machine key, its repositories and its
   settings.
@@ -164,7 +164,7 @@ stop and remove the service; it keeps the data. To reach the everyday stack
 from another computer, forward the ports 8790 and 8791 as described in
 [Reach the stack from another computer](#reach-the-stack-from-another-computer).
 On macOS, only the client runs, as the launch agent that
-`deploy/install-client.sh` installs.
+`deploy/install-runner.sh` installs.
 
 ## Start only PostgreSQL and OpenBao
 
@@ -359,12 +359,12 @@ Import `web-root.crt` and choose to trust it to identify websites.
 
 ## Installing the client
 
-Run `deploy/install-client.sh` from the repository root with the stack
+Run `deploy/install-runner.sh` from the repository root with the stack
 running on this computer. Use one account per computer.
 Run the installer as the user who runs the coding agents. The installer refuses
 to start while another install or removal for the same user holds the lock.
 If an interrupted installer left the lock behind, confirm that no installer
-is running and remove the empty directory `$HOME/.lgtm-client-install.lock`.
+is running and remove the empty directory `$HOME/.lgtm-runner-install.lock`.
 The installation paths must use directories owned by you or root and protected
 from writes by other users. A root-owned sticky directory such as `/tmp` may
 be an ancestor of a protected directory. Use the physical paths of directories
@@ -378,9 +378,9 @@ The installer builds the client from this checkout. After a fresh install,
 approve the waiting machine on the Machines page. The page shows when the
 client comes online.
 
-The program is installed at `$HOME/.local/bin/lgtm-client`. The state folder
-defaults to `$HOME/.local/state/lgtm-client`. To use another folder, set
-`LGTM_CLIENT_STATE_DIR` to an absolute path on the first install.
+The program is installed at `$HOME/.local/bin/lgtm-runner`. The state folder
+defaults to `$HOME/.local/state/lgtm-runner`. To use another folder, set
+`LGTM_RUNNER_STATE_DIR` to an absolute path on the first install.
 A later install uses the folder recorded in the installed service.
 The client creates `~/studio-test` for working checkouts in the home folder of the user running the client. An earlier install whose
 `~/lgtm/repositories` folder exists keeps that folder. To use another location, pass `--repositories-folder PATH`
@@ -594,7 +594,7 @@ Its machine may show as offline until the compatible client reconnects.
    tag. Wait for `phase server done` and `phase web done`. Verify the reported
    address, the original signed-in session, and that `GetServer` advertises
    `lgtm.v1.ProjectService` at website contract revision 1.
-6. Run the candidate checkout's `deploy/install-client.sh` as each installed
+6. Run the candidate checkout's `deploy/install-runner.sh` as each installed
    service user. The installer reuses the state directory recorded in the
    service and restarts the client. On the Machines page, verify that the
    original approved machine comes back online.
@@ -632,15 +632,15 @@ and credentials private throughout recovery.
 ### Linux service and logs
 
 The systemd user unit is installed at
-`$HOME/.config/systemd/user/lgtm-client.service` by default.
+`$HOME/.config/systemd/user/lgtm-runner.service` by default.
 If `XDG_CONFIG_HOME` is set to an absolute path, the unit is installed under
-that directory at `systemd/user/lgtm-client.service`. The installer ignores a
+that directory at `systemd/user/lgtm-runner.service`. The installer ignores a
 relative value, as the Base Directory Specification of the X Desktop Group (XDG) asks.
-Read the client's output with `journalctl --user -u lgtm-client.service`.
+Read the client's output with `journalctl --user -u lgtm-runner.service`.
 
 If the client refuses an unsafe `client.db`, it exits with status 78 and
 systemd leaves it stopped. Repair the file as described in the journal, then
-run `systemctl --user start lgtm-client.service`.
+run `systemctl --user start lgtm-runner.service`.
 
 The unit sets `KillMode=process`, so a stop or a restart of the service ends
 only the client. The agents' keepers keep running, and the next client
@@ -658,16 +658,16 @@ enable lingering, even though the client is installed.
 ### macOS launch agent and logs
 
 The launch agent is installed at
-`$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist`.
+`$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist`.
 The agent starts the client when its user logs in.
-Read the client's output in `$HOME/Library/Logs/lgtm-client.log`.
+Read the client's output in `$HOME/Library/Logs/lgtm-runner.log`.
 
 The launch agent sets `AbandonProcessGroup`, so a stop of the client leaves
 the agents' keepers running, and the next client attaches to them.
 
 ### Remove the client or join again
 
-Run `deploy/install-client.sh --remove` to stop the client and remove its
+Run `deploy/install-runner.sh --remove` to stop the client and remove its
 program and service. This command keeps the state folder.
 The removal ends every agent of this machine. It stops the client first,
 and then ends the agents with the installed program's role `end-agents`.
@@ -678,13 +678,13 @@ the service by itself ends no agent.
 Join again if the machine was removed on the Machines page, the published
 port changed, or a previous join did not finish.
 
-1. Run `deploy/install-client.sh --remove`.
+1. Run `deploy/install-runner.sh --remove`.
 2. Remove the old machine on the Machines page if it is still listed.
 3. Move the state folder aside by hand. Keep the moved folder's private
    permissions until you delete it, because it contains the machine's
    private key.
-4. Run `deploy/install-client.sh` again. If you used a custom state folder,
-   set `LGTM_CLIENT_STATE_DIR` again when you install.
+4. Run `deploy/install-runner.sh` again. If you used a custom state folder,
+   set `LGTM_RUNNER_STATE_DIR` again when you install.
 
 ### Join token access
 
@@ -865,7 +865,7 @@ This command does not configure the client or the desktop.
 Run the test client binary in the foreground on its own machine:
 
 ```sh
-lgtm-client run \
+lgtm-runner run \
   --debug='<collector-host>:<port>' \
   --debug-pin='sha256/<certificate-fingerprint>' \
   --debug-credential-file='<private-client-credential-file>' \

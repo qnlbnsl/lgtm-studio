@@ -9,7 +9,7 @@ cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
 compose_file=deploy/compose.yaml
 up_file=deploy/up.sh
-client_package=./src/runner/cmd/lgtm-client
+client_package=./src/runner/cmd/lgtm-runner
 mutation_hook=deploy/test/mutate-feed-lock.sh
 
 fail() {
@@ -215,12 +215,12 @@ web_session() {
 
 machines() {
     [[ -f go.mod ]] || fail "The root Go module is missing."
-    [[ -d $client_package ]] || fail "The lgtm-client command package is missing."
+    [[ -d $client_package ]] || fail "The lgtm-runner command package is missing."
     need go
     web_session
-    go build -o "$scratch/lgtm-client" "$client_package" >"$scratch/build.log" 2>&1 ||
-        fail "The lgtm-client command did not build."
-    client_bin=$scratch/lgtm-client
+    go build -o "$scratch/lgtm-runner" "$client_package" >"$scratch/build.log" 2>&1 ||
+        fail "The lgtm-runner command did not build."
+    client_bin=$scratch/lgtm-runner
 }
 
 new_token() {
@@ -238,14 +238,14 @@ client_join() {
     local pid deadline=$((SECONDS + 15))
     local -a fixture_env
     source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$1/lgtm-client" || exit 1
+    s5_client_environment "$1/lgtm-runner" || exit 1
     env -i "${fixture_env[@]}" "$client_bin" join "$web_url" "$token" >"$scratch/join.log" 2>&1 &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         if ((SECONDS >= deadline)); then
             kill -KILL "$pid" 2>/dev/null || :
             wait "$pid" 2>/dev/null || :
-            fail "lgtm-client join did not finish within 15 seconds."
+            fail "lgtm-runner join did not finish within 15 seconds."
         fi
         pause
     done
@@ -255,7 +255,7 @@ client_join() {
 start_client() {
     local -a fixture_env
     source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-client" || exit 1
+    s5_client_environment "$state_home/lgtm-runner" || exit 1
     env -i "${fixture_env[@]}" "$client_bin" run >"$scratch/client.log" 2>&1 &
     client_pid=$!
 }
@@ -317,7 +317,7 @@ watch_join() {
     s5_smoke_git_dir >/dev/null || fail 'The smoke check requires a trusted Git-only directory.'
     new_token
     open_watch || fail "WatchClients did not send its initial machine list."
-    client_join "$state_home" || fail "lgtm-client join refused a fresh token."
+    client_join "$state_home" || fail "lgtm-runner join refused a fresh token."
     wait_saved 15 "$waiting and .tokenId == \$token" --arg token "$token_id" ||
         fail "The open WatchClients stream did not announce the joined machine as waiting for approval."
     machine_id=$(jq -er '.id | strings | select(length > 0)' <<< "$record" 2>/dev/null) ||
@@ -363,10 +363,10 @@ log_has() {
 
 refused_join() {
     if client_join "$1"; then
-        fail "lgtm-client joined with a $2 token."
+        fail "lgtm-runner joined with a $2 token."
     fi
     log_has "$scratch/join.log" join_refused "token_$2" ||
-        fail "lgtm-client did not report that the join token was $2."
+        fail "lgtm-runner did not report that the join token was $2."
 }
 
 wait_refusal() {
@@ -571,7 +571,7 @@ check_c10() {
     stop_client
     wait_saved 30 ".id == \$id and $offline" --arg id "$machine_id" ||
         fail "The second fixture did not go offline before its saved server key changed."
-    identity=$state_home/lgtm-client/identity.json
+    identity=$state_home/lgtm-runner/identity.json
     [[ -f $identity ]] || fail "The enrolled fixture has no identity.json with a saved server key."
     replacement=$(jq -ce '
         select((.clientPublicKey | type == "string" and length > 0) and

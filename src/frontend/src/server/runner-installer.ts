@@ -6,7 +6,7 @@ import { SAMPLE } from './address';
 // The owner decided on 2026-12-06 that a server on the local network over plain HTTP is a normal
 // way to host, so every address and scheme gets the line (issue 1950).
 
-const scriptPath = '/install/lgtm-client.sh';
+const scriptPath = '/install/lgtm-runner.sh';
 /** How long the dialog waits for the installer before it shows the build from a checkout. */
 export const probeLimit = 5000;
 
@@ -82,7 +82,7 @@ export function enrollmentCommand(address: string, digest: string, platform?: Cl
       'ca=$(mktemp "$f.XXXXXXXX")',
       `printf "%b" "${tls.certificatePem.replace(/\r?\n/g, '\\n')}" >"$ca"`,
     ] : []),
-    `curl -qfsS --globoff${tls ? ' --proto =https' + trust : ''} --max-time 60 -o "$f" "$1/install/${digest}/lgtm-client.sh"`,
+    `curl -qfsS --globoff${tls ? ' --proto =https' + trust : ''} --max-time 60 -o "$f" "$1/install/${digest}/lgtm-runner.sh"`,
     'if command -v sha256sum >/dev/null; then h=$(sha256sum <"$f"); else h=$(shasum -a 256 <"$f"); fi',
     `[ "\${h%% *}" = "${digest}" ] || { echo "Installer checksum mismatch." >&2; exit 1; }`,
     `bash "$f" --server "$1" --enroll${platform ? ' --platform ' + platform : ''}${trust}`,

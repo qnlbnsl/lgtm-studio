@@ -245,7 +245,7 @@ func TestWindowsJoinAndReconnect(t *testing.T) {
 	}
 	dir, err := config.StateDir(getenv)
 	check(t, err)
-	if dir != filepath.Join(local, "LGTM Studio", "client") {
+	if dir != filepath.Join(local, "LGTM Studio", "runner") {
 		t.Fatal("unexpected Windows state directory")
 	}
 	if _, err := config.StateDir(func(name string) string {

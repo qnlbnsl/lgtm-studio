@@ -37,7 +37,7 @@ It skips Corepack dispatchers and probes executables outside the checkout.
 When no installation matches, it asks the [toolset installer](../toolsets/README.md)
 for a matching release. It reports any tools that remain missing together,
 including the locations checked and the reason an installation could not finish.
-Set `LGTM_CLIENT_INSTALL_TOOLS=0` in the client's environment to use only
+Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the client's environment to use only
 existing installations.
 
 The server checks the machine's reported versions against a suite's minimums before dispatch.

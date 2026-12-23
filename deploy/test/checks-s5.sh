@@ -562,7 +562,7 @@ s5_client_environment() {
         "HOME=$area/home" "XDG_CONFIG_HOME=$area/config"
         "CLAUDE_CONFIG_DIR=$area/config/claude" "CODEX_HOME=$area/config/codex"
         "TMPDIR=$area/tmp" "PATH=$tool_path" "LC_ALL=C" "GIT_CONFIG_NOSYSTEM=1"
-        "LGTM_CLIENT_STATE_DIR=$state"
+        "LGTM_RUNNER_STATE_DIR=$state"
     )
 }
 

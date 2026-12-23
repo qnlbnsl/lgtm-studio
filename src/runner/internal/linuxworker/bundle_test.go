@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const fixtureClientName = "usr/local/bin/lgtm-client"
+const fixtureClientName = "usr/local/bin/lgtm-runner"
 
 func bundleFixture(t *testing.T, entries ...tar.Header) []byte {
 	t.Helper()
@@ -90,7 +90,7 @@ func TestBundledClientRefusesUntrustedEntries(t *testing.T) {
 		"directory":         bundleFixture(t, tar.Header{Name: fixtureClientName + "/", Typeflag: tar.TypeDir, Mode: 0o755}),
 		"fifo":              bundleFixture(t, tar.Header{Name: fixtureClientName, Typeflag: tar.TypeFifo, Mode: 0o755}),
 	}
-	for _, name := range []string{"/" + fixtureClientName, "./" + fixtureClientName, "usr/../" + fixtureClientName, "usr//local/bin/lgtm-client", `usr\local\bin\lgtm-client`} {
+	for _, name := range []string{"/" + fixtureClientName, "./" + fixtureClientName, "usr/../" + fixtureClientName, "usr//local/bin/lgtm-runner", `usr\local\bin\lgtm-runner`} {
 		alias := good
 		alias.Name = name
 		cases[name] = bundleFixture(t, good, alias)

@@ -1,7 +1,7 @@
-// Package clientinstall hands out the client installer and the client programs that the server's
+// Package runnerinstall hands out the client installer and the client programs that the server's
 // image carries, so that a machine without a checkout of the repository can install the client
 // (issue 1661). The files hold no secret, so they are served without a sign-in.
-package clientinstall
+package runnerinstall
 
 import (
 	"bytes"
@@ -26,21 +26,21 @@ import (
 const Prefix = "/install/"
 
 // ScriptName is the installer's name on the server. The website's command fetches it.
-const ScriptName = "lgtm-client.sh"
+const ScriptName = "lgtm-runner.sh"
 
-// ScriptSource is the installer's file in the folder, a copy of deploy/install-client.sh.
-const ScriptSource = "install-client.sh"
+// ScriptSource is the installer's file in the folder, a copy of deploy/install-runner.sh.
+const ScriptSource = "install-runner.sh"
 
 // Programs names the client program of each platform that the server hands out. The installer
-// asks for lgtm-client-<system>-<processor>.
-var Programs = []string{"lgtm-client-darwin-arm64", "lgtm-client-linux-amd64", "lgtm-client-linux-arm64"}
+// asks for lgtm-runner-<system>-<processor>.
+var Programs = []string{"lgtm-runner-darwin-arm64", "lgtm-runner-linux-amd64", "lgtm-runner-linux-arm64"}
 
-// Runners names the pinned Actions runner of each platform, which the image fetched with the pins of
+// ActRunners names the pinned Actions runner of each platform, which the image fetched with the pins of
 // deploy/act.sha256. The installer asks for lgtm-act-<system>-<processor>.
-var Runners = []string{"lgtm-act-darwin-arm64", "lgtm-act-linux-amd64", "lgtm-act-linux-arm64"}
+var ActRunners = []string{"lgtm-act-darwin-arm64", "lgtm-act-linux-amd64", "lgtm-act-linux-arm64"}
 
 // Templates names the service files that the installer fills in, as in a checkout's deploy folder.
-var Templates = []string{"dev.lgtmstudio.client.plist", "lgtm-client.service"}
+var Templates = []string{"dev.lgtmstudio.runner.plist", "lgtm-runner.service"}
 
 // marker is the one line of the installer that the server replaces with the checksums of the
 // files it hands out. A copy in a checkout keeps it empty.
@@ -73,13 +73,13 @@ var errLink = errors.New("a symbolic link")
 // without its marker line, stops the start.
 func Load(folder string, log *slog.Logger) (*Installer, error) {
 	incomplete := func(name string) error {
-		return fmt.Errorf("LGTM_CLIENT_DOWNLOADS names a folder without a complete client installer: %s is missing or unreadable.", name)
+		return fmt.Errorf("LGTM_RUNNER_DOWNLOADS names a folder without a complete client installer: %s is missing or unreadable.", name)
 	}
 	skipped := false
 	skip := func(name string) {
 		skipped = true
 		if log != nil {
-			log.Warn("client_download_link", "message", "A file of LGTM_CLIENT_DOWNLOADS is a symbolic link and is not served.", "file", name)
+			log.Warn("client_download_link", "message", "A file of LGTM_RUNNER_DOWNLOADS is a symbolic link and is not served.", "file", name)
 		}
 	}
 	installer := &Installer{files: make(map[string]served)}
@@ -90,7 +90,7 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 		}
 		return nil, err
 	}
-	names := append(append(append([]string(nil), Programs...), Runners...), Templates...)
+	names := append(append(append([]string(nil), Programs...), ActRunners...), Templates...)
 	for _, name := range names {
 		file, err := openSnapshot(filepath.Join(folder, name))
 		if errors.Is(err, errLink) {
@@ -122,7 +122,7 @@ func Load(folder string, log *slog.Logger) (*Installer, error) {
 		return failed(incomplete(ScriptSource))
 	}
 	if bytes.Count(script, []byte(marker)) != 1 || !bytes.HasPrefix(script, []byte("#!")) {
-		return failed(errors.New("LGTM_CLIENT_DOWNLOADS holds an install-client.sh without its one line for the checksums."))
+		return failed(errors.New("LGTM_RUNNER_DOWNLOADS holds an install-runner.sh without its one line for the checksums."))
 	}
 	present := make([]string, 0, len(installer.files))
 	for name := range installer.files {

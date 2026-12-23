@@ -107,9 +107,9 @@ type tools struct {
 func buildTools(t *testing.T, root string) tools {
 	t.Helper()
 	dir := t.TempDir()
-	built := tools{helper: filepath.Join(dir, "lgtm-client"), standIn: filepath.Join(dir, "stand-in")}
+	built := tools{helper: filepath.Join(dir, "lgtm-runner"), standIn: filepath.Join(dir, "stand-in")}
 	for _, target := range []struct{ output, source string }{
-		{built.helper, "./src/runner/cmd/lgtm-client"}, {built.standIn, "./src/linktest/testdata/stand-in"},
+		{built.helper, "./src/runner/cmd/lgtm-runner"}, {built.standIn, "./src/linktest/testdata/stand-in"},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", target.output, target.source)

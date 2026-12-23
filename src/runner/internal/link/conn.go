@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	updateproof "github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
+	updateproof "github.com/qnlbnsl/lgtm-studio/src/contracts/runnerupdate"
 	acpregistry "github.com/qnlbnsl/lgtm-studio/third_party/acp_registry"
 
 	"connectrpc.com/connect"

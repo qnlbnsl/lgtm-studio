@@ -290,7 +290,7 @@ func TestSeatbeltConfinesAShell(t *testing.T) {
 	t.Parallel()
 	root := seatbeltRoot(t)
 	home := filepath.Join(root, "home")
-	state := filepath.Join(home, ".local", "state", "lgtm-client")
+	state := filepath.Join(home, ".local", "state", "lgtm-runner")
 	main := filepath.Join(home, "lgtm", "repositories", "app")
 	worktree := filepath.Join(home, "lgtm", "repositories", "worktrees", "agent-1")
 	git := filepath.Join(main, ".git")
@@ -372,7 +372,7 @@ func TestSeatbeltConfinesAShell(t *testing.T) {
 func seatbeltProbeOptions(t *testing.T) ProbeOptions {
 	t.Helper()
 	home := filepath.Join(seatbeltRoot(t), "home")
-	state := filepath.Join(home, ".local", "state", "lgtm-client")
+	state := filepath.Join(home, ".local", "state", "lgtm-runner")
 	mustMkdir(t, state)
 	self, err := os.Executable()
 	if err != nil {

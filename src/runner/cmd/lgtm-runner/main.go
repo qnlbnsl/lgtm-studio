@@ -1,4 +1,4 @@
-// Command lgtm-client is the program that runs on each machine.
+// Command lgtm-runner is the program that runs on each machine.
 package main
 
 import (
@@ -82,7 +82,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			// The removal of the client ends every agent of the machine first.
 			dir, err := config.StateDir(os.Getenv)
 			if err != nil {
-				fmt.Fprintln(stderr, "Set LGTM_CLIENT_STATE_DIR to an absolute state folder path.")
+				fmt.Fprintln(stderr, "Set LGTM_RUNNER_STATE_DIR to an absolute state folder path.")
 				return 1
 			}
 			if agents.EndAgentsMain(dir) != 0 {
@@ -104,7 +104,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		}
 		if args[0] == "run" && args[1] == WaitForJoinFlag {
 			// The installed service starts before the join of a new machine: the client leaves the
-			// state folder to lgtm-client join and starts once the machine is enrolled (issue 1661).
+			// state folder to lgtm-runner join and starts once the machine is enrolled (issue 1661).
 			if !app.WaitForJoin(ctx, opts) {
 				return 0
 			}
@@ -142,7 +142,7 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			}
 		}
 	}
-	fmt.Fprintln(stderr, "Usage: lgtm-client {join|run|version}")
+	fmt.Fprintln(stderr, "Usage: lgtm-runner {join|run|version}")
 	return 2
 }
 

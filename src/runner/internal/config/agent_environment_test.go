@@ -42,7 +42,7 @@ func TestAgentEnvironmentSetting(t *testing.T) {
 func TestAgentEnvironmentRefusals(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
-		"PATH", "HOME", "LGTM_TOOLS_SECRET", "LGTM_CLIENT_STATE_DIR",
+		"PATH", "HOME", "LGTM_TOOLS_SECRET", "LGTM_RUNNER_STATE_DIR",
 		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
 	} {
 		_, err := LoadSettings(writeSettings(t, `{"version":1,"agent_environment":{"SSH_AUTH_SOCK":"/s","`+name+`":"x"}}`), "/home/u")

@@ -48,12 +48,12 @@ func buildSprint5AppTools(t *testing.T) *sprint5AppTools {
 	if err != nil {
 		t.Fatal("could not resolve the tool folder")
 	}
-	tools := &sprint5AppTools{helper: filepath.Join(root, "lgtm-client"), agent: filepath.Join(root, "scripted-agent"),
+	tools := &sprint5AppTools{helper: filepath.Join(root, "lgtm-runner"), agent: filepath.Join(root, "scripted-agent"),
 		scripts: filepath.Join(root, "scripts")}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	for _, target := range []struct{ path, pkg string }{
-		{tools.agent, "../../runnertest/testdata/scripted-agent"}, {tools.helper, "../../cmd/lgtm-client"},
+		{tools.agent, "../../runnertest/testdata/scripted-agent"}, {tools.helper, "../../cmd/lgtm-runner"},
 	} {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off")

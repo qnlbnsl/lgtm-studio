@@ -83,13 +83,13 @@ while (($#)); do
     shift
 done
 FAKE
-    cat >"$work/repo/deploy/install-client.sh.fake" <<'FAKE' || return 1
+    cat >"$work/repo/deploy/install-runner.sh.fake" <<'FAKE' || return 1
 #!/usr/bin/env bash
 printf 'installer %s project=%s\n' "$*" "${COMPOSE_PROJECT_NAME:-}" >>"$FAKE_LOG"
 exit "${FAKE_INSTALLER_STATUS:-0}"
 FAKE
     chmod 0755 -- "$work/bin/systemctl" "$work/bin/loginctl" "$work/bin/docker" "$work/bin/curl" \
-        "$work/bin/go" "$work/repo/deploy/install-client.sh.fake"
+        "$work/bin/go" "$work/repo/deploy/install-runner.sh.fake"
 }
 
 # A fresh scratch home for each case. The stack's copy uses the fake installer, and the
@@ -100,7 +100,7 @@ fresh() {
     export HOME=$case_dir/home XDG_CONFIG_HOME=$case_dir/config FAKE_STATE=$case_dir/state
     export FAKE_LOG=$case_dir/log LGTM_STACK_NAME=lgtm-s10-proof LGTM_STACK_HOME=$case_dir/stack
     export PATH=$work/bin:/usr/bin:/bin
-    unset XDG_STATE_HOME COMPOSE_FILE LGTM_CLIENT_STATE_DIR
+    unset XDG_STATE_HOME COMPOSE_FILE LGTM_RUNNER_STATE_DIR
     : >"$FAKE_LOG"
     stack_dir=$LGTM_STACK_HOME
     units=$XDG_CONFIG_HOME/systemd/user
@@ -122,8 +122,8 @@ installed_stack() {
 installed_client_unit() {
     local address=${1:-http://127.0.0.1:18790}
     mkdir -p -- "$units" "$case_dir/client" &&
-        printf '[Service]\nEnvironment=LGTM_CLIENT_STATE_DIR=%s\n' "$case_dir/client" \
-            >"$units/lgtm-client.service" &&
+        printf '[Service]\nEnvironment=LGTM_RUNNER_STATE_DIR=%s\n' "$case_dir/client" \
+            >"$units/lgtm-runner.service" &&
         jq -n --arg address "$address" '{version: 1, address: $address, machineId: "m"}' \
             >"$case_dir/client/identity.json"
 }
@@ -147,12 +147,12 @@ update_updates_the_client_after_the_stack() {
 
 update_leaves_a_managed_client_to_its_server() {
     installed_stack && installed_client_unit || return 1
-    local bin=$case_dir/client/lgtm-client unit=$units/lgtm-client.service
+    local bin=$case_dir/client/lgtm-runner unit=$units/lgtm-runner.service
     cp /bin/true "$bin" &&
-        printf 'Environment=LGTM_MANAGED_CLIENT=%s\nExecStart=%s run --wait-for-join\n' "$bin" "$bin" >>"$unit" &&
-        touch "$FAKE_STATE/active-lgtm-client.service" && stack update || return 1
+        printf 'Environment=LGTM_MANAGED_RUNNER=%s\nExecStart=%s run --wait-for-join\n' "$bin" "$bin" >>"$unit" &&
+        touch "$FAKE_STATE/active-lgtm-runner.service" && stack update || return 1
     grep -q 'server manages this client' <<<"$output" &&
-        ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-client' "$FAKE_LOG" || return 1
+        ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-runner' "$FAKE_LOG" || return 1
     # A stale marker on a different executable does not enable server management.
     sed -i 's|^ExecStart=.*|ExecStart=/other/client run --wait-for-join|' "$unit" &&
         stack update && grep -q '^installer' "$FAKE_LOG"
@@ -214,12 +214,12 @@ update_removes_an_installed_backup_timer() {
 # The installer runs joined, against the stand-ins, with its state in the scratch home. It is
 # the real installer, copied beside the client's unit template.
 installer() {
-    output=$(bash "$work/installer/deploy/install-client.sh" "$@" 2>&1)
+    output=$(bash "$work/installer/deploy/install-runner.sh" "$@" 2>&1)
 }
 
 joined_client() {
     fresh || return 1
-    client_state=$HOME/.local/state/lgtm-client
+    client_state=$HOME/.local/state/lgtm-runner
     mkdir -p -- "$client_state" && printf '{}\n' >"$client_state/identity.json" &&
         printf '{"version":1,"repositories_folder":"~/repos"}\n' >"$client_state/settings.json" || return 1
     # The pinned Actions runner is already installed, so the installer reuses it and downloads
@@ -255,7 +255,7 @@ installer_refuses_names_and_limits() {
     before=$(cat "$client_state/settings.json")
     for name in ANTHROPIC_API_KEY OPENAI_API_KEY CLAUDE_CONFIG_DIR CODEX_HOME LGTM_TOOLS_SECRET \
         1BAD BAD-NAME; do
-        output=$(env "$name=x" bash "$work/installer/deploy/install-client.sh" --agent-env "$name" 2>&1) &&
+        output=$(env "$name=x" bash "$work/installer/deploy/install-runner.sh" --agent-env "$name" 2>&1) &&
             return 1
         grep -Fq -- "$name" <<<"$output" || return 1
     done
@@ -290,9 +290,9 @@ setup() {
     write_fakes || return 1
     # The stack's copy runs the fake installer beside it.
     cp -- "$root/deploy/stack-service.sh" "$root/deploy/web-address.sh" "$root/deploy/lgtm-stack.service" "$work/repo/deploy/" &&
-        mv -- "$work/repo/deploy/install-client.sh.fake" "$work/repo/deploy/install-client.sh" || return 1
+        mv -- "$work/repo/deploy/install-runner.sh.fake" "$work/repo/deploy/install-runner.sh" || return 1
     mkdir -p -- "$work/installer/deploy" &&
-        cp -- "$root/deploy/install-client.sh" "$root/deploy/lgtm-client.service" "$root/deploy/act.sha256" \
+        cp -- "$root/deploy/install-runner.sh" "$root/deploy/lgtm-runner.service" "$root/deploy/act.sha256" \
             "$work/installer/deploy/"
 }
 

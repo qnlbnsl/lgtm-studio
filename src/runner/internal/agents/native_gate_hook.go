@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// The hook program: `lgtm-client hook <kind>`, which each hook of an interactive
+// The hook program: `lgtm-runner hook <kind>`, which each hook of an interactive
 // start runs (native_gate.go). It reads the hook's input from its standard input, sends it to the
 // agent's keeper over the socket, and prints the keeper's answer for the program. When the answer
 // holds messages, the hook program confirms that it printed them and ends after the keeper's next

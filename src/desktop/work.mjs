@@ -168,12 +168,12 @@ function summary(items) {
 }
 
 /** Describe the effects of Quit without changing any work. */
-export async function describeWork({ role, fetch, clientDir, workerId }) {
+export async function describeWork({ role, fetch, runnerDir, workerId }) {
   if (role === 'viewer') return 'The server and its clients will keep running.';
   const client = hasClient(role);
   const server = role !== 'client';
   const [id, status] = await Promise.all([
-    client && machineId(clientDir, workerId).catch(() => null),
+    client && machineId(runnerDir, workerId).catch(() => null),
     snapshot(fetch, AbortSignal.timeout(2000)),
   ]);
   const { machines, sessions, shells, runs, incomplete } = status;
@@ -214,7 +214,7 @@ export async function describeWork({ role, fetch, clientDir, workerId }) {
   if (local.length) lines.push('Work on this computer\n' + summary(local));
   if (coordinated.length) lines.push('Work that depends on this server\n' + summary(coordinated));
   if (client && !workerId) {
-    const pending = await localRecords(clientDir, known);
+    const pending = await localRecords(runnerDir, known);
     if (pending.length) lines.push('Local work that may still be running\n' + summary(pending));
   }
   if (incomplete || (client && !id)) lines.push('Studio could not check all running work. Other work may be interrupted.');
@@ -245,9 +245,9 @@ async function stop(fetch, signal, path, body) {
 }
 
 /** Only call after Quit is confirmed, while the client can still report its final status. */
-export async function stopLocalWork({ role, fetch, clientDir, workerId }) {
+export async function stopLocalWork({ role, fetch, runnerDir, workerId }) {
   if (!hasClient(role)) return;
-  const id = await machineId(clientDir, workerId);
+  const id = await machineId(runnerDir, workerId);
   const signal = AbortSignal.timeout(6000);
   const { sessions, runs, incomplete } = await snapshot(fetch, AbortSignal.timeout(2000), true);
   const localAgents = (sessions ?? []).filter(agent => agent.clientId === id);

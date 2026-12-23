@@ -41,7 +41,7 @@ server_image_context_is_allow_listed() {
     local actual
     actual=$(sed -E '/^[[:space:]]*(#|$)/d' "$web_root/$dockerfile.dockerignore") || return 1
     # The client and its installer are built and copied into the image (issue 1661).
-    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/internal/platform/**\n!src/internal/addonpkg/**\n!src/contracts/schemas/**\n!third_party/lgtm-studio-plugins/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/clientupdate/**\n!src/contracts/agentcapacity/**\n!src/contracts/commandrole/**\n!src/contracts/browsercommand/**\n!src/contracts/managedfiles/**\n!src/contracts/importdestination/**\n!src/contracts/importpaths/**\n!src/contracts/linkrevision/**\n!src/contracts/webaddress/**\n!src/runner/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-client.sh\n!deploy/lgtm-client.service\n!deploy/dev.lgtmstudio.client.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**\n!tools/ui-capture/embed.go\n!tools/ui-capture/studio.mjs\n!tools/ui-capture/lib/capture.js\n!tools/ui-capture/lib/compare-all.mjs\n!tools/ui-capture/lib/compare-local.mjs\n!tools/ui-capture/lib/png.mjs\n!tools/ui-capture/lib/regions.mjs' ]]
+    [[ $actual == $'*\n!go.mod\n!go.sum\n!src/server/**\n!src/internal/platform/**\n!src/internal/addonpkg/**\n!src/contracts/schemas/**\n!third_party/lgtm-studio-plugins/**\n!src/contracts/gen/go/**\n!src/contracts/registryhome/**\n!src/contracts/sessionbackup/**\n!src/contracts/runnerupdate/**\n!src/contracts/agentcapacity/**\n!src/contracts/commandrole/**\n!src/contracts/browsercommand/**\n!src/contracts/managedfiles/**\n!src/contracts/importdestination/**\n!src/contracts/importpaths/**\n!src/contracts/linkrevision/**\n!src/contracts/webaddress/**\n!src/runner/**\n!src/screening/**\n!src/debuglog/**\n!deploy/install-runner.sh\n!deploy/lgtm-runner.service\n!deploy/dev.lgtmstudio.runner.plist\n!deploy/act.sha256\n**/*_test.go\n!third_party/acp_registry/**\n!tools/ui-capture/embed.go\n!tools/ui-capture/studio.mjs\n!tools/ui-capture/lib/capture.js\n!tools/ui-capture/lib/compare-all.mjs\n!tools/ui-capture/lib/compare-local.mjs\n!tools/ui-capture/lib/png.mjs\n!tools/ui-capture/lib/regions.mjs' ]]
 }
 
 # The exact allow-list above protects the build from extra inputs. Independently
@@ -52,7 +52,7 @@ server_image_includes_dependencies() (
     local platform dir rule prefix included file
     local -a targets
     for platform in linux/amd64 linux/arm64 darwin/arm64; do
-        targets=(./src/runner/cmd/lgtm-client)
+        targets=(./src/runner/cmd/lgtm-runner)
         if [[ $platform == linux/amd64 ]]; then targets+=(./src/server/cmd/lgtm-server); fi
         GOOS=${platform%/*} GOARCH=${platform#*/} go list -buildvcs=false -deps \
             -f '{{if and .Module .Module.Main}}{{.Dir}}{{end}}' "${targets[@]}" >"$work/dependencies" || exit 1
@@ -135,15 +135,15 @@ server_image_leaves_out_state() {
 # The server program, and the client programs and installer files that the server hands out to
 # machines without a checkout (issue 1661).
 server_image_files=$'usr/local/bin/lgtm-server
-usr/local/share/lgtm-client/dev.lgtmstudio.client.plist
-usr/local/share/lgtm-client/install-client.sh
-usr/local/share/lgtm-client/lgtm-act-darwin-arm64
-usr/local/share/lgtm-client/lgtm-act-linux-amd64
-usr/local/share/lgtm-client/lgtm-act-linux-arm64
-usr/local/share/lgtm-client/lgtm-client-darwin-arm64
-usr/local/share/lgtm-client/lgtm-client-linux-amd64
-usr/local/share/lgtm-client/lgtm-client-linux-arm64
-usr/local/share/lgtm-client/lgtm-client.service'
+usr/local/share/lgtm-runner/dev.lgtmstudio.runner.plist
+usr/local/share/lgtm-runner/install-runner.sh
+usr/local/share/lgtm-runner/lgtm-act-darwin-arm64
+usr/local/share/lgtm-runner/lgtm-act-linux-amd64
+usr/local/share/lgtm-runner/lgtm-act-linux-arm64
+usr/local/share/lgtm-runner/lgtm-runner-darwin-arm64
+usr/local/share/lgtm-runner/lgtm-runner-linux-amd64
+usr/local/share/lgtm-runner/lgtm-runner-linux-arm64
+usr/local/share/lgtm-runner/lgtm-runner.service'
 
 server_image_adds_only_the_server_program() {
     ((built)) || return 1
@@ -193,7 +193,7 @@ server_image_runs_unprivileged() {
         jq -e '.[0].Config |
             .User == "10001:10001" and .Entrypoint == ["/usr/local/bin/lgtm-server"]
             and ((.Cmd // []) == [])
-            and (.Env | index("LGTM_CLIENT_DOWNLOADS=/usr/local/share/lgtm-client") != null)' >/dev/null
+            and (.Env | index("LGTM_RUNNER_DOWNLOADS=/usr/local/share/lgtm-runner") != null)' >/dev/null
 }
 
 server_image_client_names_its_revision() {
@@ -204,7 +204,7 @@ server_image_client_names_its_revision() {
         aarch64) arch=arm64 ;;
         *) return 1 ;;
     esac
-    version=$(docker run --rm --network none --entrypoint "/usr/local/share/lgtm-client/lgtm-client-linux-$arch" "$server_image" version) || return 1
+    version=$(docker run --rm --network none --entrypoint "/usr/local/share/lgtm-runner/lgtm-runner-linux-$arch" "$server_image" version) || return 1
     if [[ $version != "0.0.0-$revision" ]]; then
         printf '  The served client reports %s, expected 0.0.0-%s.\n' "$version" "$revision" >&2
         return 1

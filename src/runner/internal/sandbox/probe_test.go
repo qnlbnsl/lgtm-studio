@@ -36,7 +36,7 @@ func testBubblewrap(t *testing.T) string {
 	candidates := []string{os.Getenv("LGTM_TEST_BUBBLEWRAP")}
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, pattern := range []string{"bubblewrap/*/bwrap", "codex/*/bwrap"} {
-			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-client", "adapter", pattern))
+			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-runner", "adapter", pattern))
 			candidates = append(candidates, found...)
 		}
 	}
@@ -53,7 +53,7 @@ func testBubblewrap(t *testing.T) string {
 func probeLayout(t *testing.T, pinned string) ProbeOptions {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), "home")
-	state := filepath.Join(home, ".local", "state", "lgtm-client")
+	state := filepath.Join(home, ".local", "state", "lgtm-runner")
 	mustMkdir(t, state)
 	self, err := os.Executable()
 	if err != nil {

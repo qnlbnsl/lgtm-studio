@@ -29,7 +29,7 @@ func newSandboxTestLayout(t *testing.T) sandboxTestLayout {
 	t.Helper()
 	root := claimTestRoot(t)
 	home := filepath.Join(root, "home")
-	layout := sandboxTestLayout{root: root, home: home, state: filepath.Join(home, ".local", "state", "lgtm-client")}
+	layout := sandboxTestLayout{root: root, home: home, state: filepath.Join(home, ".local", "state", "lgtm-runner")}
 	if err := os.MkdirAll(layout.state, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func testSandboxProgram(t *testing.T) string {
 	candidates := []string{os.Getenv("LGTM_TEST_BUBBLEWRAP")}
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, pattern := range []string{"bubblewrap/*/bwrap", "codex/*/bwrap"} {
-			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-client", "adapter", pattern))
+			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-runner", "adapter", pattern))
 			candidates = append(candidates, found...)
 		}
 	}

@@ -471,7 +471,7 @@ func TestAppRunClosesState(t *testing.T) {
 			return home
 		case "PATH":
 			return filepath.Join(home, "bin")
-		case "LGTM_CLIENT_STATE_DIR":
+		case "LGTM_RUNNER_STATE_DIR":
 			return paths.Dir
 		default:
 			return ""

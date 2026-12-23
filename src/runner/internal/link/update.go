@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/runnerupdate"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/transport"
 )
@@ -28,7 +28,7 @@ type managedClient struct {
 }
 
 func currentManagedClient() managedClient {
-	path := os.Getenv("LGTM_MANAGED_CLIENT")
+	path := os.Getenv("LGTM_MANAGED_RUNNER")
 	if path == "" || !filepath.IsAbs(path) {
 		return managedClient{}
 	}
@@ -36,8 +36,8 @@ func currentManagedClient() managedClient {
 	if err != nil || exe != path {
 		return managedClient{}
 	}
-	artifact := "lgtm-client-" + runtime.GOOS + "-" + runtime.GOARCH
-	if !clientupdate.ValidArtifact(artifact) {
+	artifact := "lgtm-runner-" + runtime.GOOS + "-" + runtime.GOARCH
+	if !runnerupdate.ValidArtifact(artifact) {
 		return managedClient{}
 	}
 	file, err := os.Open(path)
@@ -88,7 +88,7 @@ func (c managedClient) install(ctx context.Context, server enroll.Server, desire
 
 func (c managedClient) replace(src io.Reader, desired []byte) error {
 	const limit = 256 << 20
-	stage, err := os.CreateTemp(filepath.Dir(c.path), ".lgtm-client-update-*")
+	stage, err := os.CreateTemp(filepath.Dir(c.path), ".lgtm-runner-update-*")
 	if err != nil {
 		return errUpdateFailed
 	}

@@ -30,7 +30,6 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientinstall"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
@@ -40,6 +39,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/runnerinstall"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -847,10 +847,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		})
 		return address, err
 	})
-	var installer *clientinstall.Installer
+	var installer *runnerinstall.Installer
 	var artifactSum func(string) (string, bool)
 	if cfg.ClientDownloads != "" {
-		installer, err = clientinstall.Load(cfg.ClientDownloads, log)
+		installer, err = runnerinstall.Load(cfg.ClientDownloads, log)
 		if err != nil {
 			return nil, []string{err.Error()}
 		}

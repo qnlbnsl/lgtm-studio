@@ -13,7 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/statetest"
 )
 
-// A client that waits for its join leaves the state folder's lock to lgtm-client join, logs one
+// A client that waits for its join leaves the state folder's lock to lgtm-runner join, logs one
 // line, and starts once the identity is saved and the join has let go of the folder (issue 1661).
 func TestWaitForJoinLeavesTheLockToTheJoin(t *testing.T) {
 	// Serial. This case changes the shared joinCheckInterval setting.

@@ -47,19 +47,19 @@ export function readSettings({ here, userData, resources, packaged = false, env 
   const configured = env.LGTM_DESKTOP_URL || local.url;
   const legacy = join(userData, 'single-node');
   const compose = existsSync(join(here, '../../deploy/desktop.images')) ||
-    ['stack', 'client', 'website.password', 'website.crt'].some(name => existsSync(join(legacy, name)));
+    ['stack', 'client', 'runner', 'website.password', 'website.crt'].some(name => existsSync(join(legacy, name)));
   const profile = env.LGTM_DESKTOP_PROFILE || local.profile || (configured ? 'dedicated' : compose ? 'compose' : 'local');
   const bundle = packaged ? resources : env.LGTM_DESKTOP_RESOURCES || resources;
   if (!isAbsolute(bundle)) throw new Error('Choose an absolute path to the Studio resources.');
   if (profile === 'dedicated' || profile === 'client') {
     const url = website(configured);
-    const clientURL = website(env.LGTM_DESKTOP_CLIENT_URL || local.clientURL || url.origin).origin;
-    const id = createHash('sha256').update(clientURL).digest('hex');
-    const clientDir = env.LGTM_DESKTOP_CLIENT_DIR || local.clientDir ||
-      (profile === 'client' ? stateDirectory('clients', id) : join(userData, 'clients', id));
-    if (!isAbsolute(clientDir)) throw new Error('Choose an absolute path for the enrolled Studio client.');
+    const runnerURL = website(env.LGTM_DESKTOP_RUNNER_URL || local.runnerURL || url.origin).origin;
+    const id = createHash('sha256').update(runnerURL).digest('hex');
+    const runnerDir = env.LGTM_DESKTOP_RUNNER_DIR || local.runnerDir ||
+      (profile === 'client' ? stateDirectory('runners', id) : join(userData, 'runners', id));
+    if (!isAbsolute(runnerDir)) throw new Error('Choose an absolute path for the enrolled Studio runner.');
     return {
-      profile, role: profile === 'client' ? 'client' : 'viewer', url, clientURL, clientDir, resources: bundle,
+      profile, role: profile === 'client' ? 'client' : 'viewer', url, runnerURL, runnerDir, resources: bundle,
       tokenFile: env.LGTM_DESKTOP_TOKEN_FILE || local.tokenFile,
       certificate: env.LGTM_DESKTOP_CERTIFICATE || local.certificate || '',
       passwordFile: env.LGTM_DESKTOP_PASSWORD_FILE || local.passwordFile || '',
@@ -70,7 +70,7 @@ export function readSettings({ here, userData, resources, packaged = false, env 
     if (packaged && !existsSync(join(here, 'single-node.sh'))) {
       throw new Error('This profile uses Docker Compose. Open it with the development launcher or configure the dedicated website. Its saved data has been preserved.');
     }
-    return { profile, role: 'single', url: desktopURL(), data: legacy, clientDir: join(legacy, 'client'),
+    return { profile, role: 'single', url: desktopURL(), data: legacy, runnerDir: join(legacy, 'runner'),
       passwordFile: join(legacy, 'website.password') };
   }
   if (profile !== 'local') throw new Error('Choose the local, client, dedicated or compose desktop profile.');
@@ -78,7 +78,7 @@ export function readSettings({ here, userData, resources, packaged = false, env 
   if (!['single', 'server', 'both'].includes(role)) throw new Error('Choose the single, server or both role for a local host.');
   const data = stateDirectory('native');
   const root = platform === 'win32' && role !== 'server' && windowsRoot();
-  return { profile, role, data, resources: bundle, clientDir: join(data, 'client'),
+  return { profile, role, data, resources: bundle, runnerDir: join(data, 'runner'),
     workerDir: root ? join(root, 'worker') : undefined,
     url: new URL('http://127.0.0.1:18878'), serverURL: new URL('http://127.0.0.1:18877') };
 }

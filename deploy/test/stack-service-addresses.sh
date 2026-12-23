@@ -71,7 +71,7 @@ ip() {
 # A client of this computer, joined at the stack's loopback address as the installer joins it.
 export XDG_CONFIG_HOME=$work/config
 mkdir -p "$XDG_CONFIG_HOME/systemd/user" "$work/client" || exit 1
-printf 'Environment=LGTM_CLIENT_STATE_DIR=%s\n' "$work/client" >"$XDG_CONFIG_HOME/systemd/user/lgtm-client.service"
+printf 'Environment=LGTM_RUNNER_STATE_DIR=%s\n' "$work/client" >"$XDG_CONFIG_HOME/systemd/user/lgtm-runner.service"
 printf '{"address": "http://127.0.0.1:8790"}\n' >"$work/client/identity.json"
 
 # updated BINDING runs the update with Compose publishing BINDING and reports whether the client

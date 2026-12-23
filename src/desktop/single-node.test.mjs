@@ -88,7 +88,7 @@ test('an unexpected local client exit reports the same status to the desktop and
   await mkdir(join(dir, 'bin'));
   await writeFile(join(dir, 'single-node.sh'), 'exit 0\n');
   await writeFile(join(dir, 'website.crt'), '');
-  await writeFile(join(dir, 'bin/lgtm-client'), '#!/bin/sh\nexit 19\n', { mode: 0o700 });
+  await writeFile(join(dir, 'bin/lgtm-runner'), '#!/bin/sh\nexit 19\n', { mode: 0o700 });
   const message = await new Promise((resolve, reject) => {
     startSingleNode(dir, dir, new AbortController().signal, resolve).catch(reject);
   });

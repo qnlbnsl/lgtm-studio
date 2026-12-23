@@ -25,7 +25,7 @@ func TestTestingClientSeparatesMemoryKillFromOrdinaryFailure(t *testing.T) {
 	f := newTestingFixture(t)
 	capped := f.startRunner(t, "Capped machine", testingRunnerOptions{uv: "0.0.17", env: map[string]string{
 		"XDG_RUNTIME_DIR":                   runtimeDir,
-		"LGTM_CLIENT_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
+		"LGTM_RUNNER_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
 	}})
 	setTestingPoolSlots(t, f, capped, 2)
 	f.row(t, capped.id, "the memory cap to reach the machine page", func(c *webv1.Client) bool { return c.GetTestMemoryCap() })

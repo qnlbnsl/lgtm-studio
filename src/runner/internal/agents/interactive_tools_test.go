@@ -78,7 +78,7 @@ func TestClaudeNativeToolServer(t *testing.T) {
 		Program: "/cache/claude-agent-acp",
 		Members: map[string][32]byte{"/cache/claude-agent-acp": {1}, "/cache/claude": {2}},
 		SignIn:  &harnessSignIn{Home: home, ClaudeToken: "sk-ant-oat-token"},
-		Tools:   &acpToolServer{Command: "/opt/lgtm-client", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket},
+		Tools:   &acpToolServer{Command: "/opt/lgtm-runner", Args: []string{ToolsRole, "/state/runner/tools.sock"}, Ticket: ticket},
 	}
 	plan, err := planNative(base, interactiveRequest(), t.TempDir(), "")
 	if err != nil {
@@ -115,7 +115,7 @@ func TestClaudeNativeToolServer(t *testing.T) {
 		t.Fatalf("--mcp-config is %q: %v", flag("--mcp-config"), err)
 	}
 	server, ok := config.Servers["lgtm"]
-	if len(config.Servers) != 1 || !ok || server.Type != "stdio" || server.Command != "/opt/lgtm-client" ||
+	if len(config.Servers) != 1 || !ok || server.Type != "stdio" || server.Command != "/opt/lgtm-runner" ||
 		!slices.Equal(server.Args, []string{ToolsRole, "/state/runner/tools.sock"}) ||
 		len(server.Env) != 1 || server.Env["LGTM_TOOLS_TICKET"] != "${LGTM_TOOLS_TICKET}" {
 		t.Fatalf("the tool servers are %+v", config.Servers)

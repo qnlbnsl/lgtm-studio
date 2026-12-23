@@ -16,7 +16,7 @@ import (
 )
 
 // StateDirVariable names the variable that overrides the state folder.
-const StateDirVariable = "LGTM_CLIENT_STATE_DIR"
+const StateDirVariable = "LGTM_RUNNER_STATE_DIR"
 
 var (
 	ErrNoStateDir      = errors.New("config: no state folder can be found")
@@ -115,7 +115,7 @@ func StateDir(getenv func(string) string) (string, error) {
 	}
 	if runtime.GOOS == "windows" {
 		if dir := getenv("LOCALAPPDATA"); filepath.IsAbs(dir) {
-			return filepath.Join(dir, "LGTM Studio", "client"), nil
+			return filepath.Join(dir, "LGTM Studio", "runner"), nil
 		}
 		return "", ErrNoStateDir
 	}
@@ -123,7 +123,7 @@ func StateDir(getenv func(string) string) (string, error) {
 	if !filepath.IsAbs(home) {
 		return "", ErrNoStateDir
 	}
-	return filepath.Join(home, ".local", "state", "lgtm-client"), nil
+	return filepath.Join(home, ".local", "state", "lgtm-runner"), nil
 }
 
 // defaultAgentLimit leaves one complete 256 MiB block for the machine and

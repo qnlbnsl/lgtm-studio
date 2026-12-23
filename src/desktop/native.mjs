@@ -18,7 +18,7 @@ import { prepareWorker } from './windows-worker.mjs';
 async function windowsPrivate(file, resources) {
   if (!resources || !isAbsolute(resources)) return false;
   return new Promise(resolve => {
-    const child = spawn(join(resources, 'bin', 'lgtm-client.exe'), ['check-private-file'], {
+    const child = spawn(join(resources, 'bin', 'lgtm-runner.exe'), ['check-private-file'], {
       stdio: [file.fd, 'ignore', 'ignore'], windowsHide: true, signal: AbortSignal.timeout(10000), killSignal: 'SIGKILL',
       env: { SystemRoot: process.env.SystemRoot },
     });
@@ -127,7 +127,7 @@ function launch(kind, program, onExit, observe) {
       observe?.(kind, line, 'stderr');
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
-      else if (/LGTM_CLIENT_DOWNLOADS/i.test(line)) {
+      else if (/LGTM_RUNNER_DOWNLOADS/i.test(line)) {
         diagnostic = 'Studio is missing client installation files. Reinstall the complete desktop package.';
       } else if (/listen|already using/i.test(line)) {
         diagnostic = 'Another process is using the local Studio address or workspace.';
@@ -178,10 +178,10 @@ function launch(kind, program, onExit, observe) {
 }
 
 async function enroll(settings, client, server, request, signal, worker, registerSecret) {
-  const { clientDir } = settings;
-  const identity = join(clientDir, 'identity.json');
-  const pending = join(clientDir, 'approve-local');
-  const address = server ? settings.serverURL.origin : settings.clientURL;
+  const { runnerDir } = settings;
+  const identity = join(runnerDir, 'identity.json');
+  const pending = join(runnerDir, 'approve-local');
+  const address = server ? settings.serverURL.origin : settings.runnerURL;
   if (worker ? !worker.enrolled : !existsSync(identity)) {
     const failure = 'Studio could not enroll this client. Check the server and invitation, then retry.';
     let token;
@@ -204,7 +204,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
     try { saved = JSON.parse(await privateFile(identity, 4096, settings.resources)); } catch { /* Preserve a damaged identity. */ }
   }
   if (!saved?.machineId || saved.address !== address) {
-    throw new Error('This client enrollment does not match the chosen server. Choose its original profile or enroll a separate client.');
+    throw new Error('This runner enrollment does not match the chosen server. Choose its original profile or enroll a separate runner.');
   }
   // A crash after join, including one after the server committed approval, is retryable.
   if (server && existsSync(pending)) {
@@ -213,39 +213,39 @@ async function enroll(settings, client, server, request, signal, worker, registe
         'Lgtm-Request-Key': 'desktop-local-' + saved.machineId },
       body: JSON.stringify({ id: saved.machineId, name: 'This computer', runsAgents: true, runsTests: true }),
     });
-    if (!response.ok) throw new Error('Studio could not approve its local client. Reopen Studio to retry.');
+    if (!response.ok) throw new Error('Studio could not approve its local runner. Reopen Studio to retry.');
     await response.json();
     await unlink(pending);
   }
   return saved.machineId;
 }
 
-async function waitForClient(request, id, signal) {
+async function waitForRunner(request, id, signal) {
   for (let attempt = 0; attempt < 120; attempt++) {
     const { all } = await watch(request, '/lgtm.v1.ClientService/WatchClients', {}, signal);
     if (all.clients?.some(client => client.id === id && client.state === 'CLIENT_STATE_ONLINE')) return;
     await sleep(250, undefined, { signal });
   }
-  throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
+  throw new Error('The local runner did not connect to Studio. Check the saved enrollment.');
 }
 
 export async function startNative({ connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
-  const { resources, data, clientDir, url, serverURL } = settings;
+  const { resources, data, runnerDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
   if (!local && settings.profile !== 'client') throw new Error('Expected a native Studio profile.');
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !/^LGTM_/i.test(key)));
   const windowsWorker = local && platform === 'win32' && settings.role !== 'server';
   const program = (name, vars, prefix = []) => ({
     file: join(resources, 'bin', 'lgtm-' + name + (platform === 'win32' ? '.exe' : '')), prefix,
-    options: { cwd: local ? data : clientDir, windowsHide: true, env: { ...clean, ...vars } },
+    options: { cwd: local ? data : runnerDir, windowsHide: true, env: { ...clean, ...vars } },
   });
-  const client = program('client', { LGTM_CLIENT_STATE_DIR: clientDir }, windowsWorker ? ['linux-worker'] : []);
+  const client = program('runner', { LGTM_RUNNER_STATE_DIR: runnerDir }, windowsWorker ? ['linux-worker'] : []);
   let role = settings.role;
   let worker, workerId;
   const failure = new AbortController();
   const startup = AbortSignal.any([failure.signal, AbortSignal.timeout((windowsWorker ? 30 : 8) * 60_000), ...(signal ? [signal] : [])]);
-  let host, server, sessions, request, serverProcess, clientProcess, accessFile, closing, running = false;
+  let host, server, sessions, request, serverProcess, runnerProcess, accessFile, closing, running = false;
   function exited(message) {
     if (!running) failure.abort(new Error(message));
     else if (!closing) onExit(message);
@@ -255,13 +255,13 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
     checks.abort();
     let ok = true;
     if (accessFile) unwatchFile(accessFile);
-    if (clientProcess) {
+    if (runnerProcess) {
       if (running) {
         try {
           await command(client, ['end-agents'], undefined, 'Studio could not stop some agents.');
         } catch { ok = false; }
       }
-      if (!await clientProcess.stop()) ok = false;
+      if (!await runnerProcess.stop()) ok = false;
     }
     if (sessions && !await sessions.stop()) ok = false;
     host?.disconnect();
@@ -285,7 +285,7 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
       const folder = join(data, 'server');
       server = program('server', { LGTM_SERVER_PROFILE: 'local', LGTM_DATA_FOLDER: folder,
         LGTM_LISTEN_ADDR: serverURL.host, LGTM_PUBLIC_URL: url.origin, LGTM_WEB_PASSWORD: password,
-        LGTM_OPENPENCIL_URL: host.editorURL.origin, LGTM_CLIENT_DOWNLOADS: join(resources, 'client-downloads'),
+        LGTM_OPENPENCIL_URL: host.editorURL.origin, LGTM_RUNNER_DOWNLOADS: join(resources, 'runner-downloads'),
         LGTM_DISPLAY_PORTS: '18890-18909' });
       progress('Starting the local server…');
       startup.throwIfAborted();
@@ -322,13 +322,13 @@ export async function startNative({ connectivity, diagnostic, registerSecret = (
     }
     if (role !== 'server') {
       progress('Connecting this computer to Studio…');
-      await mkdir(clientDir, { recursive: true, mode: 0o700 });
+      await mkdir(runnerDir, { recursive: true, mode: 0o700 });
       const id = await enroll(settings, client, server, request, startup, worker, registerSecret);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      clientProcess = launch('client', client, exited, diagnostic);
-      await waitStarted(clientProcess, startup);
-      if (local) await waitForClient(request, id, startup);
+      runnerProcess = launch('client', client, exited, diagnostic);
+      await waitStarted(runnerProcess, startup);
+      if (local) await waitForRunner(request, id, startup);
       if (local && role === 'single' && connectivity) {
         startLocalChecks({ ...connectivity, request, id, diagnostic,
           enabled: () => !existsSync(accessFile),

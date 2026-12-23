@@ -82,11 +82,11 @@ func TestDefaultScanOptionsNameTheAdapterCache(t *testing.T) {
 	home := t.TempDir()
 	env := map[string]string{"HOME": home}
 	options := harness.DefaultScanOptions(func(name string) string { return env[name] })
-	if want := filepath.Join(home, ".local", "state", "lgtm-client", "adapter"); options.AdapterCache != want {
+	if want := filepath.Join(home, ".local", "state", "lgtm-runner", "adapter"); options.AdapterCache != want {
 		t.Fatalf("AdapterCache = %q, want %q", options.AdapterCache, want)
 	}
 	state := t.TempDir()
-	env["LGTM_CLIENT_STATE_DIR"] = state
+	env["LGTM_RUNNER_STATE_DIR"] = state
 	options = harness.DefaultScanOptions(func(name string) string { return env[name] })
 	if want := filepath.Join(state, "adapter"); options.AdapterCache != want {
 		t.Fatalf("AdapterCache = %q, want %q", options.AdapterCache, want)

@@ -1505,10 +1505,10 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 
 func buildSprintFiveOutputHelper(t *testing.T) string {
 	t.Helper()
-	helper := filepath.Join(t.TempDir(), "lgtm-client")
+	helper := filepath.Join(t.TempDir(), "lgtm-runner")
 	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../runner/cmd/lgtm-client")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../runner/cmd/lgtm-runner")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the client helper.")

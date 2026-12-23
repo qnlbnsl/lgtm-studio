@@ -113,7 +113,7 @@ installed_state_retained() {
         and all([.installed.mode.db, .installed.mode.identity, .installed.mode.key][]; . == 384)' &&
     upgrade_check 'The installer did not reuse enrollment without issuing a token or making a Join request.' '
         .installer.status == 0 and (.installer.messages | type == "array" and
-            index("lgtm-client is already joined.") != null)
+            index("lgtm-runner is already joined.") != null)
         and .installer.tokens_issued == 0 and .installer.joins == 0' &&
     upgrade_check 'The settled sentinel command did not survive the upgrade.' '
         .original.sentinel as $old
@@ -355,7 +355,7 @@ upgrade_offline_observation() {
                 verified_challenge: true, code: "failed_precondition", trailer: ["link_revision_mismatch"],
                 admissions: 0, quiesced: true, candidate_started: false, $disk
             },
-            installer: {status: 0, messages: ["lgtm-client is already joined."], tokens_issued: 0, joins: 0},
+            installer: {status: 0, messages: ["lgtm-runner is already joined."], tokens_issued: 0, joins: 0},
             old: {
                 stream_id: "old", connection_id: 1, generation: 1,
                 prefix_mark: 41, mark_before_cutover: 41, scan_rpc: "ClientService.ScanClientHarnesses",

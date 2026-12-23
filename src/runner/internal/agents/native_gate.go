@@ -27,7 +27,7 @@ import (
 // The hooks of an interactive start (item X2 of docs/specs/2026-12-04-interactive-parity-design.md,
 // rules 11, 13 and 21 to 25).
 //
-// Each hook of the program runs `lgtm-client hook <kind>` by its full path (rule 25).
+// Each hook of the program runs `lgtm-runner hook <kind>` by its full path (rule 25).
 // The socket and token come from the environment. The hook reads its input, sends it to the keeper over
 // the runner's hook socket, and prints the keeper's answer. The token names the start, so one socket
 // serves every interactive start of the runner. Inside a sandbox the socket is the one path of the

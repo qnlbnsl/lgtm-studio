@@ -129,7 +129,7 @@ func isolationBubblewrap(t *testing.T) string {
 	candidates := []string{os.Getenv("LGTM_TEST_BUBBLEWRAP"), "/usr/bin/bwrap"}
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, pattern := range []string{"bubblewrap/*/bwrap", "codex/*/bwrap"} {
-			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-client", "adapter", pattern))
+			found, _ := filepath.Glob(filepath.Join(home, ".local", "state", "lgtm-runner", "adapter", pattern))
 			candidates = append(candidates, found...)
 		}
 	}

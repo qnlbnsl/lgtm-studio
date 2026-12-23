@@ -260,7 +260,7 @@ func requireIsolationProcesses(t *testing.T, list string) {
 	for scanner.Scan() {
 		_, program, _ := strings.Cut(scanner.Text(), " ")
 		count++
-		if !slices.Contains([]string{"bwrap", "stand-in", "lgtm-client"}, program) {
+		if !slices.Contains([]string{"bwrap", "stand-in", "lgtm-runner"}, program) {
 			t.Errorf("The agent's process list holds %q, which is not a process of its sandbox.", program)
 		}
 	}

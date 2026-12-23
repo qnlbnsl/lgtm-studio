@@ -86,7 +86,7 @@ func TestTestingPoolRoutesOperatingSystems(t *testing.T) {
 	t.Parallel()
 	f := newTestingFixture(t)
 	setTestingPoolSlots(t, f, f.runner, 1)
-	mac := f.startRunner(t, "macOS runner", testingRunnerOptions{env: map[string]string{"LGTM_CLIENT_TEST_OS": "macos"}})
+	mac := f.startRunner(t, "macOS runner", testingRunnerOptions{env: map[string]string{"LGTM_RUNNER_TEST_OS": "macos"}})
 	setTestingPoolSlots(t, f, mac, 1)
 	definition := f.commitSuites(t, f.suiteOf("matrix", testingPoolItems(6, "100ms"),
 		map[string]any{"os": []string{"linux", "macos"}, "env": map[string]string{}}))

@@ -21,7 +21,7 @@ import os, signal, sys
 scope = {"__name__": "fixture"}
 exec(sys.argv[1], scope)
 directory, scenario, count, digest = sys.argv[2:]
-current = os.path.join(directory, "lgtm-client")
+current = os.path.join(directory, "lgtm-runner")
 real_listdir = os.listdir
 processes = ["52"] if scenario in ("busy", "consent", "still-busy", "stop-failed", "bad-stage") else []
 os.listdir = lambda path: processes if path == "/proc" else real_listdir(path)
@@ -109,7 +109,7 @@ scope["install"](directory, "1.2.3", "1.2.4", int(count), digest, invoke, consen
 					t.Fatal(err)
 				}
 			}
-			path := filepath.Join(bin, "lgtm-client")
+			path := filepath.Join(bin, "lgtm-runner")
 			if scenario == "symlink" {
 				if err := os.Symlink(filepath.Join(userHome, "repository.txt"), path); err != nil {
 					t.Fatal(err)

@@ -393,7 +393,7 @@ local_binding() {
 client_installer() {
     env -u COMPOSE_FILE COMPOSE_PROJECT_NAME="$name" LGTM_IMAGE_TAG="$name" \
         LGTM_STACK_STATE_DIR="$state" COMPOSE_ENV_FILES="$settings" \
-        "$here/install-client.sh" "$@"
+        "$here/install-runner.sh" "$@"
 }
 
 # The client of this computer is updated after the new server answers, so that a change of the
@@ -401,13 +401,13 @@ client_installer() {
 # updated, so that the update of a second stack on the same computer never restarts the client
 # of another.
 update_client() {
-    local client_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
+    local client_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
     local client_state joined address managed
     if [[ ! -f $client_unit ]]; then
         printf 'no client is installed on this computer; the update left the client out\n'
         return 0
     fi
-    client_state=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$client_unit" | tail -n 1)
+    client_state=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$client_unit" | tail -n 1)
     joined=$(jq -r 'select(type == "object") | .address // empty' "$client_state/identity.json" 2>/dev/null) ||
         joined=''
     address=$(stack_compose port web 8080 2>/dev/null) && address=http://$(local_binding "$address") || address=''
@@ -418,7 +418,7 @@ update_client() {
     fi
     # The managed client reconciles its binary on connection. Running the installer
     # here can restart it a second time while it is reattaching to its agents.
-    managed=$(sed -n 's/^Environment=LGTM_MANAGED_CLIENT=//p' "$client_unit" | tail -n 1)
+    managed=$(sed -n 's/^Environment=LGTM_MANAGED_RUNNER=//p' "$client_unit" | tail -n 1)
     if [[ $managed == /* && -f $managed && -x $managed ]] &&
         grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$client_unit"; then
         printf '%s\n' 'the server manages this client and updates it when it connects'
@@ -571,7 +571,7 @@ cmd_client() {
 
 (($# >= 1)) || usage
 [[ $(id -u) != 0 ]] || fail 'stack-service.sh must run as the user who owns the stack, not as root.'
-[[ $(uname -s) == Linux ]] || fail 'stack-service.sh runs the stack on Linux only; on macOS run deploy/install-client.sh.'
+[[ $(uname -s) == Linux ]] || fail 'stack-service.sh runs the stack on Linux only; on macOS run deploy/install-runner.sh.'
 
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/web-address.sh"

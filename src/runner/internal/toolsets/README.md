@@ -6,7 +6,7 @@ When the checkout requires a tool, the client first looks through the person's
 installations and its own saved versions. It downloads a release when none matches.
 
 The client keeps a verified installation at `tools/<name>/<version>` under
-`LGTM_CLIENT_STATE_DIR` or the default client state directory. It locks each
+`LGTM_RUNNER_STATE_DIR` or the default client state directory. It locks each
 version during installation and publishes it only after a successful probe.
 A failed probe of an existing version selected for installation causes the
 client to remove that version and reinstall it under the lock.
@@ -15,7 +15,7 @@ contents, and a limit of 100,000 unpacked entries. Direct extraction counts
 implicit directories as well as files and links. The client also checks the
 trees created by delegated installers before publication.
 The sandbox sees the selected installation read-only.
-Set `LGTM_CLIENT_INSTALL_TOOLS=0` in the client's environment to use only
+Set `LGTM_RUNNER_INSTALL_TOOLS=0` in the client's environment to use only
 existing installations.
 
 The rules apply in all [four deployment modes](../../../../docs/modes.md).

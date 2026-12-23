@@ -5,12 +5,12 @@ set +a
 # keeps an agent's keeper when the service restarts or stops.
 #
 # The check starts a transient user service of its own name with the kill mode of the unit file,
-# deploy/lgtm-client.service unless another file is named. The service's main process stands in
+# deploy/lgtm-runner.service unless another file is named. The service's main process stands in
 # for the client. It starts a stand-in keeper in a session of its own, as the client does, and
 # waits. The check restarts the service, then stops it, and the keeper must live through both.
-# It never touches lgtm-client.service. It ends the keeper and its own service at the end.
+# It never touches lgtm-runner.service. It ends the keeper and its own service at the end.
 #
-# Usage: deploy/test/client-unit-keeps-keepers.sh [unit file]
+# Usage: deploy/test/runner-unit-keeps-keepers.sh [unit file]
 # The exit status is 0 when the keeper lived, 1 when it was killed, and 2 when the check could
 # not run.
 
@@ -19,7 +19,7 @@ set -o pipefail
 export LC_ALL=C
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-unit_file=${1:-$root/deploy/lgtm-client.service}
+unit_file=${1:-$root/deploy/lgtm-runner.service}
 
 skip() {
     printf 'SKIP %s\n' "$1"

@@ -9,7 +9,7 @@ case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) platform=linux-amd64 ;;
     Linux-aarch64|Linux-arm64) platform=linux-arm64 ;;
     Darwin-arm64) platform=darwin-arm64 ;;
-    *) echo 'This desktop has no packaged client for its platform.' >&2; exit 1 ;;
+    *) echo 'This desktop has no packaged runner for its platform.' >&2; exit 1 ;;
 esac
 launcher=$(cd "$(dirname "$0")" && pwd -P)
 cd "$deploy"
@@ -45,7 +45,7 @@ else
     select_source_revision
 fi
 
-mkdir -p -m 0700 "$data" "$data/bin" "$data/client"
+mkdir -p -m 0700 "$data" "$data/bin" "$data/runner"
 # Publish the password atomically so an interrupted first boot can be retried.
 if [[ ! -f "$data/website.password" ]]; then
     openssl rand -hex 32 > "$data/website.password.new"
@@ -78,40 +78,40 @@ mv -f "$data/website.crt.new" "$data/website.crt"
 
 phase 'starting the local client'
 # Only reuse a complete pair from this server image and host platform.
-client_stamp() {
+runner_stamp() {
     local binary digest
     printf '%s\n' "$platform"
     grep -F "lgtm-server:$LGTM_IMAGE_TAG " <<< "$installed" || return 1
-    for binary in lgtm-client lgtm-act; do
+    for binary in lgtm-runner lgtm-act; do
         [[ -f $data/bin/$binary && -x $data/bin/$binary && ! -L $data/bin/$binary ]] || return 1
         digest=$(openssl dgst -sha256 -r < "$data/bin/$binary") || return 1
         printf '%s\n' "${digest%% *}"
     done
 }
 
-install_client() (
+install_runner() (
     # Finish both copies before replacing either existing program.
     temp=$(mktemp -d "$data/bin/install.XXXXXXXX")
     trap 'rm -rf "$temp"' EXIT
-    for binary in lgtm-client lgtm-act; do
-        compose cp "server:/usr/local/share/lgtm-client/$binary-$platform" "$temp/$binary"
+    for binary in lgtm-runner lgtm-act; do
+        compose cp "server:/usr/local/share/lgtm-runner/$binary-$platform" "$temp/$binary"
         [[ -s $temp/$binary && -f $temp/$binary && ! -L $temp/$binary ]]
         chmod 0700 "$temp/$binary"
     done
-    for binary in lgtm-client lgtm-act; do
+    for binary in lgtm-runner lgtm-act; do
         mv -f "$temp/$binary" "$data/bin/$binary"
     done
     if $prebuilt; then
-        client_stamp > "$temp/installed"
+        runner_stamp > "$temp/installed"
         mv -f "$temp/installed" "$data/bin/desktop-installed"
     fi
 )
 stamp="$data/bin/desktop-installed"
-if ! $prebuilt || [[ ! -f $stamp ]] || ! current=$(client_stamp) || [[ $current != "$(cat "$stamp")" ]]; then
-    install_client
+if ! $prebuilt || [[ ! -f $stamp ]] || ! current=$(runner_stamp) || [[ $current != "$(cat "$stamp")" ]]; then
+    install_runner
 fi
-if [[ ! -f "$data/client/identity.json" ]]; then
+if [[ ! -f "$data/runner/identity.json" ]]; then
     touch "$data/approve-local"
     compose exec -T server lgtm-server join-token --hosts-server |
-        env -u LGTM_WEB_PASSWORD LGTM_CLIENT_STATE_DIR="$data/client" "$data/bin/lgtm-client" join "http://127.0.0.1:$LGTM_WEB_PORT" -
+        env -u LGTM_WEB_PASSWORD LGTM_RUNNER_STATE_DIR="$data/runner" "$data/bin/lgtm-runner" join "http://127.0.0.1:$LGTM_WEB_PORT" -
 fi

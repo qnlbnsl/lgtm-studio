@@ -21,7 +21,7 @@ Quit Studio before changing profiles.
 | `local` | The app starts the packaged server and, by default, one client. It serves the website and OpenPencil assets on separate loopback ports. |
 | `client` | The app runs one enrolled client and opens the configured website. The existing server keeps its own storage. |
 | `dedicated` | The app opens the website of an existing deployment. The operator starts and stops that server separately. |
-| `compose` | The development launcher starts the existing Compose project and its local client. The stack keeps its PostgreSQL database and OpenBao vault. |
+| `compose` | The development launcher starts the existing Compose project and its local runner. The stack keeps its PostgreSQL database and OpenBao vault. |
 
 For a local host, set `role` or `LGTM_DESKTOP_ROLE` to `single`, `both` or `server`.
 The default is `single`.
@@ -33,9 +33,9 @@ The website stays on loopback.
 The same server keeps its SQLite database.
 
 To run a client against another server, set `url` or `LGTM_DESKTOP_URL`.
-Set `clientURL` or `LGTM_DESKTOP_CLIENT_URL` if the invitation names a different machine endpoint.
+Set `runnerURL` or `LGTM_DESKTOP_RUNNER_URL` if the invitation names a different machine endpoint.
 The default client directory is separate for each server address.
-Use `clientDir` or `LGTM_DESKTOP_CLIENT_DIR` for an existing, private enrollment directory.
+Use `runnerDir` or `LGTM_DESKTOP_RUNNER_DIR` for an existing, private enrollment directory.
 Stop any other service that owns that directory first.
 For a fresh enrollment, set `tokenFile` or `LGTM_DESKTOP_TOKEN_FILE` to a private file containing the one-use invitation.
 The app sends it through the client's standard input.
@@ -100,7 +100,7 @@ Sleep and power loss still make this computer unavailable.
 
 Run `npm ci` in `src/desktop`.
 For a native development launch, set `LGTM_DESKTOP_RESOURCES` to the absolute path of the unpacked release resources and run `npm start`.
-The directory contains `bin/lgtm-server`, `bin/lgtm-client`, `bin/lgtm-log-forwarder`, `web/index.html`, `editor/index.html` and `client-downloads/`.
+The directory contains `bin/lgtm-server`, `bin/lgtm-runner`, `bin/lgtm-log-forwarder`, `web/index.html`, `editor/index.html` and `runner-downloads/`.
 Windows binaries use the `.exe` extension.
 Windows also needs `worker/rootfs.tar` and its adjacent `.sha256` file.
 The static editor runs through the server's frame handler.

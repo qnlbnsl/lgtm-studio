@@ -56,9 +56,9 @@ test('configured addresses keep their deep link and never start a server', t => 
   options.env.LGTM_DESKTOP_PROFILE = 'client';
   const client = readSettings(options);
   assert.equal(client.role, 'client');
-  assert.equal(client.clientURL, 'https://example.test');
+  assert.equal(client.runnerURL, 'https://example.test');
   options.env.LGTM_DESKTOP_URL = 'https://other.test';
-  assert.notEqual(readSettings(options).clientDir, client.clientDir);
+  assert.notEqual(readSettings(options).runnerDir, client.runnerDir);
 });
 
 test('invalid, contradictory or incomplete choices never start a different workspace', t => {
@@ -87,25 +87,25 @@ test('Windows stores new workspaces, client enrollments and worker imports in Lo
   options.env.LOCALAPPDATA = root;
   const fresh = readSettings(options);
   assert.equal(fresh.data, join(base, 'native'));
-  assert.equal(fresh.clientDir, join(base, 'native/client'));
+  assert.equal(fresh.runnerDir, join(base, 'native/runner'));
   assert.equal(fresh.workerDir, join(base, 'worker'));
 
   const old = join(options.userData, 'native');
   mkdirSync(old);
   const previous = readSettings(options);
   assert.equal(previous.data, old);
-  assert.equal(previous.clientDir, join(old, 'client'));
+  assert.equal(previous.runnerDir, join(old, 'runner'));
   assert.equal(previous.workerDir, fresh.workerDir);
 
   options.env.LGTM_DESKTOP_PROFILE = 'client';
   options.env.LGTM_DESKTOP_URL = 'https://remote.test';
   const client = readSettings(options);
-  assert.ok(client.clientDir.startsWith(join(base, 'clients')));
-  const enrolled = client.clientDir.replace(base, options.userData);
+  assert.ok(client.runnerDir.startsWith(join(base, 'runners')));
+  const enrolled = client.runnerDir.replace(base, options.userData);
   mkdirSync(enrolled, { recursive: true });
-  assert.equal(readSettings(options).clientDir, enrolled);
-  options.env.LGTM_DESKTOP_CLIENT_DIR = join(root, 'chosen');
-  assert.equal(readSettings(options).clientDir, options.env.LGTM_DESKTOP_CLIENT_DIR);
+  assert.equal(readSettings(options).runnerDir, enrolled);
+  options.env.LGTM_DESKTOP_RUNNER_DIR = join(root, 'chosen');
+  assert.equal(readSettings(options).runnerDir, options.env.LGTM_DESKTOP_RUNNER_DIR);
 });
 
 test('Windows never silently creates local state under a roaming or invalid fallback', t => {

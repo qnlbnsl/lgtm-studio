@@ -19,7 +19,7 @@ import (
 
 // testHookCommand is the hook command of a plan that a test prepares without a runner.
 var testHookCommand = nativeHookCommand{
-	Program: "/opt/lgtm-client", Socket: "/state/runner/hooks.sock", Token: strings.Repeat("ab", nativeHookTokenBytes),
+	Program: "/opt/lgtm-runner", Socket: "/state/runner/hooks.sock", Token: strings.Repeat("ab", nativeHookTokenBytes),
 }
 
 // TestNativeHooksCallTheClientProgram checks rule 25: every hook of the program runs the client
@@ -65,7 +65,7 @@ func TestNativeHooksCallTheClientProgram(t *testing.T) {
 	}
 	for event, entries := range settings.Hooks {
 		hook := entries[0].Hooks[0]
-		want := "'/opt/lgtm-client' hook " + event
+		want := "'/opt/lgtm-runner' hook " + event
 		if hook.Command != want || strings.Contains(hook.Command, "cat") {
 			t.Fatalf("the hook of %s runs %q, want %q", event, hook.Command, want)
 		}

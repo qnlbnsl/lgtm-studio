@@ -46,7 +46,7 @@ const (
 	commandMachineID = "0195977c-0000-7000-8000-000000000008"
 	commandTokenID   = "0195977c-0000-7000-8000-000000000009"
 	commandVersion   = "0.0.0-test"
-	clientUsage      = "Usage: lgtm-client {join|run|version}\n"
+	clientUsage      = "Usage: lgtm-runner {join|run|version}\n"
 )
 
 var commandRunIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -71,7 +71,7 @@ func TestLinkCommandProcess(t *testing.T) {
 		if arg != "--" {
 			continue
 		}
-		os.Args = append([]string{"lgtm-client"}, os.Args[i+1:]...)
+		os.Args = append([]string{"lgtm-runner"}, os.Args[i+1:]...)
 		version = commandVersion
 		if mode == "commit-fault" {
 			// Open and reads can succeed, but a database page write fails.
@@ -159,9 +159,9 @@ func startLinkCommand(t *testing.T, dir, mode string, in io.Reader, args ...stri
 		t.Fatal("could not find the command fixture program")
 	}
 	cmd := exec.CommandContext(ctx, executable, append([]string{"-test.run=^TestLinkCommandProcess$", "--"}, args...)...)
-	cmd.Args[0] = "lgtm-client"
+	cmd.Args[0] = "lgtm-runner"
 	cmd.Env = append(os.Environ(), "LGTM_TEST_LINK_COMMAND_PROCESS="+mode,
-		"LGTM_CLIENT_STATE_DIR="+dir, "HOME="+filepath.Dir(dir), "PATH=", "GORACE=atexit_sleep_ms=0")
+		"LGTM_RUNNER_STATE_DIR="+dir, "HOME="+filepath.Dir(dir), "PATH=", "GORACE=atexit_sleep_ms=0")
 	p := &commandProcess{ctx: ctx, cmd: cmd, stderr: processLog{change: make(chan struct{}, 1)}, done: make(chan struct{})}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, &p.stdout, &p.stderr
 	if err := cmd.Start(); err != nil {
@@ -354,7 +354,7 @@ func commandStateDir(t *testing.T) string {
 	if os.Chmod(home, 0o700) != nil {
 		t.Fatal("could not prepare a private command fixture home")
 	}
-	return filepath.Join(home, "lgtm-client")
+	return filepath.Join(home, "lgtm-runner")
 }
 
 func seedCommandState(t *testing.T, dir string, p *commandPeer, buffered, wrongServerKey bool) {
@@ -488,7 +488,7 @@ func TestRunJoinTokenInput(t *testing.T) {
 			}
 			info, err := os.Stat(filepath.Join(dir, "identity.json"))
 			if err != nil || info.Mode().Perm()&0o077 != 0 {
-				t.Error("the command did not save a private identity directly beneath LGTM_CLIENT_STATE_DIR")
+				t.Error("the command did not save a private identity directly beneath LGTM_RUNNER_STATE_DIR")
 			}
 		})
 	}

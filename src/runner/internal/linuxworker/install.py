@@ -48,7 +48,7 @@ def protect_cleanup():
 def install(directory, old, new, size, digest, invoke, end_agents=False):
     # Keep the lock on the directory across the rename. Never run either
     # client as root, including its version, status or isolation checks.
-    current = os.path.join(directory, "lgtm-client")
+    current = os.path.join(directory, "lgtm-runner")
     parent = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)

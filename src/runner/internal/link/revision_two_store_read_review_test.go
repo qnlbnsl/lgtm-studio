@@ -49,10 +49,10 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 		before := storeReadBytes(t, path)
 		requireStoreReadOpen(t, dir, nil)
 
-		binary := filepath.Join(home, "lgtm-client")
+		binary := filepath.Join(home, "lgtm-runner")
 		buildCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-o", binary, "../../cmd/lgtm-client")
+		build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-o", binary, "../../cmd/lgtm-runner")
 		// Use the installer's static build so the loader does not need positional reads.
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if output, err := build.CombinedOutput(); err != nil {
@@ -63,7 +63,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRevisionTwoStoreMetadataRead$")
-			cmd.Env = []string{"HOME=" + home, "LGTM_CLIENT_STATE_DIR=" + dir, storeReadChildMode + "=" + mode, storeReadClient + "=" + binary}
+			cmd.Env = []string{"HOME=" + home, "LGTM_RUNNER_STATE_DIR=" + dir, storeReadChildMode + "=" + mode, storeReadClient + "=" + binary}
 			stdout, stderr = new(bytes.Buffer), new(bytes.Buffer)
 			cmd.Stdout, cmd.Stderr = stdout, stderr
 			err = cmd.Run()
@@ -126,7 +126,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 		defer cancel()
 		child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRevisionTwoStoreMetadataRead$")
-		child.Env = []string{"LGTM_CLIENT_STATE_DIR=" + dir, storeReadChildMode + "=second-header"}
+		child.Env = []string{"LGTM_RUNNER_STATE_DIR=" + dir, storeReadChildMode + "=second-header"}
 		if output, err := child.CombinedOutput(); err != nil {
 			t.Errorf("opening the store with a surviving second header failed its check: %v\n%s", err, output)
 		}
@@ -153,7 +153,7 @@ func TestRevisionTwoStoreMetadataRead(t *testing.T) {
 
 func runStoreReadFaultChild(t *testing.T, mode string) {
 	t.Helper()
-	dir := os.Getenv("LGTM_CLIENT_STATE_DIR")
+	dir := os.Getenv("LGTM_RUNNER_STATE_DIR")
 	// The child exits after the check because a syscall filter cannot be removed.
 	runtime.LockOSThread()
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {

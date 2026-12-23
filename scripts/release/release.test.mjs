@@ -45,17 +45,17 @@ test('the signing runner checks the payload and stages only its own programs', {
   skip: process.platform !== 'linux' || process.arch !== 'x64',
 }, async t => {
   const dir = temp(t);
-  const names = ['web', 'editor', 'editor-provenance', 'client-downloads', 'linux-amd64', 'windows-amd64'];
+  const names = ['web', 'editor', 'editor-provenance', 'runner-downloads', 'linux-amd64', 'windows-amd64'];
   for (const name of names) mkdirSync(join(dir, name));
-  writeFileSync(join(dir, 'client-downloads/lgtm-act-linux-amd64'), 'runner');
-  writeFileSync(join(dir, 'linux-amd64/lgtm-client'), 'client');
+  writeFileSync(join(dir, 'runner-downloads/lgtm-act-linux-amd64'), 'runner');
+  writeFileSync(join(dir, 'linux-amd64/lgtm-runner'), 'client');
   execFileSync('tar', ['-cf', 'payload.tar', ...names], { cwd: dir });
   const { sha256 } = await measure(dir, 'payload.tar');
   await assert.rejects(prepare(dir, sha256, 'windows-amd64'), /Wrong packaging runner/);
   await assert.rejects(prepare(dir, 'wrong', 'linux-amd64'), /checksum/);
   await prepare(dir, sha256, 'linux-amd64');
   assert.equal(readFileSync(join(dir, 'resources/bin/lgtm-act'), 'utf8'), 'runner');
-  assert.equal(readFileSync(join(dir, 'resources/bin/lgtm-client'), 'utf8'), 'client');
+  assert.equal(readFileSync(join(dir, 'resources/bin/lgtm-runner'), 'utf8'), 'client');
   assert.equal(existsSync(join(dir, 'resources/windows-amd64')), false);
 });
 

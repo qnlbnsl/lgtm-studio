@@ -21,7 +21,7 @@ func TestWindowsShellUsesConsole(t *testing.T) {
 	if err := manager.Resize(t.Context(), "windows", 100, 30); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Write([]byte("echo [%TERM%][%LGTM_CLIENT_SECRET%]\r")); err != nil {
+	if err := a.Write([]byte("echo [%TERM%][%LGTM_RUNNER_SECRET%]\r")); err != nil {
 		t.Fatal(err)
 	}
 	text := output.until(t, "[xterm-256color]")

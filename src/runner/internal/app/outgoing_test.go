@@ -50,11 +50,11 @@ var outgoingServerTime = time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UT
 
 func TestOutgoingFilterExecutable(t *testing.T) {
 	t.Parallel()
-	binary := filepath.Join(t.TempDir(), "lgtm-client")
+	binary := filepath.Join(t.TempDir(), "lgtm-runner")
 	buildCtx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-ldflags",
-		"-X=main.version="+outgoingVersion, "-o", binary, "../../cmd/lgtm-client")
+		"-X=main.version="+outgoingVersion, "-o", binary, "../../cmd/lgtm-runner")
 	if build.Run() != nil {
 		t.Fatal("could not build the outgoing-filter client fixture")
 	}
@@ -505,7 +505,7 @@ func runOutgoingProcess(t *testing.T, binary string, opts Options, stop <-chan s
 	ctx := appContext(t)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	home := opts.Getenv("HOME")
-	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_CLIENT_STATE_DIR=" + opts.StateDir}
+	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_RUNNER_STATE_DIR=" + opts.StateDir}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if cmd.Start() != nil {

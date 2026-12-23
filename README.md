@@ -125,7 +125,7 @@ The [stack guide](deploy/README.md) describes every step.
 
 - The server, the website, PostgreSQL and OpenBao run as one Docker Compose stack on Linux.
 - On Linux, `deploy/stack-service.sh install` installs the stack as a service of your user.
-- `deploy/install-client.sh` installs the client on each computer that runs agents, on Linux or macOS.
+- `deploy/install-runner.sh` installs the client on each computer that runs agents, on Linux or macOS.
 - You sign in on the website with the password that the stack's settings file holds.
 
 ## Work on the code

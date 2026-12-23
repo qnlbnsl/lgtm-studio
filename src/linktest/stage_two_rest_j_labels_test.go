@@ -204,7 +204,7 @@ func TestStageTwoRestJ2ScratchArchive(t *testing.T) {
 	}
 	getenv := f.opts.Getenv
 	f.opts.Getenv = func(name string) string {
-		if name == "LGTM_CLIENT_SCRATCH_SWEEP_INTERVAL" {
+		if name == "LGTM_RUNNER_SCRATCH_SWEEP_INTERVAL" {
 			return "250ms"
 		}
 		return getenv(name)

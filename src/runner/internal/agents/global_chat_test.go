@@ -395,7 +395,7 @@ func TestArchitectureChatGuardLaunch(t *testing.T) {
 	if !nativeAgentExecution {
 		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
 	}
-	const program, client, socket = "/fixture/sandbox", "/fixture/lgtm-client", "/fixture/k/t.sock"
+	const program, client, socket = "/fixture/sandbox", "/fixture/lgtm-runner", "/fixture/k/t.sock"
 	ticket := strings.Repeat("ab", toolsSecretBytes)
 	plain := func() adapterLaunch {
 		return adapterLaunch{Program: "/bin/sh", Harness: claudeHarness, Members: map[string][32]byte{program: {}},

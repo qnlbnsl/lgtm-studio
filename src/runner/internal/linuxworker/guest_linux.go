@@ -127,7 +127,7 @@ func checkJob(ctx context.Context, program, scratch string) error {
 // interrupted join is reusable. A saved identity without its matching
 // key or database must never be silently replaced.
 func GuestStatus() (Status, error) {
-	return readStatus(filepath.Join(home, ".local", "state", "lgtm-client"))
+	return readStatus(filepath.Join(home, ".local", "state", "lgtm-runner"))
 }
 
 func readStatus(dir string) (Status, error) {

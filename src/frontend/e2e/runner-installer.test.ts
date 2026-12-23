@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument, validClientTls } from '../src/server/client-installer';
+import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument, validClientTls } from '../src/server/runner-installer';
 
 // The line that step 1 of "Add machine" shows runs under a real sh, with stand-ins for curl and
 // bash that record what they receive (review round 1 of issue 1661).
@@ -16,7 +16,7 @@ import { clientInstallCommand, enrollmentCommand, installCommand, shellArgument,
 const hostile = "https://studio.example.net/a;b$(touch pwned) c'd";
 
 function scratch() {
-  const folder = mkdtempSync(join(tmpdir(), 'client-installer-'));
+  const folder = mkdtempSync(join(tmpdir(), 'runner-installer-'));
   const bin = join(folder, 'bin');
   execFileSync('mkdir', [bin]);
   for (const tool of ['sh', 'rm', 'mktemp', 'cat']) {
@@ -91,7 +91,7 @@ exit "\${STUB_EXIT:-0}"
       expect(box.lines('bash')).toEqual([]);
       const result = box.run(command, { BODY: body });
       expect(result.status, result.stderr).toBe(0);
-      expect(box.lines('curl')).toContain(`${address}/install/${digest}/lgtm-client.sh`);
+      expect(box.lines('curl')).toContain(`${address}/install/${digest}/lgtm-runner.sh`);
       expect(box.lines('bash').slice(1)).toEqual(['--server', address, '--enroll', '--platform', platform]);
       expect(readdirSync(box.folder).filter(name => name.startsWith('lgtm.'))).toEqual([]);
     } finally {
@@ -165,7 +165,7 @@ test('the bootstrap verifies the HTTPS certificate, public key and digest before
       await expect(run({ ...tls, publicKeyPin: other.publicKeyPin })).rejects.toThrow();
       expect(requests).toEqual([]);
       await expect(run(tls, '/redirect')).rejects.toThrow();
-      expect(requests).toEqual([`/redirect/install/${digest}/lgtm-client.sh`]);
+      expect(requests).toEqual([`/redirect/install/${digest}/lgtm-runner.sh`]);
       await expect(run(tls, '', '0'.repeat(64))).rejects.toThrow();
       expect(box.lines('bash')).toEqual([]);
       await run(tls);
@@ -187,8 +187,8 @@ test('the line pipes the installer into bash and passes the address as data', ()
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(join(box.folder, 'pwned'))).toBe(false);
     expect(installCommand('http://studio.example.net:8080'))
-      .toBe("curl -fsSL --globoff 'http://studio.example.net:8080/install/lgtm-client.sh' | bash -s -- --server 'http://studio.example.net:8080'");
-    expect(box.lines('curl')).toEqual(['-fsSL', '--globoff', hostile + '/install/lgtm-client.sh']);
+      .toBe("curl -fsSL --globoff 'http://studio.example.net:8080/install/lgtm-runner.sh' | bash -s -- --server 'http://studio.example.net:8080'");
+    expect(box.lines('curl')).toEqual(['-fsSL', '--globoff', hostile + '/install/lgtm-runner.sh']);
     // Bash reads the installer from the pipe and gets the address as its one argument.
     expect(box.lines('bash')).toEqual(['-s', '--', '--server', hostile, 'script #!/bin/sh']);
   } finally {
@@ -204,7 +204,7 @@ test('a bracketed prefix reaches the real curl as it is, not as a pattern', () =
     const curl = spawnSync('/bin/sh', ['-c', 'command -v curl'], { encoding: 'utf8' }).stdout.trim();
     const prefix = join(box.folder, 'lab[blue]');
     execFileSync('mkdir', ['-p', join(prefix, 'install')]);
-    writeFileSync(join(prefix, 'install/lgtm-client.sh'), '#!/bin/sh\n');
+    writeFileSync(join(prefix, 'install/lgtm-runner.sh'), '#!/bin/sh\n');
     rmSync(join(box.folder, 'bin/curl'));
     symlinkSync(curl, join(box.folder, 'bin/curl'));
     const result = box.run(installCommand('file://' + prefix));
@@ -229,7 +229,7 @@ test('a failed fetch shows curl\'s message and gives bash no script to run', () 
 });
 
 test('every address and scheme gets the line when the server serves the installer', async () => {
-  const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\n";
+  const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-runner-linux-amd64=" + 'a'.repeat(64) + "'\n";
   const fetched: string[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => { fetched.push(String(input)); return new Response(filled); }) as typeof fetch;
@@ -237,7 +237,7 @@ test('every address and scheme gets the line when the server serves the installe
     for (const url of ['http://studio.example.net', 'http://192.0.2.10:8080', 'https://studio.example.net/lgtm', 'http://127.0.0.1:4180']) {
       expect(await clientInstallCommand(url), url).toBe(installCommand(url));
     }
-    expect(fetched).toContain('http://studio.example.net/install/lgtm-client.sh');
+    expect(fetched).toContain('http://studio.example.net/install/lgtm-runner.sh');
     expect(await clientInstallCommand('sample')).toBeNull();
   } finally {
     globalThis.fetch = real;
@@ -247,14 +247,14 @@ test('every address and scheme gets the line when the server serves the installe
 test('a redirect on the same origin to a filled-in installer gets the served line, and one to another origin does not', async () => {
   // A proxy may redirect the installer to a canonical path of the same origin, which curl -L of the
   // shown line follows (review round 2 of the four decisions, finding 3).
-  const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-client-linux-amd64=" + 'a'.repeat(64) + "'\n";
+  const filled = "#!/usr/bin/env bash\nserved_sha256='lgtm-runner-linux-amd64=" + 'a'.repeat(64) + "'\n";
   const other = createServer((_request, response) => response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled));
   await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
   const elsewhere = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
   const server = createServer((request, response) => {
-    if (request.url === '/install/lgtm-client.sh') response.writeHead(302, { Location: '/canonical/lgtm-client.sh' }).end();
-    else if (request.url === '/away/install/lgtm-client.sh') response.writeHead(302, { Location: elsewhere + '/lgtm-client.sh' }).end();
-    else if (request.url === '/empty/install/lgtm-client.sh') response.writeHead(302, { Location: '/blank.sh' }).end();
+    if (request.url === '/install/lgtm-runner.sh') response.writeHead(302, { Location: '/canonical/lgtm-runner.sh' }).end();
+    else if (request.url === '/away/install/lgtm-runner.sh') response.writeHead(302, { Location: elsewhere + '/lgtm-runner.sh' }).end();
+    else if (request.url === '/empty/install/lgtm-runner.sh') response.writeHead(302, { Location: '/blank.sh' }).end();
     else if (request.url === '/blank.sh') response.writeHead(200, { 'Content-Type': 'text/plain' }).end('#!/usr/bin/env bash\nserved_sha256=\'\'\n');
     else response.writeHead(200, { 'Content-Type': 'text/plain' }).end(filled);
   });

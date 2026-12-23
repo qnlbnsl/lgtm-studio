@@ -32,7 +32,7 @@ work=$(mktemp -d)
 artifact=LGTM-Studio-server-linux-amd64.tar.gz
 bundle=$work/lgtm-server-$version
 static=$work/static
-clients=$static/client-downloads
+clients=$static/runner-downloads
 container=''
 cleanup() {
     if [[ -n $container ]]; then docker rm -v "$container" >/dev/null || true; fi
@@ -79,17 +79,17 @@ extract() {
 mkdir "$static"
 extract web /srv/site web
 extract editor /srv/editor editor /usr/share/lgtm-editor-provenance editor-provenance
-extract server /usr/local/share/lgtm-client client-downloads
+extract server /usr/local/share/lgtm-runner runner-downloads
 [[ -z $(find "$static" ! -type d ! -type f -print -quit) ]] || fail 'Desktop assets must be regular files.'
 required "$static"/{web,editor}/index.html "$static"/editor/THIRD-PARTY-NOTICES.md \
     "$static"/editor-provenance/{OpenPencil-LICENSE,source.json,distribution.sha256,font-licences/*-OFL.txt} \
-    "$clients"/{install-client.sh,lgtm-client.service,dev.lgtmstudio.client.plist}
+    "$clients"/{install-runner.sh,lgtm-runner.service,dev.lgtmstudio.runner.plist}
 cmp "$static/editor-provenance/OpenPencil-LICENSE" "$root/third_party/open-pencil/LICENSE"
 # The editor Dockerfile records checksums relative to the build directory.
 ln -s "$static/editor" "$work/dist"
 (cd "$work" && sha256sum --strict --check --quiet "$static/editor-provenance/distribution.sha256")
 
-for binary in "$clients"/lgtm-{client,act}-{linux-amd64,linux-arm64,darwin-arm64}; do
+for binary in "$clients"/lgtm-{runner,act}-{linux-amd64,linux-arm64,darwin-arm64}; do
     required "$binary"
     kind=$(file -b "$binary")
     case "${binary##*/}:$kind" in
@@ -98,7 +98,7 @@ for binary in "$clients"/lgtm-{client,act}-{linux-amd64,linux-arm64,darwin-arm64
     esac
 done
 client_version=$(docker run --pull never --rm --network none \
-    --entrypoint /usr/local/share/lgtm-client/lgtm-client-linux-amd64 "lgtm-server:$version" version)
+    --entrypoint /usr/local/share/lgtm-runner/lgtm-runner-linux-amd64 "lgtm-server:$version" version)
 [[ $client_version == "0.0.0-$revision" ]] || fail 'The Linux client names another revision.'
 
 # Follow the operator's path in an unpacked copy outside the checkout. Never
@@ -143,17 +143,17 @@ smoke() (
     ./server.sh start --confirm
     fetch() { curl --noproxy '*' -fsS --max-time 30 "http://127.0.0.1:$first/$1"; }
     fetch '' | cmp - "$static/web/index.html"
-    fetch install/lgtm-client.sh >"$work/installer"
+    fetch install/lgtm-runner.sh >"$work/installer"
     installer_digest=$(sha256sum <"$work/installer")
-    fetch "install/${installer_digest%% *}/lgtm-client.sh" | cmp - "$work/installer"
-    for download in "$clients"/lgtm-{act,client}-{linux-amd64,linux-arm64,darwin-arm64}; do
+    fetch "install/${installer_digest%% *}/lgtm-runner.sh" | cmp - "$work/installer"
+    for download in "$clients"/lgtm-{act,runner}-{linux-amd64,linux-arm64,darwin-arm64}; do
         digest=$(sha256sum <"$download")
         grep -Fq "${download##*/}=${digest%% *}" "$work/installer" || fail 'A client download has the wrong checksum.'
     done
-    fetch install/lgtm-client-linux-amd64 | cmp - "$clients/lgtm-client-linux-amd64"
+    fetch install/lgtm-runner-linux-amd64 | cmp - "$clients/lgtm-runner-linux-amd64"
 )
 smoke
 
-mv -- "$static"/{web,editor,editor-provenance,client-downloads} "$assets/"
+mv -- "$static"/{web,editor,editor-provenance,runner-downloads} "$assets/"
 cp -- server-setup.md "$output/"
 mv -- "$work/$artifact" "$output/"

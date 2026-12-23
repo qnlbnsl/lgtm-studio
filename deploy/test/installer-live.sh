@@ -34,10 +34,10 @@ repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) 2>/dev
 fixture=$HOME/.local/state/lgtm-installer-live
 state=$fixture/state
 identity=$state/identity.json
-unit=lgtm-client.service
+unit=lgtm-runner.service
 unit_file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$unit
-bin=$HOME/.local/bin/lgtm-client
-installer=$PWD/deploy/install-client.sh
+bin=$HOME/.local/bin/lgtm-runner
+installer=$PWD/deploy/install-runner.sh
 jar='' watch_fd='' watch_pid='' web_url=''
 boot_file=/proc/sys/kernel/random/boot_id
 
@@ -78,12 +78,12 @@ unit_owned_by_fixture() {
     local environment
     if present "$unit_file"; then
         [[ -f $unit_file && ! -L $unit_file ]] &&
-            [[ $(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null) == "$state" ]] ||
+            [[ $(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$unit_file" 2>/dev/null) == "$state" ]] ||
             return 1
     fi
     if [[ $unit_load != not-found ]]; then
         environment=$(unit_property Environment) || return 1
-        [[ " $environment " == *" LGTM_CLIENT_STATE_DIR=$state "* ]] || return 1
+        [[ " $environment " == *" LGTM_RUNNER_STATE_DIR=$state "* ]] || return 1
     fi
 }
 
@@ -368,7 +368,7 @@ live_install_leaves_machine_waiting() {
         { reject 'WatchClients did not send the machine list before installation.'; return 1; }
     before=$(jq -c '[.all.clients[]?.id]' <<< "$frame" 2>/dev/null) || return 1
 
-    LGTM_CLIENT_STATE_DIR="$state" fixture_install >/dev/null 2>&1 ||
+    LGTM_RUNNER_STATE_DIR="$state" fixture_install >/dev/null 2>&1 ||
         { reject 'The installer exited unsuccessfully.'; return 1; }
     read_identity || { reject 'The installed client did not write a machine identifier.'; return 1; }
     snapshot "$((SECONDS + 5))" ||
@@ -445,7 +445,7 @@ live_reconnect_restarts_service() {
         { reject 'A new WatchClients stream did not show a later online connection within 35 seconds.'; return 1; }
     [[ $(unit_property NRestarts) == "$expected" ]] ||
         { reject 'The automatic restart count did not grow by exactly one.'; return 1; }
-    journal_has "$since" '^lgtm-client\.service: Main process exited, code=exited, status=75(/[^[:space:]]+)?[[:space:]]*$' ||
+    journal_has "$since" '^lgtm-runner\.service: Main process exited, code=exited, status=75(/[^[:space:]]+)?[[:space:]]*$' ||
         reject 'The user journal did not record the ended run exiting with status 75.'
 }
 
@@ -456,7 +456,7 @@ live_rerun_keeps_machine() {
     count=$(jq -e '.all.clients // [] | length' <<< "$frame" 2>/dev/null) &&
         digest=$(sha256sum < "$identity") || return 1
 
-    (unset LGTM_CLIENT_STATE_DIR; fixture_install) >/dev/null 2>&1 ||
+    (unset LGTM_RUNNER_STATE_DIR; fixture_install) >/dev/null 2>&1 ||
         { reject 'The second install exited unsuccessfully.'; return 1; }
     deadline=$((SECONDS + 35))
     wait_online "$deadline" "$previous" ||
@@ -492,7 +492,7 @@ live_removed_machine_stays_stopped() {
     while ((SECONDS < deadline)); do
         if [[ $(unit_property ActiveState) == inactive && $(unit_property ExecMainCode) == 1 &&
             $(unit_property ExecMainStatus) == 0 ]] &&
-            journal_has "$since" '^lgtm-client\.service: Deactivated successfully\.[[:space:]]*$'; then
+            journal_has "$since" '^lgtm-runner\.service: Deactivated successfully\.[[:space:]]*$'; then
             break
         fi
         sleep 1

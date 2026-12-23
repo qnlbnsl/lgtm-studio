@@ -159,14 +159,14 @@ func Run(ctx context.Context, opts Options) (status int) {
 		err = state.SyncDir(paths.Dir)
 	}
 	if err != nil {
-		logger.Error("client_start_failed", "message", "No usable saved enrollment. Run lgtm-client join to enroll this machine.")
+		logger.Error("client_start_failed", "message", "No usable saved enrollment. Run lgtm-runner join to enroll this machine.")
 		return 1
 	}
 	credential, err := enroll.LoadVerified(paths.Key, server.ClientPublicKey, func(values ...string) {
 		filter.AddSecrets(secretForms(values...)...)
 	})
 	if err != nil {
-		logger.Error("client_start_failed", "message", "The saved enrollment has no matching machine key. Run lgtm-client join with a fresh state folder.")
+		logger.Error("client_start_failed", "message", "The saved enrollment has no matching machine key. Run lgtm-runner join with a fresh state folder.")
 		return 1
 	}
 
@@ -667,7 +667,7 @@ func openState(opts Options) (*state.Folder, error) {
 		var err error
 		dir, err = config.StateDir(opts.Getenv)
 		if err != nil {
-			return nil, errors.New("Set LGTM_CLIENT_STATE_DIR to an absolute state folder path.")
+			return nil, errors.New("Set LGTM_RUNNER_STATE_DIR to an absolute state folder path.")
 		}
 	} else if !filepath.IsAbs(dir) {
 		return nil, errors.New("The client state folder path must be absolute.")
@@ -756,16 +756,16 @@ func joinRefusalDiagnostic(code, address string, pending bool) (string, string) 
 const (
 	// testStopMinimumVariable replaces the least time after which the runner stops a test, 60
 	// seconds (stage 2, part 11, rule 34), with a duration such as 2s.
-	testStopMinimumVariable = "LGTM_CLIENT_TEST_STOP_MINIMUM"
+	testStopMinimumVariable = "LGTM_RUNNER_TEST_STOP_MINIMUM"
 	// testMemoryCapVariable replaces the cap of memory of a run (rule 64) with a number of bytes.
-	testMemoryCapVariable = "LGTM_CLIENT_TEST_MEMORY_CAP_BYTES"
+	testMemoryCapVariable = "LGTM_RUNNER_TEST_MEMORY_CAP_BYTES"
 	// testOSVariable replaces the operating system that the client reports and whose legs its
 	// runner takes, linux or macos, so that a paired check has a runner of macOS on Linux (check
 	// T8).
-	testOSVariable = "LGTM_CLIENT_TEST_OS"
+	testOSVariable = "LGTM_RUNNER_TEST_OS"
 	// scratchSweepVariable replaces the hour between two sweeps of scratch files (stage 2, part 9,
 	// sprint J) with a duration such as 1s, so that a paired check sees a sweep at once.
-	scratchSweepVariable = "LGTM_CLIENT_SCRATCH_SWEEP_INTERVAL"
+	scratchSweepVariable = "LGTM_RUNNER_SCRATCH_SWEEP_INTERVAL"
 )
 
 // testSystemNames are the variables of the client that the test runner's own helpers get: Docker,
@@ -773,7 +773,7 @@ const (
 var testSystemNames = []string{"HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"}
 
 // scratchSweepInterval returns the time between two sweeps of scratch files: an hour, or the
-// duration of LGTM_CLIENT_SCRATCH_SWEEP_INTERVAL.
+// duration of LGTM_RUNNER_SCRATCH_SWEEP_INTERVAL.
 func scratchSweepInterval(opts Options) (time.Duration, error) {
 	value := opts.Getenv(scratchSweepVariable)
 	if value == "" {

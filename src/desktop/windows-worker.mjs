@@ -5,12 +5,12 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const prerequisites = 'Use Windows 11 with Windows Subsystem for Linux 2 and mirrored networking enabled. Studio leaves Windows features and network settings unchanged.';
-const repair = 'Studio could not verify the dedicated Linux worker. Check whether another Studio client is using it, then check its registration and installed version. Studio will leave existing files and distributions in place.';
+const repair = 'Studio could not verify the dedicated Linux worker. Check whether another Studio runner is using it, then check its registration and installed version. Studio will leave existing files and distributions in place.';
 const isolation = 'The worker could not reach the local server or isolate its work. Check Windows 11 mirrored networking, Linux user namespaces and Bubblewrap. Keep Windows drive mounts and Windows process access disabled in the worker.';
 const mismatch = 'The worker belongs to a different server. Its saved enrollment will be preserved.';
 const setupError = 'Windows could not set up the Linux worker. Check the packaged image, available disk space and Windows Subsystem for Linux 2. Studio will preserve any partially imported distribution.';
 const upgradeError = 'Studio could not confirm the Linux worker update. Wait for any running worker to finish and check the packaged image and worker registration before retrying. Studio will keep the existing distribution.';
-const stillBusy = 'The Linux worker is still in use. Let running work finish or close the other Studio client before retrying.';
+const stillBusy = 'The Linux worker is still in use. Let running work finish or close the other Studio runner before retrying.';
 const retryError = 'Studio could not confirm that the agents ended and the worker updated. Check for ongoing work before retrying. Some agents may have stopped.';
 const locationError = 'Studio needs a private Local AppData folder on a local Windows drive to import the Linux worker.';
 
@@ -75,7 +75,7 @@ export async function prepareWorker({ settings, prompt, run, progress, signal })
     let problem;
     try {
       let current = await status(run);
-      if (existsSync(join(settings.clientDir, 'identity.json'))) {
+      if (existsSync(join(settings.runnerDir, 'identity.json'))) {
         problem = 'This profile already has a Windows client enrollment. Studio will preserve it. Use the original client or a separate installation for the Linux worker.';
       } else if (current.state === 'setup_required' || current.state === 'upgrade_required') {
         const upgrade = current.state === 'upgrade_required';

@@ -215,7 +215,7 @@ func TestClienttestSharesApp(t *testing.T) {
 			switch name {
 			case "HOME":
 				return home
-			case "LGTM_CLIENT_STATE_DIR":
+			case "LGTM_RUNNER_STATE_DIR":
 				return filepath.Join(home, "unused")
 			}
 			return ""

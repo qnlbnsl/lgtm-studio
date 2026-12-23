@@ -1604,7 +1604,7 @@ def parse_args():
     agy_options.add_argument("--permissions", action="store_true", help="test workspace edits and commands at all five levels")
     agy_options.add_argument("--discovery", action="store_true", help="compare planted workspace discovery with a managed view")
     agy_options.add_argument("--canary", action="store_true", help="check tool-only delivery and persistence of a synthetic secret")
-    agy_options.add_argument("--canary-client", type=Path, help="use this freshly built lgtm-client as the canary tool server")
+    agy_options.add_argument("--canary-client", type=Path, help="use this freshly built lgtm-runner as the canary tool server")
     agy_options.add_argument("--output-dir", type=Path, help="write scrubbed runtime evidence here")
     for command in (claude_options, cursor_options, agy_options):
         command.add_argument("--timeout", type=int, default=90, metavar="SECONDS")

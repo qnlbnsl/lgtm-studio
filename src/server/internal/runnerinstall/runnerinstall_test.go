@@ -1,4 +1,4 @@
-package clientinstall
+package runnerinstall
 
 import (
 	"bytes"
@@ -20,9 +20,9 @@ import (
 func fillFolder(t *testing.T) string {
 	t.Helper()
 	folder := t.TempDir()
-	script, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "deploy", "install-client.sh"))
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "deploy", "install-runner.sh"))
 	if err != nil {
-		t.Fatalf("read deploy/install-client.sh: %v", err)
+		t.Fatalf("read deploy/install-runner.sh: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(folder, ScriptSource), script, 0o644); err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func fillFolder(t *testing.T) string {
 }
 
 func allNames() []string {
-	return append(append(append([]string(nil), Programs...), Runners...), Templates...)
+	return append(append(append([]string(nil), Programs...), ActRunners...), Templates...)
 }
 
 func get(t *testing.T, handler http.Handler, method, path string) *http.Response {
@@ -101,7 +101,7 @@ func TestRoutesServeTheScriptAndTheProgramsItChecks(t *testing.T) {
 		}
 	}
 
-	for _, unknown := range []string{"lgtm-client-windows-amd64", "lgtm-client-darwin-amd64", ScriptSource, "", "lgtm-server"} {
+	for _, unknown := range []string{"lgtm-runner-windows-amd64", "lgtm-runner-darwin-amd64", ScriptSource, "", "lgtm-server"} {
 		if response := get(t, handler, http.MethodGet, Prefix+unknown); response.StatusCode != http.StatusNotFound {
 			t.Errorf("%q: status %d, want 404", unknown, response.StatusCode)
 		}
@@ -196,7 +196,7 @@ func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
 	if err := os.WriteFile(elsewhere, []byte("not for download\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	linked := Runners[0]
+	linked := ActRunners[0]
 	if err := os.Remove(filepath.Join(folder, linked)); err != nil {
 		t.Fatal(err)
 	}

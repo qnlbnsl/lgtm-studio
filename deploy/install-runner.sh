@@ -259,7 +259,7 @@ install_act() {
 }
 
 usage() {
-    printf '%s\n' 'Usage: deploy/install-client.sh [--remove | [--server ADDRESS [--enroll [--platform PLATFORM] [--cacert FILE --pinnedpubkey sha256//PIN]]] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
+    printf '%s\n' 'Usage: deploy/install-runner.sh [--remove | [--server ADDRESS [--enroll [--platform PLATFORM] [--cacert FILE --pinnedpubkey sha256//PIN]]] [--repositories-folder PATH] [--agent-env NAME]... [--agent-limit N]]' >&2
     exit 2
 }
 
@@ -314,7 +314,7 @@ save_settings() {
 
 manage_unit() {
     systemctl --user "$@" >/dev/null 2>&1 ||
-        fail "systemctl --user $1 lgtm-client.service failed."
+        fail "systemctl --user $1 lgtm-runner.service failed."
 }
 
 # A stop of the client leaves its agents running in their keepers. The removal therefore stops the
@@ -328,34 +328,34 @@ end_agents() {
         if [[ $os == Darwin ]]; then
             dir=$(launch_agent_state_dir 2>/dev/null) || dir=''
         else
-            dir=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null | tail -n 1) ||
+            dir=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$unit_file" 2>/dev/null | tail -n 1) ||
                 dir=''
         fi
     else
-        dir=${LGTM_CLIENT_STATE_DIR:-$HOME/.local/state/lgtm-client}
+        dir=${LGTM_RUNNER_STATE_DIR:-$HOME/.local/state/lgtm-runner}
     fi
     safe_absolute_path "$dir" || fail 'The state folder of the installed client could not be read.'
-    LGTM_CLIENT_STATE_DIR=$dir "$bin" end-agents ||
-        fail 'Some agents of this machine could not be ended. The client is stopped, and its program and service stay; run install-client.sh --remove again.'
+    LGTM_RUNNER_STATE_DIR=$dir "$bin" end-agents ||
+        fail 'Some agents of this machine could not be ended. The client is stopped, and its program and service stay; run install-runner.sh --remove again.'
 }
 
 remove_client() {
-    if ! systemctl --user disable --now lgtm-client.service >/dev/null 2>&1 &&
+    if ! systemctl --user disable --now lgtm-runner.service >/dev/null 2>&1 &&
         [[ -e $unit_file ]]; then
-        fail 'systemctl --user disable lgtm-client.service failed.'
+        fail 'systemctl --user disable lgtm-runner.service failed.'
     fi
     end_agents
     rm -rf -- "${bin%/*}/lgtm-ui" || fail 'The capture runtime could not be removed.'
     rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or user service could not be removed.'
     manage_unit daemon-reload
-    printf '%s\n' 'Removed the lgtm-client user service and program and kept its state.'
+    printf '%s\n' 'Removed the lgtm-runner user service and program and kept its state.'
 }
 
 bootout_launch_agent() {
     if ! launchctl bootout "$launch_target" >/dev/null 2>&1 &&
         launchctl print "$launch_target" >/dev/null 2>&1; then
-        fail 'launchctl bootout dev.lgtmstudio.client failed.'
+        fail 'launchctl bootout dev.lgtmstudio.runner failed.'
     fi
 }
 
@@ -365,21 +365,21 @@ remove_launch_agent() {
     rm -rf -- "${bin%/*}/lgtm-ui" || fail 'The capture runtime could not be removed.'
     rm -f -- "$unit_file" "$bin" "$act_bin" 2>/dev/null ||
         fail 'The installed program or launch agent could not be removed.'
-    printf '%s\n' 'Removed the lgtm-client launch agent and program and kept its state.'
+    printf '%s\n' 'Removed the lgtm-runner launch agent and program and kept its state.'
 }
 
 launch_agent_state_dir() {
     # plutil reads every layout of an agent file, binary included. Without it, read the XML layout
     # that this installer writes.
     local value
-    if value=$(plutil -extract EnvironmentVariables.LGTM_CLIENT_STATE_DIR raw -o - "$unit_file" 2>/dev/null) &&
+    if value=$(plutil -extract EnvironmentVariables.LGTM_RUNNER_STATE_DIR raw -o - "$unit_file" 2>/dev/null) &&
         [[ -n $value ]]; then
         printf '%s\n' "$value"
         return 0
     fi
     awk '
         /<key>EnvironmentVariables<\/key>/, /<\/dict>/ {
-            if ($0 ~ /^[[:blank:]]*<key>LGTM_CLIENT_STATE_DIR<\/key>[[:blank:]]*$/ && getline > 0) {
+            if ($0 ~ /^[[:blank:]]*<key>LGTM_RUNNER_STATE_DIR<\/key>[[:blank:]]*$/ && getline > 0) {
                 if ($0 ~ /^[[:blank:]]*<string>[^<]*<\/string>[[:blank:]]*$/) {
                     sub(/^[[:blank:]]*<string>/, "")
                     sub(/<\/string>[[:blank:]]*$/, "")
@@ -420,11 +420,11 @@ join_stack() {
     # Bash can put a here-string in a temporary file.
     # Probe with dummy data and keep the line within the minimum atomic pipe write size.
     if (( ${#token} < 512 )) && [[ -p /dev/fd/0 ]] 2>/dev/null <<< "${token//?/x}"; then
-        if ! join_output=$(LGTM_CLIENT_STATE_DIR="$state_dir" "$tmp_bin" join "$address" - <<< "$token" 2>&1); then
+        if ! join_output=$(LGTM_RUNNER_STATE_DIR="$state_dir" "$tmp_bin" join "$address" - <<< "$token" 2>&1); then
             join_failed=1
         fi
     elif ! join_output=$(builtin printf '%s\n' "$token" |
-        LGTM_CLIENT_STATE_DIR="$state_dir" "$tmp_bin" join "$address" - 2>&1); then
+        LGTM_RUNNER_STATE_DIR="$state_dir" "$tmp_bin" join "$address" - 2>&1); then
         join_failed=1
     fi
 
@@ -432,7 +432,7 @@ join_stack() {
         join_output=${join_output//"$token"/[redacted]}
         unset token
         if [[ -n $join_output ]]; then printf '%s\n' "$join_output" >&2; fi
-        fail 'lgtm-client could not join the server.'
+        fail 'lgtm-runner could not join the server.'
     fi
     unset token
 }
@@ -449,7 +449,7 @@ join_invitation() {
         fail 'The invitation is invalid. Copy it from Machines and try again.'
     # Keep the invitation in a pipe. A here-string can use a temporary file on older Bash versions.
     if ! builtin printf '%s\n' "$invitation" |
-        LGTM_CLIENT_STATE_DIR="$state_dir" "$bin" join "$server" - >/dev/null 2>&1; then
+        LGTM_RUNNER_STATE_DIR="$state_dir" "$bin" join "$server" - >/dev/null 2>&1; then
         fail 'The client could not join. Check the server address and invitation on Machines before retrying.'
     fi
     unset invitation
@@ -461,30 +461,30 @@ install_systemd_unit() {
         fail 'The systemd user service folder could not be created.'
     tmp_unit=$(mktemp -- "${unit_file}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary systemd user service file could not be created.'
-    sed -e "s|^Environment=LGTM_MANAGED_CLIENT=@LGTM_CLIENT_BIN@\$|Environment=LGTM_MANAGED_CLIENT=$bin|" \
-        -e "s|^ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join\$|ExecStart=$bin run --wait-for-join|" \
-        -e "s|^Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@\$|Environment=LGTM_CLIENT_STATE_DIR=$state_dir|" \
-        -e "s|^Environment=PATH=@LGTM_CLIENT_PATH@\$|Environment=PATH=$(service_path)|" \
+    sed -e "s|^Environment=LGTM_MANAGED_RUNNER=@LGTM_RUNNER_BIN@\$|Environment=LGTM_MANAGED_RUNNER=$bin|" \
+        -e "s|^ExecStart=@LGTM_RUNNER_BIN@ run --wait-for-join\$|ExecStart=$bin run --wait-for-join|" \
+        -e "s|^Environment=LGTM_RUNNER_STATE_DIR=@LGTM_RUNNER_STATE_DIR@\$|Environment=LGTM_RUNNER_STATE_DIR=$state_dir|" \
+        -e "s|^Environment=PATH=@LGTM_RUNNER_PATH@\$|Environment=PATH=$(service_path)|" \
         "$template" >"$tmp_unit" 2>/dev/null &&
         replace_file "$tmp_unit" "$unit_file" 2>/dev/null ||
         fail 'The systemd user service could not be installed.'
     tmp_unit=''
 
     manage_unit daemon-reload
-    manage_unit enable lgtm-client.service
-    manage_unit restart lgtm-client.service
+    manage_unit enable lgtm-runner.service
+    manage_unit restart lgtm-runner.service
 }
 
 install_launch_agent() {
-    local log_file=$HOME/Library/Logs/lgtm-client.log
+    local log_file=$HOME/Library/Logs/lgtm-runner.log
     mkdir -p -- "${unit_file%/*}" "${log_file%/*}" 2>/dev/null ||
         fail 'The launch agent or log folder could not be created.'
     tmp_unit=$(mktemp -- "${unit_file}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary launch agent file could not be created.'
-    sed -e "s|<string>@LGTM_CLIENT_BIN@</string>|<string>$bin</string>|" \
-        -e "s|<string>@LGTM_CLIENT_STATE_DIR@</string>|<string>$state_dir</string>|" \
-        -e "s|<string>@LGTM_CLIENT_PATH@</string>|<string>$(service_path)</string>|" \
-        -e "s|<string>@LGTM_CLIENT_LOG@</string>|<string>$log_file</string>|" \
+    sed -e "s|<string>@LGTM_RUNNER_BIN@</string>|<string>$bin</string>|" \
+        -e "s|<string>@LGTM_RUNNER_STATE_DIR@</string>|<string>$state_dir</string>|" \
+        -e "s|<string>@LGTM_RUNNER_PATH@</string>|<string>$(service_path)</string>|" \
+        -e "s|<string>@LGTM_RUNNER_LOG@</string>|<string>$log_file</string>|" \
         "$template" >"$tmp_unit" 2>/dev/null &&
         replace_file "$tmp_unit" "$unit_file" 2>/dev/null ||
         fail 'The launch agent could not be installed.'
@@ -492,9 +492,9 @@ install_launch_agent() {
 
     bootout_launch_agent
     launchctl bootstrap "$launch_domain" "$unit_file" >/dev/null 2>&1 ||
-        fail 'launchctl bootstrap dev.lgtmstudio.client failed.'
+        fail 'launchctl bootstrap dev.lgtmstudio.runner failed.'
     launchctl enable "$launch_target" >/dev/null 2>&1 ||
-        fail 'launchctl enable dev.lgtmstudio.client failed.'
+        fail 'launchctl enable dev.lgtmstudio.runner failed.'
 }
 
 enable_linger() {
@@ -519,9 +519,9 @@ enable_linger() {
 
 wait_for_service() {
     local deadline=$((SECONDS + 10))
-    until [[ $(systemctl --user is-active lgtm-client.service 2>/dev/null) == active ]]; do
+    until [[ $(systemctl --user is-active lgtm-runner.service 2>/dev/null) == active ]]; do
         (( SECONDS < deadline )) ||
-            fail 'lgtm-client.service did not start; read journalctl --user -u lgtm-client.service.'
+            fail 'lgtm-runner.service did not start; read journalctl --user -u lgtm-runner.service.'
         sleep 1
     done
 }
@@ -531,7 +531,7 @@ wait_for_launch_agent() {
     until agent_status=$(launchctl print "$launch_target" 2>/dev/null) &&
         grep -Eq '^[[:blank:]]*state = running[[:blank:]]*$' <<< "$agent_status"; do
         (( SECONDS < deadline )) ||
-            fail 'dev.lgtmstudio.client did not start; read Library/Logs/lgtm-client.log in your home folder.'
+            fail 'dev.lgtmstudio.runner did not start; read Library/Logs/lgtm-runner.log in your home folder.'
         sleep 1
     done
 }
@@ -605,10 +605,10 @@ main() {
     if [[ -n $served_sha256 ]]; then
         (( remove )) || [[ -n $server ]] || usage
     elif [[ -n $server ]]; then
-        fail 'This copy of install-client.sh carries no checksums; use the installer that the server hands out.'
+        fail 'This copy of install-runner.sh carries no checksums; use the installer that the server hands out.'
     fi
     if [[ -n $repositories_folder || -n $agent_limit || ${#agent_env_names[@]} -gt 0 ]]; then
-        command -v jq >/dev/null 2>&1 || fail 'install-client.sh needs jq on PATH for its settings.'
+        command -v jq >/dev/null 2>&1 || fail 'install-runner.sh needs jq on PATH for its settings.'
     fi
     # Bash 3.2 of macOS treats an empty array as unset, so the loop runs over a guarded list.
     for name in ${agent_env_names[@]+"${agent_env_names[@]}"}; do
@@ -626,7 +626,7 @@ main() {
     fi
 
     uid=$(id -u 2>/dev/null) || fail 'The current user identifier could not be read.'
-    [[ $uid != 0 ]] || fail 'install-client.sh must run as the user who runs the harnesses, not as root.'
+    [[ $uid != 0 ]] || fail 'install-runner.sh must run as the user who runs the harnesses, not as root.'
     os=$(uname -s 2>/dev/null) || fail 'The operating system could not be identified.'
     case $os in
         Linux)
@@ -635,14 +635,14 @@ main() {
             ;;
         Darwin)
             launch_domain=gui/$uid
-            launch_target=$launch_domain/dev.lgtmstudio.client
+            launch_target=$launch_domain/dev.lgtmstudio.runner
             launchctl print "$launch_domain" >/dev/null 2>&1 ||
-                fail 'macOS starts lgtm-client at login; run install-client.sh from a logged-in session.'
+                fail 'macOS starts lgtm-runner at login; run install-runner.sh from a logged-in session.'
             ;;
-        *) fail 'install-client.sh supports Linux and macOS only.' ;;
+        *) fail 'install-runner.sh supports Linux and macOS only.' ;;
     esac
     if [[ -n $server ]]; then
-        platform=$(client_platform) || fail "$server hands out no lgtm-client for this system and processor."
+        platform=$(client_platform) || fail "$server hands out no lgtm-runner for this system and processor."
         [[ -z $requested_platform || $requested_platform == "$platform" ]] ||
             fail "This machine requires the $platform installer. Select it on Machines."
     fi
@@ -655,7 +655,7 @@ main() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    local lock_path=${HOME%/}/.lgtm-client-install.lock
+    local lock_path=${HOME%/}/.lgtm-runner-install.lock
     if ! mkdir -m 0700 -- "$lock_path" 2>/dev/null; then
         if [[ -d $lock_path && ! -L $lock_path ]]; then
             fail 'The client installer is already running or left a lock after an interruption.'
@@ -664,18 +664,18 @@ main() {
     fi
     install_lock=$lock_path
 
-    bin=$HOME/.local/bin/lgtm-client
+    bin=$HOME/.local/bin/lgtm-runner
     act_bin=$HOME/.local/bin/lgtm-act
     if [[ $os == Darwin ]]; then
-        unit_file=$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist
+        unit_file=$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist
     else
         # A relative XDG_CONFIG_HOME is invalid by the XDG Base Directory Specification, so it is ignored.
         if safe_absolute_path "${XDG_CONFIG_HOME:-}"; then
-            unit_file=$XDG_CONFIG_HOME/systemd/user/lgtm-client.service
+            unit_file=$XDG_CONFIG_HOME/systemd/user/lgtm-runner.service
         elif [[ -n ${XDG_CONFIG_HOME:-} && ${XDG_CONFIG_HOME:-} == /* ]]; then
             fail 'XDG_CONFIG_HOME holds a character that a service file cannot carry.'
         else
-            unit_file=$HOME/.config/systemd/user/lgtm-client.service
+            unit_file=$HOME/.config/systemd/user/lgtm-runner.service
         fi
     fi
     check_install_folder "${bin%/*}"
@@ -692,24 +692,24 @@ main() {
         check_install_folder "$HOME/Library/Logs"
     fi
 
-    local requested_state=${LGTM_CLIENT_STATE_DIR:-}
+    local requested_state=${LGTM_RUNNER_STATE_DIR:-}
     if [[ -e $unit_file ]]; then
         if [[ $os == Darwin ]]; then
             state_dir=$(launch_agent_state_dir 2>/dev/null) ||
                 fail 'The installed service could not be read.'
         else
-            state_dir=$(sed -n 's/^Environment=LGTM_CLIENT_STATE_DIR=//p' "$unit_file" 2>/dev/null) ||
+            state_dir=$(sed -n 's/^Environment=LGTM_RUNNER_STATE_DIR=//p' "$unit_file" 2>/dev/null) ||
                 fail 'The installed service could not be read.'
         fi
         safe_absolute_path "$state_dir" ||
-            fail "The installed service names no absolute state folder; run install-client.sh --remove first."
+            fail "The installed service names no absolute state folder; run install-runner.sh --remove first."
         if [[ -n $requested_state && $requested_state != "$state_dir" ]]; then
-            fail "LGTM_CLIENT_STATE_DIR names another folder than the installed service, which uses $state_dir; run install-client.sh --remove first."
+            fail "LGTM_RUNNER_STATE_DIR names another folder than the installed service, which uses $state_dir; run install-runner.sh --remove first."
         fi
     else
-        state_dir=${requested_state:-$HOME/.local/state/lgtm-client}
+        state_dir=${requested_state:-$HOME/.local/state/lgtm-runner}
         safe_absolute_path "$state_dir" ||
-            fail 'LGTM_CLIENT_STATE_DIR must be an absolute path of letters, digits and the characters . _ / + @ -.'
+            fail 'LGTM_RUNNER_STATE_DIR must be an absolute path of letters, digits and the characters . _ / + @ -.'
     fi
     check_install_folder "$state_dir"
     if (( enroll )); then
@@ -722,7 +722,7 @@ main() {
     local tool tools=(go docker curl jq)
     if [[ -n $server ]]; then tools=(curl); fi
     for tool in "${tools[@]}"; do
-        command -v "$tool" >/dev/null 2>&1 || fail "install-client.sh needs $tool on PATH."
+        command -v "$tool" >/dev/null 2>&1 || fail "install-runner.sh needs $tool on PATH."
     done
 
     local published port
@@ -746,23 +746,23 @@ main() {
     if [[ -f $state_dir/identity.json ]]; then
         joined=1
     elif [[ -n $server ]]; then
-        # Step 2 of "Add machine" joins the machine with lgtm-client join.
+        # Step 2 of "Add machine" joins the machine with lgtm-runner join.
         :
     elif [[ -e $unit_file ]]; then
-        fail "The installed service's folder $state_dir holds no identity; restore it, or run install-client.sh --remove and install again."
+        fail "The installed service's folder $state_dir holds no identity; restore it, or run install-runner.sh --remove and install again."
     elif [[ -e $state_dir/machine.key ]]; then
-        fail "A join into $state_dir did not finish. Remove its waiting machine on the Machines page if one is shown, move $state_dir aside, and run install-client.sh again."
+        fail "A join into $state_dir did not finish. Remove its waiting machine on the Machines page if one is shown, move $state_dir aside, and run install-runner.sh again."
     fi
 
     mkdir -p -- "${bin%/*}" 2>/dev/null || fail 'The program folder could not be created.'
     tmp_bin=$(mktemp -- "${bin}.XXXXXX" 2>/dev/null) ||
         fail 'A temporary file for the program could not be created.'
     local version
-    if [[ $os == Darwin ]]; then template=dev.lgtmstudio.client.plist; else template=lgtm-client.service; fi
+    if [[ $os == Darwin ]]; then template=dev.lgtmstudio.runner.plist; else template=lgtm-runner.service; fi
     if [[ -n $server ]]; then
-        download "lgtm-client-$platform" "$tmp_bin"
+        download "lgtm-runner-$platform" "$tmp_bin"
         chmod 0700 "$tmp_bin" && version=$("$tmp_bin" version 2>/dev/null) ||
-            fail 'The downloaded lgtm-client does not run on this machine.'
+            fail 'The downloaded lgtm-runner does not run on this machine.'
         tmp_template=$(mktemp -- "${bin}.template.XXXXXX" 2>/dev/null) ||
             fail 'A temporary file for the service template could not be created.'
         download "$template" "$tmp_template"
@@ -771,14 +771,14 @@ main() {
         template=$repo/deploy/$template
         version=$(build_version)
         CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" \
-            -o "$tmp_bin" ./src/runner/cmd/lgtm-client >/dev/null 2>&1 &&
-            version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-client failed.'
+            -o "$tmp_bin" ./src/runner/cmd/lgtm-runner >/dev/null 2>&1 &&
+            version=$("$tmp_bin" version 2>/dev/null) || fail 'go build of lgtm-runner failed.'
     fi
     if [[ -n $server ]]; then install_served_act; else install_act; fi
     install_capture
 
     if (( joined )); then
-        printf '%s\n' 'lgtm-client is already joined.'
+        printf '%s\n' 'lgtm-runner is already joined.'
     elif [[ -z $server ]]; then
         join_stack
     fi
@@ -791,26 +791,26 @@ main() {
         replace_file "$tmp_bin" "$bin" 2>/dev/null || fail 'The program could not be installed.'
     tmp_bin=''
     if [[ -n $server ]]; then
-        printf 'installed lgtm-client %s\n' "$version"
+        printf 'installed lgtm-runner %s\n' "$version"
         if [[ :${PATH:-}: != *:"${bin%/*}":* ]]; then
             printf '%s is not on the search path of this shell.\n' "${bin%/*}"
         fi
     else
-        printf 'built lgtm-client %s\n' "$version"
+        printf 'built lgtm-runner %s\n' "$version"
     fi
 
     # A machine that is not joined yet starts its service now; the service connects once
-    # lgtm-client join has joined the machine.
+    # lgtm-runner join has joined the machine.
     if [[ $os == Darwin ]]; then
         install_launch_agent
         if (( enroll )); then
             join_invitation
         elif (( ! joined )) && [[ -n $server ]]; then
-            printf '%s\n' 'lgtm-client is installed as the launch agent dev.lgtmstudio.client and waits for lgtm-client join.'
+            printf '%s\n' 'lgtm-runner is installed as the launch agent dev.lgtmstudio.runner and waits for lgtm-runner join.'
             exit 0
         fi
         wait_for_launch_agent
-        printf '%s\n' 'lgtm-client runs as the launch agent dev.lgtmstudio.client; the Machines page shows whether it connects.'
+        printf '%s\n' 'lgtm-runner runs as the launch agent dev.lgtmstudio.runner; the Machines page shows whether it connects.'
         exit 0
     fi
 
@@ -819,11 +819,11 @@ main() {
     if (( enroll )); then
         join_invitation
     elif (( ! joined )) && [[ -n $server ]]; then
-        printf '%s\n' 'lgtm-client is installed as the user service lgtm-client.service and waits for lgtm-client join.'
+        printf '%s\n' 'lgtm-runner is installed as the user service lgtm-runner.service and waits for lgtm-runner join.'
         exit 0
     fi
     wait_for_service
-    printf '%s\n' 'lgtm-client runs as the user service lgtm-client.service; the Machines page shows whether it connects.'
+    printf '%s\n' 'lgtm-runner runs as the user service lgtm-runner.service; the Machines page shows whether it connects.'
     exit 0
 }
 

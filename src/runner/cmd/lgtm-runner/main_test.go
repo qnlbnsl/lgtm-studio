@@ -25,7 +25,7 @@ func TestVersionPrintsVersion(t *testing.T) {
 
 func TestJoinAndRunRequireInputAndEnrollment(t *testing.T) {
 	// Serial. This case changes the process environment.
-	t.Setenv("LGTM_CLIENT_STATE_DIR", commandStateDir(t))
+	t.Setenv("LGTM_RUNNER_STATE_DIR", commandStateDir(t))
 	for _, tc := range []struct {
 		cmd        string
 		wantStatus int

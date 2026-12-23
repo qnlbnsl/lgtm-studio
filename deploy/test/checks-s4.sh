@@ -8,7 +8,7 @@ export LC_ALL=C
 
 cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
-client_package=./src/runner/cmd/lgtm-client
+client_package=./src/runner/cmd/lgtm-runner
 browser_probe=deploy/test/checks-s4-browser.mjs
 project_service=lgtm.v1.ProjectService
 
@@ -164,9 +164,9 @@ wait_client() {
 
 build_client() {
     need go
-    client_bin=$scratch/lgtm-client
+    client_bin=$scratch/lgtm-runner
     go build -o "$client_bin" "$client_package" >"$scratch/build.log" 2>&1 ||
-        fail 'The current lgtm-client command did not build.'
+        fail 'The current lgtm-runner command did not build.'
 }
 
 enroll_machine() {
@@ -175,7 +175,7 @@ enroll_machine() {
     need timeout
     state_home=$scratch/state-$label
     source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-client" || exit 1
+    s5_client_environment "$state_home/lgtm-runner" || exit 1
     rpc ClientService/CreateClientToken '{}' && [[ $http_code == 200 ]] ||
         fail 'CreateClientToken did not issue a join token.'
     token_id=$(jq -er '.tokenId | strings | select(length > 0)' <<< "$body") ||
@@ -203,7 +203,7 @@ enroll_machine() {
 start_client() {
     local -a fixture_env
     source deploy/test/checks-s5.sh || fail 'The private client environment could not be prepared.'
-    s5_client_environment "$state_home/lgtm-client" || exit 1
+    s5_client_environment "$state_home/lgtm-runner" || exit 1
     client_log=$scratch/client-$1.log
     env -i "${fixture_env[@]}" "$client_bin" run >"$client_log" 2>&1 &
     client_pid=$!

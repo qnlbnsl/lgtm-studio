@@ -6,7 +6,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 # Load the provisioning function without joining a client or managing a service.
-source <(sed -n '/^install_act() {$/,/^}$/p' "$root/deploy/install-client.sh")
+source <(sed -n '/^install_act() {$/,/^}$/p' "$root/deploy/install-runner.sh")
 repo=$root
 
 mkdir "$scratch/archive"

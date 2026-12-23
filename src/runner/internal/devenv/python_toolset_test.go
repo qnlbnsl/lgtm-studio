@@ -14,7 +14,7 @@ func TestPython3SuiteUsesSelectedPython(t *testing.T) {
 	state := t.TempDir()
 	put(t, filepath.Join(state, "tools", "python", "3.15.1", "bin", "python3"), "#!/bin/sh\necho Python 3.15.1\n")
 	checkout := manifestFixture(t, map[string]string{".python-version": "3.15"})
-	env := []string{"HOME=" + t.TempDir(), "PATH=", "LGTM_CLIENT_STATE_DIR=" + state, "LGTM_CLIENT_INSTALL_TOOLS=0"}
+	env := []string{"HOME=" + t.TempDir(), "PATH=", "LGTM_RUNNER_STATE_DIR=" + state, "LGTM_RUNNER_INSTALL_TOOLS=0"}
 	minimum := map[string]string{"python3": "3.15"}
 	selected, err := ResolveForTest(t.Context(), checkout, env, minimum)
 	if err != nil || selected.Versions["python3"] != "3.15.1" {

@@ -21,7 +21,7 @@ function endpoint(url) {
 }
 
 export function studioDestination(settings) {
-  const blocked = new Set([settings.url, settings.serverURL, settings.clientURL, settings.editorURL].filter(Boolean).map(url => endpoint(new URL(url))));
+  const blocked = new Set([settings.url, settings.serverURL, settings.runnerURL, settings.editorURL].filter(Boolean).map(url => endpoint(new URL(url))));
   return address => {
     try { return blocked.has(endpoint(new URL(address))); } catch { return true; }
   };

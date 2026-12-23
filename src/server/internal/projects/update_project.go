@@ -22,15 +22,18 @@ const (
 	maxReadOnlyFolderBytes = 1024
 	// homePrefix names the owner's home folder on the machine.
 	homePrefix = "~/"
-	// clientStateFolder is the client's state folder below the owner's home folder. Its machine key,
+	// runnerStateFolder is the runner's state folder below the owner's home folder. Its machine key,
 	// identity and journals are never shared with an agent.
-	clientStateFolder = ".local/state/lgtm-client"
+	runnerStateFolder = ".local/state/lgtm-runner"
+	// formerStateFolder is where the runner kept the same files under its former name. A machine
+	// that ran it can still hold live keys there.
+	formerStateFolder = ".local/state/lgtm-client"
 )
 
 // readOnlyFolders checks the owner's read-only folders of a project and returns them cleaned, in
 // their order, without repeats. A path is absolute or begins with "~/". The server refuses a path
 // that holds "..", and a path that is "/", the owner's home folder itself, or a folder inside the
-// client's state folder. The error is invalid_argument and names the path.
+// runner's current or former state folder. The error is invalid_argument and names the path.
 func readOnlyFolders(paths []string) ([]string, error) {
 	if len(paths) > maxReadOnlyFolders {
 		return nil, projectError(connect.CodeInvalidArgument, "A project has at most 16 read-only folders.")
@@ -72,11 +75,13 @@ func cleanReadOnlyFolder(folder string) (string, bool) {
 	if rest == "" {
 		return "", false
 	}
-	// A folder inside the client's state folder, under the home folder or under any absolute home.
+	// A folder inside a state folder of the runner, under the home folder or under any absolute home.
 	components := "/" + rest + "/"
-	if strings.HasPrefix(folder, homePrefix) && strings.HasPrefix(components, "/"+clientStateFolder+"/") ||
-		strings.HasPrefix(folder, "/") && strings.Contains(components, "/"+clientStateFolder+"/") {
-		return "", false
+	for _, state := range []string{runnerStateFolder, formerStateFolder} {
+		if strings.HasPrefix(folder, homePrefix) && strings.HasPrefix(components, "/"+state+"/") ||
+			strings.HasPrefix(folder, "/") && strings.Contains(components, "/"+state+"/") {
+			return "", false
+		}
 	}
 	if strings.HasPrefix(folder, homePrefix) {
 		return homePrefix + rest, true

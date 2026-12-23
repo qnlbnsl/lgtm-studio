@@ -26,7 +26,7 @@ func TestToolsetDeclarationsAndDisabledInstall(t *testing.T) {
 	})
 	state := t.TempDir()
 	env := []string{"HOME=" + t.TempDir(), "PATH=/fixture-tools/bin",
-		"LGTM_CLIENT_STATE_DIR=" + state, "LGTM_CLIENT_INSTALL_TOOLS=0"}
+		"LGTM_RUNNER_STATE_DIR=" + state, "LGTM_RUNNER_INSTALL_TOOLS=0"}
 	_, err := Resolve(t.Context(), checkout, env)
 	if err == nil {
 		t.Fatal("missing tools were accepted")
@@ -55,7 +55,7 @@ func TestManagedToolSelectionMountsOnlyTheVersion(t *testing.T) {
 	node := filepath.Join(state, "tools", "node", "26.14.2")
 	put(t, filepath.Join(node, "bin", "node"), "#!/bin/sh\necho v26.14.2\n")
 	checkout := manifestFixture(t, map[string]string{".nvmrc": "26"})
-	env := []string{"HOME=" + t.TempDir(), "PATH=", "LGTM_CLIENT_STATE_DIR=" + state, "LGTM_CLIENT_INSTALL_TOOLS=0"}
+	env := []string{"HOME=" + t.TempDir(), "PATH=", "LGTM_RUNNER_STATE_DIR=" + state, "LGTM_RUNNER_INSTALL_TOOLS=0"}
 	selected, err := Resolve(t.Context(), checkout, env)
 	if err != nil || !slices.Equal(selected.ReadOnly, []string{node}) || selected.Versions["node"] != "26.14.2" {
 		t.Fatalf("selected %v: %v", selected, err)

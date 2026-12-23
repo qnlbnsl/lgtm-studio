@@ -95,8 +95,8 @@ class ProtocolTest(unittest.TestCase):
             stand_in = root / "agy-stand-in"
             stand_in.write_text(f"#!{sys.executable}\nFIXTURE = {str(FIXTURE)!r}\n" + STAND_IN)
             stand_in.chmod(0o700)
-            client = root / "lgtm-client"
-            subprocess.run(["go", "build", "-o", str(client), "./src/runner/cmd/lgtm-client"],
+            client = root / "lgtm-runner"
+            subprocess.run(["go", "build", "-o", str(client), "./src/runner/cmd/lgtm-runner"],
                            cwd=capture.ROOT, check=True, capture_output=True, timeout=120)
             output = root / "output"
             command = ["bash", str(script.with_name("antigravity.sh")), "--agy", str(stand_in),

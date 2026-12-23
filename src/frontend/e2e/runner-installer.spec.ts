@@ -3,7 +3,7 @@ import { Code } from '@connectrpc/connect';
 import { ClientState, type WatchClientsResponseSchema } from '@lgtm/api/clients';
 import { ProjectService, type WatchRepositoriesResponseSchema } from '@lgtm/api/projects';
 import { expect, type Page } from '@playwright/test';
-import { enrollmentCommand } from '../src/server/client-installer';
+import { enrollmentCommand } from '../src/server/runner-installer';
 import { controlledWatch, observeWebsite, serveRepositorySession, serveWebsite, sessionRegistry, test } from './support/repository-server';
 import { passWelcome } from './support/welcome';
 
@@ -41,7 +41,7 @@ async function open(page: Page, website: string, enrollment: Parameters<typeof s
   const machines = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
   const repositories = controlledWatch<MessageInitShape<typeof WatchRepositoriesResponseSchema>>();
   const server = await serveRepositorySession({
-    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'client-installer', registry: sessionRegistry(), tokenAddress, enrollment,
+    pageOrigin: web.origin, hostname: '127.0.0.1', listener: 'runner-installer', registry: sessionRegistry(), tokenAddress, enrollment,
     controlled: { services: [ProjectService.typeName], machines: machines.read, repositories: repositories.read },
   });
   const stop = async () => { await server.stop(); await web.stop(); };
@@ -212,7 +212,7 @@ test('a server without downloads offers a build and hidden stdin join, and an ex
     const command = dialog.locator('code');
     await expect(command).toContainText('go build');
     await expect(command).toContainText('stty -echo');
-    await expect(command).toContainText('lgtm-client join "$1" -');
+    await expect(command).toContainText('lgtm-runner join "$1" -');
     await expect(command).toContainText(proxy);
     await expect(command).not.toContainText(fake);
     await expect(button('Copy private invitation')).toBeVisible();

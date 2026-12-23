@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/gitenv"
@@ -556,9 +557,25 @@ func managedToolPath(path, real, state, realState string) bool {
 }
 
 // safeReadOnly refuses a folder that is the root, that holds the owner's home folder, or that
-// holds or lies inside the state folder (rule 51b, and the folders that hold them).
+// holds or lies inside a state folder (rule 51b, and the folders that hold them).
 func safeReadOnly(path, home, state string) bool {
-	return cleanAbsolute(path) && path != "/" && !within(home, path) && !overlaps(path, state)
+	return cleanAbsolute(path) && path != "/" && !within(home, path) && !overlapsState(path, home, state)
+}
+
+// overlapsState reports whether path holds or lies inside the runner's state folder or a folder that
+// held the same keys under the runner's former name. The runner never opens a former folder itself.
+func overlapsState(path, home, state string) bool {
+	former := []string{filepath.Join(home, ".local", "state", "lgtm-client")}
+	parent := filepath.Dir(state)
+	if filepath.Base(state) == "runner" {
+		// The desktop and the Windows program keep the state in a folder of this name.
+		former = append(former, filepath.Join(parent, "client"))
+	}
+	if filepath.Base(parent) == "runners" {
+		// The desktop keeps one folder for each remote server.
+		former = append(former, filepath.Join(filepath.Dir(parent), "clients"))
+	}
+	return overlaps(path, state) || slices.ContainsFunc(former, func(folder string) bool { return overlaps(path, folder) })
 }
 
 // expandHome turns ~/ into the owner's home folder and refuses a path with a component "..".
@@ -585,7 +602,7 @@ func expandHome(path, home string) (string, bool) {
 func (p *Plan) addSearchPath(spec Spec, realHome, realState string, checkouts []string) {
 	shown := map[string]bool{}
 	allowed := func(dir, home, state string) bool {
-		return cleanAbsolute(dir) && within(dir, home) && dir != home && !overlaps(dir, state)
+		return cleanAbsolute(dir) && within(dir, home) && dir != home && !overlapsState(dir, home, state)
 	}
 	show := func(dir string) {
 		if !shown[dir] {

@@ -489,7 +489,7 @@ func TestTestingClientMemoryCap(t *testing.T) {
 	// needs, so the part goes to it.
 	capped := f.startRunner(t, "Capped machine", testingRunnerOptions{uv: "0.0.17", env: map[string]string{
 		"XDG_RUNTIME_DIR":                   runtimeDir,
-		"LGTM_CLIENT_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
+		"LGTM_RUNNER_TEST_MEMORY_CAP_BYTES": strconv.Itoa(64 << 20),
 	}})
 	plain := f.row(t, f.runner.id, "the row of the runner without a session", func(c *webv1.Client) bool { return len(c.GetTestTools()) > 0 })
 	if plain.GetTestMemoryCap() {

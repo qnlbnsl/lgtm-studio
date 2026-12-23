@@ -124,7 +124,7 @@ func buildSprint5Tools(t *testing.T) *sprint5Tools {
 	if err != nil {
 		t.Fatal("could not resolve the tool folder")
 	}
-	tools := &sprint5Tools{helper: filepath.Join(root, "lgtm-client"), agent: filepath.Join(root, "scripted-agent")}
+	tools := &sprint5Tools{helper: filepath.Join(root, "lgtm-runner"), agent: filepath.Join(root, "scripted-agent")}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	for _, target := range []struct{ path, pkg string }{
@@ -243,7 +243,7 @@ func newSprint5Env(t *testing.T, tools *sprint5Tools) *sprint5Env {
 		t.Fatal("could not prepare a private fixture home")
 	}
 	e := &sprint5Env{t: t, tools: tools, peer: newCommandPeer(t), legs: make(chan *sprint5Leg, 4),
-		home: home, state: filepath.Join(home, "lgtm-client"), gates: filepath.Join(home, "gates")}
+		home: home, state: filepath.Join(home, "lgtm-runner"), gates: filepath.Join(home, "gates")}
 	// Sibling machines reuse start identifiers. Only the binaries are shared.
 	e.scripts = filepath.Join(home, "scripts")
 	if os.Mkdir(e.scripts, 0o700) != nil {

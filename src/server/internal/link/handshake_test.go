@@ -26,10 +26,10 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/contracts/clientupdate"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/runnerupdate"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link/machinetest"
@@ -1370,7 +1370,7 @@ func TestScriptedMachineJoinsAndConnects(t *testing.T) {
 func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
 	t.Parallel()
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
-	const artifact = "lgtm-client-linux-amd64"
+	const artifact = "lgtm-runner-linux-amd64"
 	wanted := bytes.Repeat([]byte{9}, 32)
 	f.svc.streaming.options.ClientArtifactSum = func(name string) (string, bool) { return hex.EncodeToString(wanted), name == artifact }
 	client := f.wire(t, handshakeWireOptions{})
@@ -1400,7 +1400,7 @@ func TestClientUpdateBoundToApprovedHandshake(t *testing.T) {
 			continue
 		}
 		proof := func(source []byte) []byte {
-			return clientupdate.Message(machine.ID, hello.MachineNonce, challenge.ServerNonce, artifact, source, update.Digest)
+			return runnerupdate.Message(machine.ID, hello.MachineNonce, challenge.ServerNonce, artifact, source, update.Digest)
 		}
 		if !bytes.Equal(update.Digest, wanted) || !ed25519.Verify(f.serverKey, proof(current), update.Signature) || ed25519.Verify(f.serverKey, proof(wanted), update.Signature) {
 			t.Fatal("authorization did not bind both releases")

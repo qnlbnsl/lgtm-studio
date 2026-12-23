@@ -270,7 +270,7 @@ func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) stri
 			return home
 		case "PATH":
 			return strings.Join([]string{bin, filepath.Join(goDir, "bin"), "/usr/local/bin", "/usr/bin", "/bin"}, string(os.PathListSeparator))
-		case "LGTM_CLIENT_TEST_OS":
+		case "LGTM_RUNNER_TEST_OS":
 			return osName
 		default:
 			return environment(name)

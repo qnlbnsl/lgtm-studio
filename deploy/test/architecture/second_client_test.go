@@ -26,7 +26,7 @@ const secondName = "Second machine"
 //
 // The server runs in the dedicated profile with a disposable PostgreSQL and vault, as a separate
 // server of Connect does. Two clients join it with tokens of the Machines page. The first is the
-// client of the other tests, inside the test process. The second is the built lgtm-client program
+// client of the other tests, inside the test process. The second is the built lgtm-runner program
 // in a process of its own, with its own home, state folder, identity and connection, and a search
 // path that holds only a recording Git, so no harness can start. Both run on this one computer.
 //
@@ -126,10 +126,10 @@ func buildClient(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := filepath.Join(privateFolder(t), "lgtm-client")
+	program := filepath.Join(privateFolder(t), "lgtm-runner")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", program, "./src/runner/cmd/lgtm-client")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", program, "./src/runner/cmd/lgtm-runner")
 	build.Dir = root
 	build.Env = append(slices.Clone(hostEnvironment), "GOPROXY=off")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -155,7 +155,7 @@ func (c secondClient) environment() []string {
 		"HOME=" + c.home, "XDG_CONFIG_HOME=" + filepath.Join(c.home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(c.home, ".cache"),
 		"XDG_DATA_HOME=" + filepath.Join(c.home, ".local", "share"), "XDG_STATE_HOME=" + filepath.Join(c.home, ".local", "state"),
 		"TMPDIR=" + filepath.Join(c.home, "tmp"), "PATH=" + filepath.Join(c.home, "bin") + string(os.PathListSeparator) + filepath.Dir(realGit),
-		"LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "LGTM_CLIENT_STATE_DIR=" + c.state,
+		"LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "LGTM_RUNNER_STATE_DIR=" + c.state,
 	}
 }
 

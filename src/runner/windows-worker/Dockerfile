@@ -50,5 +50,5 @@ RUN bwrap --help | grep -q -- '--ro-bind-fd' && \
     printf '%s\n' '[automount]' 'enabled=false' 'mountFsTab=false' \
       '[interop]' 'enabled=false' 'appendWindowsPath=false' \
       '[user]' 'default=lgtm' > /etc/wsl.conf
-COPY --chmod=0755 lgtm-client-linux-amd64 /usr/local/bin/lgtm-client
-RUN /usr/local/bin/lgtm-client version
+COPY --chmod=0755 lgtm-runner-linux-amd64 /usr/local/bin/lgtm-runner
+RUN /usr/local/bin/lgtm-runner version

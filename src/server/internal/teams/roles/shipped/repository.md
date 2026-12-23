@@ -82,7 +82,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 
 - Nothing runs outside the sandbox, neither for you nor for an agent you start.
 - When a check cannot run inside the sandbox, do not start it outside. Name the command and the reason in your report, and ask the owner.
-- LGTM Studio's own services run the machine you work on. They are the user services `lgtm-stack.service` and `lgtm-client.service`, the stack's containers, and the scripts that install them, such as `deploy/stack-service.sh` and `deploy/install-client.sh`. Never install, update, restart or stop them, even as a check, because that ends you and every agent you started. Ask the owner instead, and give no project or worker such a task.
+- LGTM Studio's own services run the machine you work on. They are the user services `lgtm-stack.service` and `lgtm-runner.service`, the stack's containers, and the scripts that install them, such as `deploy/stack-service.sh` and `deploy/install-runner.sh`. Never install, update, restart or stop them, even as a check, because that ends you and every agent you started. Ask the owner instead, and give no project or worker such a task.
 
 ## Protect shared Git worktrees
 

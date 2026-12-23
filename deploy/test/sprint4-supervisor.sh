@@ -14,7 +14,7 @@ native_fixture_preflight() {
     for selector in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROJECT_NAME COMPOSE_PROFILES \
         COMPOSE_DISABLE_ENV_FILE COMPOSE_PATH_SEPARATOR COMPOSE_REMOVE_ORPHANS COMPOSE_IGNORE_ORPHANS \
         COMPOSE_COMPATIBILITY COMPOSE_CONVERT_WINDOWS_PATHS LGTM_STACK_STATE_DIR LGTM_STACK_COMPOSE_SNAPSHOT \
-        LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD LGTM_CLIENT_STATE_DIR; do
+        LGTM_IMAGE_TAG LGTM_WEB_PORT LGTM_WEB_PASSWORD LGTM_RUNNER_STATE_DIR; do
         [[ ! ${!selector+x} ]] || return 1
     done
     [[ $2 == /* && $3 == /* && ( -z $4 || $4 == /* ) && $5 == /* ]] || return 1
@@ -459,15 +459,15 @@ native_skip() {
 native_manager_entry() {
     local manager=$1 result
     if [[ $manager == systemd ]]; then
-        result=$(systemctl --user show --property=LoadState --value lgtm-client.service 2>/dev/null) || :
+        result=$(systemctl --user show --property=LoadState --value lgtm-runner.service 2>/dev/null) || :
         case $result in
             not-found) printf 'absent\n' ;;
             loaded|masked|error|bad-setting|stub|merged) printf 'present\n' ;;
             *) printf 'unknown\n' ;;
         esac
-    elif result=$(launchctl print "gui/$EUID/dev.lgtmstudio.client" 2>&1); then
+    elif result=$(launchctl print "gui/$EUID/dev.lgtmstudio.runner" 2>&1); then
         printf 'present\n'
-    elif [[ $result == *'Could not find service "dev.lgtmstudio.client" in domain'* ]] &&
+    elif [[ $result == *'Could not find service "dev.lgtmstudio.runner" in domain'* ]] &&
         launchctl print "gui/$EUID" >/dev/null 2>&1; then
         printf 'absent\n'
     else
@@ -480,12 +480,12 @@ native_live() {
     local bin state reason='' native_observation=''
     [[ $EUID != 0 && ${HOME:-} =~ ^/[a-zA-Z0-9._/+@-]+$ && -d $HOME && -O $HOME ]] ||
         { native_skip 'The native cases need a logged-in disposable user with an owned home folder.'; return 0; }
-    bin=$HOME/.local/bin/lgtm-client
-    state=$HOME/.local/state/lgtm-client
+    bin=$HOME/.local/bin/lgtm-runner
+    state=$HOME/.local/state/lgtm-runner
     case $(uname -s) in
         Linux)
             manager=systemd
-            unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
+            unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-runner.service
             log='' # The Linux service writes to the user journal.
             sessions=$(loginctl show-user "$EUID" --property=Sessions --value 2>/dev/null) || sessions=''
             [[ -n $sessions ]] && systemctl --user show-environment >/dev/null 2>&1 &&
@@ -494,8 +494,8 @@ native_live() {
             ;;
         Darwin)
             manager=launchd
-            unit=$HOME/Library/LaunchAgents/dev.lgtmstudio.client.plist
-            log=$HOME/Library/Logs/lgtm-client.log
+            unit=$HOME/Library/LaunchAgents/dev.lgtmstudio.runner.plist
+            log=$HOME/Library/Logs/lgtm-runner.log
             launchctl print "gui/$EUID" >/dev/null 2>&1 ||
                 { native_skip 'A logged-in launchd graphical user domain is required.'; return 0; }
             ;;

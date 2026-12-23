@@ -156,7 +156,7 @@ func architectureToolsSpec(t *testing.T) Spec {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	program := filepath.Join(root, "bin", "lgtm-client")
+	program := filepath.Join(root, "bin", "lgtm-runner")
 	writeFile(t, program, "synthetic program")
 	dir, err := os.Open(scratch)
 	if err != nil {
@@ -227,7 +227,7 @@ func TestArchitectureChatToolSocket(t *testing.T) {
 		"missing socket":            func(s *Spec) { s.ToolSocket = filepath.Join(filepath.Dir(s.ToolSocket), "none.sock") },
 		"relative socket":           func(s *Spec) { s.ToolSocket = "t.sock" },
 		"program the chat can write": func(s *Spec) {
-			s.ClientProgram = filepath.Join(s.HarnessFolder, "lgtm-client")
+			s.ClientProgram = filepath.Join(s.HarnessFolder, "lgtm-runner")
 			writeFile(t, s.ClientProgram, "planted")
 		},
 		"writable folder":  func(s *Spec) { s.ReadOnlyCheckout = false },

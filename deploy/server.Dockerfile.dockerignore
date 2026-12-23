@@ -11,7 +11,7 @@
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
 !src/contracts/sessionbackup/**
-!src/contracts/clientupdate/**
+!src/contracts/runnerupdate/**
 !src/contracts/agentcapacity/**
 !src/contracts/commandrole/**
 !src/contracts/browsercommand/**
@@ -23,9 +23,9 @@
 !src/runner/**
 !src/screening/**
 !src/debuglog/**
-!deploy/install-client.sh
-!deploy/lgtm-client.service
-!deploy/dev.lgtmstudio.client.plist
+!deploy/install-runner.sh
+!deploy/lgtm-runner.service
+!deploy/dev.lgtmstudio.runner.plist
 !deploy/act.sha256
 **/*_test.go
 !third_party/acp_registry/**

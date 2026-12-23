@@ -51,8 +51,8 @@ func TestBuildsForLinuxAndMacOS(t *testing.T) {
 					}
 				}
 				build("build", "./src/runner/...")
-				program := filepath.Join(t.TempDir(), "lgtm-client")
-				build("build", "-o", program, "./src/runner/cmd/lgtm-client")
+				program := filepath.Join(t.TempDir(), "lgtm-runner")
+				build("build", "-o", program, "./src/runner/cmd/lgtm-runner")
 				if _, err := os.Stat(program); err != nil {
 					t.Fatalf("the program file is missing: %v", err)
 				}

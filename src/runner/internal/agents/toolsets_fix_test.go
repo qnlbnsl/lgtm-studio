@@ -29,7 +29,7 @@ func TestGuardLaunchWithEntireToolsetCatalog(t *testing.T) {
 	}
 	program := filepath.Join(root, "sandbox")
 	home := filepath.Join(root, "home")
-	state := filepath.Join(home, ".local", "state", "lgtm-client")
+	state := filepath.Join(home, ".local", "state", "lgtm-runner")
 	checkout := filepath.Join(home, "repo")
 	if err := os.MkdirAll(checkout, 0o700); err != nil {
 		t.Fatal(err)

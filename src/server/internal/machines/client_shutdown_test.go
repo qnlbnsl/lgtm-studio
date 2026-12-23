@@ -151,7 +151,7 @@ func TestClientAccessCurlTrustsOnlyGeneratedCertificateAndPin(t *testing.T) {
 		destination := strings.TrimPrefix(testClientAddress, "https://") + ":" + endpoint.Load().(string)
 		return exec.CommandContext(t.Context(), curl, "-qfsS", "--noproxy", "*", "--max-time", "5",
 			"--connect-to", destination, "--cacert", ca, "--pinnedpubkey", "sha256//"+base64.StdEncoding.EncodeToString(pin),
-			testClientAddress+"/install/lgtm-client.sh").CombinedOutput()
+			testClientAddress+"/install/lgtm-runner.sh").CombinedOutput()
 	}
 	if _, err := fetch(make([]byte, sha256.Size)); err == nil || calls.Load() != 0 {
 		t.Fatal("a wrong pin reached the installer")

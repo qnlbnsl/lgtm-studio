@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	DisableVariable = "LGTM_CLIENT_INSTALL_TOOLS"
+	DisableVariable = "LGTM_RUNNER_INSTALL_TOOLS"
 	byteLimit       = 2 * 1024 * 1024 * 1024
 	installTimeout  = 10 * time.Minute
 )

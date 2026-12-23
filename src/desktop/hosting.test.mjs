@@ -99,7 +99,7 @@ test('a foreign Origin reaches the server unchanged for its admission decision',
 
 test('website access gates browser requests while health and the installer remain available', async t => {
   const { url, server, checks } = await fixture(t, (req, res) => {
-    if (req.url === '/install/lgtm-client.sh') return res.end('installer');
+    if (req.url === '/install/lgtm-runner.sh') return res.end('installer');
     assert.equal(req.url, '/healthz');
     res.writeHead(204).end();
   });
@@ -107,7 +107,7 @@ test('website access gates browser requests while health and the installer remai
   assert.equal((await read(url, '/')).status, 503);
   assert.equal((await read(url, login, { method: 'POST' })).status, 503);
   assert.equal((await read(url, '/healthz')).status, 204);
-  assert.equal((await read(url, '/install/lgtm-client.sh')).body, 'installer');
+  assert.equal((await read(url, '/install/lgtm-runner.sh')).body, 'installer');
   assert.equal(checks.length, 2);
   server.close();
   assert.equal((await read(url, '/')).status, 502);

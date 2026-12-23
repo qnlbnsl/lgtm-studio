@@ -91,9 +91,9 @@ remote_access_live() (
     [[ $moved_port -lt ${display%-*} || $moved_port -gt ${display#*-} ]]
     [[ $moved_port -lt ${plain_display%-*} || $moved_port -gt ${plain_display#*-} ]]
     export LGTM_STACK_NAME=$web_project LGTM_STACK_HOME=$web_folder
-    export LGTM_CLIENT_STATE_DIR=$web_folder/client
+    export LGTM_RUNNER_STATE_DIR=$web_folder/client
     export LGTM_WEBSITE_ADMIN_FILE=$web_folder/website-admin.key
-    mkdir -m 0700 -- "$LGTM_CLIENT_STATE_DIR"
+    mkdir -m 0700 -- "$LGTM_RUNNER_STATE_DIR"
     mv -- "$COMPOSE_ENV_FILES" "$web_folder/stack.env"
     COMPOSE_ENV_FILES=$web_folder/stack.env
     web_fixture_random 32 | tr -d '\n' >"$web_folder/website-admin.key"
@@ -103,14 +103,14 @@ remote_access_live() (
     docker compose --profile website-port config --format json | web_fixture_owns_model
 
     "$web_root/deploy/up.sh"
-    (cd -- "$web_root" && go build -o "$web_folder/lgtm-client" ./src/runner/cmd/lgtm-client)
+    (cd -- "$web_root" && go build -o "$web_folder/lgtm-runner" ./src/runner/cmd/lgtm-runner)
     LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$original" "$cookie"
     docker compose exec -T server /usr/local/bin/lgtm-server join-token |
-        "$web_folder/lgtm-client" join "$original" -
+        "$web_folder/lgtm-runner" join "$original" -
     machine=$(remote_api "$original" "$cookie" machine | jq -er .id)
     remote_api "$original" "$cookie" approve "$machine" >/dev/null
     # The client connects and reports its link state with an empty harness search path.
-    PATH='' "$web_folder/lgtm-client" run >"$web_folder/client.log" 2>&1 &
+    PATH='' "$web_folder/lgtm-runner" run >"$web_folder/client.log" 2>&1 &
     client_pid=$!
     connected=''
     for attempt in {1..30}; do

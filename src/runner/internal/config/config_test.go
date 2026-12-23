@@ -17,26 +17,26 @@ func env(m map[string]string) func(string) string {
 func TestStateDirRule(t *testing.T) {
 	t.Parallel()
 	got, err := StateDir(env(map[string]string{
-		"LGTM_CLIENT_STATE_DIR": "/a/b", "XDG_STATE_HOME": "/x", "HOME": "/h",
+		"LGTM_RUNNER_STATE_DIR": "/a/b", "XDG_STATE_HOME": "/x", "HOME": "/h",
 	}))
 	if err != nil || got != "/a/b" {
 		t.Fatalf("with the variable: got %q, %v; want /a/b", got, err)
 	}
 
 	got, err = StateDir(env(map[string]string{"XDG_STATE_HOME": "/x", "HOME": "/h"}))
-	if err != nil || got != "/h/.local/state/lgtm-client" {
-		t.Fatalf("without the variable: got %q, %v; want /h/.local/state/lgtm-client", got, err)
+	if err != nil || got != "/h/.local/state/lgtm-runner" {
+		t.Fatalf("without the variable: got %q, %v; want /h/.local/state/lgtm-runner", got, err)
 	}
 
-	got, err = StateDir(env(map[string]string{"LGTM_CLIENT_STATE_DIR": "", "HOME": "/h"}))
-	if err != nil || got != "/h/.local/state/lgtm-client" {
+	got, err = StateDir(env(map[string]string{"LGTM_RUNNER_STATE_DIR": "", "HOME": "/h"}))
+	if err != nil || got != "/h/.local/state/lgtm-runner" {
 		t.Fatalf("with an empty variable: got %q, %v; want the default", got, err)
 	}
 
-	if got, err = StateDir(env(map[string]string{"LGTM_CLIENT_STATE_DIR": "rel", "HOME": "/h"})); err == nil {
+	if got, err = StateDir(env(map[string]string{"LGTM_RUNNER_STATE_DIR": "rel", "HOME": "/h"})); err == nil {
 		t.Fatalf("a relative variable gave %q and no error", got)
 	}
-	if got, err = StateDir(env(map[string]string{"LGTM_CLIENT_STATE_DIR": "rel/dir"})); err == nil {
+	if got, err = StateDir(env(map[string]string{"LGTM_RUNNER_STATE_DIR": "rel/dir"})); err == nil {
 		t.Fatalf("a relative variable gave %q and no error", got)
 	}
 

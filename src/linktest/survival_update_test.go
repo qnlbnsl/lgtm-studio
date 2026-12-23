@@ -46,7 +46,7 @@ func testSurvivalUpdateHandover(t *testing.T) {
 		return config
 	}
 	current := f.tools.HelperExecutable
-	older := filepath.Join(t.TempDir(), "lgtm-client-older")
+	older := filepath.Join(t.TempDir(), "lgtm-runner-older")
 	program, err := os.ReadFile(current)
 	if err != nil || os.WriteFile(older, append(program, 0), 0o700) != nil {
 		t.Fatal("Could not write the older build of the client's program.")

@@ -43,7 +43,7 @@ case "$*" in
 #!/bin/sh
 test "$1" = join && test -z "${LGTM_WEB_PASSWORD:-}" || exit 1
 cat >/dev/null
-echo enrolled > "$LGTM_CLIENT_STATE_DIR/identity.json"
+echo enrolled > "$LGTM_RUNNER_STATE_DIR/identity.json"
 CLIENT
                 echo "# version ${SERVER_ID:-1}" >> "${!#}" ;;
             *' join-token --hosts-server') echo fixture ;;
@@ -102,9 +102,9 @@ launch "$app"
 export SERVER_ID=2
 stage "$root/upgrade"
 FAIL_COPY=yes reject launch "$root/upgrade"
-grep -q 'version 1' "$data/bin/lgtm-client"
+grep -q 'version 1' "$data/bin/lgtm-runner"
 launch "$root/upgrade"
-for binary in lgtm-client lgtm-act; do grep -q 'version 2' "$data/bin/$binary"; done
+for binary in lgtm-runner lgtm-act; do grep -q 'version 2' "$data/bin/$binary"; done
 cmp "$root/original" "$data/website.password"
 [[ $(cat "$data/client/identity.json") == existing && $(cat "$data/stack/sentinel") == saved ]]
 [[ $(grep -c ' join-token ' "$LOG") == 1 ]]

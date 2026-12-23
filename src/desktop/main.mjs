@@ -244,7 +244,7 @@ function work() {
   return {
     role: settings.profile === 'compose' ? 'client' : service?.role ?? settings.role,
     workerId: service?.workerId,
-    clientDir: settings.clientDir,
+    runnerDir: settings.runnerDir,
     fetch: settings.profile === 'local' ? service.fetch : ((path, init) => session.defaultSession.fetch(new URL(path, settings.url).href,
       { ...init, credentials: 'include', redirect: 'error' })),
   };

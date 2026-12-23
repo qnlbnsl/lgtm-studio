@@ -29,10 +29,10 @@ import (
 
 func TestRevisionTwoExecutableStop(t *testing.T) {
 	// Serial. This case changes the shared runLink setting.
-	binaryPath := filepath.Join(t.TempDir(), "lgtm-client")
+	binaryPath := filepath.Join(t.TempDir(), "lgtm-runner")
 	buildCtx, cancelBuild := context.WithTimeout(t.Context(), time.Minute)
 	defer cancelBuild()
-	build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-o", binaryPath, "../../cmd/lgtm-client")
+	build := exec.CommandContext(buildCtx, "go", "build", "-buildvcs=false", "-o", binaryPath, "../../cmd/lgtm-runner")
 	if build.Run() != nil {
 		t.Fatal("could not build the client command")
 	}
@@ -206,7 +206,7 @@ func TestRevisionTwoExecutableStop(t *testing.T) {
 		ctx := appContext(t)
 		cmd := exec.CommandContext(ctx, binaryPath, "run")
 		home := opts.Getenv("HOME")
-		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_CLIENT_STATE_DIR=" + opts.StateDir}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_RUNNER_STATE_DIR=" + opts.StateDir}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if cmd.Start() != nil {
@@ -487,7 +487,7 @@ func runRecoveryProcess(t *testing.T, binaryPath string, opts Options) (*bytes.B
 	ctx := appContext(t)
 	cmd := exec.CommandContext(ctx, binaryPath, "run")
 	home := opts.Getenv("HOME")
-	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_CLIENT_STATE_DIR=" + opts.StateDir}
+	cmd.Env = []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin"), "LGTM_RUNNER_STATE_DIR=" + opts.StateDir}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

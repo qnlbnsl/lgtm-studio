@@ -658,7 +658,7 @@ run_client_launch() (
     # it. Its only allowed version probe is the local Git stand-in.
     printf '#!%s\ncase_dir=%q\ninvocation=%q\n' "$bash_path" "$case_dir" "$invocation" >"$client_bin"
     local client_script='
-[[ $1 == "$invocation" && ${LGTM_CLIENT_STATE_DIR:-} == "$case_dir/"*/lgtm-client ]] || exit 1
+[[ $1 == "$invocation" && ${LGTM_RUNNER_STATE_DIR:-} == "$case_dir/"*/lgtm-runner ]] || exit 1
 : >"$case_dir/client-entered"
 claude_path=$(type -P claude)
 if [[ $claude_path == "$case_dir/inherited/bin/claude" ]]; then

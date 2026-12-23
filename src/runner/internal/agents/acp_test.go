@@ -574,7 +574,7 @@ func compileFixturePrograms(root string) (acpFixtureBuild, error) {
 	build := acpFixtureBuild{helper: filepath.Join(root, "client-guard"), agent: filepath.Join(root, "scripted-agent")}
 	for _, target := range []struct{ path, pkg string }{
 		{build.agent, "../../runnertest/testdata/scripted-agent"},
-		{build.helper, "../../cmd/lgtm-client"},
+		{build.helper, "../../cmd/lgtm-runner"},
 	} {
 		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")

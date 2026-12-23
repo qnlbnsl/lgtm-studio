@@ -102,10 +102,10 @@ function fixture() {
 }
 
 test('a local host checks actual dependants, including in the single profile, without changing work', async t => {
-  const clientDir = await enrolled(t);
+  const runnerDir = await enrolled(t);
   for (const role of ['single', 'both']) {
     const { fetch, writes } = fixture();
-    const detail = await describeWork({ role, fetch, clientDir });
+    const detail = await describeWork({ role, fetch, runnerDir });
     assert.match(detail, /lose their connection.*\nBuilder/);
     assert.match(detail, /offline machines.*\nLab/);
     assert.match(detail, /Work on this computer\nAgent Writer, Agent Assistant \(idle\), Tests in Library, Terminal Shell/);
@@ -116,15 +116,15 @@ test('a local host checks actual dependants, including in the single profile, wi
 });
 
 test('a client sees its own work and a server-only host treats every client as dependent', async t => {
-  const clientDir = await enrolled(t);
+  const runnerDir = await enrolled(t);
   const { fetch, writes } = fixture();
-  const client = await describeWork({ role: 'client', fetch, clientDir });
+  const client = await describeWork({ role: 'client', fetch, runnerDir });
   assert.match(client, /Writer.*Tests in Library/);
   assert.doesNotMatch(client, /Reader|Remote|Builder|Lab|lose their connection/);
-  const server = await describeWork({ role: 'server', fetch, clientDir });
+  const server = await describeWork({ role: 'server', fetch, runnerDir });
   assert.match(server, /Laptop, Builder/);
   assert.doesNotMatch(server, /Work on this computer/);
-  await stopLocalWork({ role: 'server', fetch, clientDir });
+  await stopLocalWork({ role: 'server', fetch, runnerDir });
   assert.deepEqual(writes, []);
   const viewer = fixture();
   await describeWork({ role: 'viewer', fetch: viewer.fetch });
@@ -134,33 +134,33 @@ test('a client sees its own work and a server-only host treats every client as d
 });
 
 test('an unavailable server leaves an explicit warning and local records without private details', async t => {
-  const clientDir = await enrolled(t);
-  await mkdir(join(clientDir, 'tests/jobs'), { recursive: true });
-  await writeFile(join(clientDir, 'tests/jobs', job), '');
-  await writeFile(join(clientDir, 'tests/jobs', other), 'kept');
-  await mkdir(join(clientDir, 'runner'));
-  await writeFile(join(clientDir, 'runner', 'a'.repeat(64) + '.json'),
+  const runnerDir = await enrolled(t);
+  await mkdir(join(runnerDir, 'tests/jobs'), { recursive: true });
+  await writeFile(join(runnerDir, 'tests/jobs', job), '');
+  await writeFile(join(runnerDir, 'tests/jobs', other), 'kept');
+  await mkdir(join(runnerDir, 'runner'));
+  await writeFile(join(runnerDir, 'runner', 'a'.repeat(64) + '.json'),
     JSON.stringify({ phase: 'kept', agent_id: local, keeper_secret: 'private' }));
-  await mkdir(join(clientDir, 'action-runs'));
-  await writeFile(join(clientDir, 'action-runs', local + '.json'), JSON.stringify({ run_id: local }));
-  await writeFile(join(clientDir, 'action-runs', other + '.json'), JSON.stringify({ run_id: other, ended: 'private' }));
-  await writeFile(join(clientDir, 'previews.json'), JSON.stringify([{ id: local }]));
+  await mkdir(join(runnerDir, 'action-runs'));
+  await writeFile(join(runnerDir, 'action-runs', local + '.json'), JSON.stringify({ run_id: local }));
+  await writeFile(join(runnerDir, 'action-runs', other + '.json'), JSON.stringify({ run_id: other, ended: 'private' }));
+  await writeFile(join(runnerDir, 'previews.json'), JSON.stringify([{ id: local }]));
   const fetch = async () => { throw new Error('private'); };
-  const detail = await describeWork({ role: 'both', fetch, clientDir });
+  const detail = await describeWork({ role: 'both', fetch, runnerDir });
   assert.match(detail, /machines may depend/);
   assert.match(detail, /Test job 00000003, Action 00000001, Agent 00000001, Preview 00000001/);
   assert.match(detail, /could not check/);
   assert.doesNotMatch(detail, /private|00000002/);
-  await assert.rejects(stopLocalWork({ role: 'client', fetch, clientDir }), /could not verify/);
+  await assert.rejects(stopLocalWork({ role: 'client', fetch, runnerDir }), /could not verify/);
 });
 
 test('confirmed Quit stops local live agents and local tests, waits for status, and leaves shared runs alone', async t => {
-  const clientDir = await enrolled(t);
+  const runnerDir = await enrolled(t);
   const { fetch, replies, writes, reads } = fixture();
   const listing = run('listing', local);
   listing.legs.push({ state: 'TEST_LEG_STATE_LISTING' });
   replies['TestService/WatchTestRuns'].runs.push(run('mixed', local, other), run('away', other), listing);
-  await stopLocalWork({ role: 'client', fetch, clientDir });
+  await stopLocalWork({ role: 'client', fetch, runnerDir });
   assert.deepEqual(writes.map(w => [w.method, w.body]), [
     ['AgentService/StopAgent', { agentId: 'writer' }],
     ['AgentService/StopAgent', { agentId: 'assistant' }],
@@ -174,18 +174,18 @@ test('confirmed Quit stops local live agents and local tests, waits for status, 
 });
 
 test('a missing identity never causes Quit to stop unrelated work', async t => {
-  const clientDir = await enrolled(t);
-  await writeFile(join(clientDir, 'identity.json'), 'private');
+  const runnerDir = await enrolled(t);
+  await writeFile(join(runnerDir, 'identity.json'), 'private');
   const { fetch, writes } = fixture();
-  const detail = await describeWork({ role: 'client', fetch, clientDir });
+  const detail = await describeWork({ role: 'client', fetch, runnerDir });
   assert.doesNotMatch(detail, /private|Writer|Reader/);
   assert.match(detail, /could not check/);
-  await assert.rejects(stopLocalWork({ role: 'both', clientDir, fetch }), /could not identify/);
+  await assert.rejects(stopLocalWork({ role: 'both', runnerDir, fetch }), /could not identify/);
   assert.deepEqual(writes, []);
 });
 
 test('a pending stop is verified from the final report even if the first response still shows work', async t => {
-  const clientDir = await enrolled(t);
+  const runnerDir = await enrolled(t);
   const fixtureServer = fixture();
   const agent = fixtureServer.replies['AgentService/WatchAgents'].agents[0];
   agent.stopping = true;
@@ -196,22 +196,22 @@ test('a pending stop is verified from the final report even if the first respons
     if (path.endsWith('/WatchAgents') && ++snapshots === 3) agent.state = 'AGENT_STATE_STOPPED';
     return fixtureServer.fetch(path, options);
   };
-  await stopLocalWork({ role: 'both', fetch, clientDir });
+  await stopLocalWork({ role: 'both', fetch, runnerDir });
   assert.equal(snapshots, 3);
   assert.deepEqual(fixtureServer.writes, []);
 });
 
 test('a damaged test collection preserves agent warnings and cannot authorize a test stop', async t => {
-  const clientDir = await enrolled(t);
+  const runnerDir = await enrolled(t);
   const { replies, fetch, writes } = fixture();
   const damaged = run('broken', local);
   damaged.legs.push(null);
   replies['TestService/WatchTestRuns'].runs = [damaged];
   replies['AgentService/WatchAgents'].agents[0].name = 'Writer\n\u202eon laptop';
-  const detail = await describeWork({ role: 'client', clientDir, fetch });
+  const detail = await describeWork({ role: 'client', runnerDir, fetch });
   assert.match(detail, /Writer on laptop/);
   assert.match(detail, /could not check/);
-  await assert.rejects(stopLocalWork({ role: 'single', clientDir, fetch }), /could not verify/);
+  await assert.rejects(stopLocalWork({ role: 'single', runnerDir, fetch }), /could not verify/);
   assert.equal(writes.length, 2);
   assert.ok(writes.every(write => write.method === 'AgentService/StopAgent'));
 });

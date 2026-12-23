@@ -47,7 +47,7 @@ func TestNestedCodexProbeGetsATemporaryHome(t *testing.T) {
 shift
 exec "$@"`)
 	probe := fakeProgram(t, `set -eu
-case "$CODEX_HOME" in "$HOME"/.local/state/lgtm-client/sandbox/probe/codex-*) ;; *) exit 1 ;; esac
+case "$CODEX_HOME" in "$HOME"/.local/state/lgtm-runner/sandbox/probe/codex-*) ;; *) exit 1 ;; esac
 test -d "$CODEX_HOME"
 test -z "$(ls -A "$CODEX_HOME")"
 echo fixture > "$CODEX_HOME/created"`)

@@ -3,21 +3,21 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>dev.lgtmstudio.client</string>
+    <string>dev.lgtmstudio.runner</string>
     <key>ProgramArguments</key>
     <array>
-        <string>@LGTM_CLIENT_BIN@</string>
+        <string>@LGTM_RUNNER_BIN@</string>
         <string>run</string>
         <string>--wait-for-join</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
-        <key>LGTM_MANAGED_CLIENT</key>
-        <string>@LGTM_CLIENT_BIN@</string>
-        <key>LGTM_CLIENT_STATE_DIR</key>
-        <string>@LGTM_CLIENT_STATE_DIR@</string>
+        <key>LGTM_MANAGED_RUNNER</key>
+        <string>@LGTM_RUNNER_BIN@</string>
+        <key>LGTM_RUNNER_STATE_DIR</key>
+        <string>@LGTM_RUNNER_STATE_DIR@</string>
         <key>PATH</key>
-        <string>@LGTM_CLIENT_PATH@</string>
+        <string>@LGTM_RUNNER_PATH@</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>
@@ -29,9 +29,9 @@
     <key>ThrottleInterval</key>
     <integer>5</integer>
     <key>StandardOutPath</key>
-    <string>@LGTM_CLIENT_LOG@</string>
+    <string>@LGTM_RUNNER_LOG@</string>
     <key>StandardErrorPath</key>
-    <string>@LGTM_CLIENT_LOG@</string>
+    <string>@LGTM_RUNNER_LOG@</string>
     <key>ProcessType</key>
     <string>Background</string>
     <key>AbandonProcessGroup</key>

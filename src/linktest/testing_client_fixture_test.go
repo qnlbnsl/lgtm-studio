@@ -216,7 +216,7 @@ func (f *testingFixture) startRunner(t *testing.T, name string, options testingR
 		"PATH":              strings.Join([]string{bin, "/usr/local/bin", "/usr/bin", "/bin"}, ":"),
 		// The runner's database runs in Docker where the host has it (rule 46).
 		"DOCKER_HOST":                   os.Getenv("DOCKER_HOST"),
-		"LGTM_CLIENT_TEST_STOP_MINIMUM": testingStopMinimum,
+		"LGTM_RUNNER_TEST_STOP_MINIMUM": testingStopMinimum,
 	}
 	for key, value := range options.env {
 		env[key] = value

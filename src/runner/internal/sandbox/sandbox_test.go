@@ -23,7 +23,7 @@ func newLayout(t *testing.T) layout {
 func newLayoutAt(t *testing.T, root string) layout {
 	t.Helper()
 	l := layout{root: root, home: filepath.Join(root, "home")}
-	l.state = filepath.Join(l.home, ".local", "state", "lgtm-client")
+	l.state = filepath.Join(l.home, ".local", "state", "lgtm-runner")
 	l.main = filepath.Join(l.home, "lgtm", "repositories", "app")
 	l.worktree = filepath.Join(l.home, "lgtm", "repositories", "worktrees", "agent-1")
 	l.gitFolder = filepath.Join(l.main, ".git")
@@ -47,7 +47,7 @@ func newLayoutAt(t *testing.T, root string) layout {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(l.state, "adapter", "claude", "entry", "claude-agent-acp"), "adapter")
-	writeFile(t, filepath.Join(l.root, "run", "lgtm-client"), "client")
+	writeFile(t, filepath.Join(l.root, "run", "lgtm-runner"), "client")
 	writeFile(t, GitConfigFile(l.state), "[user]\n")
 	l.spec = Spec{
 		StateFolder:        l.state,
@@ -58,7 +58,7 @@ func newLayoutAt(t *testing.T, root string) layout {
 		GitFolder:          l.gitFolder,
 		SearchPath:         filepath.Join(l.home, ".local", "bin") + ":/usr/bin",
 		Members:            []string{filepath.Join(l.state, "adapter", "claude", "entry", "claude-agent-acp")},
-		ClientProgram:      filepath.Join(l.root, "run", "lgtm-client"),
+		ClientProgram:      filepath.Join(l.root, "run", "lgtm-runner"),
 		ToolSocket:         filepath.Join(l.root, "run", "t.sock"),
 		HarnessFolder:      filepath.Join(l.state, "harness-homes", "agent-1"),
 		CodexSessionFolder: filepath.Join(l.state, "sign-ins", "codex", "s-1"),
@@ -305,7 +305,7 @@ func TestPlanChecksPathAliasesAgainstTheRealHomeAndState(t *testing.T) {
 	}
 	l := newLayoutAt(t, alias)
 	link := filepath.Join(l.root, "link-to-home")
-	stateSubfolder := filepath.Join(real, "home", ".local", "state", "lgtm-client", "adapter")
+	stateSubfolder := filepath.Join(real, "home", ".local", "state", "lgtm-runner", "adapter")
 	searchLink := filepath.Join(l.home, "state-on-path")
 	for from, to := range map[string]string{link: l.home, searchLink: stateSubfolder} {
 		if err := os.Symlink(to, from); err != nil {

@@ -17,7 +17,7 @@ export function desktopURL(configured) {
 function startupFailure(step, output, code, signal) {
   const causes = [
     [/editor archive failed its checksum check/i, 'The downloaded editor archive failed its checksum check.'],
-    [/This desktop has no packaged client/, 'This computer has no packaged Studio client.'],
+    [/This desktop has no packaged runner/, 'This computer has no packaged Studio runner.'],
     [/docker: command not found|docker: not found/i, 'The launcher could not find the Docker command.'],
     [/cannot connect to the docker daemon|failed to connect to the docker API|permission denied.*docker\.sock|dial unix [^\n]*docker\.sock[^\n]*(?:no such file|connection refused|permission denied)/i, 'Studio could not connect to the Docker engine.'],
     [/unknown flag: --policy/i, 'The installed Docker Compose does not support the image pull policy.'],
@@ -133,23 +133,23 @@ function exchange(ca, path, body, cookie, requestKey) {
   });
 }
 
-export async function startSingleNode(here, data, signal, onExit, clientEnv = process.env, onProgress = () => {}) {
+export async function startSingleNode(here, data, signal, onExit, runnerEnv = process.env, onProgress = () => {}) {
   await prepareStack(here, data, signal, onProgress);
   const ca = await readFile(join(data, 'website.crt'));
   const approval = join(data, 'approve-local');
   if (existsSync(approval)) {
-    const identity = JSON.parse(await readFile(join(data, 'client/identity.json'), 'utf8'));
+    const identity = JSON.parse(await readFile(join(data, 'runner/identity.json'), 'utf8'));
     const password = (await readFile(join(data, 'website.password'), 'utf8')).trim();
     const login = await exchange(ca, '/lgtm.v1.SessionService/SignIn', { password });
     const cookie = login.cookies?.map(value => value.split(';')[0]).join('; ');
-    if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local client.');
+    if (!cookie || !identity.machineId) throw new Error('Studio could not authorize its local runner.');
     await exchange(ca, '/lgtm.v1.ClientService/ApproveClient', {
       id: identity.machineId, name: 'This computer', runsAgents: true, runsTests: true,
     }, cookie, 'desktop-local-' + identity.machineId);
     await unlink(approval);
   }
-  const client = spawn(join(data, 'bin/lgtm-client'), ['run'], {
-    env: { ...clientEnv, LGTM_CLIENT_STATE_DIR: join(data, 'client') }, stdio: 'ignore', signal,
+  const client = spawn(join(data, 'bin/lgtm-runner'), ['run'], {
+    env: { ...runnerEnv, LGTM_RUNNER_STATE_DIR: join(data, 'runner') }, stdio: 'ignore', signal,
   });
   let spawnFailed = false;
   client.once('error', () => { spawnFailed = true; });

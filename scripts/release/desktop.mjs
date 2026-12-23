@@ -65,24 +65,24 @@ function required(path) {
 }
 
 const suffix = process.platform === 'win32' ? '.exe' : '';
-const binaries = ['lgtm-client', 'lgtm-server', 'lgtm-log-forwarder', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
+const binaries = ['lgtm-runner', 'lgtm-server', 'lgtm-log-forwarder', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
 const modules = readdirSync(desktop).filter(file => ['browser-preload.cjs', 'connected-browser.cjs', 'debug-view.cjs', 'debug-view.html'].includes(file) || (file.endsWith('.mjs') && !file.endsWith('.test.mjs')));
 
 function checkPayload(dir) {
   for (const name of binaries) required(join(dir, 'bin', name));
   for (const file of ['web/index.html', 'editor/index.html', 'editor/THIRD-PARTY-NOTICES.md',
-    'editor-provenance/OpenPencil-LICENSE', 'client-downloads/install-client.sh',
-    'client-downloads/lgtm-client.service', 'client-downloads/dev.lgtmstudio.client.plist']) {
+    'editor-provenance/OpenPencil-LICENSE', 'runner-downloads/install-runner.sh',
+    'runner-downloads/lgtm-runner.service', 'runner-downloads/dev.lgtmstudio.runner.plist']) {
     required(join(dir, file));
   }
   for (const target of ['linux-amd64', 'linux-arm64', 'darwin-arm64']) {
-    for (const program of ['client', 'act']) required(join(dir, 'client-downloads', `lgtm-${program}-${target}`));
+    for (const program of ['runner', 'act']) required(join(dir, 'runner-downloads', `lgtm-${program}-${target}`));
   }
 }
 
 export function stage(input, dest, version) {
   checkPayload(input);
-  for (const folder of ['bin', 'web', 'editor', 'editor-provenance', 'client-downloads']) {
+  for (const folder of ['bin', 'web', 'editor', 'editor-provenance', 'runner-downloads']) {
     cpSync(join(input, folder), join(dest, folder), {
       recursive: true, force: false, errorOnExist: true,
       filter(path) {
@@ -120,7 +120,7 @@ function verify(executable, resources, version) {
     env: { ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000,
   });
   if (runtime.stdout.trim() !== `${process.arch}/${metadata.devDependencies.electron}`) throw Error('Wrong Electron runtime');
-  const client = run(join(resources, 'bin/lgtm-client' + suffix), ['version'], { timeout: 30_000 });
+  const client = run(join(resources, 'bin/lgtm-runner' + suffix), ['version'], { timeout: 30_000 });
   if (client.stdout.trim() !== version) throw Error('Wrong installed client version');
   const server = run(join(resources, 'bin/lgtm-server' + suffix), ['--help'], { status: 2, timeout: 30_000 });
   if (!server.stderr.includes('Usage: lgtm-server')) throw Error('Installed server failed its command-line check');

@@ -22,7 +22,7 @@ async function fixture(t, choices, results = [busy]) {
   const abort = new AbortController();
   let ready = false;
   const start = () => prepareWorker({
-    settings: { resources: root, clientDir: root, serverURL: new URL(origin) },
+    settings: { resources: root, runnerDir: root, serverURL: new URL(origin) },
     signal: abort.signal, progress() {},
     async prompt(options) {
       prompts.push(options);

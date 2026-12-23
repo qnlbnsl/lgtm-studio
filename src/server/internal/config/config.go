@@ -103,7 +103,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		WorkflowsFolder:       value("LGTM_WORKFLOWS_FOLDER"),
 		ReleaseURL:            value("LGTM_RELEASE_URL"),
 		DataFolder:            value("LGTM_DATA_FOLDER"),
-		ClientDownloads:       value("LGTM_CLIENT_DOWNLOADS"),
+		ClientDownloads:       value("LGTM_RUNNER_DOWNLOADS"),
 		GitHubAppClientID:     value("LGTM_GITHUB_APP_CLIENT_ID"),
 		GitHubAppSlug:         value("LGTM_GITHUB_APP_SLUG"),
 	}
@@ -154,7 +154,7 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return cfg, errors.New("LGTM_DATA_FOLDER must be an absolute path")
 	}
 	if cfg.ClientDownloads != "" && (!filepath.IsAbs(cfg.ClientDownloads) || strings.ContainsRune(cfg.ClientDownloads, 0)) {
-		return cfg, errors.New("LGTM_CLIENT_DOWNLOADS must be an absolute path")
+		return cfg, errors.New("LGTM_RUNNER_DOWNLOADS must be an absolute path")
 	}
 	if cfg.WorkflowsFolder != "" && (!filepath.IsAbs(cfg.WorkflowsFolder) || strings.ContainsRune(cfg.WorkflowsFolder, 0)) {
 		return cfg, errors.New("LGTM_WORKFLOWS_FOLDER must be an absolute path")

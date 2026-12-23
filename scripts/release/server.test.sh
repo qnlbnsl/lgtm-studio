@@ -61,7 +61,7 @@ case "$*" in
     'load --input images.tar') ;;
     'image inspect '*)
         if [[ $fault == platform ]]; then echo linux/arm64; else echo linux/amd64; fi ;;
-    'run '*lgtm-client-linux-amd64*' version')
+    'run '*lgtm-runner-linux-amd64*' version')
         if [[ $fault == version ]]; then echo dev; else echo "0.0.0-$revision"; fi ;;
     'run '*'/state '*)
         [[ $* == *"$PWD/../lgtm-data/state"* || $* == *"${PWD%/*}/lgtm-data/state"* ]] ;;
@@ -79,16 +79,16 @@ case "$*" in
                 echo font >"$3/font-licences/test-OFL.txt"
                 echo editor | sha256sum | sed 's|  -$|  dist/index.html|' >"$3/distribution.sha256"
                 if [[ $fault == editor ]]; then echo changed >"$3/../editor/index.html"; fi ;;
-            lgtm-server:v1.2.3:/usr/local/share/lgtm-client/.)
+            lgtm-server:v1.2.3:/usr/local/share/lgtm-runner/.)
                 if [[ $fault == copy ]]; then exit 9; fi
-                for name in install-client.sh lgtm-client.service dev.lgtmstudio.client.plist; do echo test >"$3/$name"; done
-                for name in lgtm-client lgtm-act; do
+                for name in install-runner.sh lgtm-runner.service dev.lgtmstudio.runner.plist; do echo test >"$3/$name"; done
+                for name in lgtm-runner lgtm-act; do
                     printf '\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\2\0\76\0' >"$3/$name-linux-amd64"
                     printf '\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\2\0\267\0' >"$3/$name-linux-arm64"
                     printf '\xcf\xfa\xed\xfe\x0c\x00\x00\x01\x00\x00\x00\x00\x02\x00\x00\x00' >"$3/$name-darwin-arm64"
                 done
                 if [[ $fault == download ]]; then : >"$3/lgtm-act-darwin-arm64"; fi
-                if [[ $fault == arch ]]; then cp "$3/lgtm-client-linux-arm64" "$3/lgtm-client-linux-amd64"; fi ;;
+                if [[ $fault == arch ]]; then cp "$3/lgtm-runner-linux-arm64" "$3/lgtm-runner-linux-amd64"; fi ;;
             *) exit 2 ;;
         esac ;;
     'rm -v '*) ;;
@@ -106,17 +106,17 @@ DOCKER
 cat >bin/curl <<'CURL'
 #!/usr/bin/env bash
 set -euo pipefail
-cd ../static/client-downloads
+cd ../static/runner-downloads
 case "${!#}" in
     http://127.0.0.1:12001/) echo site ;;
-    http://127.0.0.1:12001/install/*lgtm-client.sh)
-        if [[ $fault == installer && ${!#} == */install/*/lgtm-client.sh ]]; then exit 22; fi
-        for file in lgtm-{act,client}-*-*; do
+    http://127.0.0.1:12001/install/*lgtm-runner.sh)
+        if [[ $fault == installer && ${!#} == */install/*/lgtm-runner.sh ]]; then exit 22; fi
+        for file in lgtm-{act,runner}-*-*; do
             digest=$(sha256sum <"$file")
             echo "$file=${digest%% *}"
         done ;;
-    http://127.0.0.1:12001/install/lgtm-client-linux-amd64)
-        if [[ $fault == served ]]; then echo bad; else cat lgtm-client-linux-amd64; fi ;;
+    http://127.0.0.1:12001/install/lgtm-runner-linux-amd64)
+        if [[ $fault == served ]]; then echo bad; else cat lgtm-runner-linux-amd64; fi ;;
     *) exit 2 ;;
 esac
 CURL
@@ -132,7 +132,7 @@ for fault in none size revision archive checksum platform copy download arch edi
         ((result == 0)) || { cat run.log >&2; exit 1; }
         cmp deploy/server-setup.md none/out/server-setup.md
         tar -tzf none/out/LGTM-Studio-server-linux-amd64.tar.gz | grep -qx 'lgtm-server-v1.2.3/images.tar'
-        for file in {web,editor}/index.html editor-provenance/source.json client-downloads/lgtm-client-linux-amd64; do
+        for file in {web,editor}/index.html editor-provenance/source.json runner-downloads/lgtm-runner-linux-amd64; do
             [[ -s none/assets/$file ]]
         done
     else
