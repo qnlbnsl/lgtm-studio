@@ -159,7 +159,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		// A restart keeps the original scope and checkout. Never restage
 		// the choices or create another project for the outstanding work.
 		if resumer, ok := s.notices.(importResumer); ok && !otherFolder {
-			err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			err := s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
 				var err error
 				out.ActiveImportProjectId, err = resumer.ResumeImportLead(ctx, tx, repo, folder, c.machineID, inv.Branch)
 				if err == nil && out.ActiveImportProjectId != out.ResumableImportProjectId {
@@ -168,7 +168,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 				return err
 			})
 			if err != nil {
-				return nil, setupWriteError(err)
+				return nil, err
 			}
 			if out.ActiveImportProjectId != "" {
 				out.ResumableImportProjectId = ""
@@ -220,7 +220,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 		out.State = "ready"
 	}
-	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+	err = s.writeSetup(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if definition != nil && s.registerTests != nil && (m.Action == "register_tests" || m.Action == "restore") {
 			if err := s.registerTests(ctx, tx, repo, *definition); err != nil {
 				return err
@@ -249,7 +249,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return err
 	})
 	if err != nil {
-		return nil, publicerr.OrUnreachable(err)
+		return nil, err
 	}
 	return connect.NewResponse(out), nil
 }

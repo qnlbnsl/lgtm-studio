@@ -40,9 +40,21 @@ func TestSQLiteDirectImport(t *testing.T) {
 		t.Parallel()
 		testSQLiteImportProject(t, 6)
 	})
+	// Two pages start the same import at once. One wins, and the other learns that the setup changed.
+	t.Run("two starts at once", func(t *testing.T) {
+		t.Parallel()
+		testSQLiteImportProject(t, twoImportStarts)
+	})
 }
 
+// twoImportStarts is the fresh import, started twice before either checkout scan is answered.
+const twoImportStarts = 7
+
 func testSQLiteImportProject(t *testing.T, choice uint32) {
+	twice := choice == twoImportStarts
+	if twice {
+		choice = 6
+	}
 	ctx := t.Context()
 	owner := appClient(t)
 	var db *store.Store
@@ -95,6 +107,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if choice == 10 {
 				msg.ImportParts = []string{"tests"}
 			}
+			if key == "unavailable-lead" {
+				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "missing"}
+			}
 			if choice == 8 && action == "start_import" {
 				msg.ExpectedImportRepository = "team/fixture"
 				if key == "stale-start" {
@@ -128,6 +143,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
 			}
 			err := done.Wait(t)
+			if key == "unavailable-lead" {
+				// The refusal comes from inside the transaction and must not read as a database outage.
+				if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "Select an available import lead.") {
+					t.Fatalf("The start with an unavailable lead: %v", err)
+				}
+				return nil
+			}
 			if key == "stale-start" {
 				if connect.CodeOf(err) != connect.CodeAborted {
 					t.Fatalf("stale start: %v", err)
@@ -144,7 +166,60 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			run("start_import", "stale-start")
 		}
 		point := head
-		started := run("start_import", "start-direct")
+		run("start_import", "unavailable-lead")
+		var started *webv1.RepositorySetupResponse
+		if !twice {
+			started = run("start_import", "start-direct")
+		} else {
+			type outcome struct {
+				setup *webv1.RepositorySetupResponse
+				err   error
+			}
+			outcomes := make(chan outcome, 2)
+			for _, key := range []string{"first-page", "second-page"} {
+				msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: "start_import"}
+				go func() {
+					reply, err := files.RepositorySetup(ctx, projectRequest(msg, key))
+					if err != nil {
+						outcomes <- outcome{err: err}
+						return
+					}
+					outcomes <- outcome{setup: reply.Msg}
+				}()
+			}
+			// Neither scan is answered until both requests wait for one.
+			var scans []string
+			for range 2 {
+				frame, err := calls.Receive()
+				if err != nil || frame.GetCall().GetRepositoryScan() == nil {
+					t.Fatalf("Two scans were expected, and %d arrived: %v", len(scans), err)
+				}
+				scans = append(scans, frame.GetCall().GetCallId())
+			}
+			for _, id := range scans {
+				reply := &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: inv}}
+				sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: reply}}))
+			}
+			for range 2 {
+				got := <-outcomes
+				switch {
+				case got.err == nil && started == nil:
+					started = got.setup
+				case got.err == nil && got.setup.ActiveImportProjectId == started.ActiveImportProjectId:
+				case got.err == nil:
+					t.Fatalf("The two starts name different projects: %s and %s.", started.ActiveImportProjectId, got.setup.ActiveImportProjectId)
+				case connect.CodeOf(got.err) != connect.CodeAborted || !strings.Contains(got.err.Error(), "The import changed."):
+					t.Errorf("The losing start: %v", got.err)
+				}
+			}
+			var projects, leads int
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*),count(lead_agent_id) FROM projects WHERE kind='import'").Scan(&projects, &leads)
+			}))
+			if started == nil || projects != 1 || leads != 1 {
+				t.Fatalf("Two starts left %d import projects and %d leads.", projects, leads)
+			}
+		}
 		if started.ActiveImportProjectId == "" || started.State != "importing" {
 			t.Fatalf("start %v", started)
 		}
