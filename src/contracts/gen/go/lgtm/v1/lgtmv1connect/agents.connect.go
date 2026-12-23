@@ -82,6 +82,9 @@ const (
 	// AgentServiceChangeAgentRunModeProcedure is the fully-qualified name of the AgentService's
 	// ChangeAgentRunMode RPC.
 	AgentServiceChangeAgentRunModeProcedure = "/lgtm.v1.AgentService/ChangeAgentRunMode"
+	// AgentServiceRequestHandoffProcedure is the fully-qualified name of the AgentService's
+	// RequestHandoff RPC.
+	AgentServiceRequestHandoffProcedure = "/lgtm.v1.AgentService/RequestHandoff"
 )
 
 // AgentServiceClient is a client for the lgtm.v1.AgentService service.
@@ -206,6 +209,12 @@ type AgentServiceClient interface {
 	// "Interactive is not available on this machine." An agent without a saved session returns
 	// `failed_precondition` with "The agent has no saved session."
 	ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error)
+	// RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+	// save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+	// request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+	// is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+	// saves a handoff."
+	RequestHandoff(context.Context, *connect.Request[v1.RequestHandoffRequest]) (*connect.Response[v1.RequestHandoffResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the lgtm.v1.AgentService service. By default, it
@@ -315,6 +324,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("ChangeAgentRunMode")),
 			connect.WithClientOptions(opts...),
 		),
+		requestHandoff: connect.NewClient[v1.RequestHandoffRequest, v1.RequestHandoffResponse](
+			httpClient,
+			baseURL+AgentServiceRequestHandoffProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RequestHandoff")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -336,6 +351,7 @@ type agentServiceClient struct {
 	setAgentChoices          *connect.Client[v1.SetAgentChoicesRequest, v1.SetAgentChoicesResponse]
 	compactAgent             *connect.Client[v1.CompactAgentRequest, v1.CompactAgentResponse]
 	changeAgentRunMode       *connect.Client[v1.ChangeAgentRunModeRequest, v1.ChangeAgentRunModeResponse]
+	requestHandoff           *connect.Client[v1.RequestHandoffRequest, v1.RequestHandoffResponse]
 }
 
 // CreateModelProjectIntent calls lgtm.v1.AgentService.CreateModelProjectIntent.
@@ -416,6 +432,11 @@ func (c *agentServiceClient) CompactAgent(ctx context.Context, req *connect.Requ
 // ChangeAgentRunMode calls lgtm.v1.AgentService.ChangeAgentRunMode.
 func (c *agentServiceClient) ChangeAgentRunMode(ctx context.Context, req *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error) {
 	return c.changeAgentRunMode.CallUnary(ctx, req)
+}
+
+// RequestHandoff calls lgtm.v1.AgentService.RequestHandoff.
+func (c *agentServiceClient) RequestHandoff(ctx context.Context, req *connect.Request[v1.RequestHandoffRequest]) (*connect.Response[v1.RequestHandoffResponse], error) {
+	return c.requestHandoff.CallUnary(ctx, req)
 }
 
 // AgentServiceHandler is an implementation of the lgtm.v1.AgentService service.
@@ -540,6 +561,12 @@ type AgentServiceHandler interface {
 	// "Interactive is not available on this machine." An agent without a saved session returns
 	// `failed_precondition` with "The agent has no saved session."
 	ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error)
+	// RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+	// save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+	// request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+	// is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+	// saves a handoff."
+	RequestHandoff(context.Context, *connect.Request[v1.RequestHandoffRequest]) (*connect.Response[v1.RequestHandoffResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -645,6 +672,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("ChangeAgentRunMode")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceRequestHandoffHandler := connect.NewUnaryHandler(
+		AgentServiceRequestHandoffProcedure,
+		svc.RequestHandoff,
+		connect.WithSchema(agentServiceMethods.ByName("RequestHandoff")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceCreateModelProjectIntentProcedure:
@@ -679,6 +712,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceCompactAgentHandler.ServeHTTP(w, r)
 		case AgentServiceChangeAgentRunModeProcedure:
 			agentServiceChangeAgentRunModeHandler.ServeHTTP(w, r)
+		case AgentServiceRequestHandoffProcedure:
+			agentServiceRequestHandoffHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -750,4 +785,8 @@ func (UnimplementedAgentServiceHandler) CompactAgent(context.Context, *connect.R
 
 func (UnimplementedAgentServiceHandler) ChangeAgentRunMode(context.Context, *connect.Request[v1.ChangeAgentRunModeRequest]) (*connect.Response[v1.ChangeAgentRunModeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.ChangeAgentRunMode is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RequestHandoff(context.Context, *connect.Request[v1.RequestHandoffRequest]) (*connect.Response[v1.RequestHandoffResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.AgentService.RequestHandoff is not implemented"))
 }

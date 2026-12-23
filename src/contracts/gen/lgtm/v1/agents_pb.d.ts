@@ -407,6 +407,13 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: lgtm.v1.ContextTarget context_target = 48;
    */
   contextTarget?: ContextTarget | undefined;
+
+  /**
+   * The last handoff that the owner requested. Absent when nobody requested one.
+   *
+   * @generated from field: lgtm.v1.AgentHandoff handoff = 49;
+   */
+  handoff?: AgentHandoff | undefined;
 };
 
 /**
@@ -414,6 +421,73 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
  * Use `create(AgentSchema)` to create a new message.
  */
 export declare const AgentSchema: GenMessage<Agent>;
+
+/**
+ * AgentHandoff is the last requested handoff of an agent.
+ *
+ * @generated from message lgtm.v1.AgentHandoff
+ */
+export declare type AgentHandoff = Message<"lgtm.v1.AgentHandoff"> & {
+  /**
+   * The identifier that RequestHandoff returned.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * Whether the agent saved the handoff.
+   *
+   * @generated from field: lgtm.v1.HandoffState state = 2;
+   */
+  state: HandoffState;
+};
+
+/**
+ * Describes the message lgtm.v1.AgentHandoff.
+ * Use `create(AgentHandoffSchema)` to create a new message.
+ */
+export declare const AgentHandoffSchema: GenMessage<AgentHandoff>;
+
+/**
+ * RequestHandoffRequest names the agent that must save a handoff.
+ *
+ * @generated from message lgtm.v1.RequestHandoffRequest
+ */
+export declare type RequestHandoffRequest = Message<"lgtm.v1.RequestHandoffRequest"> & {
+  /**
+   * The agent.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestHandoffRequest.
+ * Use `create(RequestHandoffRequestSchema)` to create a new message.
+ */
+export declare const RequestHandoffRequestSchema: GenMessage<RequestHandoffRequest>;
+
+/**
+ * RequestHandoffResponse identifies the request.
+ *
+ * @generated from message lgtm.v1.RequestHandoffResponse
+ */
+export declare type RequestHandoffResponse = Message<"lgtm.v1.RequestHandoffResponse"> & {
+  /**
+   * The identifier that Agent.handoff carries.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestHandoffResponse.
+ * Use `create(RequestHandoffResponseSchema)` to create a new message.
+ */
+export declare const RequestHandoffResponseSchema: GenMessage<RequestHandoffResponse>;
 
 /**
  * ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -1831,6 +1905,44 @@ export declare type ChangeAgentRunModeResponse = Message<"lgtm.v1.ChangeAgentRun
 export declare const ChangeAgentRunModeResponseSchema: GenMessage<ChangeAgentRunModeResponse>;
 
 /**
+ * HandoffState tells a saved handoff from every turn that ended without one.
+ *
+ * @generated from enum lgtm.v1.HandoffState
+ */
+export enum HandoffState {
+  /**
+   * @generated from enum value: HANDOFF_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent has not saved the handoff. An idle agent in this state ended the turn without it.
+   *
+   * @generated from enum value: HANDOFF_STATE_REQUESTED = 1;
+   */
+  REQUESTED = 1,
+
+  /**
+   * The agent saved the handoff in its last turn.
+   *
+   * @generated from enum value: HANDOFF_STATE_SAVED = 2;
+   */
+  SAVED = 2,
+
+  /**
+   * The agent began another turn after the request or after the saved handoff.
+   *
+   * @generated from enum value: HANDOFF_STATE_OUTDATED = 3;
+   */
+  OUTDATED = 3,
+}
+
+/**
+ * Describes the enum lgtm.v1.HandoffState.
+ */
+export declare const HandoffStateSchema: GenEnum<HandoffState>;
+
+/**
  * RunModeChangeState is the state of a change of an agent's run mode. The interactive parity
  * design, rule 1.
  *
@@ -3012,6 +3124,20 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof ChangeAgentRunModeRequestSchema;
     output: typeof ChangeAgentRunModeResponseSchema;
+  },
+  /**
+   * RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+   * save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+   * request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+   * is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+   * saves a handoff."
+   *
+   * @generated from rpc lgtm.v1.AgentService.RequestHandoff
+   */
+  requestHandoff: {
+    methodKind: "unary";
+    input: typeof RequestHandoffRequestSchema;
+    output: typeof RequestHandoffResponseSchema;
   },
 }>;
 

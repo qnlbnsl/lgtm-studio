@@ -1119,13 +1119,13 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 // tasks and the posts. The repository agent shares the lead's general tools and has its own
 // project and plan tools. Project chats have read-only board tools. Import checks use the managed preview.
 var (
-	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", "submit_session_report", browserTabTool}
+	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", browserTabTool}
 	leadAndRepositoryToolNames = []string{"start_worker", "read_worker", "stop_worker", "list_workers",
 		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
+		"run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
 	leadToolNames       = append([]string{readPromotedChatTool, "repair_checkout"}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"stop_project", "merge_project", "archive_project", "restore_project", "delete_project", "list_plan", "set_plan_goal",
@@ -1186,7 +1186,7 @@ func testToolDefinitions(str func(string) map[string]any,
 // for a copy of a file that the owner labelled "Personal" (sprint J, item s2-rest-J-C). Their
 // requests and results are written field by field like those of the board, and an empty optional
 // text is absent.
-var askTools = map[string]bool{"submit_session_report": true, "ask_owner": true, "request_personal_file": true}
+var askTools = map[string]bool{"submit_session_report": true, "save_handoff": true, "ask_owner": true, "request_personal_file": true}
 
 // askToolDefinitions returns the schema of ask_owner. str and object are the helpers of
 // toolDefinitions. The names of the arguments are the names of the contract's fields, because
@@ -1206,6 +1206,10 @@ func askToolDefinitions(str func(string) map[string]any,
 	return []toolSchema{
 		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
 			"The owner reviews these suggestions. Omit secrets, paths, raw output and conversation excerpts. If recording is off, skip this step.", reportFields(), "outcome", "improvement")},
+		{"save_handoff", object("Save your handoff when a message says that the owner is about to stop this computer. "+
+			"Call it at a safe point, as the last act of the turn, and then end the turn. Studio refuses it when nobody requested a handoff.", map[string]any{
+			"text": text(4096, "What you finished, what remains and the next step. Name uncommitted work. No secrets."),
+		}, "text")},
 		{"ask_owner", object("Ask the owner a question or a decision. The owner sees it as a request with your "+
 			"recommendation, its rationale, its references, and the task or statement that it is about, and may accept "+
 			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+

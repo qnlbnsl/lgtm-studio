@@ -40,6 +40,7 @@ var agentRouterRoutes = []projectRoute{
 	{"WatchThread", webrpc.AgentServiceWatchThreadProcedure, true},
 	{"WatchHarnessChoices", webrpc.AgentServiceWatchHarnessChoicesProcedure, true},
 	{"SendMessage", webrpc.AgentServiceSendMessageProcedure, false},
+	{"RequestHandoff", webrpc.AgentServiceRequestHandoffProcedure, false},
 	{"CancelReply", webrpc.AgentServiceCancelReplyProcedure, false},
 	{"StopAgent", webrpc.AgentServiceStopAgentProcedure, false},
 	{"WatchProjects", webrpc.ProjectServiceWatchProjectsProcedure, true},
@@ -115,6 +116,10 @@ func (p agentRouterProbe) WatchHarnessChoices(ctx context.Context, req *connect.
 
 func (p agentRouterProbe) SendMessage(ctx context.Context, req *connect.Request[webv1.SendMessageRequest]) (*connect.Response[webv1.SendMessageResponse], error) {
 	return connect.NewResponse(&webv1.SendMessageResponse{}), p.calls.enter(ctx, webrpc.AgentServiceSendMessageProcedure, req.Msg, req.Msg.GetText())
+}
+
+func (p agentRouterProbe) RequestHandoff(ctx context.Context, req *connect.Request[webv1.RequestHandoffRequest]) (*connect.Response[webv1.RequestHandoffResponse], error) {
+	return connect.NewResponse(&webv1.RequestHandoffResponse{}), p.calls.enter(ctx, webrpc.AgentServiceRequestHandoffProcedure, req.Msg, "")
 }
 
 func (p agentRouterProbe) CancelReply(ctx context.Context, req *connect.Request[webv1.CancelReplyRequest]) (*connect.Response[webv1.CancelReplyResponse], error) {

@@ -167,6 +167,13 @@ service AgentService {
   // "Interactive is not available on this machine." An agent without a saved session returns
   // `failed_precondition` with "The agent has no saved session."
   rpc ChangeAgentRunMode(ChangeAgentRunModeRequest) returns (ChangeAgentRunModeResponse);
+
+  // RequestHandoff requires Lgtm-Request-Key. It sends the agent a fixed message that asks it to
+  // save a handoff and end its turn, by the rules of SendMessage, and replaces the agent's earlier
+  // request. Agent.handoff then shows whether the agent saved one. An agent without the tool, which
+  // is a global chat or an explorer, returns `failed_precondition` with "The agent has no tool that
+  // saves a handoff."
+  rpc RequestHandoff(RequestHandoffRequest) returns (RequestHandoffResponse);
 }
 
 // WatchAgentsRequest asks for the whole collection of agents.
@@ -295,6 +302,39 @@ message Agent {
   // The sprint of the worker assignment when known.
   optional string assignment_sprint_id = 42;
   ContextTarget context_target = 48;
+  // The last handoff that the owner requested. Absent when nobody requested one.
+  AgentHandoff handoff = 49;
+}
+
+// AgentHandoff is the last requested handoff of an agent.
+message AgentHandoff {
+  // The identifier that RequestHandoff returned.
+  string request_id = 1;
+  // Whether the agent saved the handoff.
+  HandoffState state = 2;
+}
+
+// HandoffState tells a saved handoff from every turn that ended without one.
+enum HandoffState {
+  HANDOFF_STATE_UNSPECIFIED = 0;
+  // The agent has not saved the handoff. An idle agent in this state ended the turn without it.
+  HANDOFF_STATE_REQUESTED = 1;
+  // The agent saved the handoff in its last turn.
+  HANDOFF_STATE_SAVED = 2;
+  // The agent began another turn after the request or after the saved handoff.
+  HANDOFF_STATE_OUTDATED = 3;
+}
+
+// RequestHandoffRequest names the agent that must save a handoff.
+message RequestHandoffRequest {
+  // The agent.
+  string agent_id = 1;
+}
+
+// RequestHandoffResponse identifies the request.
+message RequestHandoffResponse {
+  // The identifier that Agent.handoff carries.
+  string request_id = 1;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.

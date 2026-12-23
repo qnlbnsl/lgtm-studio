@@ -126,6 +126,8 @@ const steps = {
     // A new server opens its setup first.
     await click('Skip setup');
     await until(() => run(`return !document.body.innerText.includes('Skip setup')`), 'the setup ends');
+    // The setup leaves for Home by itself. Another page opened before that would be replaced.
+    await until(() => run(`return location.hash === '#/home'`), 'Home opens');
     await go('#/machines');
     await shows('Computers', 'Canceled');
     assert.deepEqual(await machines(), []);

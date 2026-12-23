@@ -227,32 +227,83 @@ test('the Windows worker uses its verified guest identity without a second clien
   assert.deepEqual(writes.map(row => row.body), [{agentId: 'writer'}, {agentId: 'assistant'}, {runId: 'only'}]);
 });
 
-test('a clean exit asks each working local agent for a handoff and waits for two quiet looks', async t => {
-  const runnerDir = await enrolled(t);
-  const f = fixture();
-  const names = [];
-  const agents = f.replies['AgentService/WatchAgents'].agents;
+/**
+ * A server that keeps handoffs like the real one: a request opens one, and `save` binds it to the
+ * agent's last turn. `step(looks, agents)` runs before each look at the agents.
+ */
+function handoffs(step, refuses = () => false) {
+  const f = fixture(), list = f.replies['AgentService/WatchAgents'], asks = [];
   let looks = 0;
+  for (const agent of list.agents) agent.threadRevision = '1';
+  const by = id => list.agents.find(agent => agent.id === id);
+  const turn = (id, state = 'WORKING') => {
+    const agent = by(id);
+    agent.threadRevision = String(+agent.threadRevision + 1);
+    agent.state = 'AGENT_STATE_' + state;
+    if (state === 'WORKING' && agent.handoff) agent.handoff.state = 'HANDOFF_STATE_OUTDATED';
+  };
+  const save = (id, state = 'IDLE') => { by(id).handoff.state = 'HANDOFF_STATE_SAVED'; turn(id, state); };
   const fetch = async (path, options) => {
-    if (path.endsWith('/SendMessage')) {
-      const body = JSON.parse(options.body);
-      f.writes.push(body);
+    if (path.endsWith('/RequestHandoff')) {
+      const { agentId } = JSON.parse(options.body);
       assert.ok(options.headers['lgtm-request-key']);
-      return new Response('{}');
+      if (refuses(agentId, looks)) return new Response('{}', { status: 400 });
+      asks.push(agentId);
+      if (by(agentId).state === 'AGENT_STATE_IDLE') turn(agentId);
+      by(agentId).handoff = { requestId: 'ask-' + asks.length, state: 'HANDOFF_STATE_REQUESTED' };
+      return Response.json({ requestId: 'ask-' + asks.length });
     }
-    if (path.endsWith('/WatchAgents')) {
-      looks++;
-      // The writer ends its turn, and its handoff wakes the assistant for one turn.
-      if (looks === 3) { agents[0].state = 'AGENT_STATE_IDLE'; f.replies['TestService/WatchTestRuns'].runs = []; }
-      if (looks === 4) agents[1].state = 'AGENT_STATE_WORKING';
-      if (looks === 5) agents[1].state = 'AGENT_STATE_IDLE';
-    }
+    if (path.endsWith('/WatchAgents')) step(++looks, { list, by, turn, save, endTests: () => { f.replies['TestService/WatchTestRuns'].runs = []; } });
     return f.fetch(path, options);
   };
-  await finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(5000), every: 1, waiting: next => names.push(next.length) });
-  assert.deepEqual(f.writes.map(write => write.agentId), ['writer']);
-  assert.match(f.writes[0].text, /handoff/);
-  assert.deepEqual(names, [2, 2, 0, 1, 0, 0]);
+  return { ...f, fetch, asks, looks: () => looks };
+}
+const finishing = (t, server, options) => enrolled(t).then(runnerDir =>
+  finishLocalWork({ role: 'client', fetch: server.fetch, runnerDir }, { signal: AbortSignal.timeout(5000), every: 1, ...options }));
+
+test('a clean exit asks each working agent, also one that wakes later, and waits for two quiet looks', async t => {
+  const names = [];
+  // The handoff of the writer wakes the assistant for one turn.
+  const server = handoffs((look, { turn, save, endTests }) => {
+    if (look === 3) { save('writer'); endTests(); }
+    if (look === 4) turn('assistant');
+    if (look === 5) save('assistant');
+  });
+  await finishing(t, server, { waiting: next => names.push(next) });
+  assert.deepEqual(server.asks, ['writer', 'assistant']);
+  assert.deepEqual(server.writes, []);
+  assert.deepEqual(names, [['Agent Writer', 'Tests in Library'], ['Agent Writer', 'Tests in Library'], [], ['Agent Assistant'], [], []]);
+});
+
+test('a saved handoff does not cover a later turn', async t => {
+  const server = handoffs((look, { turn, save, endTests }) => {
+    if (look === 2) { save('writer'); endTests(); }
+    // The later turn begins and ends between two looks.
+    if (look === 3) { turn('writer'); turn('writer', 'IDLE'); }
+    if (look === 5) save('writer');
+  });
+  await finishing(t, server);
+  assert.deepEqual(server.asks, ['writer', 'writer']);
+});
+
+test('an agent whose whole turn falls between two looks is asked for its handoff', async t => {
+  const server = handoffs((look, { turn, save, endTests }) => {
+    if (look === 2) { save('writer'); endTests(); turn('assistant'); turn('assistant', 'IDLE'); }
+    if (look === 4) save('assistant');
+  });
+  await finishing(t, server);
+  assert.deepEqual(server.asks, ['writer', 'assistant']);
+});
+
+test('an agent that cannot take the request yet is asked again', async t => {
+  const server = handoffs((look, { save, endTests }) => { if (look === 4) { save('writer'); endTests(); } }, (_agent, look) => look < 3);
+  await finishing(t, server);
+  assert.deepEqual(server.asks, ['writer']);
+});
+
+test('an agent that leaves after it saved its handoff has confirmed it', async t => {
+  const server = handoffs((look, { save, endTests }) => { if (look === 2) { endTests(); save('writer', 'STOPPED'); } });
+  await finishing(t, server);
 });
 
 test('a clean exit never reports work as finished when the server does not answer', async t => {
@@ -265,49 +316,28 @@ test('a clean exit never reports work as finished when the server does not answe
 
 // Each change happens after the server accepted the request for a handoff.
 for (const [situation, change] of Object.entries({
-  fails: agent => { agent.state = 'AGENT_STATE_FAILED'; },
-  'is stopped': agent => { agent.state = 'AGENT_STATE_STOPPED'; },
-  disappears: (agent, list) => { list.agents = list.agents.filter(one => one !== agent); },
-  'has no usage left': agent => { Object.assign(agent, { state: 'AGENT_STATE_IDLE', hasUsageHeldMessages: true }); },
+  fails: ({ turn }) => turn('writer', 'FAILED'),
+  'is stopped': ({ turn }) => turn('writer', 'STOPPED'),
+  disappears: ({ list, by }) => { list.agents = list.agents.filter(one => one !== by('writer')); },
+  'has no usage left': ({ turn, by }) => { turn('writer', 'IDLE'); by('writer').hasUsageHeldMessages = true; },
+  // A cancelled or refused turn and an expired sign-in look the same: idle, without a saved handoff.
+  'ends its turn': ({ turn }) => turn('writer', 'IDLE'),
 })) {
   test(`a clean exit asks again when an agent ${situation} before its handoff`, { timeout: 4000 }, async t => {
-    const runnerDir = await enrolled(t), f = fixture(), boxes = [];
-    const list = f.replies['AgentService/WatchAgents'], [writer, assistant] = list.agents;
-    assistant.state = 'AGENT_STATE_WORKING';
-    let looks = 0;
-    const fetch = async (path, init) => {
-      if (path.endsWith('/SendMessage')) {
-        if (JSON.parse(init.body).agentId === writer.id) change(writer, list);
-        return Response.json({});
-      }
+    const boxes = [];
+    const server = handoffs((look, tools) => {
+      if (look === 1) tools.turn('assistant');
+      if (look === 2) change(tools);
       // The other work still gets its time.
-      if (path.endsWith('/WatchAgents') && ++looks === 4) { assistant.state = 'AGENT_STATE_IDLE'; f.replies['TestService/WatchTestRuns'].runs = []; }
-      return f.fetch(path, init);
-    };
+      if (look === 4) { tools.save('assistant'); tools.endTests(); }
+    });
     const dialog = { async showMessageBox({ signal, type, detail }) {
       if (type === 'warning') boxes.push(detail);
       if (signal && !signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
       return { response: 0 };
     } };
-    const stop = await finishFirst({ dialog, title: 'Studio', finish: options => finishLocalWork({ role: 'client', fetch, runnerDir }, { ...options, every: 1 }) });
+    const stop = await finishFirst({ dialog, title: 'Studio', finish: options => finishing(t, server, options) });
     assert.deepEqual({ stop, boxes }, { stop: false, boxes: ['Agent Writer (no confirmed handoff)'] });
-    assert.ok(looks >= 5);
+    assert.ok(server.looks() >= 5);
   });
 }
-
-test('an agent that leaves after its turn ended has confirmed its handoff', async t => {
-  const runnerDir = await enrolled(t), f = fixture();
-  const list = f.replies['AgentService/WatchAgents'];
-  f.replies['TestService/WatchTestRuns'].runs = [];
-  let looks = 0;
-  const fetch = async (path, init) => {
-    if (path.endsWith('/SendMessage')) return Response.json({});
-    if (path.endsWith('/WatchAgents')) {
-      looks++;
-      if (looks === 2) list.agents[0].state = 'AGENT_STATE_IDLE';
-      if (looks === 3) list.agents = list.agents.slice(1);
-    }
-    return f.fetch(path, init);
-  };
-  await finishLocalWork({ role: 'client', fetch, runnerDir }, { signal: AbortSignal.timeout(3000), every: 1 });
-});

@@ -239,6 +239,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Session recording is off or this report is invalid. Skip the report and continue."}
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
+	case *linkv1.CallToolRequest_SaveHandoff:
+		if err := agents.SaveHandoff(ctx, tx, machineID, req); err != nil {
+			return nil, err
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SaveHandoff{SaveHandoff: &linkv1.SaveHandoffResult{}}}, nil
 	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		return p.runRepositoryChat(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_Architecture:

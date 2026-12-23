@@ -450,7 +450,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		*linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_SubmitSessionReport:
+	case *linkv1.CallToolRequest_SubmitSessionReport, *linkv1.CallToolRequest_SaveHandoff:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_AskOwner:
 		// The server checks whether this agent may ask the owner.

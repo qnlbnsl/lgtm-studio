@@ -21,10 +21,10 @@ var (
 	wantLeadToolsBeforeMockups = []string{"start_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file"}
 	wantLeadTools   = slices.Concat([]string{"read_promoted_chat", "repair_checkout"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "read_design_record", "run_action", "read_action_run", "browser_tab"}
+		"run_tests", "read_test_run", "submit_session_report", "save_handoff", "ask_owner", "request_personal_file", "read_design_record", "run_action", "read_action_run", "browser_tab"}
 	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "read_design_record", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run", "browser_tab"})
 )
 
@@ -193,7 +193,7 @@ func TestToolSetLists(t *testing.T) {
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
-		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "browser_tab"}},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "save_handoff", "browser_tab"}},
 		// The dedicated Architecture agent has its eight tools and no other (decision of 2026-12-15).
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE, wantArchitectureTools},
 	}

@@ -121,7 +121,7 @@ async function snapshot(fetch, signal, stopping = false) {
     stopping ? null : list(runners, 'runners'), list(agents, 'agents'),
     stopping ? null : list(terminals, 'terminals'), readTests(),
   ]);
-  return { machines, sessions: sessions?.filter(liveAgent), shells, runs, incomplete };
+  return { machines, agents: sessions, sessions: sessions?.filter(liveAgent), shells, runs, incomplete };
 }
 
 // Test list jobs do not expose their machine on the website. Runner recovery
@@ -226,47 +226,63 @@ export async function describeWork({ role, fetch, runnerDir, workerId }) {
 }
 
 const busyAgent = agent => ['AGENT_STATE_STARTING', 'AGENT_STATE_WORKING'].includes(agent.state) && !agent.stopping;
-export const HANDOFF_REQUEST = 'The owner is about to stop this computer. Bring your current step to a safe point, record a handoff of your work, and then end your turn. Do not start anything new.';
+const savedHandoff = agent => agent?.handoff?.state === 'HANDOFF_STATE_SAVED';
 
 /**
- * Asks every working agent on this computer for a handoff, and returns once each has ended its turn
- * and no test of this computer runs. `waiting` receives the names of what still runs. An agent that
- * fails, stops or disappears during its turn leaves its handoff unconfirmed, and then this throws
- * after the other work has ended.
+ * Asks every agent that works on this computer for a handoff, and returns once each has saved one
+ * in its last turn and no test of this computer runs. An agent that wakes meanwhile is asked too.
+ * `waiting` receives the names of what still runs. A turn that ends without a saved handoff leaves
+ * it unconfirmed, however the turn ended, and then this throws after the other work has ended.
  */
 export async function finishLocalWork({ role, fetch, runnerDir, workerId }, { signal, waiting = () => {}, every = 2000 }) {
   if (!hasRunner(role)) return;
   const id = await machineId(runnerDir, workerId);
-  // The agents last seen in a turn, and those whose turn never had a confirmed end.
-  const pending = new Map(), lost = new Map();
-  const read = async () => {
-    const { sessions, runs, incomplete } = await snapshot(fetch, AbortSignal.any([signal, AbortSignal.timeout(10000)]), true);
+  // The thread revision of each idle agent at the first look, the agents that have worked since,
+  // and the request that each of them received.
+  let first;
+  const worked = new Map(), asked = new Map();
+  // Returns true when nothing works, no test runs and no agent was asked at this look.
+  const look = async () => {
+    const { agents, runs, incomplete } = await snapshot(fetch, AbortSignal.any([signal, AbortSignal.timeout(10000)]), true);
     signal.throwIfAborted();
     if (incomplete) throw new Error('Studio could not check all running work.');
-    const here = new Map(sessions.filter(agent => agent.runnerId === id).map(agent => [agent.id, agent]));
-    const agents = [...here.values()].filter(busyAgent);
-    for (const agent of agents) pending.set(agent.id, agent);
-    for (const [key, agent] of pending) {
+    const here = new Map(agents.filter(agent => agent.runnerId === id).map(agent => [agent.id, agent]));
+    first ??= new Map([...here].map(([key, agent]) => [key, agent.threadRevision]));
+    for (const [key, agent] of here) {
+      // A turn can begin and end between two looks, for example while the agent is signed out.
+      if (busyAgent(agent) || worked.has(key) || (liveAgent(agent) && agent.threadRevision !== first.get(key))) worked.set(key, agent);
+    }
+    const requests = [...worked.values()].filter(agent => here.has(agent.id) && liveAgent(agent) && !agent.stopping
+      && (agent.handoff?.requestId !== asked.get(agent.id) || !agent.handoff || agent.handoff.state === 'HANDOFF_STATE_OUTDATED'));
+    let sent = 0;
+    await each(requests, signal, async agent => {
+      // An agent that still starts, or has no such tool, refuses. The next look asks again.
+      try {
+        const { requestId } = await call(fetch, signal, '/lgtm.v1.AgentService/RequestHandoff', { agentId: agent.id });
+        asked.set(agent.id, requestId);
+        sent++;
+      } catch { signal.throwIfAborted(); }
+    });
+    const busy = [], lost = [];
+    for (const [key, agent] of worked) {
       const now = here.get(key);
-      if (now && busyAgent(now)) continue;
-      pending.delete(key);
-      // A request that waits for usage has not reached the agent, although the agent is idle.
-      if (now?.state !== 'AGENT_STATE_IDLE' || now.stopping || now.hasUsageHeldMessages) lost.set(key, agent);
-      else lost.delete(key);
+      if (now && busyAgent(now)) busy.push('Agent ' + label(agent));
+      else if (!savedHandoff(now)) lost.push('Agent ' + label(agent) + ' (no confirmed handoff)');
     }
     const tests = runs.filter(run => run.legs?.some(leg => leg.parts?.some(part => livePart(part) && part.runnerId === id)));
-    waiting([...agents.map(agent => 'Agent ' + label(agent)), ...tests.map(run => 'Tests in ' + label(run.repo)),
-      ...[...lost.values()].map(agent => 'Agent ' + label(agent) + ' (no confirmed handoff)')]);
-    return { agents, quiet: !agents.length && !tests.length };
+    waiting([...busy, ...tests.map(run => 'Tests in ' + label(run.repo)), ...lost]);
+    return { quiet: !busy.length && !tests.length && !sent, lost };
   };
-  const { agents } = await read();
-  await each(agents, signal, agent => call(fetch, signal, '/lgtm.v1.AgentService/SendMessage', { agentId: agent.id, text: HANDOFF_REQUEST }));
   // One quiet look is not enough: a handoff can wake a lead right after its author ends the turn.
-  for (let quiet = 0; quiet < 2;) {
+  for (let quiet = 0; ;) {
+    const { quiet: now, lost } = await look();
+    quiet = now ? quiet + 1 : 0;
+    if (quiet === 2) {
+      if (lost.length) throw new Error('Studio could not confirm every handoff.');
+      return;
+    }
     await sleep(every, undefined, { signal });
-    quiet = (await read()).quiet ? quiet + 1 : 0;
   }
-  if (lost.size) throw new Error('Studio could not confirm every handoff.');
 }
 
 // StopTestRun cancels the whole run. A waiting or listing leg can involve a
@@ -284,8 +300,11 @@ async function call(fetch, signal, path, body) {
     headers: { 'content-type': 'application/json', 'connect-protocol-version': '1', 'lgtm-request-key': randomUUID() },
     body: JSON.stringify(body),
   });
-  await response.body?.cancel();
-  if (!response.ok) throw new Error('Studio could not reach this work.');
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('Studio could not reach this work.');
+  }
+  return response.json();
 }
 
 /** Only call after Quit is confirmed, while the runner can still report its final status. */

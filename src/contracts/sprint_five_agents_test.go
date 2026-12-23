@@ -37,9 +37,9 @@ func TestSprintFiveAgentService(t *testing.T) {
 		// Sprint 6 added ResumeAgent, ListThreadItems and GetToolOutput to the six of sprint 5, and stage 1 added SetAgentLevel.
 		// Stage 2 added SetAgentChoices and CompactAgent, and the interactive parity design added
 		// ChangeAgentRunMode. Models added GrantModelOverride, RevokeModelOverride and
-		// CreateModelProjectIntent.
-		if service.Methods().Len() != 16 {
-			t.Errorf("AgentService must declare sixteen procedures, found %d", service.Methods().Len())
+		// CreateModelProjectIntent. The clean exit of the desktop added RequestHandoff.
+		if service.Methods().Len() != 17 {
+			t.Errorf("AgentService must declare seventeen procedures, found %d", service.Methods().Len())
 		}
 		imports := service.ParentFile().Imports()
 		paths := make(map[string]bool)
@@ -200,6 +200,8 @@ func testAgentRecordsAndActions(t *testing.T) {
 		{"cancel reply response", "CancelReplyResponse", ""},
 		{"stop agent request", "StopAgentRequest", `agent_id: "` + agentID + `"`},
 		{"stop agent response", "StopAgentResponse", ""},
+		{"request handoff request", "RequestHandoffRequest", `agent_id: "` + agentID + `"`},
+		{"request handoff response", "RequestHandoffResponse", `request_id: "` + agentID + `"`},
 	} {
 		t.Run(example.name, func(t *testing.T) {
 			t.Parallel()

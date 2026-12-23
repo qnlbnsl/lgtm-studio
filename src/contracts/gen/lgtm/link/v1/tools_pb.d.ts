@@ -583,6 +583,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "finishImport";
   } | {
     /**
+     * Save the handoff that the owner requested before the computer stops.
+     *
+     * @generated from field: lgtm.link.v1.SaveHandoffRequest save_handoff = 81;
+     */
+    value: SaveHandoffRequest;
+    case: "saveHandoff";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
      * dedicated Architecture agent of a repository.
      *
@@ -1098,6 +1106,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: FinishImportResult;
     case: "finishImport";
+  } | {
+    /**
+     * The handoff was saved.
+     *
+     * @generated from field: lgtm.link.v1.SaveHandoffResult save_handoff = 81;
+     */
+    value: SaveHandoffResult;
+    case: "saveHandoff";
   } | {
     /**
      * What the Architecture tool answered.
@@ -7514,6 +7530,41 @@ export declare type ImportRemainder = Message<"lgtm.link.v1.ImportRemainder"> & 
  * Use `create(ImportRemainderSchema)` to create a new message.
  */
 export declare const ImportRemainderSchema: GenMessage<ImportRemainder>;
+
+/**
+ * SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
+ * sends it: a later turn of the agent makes the saved handoff outdated.
+ *
+ * @generated from message lgtm.link.v1.SaveHandoffRequest
+ */
+export declare type SaveHandoffRequest = Message<"lgtm.link.v1.SaveHandoffRequest"> & {
+  /**
+   * What the agent finished, what remains and the next step, 1 to 4,096 bytes, without secrets.
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SaveHandoffRequest.
+ * Use `create(SaveHandoffRequestSchema)` to create a new message.
+ */
+export declare const SaveHandoffRequestSchema: GenMessage<SaveHandoffRequest>;
+
+/**
+ * SaveHandoffResult acknowledges the saved handoff.
+ *
+ * @generated from message lgtm.link.v1.SaveHandoffResult
+ */
+export declare type SaveHandoffResult = Message<"lgtm.link.v1.SaveHandoffResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SaveHandoffResult.
+ * Use `create(SaveHandoffResultSchema)` to create a new message.
+ */
+export declare const SaveHandoffResultSchema: GenMessage<SaveHandoffResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

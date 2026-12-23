@@ -193,6 +193,8 @@ message CallToolRequest {
     AddUiFlowRequest add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportRequest finish_import = 80;
+    // Save the handoff that the owner requested before the computer stops.
+    SaveHandoffRequest save_handoff = 81;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
     // dedicated Architecture agent of a repository.
     ArchitectureToolRequest architecture = 70;
@@ -331,6 +333,8 @@ message CallToolResponse {
     AddUiFlowResult add_ui_flow = 71;
     // The Import lead closes the session with its report.
     FinishImportResult finish_import = 80;
+    // The handoff was saved.
+    SaveHandoffResult save_handoff = 81;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
@@ -2700,3 +2704,13 @@ message ImportRemainder {
   // The watched base commit for changed paths. Empty for a partial import without outside changes.
   string revision = 5;
 }
+
+// SaveHandoffRequest answers the owner's last request of a handoff. It is valid for the turn that
+// sends it: a later turn of the agent makes the saved handoff outdated.
+message SaveHandoffRequest {
+  // What the agent finished, what remains and the next step, 1 to 4,096 bytes, without secrets.
+  string text = 1;
+}
+
+// SaveHandoffResult acknowledges the saved handoff.
+message SaveHandoffResult {}

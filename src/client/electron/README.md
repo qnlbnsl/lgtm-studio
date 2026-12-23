@@ -97,9 +97,11 @@ A window that only displays a dedicated website has no background role.
 
 “Quit” shows the running work and the other runners that it affects, and then offers three answers.
 “Cancel” keeps the services running.
-“Clean exit” asks every working agent on this computer for a handoff, and waits until the agents end their turns and the local tests finish.
+“Clean exit” asks every working agent on this computer for a handoff, and waits until each has saved one and the local tests finish.
+An agent that wakes during the wait is asked too.
 The window lists what Studio still waits for, and “Stop now” ends the wait.
-If an agent fails, stops or disappears before the end of its turn, Studio asks again before it stops anything.
+If a turn ends without a saved handoff, Studio asks again before it stops anything.
+The Architecture agent, an explorer and a chat without tools cannot save a handoff.
 “Stop now” requests a stop for local agents and test runs assigned entirely to this computer.
 The tray offers the same answers for one installation.
 A stopped installation stays stopped at the next launch, also when the window opens on its server.

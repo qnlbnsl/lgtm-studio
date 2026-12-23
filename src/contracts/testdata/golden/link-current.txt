@@ -103,6 +103,7 @@ message lgtm.link.v1.CallToolRequest
   69 decide_ui_region lgtm.link.v1.DecideUiRegionRequest oneof=tool
   71 add_ui_flow lgtm.link.v1.AddUiFlowRequest oneof=tool
   80 finish_import lgtm.link.v1.FinishImportRequest oneof=tool
+  81 save_handoff lgtm.link.v1.SaveHandoffRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
   reserved 45-45
   reserved propose_models
@@ -168,6 +169,7 @@ message lgtm.link.v1.CallToolResponse
   69 decide_ui_region lgtm.link.v1.DecideUiRegionResult oneof=result
   71 add_ui_flow lgtm.link.v1.AddUiFlowResult oneof=result
   80 finish_import lgtm.link.v1.FinishImportResult oneof=result
+  81 save_handoff lgtm.link.v1.SaveHandoffResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
   reserved 45-45
@@ -539,3 +541,6 @@ message lgtm.link.v1.ImportRemainder
   3 changed_paths string repeated
   4 delivery bool
   5 revision string
+message lgtm.link.v1.SaveHandoffRequest
+  1 text string
+message lgtm.link.v1.SaveHandoffResult

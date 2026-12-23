@@ -459,4 +459,7 @@ Website revision 3 carries the same names, and `RunnerService` replaces the earl
 The keeper protocol, the debug records and the signed update message use the same names.
 Fields 2 and 3 of `FinishImportRequest` carry one lesson of the import, or the reason that it has none.
 While session recording is on, the server refuses to end an import without one of them, unless the same start already submitted a report.
+Field 81 of the tool calls is `save_handoff`, which answers a requested handoff.
+`AgentService.RequestHandoff` asks an agent for one, and field 49 of `Agent` tells whether its last turn saved it.
+A turn that was cancelled, refused or signed out never looks like a saved handoff.
 In every deployment mode, a server or a runner of revision 6 is refused before work starts, and a website of revision 2 names the difference instead of connecting.

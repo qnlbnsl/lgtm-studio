@@ -666,6 +666,9 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 			}
 			opening = message
 		}
+		if start.Goal, err = withSavedHandoff(ctx, tx, agentID, start.Goal); err != nil {
+			return 0, err
+		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
 		start.ResumeSessionId = lead.sessionID
