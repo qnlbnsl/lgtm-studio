@@ -233,7 +233,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           const thread = inProject && route.parts[2] === 'conversation';
           const active = thread ? route.parts[3] || lead.id
             : beside && !importing ? (panel?.project === p.id ? panel.id : lead.id) : null;
-          const projectSelected = inProject && (!popen || !active) && !['chat', 'team'].includes(route.parts[2]!);
+          const projectSelected = inProject && (!popen || !active) && route.parts[2] !== 'team';
           // On a server the project lead's own team is the lead's row. Each team of a team lead has a row of its own,
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
           const teams = teamsOf(s, p.id).filter((t) => t.lead !== p.lead);

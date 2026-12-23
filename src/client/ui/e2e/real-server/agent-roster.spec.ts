@@ -1,6 +1,6 @@
 // Checks G2 and G3 of the final gaps design (docs/specs/2026-12-04-final-gaps-design.md), in the browser against the
-// real Go server (issue 1887). A real project lead starts a real team lead for a planned sprint. The owner opens an
-// old Chat address, filters the Agents roster by team in both layouts, nudges the working lead and the idle team
+// real Go server (issue 1887). A real project lead starts a real team lead for a planned sprint. The owner opens the
+// conversation of the project, filters the Agents roster by team in both layouts, nudges the working lead and the idle team
 // lead, and changes permission while preserving the team lead's governed model.
 //
 // The stack is the one of deploy/test/realserver: the server with its PostgreSQL, a real runner, and the stand-in of
