@@ -57,7 +57,7 @@ LGTM Studio is three parts that meet only through one contract.
 
 - **The website** is what the pictures above show. It is a static build in Preact, Vite and TypeScript, in `src/frontend/`.
 - **The server** keeps the projects, the board and the agents. It is written in Go, in `src/server/`. The local desktop uses SQLite and protected local storage. The dedicated server uses PostgreSQL and the OpenBao vault.
-- **The client** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/client/`, and it runs on Linux and macOS.
+- **The client** runs on each machine that agents work on. It starts the agents and reports back. It is written in Go, in `src/runner/`, and it runs on Linux and macOS.
 
 The contract is written in Protocol Buffers, in [`src/contracts/`](src/contracts/README.md).
 The design of the Go rewrite is [docs/specs/2026-11-25-go-rewrite-foundation-design.md](docs/specs/2026-11-25-go-rewrite-foundation-design.md).

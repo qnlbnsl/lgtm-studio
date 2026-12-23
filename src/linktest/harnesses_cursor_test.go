@@ -37,7 +37,7 @@ type cursorRecording struct {
 
 func readCursorRecording(t *testing.T) cursorRecording {
 	t.Helper()
-	path := filepath.Join("..", "client", "internal", "runner", "testdata", "harnesses", "cursor", "exchange.jsonl")
+	path := filepath.Join("..", "runner", "internal", "agents", "testdata", "harnesses", "cursor", "exchange.jsonl")
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

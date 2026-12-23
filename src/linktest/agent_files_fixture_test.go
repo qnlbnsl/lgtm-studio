@@ -19,11 +19,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // The fixture of the paired checks H1 to H8, H13 to H15, H17 and H18 of stage 2, part 10: guardrail
@@ -121,7 +121,7 @@ type filesFixture struct {
 type filesMachine struct {
 	f       *filesFixture
 	id      string
-	opts    clienttest.Options
+	opts    runnertest.Options
 	log     *rawLog
 	relay   *relay
 	run     *runningClient

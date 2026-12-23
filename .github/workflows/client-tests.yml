@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       packages:
-        description: Go package pattern under ./src/client (for example, ./src/client/internal/actions).
+        description: Go package pattern under ./src/runner (for example, ./src/runner/internal/actions).
         type: string
-        default: './src/client/...'
+        default: './src/runner/...'
 
 permissions:
   contents: read
@@ -45,12 +45,12 @@ jobs:
         env:
           PACKAGES: ${{ inputs.packages }}
         run: |
-          if [[ "$PACKAGES" == './src/client/...' ]]; then
-            set -- "$PACKAGES" ./src/client/clienttest/testdata/scripted-agent
-          elif [[ "$PACKAGES" =~ ^\./src/client(/[a-zA-Z0-9_./-]+)?$ && "$PACKAGES" != *'/../'* && "$PACKAGES" != *'/..' ]]; then
+          if [[ "$PACKAGES" == './src/runner/...' ]]; then
+            set -- "$PACKAGES" ./src/runner/runnertest/testdata/scripted-agent
+          elif [[ "$PACKAGES" =~ ^\./src/runner(/[a-zA-Z0-9_./-]+)?$ && "$PACKAGES" != *'/../'* && "$PACKAGES" != *'/..' ]]; then
             set -- "$PACKAGES"
           else
-            printf 'Enter one Go package pattern under ./src/client.\n' >&2
+            printf 'Enter one Go package pattern under ./src/runner.\n' >&2
             exit 2
           fi
           bash scripts/go-test-pool.sh -p 4 -race "$@" -- -test.timeout=600s

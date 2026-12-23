@@ -25,7 +25,7 @@ function Cancel() {
 // Restore terminal echo even when the join fails or the user interrupts it.
 function manualCommand(address: string) {
   const join = 'set -e; saved=$(stty -g); trap \'stty "$saved"\' EXIT; stty -echo; printf "Paste invitation and press Enter: "; ~/.local/bin/lgtm-client join "$1" -';
-  return 'mkdir -p ~/.local/bin && go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client' +
+  return 'mkdir -p ~/.local/bin && go build -o ~/.local/bin/lgtm-client ./src/runner/cmd/lgtm-client' +
     ' && bash -c ' + shellArgument(join) + ' join ' + shellArgument(address) + ' && ~/.local/bin/lgtm-client run';
 }
 

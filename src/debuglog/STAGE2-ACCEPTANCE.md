@@ -74,8 +74,8 @@ Run these commands from the repository root:
 
 ```sh
 go test -race ./src/debuglog/... ./src/screening/... -count=1
-go test -race ./src/client/cmd/lgtm-client ./src/client/internal/app ./src/client/internal/link ./src/client/clienttest -count=1
-scripts/go-test-pool.sh -p 8 -race ./src/client/internal/runner
+go test -race ./src/runner/cmd/lgtm-client ./src/runner/internal/app ./src/runner/internal/link ./src/runner/runnertest -count=1
+scripts/go-test-pool.sh -p 8 -race ./src/runner/internal/agents
 deploy/test/with-postgres.sh -- scripts/go-test-pool.sh -p 8 -race ./src/server/...
 node --test --test-isolation=none src/debuglog/electron.test.mjs src/debuglog/frontend.test.mjs
 python3 src/debuglog/process-removal-acceptance.py

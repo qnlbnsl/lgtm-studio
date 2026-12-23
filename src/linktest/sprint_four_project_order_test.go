@@ -18,7 +18,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -313,7 +313,7 @@ FROM link_commands WHERE id=$1`, op.command)
 	replacement.stop(t)
 }
 
-func appendPairedProjectPrefix(t *testing.T, opts clienttest.Options, baseline uint64, facts ...string) {
+func appendPairedProjectPrefix(t *testing.T, opts runnertest.Options, baseline uint64, facts ...string) {
 	t.Helper()
 	payloads := make([][]byte, len(facts))
 	for i, name := range facts {

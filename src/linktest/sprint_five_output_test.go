@@ -39,11 +39,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -438,7 +438,7 @@ func buildSprintFiveOutputAgent(t *testing.T) string {
 	agent := filepath.Join(t.TempDir(), "scripted-agent")
 	ctx, cancel := fixtureContext(t, 2*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../client/clienttest/testdata/scripted-agent")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", agent, "../runner/runnertest/testdata/scripted-agent")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the scripted agent.")
@@ -1250,7 +1250,7 @@ func testSprintFiveOutputFilterScript(t *testing.T) {
 // so this file assembles the same parts: the real server, the relay, a tap of
 // the server's side of the link, the real client and the scripted agent.
 
-// sprintFiveOutputRunnerFixture mirrors the fields of clienttest.RunnerFixture that
+// sprintFiveOutputRunnerFixture mirrors the fields of runnertest.RunnerFixture that
 // the plan fixes. attachSprintFiveOutputRunner copies it by field name.
 type sprintFiveOutputRunnerFixture struct {
 	HelperExecutable string
@@ -1262,16 +1262,16 @@ type sprintFiveOutputRunnerFixture struct {
 	Checkpoint       func(context.Context, string, string, string, uint64) error
 }
 
-// attachSprintFiveOutputRunner sets clienttest.Options.Runner when Runner item 9 has
+// attachSprintFiveOutputRunner sets runnertest.Options.Runner when Runner item 9 has
 // published it, and reports false while the field is absent.
-func attachSprintFiveOutputRunner(t *testing.T, opts *clienttest.Options, fixture sprintFiveOutputRunnerFixture) bool {
+func attachSprintFiveOutputRunner(t *testing.T, opts *runnertest.Options, fixture sprintFiveOutputRunnerFixture) bool {
 	t.Helper()
 	field := reflect.ValueOf(opts).Elem().FieldByName("Runner")
 	if !field.IsValid() {
 		return false
 	}
 	if field.Kind() != reflect.Pointer || field.Type().Elem().Kind() != reflect.Struct {
-		t.Fatal("clienttest.Options.Runner is not a pointer to the fixture the plan fixes.")
+		t.Fatal("runnertest.Options.Runner is not a pointer to the fixture the plan fixes.")
 	}
 	value := reflect.New(field.Type().Elem())
 	source := reflect.ValueOf(fixture)
@@ -1279,7 +1279,7 @@ func attachSprintFiveOutputRunner(t *testing.T, opts *clienttest.Options, fixtur
 		name := source.Type().Field(i).Name
 		target := value.Elem().FieldByName(name)
 		if !target.IsValid() || !target.CanSet() || target.Type() != source.Field(i).Type() {
-			t.Fatalf("clienttest.RunnerFixture lacks the field %s with the type the plan fixes.", name)
+			t.Fatalf("runnertest.RunnerFixture lacks the field %s with the type the plan fixes.", name)
 		}
 		target.Set(source.Field(i))
 	}
@@ -1388,7 +1388,7 @@ type sprintFiveOutputFixture struct {
 	agents      lgtmv1connect.AgentServiceClient
 	relay       *relay
 	tap         *sprintFiveOutputTap
-	opts        clienttest.Options
+	opts        runnertest.Options
 	db          *pgx.Conn
 	id          string
 	home        string
@@ -1483,7 +1483,7 @@ func newSprintFiveOutputFixture(t *testing.T, options sprintFiveOutputOptions) *
 	token := issueToken(t, f.page, f.relay.address)
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
-	if clienttest.Join(ctx, f.opts, f.relay.address, token) != nil {
+	if runnertest.Join(ctx, f.opts, f.relay.address, token) != nil {
 		t.Fatalf("The real client did not complete enrollment (%s).", f.clientLog.joinFailureCode())
 	}
 	f.id = readIdentity(t, f.opts).MachineID
@@ -1505,7 +1505,7 @@ func buildSprintFiveOutputHelper(t *testing.T) string {
 	helper := filepath.Join(t.TempDir(), "lgtm-client")
 	ctx, cancel := fixtureContext(t, 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../client/cmd/lgtm-client")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", helper, "../runner/cmd/lgtm-client")
 	build.Env = append(os.Environ(), "GOPROXY=off")
 	if build.Run() != nil {
 		t.Fatal("Could not build the client helper.")
@@ -1642,7 +1642,7 @@ func (f *sprintFiveOutputFixture) requireBoundary(t *testing.T) {
 	t.Helper()
 	if !f.runner {
 		// Skip marked by the item 4 test writer.
-		t.Skip("Waits for Runner item 9: clienttest.Options.Runner with the scripted adapter and the output checkpoints, in the joint revision 3 cutover.")
+		t.Skip("Waits for Runner item 9: runnertest.Options.Runner with the scripted adapter and the output checkpoints, in the joint revision 3 cutover.")
 	}
 	ctx, cancel := fixtureContext(t, 10*time.Second)
 	defer cancel()

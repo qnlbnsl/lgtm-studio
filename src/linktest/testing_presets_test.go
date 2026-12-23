@@ -3,7 +3,7 @@ package linktest
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"io"
 	"net"
 	"os"
@@ -223,7 +223,7 @@ func checkPresetJournal(t *testing.T, suite, osName string, journal []presetInvo
 func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) string {
 	t.Helper()
 	opts := newClient(t, new(diagnostics))
-	opts.Runner = &clienttest.RunnerFixture{}
+	opts.Runner = &runnertest.RunnerFixture{}
 	environment := opts.Getenv
 	home := filepath.Dir(bin)
 	goDir := filepath.Join(home, "toolchain")

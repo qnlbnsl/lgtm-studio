@@ -12,7 +12,7 @@
         "go.mod",
         "go.sum",
         "src/server",
-        "src/client",
+        "src/runner",
         "src/contracts",
         "src/linktest",
         "deploy",
@@ -20,7 +20,7 @@
         "scripts/go-test-pool.sh"
       ],
       "go": {
-        "packages": ["./...", "./src/client/clienttest/testdata/scripted-agent"],
+        "packages": ["./...", "./src/runner/runnertest/testdata/scripted-agent"],
         "race": true,
         "flags": ["-test.timeout=30m"]
       }

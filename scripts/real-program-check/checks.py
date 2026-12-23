@@ -1330,7 +1330,7 @@ def keeper_hidden(ch):
 
 def keeper_prompt(text):
     """What the keeper types for a message, as newNativePrompt in
-    src/client/internal/runner/interactive.go makes it: the text with no control or invisible
+    src/runner/internal/agents/interactive.go makes it: the text with no control or invisible
     character and a tab as four spaces, with a guarded leading ! or / and a space after a literal
     focus-report suffix. An empty text gives no prompt."""
     text = text.replace("\u2028", "\n").replace("\u2029", "\n")
@@ -1357,7 +1357,7 @@ def keeper_input(text):
 
 def keeper_unwrapped(reported):
     """The text of a prompt inside the program's one wrapper of a pasted block, or the prompt as it
-    is, as nativeUnwrapped in src/client/internal/runner/interactive.go returns it."""
+    is, as nativeUnwrapped in src/runner/internal/agents/interactive.go returns it."""
     m = re.fullmatch(r'\n\n<pasted_content id="([0-9a-f]{4})">\n(.*)\n</pasted_content id="\1">\n', reported, re.S)
     return m.group(2) if m else reported
 

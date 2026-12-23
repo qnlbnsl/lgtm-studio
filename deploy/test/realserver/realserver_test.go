@@ -25,9 +25,9 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -109,7 +109,7 @@ func buildTools(t *testing.T, root string) tools {
 	dir := t.TempDir()
 	built := tools{helper: filepath.Join(dir, "lgtm-client"), standIn: filepath.Join(dir, "stand-in")}
 	for _, target := range []struct{ output, source string }{
-		{built.helper, "./src/client/cmd/lgtm-client"}, {built.standIn, "./src/linktest/testdata/stand-in"},
+		{built.helper, "./src/runner/cmd/lgtm-client"}, {built.standIn, "./src/linktest/testdata/stand-in"},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", target.output, target.source)
@@ -221,7 +221,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		t.Fatal("Could not write the synthetic sign-in file.")
 	}
 
-	opts := clienttest.Options{
+	opts := runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
 		Version:  "0.0.0-realserver",
 		Stderr:   clientLog,
@@ -248,7 +248,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		joinToken = token.Msg.GetToken()
 	}
 	joining, cancelJoin := context.WithTimeout(t.Context(), settle)
-	err = clienttest.Join(joining, opts, s.server.URL, joinToken)
+	err = runnertest.Join(joining, opts, s.server.URL, joinToken)
 	cancelJoin()
 	if err != nil {
 		t.Fatalf("The client did not join the server: %v. See %s.", err, clientLog.Name())
@@ -262,7 +262,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 	if os.WriteFile(filepath.Join(opts.StateDir, "settings.json"), settings, 0o600) != nil {
 		t.Fatal("Could not write the client's settings.")
 	}
-	opts.Runner = &clienttest.RunnerFixture{
+	opts.Runner = &runnertest.RunnerFixture{
 		HelperExecutable: built.helper, AdapterPath: built.standIn, AdapterSHA256: built.digest,
 		ScriptDirectory: s.scripts, SignInPath: signIn, BufferBytes: 1 << 20, Checkpoint: s.checkpoint,
 	}
@@ -379,12 +379,12 @@ func readMachineID(t *testing.T, stateDir string) string {
 }
 
 // runClient runs the client until the test ends, and then ends the agents that it left in keepers.
-func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
+func (s *stack) runClient(t *testing.T, opts runnertest.Options) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	s.clientCancel = cancel
 	done := make(chan int, 1)
-	go func() { done <- clienttest.Run(ctx, opts) }()
+	go func() { done <- runnertest.Run(ctx, opts) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -392,7 +392,7 @@ func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 		case <-time.After(settle):
 			t.Error("The client did not stop.")
 		}
-		if clienttest.EndAgents(opts.StateDir) != 0 {
+		if runnertest.EndAgents(opts.StateDir) != 0 {
 			t.Error("Could not end the agents that the client left in keepers.")
 		}
 	})

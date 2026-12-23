@@ -20,9 +20,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -86,7 +86,7 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 	before := connections.Load()
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
-	if clienttest.Join(ctx, opts, address, issued.Msg.GetToken()) != nil {
+	if runnertest.Join(ctx, opts, address, issued.Msg.GetToken()) != nil {
 		t.Fatalf("The real client did not join at %s (%s).", address, opts.Stderr.(*diagnostics).joinFailureCode())
 	}
 	if connections.Load() == before {
@@ -242,7 +242,7 @@ type roundTripper func(*http.Request) (*http.Response, error)
 func (f roundTripper) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 // savedAddress reads the server address that the client keeps for its next start.
-func savedAddress(t *testing.T, opts clienttest.Options) string {
+func savedAddress(t *testing.T, opts runnertest.Options) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(opts.StateDir, "identity.json"))
 	var saved struct {

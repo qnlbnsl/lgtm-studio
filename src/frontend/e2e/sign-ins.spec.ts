@@ -27,7 +27,7 @@ type Agent = MessageInitShape<typeof AgentSchema>;
 type Item = MessageInitShape<typeof ThreadItemSchema>;
 const exact = { exact: true };
 const capture: { output: string; url: string } = JSON.parse(readFileSync(new URL(
-  '../../client/internal/runner/testdata/signin-terminal/claude-2.1.331.json', import.meta.url,
+  '../../runner/internal/agents/testdata/signin-terminal/claude-2.1.331.json', import.meta.url,
 ), 'utf8'));
 const address = capture.url + 'x'.repeat(512);
 const terminalOutput = new TextEncoder().encode(capture.output.replaceAll(capture.url, address));

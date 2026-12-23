@@ -12,9 +12,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -42,7 +42,7 @@ func TestLinkJoinReplay(t *testing.T) {
 		t.Fatal("The open watch did not begin with an empty snapshot.")
 	}
 
-	if clienttest.Join(ctx, opts, r.address, token) != nil {
+	if runnertest.Join(ctx, opts, r.address, token) != nil {
 		t.Fatalf("The client did not retry the lost committed reply successfully (%s).", logs.joinFailureCode())
 	}
 	first := receive(t, r.joins, "the committed join whose reply was dropped")
@@ -181,7 +181,7 @@ func TestLinkKeysAndRemoval(t *testing.T) {
 	run.stop(t)
 }
 
-func replaceSavedServerKey(t *testing.T, opts clienttest.Options) {
+func replaceSavedServerKey(t *testing.T, opts runnertest.Options) {
 	t.Helper()
 	identity := readIdentity(t, opts)
 	if len(identity.ClientPublicKey) == 0 || bytes.Equal(identity.ClientPublicKey, identity.ServerPublicKey) {

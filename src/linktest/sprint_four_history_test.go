@@ -17,9 +17,9 @@ import (
 	"connectrpc.com/connect"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -298,19 +298,19 @@ func testHistoryRaisedMark(t *testing.T) {
 	}
 }
 
-func saveHistory(t *testing.T, opts clienttest.Options) []byte {
+func saveHistory(t *testing.T, opts runnertest.Options) []byte {
 	t.Helper()
 	return readHistoryFixtureFile(t, opts, "client.db")
 }
 
-func restoreHistory(t *testing.T, opts clienttest.Options, body []byte) {
+func restoreHistory(t *testing.T, opts runnertest.Options, body []byte) {
 	t.Helper()
 	if os.WriteFile(filepath.Join(opts.StateDir, "client.db"), body, 0o600) != nil {
 		t.Fatal("Could not restore the stopped client's history file.")
 	}
 }
 
-func readHistoryFixtureFile(t *testing.T, opts clienttest.Options, name string) []byte {
+func readHistoryFixtureFile(t *testing.T, opts runnertest.Options, name string) []byte {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(opts.StateDir, name))
 	if err != nil {
@@ -319,7 +319,7 @@ func readHistoryFixtureFile(t *testing.T, opts clienttest.Options, name string) 
 	return body
 }
 
-func readClosedHistory(t *testing.T, opts clienttest.Options) (next uint64, retained []uint64, acknowledged uint64) {
+func readClosedHistory(t *testing.T, opts runnertest.Options) (next uint64, retained []uint64, acknowledged uint64) {
 	t.Helper()
 	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {

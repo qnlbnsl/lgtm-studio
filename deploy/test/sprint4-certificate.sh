@@ -283,7 +283,7 @@ GO
     (
         cd -- "$S4_CANDIDATE_ROOT" &&
             export CGO_ENABLED=0 GOOS=linux GOARCH="$architecture" &&
-            go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/lgtm-client" ./src/client/cmd/lgtm-client &&
+            go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/lgtm-client" ./src/runner/cmd/lgtm-client &&
             go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/sprint4relay" ./deploy/test/sprint4relay &&
             go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/certificate-helper" "$work/helper.go"
     ) &&

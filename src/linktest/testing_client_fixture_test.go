@@ -16,10 +16,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // The paired checks of the testing client (stage 2, part 11, sprint 1) run the real server and two
@@ -99,7 +99,7 @@ type testingSuite struct {
 
 // testingRunner is one machine with the role "Tests".
 type testingRunner struct {
-	opts clienttest.Options
+	opts runnertest.Options
 	id   string
 	run  *runningClient
 	// harnessMarker is written when a harness program of the runner's search path runs.
@@ -186,7 +186,7 @@ func (f *testingFixture) startRunner(t *testing.T, name string, options testingR
 	r := &testingRunner{opts: newClient(t, new(diagnostics))}
 	// These clients have no real agent adapter. Test jobs still run in the
 	// system sandbox, and receive only their own source and writable folders.
-	r.opts.Runner = &clienttest.RunnerFixture{}
+	r.opts.Runner = &runnertest.RunnerFixture{}
 	home := r.opts.Getenv("HOME")
 	bin := filepath.Join(home, "bin")
 	r.harnessMarker = filepath.Join(home, "harness-ran")

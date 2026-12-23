@@ -17,7 +17,7 @@ func TestWorkflowCompatibilityAcrossTheLink(t *testing.T) {
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	const file = ".github/workflows/compatibility.yml"
-	workflow, err := os.ReadFile(filepath.Join("..", "client", "internal", "actions", "testdata", "compatibility", "ci.yml"))
+	workflow, err := os.ReadFile(filepath.Join("..", "runner", "internal", "actions", "testdata", "compatibility", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

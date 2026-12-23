@@ -10,7 +10,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 func TestSprintFourReceiptReplay(t *testing.T) {
@@ -174,7 +174,7 @@ func waitForFreshAgentStarts(t *testing.T, leg *relayLeg, after uint64) uint64 {
 	return inventory
 }
 
-func writePairedReceipt(t *testing.T, opts clienttest.Options, id, raw string) {
+func writePairedReceipt(t *testing.T, opts runnertest.Options, id, raw string) {
 	t.Helper()
 	withClosedClientDB(t, opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {

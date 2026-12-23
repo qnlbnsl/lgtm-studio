@@ -107,8 +107,8 @@ The 2026-12-22 list supports two Claude Agent Client Protocol (ACP) adapter rele
 | `sonnet` | `claude-sonnet-5-6` | `claude-sonnet-5-5` |
 | `haiku` | `claude-haiku-5-5` | `claude-haiku-5-5` |
 
-The [recorded exchange](../../client/internal/runner/testdata/interactive/claude/acp.jsonl) shows the model options on adapter 0.119.2.
-The [preflight record](../../client/internal/runner/testdata/interactive/README.md) identifies its Claude Code companion 2.1.355.
+The [recorded exchange](../../runner/internal/agents/testdata/interactive/claude/acp.jsonl) shows the model options on adapter 0.119.2.
+The [preflight record](../../runner/internal/agents/testdata/interactive/README.md) identifies its Claude Code companion 2.1.355.
 The shipped order places each provisional 5.6 choice before its 5.5 counterpart.
 The Guide retains its earlier evaluations.
 The list leaves explicit saved choices unchanged.
@@ -127,10 +127,10 @@ Native Claude launches use the canonical identifier directly.
 This behavior applies equally to every deployment mode in [the deployment modes document](../../../docs/modes.md).
 
 Codex adapter 2.12.1 keeps the model identifier and reasoning effort separate.
-The [Codex description regression](../../client/internal/runner/codex_harness_test.go) verifies that the advertised model identifier is preserved.
+The [Codex description regression](../../runner/internal/agents/codex_harness_test.go) verifies that the advertised model identifier is preserved.
 Its approved Sol and Luna identifiers already match the registry.
 No Codex alias mapping is added.
-Antigravity 1.5.23 advertises the exact `gemini-4-hydrogen` identifier in its [recorded exchange](../../client/internal/runner/testdata/harnesses/antigravity/exchange.jsonl).
+Antigravity 1.5.23 advertises the exact `gemini-4-hydrogen` identifier in its [recorded exchange](../../runner/internal/agents/testdata/harnesses/antigravity/exchange.jsonl).
 The shipped policy has no approved Antigravity model.
 That model remains unavailable under this policy until approved metadata exists.
 No identity or capability is inferred from its label.

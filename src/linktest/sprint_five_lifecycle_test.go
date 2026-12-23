@@ -34,11 +34,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -241,7 +241,7 @@ func sprintFiveInstructions(digest []byte) string {
 // opens its session in its worktree. Since stage 2, part 8, every session also names the agent's
 // folder of attached files, attachments/<agent> in the client's state folder, as its additional
 // directory. A script without a session/new expectation is unchanged.
-func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts clienttest.Options) []byte {
+func sprintFiveStartScript(script []byte, start *linkv1.StartAgent, opts runnertest.Options) []byte {
 	var scenario map[string]json.RawMessage
 	var steps []map[string]json.RawMessage
 	if json.Unmarshal(script, &scenario) != nil || json.Unmarshal(scenario["steps"], &steps) != nil {
@@ -301,7 +301,7 @@ const sprintFiveKeeperToolsSocket = `/.+/lgtm-k[0-9]+/t\.sock`
 // in checkout. The repositories folder is the one of the client's settings, and otherwise the
 // client's default: the folder studio-test in the client's home, or lgtm/repositories when that
 // folder of an earlier install exists.
-func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts clienttest.Options) string {
+func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts runnertest.Options) string {
 	if start.WorktreeBranch == nil {
 		return checkout
 	}
@@ -1198,7 +1198,7 @@ func runLifecycleClientProcess(path string) int {
 		copy(digest[:], decoded)
 	}
 	gate := &lifecycleFileGate{dir: input.Control, holds: input.Holds}
-	opts := clienttest.Options{StateDir: input.StateDir, Version: input.Version, Stderr: log,
+	opts := runnertest.Options{StateDir: input.StateDir, Version: input.Version, Stderr: log,
 		ReconnectDelays: pairedReconnectDelays,
 		Getenv: func(name string) string {
 			switch name {
@@ -1216,7 +1216,7 @@ func runLifecycleClientProcess(path string) int {
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
-	code := clienttest.Run(ctx, opts)
+	code := runnertest.Run(ctx, opts)
 	_ = writeLifecycleFile(filepath.Join(input.Control, "exit.json"), fmt.Appendf(nil, "{\"code\":%d}\n", code))
 	return code
 }
@@ -1611,7 +1611,7 @@ type lifecycleFixture struct {
 	upstream     *lifecycleUpstream
 	holds        *lifecycleHolds
 	send         *lifecycleSendGate
-	opts         clienttest.Options
+	opts         runnertest.Options
 	tools        itemSevenRunner
 	gate         *itemSevenCheckpoints
 	db           *pgx.Conn

@@ -20,9 +20,9 @@ import (
 	"connectrpc.com/connect"
 	_ "modernc.org/sqlite"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -95,7 +95,7 @@ type stack struct {
 	page       lgtmv1connect.ClientServiceClient
 	projects   lgtmv1connect.ProjectServiceClient
 	machineID  string
-	clientOpts clienttest.Options
+	clientOpts runnertest.Options
 	stopClient func()
 	logs       []string
 }
@@ -126,7 +126,7 @@ func startStackIn(t *testing.T, local bool) *stack {
 			t.Fatal("Could not create a folder of the client's home.")
 		}
 	}
-	s.clientOpts = clienttest.Options{
+	s.clientOpts = runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
 		Version:  "0.0.0-architecture",
 		Stderr:   clientLog,
@@ -142,7 +142,7 @@ func startStackIn(t *testing.T, local bool) *stack {
 		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
 	}
 	joining, cancel := context.WithTimeout(t.Context(), settle)
-	err := clienttest.Join(joining, s.clientOpts, s.server.URL, s.joinToken(t, local))
+	err := runnertest.Join(joining, s.clientOpts, s.server.URL, s.joinToken(t, local))
 	cancel()
 	if err != nil {
 		s.showLogs(t)
@@ -224,7 +224,7 @@ func (s *stack) runClient(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	done := make(chan int, 1)
-	go func() { done <- clienttest.Run(ctx, s.clientOpts) }()
+	go func() { done <- runnertest.Run(ctx, s.clientOpts) }()
 	stopped := false
 	s.stopClient = func() {
 		if stopped {
@@ -240,7 +240,7 @@ func (s *stack) runClient(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		s.stopClient()
-		if clienttest.EndAgents(s.clientOpts.StateDir) != 0 {
+		if runnertest.EndAgents(s.clientOpts.StateDir) != 0 {
 			t.Error("Could not end the agents that the client left in keepers.")
 		}
 	})

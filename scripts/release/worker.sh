@@ -6,7 +6,7 @@ set -euo pipefail
 version=$1
 client=$2/linux-amd64/lgtm-client
 out=$3
-recipe=$(dirname "$0")/../../src/client/windows-worker/Dockerfile
+recipe=$(dirname "$0")/../../src/runner/windows-worker/Dockerfile
 [[ -s $recipe && -f $client && ! -L $client && -x $client ]] ||
     { echo 'Missing worker recipe or Linux desktop client.' >&2; exit 1; }
 [[ $("$client" version) == "${version#v}" ]] ||

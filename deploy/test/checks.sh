@@ -9,7 +9,7 @@ cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
 compose_file=deploy/compose.yaml
 up_file=deploy/up.sh
-client_package=./src/client/cmd/lgtm-client
+client_package=./src/runner/cmd/lgtm-client
 mutation_hook=deploy/test/mutate-feed-lock.sh
 
 fail() {

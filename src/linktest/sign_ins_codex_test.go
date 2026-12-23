@@ -20,9 +20,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // The paired checks G7 to G9 of stage 2, part 6, sprint B: the server holds every sign-in of Codex
@@ -48,7 +48,7 @@ import (
 // watch of sign-ins. Each check builds the real client and the stand-in once, which takes most of
 // its time on a loaded host, and then runs whole sign-ins and starts, so each takes longer than 20
 // seconds. G9 also waits for the client's look at the session files, which it takes every 15
-// seconds (codexSessionInterval in src/client/internal/runner/signin_codex.go).
+// seconds (codexSessionInterval in src/runner/internal/agents/signin_codex.go).
 
 const (
 	noSession = webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NO_SESSION
@@ -140,7 +140,7 @@ type codexDeviceFile struct {
 type codexMachine struct {
 	f       *signInFixture
 	id      string
-	opts    clienttest.Options
+	opts    runnertest.Options
 	log     *rawLog
 	relay   *relay
 	run     *runningClient

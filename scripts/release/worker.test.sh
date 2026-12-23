@@ -4,11 +4,11 @@ set -euo pipefail
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 export fixture PATH=$fixture/tools:$PATH
-mkdir -p "$fixture"/{tools,scripts/release,src/client/windows-worker,payload/linux-amd64,payload/client-downloads}
+mkdir -p "$fixture"/{tools,scripts/release,src/runner/windows-worker,payload/linux-amd64,payload/client-downloads}
 cp "$(dirname "$0")/worker.sh" "$fixture/scripts/release/"
-cp "$(dirname "$0")/../../src/client/windows-worker/Dockerfile" "$fixture/src/client/windows-worker/"
+cp "$(dirname "$0")/../../src/runner/windows-worker/Dockerfile" "$fixture/src/runner/windows-worker/"
 cd "$fixture"
-recipe=src/client/windows-worker/Dockerfile
+recipe=src/runner/windows-worker/Dockerfile
 grep -Eq '^FROM debian:trixie-slim@sha256:[0-9a-f]{64}$' "$recipe"
 grep -Eq '^snapshot=[0-9]{8}T000000Z$' "$recipe"
 grep -Fq 'https://snapshot.debian.org/archive/debian/$snapshot/' "$recipe"
@@ -52,7 +52,7 @@ case "$1" in
     build)
         [[ $2 == --pull && $3 == --no-cache ]]
         shift 2
-        [[ $2 == --platform=linux/amd64 && $3 == -f && $4 -ef src/client/windows-worker/Dockerfile ]]
+        [[ $2 == --platform=linux/amd64 && $3 == -f && $4 -ef src/runner/windows-worker/Dockerfile ]]
         [[ $5 == -t && $6 == lgtm-windows-worker:v1.2.3 ]]
         [[ $(ls -A "$7") == lgtm-client-linux-amd64 ]]
         cmp "$7/lgtm-client-linux-amd64" payload/linux-amd64/lgtm-client

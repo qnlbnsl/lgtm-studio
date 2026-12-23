@@ -26,10 +26,10 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/linkrevision"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -315,7 +315,7 @@ type pendingReport struct {
 	inventory bool
 }
 
-func readPending(t *testing.T, opts clienttest.Options) []pendingReport {
+func readPending(t *testing.T, opts runnertest.Options) []pendingReport {
 	t.Helper()
 	file := filepath.Join(opts.StateDir, "client.db")
 	db, err := bolt.Open(file, 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
@@ -364,7 +364,7 @@ func checkPending(t *testing.T, logs *diagnostics, pending []pendingReport, base
 	}
 }
 
-func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, opts clienttest.Options, id string, base, current uint64, inventories []uint64, logs *diagnostics) {
+func checkScriptedReplay(t *testing.T, server *servertest.Server, db *pgx.Conn, opts runnertest.Options, id string, base, current uint64, inventories []uint64, logs *diagnostics) {
 	t.Helper()
 	ctx, cancel := fixtureContext(t, 15*time.Second)
 	defer cancel()
@@ -526,7 +526,7 @@ func TestLinkRevisionTwoRefusal(t *testing.T) {
 }
 
 func authenticateScriptedLink(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse],
-	serverKey ed25519.PublicKey, opts clienttest.Options, id string, firstEventNumber uint64,
+	serverKey ed25519.PublicKey, opts runnertest.Options, id string, firstEventNumber uint64,
 ) *linkv1.Welcome {
 	t.Helper()
 	hello := &linkv1.Hello{
@@ -551,7 +551,7 @@ func newPairedID() string {
 }
 
 func submitScriptedHello(t *testing.T, stream *connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse],
-	serverKey ed25519.PublicKey, opts clienttest.Options, hello *linkv1.Hello,
+	serverKey ed25519.PublicKey, opts runnertest.Options, hello *linkv1.Hello,
 ) {
 	t.Helper()
 	challenge := scriptedChallenge(t, stream, serverKey, hello)
@@ -594,7 +594,7 @@ func proofText(role, id string, machineNonce, serverNonce []byte) []byte {
 	return append(text, serverNonce...)
 }
 
-func readMachineKey(t *testing.T, opts clienttest.Options) ed25519.PrivateKey {
+func readMachineKey(t *testing.T, opts runnertest.Options) ed25519.PrivateKey {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(opts.StateDir, "machine.key"))
 	block, _ := pem.Decode(data)

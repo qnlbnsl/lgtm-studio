@@ -555,7 +555,7 @@ test_installs_linux_user_service() {
     check 'go builds with the version flag' has_re '^go build .*-X main\.version=0\.0\.0-'
     check 'capture installs the pinned Playwright package' has_re '^npm install .*@playwright/test@1.64.1'
     check 'capture installs Chromium with the pinned command' has_re '^node .*/lgtm-ui/node_modules/playwright/cli.js install chromium'
-    check 'go builds the client command' has_re '^go build .*\./src/client/cmd/lgtm-client'
+    check 'go builds the client command' has_re '^go build .*\./src/runner/cmd/lgtm-client'
     check 'the output says what was built' out_has 'built lgtm-client 0.0.0-'
     check 'the output ends with the service sentence' out_has 'lgtm-client runs as the user service lgtm-client.service'
     end

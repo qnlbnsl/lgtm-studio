@@ -12,14 +12,14 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
 // The stopped client receives the payload format that it would have kept from a prior process.
-func seedPairedEvents(t *testing.T, opts clienttest.Options, events ...[]byte) {
+func seedPairedEvents(t *testing.T, opts runnertest.Options, events ...[]byte) {
 	t.Helper()
 	withClosedClientDB(t, opts, true, func(db *bolt.DB) error {
 		return db.Update(func(tx *bolt.Tx) error {

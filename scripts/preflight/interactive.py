@@ -5,7 +5,7 @@ pseudo-terminal in a disposable home folder. It observes, in four phases, that a
 created with a chosen identifier, initialised without a dialog, given a prompt, detected idle,
 recovered after the keeper's process is killed, handed back to the ACP adapter, and taken over from
 the ACP adapter on the same session. The masked observations are written under
-src/client/internal/runner/testdata/interactive/claude/, where a Go test of the runner reads them.
+src/runner/internal/agents/testdata/interactive/claude/, where a Go test of the runner reads them.
 
 Codex is not run here: the repository holds no OpenAI key, so its native preflight needs the
 owner's sign-in.

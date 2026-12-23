@@ -50,7 +50,7 @@ The existing client screening regression tests remain in their original package.
 Run the focused matcher and keeper-screening tests with the race detector when changing the shared matcher:
 
 ```sh
-go test -race ./src/client/internal/runner -run 'TestKeeper.*(Screen|Split|Secret)|Test.*(Overlap|Escaped|Spelling)' -count=1
+go test -race ./src/runner/internal/agents -run 'TestKeeper.*(Screen|Split|Secret)|Test.*(Overlap|Escaped|Spelling)' -count=1
 ```
 
 The full runner suite has two pre-existing expectation failures recorded as issue 2121 and fixed by Models stage 3 (issue 2123).

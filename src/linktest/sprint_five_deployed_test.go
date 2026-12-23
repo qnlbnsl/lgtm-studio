@@ -31,10 +31,10 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 const (
@@ -208,7 +208,7 @@ func deployedCheckoutHead(t *testing.T) string {
 type deployedMachine struct {
 	wire    *itemSevenWire
 	relay   *relay
-	opts    clienttest.Options
+	opts    runnertest.Options
 	runner  itemSevenRunner
 	id      string
 	root    string

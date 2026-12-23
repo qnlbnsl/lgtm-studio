@@ -17,10 +17,10 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -151,7 +151,7 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 		startCommands: make(map[string]*linkv1.StartAgent)}
 	// Keep the agent adapter synthetic even in the Actions-only fixture.
 	// JobSandboxProgram still runs the system sandbox for each action.
-	life.opts.Runner = &clienttest.RunnerFixture{}
+	life.opts.Runner = &runnertest.RunnerFixture{}
 	if withAgents {
 		installVersionProbe(t, &life.opts)
 		life.scripts = filepath.Join(home, "scripts")

@@ -32,7 +32,7 @@ from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNNER = ROOT / "src/client/internal/runner"
+RUNNER = ROOT / "src/runner/internal/agents"
 TESTDATA = RUNNER / "testdata"
 MASK = "[REDACTED]"
 MAX_CAPTURE = 8 * 1024 * 1024

@@ -51,7 +51,7 @@ func TestManualActionApprovalAndArtifacts(t *testing.T) {
 	restFRequireRunner(t)
 	f := newRestFFixture(t, false)
 	const path = ".github/workflows/manual.yml"
-	fixture := filepath.Join("..", "client", "internal", "actions", "testdata", "manual")
+	fixture := filepath.Join("..", "runner", "internal", "actions", "testdata", "manual")
 	for name, target := range map[string]string{"check.yml": path, "artifact.py": "artifact.py"} {
 		data, err := os.ReadFile(filepath.Join(fixture, name))
 		if err != nil {

@@ -18,7 +18,7 @@ import (
 func shopCheckout(t *testing.T) string {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t), "shop")
-	copyTree(t, filepath.Join("..", "..", "..", "src", "client", "internal", "architecture", "testdata", "shop"), checkout)
+	copyTree(t, filepath.Join("..", "..", "..", "src", "runner", "internal", "architecture", "testdata", "shop"), checkout)
 	git(t, checkout, "init", "--initial-branch=main")
 	git(t, checkout, "add", ".")
 	git(t, checkout, "commit", "-m", "The fixture application")

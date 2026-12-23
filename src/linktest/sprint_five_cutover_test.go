@@ -24,11 +24,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -312,7 +312,7 @@ type linkRefusal struct {
 // signedOldRevisionExchange sends a valid Hello of an earlier revision with a
 // signed Proof after it verified the Challenge, and returns the refusal.
 func signedOldRevisionExchange(t *testing.T, link linkv1connect.LinkServiceClient, serverKey ed25519.PublicKey,
-	opts clienttest.Options, id string, revision uint32, first uint64,
+	opts runnertest.Options, id string, revision uint32, first uint64,
 ) linkRefusal {
 	t.Helper()
 	ctx, cancel := fixtureContext(t, 15*time.Second)
@@ -363,7 +363,7 @@ func cutoverMark(t *testing.T, db *pgx.Conn, id string) uint64 {
 }
 
 // readOutboxNumbers lists the numbers of the stopped client's unacknowledged events.
-func readOutboxNumbers(t *testing.T, opts clienttest.Options) []uint64 {
+func readOutboxNumbers(t *testing.T, opts runnertest.Options) []uint64 {
 	t.Helper()
 	db, err := bolt.Open(filepath.Join(opts.StateDir, "client.db"), 0o600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if err != nil {

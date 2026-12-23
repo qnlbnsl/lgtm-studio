@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     for platform in linux/amd64 linux/arm64 darwin/arm64; do \
         CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false \
             -ldflags="-s -w -X main.version=0.0.0-${LGTM_BUILD_REVISION}" \
-            -o /out/client/lgtm-client-${platform%/*}-${platform#*/} ./src/client/cmd/lgtm-client || exit 1; \
+            -o /out/client/lgtm-client-${platform%/*}-${platform#*/} ./src/runner/cmd/lgtm-client || exit 1; \
     done && \
     cp deploy/install-client.sh deploy/lgtm-client.service deploy/dev.lgtmstudio.client.plist /out/client/
 

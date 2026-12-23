@@ -27,20 +27,20 @@ with tempfile.TemporaryDirectory(prefix="lgtm-debug-removal-") as folder:
         text = text.replace("\topts.Stderr = stderr\n", "")
         path.write_text(text)
     for relative in (
-        "src/client/internal/app/client.go",
-        "src/client/clienttest/clienttest.go",
-        "src/client/internal/runner/runner.go",
-        "src/client/internal/runner/keeper_client.go",
+        "src/runner/internal/app/client.go",
+        "src/runner/runnertest/runnertest.go",
+        "src/runner/internal/agents/runner.go",
+        "src/runner/internal/agents/keeper_client.go",
     ):
         path = copy / relative
         lines = path.read_text().splitlines(keepends=True)
         text = "".join(line for line in lines if not any(marker in line for marker in (
             "DebugOutput", "r.debugOutput(event)", "debugObserver(",
         )))
-        if relative in ("src/client/internal/app/client.go", "src/client/clienttest/clienttest.go"):
+        if relative in ("src/runner/internal/app/client.go", "src/runner/runnertest/runnertest.go"):
             text = "".join(line for line in text.splitlines(keepends=True) if "linkv1 " not in line)
         path.write_text(text)
-    commands = ["./src/server/...", "./src/client/..."]
+    commands = ["./src/server/...", "./src/runner/..."]
     subprocess.run(["go", "build", *commands], cwd=copy, check=True)
     env = dict(os.environ, GOOS="darwin", GOARCH="arm64", CGO_ENABLED="0")
     subprocess.run(["go", "build", *commands], cwd=copy, env=env, check=True)

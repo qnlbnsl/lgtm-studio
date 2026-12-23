@@ -20,7 +20,7 @@
 !src/contracts/importpaths/**
 !src/contracts/linkrevision/**
 !src/contracts/webaddress/**
-!src/client/**
+!src/runner/**
 !src/screening/**
 !src/debuglog/**
 !deploy/install-client.sh

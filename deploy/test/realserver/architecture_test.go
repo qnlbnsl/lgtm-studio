@@ -88,11 +88,11 @@ func (s *stack) showAgents(t *testing.T) {
 	}
 }
 
-// copySample copies the fixture application of src/client/internal/architecture/testdata/shop into
+// copySample copies the fixture application of src/runner/internal/architecture/testdata/shop into
 // a new checkout. addRepository makes it a Git repository with one commit.
 func copySample(t *testing.T, checkout string) {
 	t.Helper()
-	source, err := filepath.Abs(filepath.Join("..", "..", "..", "src", "client", "internal", "architecture", "testdata", "shop"))
+	source, err := filepath.Abs(filepath.Join("..", "..", "..", "src", "runner", "internal", "architecture", "testdata", "shop"))
 	if err != nil {
 		t.Fatal("Could not find the fixture application.")
 	}

@@ -13,7 +13,7 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 func copyProjectHTTPClient(signedIn *http.Client) *http.Client {
@@ -64,7 +64,7 @@ func TestProjectHTTPClientKeepsSessionAndExtendsTimeout(t *testing.T) {
 }
 
 // Reading the closed outbox distinguishes consumption from delivery by the relay.
-func requireAcknowledgedOutbox(t *testing.T, opts clienttest.Options, through uint64) {
+func requireAcknowledgedOutbox(t *testing.T, opts runnertest.Options, through uint64) {
 	t.Helper()
 	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {

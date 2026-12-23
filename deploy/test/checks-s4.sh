@@ -8,7 +8,7 @@ export LC_ALL=C
 
 cd -- "${BASH_SOURCE[0]%/*}/../.." || exit 2
 
-client_package=./src/client/cmd/lgtm-client
+client_package=./src/runner/cmd/lgtm-client
 browser_probe=deploy/test/checks-s4-browser.mjs
 project_service=lgtm.v1.ProjectService
 
@@ -396,7 +396,7 @@ check_r11() {
     grep -Eq '^const linkRevision = 1$' "$scratch/revision-1/src/client/internal/link/conn.go" ||
         fail 'The archived client does not declare link revision 1.'
     client_bin=$scratch/lgtm-client-revision-1
-    (cd -- "$scratch/revision-1" && go build -buildvcs=false -o "$client_bin" "$client_package") >"$scratch/build.log" 2>&1 ||
+    (cd -- "$scratch/revision-1" && go build -buildvcs=false -o "$client_bin" ./src/client/cmd/lgtm-client) >"$scratch/build.log" 2>&1 ||
         fail 'The archived revision 1 client did not build.'
     enroll_machine revision-1
     start_client revision-1

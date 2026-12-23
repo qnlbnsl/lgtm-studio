@@ -103,7 +103,7 @@ remote_access_live() (
     docker compose --profile website-port config --format json | web_fixture_owns_model
 
     "$web_root/deploy/up.sh"
-    (cd -- "$web_root" && go build -o "$web_folder/lgtm-client" ./src/client/cmd/lgtm-client)
+    (cd -- "$web_root" && go build -o "$web_folder/lgtm-client" ./src/runner/cmd/lgtm-client)
     LGTM_WEB_PASSWORD=$web_password python3 -I "$web_root/deploy/test/stack-service-api.py" signin "$original" "$cookie"
     docker compose exec -T server /usr/local/bin/lgtm-server join-token |
         "$web_folder/lgtm-client" join "$original" -

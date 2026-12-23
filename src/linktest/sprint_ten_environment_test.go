@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // The paired check E6 of sprint 10 (item X10-3): an agent's environment holds what the owner
@@ -73,7 +73,7 @@ func TestSprintTenAgentEnvironment(t *testing.T) {
 	refused := f.opts
 	var log bytes.Buffer
 	refused.Stderr = &log
-	if code := clienttest.Run(t.Context(), refused); code != 1 {
+	if code := runnertest.Run(t.Context(), refused); code != 1 {
 		t.Fatalf("A client whose settings name ANTHROPIC_API_KEY exited with status %d, want 1.", code)
 	}
 	if !strings.Contains(log.String(), "ANTHROPIC_API_KEY") || strings.Contains(log.String(), "placeholder") {

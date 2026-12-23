@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 )
 
 // secondName is the name with which the owner approves the second client.
@@ -129,7 +129,7 @@ func buildClient(t *testing.T) string {
 	program := filepath.Join(privateFolder(t), "lgtm-client")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", program, "./src/client/cmd/lgtm-client")
+	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", program, "./src/runner/cmd/lgtm-client")
 	build.Dir = root
 	build.Env = append(slices.Clone(hostEnvironment), "GOPROXY=off")
 	if output, err := build.CombinedOutput(); err != nil {
@@ -214,7 +214,7 @@ func (s *stack) startSecondClient(t *testing.T, program string) secondClient {
 			<-exited
 			t.Error("The second client did not stop after SIGTERM.")
 		}
-		if clienttest.EndAgents(c.state) != 0 {
+		if runnertest.EndAgents(c.state) != 0 {
 			t.Error("Could not end the agents that the second client left in keepers.")
 		}
 	})

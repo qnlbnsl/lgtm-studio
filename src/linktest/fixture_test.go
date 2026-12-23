@@ -18,10 +18,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -193,7 +193,7 @@ func (d *diagnostics) joinFailureCode() string {
 // of a t.TempDir, whose name holds the test's name: the runner's tools socket lies in the client's state folder,
 // a Unix socket address holds at most 107 bytes, and with a long test name a t.TempDir in the private temporary
 // folder of TestMain made the socket fail on 2026-12-01.
-func newClient(t *testing.T, logs *diagnostics) clienttest.Options {
+func newClient(t *testing.T, logs *diagnostics) runnertest.Options {
 	t.Helper()
 	created, err := os.MkdirTemp("", "c")
 	if err != nil {
@@ -204,7 +204,7 @@ func newClient(t *testing.T, logs *diagnostics) clienttest.Options {
 	if err != nil {
 		t.Fatal("Could not resolve the disposable client home.")
 	}
-	return clienttest.Options{
+	return runnertest.Options{
 		StateDir: filepath.Join(home, "state"),
 		Version:  "0.0.0-linktest",
 		Stderr:   logs,
@@ -232,17 +232,17 @@ type runningClient struct {
 	code   int
 }
 
-func startClient(t *testing.T, opts clienttest.Options) *runningClient {
+func startClient(t *testing.T, opts runnertest.Options) *runningClient {
 	t.Helper()
 	return startClientExpecting(t, opts, 0)
 }
 
-func startClientExpecting(t *testing.T, opts clienttest.Options, code int) *runningClient {
+func startClientExpecting(t *testing.T, opts runnertest.Options, code int) *runningClient {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	run := &runningClient{cancel: cancel, done: make(chan struct{})}
 	go func() {
-		run.code = clienttest.Run(ctx, opts)
+		run.code = runnertest.Run(ctx, opts)
 		close(run.done)
 	}()
 	t.Cleanup(func() {
@@ -258,7 +258,7 @@ func startClientExpecting(t *testing.T, opts clienttest.Options, code int) *runn
 // longer ends its agents. Issue 1863 records keepers that tests left behind for hours.
 func endKeepers(t *testing.T, stateDir string) {
 	t.Helper()
-	if clienttest.EndAgents(stateDir) != 0 {
+	if runnertest.EndAgents(stateDir) != 0 {
 		t.Error("Could not end the agents that the client left in keepers.")
 	}
 }
@@ -312,16 +312,16 @@ func relayToken(t *testing.T, token, address string) string {
 	return prefix + base64.RawURLEncoding.EncodeToString(wire)
 }
 
-func join(t *testing.T, clients lgtmv1connect.ClientServiceClient, opts clienttest.Options, address string) string {
+func join(t *testing.T, clients lgtmv1connect.ClientServiceClient, opts runnertest.Options, address string) string {
 	t.Helper()
 	return joinWithToken(t, opts, address, issueToken(t, clients, address))
 }
 
-func joinWithToken(t *testing.T, opts clienttest.Options, address, token string) string {
+func joinWithToken(t *testing.T, opts runnertest.Options, address, token string) string {
 	t.Helper()
 	ctx, cancel := fixtureContext(t, 20*time.Second)
 	defer cancel()
-	if clienttest.Join(ctx, opts, address, token) != nil {
+	if runnertest.Join(ctx, opts, address, token) != nil {
 		t.Fatalf("The real client did not complete enrollment (%s).", opts.Stderr.(*diagnostics).joinFailureCode())
 	}
 	return readIdentity(t, opts).MachineID
@@ -333,7 +333,7 @@ type savedIdentity struct {
 	ServerPublicKey []byte `json:"serverPublicKey"`
 }
 
-func readIdentity(t *testing.T, opts clienttest.Options) savedIdentity {
+func readIdentity(t *testing.T, opts runnertest.Options) savedIdentity {
 	t.Helper()
 	path := filepath.Join(opts.StateDir, "identity.json")
 	info, err := os.Lstat(path)

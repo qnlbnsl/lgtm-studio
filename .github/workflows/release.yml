@@ -57,7 +57,7 @@ jobs:
       - name: Require the Linux worker isolation test to run and pass
         shell: bash scripts/ci-shell.sh {0}
         run: |
-          go test -count=1 -v ./src/client/internal/linuxworker | tee "$RUNNER_TEMP/worker-test.log"
+          go test -count=1 -v ./src/runner/internal/linuxworker | tee "$RUNNER_TEMP/worker-test.log"
           grep -q '^--- PASS: TestWorkerJobIsolation ' "$RUNNER_TEMP/worker-test.log"
       - name: Build and start the standalone Compose download
         shell: bash scripts/ci-shell.sh {0}
@@ -154,7 +154,7 @@ jobs:
           cache: false
       - name: Test Windows client startup and isolation without importing a distribution
         if: runner.os == 'Windows'
-        run: go test -count=1 ./src/client/internal/linuxworker ./src/client/internal/windowscheck ./src/client/internal/runner/windowscheck
+        run: go test -count=1 ./src/runner/internal/linuxworker ./src/runner/internal/windowscheck ./src/runner/internal/agents/windowscheck
       - name: Install the Windows installer compiler
         if: runner.os == 'Windows'
         run: choco install nsis --version=3.11 --yes --no-progress

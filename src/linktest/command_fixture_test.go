@@ -20,10 +20,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/runnertest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
@@ -41,7 +41,7 @@ type commandFixture struct {
 	server   *servertest.Server
 	page     lgtmv1connect.ClientServiceClient
 	relay    *relay
-	opts     clienttest.Options
+	opts     runnertest.Options
 	probe    *versionProbe
 	db       *pgx.Conn
 	id       string
@@ -67,7 +67,7 @@ func newCommandFixtureWithOptions(t *testing.T, options servertest.Options, cont
 	f.opts = newClient(t, new(diagnostics))
 	// A scan checks isolation before running the version probe. Use the stand-in so
 	// host checks cannot delay the probe or add a Facts event to the replay.
-	f.opts.Runner = &clienttest.RunnerFixture{}
+	f.opts.Runner = &runnertest.RunnerFixture{}
 	f.probe = installVersionProbe(t, &f.opts)
 	f.id = join(t, f.page, f.opts, f.relay.address)
 	f.db = openObserver(t, f.server)
@@ -271,7 +271,7 @@ type versionProbe struct {
 	home string
 }
 
-func installVersionProbe(t *testing.T, opts *clienttest.Options) *versionProbe {
+func installVersionProbe(t *testing.T, opts *runnertest.Options) *versionProbe {
 	t.Helper()
 	home := opts.Getenv("HOME")
 	bin := filepath.Join(home, "bin")
@@ -381,7 +381,7 @@ type savedCommandReceipt struct {
 	Result          []byte    `json:"result"`
 }
 
-func withClosedClientDB(t *testing.T, opts clienttest.Options, writable bool, inspect func(*bolt.DB) error) {
+func withClosedClientDB(t *testing.T, opts runnertest.Options, writable bool, inspect func(*bolt.DB) error) {
 	t.Helper()
 	db, err := bolt.Open(filepath.Join(opts.StateDir, "client.db"), 0o600, &bolt.Options{
 		ReadOnly: !writable, Timeout: time.Second,
@@ -405,7 +405,7 @@ func commandReceipt(tx *bolt.Tx, id string) (savedCommandReceipt, error) {
 	return receipt, err
 }
 
-func requireReceipt(t *testing.T, opts clienttest.Options, delivery commandDelivery, outcome linkv1.CommandOutcome) {
+func requireReceipt(t *testing.T, opts runnertest.Options, delivery commandDelivery, outcome linkv1.CommandOutcome) {
 	t.Helper()
 	withClosedClientDB(t, opts, false, func(db *bolt.DB) error {
 		return db.View(func(tx *bolt.Tx) error {
@@ -423,7 +423,7 @@ func requireReceipt(t *testing.T, opts clienttest.Options, delivery commandDeliv
 // observeClientTransactions reads a disposable copy so it does not take the
 // live client's database lock. Callers drain the event queue before comparing
 // transactions while the requested scan is held.
-func observeClientTransactions(t *testing.T, opts clienttest.Options) func() (int, int) {
+func observeClientTransactions(t *testing.T, opts runnertest.Options) func() (int, int) {
 	t.Helper()
 	source := filepath.Join(opts.StateDir, "client.db")
 	copyPath := filepath.Join(t.TempDir(), "client.db")
