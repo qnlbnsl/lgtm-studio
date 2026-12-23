@@ -6484,3 +6484,13 @@ An agent can receive its first message and write a file before the runner has sa
 When saving that report fails, the runner reports a failed start and leaves out the model that it had observed.
 The server treats such a start as uncertain, so a review of the task is refused and no work is credited wrongly.
 The report should carry the observed model, so that the server knows that the agent ran.
+
+## 2571. A restart ends a reviewer that the owner had allowed for one start
+
+Found on 2026-12-23 when Studio was restarted during a review. State: open.
+The owner allowed a reviewer of the same vendor as the author, because no other vendor was signed in.
+After the restart the task, the claim and the conversation of the reviewer were intact.
+Studio refused to resume the reviewer, because such a permission covers one start and never passes to a new process.
+The lead then needs a new permission and a new reviewer, which starts the review again.
+The owner should decide whether the permission also covers a resume of the same agent, task and commit.
+This belongs with issue 2555.
