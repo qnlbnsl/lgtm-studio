@@ -16,7 +16,7 @@ esac
 mkdir "$out"
 CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false \
   -ldflags="-s -w -X main.version=${version#v}" -o "$out/" \
-  ./src/server/cmd/lgtm-server ./src/runner/cmd/lgtm-runner ./src/debuglog/cmd/lgtm-log-forwarder
+  ./src/server/cmd/lgtm-server ./src/runner/cmd/lgtm-runner ./src/internal/debuglog/cmd/lgtm-log-forwarder
 for name in lgtm-server lgtm-runner lgtm-log-forwarder; do
   program="$out/$name"
   if [[ $GOOS == windows ]]; then program+=.exe; fi

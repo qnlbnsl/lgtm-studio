@@ -1,16 +1,18 @@
 package app
 
 import (
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
-	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
-	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/link"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog/debuglogtest"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/testtime"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/link"
 )
 
 func TestDebugObserverRetainsReportDuringSecretContention(t *testing.T) {
@@ -20,12 +22,7 @@ func TestDebugObserverRetainsReportDuringSecretContention(t *testing.T) {
 	refreshed := make(chan struct{})
 	go func() { defer close(refreshed); _ = filter.Refresh() }()
 	<-entered
-	collector, err := debuglog.NewCollector(filepath.Join(t.TempDir(), "logs"), map[string]string{"sender": "test-token"}, debuglog.DefaultLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer collector.Close()
-	server := httptest.NewTLSServer(collector)
+	server := httptest.NewTLSServer(&debuglogtest.Receiver{Token: "test-token"})
 	defer server.Close()
 	credential := filepath.Join(t.TempDir(), "credential")
 	if err := os.WriteFile(credential, []byte("test-token"), 0600); err != nil {

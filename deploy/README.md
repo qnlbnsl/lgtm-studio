@@ -884,7 +884,7 @@ The temporary code does not make a surviving keeper depend on a collector.
 
 The development app does not own the Compose database, vault, editor, or existing keepers.
 The temporary capture command can attach their existing output streams to the same session.
-Build it with `go build -o <capture-binary> ./src/debuglog/cmd/lgtm-log-capture`.
+Build it with `go build -o <capture-binary> ./src/server/cmd/lgtm-log-capture`.
 Set the four debug variables above in that capture command's environment.
 Use a collector credential file owned by the user running the capture command.
 Supply private secret files before reading the stream when those processes can print their credentials.
@@ -930,5 +930,5 @@ Shipping adds at most two seconds to graceful shutdown.
 
 Delete the `debug_shipping.go` modules from the server command and the runner command, application, link, and runner packages, their installation and observation calls, and the `DebugOutput` option fields, including the test-runner facade to remove the product integration.
 Remove the temporary override branch in `deploy/up.sh` and `deploy/compose.debug.yaml` to remove deployment attachment.
-The producer, capture command, collector, and transport remain isolated under `src/debuglog/`.
+The producer and the transport are in `src/internal/debuglog/`. The collector is in `src/server/internal/diagnostics/`, and its two commands are in `src/server/cmd/`.
 See its stage 2 acceptance evidence for the tested source matrix and limits.

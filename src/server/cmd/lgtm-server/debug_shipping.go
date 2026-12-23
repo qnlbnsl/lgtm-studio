@@ -12,7 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog"
 )
 
 func serverDebugLaunch(args []string, lookup func(string) (string, bool), stdout, stderr io.Writer) ([]string, io.Writer, io.Writer, func(), error) {

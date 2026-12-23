@@ -21,7 +21,7 @@
 !src/contracts/webaddress/**
 !src/runner/**
 !src/internal/screening/**
-!src/debuglog/**
+!src/internal/debuglog/**
 !deploy/install-runner.sh
 !deploy/lgtm-runner.service
 !deploy/dev.lgtmstudio.runner.plist

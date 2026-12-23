@@ -8,7 +8,7 @@ import (
 	"os"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"

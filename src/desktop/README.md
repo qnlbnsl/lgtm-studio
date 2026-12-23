@@ -307,7 +307,7 @@ Run this command from the repository root on the receiving computer.
 Replace the placeholders with a private interface, a port and paths that belong to the receiver.
 
 ```sh
-go run ./src/debuglog/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory> --pairing-file <new-pairing-file>.json
+go run ./src/server/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory> --pairing-file <new-pairing-file>.json
 ```
 
 Transfer just the pairing file to the desktop over a trusted channel.
@@ -327,7 +327,7 @@ The ordinary website has no desktop controls.
 Start a collector from the repository root on the receiving computer:
 
 ```sh
-go run ./src/debuglog/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory>
+go run ./src/server/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory>
 ```
 
 Choose a literal private interface that the laptop can reach.
@@ -366,7 +366,7 @@ A missing fragment means the message is incomplete.
 Collector access permits append only.
 Read the files through the receiving computer's ordinary filesystem access.
 
-The independent helper, collector, tests, and contract live under `src/debuglog/` and `src/contracts/proto/lgtm/debug/v1/`.
+The helper is in `src/internal/debuglog/`, the collector is in `src/server/internal/diagnostics/`, and the launcher with its checks is in `src/desktop/debug/`. The contract is in `src/contracts/proto/lgtm/debug/v1/`.
 
 ### Attach the server and runner to this launch
 

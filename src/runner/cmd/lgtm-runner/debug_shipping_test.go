@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -10,20 +9,16 @@ import (
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
-	"github.com/qnlbnsl/lgtm-studio/src/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/debuglog/debuglogtest"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/app"
 )
 
 func TestRunnerDebugCapturedReportsReachSharedSession(t *testing.T) {
 	t.Parallel()
 	const session = "0123456789abcdef0123456789abcdef"
-	dir := filepath.Join(t.TempDir(), "logs")
-	c, err := debuglog.NewCollector(dir, map[string]string{"development": "test-token"}, debuglog.DefaultLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	server := httptest.NewTLSServer(c)
+	receiver := &debuglogtest.Receiver{Token: "test-token"}
+	server := httptest.NewTLSServer(receiver)
 	defer server.Close()
 	credential := filepath.Join(t.TempDir(), "credential")
 	if err := os.WriteFile(credential, []byte("test-token"), 0600); err != nil {
@@ -40,11 +35,8 @@ func TestRunnerDebugCapturedReportsReachSharedSession(t *testing.T) {
 	opts.DebugOutput(&linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{AgentId: "agent-one", StartId: "start-one", Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "full arbitrary output planted/+secret="}}}}}, func() ([]string, bool) { return []string{"planted/+secret="}, true })
 	close()
 	for _, component := range []string{"agent", "adapter"} {
-		data, err := os.ReadFile(filepath.Join(dir, "development", session, component+".jsonl"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Contains(data, []byte("agent-one")) || !bytes.Contains(data, []byte("full arbitrary output")) || bytes.Contains(data, []byte("planted")) {
+		data := receiver.Lines(component)
+		if !strings.Contains(data, "agent-one") || !strings.Contains(data, "full arbitrary output") || strings.Contains(data, "planted") {
 			t.Fatalf("wrong captured %s output: %s", component, data)
 		}
 	}
