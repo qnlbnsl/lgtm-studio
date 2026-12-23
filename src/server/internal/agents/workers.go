@@ -616,7 +616,14 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	// The start's instructions carry the guardrail text of its project after its role's text, and
 	// the start carries the hash of its agent files. Stage 2, part 10.
-	instructions, plan, err := s.composeWorkerStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start, request.DiscoveryPart)
+	sprint := roles.SprintStart{TaskID: request.TaskID, SprintID: request.AssignmentSprintID}
+	if s.SprintRoleText != nil && lead.role == roleTeamLead && sprint.SprintID == "" {
+		// The workers of a team serve the sprint of its lead.
+		if sprint.SprintID, err = roles.SprintOf(ctx, tx, request.LeadID); err != nil {
+			return StartedWorker{}, err
+		}
+	}
+	instructions, plan, err := s.composeWorkerStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start, request.DiscoveryPart, sprint)
 	if err != nil {
 		return StartedWorker{}, err
 	}

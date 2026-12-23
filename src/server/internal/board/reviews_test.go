@@ -189,15 +189,14 @@ func TestReviews(t *testing.T) {
 	}
 
 	// The builder finishes; the reviewer asks for changes; the task returns to the builder, who
-	// hears the review's summary. The reviewer of a subject without a commit starts from its
-	// holder's branch.
-	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: buildID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built without a commit."})
+	// hears the review's summary. The reviewer starts from the builder's commit.
+	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: buildID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Built it."})
 	second := f.task(buildID).GetReviewTaskIds()
 	if len(second) != 1 {
 		t.Fatalf("The build task has the reviews %v, want one.", second)
 	}
-	if got, _ := f.reviewOf(second[0]); got.SubjectVendor != "anthropic" || got.StartPoint != "lgtm/builder-1-aaaaaa" {
-		t.Fatalf("The review of the build starts %+v, want anthropic from the builder's branch.", got)
+	if got, _ := f.reviewOf(second[0]); got.SubjectVendor != "anthropic" || got.StartPoint != strings.Repeat("a", 40) {
+		t.Fatalf("The review of the build starts %+v, want anthropic from the builder's commit.", got)
 	}
 	if _, err := f.claim("reviewer-1", proto.String(second[0])); err != nil {
 		t.Fatalf("The reviewer could not claim the second review: %v", err)

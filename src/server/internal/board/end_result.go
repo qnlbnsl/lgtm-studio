@@ -470,7 +470,7 @@ WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
 	}
 	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result" + decisionWords(req)
 	if p.Import {
-		assignments, err := prepareImportAssignments(ctx, tx, p, stage)
+		assignments, err := b.prepareImportAssignments(ctx, tx, p, stage)
 		if err != nil {
 			return err
 		}

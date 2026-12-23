@@ -1186,7 +1186,14 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 		start.MapTools = false
 	}
-	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part)
+	sprint := roles.SprintStart{AgentID: agentID}
+	// A project lead moves on to the next unfinished sprint. A worker keeps the sprint of its start.
+	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+		if sprint.SprintID, err = roles.SprintOf(ctx, tx, agentID); err != nil {
+			return roles.Instructions{}, nil, err
+		}
+	}
+	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part, sprint)
 }
 
 // reportedIsolationUnavailable reports that the machine explicitly reported a failed probe.

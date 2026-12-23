@@ -31,6 +31,8 @@ var shipped embed.FS
 
 // Instructions are the composed role instructions of one start.
 type Instructions struct {
+	// Sprint is the sprint whose kept role text the instructions carry, or empty.
+	Sprint string
 	Role   webv1.AgentRole
 	Text   string
 	SHA256 [sha256.Size]byte

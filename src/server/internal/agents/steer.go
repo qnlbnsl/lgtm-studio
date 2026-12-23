@@ -520,6 +520,9 @@ func recordUndeliveredPost(ctx context.Context, tx *store.Tx, agent string, item
 	if err := tx.QueryRow(ctx, "SELECT post_id FROM thread_items WHERE agent_id=$1 AND number=$2", agent, item).Scan(&post); err != nil || post == nil {
 		return err
 	}
+	if err := board.Undelivered(ctx, tx, *post); err != nil {
+		return err
+	}
 	// An Answer can retire a pending question before transport. This
 	// is expected cancellation, not a model availability failure.
 	if active, err := board.PendingDelivery(ctx, tx, *post, agent); err != nil || !active {

@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -231,7 +232,7 @@ func TestPostReachAndOpenLimit(t *testing.T) {
 	}
 
 	for i := range maxOpenPosts {
-		if err := question(builder1, &linkv1.PostRequest{ToOwner: true}); err != nil {
+		if err := question(builder1, &linkv1.PostRequest{ToOwner: true, Text: fmt.Sprintf("Is part %d right?", i)}); err != nil {
 			t.Fatalf("Open question %d failed: %v", i+1, err)
 		}
 	}

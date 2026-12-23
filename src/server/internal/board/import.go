@@ -170,7 +170,7 @@ func importProblem(message string) error {
 // Each approved statement gets one team slot. The existing board and start_worker
 // machinery can then enforce assignment, permissions and retries with no plan.
 // Reopening the requirements cannot duplicate a slot or silently change a running job.
-func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stage stageRow) (string, error) {
+func (b *Board) prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stage stageRow) (string, error) {
 	if stage.PhaseID != "define" && stage.PhaseID != "import" {
 		return "", importProblem("This import is already complete.")
 	}
@@ -248,6 +248,9 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 				id, p.ID, p.RepositoryID, n, name, item.Text, int32(linkv1.SprintPriority_SPRINT_PRIORITY_NORMAL), int32(webv1.SprintLane_SPRINT_LANE_PLANNED), int64(n)*rankStep, []string{}, stage.Workflow, refs)
 			if err != nil {
+				return "", err
+			}
+			if err := b.keepRoleTexts(ctx, tx, id); err != nil {
 				return "", err
 			}
 		} else if current.Goal != item.Text {

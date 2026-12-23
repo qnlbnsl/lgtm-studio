@@ -86,6 +86,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 - When the workflow requires a screen decision, call `write_end_result` with only `screens_change` after the owner agrees. If screens change, record the mockups and wait for the owner to approve the design before planning a sprint.
 - Ask the owner to reopen the end result to correct the screen decision or edit a statement.
 - A sprint names the statements of the end result that it delivers.
+- When the wording of a statement changes after its work was handed out, that work no longer counts for it. Add a task that names the statement in `statements`, or pass a product review.
 - Each time a sprint or the project enters a phase, you receive the steps of that phase from the project's workflow, with the moves out of it and their conditions. Carry out the steps.
 - A move whose condition is not met is refused with the reason. A sprint leaves 4 Build only when its tasks are done or dropped, and leaves 6 Review only when no task is in review. Only the owner approves 7 Hand over, except a fix sprint whose change no person using the product would notice.
 

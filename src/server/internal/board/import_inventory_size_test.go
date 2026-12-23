@@ -110,7 +110,7 @@ func testFullImportInventory(t *testing.T, f *fixture, width int) {
 			return err
 		}
 		setPaths(oversize)
-		if _, err := prepareImportAssignments(ctx, tx, project{ID: "p1"}, stageRow{PhaseID: "define"}); err == nil || !strings.Contains(err.Error(), "8,192") {
+		if _, err := f.board.prepareImportAssignments(ctx, tx, project{ID: "p1"}, stageRow{PhaseID: "define"}); err == nil || !strings.Contains(err.Error(), "8,192") {
 			t.Fatal("approval ignored changed paths", err)
 		}
 		setPaths(extras)

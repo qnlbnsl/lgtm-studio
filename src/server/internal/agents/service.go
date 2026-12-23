@@ -72,6 +72,9 @@ type Service struct {
 		WorkerEvent(context.Context, *store.Tx, string, string, string, string, string, linkv1.PostKind) error
 		AssignmentPost(context.Context, *store.Tx, string, *linkv1.PostRequest) (*linkv1.PostResult, error)
 	}
+	// SprintRoleText reads the role text that the sprint of a start keeps. Without it, and outside a
+	// sprint, a start reads the current text.
+	SprintRoleText func(ctx context.Context, tx *store.Tx, start roles.SprintStart) (sprintID, text string, err error)
 	// roles composes the role instructions of each start. Without it a start carries none.
 	roles *roles.Library
 	// accountUsage reads an account's usage for a worker's start. Without it nothing is excluded.
@@ -95,15 +98,26 @@ type Service struct {
 // composeStart composes the instructions of a start, and with the part of agent files the plan
 // of the start's guardrail text and agent files, and puts their hashes into the start (rules 17,
 // 18 and 21 of part 10). Without role instructions a start carries none of them.
-func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (roles.Instructions, roles.StartPlan, error) {
+func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, sprint roles.SprintStart) (roles.Instructions, roles.StartPlan, error) {
 	if s.roles == nil {
 		return roles.Instructions{}, nil, nil
 	}
-	return s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start)
+	var kept string
+	// The repository agent and the chats belong to no sprint.
+	if s.SprintRoleText != nil && role != webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT {
+		sprint.ProjectID, sprint.Role = projectID, role
+		var err error
+		if sprint.SprintID, kept, err = s.SprintRoleText(ctx, tx, sprint); err != nil {
+			return roles.Instructions{}, nil, err
+		}
+	}
+	instructions, plan, err := s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start, kept)
+	instructions.Sprint = sprint.SprintID
+	return instructions, plan, err
 }
 
 // Explorers and import test writers get instructions specific to their assignments.
-func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, part string) (roles.Instructions, roles.StartPlan, error) {
+func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, part string, sprint roles.SprintStart) (roles.Instructions, roles.StartPlan, error) {
 	if s.roles != nil && (part != "" || role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER) {
 		var importing bool
 		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", projectID).Scan(&importing); err != nil {
@@ -113,7 +127,7 @@ func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role web
 			return s.roles.ComposeImportWorker(ctx, tx, role, name, projectID, harness, start, part)
 		}
 	}
-	return s.composeStart(ctx, tx, role, name, projectID, harness, start)
+	return s.composeStart(ctx, tx, role, name, projectID, harness, start, sprint)
 }
 
 // saveStartSetup stores the instructions and the agent files of a start with the start, after its

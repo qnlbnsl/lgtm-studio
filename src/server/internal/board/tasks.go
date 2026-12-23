@@ -1255,6 +1255,21 @@ func kindWord(kind linkv1.TaskKind) string {
 	}
 }
 
+// checkWorkSaved refuses a completion that leaves nothing to check. It holds with the tests of the
+// project off, because a commit is then the only record of the work. A task of an import may only
+// inspect, and its own review checks it.
+func checkWorkSaved(ctx context.Context, tx *store.Tx, task taskRow, req *linkv1.FinishTaskRequest) error {
+	works := task.Kind == linkv1.TaskKind_TASK_KIND_BUILD || task.Kind == linkv1.TaskKind_TASK_KIND_TESTS
+	if req.GetCommit() != "" || task.ReadOnlyBoundary || !works && len(req.GetFilesChanged()) == 0 {
+		return nil
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id = $1", task.ProjectID).Scan(&importing); err != nil || importing {
+		return err
+	}
+	return invalid("Name the commit that holds the work. If the task needs no change, finish it as blocked and say why.")
+}
+
 // FinishTask is the worker's tool finish_task. "Complete" makes the task done. "Blocked" makes it
 // blocked, and the holder keeps it. "Handoff" returns it to queued with the summary as the note
 // for the next holder, and the holder releases it.
@@ -1308,6 +1323,9 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	var state string
 	switch req.GetOutcome() {
 	case linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE:
+		if err := checkWorkSaved(ctx, tx, task, req); err != nil {
+			return nil, err
+		}
 		if err := b.checkOriginals(ctx, tx, task, req.FilesChanged); err != nil {
 			return nil, err
 		}

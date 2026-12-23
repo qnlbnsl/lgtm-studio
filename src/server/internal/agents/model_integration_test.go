@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 
@@ -74,11 +75,13 @@ func TestGovernedWorkerContinuationAndDriftStop(t *testing.T) {
 	f.service.WorkerBoard = work
 	work.SetWake(f.service.WakeAgent)
 	var postID string
+	sent := 0
 	deliver := func(binding *v1.ModelContinuationBinding) error {
+		sent++
 		return f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
 			result, err := work.Post(ctx, tx, f.leadReport.agent, &linkv1.PostRequest{
 				Kind: linkv1.PostKind_POST_KIND_REQUEST, ActionRequired: true, ToAgentIds: []string{worker.ID},
-				Continuations: []*v1.ModelContinuationBinding{binding}, Text: "Keep the assignment's existing boundary.",
+				Continuations: []*v1.ModelContinuationBinding{binding}, Text: fmt.Sprintf("Keep the assignment's existing boundary, part %d.", sent),
 			})
 			if err != nil {
 				return err

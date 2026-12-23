@@ -58,7 +58,7 @@ func TestImportLeadMissingSessionKeepsApprovedWork(t *testing.T) {
 		}
 		for _, importing := range []bool{false, true} {
 			start := &linkv1.StartAgent{AgentId: lead.agent, ImportLead: importing}
-			i, _, err := f.service.composeStart(ctx, tx, role, "Lead", lead.project, "claude", start)
+			i, _, err := f.service.composeStart(ctx, tx, role, "Lead", lead.project, "claude", start, roles.SprintStart{})
 			if err != nil {
 				return err
 			}

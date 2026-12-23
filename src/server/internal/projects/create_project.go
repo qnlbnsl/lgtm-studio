@@ -745,7 +745,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// With the part of agent files, the lead's instructions carry the owner's text of its role
 		// and the guardrail text of its project, and its start the hash of its agent files. Stage 2,
 		// part 10.
-		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start); err != nil {
+		if instructions, plan, err = s.roles.ComposeStart(ctx, tx, role, lead.Name, id, lead.Harness, start, ""); err != nil {
 			return nil, err
 		}
 	}

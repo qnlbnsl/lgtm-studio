@@ -390,7 +390,7 @@ func testAccountUsageReviewer(t *testing.T) {
 		t.Fatalf("The test writer started on %q, want Claude Code.", writerCommand.GetHarness())
 	}
 	board.writeArguments(t, writerStart, "finish", map[string]any{"task_id": tests, "outcome": "complete",
-		"summary": "The lexer's tests are written."})
+		"summary": "The lexer's tests are written.", "commit": sprintSevenGit(t, board.checkout, "rev-parse", "HEAD")})
 	if state := partThreeAText(board.succeeded(t, writerStart, "finished"), "state"); state != "review" {
 		t.Fatalf("finish_task of the tests task returned the state %q, want review.", state)
 	}

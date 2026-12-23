@@ -140,6 +140,9 @@ RETURNING number`,
 	if err != nil {
 		return nil, err
 	}
+	if err := b.keepRoleTexts(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	if err := recordSprint(tx, p, id); err != nil {
 		return nil, err
 	}

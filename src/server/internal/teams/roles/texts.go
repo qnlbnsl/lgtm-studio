@@ -65,13 +65,16 @@ type StartPlan interface {
 // ComposeStart composes the instructions of a start and puts their hash into the start. With the
 // part of agent files, the instructions carry the owner's text of the role and the guardrail text
 // of the project, and the start the hash of its agent files (rules 17, 18 and 21 of part 10).
-func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (Instructions, StartPlan, error) {
+// The kept text of a sprint replaces the current text of the role. It is empty outside a sprint.
+func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, kept string) (Instructions, StartPlan, error) {
 	var instructions Instructions
 	var err error
 	// Import coordination has a separate shipped workflow. The ordinary lead
 	// template in Agent files applies only to ordinary projects.
 	if l.setup == nil || start.GetImportLead() && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
 		instructions, err = l.compose(role, name, start.GetImportLead())
+	} else if kept != "" {
+		instructions, err = composeText(role, name, kept)
 	} else {
 		instructions, err = l.ComposeIn(ctx, q, role, name)
 	}
