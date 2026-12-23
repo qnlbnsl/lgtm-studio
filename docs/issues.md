@@ -6516,4 +6516,6 @@ An agent can read a test run only by its identifier, and no tool lists the runs 
 A reviewer started a run and was stopped before it passed the identifier on.
 The run finished and passed, but the next reviewer and the lead could not find it, and the review waited.
 A tool that lists the runs of a commit would close this gap.
+The list must include runs that finished before their task was accepted.
+The table `test_task_runs` is not enough, because Studio writes it only when it accepts a task.
 Where: `read_test_run` in `src/runner/internal/agents/tools.go`.
