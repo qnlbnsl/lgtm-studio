@@ -139,7 +139,7 @@ func (t taskRow) summary() *linkv1.TaskSummary {
 	}
 	return &linkv1.TaskSummary{
 		ReadOnlyBoundary: t.ReadOnlyBoundary, WholeFlowReview: t.WholeFlowReview, WorkArea: t.WorkArea, ComplexityReason: t.ComplexityReason, RequiredCapabilities: caps, ClassificationRevision: t.ClassificationRevision, PairedAssignmentId: paired, ReviewedSubjectId: derefTaskID(t.SubjectID),
-		TaskId: t.ID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
+		TaskId: t.ID, SprintId: t.SprintID, Label: t.label(), Title: t.Title, Kind: t.Kind, State: stateValues[t.State],
 		HolderAgentId: t.Holder, HolderName: t.HolderName, HolderEnded: t.HolderEnded, Complexity: t.Complexity,
 	}
 }

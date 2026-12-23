@@ -1199,6 +1199,8 @@ message TaskSummary {
   bool read_only_boundary = 17;
   // A high-effort review of the completed flow across its actual authors.
   bool whole_flow_review = 18;
+  // The identifier of the task's sprint, which add_tasks and update_sprint take.
+  string sprint_id = 19;
 }
 
 // ReadTaskRequest names one task of the caller's project.

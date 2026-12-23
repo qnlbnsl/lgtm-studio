@@ -453,6 +453,7 @@ Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after 
 On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the runner captures a managed preview and the server writes the design.
 
 On 2026-12-23, link revision 7 renamed the machine program from client to runner in every message, field, enumeration and call.
+The same revision added `sprint_id` at number 19 of `TaskSummary`, so that a lead can add a task to an earlier sprint (issue 2559).
 The same revision added `host_key` to the join, so that the server refuses a second runner on the computer of its own runner.
 Every field number, enumeration value and type stayed the same.
 Website revision 3 carries the same names, and `RunnerService` replaces the earlier machine service.

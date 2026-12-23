@@ -7685,8 +7685,10 @@ type TaskSummary struct {
 	ReadOnlyBoundary bool `protobuf:"varint,17,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
 	// A high-effort review of the completed flow across its actual authors.
 	WholeFlowReview bool `protobuf:"varint,18,opt,name=whole_flow_review,json=wholeFlowReview,proto3" json:"whole_flow_review,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The identifier of the task's sprint, which add_tasks and update_sprint take.
+	SprintId      string `protobuf:"bytes,19,opt,name=sprint_id,json=sprintId,proto3" json:"sprint_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskSummary) Reset() {
@@ -7836,6 +7838,13 @@ func (x *TaskSummary) GetWholeFlowReview() bool {
 		return x.WholeFlowReview
 	}
 	return false
+}
+
+func (x *TaskSummary) GetSprintId() string {
+	if x != nil {
+		return x.SprintId
+	}
+	return ""
 }
 
 // ReadTaskRequest names one task of the caller's project.
@@ -16215,7 +16224,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"_sprint_id\"V\n" +
 	"\x0fListTasksResult\x12/\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x19.lgtm.link.v1.TaskSummaryR\x05tasks\x12\x12\n" +
-	"\x04more\x18\x02 \x01(\bR\x04more\"\xa6\x06\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xc3\x06\n" +
 	"\vTaskSummary\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
@@ -16237,7 +16246,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x14paired_assignment_id\x18\x0f \x01(\tR\x12pairedAssignmentId\x12.\n" +
 	"\x13reviewed_subject_id\x18\x10 \x01(\tR\x11reviewedSubjectId\x12,\n" +
 	"\x12read_only_boundary\x18\x11 \x01(\bR\x10readOnlyBoundary\x12*\n" +
-	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReviewB\x12\n" +
+	"\x11whole_flow_review\x18\x12 \x01(\bR\x0fwholeFlowReview\x12\x1b\n" +
+	"\tsprint_id\x18\x13 \x01(\tR\bsprintIdB\x12\n" +
 	"\x10_holder_agent_idJ\x04\b\t\x10\n" +
 	"R\x06points\"`\n" +
 	"\x0fReadTaskRequest\x12\x17\n" +

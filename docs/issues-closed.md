@@ -27136,3 +27136,19 @@ The lead could not correct its call and stopped.
 Later the lead started a test writer on a tests task that no build task named yet.
 Studio answered that the machine did not offer the model. The lead asked the owner for a grant that would not have helped.
 What changed: each case has its own sentence, which names the role to use.
+
+## 2558. Resuming a stopped agent could start a new conversation without saying so
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: the owner resumed a lead after a restart of Studio. The model, the account and the machine were the same.
+Studio compared the inventory of all machines as well, and that changes with every new usage number.
+It therefore started a new conversation from the first goal, and the lead had forgotten its own work.
+What changed: the same machine, account, credential, model and run mode keep the conversation. A new login still starts a new one.
+A test resumes with a changed inventory, and it fails without the repair.
+
+## 2559. A lead could not add a task to a sprint that it had not just planned
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+What happened: `add_tasks` needs the identifier of the sprint, and only the answer of `plan_sprint` held it.
+A lead in a new conversation could read the tasks and the number of their sprint, but not that identifier.
+What changed: each task that `list_tasks` and `read_task` show names the identifier of its sprint.

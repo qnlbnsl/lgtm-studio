@@ -111,6 +111,48 @@ func TestTeamLeadCredentialRenewal(t *testing.T) {
 	}
 }
 
+// The owner resumes a stopped agent. An inventory that changed for another reason, such as a usage
+// window or an added model, keeps its conversation. A new login does not (issue 2558).
+func TestOwnerResumeKeepsConversation(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"changed inventory", "new login"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f, worker, report, started := idleRegistryTeamLead(t)
+			want := started.SessionId
+			if scenario == "new login" {
+				want = ""
+				storetest.Exec(t, f.observer, "UPDATE sign_ins SET revision=8,document_revision=8")
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=8,description_revision=8")
+			} else {
+				profile := new(v1.HarnessDescription)
+				if err := proto.Unmarshal(storetest.Scalar[[]byte](t, f.observer, "SELECT harness_description FROM sign_in_machines"), profile); err != nil {
+					t.Fatal(err)
+				}
+				added := proto.CloneOf(profile.Models[0])
+				added.Id, added.CanonicalModel = "claude-sonnet-5-5", proto.String("claude-sonnet-5-5")
+				profile.Models = append(profile.Models, added)
+				changed, err := proto.Marshal(profile)
+				if err != nil {
+					t.Fatal(err)
+				}
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET harness_description=$1", changed)
+			}
+			f.endAgent(t, report, false)
+			if _, err := f.resume(t, worker.ID, "Continue."); err != nil {
+				t.Fatal(err)
+			}
+			next := f.lastStart(t)
+			if next.GetLaunchPolicy().GetPlacement().GetInventoryRevision() == worker.Resolution.Placement.InventoryRevision {
+				t.Fatal("The inventory did not change, so this case proves nothing.")
+			}
+			if next.GetAgentId() != worker.ID || next.GetResumeSessionId() != want {
+				t.Fatalf("The resume names the session %q, want %q.", next.GetResumeSessionId(), want)
+			}
+		})
+	}
+}
+
 // Use the production inventory and real assignment, sign-in and outbox tables.
 func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportLead, *linkv1.AgentStarted) {
 	t.Helper()

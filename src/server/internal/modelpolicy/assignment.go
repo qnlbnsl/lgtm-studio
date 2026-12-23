@@ -185,7 +185,7 @@ func (s *Service) assign(ctx context.Context, tx *store.Tx, agent, task string) 
 	if err != nil {
 		return nil, err
 	}
-	if resolved.Selection == nil || !samePlacement(old.Placement, resolved.Placement) || old.Selection.ModelId != resolved.Selection.ModelId || old.Selection.CanonicalModel != resolved.Selection.CanonicalModel || old.Selection.Harness != resolved.Selection.Harness || old.Selection.EffortId != resolved.Selection.EffortId {
+	if resolved.Selection == nil || !SamePlacement(old.Placement, resolved.Placement) || old.Selection.ModelId != resolved.Selection.ModelId || old.Selection.CanonicalModel != resolved.Selection.CanonicalModel || old.Selection.Harness != resolved.Selection.Harness || old.Selection.EffortId != resolved.Selection.EffortId {
 		return nil, ErrAssignment
 	}
 	if err = s.BindAssignment(ctx, tx, agent, start, resolved); err != nil {

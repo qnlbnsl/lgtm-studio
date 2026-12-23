@@ -3289,6 +3289,13 @@ export declare type TaskSummary = Message<"lgtm.link.v1.TaskSummary"> & {
    * @generated from field: bool whole_flow_review = 18;
    */
   wholeFlowReview: boolean;
+
+  /**
+   * The identifier of the task's sprint, which add_tasks and update_sprint take.
+   *
+   * @generated from field: string sprint_id = 19;
+   */
+  sprintId: string;
 };
 
 /**

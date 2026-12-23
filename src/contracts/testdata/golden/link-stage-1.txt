@@ -317,6 +317,7 @@ message lgtm.link.v1.TaskSummary
   16 reviewed_subject_id string
   17 read_only_boundary bool
   18 whole_flow_review bool
+  19 sprint_id string
   reserved 9-9
   reserved points
 message lgtm.link.v1.ReadTaskRequest

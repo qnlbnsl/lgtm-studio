@@ -512,7 +512,7 @@ func TestBoardToolResults(t *testing.T) {
 		want     string
 	}{
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
-			Task: &linkv1.TaskSummary{TaskId: "t-1", Label: "1.1", Title: "Lexer", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
+			Task: &linkv1.TaskSummary{TaskId: "t-1", SprintId: "s-1", Label: "1.1", Title: "Lexer", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
 				State: linkv1.TaskState_TASK_STATE_CLAIMED, HolderName: "Builder 1",
 				Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM},
 			SprintLabel: "1", Brief: "Write it.", Files: []string{"lex.go"},
@@ -520,7 +520,7 @@ func TestBoardToolResults(t *testing.T) {
 			Outcome:   linkv1.TaskOutcome_TASK_OUTCOME_HANDOFF.Enum(), Summary: "Half.", HandoffNote: "Half."}}},
 			`{"brief":"Write it.","depends_on":[{"label":"1.0","task_id":"t-0"}],"done_when":"","files":["lex.go"],"handoff_note":"Half.",` +
 				`"outcome":"handoff","sprint_label":"1","summary":"Half.","task":{"classification_revision":0,"complexity":"medium","complexity_reason":"","holder_ended":false,"holder_name":"Builder 1","kind":"build",` +
-				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
+				`"label":"1.1","paired_assignment_id":"","read_only_boundary":false,"required_capabilities":[],"reviewed_subject_id":"","sprint_id":"s-1","state":"claimed","task_id":"t-1","title":"Lexer","whole_flow_review":false,"work_area":"unspecified"}}`},
 		{&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadTask{ReadTask: &linkv1.ReadTaskResult{
 			Scope: proto.String("E4 excluded by the owner."), NextScopeAfter: proto.Uint32(4)}}},
 			`{"next_scope_after":4,"scope":"E4 excluded by the owner."}`},

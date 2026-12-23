@@ -367,9 +367,11 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 				priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 			}
 		}
-		// Inventory revisions cover every machine and usage window. A local
+		// Inventory revisions cover every machine and usage window, so they say nothing about the
+		// session. The same machine, account, credential and run mode keep it (issue 2558). A local
 		// credential revision is a digest, so it must still match exactly.
-		if localStart {
+		if localStart || req.modelRetry == nil && priorPlacement.GetCredentialRevision() != 0 &&
+			modelpolicy.SamePlacement(priorPlacement, resolution.Placement) {
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
