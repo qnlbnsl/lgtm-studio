@@ -27214,6 +27214,25 @@ A second test writer could not start, because its branch was still in use.
 A third writer finished the task, and Studio then refused every reviewer.
 The message said that Studio could not verify the author assignments.
 The review checks that each author of a task ran on a known model, and the writer that never ran could not pass that check.
-What changed: a worker is no author when its start ended before a process ran and no process was observed.
-An author whose start is still open or whose outcome is unknown still blocks the review.
-A review still needs at least one verified author.
+What changed: the assignment of a start is cancelled when the runner refuses to make its worktree.
+The runner reports that reason only before it launches a process, so the worker cannot have written anything.
+Every other failure keeps the assignment and still blocks the review, because an attempt can also end after a write.
+A blocked author still waits for a verified replacement, and a cancelled worker is not one.
+
+## 2568. A lead could not answer a worker that had reported a blocker
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A blocked task stays with its worker until the lead decides.
+Studio delivered a message from the lead only while the task was claimed, so it refused the lead's answer as a stale binding.
+The same check would also have refused the worker when it finished the blocked task.
+What changed: a message and a finish also reach the exact holder of a blocked task.
+A new start still needs a claimed task.
+
+## 2569. A review could not pass when it named the commit that it had reviewed
+
+Found on 2026-12-23 when Studio was used to change Studio. State: closed.
+A reviewer passed a tests task and named the reviewed commit in its finish.
+Studio treated that commit as the reviewer's own work and asked for a passing test run.
+The tests of a tests task fail on purpose until the build is done, so no such run could exist.
+What changed: a review that changed no file and names exactly the commit of its subject needs no run of its own.
+A review with another commit or with changed files still needs one.

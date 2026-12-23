@@ -277,6 +277,11 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			if err = s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.Id); err != nil {
 				return err
 			}
+			if reason == "worktree_refused" && report.ObservedSelection == nil {
+				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	message := cmp.Or(report.GetAdapterRefusal(), report.GetErrorMessage())

@@ -6476,3 +6476,11 @@ This also affects a repository that is imported with failing tests.
 A decision is needed on whether a failure that the base commit also has may be accepted, and who accepts it.
 Where: `matchingTaskRun` in `src/server/internal/board/task_runs.go`.
 It does not block the move.
+
+## 2570. A failed start can hide that its agent already worked
+
+Found on 2026-12-23 by an independent review. State: open.
+An agent can receive its first message and write a file before the runner has saved the report of its start.
+When saving that report fails, the runner reports a failed start and leaves out the model that it had observed.
+The server treats such a start as uncertain, so a review of the task is refused and no work is credited wrongly.
+The report should carry the observed model, so that the server knows that the agent ran.
