@@ -25,6 +25,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/state"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/transport"
 )
 
@@ -225,6 +226,7 @@ func Join(ctx context.Context, f *state.Folder, address, token, hostName string,
 		TokenSecret:      decoded.GetSecret(),
 		MachinePublicKey: key.PublicKey(),
 		HostName:         joinHostName(hostName),
+		HostKey:          sysinfo.HostKey(ctx),
 	}
 	joinHTTP := &joinHTTPClient{Client: httpClient}
 	client := linkv1connect.NewLinkServiceClient(joinHTTP, origin, connect.WithReadMaxBytes(64<<10))
@@ -406,7 +408,7 @@ func joinRefusal(err error, status int, contentType string) error {
 	switch remote.Code() {
 	case connect.CodePermissionDenied:
 		switch reason := remote.Meta().Get("Lgtm-Join-Refusal"); reason {
-		case "token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed":
+		case "token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed", "host_already_joined":
 			return JoinError{Code: reason}
 		default:
 			return JoinError{Code: "token_refused"}

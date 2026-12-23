@@ -960,7 +960,11 @@ type JoinRequest struct {
 	MachinePublicKey []byte `protobuf:"bytes,3,opt,name=machine_public_key,json=machinePublicKey,proto3" json:"machine_public_key,omitempty"`
 	// The host name of the machine, at most 255 bytes. The website shows it until the owner names
 	// the machine.
-	HostName      string `protobuf:"bytes,4,opt,name=host_name,json=hostName,proto3" json:"host_name,omitempty"`
+	HostName string `protobuf:"bytes,4,opt,name=host_name,json=hostName,proto3" json:"host_name,omitempty"`
+	// The identity of the computer: 32 bytes, SHA-256 of "lgtm-host-v1", a zero byte and the
+	// operating system's own machine identifier. Empty when the system has none, and then the server
+	// cannot tell whether the computer is a machine already.
+	HostKey       []byte `protobuf:"bytes,5,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1021,6 +1025,13 @@ func (x *JoinRequest) GetHostName() string {
 		return x.HostName
 	}
 	return ""
+}
+
+func (x *JoinRequest) GetHostKey() []byte {
+	if x != nil {
+		return x.HostKey
+	}
+	return nil
 }
 
 // JoinResponse tells a new machine who it is and which server key to trust.
@@ -2365,12 +2376,13 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x06secret\x18\x02 \x01(\fR\x06secret\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12*\n" +
 	"\x11server_key_sha256\x18\x04 \x01(\fR\x0fserverKeySha256\x124\n" +
-	"\x16certificate_key_sha256\x18\x05 \x01(\fR\x14certificateKeySha256\"\x96\x01\n" +
+	"\x16certificate_key_sha256\x18\x05 \x01(\fR\x14certificateKeySha256\"\xb1\x01\n" +
 	"\vJoinRequest\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12!\n" +
 	"\ftoken_secret\x18\x02 \x01(\fR\vtokenSecret\x12,\n" +
 	"\x12machine_public_key\x18\x03 \x01(\fR\x10machinePublicKey\x12\x1b\n" +
-	"\thost_name\x18\x04 \x01(\tR\bhostName\"Y\n" +
+	"\thost_name\x18\x04 \x01(\tR\bhostName\x12\x19\n" +
+	"\bhost_key\x18\x05 \x01(\fR\ahostKey\"Y\n" +
 	"\fJoinResponse\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12*\n" +

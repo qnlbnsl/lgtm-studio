@@ -235,7 +235,7 @@ func TestJoinRefusalOrderIsWritten(t *testing.T) {
 			got = append(got, m[1])
 		}
 	}
-	want := []string{"token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed"}
+	want := []string{"token_unknown", "token_expired", "token_revoked", "token_used", "machine_removed", "host_already_joined"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("the reasons of Join read %v in the comment, want %v", got, want)
 	}

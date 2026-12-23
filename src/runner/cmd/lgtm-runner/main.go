@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sandbox"
+	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/sysinfo"
 	"github.com/qnlbnsl/lgtm-studio/src/runner/internal/terminal"
 )
 
@@ -92,6 +94,16 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return 0
 		case "folder-init":
 			return folders.InitRepositoryMain()
+		case "host":
+			// The desktop asks the server for an invitation with the identity that join sends later.
+			name, err := os.Hostname()
+			key := sysinfo.HostKey(ctx)
+			if err != nil || key == nil {
+				fmt.Fprintln(stderr, "This computer has no identity of its own.")
+				return 1
+			}
+			_ = json.NewEncoder(stdout).Encode(map[string]any{"hostName": name, "hostKey": key})
+			return 0
 		case "version":
 			fmt.Fprintln(stdout, version)
 			return 0

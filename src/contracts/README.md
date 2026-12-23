@@ -115,7 +115,7 @@ and the frame `EndNow` keep their numbers in every version.
 - A change to what a part sends or reads starts in a `.proto` file. Run `pnpm --filter @lgtm/api generate` after it. Generation needs Go 1.26 or newer.
 - `pnpm --filter @lgtm/api check` lints the files, regenerates the contract, and runs the Go contract tests. It fails on changed or untracked files in `gen/`.
 - A field number is never used again, and a field's type never changes. Add a new field instead.
-- A change that breaks an older website raises the `contract` number that `GetServer` returns. The website and the mock server each name the revision they speak.
+- A change that breaks an older website raises the `contract` number that `GetServer` returns. The interface and the server each name the revision they speak.
 - On 2026-12-09, `CreatePostRequest` gained the repeated `continuations` field at number 9 for the recipient bindings shown by the agent watch. The website contract stayed at revision 1. An older website may omit the field and still store a post. A governed recipient requires its exact binding before the post can wake it. A missing binding retains the post and records the refused wake. The link source did not change, so its frozen revision and hashes stay the same. These rules apply in every deployment mode.
 - Calls in `lgtm.v1` need a website session, except `SessionService.GetServer` and `SessionService.SignIn`. The session travels in a cookie that the server sets. No message carries it.
 - The shared `Watch` shape in `common.proto` starts with `all`, then sends a `saved` record or a `removed_id` for each change. The first `position` is the highest position the records include, or zero when no change is visible. Each later `position` is higher. `WatchPreviews` follows this shape. `WatchMap` will adopt it when its service is built.
@@ -213,10 +213,10 @@ Reports and source requests for the interrupted assignment cannot affect its rep
 ## What a server must do beyond the messages
 
 - Set the session cookie on `SignIn` with `HttpOnly` and `SameSite=Strict`, and clear it on `SignOut`.
-- Answer a website on another origin only when that origin is allowed, and allow credentials for it. `src/mock-server/src/serve.ts` shows one rule.
+- Answer a website on another origin only when that origin is allowed, and allow credentials for it.
 - For a call in `lgtm.v1` that requires a session, return `unauthenticated` when the session is absent.
-- Serve the page of a codebase map as untrusted content. The page is an agent's output. The mock server serves it from its own address with a sandbox only, because its page is sample data.
-- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product, which the mock server does not.
+- Serve the page of a codebase map as untrusted content. The page is an agent's output.
+- Serve a running product as untrusted content too. Its pages are code that agents wrote. A frame's address is its own key and carries no session. The website shows it in a frame with a sandbox and no origin, so a product that needs its own storage or its own sign-in does not work there yet. A real server gives each preview a hostname of its own before the frame may have an origin. It also passes on every path, every asset and every WebSocket of the product.
 
 ## Not here yet
 
@@ -455,6 +455,7 @@ Field 5 of `WriteEndResultRequest` lets the import lead confirm the scope after 
 On 2026-12-21, link revision 6 added five user interface import tools. In every deployment mode the runner captures a managed preview and the server writes the design.
 
 On 2026-12-23, link revision 7 renamed the machine program from client to runner in every message, field, enumeration and call.
+The same revision added `host_key` to the join, so that the server refuses a second runner on the computer of its own runner.
 Every field number, enumeration value and type stayed the same.
 Website revision 3 carries the same names, and `RunnerService` replaces the earlier machine service.
 The keeper protocol, the debug records and the signed update message use the same names.

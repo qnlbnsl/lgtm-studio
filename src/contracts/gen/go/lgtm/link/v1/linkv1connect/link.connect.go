@@ -116,7 +116,7 @@ type LinkServiceClient interface {
 	// Join trades a join token for the server's public key, and registers the machine's public key.
 	//
 	//   - The server checks the value rules in two phases. Before it looks the token up, it checks
-	//     token_id, token_secret and machine_public_key, and refuses a request that breaks one with
+	//     token_id, token_secret, machine_public_key and host_key, and refuses a request that breaks one with
 	//     `invalid_argument`. It checks host_name only before it creates a waiting machine, after
 	//     every refusal below and after the replay, and refuses a bad host_name there with
 	//     `invalid_argument`. A replay and a refusal never read the host name.
@@ -129,6 +129,9 @@ type LinkServiceClient interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
+	//     same computer, by host_key. A token of the server's own command is refused for the same
+	//     reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against
@@ -559,7 +562,7 @@ type LinkServiceHandler interface {
 	// Join trades a join token for the server's public key, and registers the machine's public key.
 	//
 	//   - The server checks the value rules in two phases. Before it looks the token up, it checks
-	//     token_id, token_secret and machine_public_key, and refuses a request that breaks one with
+	//     token_id, token_secret, machine_public_key and host_key, and refuses a request that breaks one with
 	//     `invalid_argument`. It checks host_name only before it creates a waiting machine, after
 	//     every refusal below and after the replay, and refuses a bad host_name there with
 	//     `invalid_argument`. A replay and a refusal never read the host name.
@@ -572,6 +575,9 @@ type LinkServiceHandler interface {
 	//   - token_revoked: the owner revoked the token.
 	//   - token_used: the token is bound to another machine key.
 	//   - machine_removed: the machine that used the token with this key was removed.
+	//   - host_already_joined: the token is not used yet, and the server's own runner is on the
+	//     same computer, by host_key. A token of the server's own command is refused for the same
+	//     reason when any machine of that computer exists.
 	//   - A token that passes those checks and is not used yet is claimed. In the same transaction
 	//     the server binds the token to the machine's key and creates the waiting machine. Of two
 	//     first uses at once, exactly one wins. The loser is decided again by the same order, against

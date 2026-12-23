@@ -88,6 +88,7 @@ type NewMachine struct {
 	HostName    string
 	TokenID     string
 	HostsServer bool
+	HostKey     []byte
 }
 
 // Querier provides reads within either a read or a write transaction.
@@ -174,10 +175,14 @@ func (r *Registry) CreateWaiting(ctx context.Context, tx *store.Tx, in NewMachin
 	if err != nil {
 		return Machine{}, err
 	}
+	var hostKey []byte
+	if len(in.HostKey) != 0 {
+		hostKey = in.HostKey
+	}
 	m, err := scanMachine(tx.QueryRow(ctx, `
-INSERT INTO machines (id, public_key, host_name, approval, state_revision, hosts_server, token_id)
-VALUES ($1, $2, $3, 'waiting', 1, $4, $5)
-RETURNING `+machineColumns, id, in.PublicKey, in.HostName, in.HostsServer, in.TokenID))
+INSERT INTO machines (id, public_key, host_name, approval, state_revision, hosts_server, token_id, host_key)
+VALUES ($1, $2, $3, 'waiting', 1, $4, $5, $6)
+RETURNING `+machineColumns, id, in.PublicKey, in.HostName, in.HostsServer, in.TokenID, hostKey))
 	if err != nil {
 		return Machine{}, err
 	}
@@ -266,6 +271,9 @@ func (r *Registry) Delete(ctx context.Context, tx *store.Tx, id string) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNoMachine
+	}
+	if err := cancelInvited(ctx, tx, id); err != nil {
+		return err
 	}
 	return recordMachineChange(tx, id, store.Removed)
 }

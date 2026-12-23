@@ -63,6 +63,8 @@ func (s *Service) WatchRunners(
 
 	source := watch.Source[*lgtmv1.Runner]{
 		Topic: "machines",
+		// A page reads the requests again when it receives the whole list.
+		RefreshKey: machinesRefreshKey,
 		Authorize: func(ctx context.Context, tx *store.ReadTx) error {
 			err := s.sessions.CheckInRead(ctx, tx, verifier)
 			if errors.Is(err, auth.ErrNoSession) {

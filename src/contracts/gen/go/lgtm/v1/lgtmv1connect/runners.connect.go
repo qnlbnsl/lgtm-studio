@@ -53,6 +53,18 @@ const (
 	// RunnerServiceRevokeRunnerTokenProcedure is the fully-qualified name of the RunnerService's
 	// RevokeRunnerToken RPC.
 	RunnerServiceRevokeRunnerTokenProcedure = "/lgtm.v1.RunnerService/RevokeRunnerToken"
+	// RunnerServiceRequestRunnerInvitationProcedure is the fully-qualified name of the RunnerService's
+	// RequestRunnerInvitation RPC.
+	RunnerServiceRequestRunnerInvitationProcedure = "/lgtm.v1.RunnerService/RequestRunnerInvitation"
+	// RunnerServiceListRunnerInvitationsProcedure is the fully-qualified name of the RunnerService's
+	// ListRunnerInvitations RPC.
+	RunnerServiceListRunnerInvitationsProcedure = "/lgtm.v1.RunnerService/ListRunnerInvitations"
+	// RunnerServiceApproveRunnerInvitationProcedure is the fully-qualified name of the RunnerService's
+	// ApproveRunnerInvitation RPC.
+	RunnerServiceApproveRunnerInvitationProcedure = "/lgtm.v1.RunnerService/ApproveRunnerInvitation"
+	// RunnerServiceCancelRunnerInvitationProcedure is the fully-qualified name of the RunnerService's
+	// CancelRunnerInvitation RPC.
+	RunnerServiceCancelRunnerInvitationProcedure = "/lgtm.v1.RunnerService/CancelRunnerInvitation"
 	// RunnerServiceApproveRunnerProcedure is the fully-qualified name of the RunnerService's
 	// ApproveRunner RPC.
 	RunnerServiceApproveRunnerProcedure = "/lgtm.v1.RunnerService/ApproveRunner"
@@ -105,6 +117,24 @@ type RunnerServiceClient interface {
 	// RevokeRunnerToken ends a token. A runner that used the token and still waits for approval is
 	// removed with it. A runner that was approved keeps working.
 	RevokeRunnerToken(context.Context, *connect.Request[v1.RevokeRunnerTokenRequest]) (*connect.Response[v1.RevokeRunnerTokenResponse], error)
+	// RequestRunnerInvitation asks to add the computer that the owner's desktop runs on. A computer has
+	// one open request at a time, and a repeated call returns it. A canceled request stays canceled:
+	// the call returns it, and only a call with `again` makes a new one. A computer that is a machine
+	// of this server already gets that machine's id and no request.
+	// A local server answers `failed_precondition`, because it accepts runners at an address that the
+	// owner confirms.
+	RequestRunnerInvitation(context.Context, *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error)
+	// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+	// change of a request makes WatchRunners send its whole list again, so a page reads this then.
+	ListRunnerInvitations(context.Context, *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error)
+	// ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
+	// approved under the name and with the roles of this call. A second call ends the earlier token.
+	// The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
+	// `invalid_argument`.
+	ApproveRunnerInvitation(context.Context, *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error)
+	// CancelRunnerInvitation ends an open request and its token. The canceled request stays in the
+	// list. A request whose runner has joined is refused with `failed_precondition`.
+	CancelRunnerInvitation(context.Context, *connect.Request[v1.CancelRunnerInvitationRequest]) (*connect.Response[v1.CancelRunnerInvitationResponse], error)
 	// ApproveRunner lets a runner that joined with a token start work, under the name the owner gives it.
 	ApproveRunner(context.Context, *connect.Request[v1.ApproveRunnerRequest]) (*connect.Response[v1.ApproveRunnerResponse], error)
 	// RenameRunner gives a runner another name.
@@ -168,6 +198,30 @@ func NewRunnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(runnerServiceMethods.ByName("RevokeRunnerToken")),
 			connect.WithClientOptions(opts...),
 		),
+		requestRunnerInvitation: connect.NewClient[v1.RequestRunnerInvitationRequest, v1.RequestRunnerInvitationResponse](
+			httpClient,
+			baseURL+RunnerServiceRequestRunnerInvitationProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("RequestRunnerInvitation")),
+			connect.WithClientOptions(opts...),
+		),
+		listRunnerInvitations: connect.NewClient[v1.ListRunnerInvitationsRequest, v1.ListRunnerInvitationsResponse](
+			httpClient,
+			baseURL+RunnerServiceListRunnerInvitationsProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("ListRunnerInvitations")),
+			connect.WithClientOptions(opts...),
+		),
+		approveRunnerInvitation: connect.NewClient[v1.ApproveRunnerInvitationRequest, v1.ApproveRunnerInvitationResponse](
+			httpClient,
+			baseURL+RunnerServiceApproveRunnerInvitationProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("ApproveRunnerInvitation")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelRunnerInvitation: connect.NewClient[v1.CancelRunnerInvitationRequest, v1.CancelRunnerInvitationResponse](
+			httpClient,
+			baseURL+RunnerServiceCancelRunnerInvitationProcedure,
+			connect.WithSchema(runnerServiceMethods.ByName("CancelRunnerInvitation")),
+			connect.WithClientOptions(opts...),
+		),
 		approveRunner: connect.NewClient[v1.ApproveRunnerRequest, v1.ApproveRunnerResponse](
 			httpClient,
 			baseURL+RunnerServiceApproveRunnerProcedure,
@@ -221,19 +275,23 @@ func NewRunnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // runnerServiceClient implements RunnerServiceClient.
 type runnerServiceClient struct {
-	watchRunners         *connect.Client[v1.WatchRunnersRequest, v1.WatchRunnersResponse]
-	getRunnerEnrollment  *connect.Client[v1.GetRunnerEnrollmentRequest, v1.GetRunnerEnrollmentResponse]
-	setRunnerAccess      *connect.Client[v1.SetRunnerAccessRequest, v1.SetRunnerAccessResponse]
-	createRunnerToken    *connect.Client[v1.CreateRunnerTokenRequest, v1.CreateRunnerTokenResponse]
-	revokeRunnerToken    *connect.Client[v1.RevokeRunnerTokenRequest, v1.RevokeRunnerTokenResponse]
-	approveRunner        *connect.Client[v1.ApproveRunnerRequest, v1.ApproveRunnerResponse]
-	renameRunner         *connect.Client[v1.RenameRunnerRequest, v1.RenameRunnerResponse]
-	scanRunnerHarnesses  *connect.Client[v1.ScanRunnerHarnessesRequest, v1.ScanRunnerHarnessesResponse]
-	recheckLocalAccounts *connect.Client[v1.RecheckLocalAccountsRequest, v1.RecheckLocalAccountsResponse]
-	reconnectRunner      *connect.Client[v1.ReconnectRunnerRequest, v1.ReconnectRunnerResponse]
-	removeRunner         *connect.Client[v1.RemoveRunnerRequest, v1.RemoveRunnerResponse]
-	setRunnerAgentLimit  *connect.Client[v1.SetRunnerAgentLimitRequest, v1.SetRunnerAgentLimitResponse]
-	setRunnerRoles       *connect.Client[v1.SetRunnerRolesRequest, v1.SetRunnerRolesResponse]
+	watchRunners            *connect.Client[v1.WatchRunnersRequest, v1.WatchRunnersResponse]
+	getRunnerEnrollment     *connect.Client[v1.GetRunnerEnrollmentRequest, v1.GetRunnerEnrollmentResponse]
+	setRunnerAccess         *connect.Client[v1.SetRunnerAccessRequest, v1.SetRunnerAccessResponse]
+	createRunnerToken       *connect.Client[v1.CreateRunnerTokenRequest, v1.CreateRunnerTokenResponse]
+	revokeRunnerToken       *connect.Client[v1.RevokeRunnerTokenRequest, v1.RevokeRunnerTokenResponse]
+	requestRunnerInvitation *connect.Client[v1.RequestRunnerInvitationRequest, v1.RequestRunnerInvitationResponse]
+	listRunnerInvitations   *connect.Client[v1.ListRunnerInvitationsRequest, v1.ListRunnerInvitationsResponse]
+	approveRunnerInvitation *connect.Client[v1.ApproveRunnerInvitationRequest, v1.ApproveRunnerInvitationResponse]
+	cancelRunnerInvitation  *connect.Client[v1.CancelRunnerInvitationRequest, v1.CancelRunnerInvitationResponse]
+	approveRunner           *connect.Client[v1.ApproveRunnerRequest, v1.ApproveRunnerResponse]
+	renameRunner            *connect.Client[v1.RenameRunnerRequest, v1.RenameRunnerResponse]
+	scanRunnerHarnesses     *connect.Client[v1.ScanRunnerHarnessesRequest, v1.ScanRunnerHarnessesResponse]
+	recheckLocalAccounts    *connect.Client[v1.RecheckLocalAccountsRequest, v1.RecheckLocalAccountsResponse]
+	reconnectRunner         *connect.Client[v1.ReconnectRunnerRequest, v1.ReconnectRunnerResponse]
+	removeRunner            *connect.Client[v1.RemoveRunnerRequest, v1.RemoveRunnerResponse]
+	setRunnerAgentLimit     *connect.Client[v1.SetRunnerAgentLimitRequest, v1.SetRunnerAgentLimitResponse]
+	setRunnerRoles          *connect.Client[v1.SetRunnerRolesRequest, v1.SetRunnerRolesResponse]
 }
 
 // WatchRunners calls lgtm.v1.RunnerService.WatchRunners.
@@ -259,6 +317,26 @@ func (c *runnerServiceClient) CreateRunnerToken(ctx context.Context, req *connec
 // RevokeRunnerToken calls lgtm.v1.RunnerService.RevokeRunnerToken.
 func (c *runnerServiceClient) RevokeRunnerToken(ctx context.Context, req *connect.Request[v1.RevokeRunnerTokenRequest]) (*connect.Response[v1.RevokeRunnerTokenResponse], error) {
 	return c.revokeRunnerToken.CallUnary(ctx, req)
+}
+
+// RequestRunnerInvitation calls lgtm.v1.RunnerService.RequestRunnerInvitation.
+func (c *runnerServiceClient) RequestRunnerInvitation(ctx context.Context, req *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error) {
+	return c.requestRunnerInvitation.CallUnary(ctx, req)
+}
+
+// ListRunnerInvitations calls lgtm.v1.RunnerService.ListRunnerInvitations.
+func (c *runnerServiceClient) ListRunnerInvitations(ctx context.Context, req *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error) {
+	return c.listRunnerInvitations.CallUnary(ctx, req)
+}
+
+// ApproveRunnerInvitation calls lgtm.v1.RunnerService.ApproveRunnerInvitation.
+func (c *runnerServiceClient) ApproveRunnerInvitation(ctx context.Context, req *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error) {
+	return c.approveRunnerInvitation.CallUnary(ctx, req)
+}
+
+// CancelRunnerInvitation calls lgtm.v1.RunnerService.CancelRunnerInvitation.
+func (c *runnerServiceClient) CancelRunnerInvitation(ctx context.Context, req *connect.Request[v1.CancelRunnerInvitationRequest]) (*connect.Response[v1.CancelRunnerInvitationResponse], error) {
+	return c.cancelRunnerInvitation.CallUnary(ctx, req)
 }
 
 // ApproveRunner calls lgtm.v1.RunnerService.ApproveRunner.
@@ -327,6 +405,24 @@ type RunnerServiceHandler interface {
 	// RevokeRunnerToken ends a token. A runner that used the token and still waits for approval is
 	// removed with it. A runner that was approved keeps working.
 	RevokeRunnerToken(context.Context, *connect.Request[v1.RevokeRunnerTokenRequest]) (*connect.Response[v1.RevokeRunnerTokenResponse], error)
+	// RequestRunnerInvitation asks to add the computer that the owner's desktop runs on. A computer has
+	// one open request at a time, and a repeated call returns it. A canceled request stays canceled:
+	// the call returns it, and only a call with `again` makes a new one. A computer that is a machine
+	// of this server already gets that machine's id and no request.
+	// A local server answers `failed_precondition`, because it accepts runners at an address that the
+	// owner confirms.
+	RequestRunnerInvitation(context.Context, *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error)
+	// ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+	// change of a request makes WatchRunners send its whole list again, so a page reads this then.
+	ListRunnerInvitations(context.Context, *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error)
+	// ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
+	// approved under the name and with the roles of this call. A second call ends the earlier token.
+	// The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
+	// `invalid_argument`.
+	ApproveRunnerInvitation(context.Context, *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error)
+	// CancelRunnerInvitation ends an open request and its token. The canceled request stays in the
+	// list. A request whose runner has joined is refused with `failed_precondition`.
+	CancelRunnerInvitation(context.Context, *connect.Request[v1.CancelRunnerInvitationRequest]) (*connect.Response[v1.CancelRunnerInvitationResponse], error)
 	// ApproveRunner lets a runner that joined with a token start work, under the name the owner gives it.
 	ApproveRunner(context.Context, *connect.Request[v1.ApproveRunnerRequest]) (*connect.Response[v1.ApproveRunnerResponse], error)
 	// RenameRunner gives a runner another name.
@@ -384,6 +480,30 @@ func NewRunnerServiceHandler(svc RunnerServiceHandler, opts ...connect.HandlerOp
 		RunnerServiceRevokeRunnerTokenProcedure,
 		svc.RevokeRunnerToken,
 		connect.WithSchema(runnerServiceMethods.ByName("RevokeRunnerToken")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runnerServiceRequestRunnerInvitationHandler := connect.NewUnaryHandler(
+		RunnerServiceRequestRunnerInvitationProcedure,
+		svc.RequestRunnerInvitation,
+		connect.WithSchema(runnerServiceMethods.ByName("RequestRunnerInvitation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runnerServiceListRunnerInvitationsHandler := connect.NewUnaryHandler(
+		RunnerServiceListRunnerInvitationsProcedure,
+		svc.ListRunnerInvitations,
+		connect.WithSchema(runnerServiceMethods.ByName("ListRunnerInvitations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runnerServiceApproveRunnerInvitationHandler := connect.NewUnaryHandler(
+		RunnerServiceApproveRunnerInvitationProcedure,
+		svc.ApproveRunnerInvitation,
+		connect.WithSchema(runnerServiceMethods.ByName("ApproveRunnerInvitation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runnerServiceCancelRunnerInvitationHandler := connect.NewUnaryHandler(
+		RunnerServiceCancelRunnerInvitationProcedure,
+		svc.CancelRunnerInvitation,
+		connect.WithSchema(runnerServiceMethods.ByName("CancelRunnerInvitation")),
 		connect.WithHandlerOptions(opts...),
 	)
 	runnerServiceApproveRunnerHandler := connect.NewUnaryHandler(
@@ -446,6 +566,14 @@ func NewRunnerServiceHandler(svc RunnerServiceHandler, opts ...connect.HandlerOp
 			runnerServiceCreateRunnerTokenHandler.ServeHTTP(w, r)
 		case RunnerServiceRevokeRunnerTokenProcedure:
 			runnerServiceRevokeRunnerTokenHandler.ServeHTTP(w, r)
+		case RunnerServiceRequestRunnerInvitationProcedure:
+			runnerServiceRequestRunnerInvitationHandler.ServeHTTP(w, r)
+		case RunnerServiceListRunnerInvitationsProcedure:
+			runnerServiceListRunnerInvitationsHandler.ServeHTTP(w, r)
+		case RunnerServiceApproveRunnerInvitationProcedure:
+			runnerServiceApproveRunnerInvitationHandler.ServeHTTP(w, r)
+		case RunnerServiceCancelRunnerInvitationProcedure:
+			runnerServiceCancelRunnerInvitationHandler.ServeHTTP(w, r)
 		case RunnerServiceApproveRunnerProcedure:
 			runnerServiceApproveRunnerHandler.ServeHTTP(w, r)
 		case RunnerServiceRenameRunnerProcedure:
@@ -489,6 +617,22 @@ func (UnimplementedRunnerServiceHandler) CreateRunnerToken(context.Context, *con
 
 func (UnimplementedRunnerServiceHandler) RevokeRunnerToken(context.Context, *connect.Request[v1.RevokeRunnerTokenRequest]) (*connect.Response[v1.RevokeRunnerTokenResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.RevokeRunnerToken is not implemented"))
+}
+
+func (UnimplementedRunnerServiceHandler) RequestRunnerInvitation(context.Context, *connect.Request[v1.RequestRunnerInvitationRequest]) (*connect.Response[v1.RequestRunnerInvitationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.RequestRunnerInvitation is not implemented"))
+}
+
+func (UnimplementedRunnerServiceHandler) ListRunnerInvitations(context.Context, *connect.Request[v1.ListRunnerInvitationsRequest]) (*connect.Response[v1.ListRunnerInvitationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.ListRunnerInvitations is not implemented"))
+}
+
+func (UnimplementedRunnerServiceHandler) ApproveRunnerInvitation(context.Context, *connect.Request[v1.ApproveRunnerInvitationRequest]) (*connect.Response[v1.ApproveRunnerInvitationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.ApproveRunnerInvitation is not implemented"))
+}
+
+func (UnimplementedRunnerServiceHandler) CancelRunnerInvitation(context.Context, *connect.Request[v1.CancelRunnerInvitationRequest]) (*connect.Response[v1.CancelRunnerInvitationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.RunnerService.CancelRunnerInvitation is not implemented"))
 }
 
 func (UnimplementedRunnerServiceHandler) ApproveRunner(context.Context, *connect.Request[v1.ApproveRunnerRequest]) (*connect.Response[v1.ApproveRunnerResponse], error) {

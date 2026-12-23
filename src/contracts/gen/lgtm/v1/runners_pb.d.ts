@@ -465,6 +465,235 @@ export declare type RunnerList = Message<"lgtm.v1.RunnerList"> & {
 export declare const RunnerListSchema: GenMessage<RunnerList>;
 
 /**
+ * RunnerInvitation is a request to add the computer that the owner's desktop runs on.
+ *
+ * @generated from message lgtm.v1.RunnerInvitation
+ */
+export declare type RunnerInvitation = Message<"lgtm.v1.RunnerInvitation"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The host name of the computer.
+   *
+   * @generated from field: string host_name = 2;
+   */
+  hostName: string;
+
+  /**
+   * The identity of the computer. See lgtm.link.v1.JoinRequest.host_key.
+   *
+   * @generated from field: bytes host_key = 3;
+   */
+  hostKey: Uint8Array;
+
+  /**
+   * @generated from field: lgtm.v1.RunnerInvitationState state = 4;
+   */
+  state: RunnerInvitationState;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp requested_at = 5;
+   */
+  requestedAt?: Timestamp | undefined;
+
+  /**
+   * When it was canceled. Absent while it is open.
+   *
+   * @generated from field: google.protobuf.Timestamp canceled_at = 6;
+   */
+  canceledAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.RunnerInvitation.
+ * Use `create(RunnerInvitationSchema)` to create a new message.
+ */
+export declare const RunnerInvitationSchema: GenMessage<RunnerInvitation>;
+
+/**
+ * @generated from message lgtm.v1.RequestRunnerInvitationRequest
+ */
+export declare type RequestRunnerInvitationRequest = Message<"lgtm.v1.RequestRunnerInvitationRequest"> & {
+  /**
+   * The host name of the computer, at most 255 bytes.
+   *
+   * @generated from field: string host_name = 1;
+   */
+  hostName: string;
+
+  /**
+   * The identity of the computer, 32 bytes. See lgtm.link.v1.JoinRequest.host_key.
+   *
+   * @generated from field: bytes host_key = 2;
+   */
+  hostKey: Uint8Array;
+
+  /**
+   * True when the owner asks again after a canceled request.
+   *
+   * @generated from field: bool again = 3;
+   */
+  again: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestRunnerInvitationRequest.
+ * Use `create(RequestRunnerInvitationRequestSchema)` to create a new message.
+ */
+export declare const RequestRunnerInvitationRequestSchema: GenMessage<RequestRunnerInvitationRequest>;
+
+/**
+ * @generated from message lgtm.v1.RequestRunnerInvitationResponse
+ */
+export declare type RequestRunnerInvitationResponse = Message<"lgtm.v1.RequestRunnerInvitationResponse"> & {
+  /**
+   * The latest request of the computer. Absent when runner_id is set.
+   *
+   * @generated from field: lgtm.v1.RunnerInvitation invitation = 1;
+   */
+  invitation?: RunnerInvitation | undefined;
+
+  /**
+   * The machine that this computer is already.
+   *
+   * @generated from field: string runner_id = 2;
+   */
+  runnerId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RequestRunnerInvitationResponse.
+ * Use `create(RequestRunnerInvitationResponseSchema)` to create a new message.
+ */
+export declare const RequestRunnerInvitationResponseSchema: GenMessage<RequestRunnerInvitationResponse>;
+
+/**
+ * @generated from message lgtm.v1.ListRunnerInvitationsRequest
+ */
+export declare type ListRunnerInvitationsRequest = Message<"lgtm.v1.ListRunnerInvitationsRequest"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ListRunnerInvitationsRequest.
+ * Use `create(ListRunnerInvitationsRequestSchema)` to create a new message.
+ */
+export declare const ListRunnerInvitationsRequestSchema: GenMessage<ListRunnerInvitationsRequest>;
+
+/**
+ * @generated from message lgtm.v1.ListRunnerInvitationsResponse
+ */
+export declare type ListRunnerInvitationsResponse = Message<"lgtm.v1.ListRunnerInvitationsResponse"> & {
+  /**
+   * @generated from field: repeated lgtm.v1.RunnerInvitation invitations = 1;
+   */
+  invitations: RunnerInvitation[];
+};
+
+/**
+ * Describes the message lgtm.v1.ListRunnerInvitationsResponse.
+ * Use `create(ListRunnerInvitationsResponseSchema)` to create a new message.
+ */
+export declare const ListRunnerInvitationsResponseSchema: GenMessage<ListRunnerInvitationsResponse>;
+
+/**
+ * @generated from message lgtm.v1.ApproveRunnerInvitationRequest
+ */
+export declare type ApproveRunnerInvitationRequest = Message<"lgtm.v1.ApproveRunnerInvitationRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The name the owner gives the runner. Two runners cannot have the same name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * At least one role is on.
+   *
+   * @generated from field: bool runs_agents = 3;
+   */
+  runsAgents: boolean;
+
+  /**
+   * @generated from field: bool runs_tests = 4;
+   */
+  runsTests: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveRunnerInvitationRequest.
+ * Use `create(ApproveRunnerInvitationRequestSchema)` to create a new message.
+ */
+export declare const ApproveRunnerInvitationRequestSchema: GenMessage<ApproveRunnerInvitationRequest>;
+
+/**
+ * @generated from message lgtm.v1.ApproveRunnerInvitationResponse
+ */
+export declare type ApproveRunnerInvitationResponse = Message<"lgtm.v1.ApproveRunnerInvitationResponse"> & {
+  /**
+   * The text of a join token, as CreateRunnerTokenResponse.token.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * 15 minutes after the token was made.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * The address inside the token, which the runner dials.
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveRunnerInvitationResponse.
+ * Use `create(ApproveRunnerInvitationResponseSchema)` to create a new message.
+ */
+export declare const ApproveRunnerInvitationResponseSchema: GenMessage<ApproveRunnerInvitationResponse>;
+
+/**
+ * @generated from message lgtm.v1.CancelRunnerInvitationRequest
+ */
+export declare type CancelRunnerInvitationRequest = Message<"lgtm.v1.CancelRunnerInvitationRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lgtm.v1.CancelRunnerInvitationRequest.
+ * Use `create(CancelRunnerInvitationRequestSchema)` to create a new message.
+ */
+export declare const CancelRunnerInvitationRequestSchema: GenMessage<CancelRunnerInvitationRequest>;
+
+/**
+ * @generated from message lgtm.v1.CancelRunnerInvitationResponse
+ */
+export declare type CancelRunnerInvitationResponse = Message<"lgtm.v1.CancelRunnerInvitationResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.CancelRunnerInvitationResponse.
+ * Use `create(CancelRunnerInvitationResponseSchema)` to create a new message.
+ */
+export declare const CancelRunnerInvitationResponseSchema: GenMessage<CancelRunnerInvitationResponse>;
+
+/**
  * GetRunnerEnrollmentRequest asks for choices without opening a listener or issuing a token.
  *
  * @generated from message lgtm.v1.GetRunnerEnrollmentRequest
@@ -1117,6 +1346,37 @@ export enum RunnerState {
 export declare const RunnerStateSchema: GenEnum<RunnerState>;
 
 /**
+ * RunnerInvitationState is the standing of a request to add a computer.
+ *
+ * @generated from enum lgtm.v1.RunnerInvitationState
+ */
+export enum RunnerInvitationState {
+  /**
+   * @generated from enum value: RUNNER_INVITATION_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The owner has not decided, or approved it and the runner has not joined yet.
+   *
+   * @generated from enum value: RUNNER_INVITATION_STATE_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * The owner canceled it, or removed the machine that it added.
+   *
+   * @generated from enum value: RUNNER_INVITATION_STATE_CANCELED = 2;
+   */
+  CANCELED = 2,
+}
+
+/**
+ * Describes the enum lgtm.v1.RunnerInvitationState.
+ */
+export declare const RunnerInvitationStateSchema: GenEnum<RunnerInvitationState>;
+
+/**
  * RunnerService lists the runners of a server and lets the owner add and remove them.
  * Every call needs a session.
  *
@@ -1186,6 +1446,56 @@ export declare const RunnerService: GenService<{
     methodKind: "unary";
     input: typeof RevokeRunnerTokenRequestSchema;
     output: typeof RevokeRunnerTokenResponseSchema;
+  },
+  /**
+   * RequestRunnerInvitation asks to add the computer that the owner's desktop runs on. A computer has
+   * one open request at a time, and a repeated call returns it. A canceled request stays canceled:
+   * the call returns it, and only a call with `again` makes a new one. A computer that is a machine
+   * of this server already gets that machine's id and no request.
+   * A local server answers `failed_precondition`, because it accepts runners at an address that the
+   * owner confirms.
+   *
+   * @generated from rpc lgtm.v1.RunnerService.RequestRunnerInvitation
+   */
+  requestRunnerInvitation: {
+    methodKind: "unary";
+    input: typeof RequestRunnerInvitationRequestSchema;
+    output: typeof RequestRunnerInvitationResponseSchema;
+  },
+  /**
+   * ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+   * change of a request makes WatchRunners send its whole list again, so a page reads this then.
+   *
+   * @generated from rpc lgtm.v1.RunnerService.ListRunnerInvitations
+   */
+  listRunnerInvitations: {
+    methodKind: "unary";
+    input: typeof ListRunnerInvitationsRequestSchema;
+    output: typeof ListRunnerInvitationsResponseSchema;
+  },
+  /**
+   * ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
+   * approved under the name and with the roles of this call. A second call ends the earlier token.
+   * The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
+   * `invalid_argument`.
+   *
+   * @generated from rpc lgtm.v1.RunnerService.ApproveRunnerInvitation
+   */
+  approveRunnerInvitation: {
+    methodKind: "unary";
+    input: typeof ApproveRunnerInvitationRequestSchema;
+    output: typeof ApproveRunnerInvitationResponseSchema;
+  },
+  /**
+   * CancelRunnerInvitation ends an open request and its token. The canceled request stays in the
+   * list. A request whose runner has joined is refused with `failed_precondition`.
+   *
+   * @generated from rpc lgtm.v1.RunnerService.CancelRunnerInvitation
+   */
+  cancelRunnerInvitation: {
+    methodKind: "unary";
+    input: typeof CancelRunnerInvitationRequestSchema;
+    output: typeof CancelRunnerInvitationResponseSchema;
   },
   /**
    * ApproveRunner lets a runner that joined with a token start work, under the name the owner gives it.

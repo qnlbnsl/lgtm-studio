@@ -16,13 +16,14 @@ import (
 // `Lgtm-Join-Refusal`.
 type Refusal string
 
-// The five reasons of the link's contract.
+// The reasons of the link's contract.
 const (
 	RefusalUnknown        Refusal = "token_unknown"
 	RefusalExpired        Refusal = "token_expired"
 	RefusalRevoked        Refusal = "token_revoked"
 	RefusalUsed           Refusal = "token_used"
 	RefusalMachineRemoved Refusal = "machine_removed"
+	RefusalHostJoined     Refusal = "host_already_joined"
 )
 
 // The sentinels of the refusals. Each crosses the store unwrapped, and RefusalOf maps it back.
@@ -32,6 +33,7 @@ var (
 	ErrTokenRevoked    = store.NewDomainError("This join token was revoked.")
 	ErrTokenUsed       = store.NewDomainError("This join token was already used.")
 	ErrMachineRemoved  = store.NewDomainError("The machine that used this join token was removed.")
+	ErrHostJoined      = store.NewDomainError("This computer is already a machine of this server.")
 	ErrInvalidHostName = store.NewDomainError("The host name is not valid.")
 )
 
@@ -48,6 +50,8 @@ func RefusalOf(err error) (Refusal, bool) {
 		return RefusalUsed, true
 	case ErrMachineRemoved:
 		return RefusalMachineRemoved, true
+	case ErrHostJoined:
+		return RefusalHostJoined, true
 	default:
 		return "", false
 	}
@@ -59,6 +63,8 @@ type Redemption struct {
 	Secret    []byte
 	PublicKey []byte
 	HostName  string
+	// HostKey is the identity of the computer, or empty when it has none.
+	HostKey []byte
 }
 
 // Joined is the answer of a redemption.
@@ -118,11 +124,24 @@ FROM runner_join_tokens WHERE id = $1 FOR UPDATE`, in.TokenID).
 			return nil
 		}
 
+		if len(in.HostKey) != 0 {
+			if err := lockHost(ctx, tx, in.HostKey); err != nil {
+				return err
+			}
+			machine, serverRunner, err := hostMachine(ctx, tx, in.HostKey)
+			if err != nil {
+				return err
+			}
+			// Two machines of the owner may share a computer. The server's own runner never does.
+			if machine != "" && (serverRunner || hostsServer) {
+				return ErrHostJoined
+			}
+		}
 		if len(in.HostName) > 255 || !utf8.ValidString(in.HostName) || strings.ContainsRune(in.HostName, 0) {
 			return ErrInvalidHostName
 		}
 		machine, err := t.registry.CreateWaiting(ctx, tx, NewMachine{
-			PublicKey: in.PublicKey, HostName: in.HostName, TokenID: in.TokenID, HostsServer: hostsServer,
+			PublicKey: in.PublicKey, HostName: in.HostName, TokenID: in.TokenID, HostsServer: hostsServer, HostKey: in.HostKey,
 		})
 		if err != nil {
 			return err
@@ -133,6 +152,9 @@ WHERE id = $1`, in.TokenID, in.PublicKey, machine.ID); err != nil {
 			return err
 		}
 		if err := recordTokenChange(tx, in.TokenID); err != nil {
+			return err
+		}
+		if err := t.registry.admitInvited(ctx, tx, machine.ID, in.TokenID); err != nil {
 			return err
 		}
 		joined = Joined{MachineID: machine.ID}

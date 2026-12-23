@@ -2,7 +2,10 @@
 
 package sysinfo
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // ReadFacts is not supported on this operating system.
 func ReadFacts(runnerVersion string) (Facts, error) {
@@ -13,3 +16,5 @@ func ReadFacts(runnerVersion string) (Facts, error) {
 func ReadLoad() (Load, error) {
 	return Load{}, errors.ErrUnsupported
 }
+
+func machineIdentifier(context.Context) string { return "" }

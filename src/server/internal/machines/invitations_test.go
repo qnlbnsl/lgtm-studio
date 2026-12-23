@@ -1,0 +1,253 @@
+package machines_test
+
+import (
+	"sync"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+)
+
+type inviteEnv struct {
+	*tokEnv
+	service *machines.Service
+}
+
+func newInviteEnv(t *testing.T) *inviteEnv {
+	t.Helper()
+	e := newTokEnv(t, loopbackURL)
+	return &inviteEnv{tokEnv: e, service: machines.NewService(e.s, nil, e.reg, e.tokens)}
+}
+
+func (e *inviteEnv) request(t *testing.T, host []byte, again bool) *lgtmv1.RequestRunnerInvitationResponse {
+	t.Helper()
+	reply, err := e.service.RequestRunnerInvitation(t.Context(), connect.NewRequest(&lgtmv1.RequestRunnerInvitationRequest{
+		HostName: "desk", HostKey: host, Again: again,
+	}))
+	if err != nil {
+		t.Fatalf("RequestRunnerInvitation failed: %v", err)
+	}
+	return reply.Msg
+}
+
+func (e *inviteEnv) approve(t *testing.T, id, name string) (string, error) {
+	t.Helper()
+	reply, err := e.service.ApproveRunnerInvitation(t.Context(), connect.NewRequest(&lgtmv1.ApproveRunnerInvitationRequest{
+		Id: id, Name: name, RunsAgents: true, RunsTests: true,
+	}))
+	if err != nil {
+		return "", err
+	}
+	return reply.Msg.GetToken(), nil
+}
+
+func (e *inviteEnv) cancel(t *testing.T, id string) error {
+	t.Helper()
+	_, err := e.service.CancelRunnerInvitation(t.Context(), connect.NewRequest(&lgtmv1.CancelRunnerInvitationRequest{Id: id}))
+	return err
+}
+
+func (e *inviteEnv) list(t *testing.T) []*lgtmv1.RunnerInvitation {
+	t.Helper()
+	reply, err := e.service.ListRunnerInvitations(t.Context(), connect.NewRequest(&lgtmv1.ListRunnerInvitationsRequest{}))
+	if err != nil {
+		t.Fatalf("ListRunnerInvitations failed: %v", err)
+	}
+	return reply.Msg.GetInvitations()
+}
+
+// join uses a token on a computer with an identity.
+func (e *inviteEnv) join(t *testing.T, text string, key, host []byte) (machines.Joined, error) {
+	t.Helper()
+	msg, err := machines.DecodeToken(text)
+	if err != nil {
+		t.Fatalf("the token text does not decode: %v", err)
+	}
+	return e.tokens.Redeem(t.Context(), machines.Redemption{
+		TokenID: msg.GetTokenId(), Secret: msg.GetSecret(), PublicKey: key, HostName: "desk", HostKey: host,
+	})
+}
+
+func TestApprovedInvitationJoinsAsAnApprovedMachine(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	first := e.request(t, keyOf(1), false).GetInvitation()
+	if again := e.request(t, keyOf(1), true).GetInvitation(); again.GetId() != first.GetId() {
+		t.Error("an open request was made twice")
+	}
+	early, err := e.approve(t, first.GetId(), "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := e.approve(t, first.GetId(), "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.join(t, early, keyOf(9), keyOf(1))
+	requireRefusal(t, "the token of the earlier approval", err, machines.RefusalRevoked)
+	joined, err := e.join(t, token, keyOf(9), keyOf(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := e.reg.Get(t.Context(), e.obs, joined.MachineID)
+	if err != nil || machine.Approval != machines.ApprovalApproved || machine.Name != "Desk" || !machine.RunsAgents || !machine.RunsTests {
+		t.Errorf("the machine is %+v with %v, want an approved Desk with both roles", machine, err)
+	}
+	if got := e.request(t, keyOf(1), true); got.GetRunnerId() != joined.MachineID || got.GetInvitation() != nil {
+		t.Errorf("a request of a joined computer answers %v, want its machine", got)
+	}
+	if err := e.cancel(t, first.GetId()); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("canceling a joined request gives %v", err)
+	}
+	if n := len(e.list(t)); n != 0 {
+		t.Errorf("%d requests are listed after the join, want none", n)
+	}
+}
+
+func TestCanceledInvitationStaysCanceledUntilAskedAgain(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	id := e.request(t, keyOf(1), false).GetInvitation().GetId()
+	token, err := e.approve(t, id, "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := e.cancel(t, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = e.join(t, token, keyOf(9), keyOf(1))
+	requireRefusal(t, "a canceled request", err, machines.RefusalRevoked)
+	if _, err := e.approve(t, id, "Desk"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("approving a canceled request gives %v", err)
+	}
+	// A restart of the desktop asks without `again`.
+	kept := e.request(t, keyOf(1), false).GetInvitation()
+	if kept.GetId() != id || kept.GetState() != lgtmv1.RunnerInvitationState_RUNNER_INVITATION_STATE_CANCELED || kept.GetCanceledAt() == nil {
+		t.Errorf("the request after a restart is %v, want the canceled one", kept)
+	}
+	if listed := e.list(t); len(listed) != 1 || listed[0].GetId() != id {
+		t.Errorf("the list holds %v, want the canceled request", listed)
+	}
+	next := e.request(t, keyOf(1), true).GetInvitation()
+	if next.GetId() == id || next.GetState() != lgtmv1.RunnerInvitationState_RUNNER_INVITATION_STATE_OPEN {
+		t.Errorf("asking again gives %v, want a new open request", next)
+	}
+	if listed := e.list(t); len(listed) != 1 || listed[0].GetId() != next.GetId() {
+		t.Errorf("the list holds %v, want the new request alone", listed)
+	}
+}
+
+func TestRemovedMachineIsNotRequestedAgainByItself(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	token, err := e.approve(t, e.request(t, keyOf(1), false).GetInvitation().GetId(), "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := e.join(t, token, keyOf(9), keyOf(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.service.RemoveRunner(t.Context(), connect.NewRequest(&lgtmv1.RemoveRunnerRequest{Id: joined.MachineID})); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.request(t, keyOf(1), false).GetInvitation(); got.GetState() != lgtmv1.RunnerInvitationState_RUNNER_INVITATION_STATE_CANCELED {
+		t.Errorf("the request after the removal is %v, want a canceled one", got)
+	}
+}
+
+func TestInvitationRefusesATakenNameAndKeepsTheToken(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	token, err := e.approve(t, e.request(t, keyOf(1), false).GetInvitation().GetId(), "Desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.join(t, token, keyOf(9), keyOf(1)); err != nil {
+		t.Fatal(err)
+	}
+	before := e.tokenCount(t)
+	if _, err := e.approve(t, e.request(t, keyOf(2), false).GetInvitation().GetId(), "desk"); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Errorf("a taken name gives %v", err)
+	}
+	if after := e.tokenCount(t); after != before {
+		t.Errorf("the refused approval left %d tokens, want %d", after, before)
+	}
+}
+
+// The server's own runner and another runner never share a computer, whichever joins first.
+func TestServerComputerJoinsOnce(t *testing.T) {
+	t.Parallel()
+	for name, own := range map[string][2]bool{"own runner first": {true, false}, "own runner second": {false, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newInviteEnv(t)
+			first, _ := e.create(t, machines.TokenOptions{HostsServer: own[0]})
+			second, _ := e.create(t, machines.TokenOptions{HostsServer: own[1]})
+			if _, err := e.join(t, first.Text, keyOf(8), keyOf(1)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := e.join(t, second.Text, keyOf(9), keyOf(1))
+			requireRefusal(t, "a second runner on the server's computer", err, machines.RefusalHostJoined)
+			if _, err := e.join(t, second.Text, keyOf(9), keyOf(2)); err != nil {
+				t.Errorf("another computer cannot use the same token: %v", err)
+			}
+		})
+	}
+	t.Run("two ordinary runners", func(t *testing.T) {
+		t.Parallel()
+		e := newInviteEnv(t)
+		for i := range byte(2) {
+			token, _ := e.create(t, machines.TokenOptions{})
+			if _, err := e.join(t, token.Text, keyOf(8+i), keyOf(1)); err != nil {
+				t.Errorf("runner %d on one computer: %v", i, err)
+			}
+		}
+	})
+}
+
+func TestSimultaneousJoinsOfTheServerComputerAdmitOne(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	for round := range byte(10) {
+		host := keyOf(100 + round)
+		var wait sync.WaitGroup
+		results := make([]error, 2)
+		for i := range results {
+			token, _ := e.create(t, machines.TokenOptions{HostsServer: i == 0})
+			wait.Go(func() { _, results[i] = e.join(t, token.Text, keyOf(2*round+byte(i)+1), host) })
+		}
+		wait.Wait()
+		joined := 0
+		for _, err := range results {
+			if err == nil {
+				joined++
+			} else {
+				requireRefusal(t, "the later join", err, machines.RefusalHostJoined)
+			}
+		}
+		if joined != 1 {
+			t.Fatalf("round %d admitted %d runners, want 1", round, joined)
+		}
+	}
+}
+
+func TestSimultaneousRequestsOfOneComputerMakeOne(t *testing.T) {
+	t.Parallel()
+	e := newInviteEnv(t)
+	ids := make([]string, 8)
+	var wait sync.WaitGroup
+	for i := range ids {
+		wait.Go(func() { ids[i] = e.request(t, keyOf(1), true).GetInvitation().GetId() })
+	}
+	wait.Wait()
+	for _, id := range ids {
+		if id == "" || id != ids[0] {
+			t.Fatalf("the requests are %v, want one", ids)
+		}
+	}
+}

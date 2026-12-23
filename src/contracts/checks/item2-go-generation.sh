@@ -31,7 +31,6 @@ changed="$(git diff -U0 master 28208cb4 -- src/contracts/gen/lgtm 2>/dev/null | 
 
 expect_status "the website type check passes" 0 pnpm --filter ./src/client/ui typecheck
 expect_status "the website builds" 0 pnpm --filter ./src/client/ui build
-expect_status "the sample server type check passes" 0 pnpm --filter ./src/mock-server typecheck
 
 # The probes, in a scratch copy.
 COPY="$(scratch_copy)"

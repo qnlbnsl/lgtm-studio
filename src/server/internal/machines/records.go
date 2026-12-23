@@ -26,7 +26,7 @@ func (s *Service) CreateRunnerToken(ctx context.Context, req *connect.Request[lg
 	if _, present := req.Header()[http.CanonicalHeaderKey(store.RequestKeyHeader)]; present {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("This call does not accept a request key."))
 	}
-	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost)
+	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost, nil)
 	if err != nil {
 		return nil, recordError(err)
 	}
@@ -294,11 +294,11 @@ func (s *Service) writeRecordChange(ctx context.Context, req store.Request, chan
 
 func recordError(err error) error {
 	switch err {
-	case ErrNoMachine:
+	case ErrNoMachine, errNoInvitation:
 		return connect.NewError(connect.CodeNotFound, err)
 	case ErrNameTaken, store.ErrRequestKeyConflict:
 		return connect.NewError(connect.CodeAlreadyExists, err)
-	case ErrNotWaiting, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
+	case ErrNotWaiting, errInvitationEnded, errInvitationJoined, errRenameWaiting, errNotOnline, errNotConnected, store.ErrRequestFingerprintUnavailable,
 		errHoldsAgentWork:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:

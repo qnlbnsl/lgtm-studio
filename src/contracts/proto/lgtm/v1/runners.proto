@@ -38,6 +38,24 @@ service RunnerService {
   // RevokeRunnerToken ends a token. A runner that used the token and still waits for approval is
   // removed with it. A runner that was approved keeps working.
   rpc RevokeRunnerToken(RevokeRunnerTokenRequest) returns (RevokeRunnerTokenResponse);
+  // RequestRunnerInvitation asks to add the computer that the owner's desktop runs on. A computer has
+  // one open request at a time, and a repeated call returns it. A canceled request stays canceled:
+  // the call returns it, and only a call with `again` makes a new one. A computer that is a machine
+  // of this server already gets that machine's id and no request.
+  // A local server answers `failed_precondition`, because it accepts runners at an address that the
+  // owner confirms.
+  rpc RequestRunnerInvitation(RequestRunnerInvitationRequest) returns (RequestRunnerInvitationResponse);
+  // ListRunnerInvitations returns the latest request of each computer that is open or canceled. A
+  // change of a request makes WatchRunners send its whole list again, so a page reads this then.
+  rpc ListRunnerInvitations(ListRunnerInvitationsRequest) returns (ListRunnerInvitationsResponse);
+  // ApproveRunnerInvitation answers an open request with a token. The runner that joins with it is
+  // approved under the name and with the roles of this call. A second call ends the earlier token.
+  // The reply holds a secret, so a call that carries `Lgtm-Request-Key` is refused with
+  // `invalid_argument`.
+  rpc ApproveRunnerInvitation(ApproveRunnerInvitationRequest) returns (ApproveRunnerInvitationResponse);
+  // CancelRunnerInvitation ends an open request and its token. The canceled request stays in the
+  // list. A request whose runner has joined is refused with `failed_precondition`.
+  rpc CancelRunnerInvitation(CancelRunnerInvitationRequest) returns (CancelRunnerInvitationResponse);
   // ApproveRunner lets a runner that joined with a token start work, under the name the owner gives it.
   rpc ApproveRunner(ApproveRunnerRequest) returns (ApproveRunnerResponse);
   // RenameRunner gives a runner another name.
@@ -236,6 +254,74 @@ message WatchRunnersResponse {
 message RunnerList {
   repeated Runner runners = 1;
 }
+
+// RunnerInvitationState is the standing of a request to add a computer.
+enum RunnerInvitationState {
+  RUNNER_INVITATION_STATE_UNSPECIFIED = 0;
+  // The owner has not decided, or approved it and the runner has not joined yet.
+  RUNNER_INVITATION_STATE_OPEN = 1;
+  // The owner canceled it, or removed the machine that it added.
+  RUNNER_INVITATION_STATE_CANCELED = 2;
+}
+
+// RunnerInvitation is a request to add the computer that the owner's desktop runs on.
+message RunnerInvitation {
+  string id = 1;
+  // The host name of the computer.
+  string host_name = 2;
+  // The identity of the computer. See lgtm.link.v1.JoinRequest.host_key.
+  bytes host_key = 3;
+  RunnerInvitationState state = 4;
+  google.protobuf.Timestamp requested_at = 5;
+  // When it was canceled. Absent while it is open.
+  google.protobuf.Timestamp canceled_at = 6;
+}
+
+message RequestRunnerInvitationRequest {
+  // The host name of the computer, at most 255 bytes.
+  string host_name = 1;
+  // The identity of the computer, 32 bytes. See lgtm.link.v1.JoinRequest.host_key.
+  bytes host_key = 2;
+  // True when the owner asks again after a canceled request.
+  bool again = 3;
+}
+
+message RequestRunnerInvitationResponse {
+  // The latest request of the computer. Absent when runner_id is set.
+  RunnerInvitation invitation = 1;
+  // The machine that this computer is already.
+  string runner_id = 2;
+}
+
+message ListRunnerInvitationsRequest {}
+
+message ListRunnerInvitationsResponse {
+  repeated RunnerInvitation invitations = 1;
+}
+
+message ApproveRunnerInvitationRequest {
+  string id = 1;
+  // The name the owner gives the runner. Two runners cannot have the same name.
+  string name = 2;
+  // At least one role is on.
+  bool runs_agents = 3;
+  bool runs_tests = 4;
+}
+
+message ApproveRunnerInvitationResponse {
+  // The text of a join token, as CreateRunnerTokenResponse.token.
+  string token = 1;
+  // 15 minutes after the token was made.
+  google.protobuf.Timestamp expires_at = 2;
+  // The address inside the token, which the runner dials.
+  string address = 3;
+}
+
+message CancelRunnerInvitationRequest {
+  string id = 1;
+}
+
+message CancelRunnerInvitationResponse {}
 
 // GetRunnerEnrollmentRequest asks for choices without opening a listener or issuing a token.
 message GetRunnerEnrollmentRequest {}

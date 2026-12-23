@@ -29,6 +29,7 @@ func (s *Service) Join(ctx context.Context, req *connect.Request[linkv1.JoinRequ
 		Secret:    req.Msg.GetTokenSecret(),
 		PublicKey: req.Msg.GetMachinePublicKey(),
 		HostName:  req.Msg.GetHostName(),
+		HostKey:   req.Msg.GetHostKey(),
 	})
 	if err == machines.ErrInvalidHostName {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidLinkMessage)

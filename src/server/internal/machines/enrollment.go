@@ -15,6 +15,7 @@ import (
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // WithEnrollment adds installer metadata and, only on a local server, a runner listener.
@@ -86,12 +87,12 @@ var errConfirmAddress = errors.New("Select and confirm an available address for 
 
 // createInvitation checks the same server-owned address that will be encoded in the
 // invitation. A caller cannot supply an arbitrary download host or a different proxy path.
-func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameHost bool) (NewToken, error) {
+func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameHost bool, with func(context.Context, *store.Tx, string) error) (NewToken, error) {
 	if sameHost {
 		if s.access != nil || confirmed == nil || *confirmed == "" || *confirmed != s.tokens.hostAddress() {
 			return NewToken{}, errConfirmAddress
 		}
-		return s.tokens.issue(ctx, *confirmed, false, nil)
+		return s.tokens.issue(ctx, *confirmed, false, nil, with)
 	}
 	if s.access != nil {
 		s.access.mu.Lock()
@@ -100,7 +101,7 @@ func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameH
 			s.access.leaf == nil || !strings.HasPrefix(*confirmed, "https://") || !slices.Contains(s.access.addresses(), *confirmed) {
 			return NewToken{}, errConfirmAddress
 		}
-		return s.tokens.issue(ctx, *confirmed, false, runnerPin(s.access.leaf))
+		return s.tokens.issue(ctx, *confirmed, false, runnerPin(s.access.leaf), with)
 	}
 	page, _ := api.PlainPageOrigin(ctx)
 	address, err := s.tokens.joinAddress(ctx, page)
@@ -111,7 +112,7 @@ func (s *Service) createInvitation(ctx context.Context, confirmed *string, sameH
 	if confirmed != nil && (*confirmed != address || !remoteAddress(address)) {
 		return NewToken{}, errConfirmAddress
 	}
-	return s.tokens.issue(ctx, address, false, nil)
+	return s.tokens.issue(ctx, address, false, nil, with)
 }
 
 var (

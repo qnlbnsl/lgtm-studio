@@ -77,10 +77,11 @@ func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
 	if err != nil {
 		return NewToken{}, err
 	}
-	return t.issue(ctx, address, o.HostsServer, nil)
+	return t.issue(ctx, address, o.HostsServer, nil, nil)
 }
 
-func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool, pin []byte) (NewToken, error) {
+// issue makes one token. The function with runs in the same write, and its error keeps the token out.
+func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool, pin []byte, with func(context.Context, *store.Tx, string) error) (NewToken, error) {
 	if len(t.issuer.ServerKey) != ed25519.PublicKeySize {
 		return NewToken{}, errInvalidServerKey
 	}
@@ -110,6 +111,11 @@ SELECT $1, $2, at, at + interval '15 minutes', $3 FROM sampled
 RETURNING expires_at`, id, verifier[:], hostsServer).Scan(&expiresAt)
 		if err != nil {
 			return err
+		}
+		if with != nil {
+			if err := with(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		return recordTokenChange(tx, id)
 	})

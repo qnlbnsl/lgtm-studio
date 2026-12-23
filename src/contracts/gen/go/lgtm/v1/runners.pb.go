@@ -245,6 +245,58 @@ func (RunnerState) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{3}
 }
 
+// RunnerInvitationState is the standing of a request to add a computer.
+type RunnerInvitationState int32
+
+const (
+	RunnerInvitationState_RUNNER_INVITATION_STATE_UNSPECIFIED RunnerInvitationState = 0
+	// The owner has not decided, or approved it and the runner has not joined yet.
+	RunnerInvitationState_RUNNER_INVITATION_STATE_OPEN RunnerInvitationState = 1
+	// The owner canceled it, or removed the machine that it added.
+	RunnerInvitationState_RUNNER_INVITATION_STATE_CANCELED RunnerInvitationState = 2
+)
+
+// Enum value maps for RunnerInvitationState.
+var (
+	RunnerInvitationState_name = map[int32]string{
+		0: "RUNNER_INVITATION_STATE_UNSPECIFIED",
+		1: "RUNNER_INVITATION_STATE_OPEN",
+		2: "RUNNER_INVITATION_STATE_CANCELED",
+	}
+	RunnerInvitationState_value = map[string]int32{
+		"RUNNER_INVITATION_STATE_UNSPECIFIED": 0,
+		"RUNNER_INVITATION_STATE_OPEN":        1,
+		"RUNNER_INVITATION_STATE_CANCELED":    2,
+	}
+)
+
+func (x RunnerInvitationState) Enum() *RunnerInvitationState {
+	p := new(RunnerInvitationState)
+	*p = x
+	return p
+}
+
+func (x RunnerInvitationState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunnerInvitationState) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_runners_proto_enumTypes[4].Descriptor()
+}
+
+func (RunnerInvitationState) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_runners_proto_enumTypes[4]
+}
+
+func (x RunnerInvitationState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunnerInvitationState.Descriptor instead.
+func (RunnerInvitationState) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{4}
+}
+
 type Runner struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1023,6 +1075,504 @@ func (x *RunnerList) GetRunners() []*Runner {
 	return nil
 }
 
+// RunnerInvitation is a request to add the computer that the owner's desktop runs on.
+type RunnerInvitation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The host name of the computer.
+	HostName string `protobuf:"bytes,2,opt,name=host_name,json=hostName,proto3" json:"host_name,omitempty"`
+	// The identity of the computer. See lgtm.link.v1.JoinRequest.host_key.
+	HostKey     []byte                 `protobuf:"bytes,3,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
+	State       RunnerInvitationState  `protobuf:"varint,4,opt,name=state,proto3,enum=lgtm.v1.RunnerInvitationState" json:"state,omitempty"`
+	RequestedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	// When it was canceled. Absent while it is open.
+	CanceledAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=canceled_at,json=canceledAt,proto3" json:"canceled_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunnerInvitation) Reset() {
+	*x = RunnerInvitation{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunnerInvitation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunnerInvitation) ProtoMessage() {}
+
+func (x *RunnerInvitation) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunnerInvitation.ProtoReflect.Descriptor instead.
+func (*RunnerInvitation) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RunnerInvitation) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RunnerInvitation) GetHostName() string {
+	if x != nil {
+		return x.HostName
+	}
+	return ""
+}
+
+func (x *RunnerInvitation) GetHostKey() []byte {
+	if x != nil {
+		return x.HostKey
+	}
+	return nil
+}
+
+func (x *RunnerInvitation) GetState() RunnerInvitationState {
+	if x != nil {
+		return x.State
+	}
+	return RunnerInvitationState_RUNNER_INVITATION_STATE_UNSPECIFIED
+}
+
+func (x *RunnerInvitation) GetRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RequestedAt
+	}
+	return nil
+}
+
+func (x *RunnerInvitation) GetCanceledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CanceledAt
+	}
+	return nil
+}
+
+type RequestRunnerInvitationRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The host name of the computer, at most 255 bytes.
+	HostName string `protobuf:"bytes,1,opt,name=host_name,json=hostName,proto3" json:"host_name,omitempty"`
+	// The identity of the computer, 32 bytes. See lgtm.link.v1.JoinRequest.host_key.
+	HostKey []byte `protobuf:"bytes,2,opt,name=host_key,json=hostKey,proto3" json:"host_key,omitempty"`
+	// True when the owner asks again after a canceled request.
+	Again         bool `protobuf:"varint,3,opt,name=again,proto3" json:"again,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RequestRunnerInvitationRequest) Reset() {
+	*x = RequestRunnerInvitationRequest{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RequestRunnerInvitationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RequestRunnerInvitationRequest) ProtoMessage() {}
+
+func (x *RequestRunnerInvitationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RequestRunnerInvitationRequest.ProtoReflect.Descriptor instead.
+func (*RequestRunnerInvitationRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RequestRunnerInvitationRequest) GetHostName() string {
+	if x != nil {
+		return x.HostName
+	}
+	return ""
+}
+
+func (x *RequestRunnerInvitationRequest) GetHostKey() []byte {
+	if x != nil {
+		return x.HostKey
+	}
+	return nil
+}
+
+func (x *RequestRunnerInvitationRequest) GetAgain() bool {
+	if x != nil {
+		return x.Again
+	}
+	return false
+}
+
+type RequestRunnerInvitationResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The latest request of the computer. Absent when runner_id is set.
+	Invitation *RunnerInvitation `protobuf:"bytes,1,opt,name=invitation,proto3" json:"invitation,omitempty"`
+	// The machine that this computer is already.
+	RunnerId      string `protobuf:"bytes,2,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RequestRunnerInvitationResponse) Reset() {
+	*x = RequestRunnerInvitationResponse{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RequestRunnerInvitationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RequestRunnerInvitationResponse) ProtoMessage() {}
+
+func (x *RequestRunnerInvitationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RequestRunnerInvitationResponse.ProtoReflect.Descriptor instead.
+func (*RequestRunnerInvitationResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *RequestRunnerInvitationResponse) GetInvitation() *RunnerInvitation {
+	if x != nil {
+		return x.Invitation
+	}
+	return nil
+}
+
+func (x *RequestRunnerInvitationResponse) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+type ListRunnerInvitationsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunnerInvitationsRequest) Reset() {
+	*x = ListRunnerInvitationsRequest{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunnerInvitationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunnerInvitationsRequest) ProtoMessage() {}
+
+func (x *ListRunnerInvitationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunnerInvitationsRequest.ProtoReflect.Descriptor instead.
+func (*ListRunnerInvitationsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{11}
+}
+
+type ListRunnerInvitationsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Invitations   []*RunnerInvitation    `protobuf:"bytes,1,rep,name=invitations,proto3" json:"invitations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunnerInvitationsResponse) Reset() {
+	*x = ListRunnerInvitationsResponse{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunnerInvitationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunnerInvitationsResponse) ProtoMessage() {}
+
+func (x *ListRunnerInvitationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunnerInvitationsResponse.ProtoReflect.Descriptor instead.
+func (*ListRunnerInvitationsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListRunnerInvitationsResponse) GetInvitations() []*RunnerInvitation {
+	if x != nil {
+		return x.Invitations
+	}
+	return nil
+}
+
+type ApproveRunnerInvitationRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The name the owner gives the runner. Two runners cannot have the same name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// At least one role is on.
+	RunsAgents    bool `protobuf:"varint,3,opt,name=runs_agents,json=runsAgents,proto3" json:"runs_agents,omitempty"`
+	RunsTests     bool `protobuf:"varint,4,opt,name=runs_tests,json=runsTests,proto3" json:"runs_tests,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveRunnerInvitationRequest) Reset() {
+	*x = ApproveRunnerInvitationRequest{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveRunnerInvitationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveRunnerInvitationRequest) ProtoMessage() {}
+
+func (x *ApproveRunnerInvitationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveRunnerInvitationRequest.ProtoReflect.Descriptor instead.
+func (*ApproveRunnerInvitationRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ApproveRunnerInvitationRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ApproveRunnerInvitationRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ApproveRunnerInvitationRequest) GetRunsAgents() bool {
+	if x != nil {
+		return x.RunsAgents
+	}
+	return false
+}
+
+func (x *ApproveRunnerInvitationRequest) GetRunsTests() bool {
+	if x != nil {
+		return x.RunsTests
+	}
+	return false
+}
+
+type ApproveRunnerInvitationResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The text of a join token, as CreateRunnerTokenResponse.token.
+	Token string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	// 15 minutes after the token was made.
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// The address inside the token, which the runner dials.
+	Address       string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveRunnerInvitationResponse) Reset() {
+	*x = ApproveRunnerInvitationResponse{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveRunnerInvitationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveRunnerInvitationResponse) ProtoMessage() {}
+
+func (x *ApproveRunnerInvitationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveRunnerInvitationResponse.ProtoReflect.Descriptor instead.
+func (*ApproveRunnerInvitationResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ApproveRunnerInvitationResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *ApproveRunnerInvitationResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *ApproveRunnerInvitationResponse) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+type CancelRunnerInvitationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelRunnerInvitationRequest) Reset() {
+	*x = CancelRunnerInvitationRequest{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunnerInvitationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunnerInvitationRequest) ProtoMessage() {}
+
+func (x *CancelRunnerInvitationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunnerInvitationRequest.ProtoReflect.Descriptor instead.
+func (*CancelRunnerInvitationRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CancelRunnerInvitationRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type CancelRunnerInvitationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelRunnerInvitationResponse) Reset() {
+	*x = CancelRunnerInvitationResponse{}
+	mi := &file_lgtm_v1_runners_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelRunnerInvitationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelRunnerInvitationResponse) ProtoMessage() {}
+
+func (x *CancelRunnerInvitationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_runners_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelRunnerInvitationResponse.ProtoReflect.Descriptor instead.
+func (*CancelRunnerInvitationResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{16}
+}
+
 // GetRunnerEnrollmentRequest asks for choices without opening a listener or issuing a token.
 type GetRunnerEnrollmentRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1032,7 +1582,7 @@ type GetRunnerEnrollmentRequest struct {
 
 func (x *GetRunnerEnrollmentRequest) Reset() {
 	*x = GetRunnerEnrollmentRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[8]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1594,7 @@ func (x *GetRunnerEnrollmentRequest) String() string {
 func (*GetRunnerEnrollmentRequest) ProtoMessage() {}
 
 func (x *GetRunnerEnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[8]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1607,7 @@ func (x *GetRunnerEnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunnerEnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*GetRunnerEnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{17}
 }
 
 // GetRunnerEnrollmentResponse describes this server and the installer it can supply.
@@ -1085,7 +1635,7 @@ type GetRunnerEnrollmentResponse struct {
 
 func (x *GetRunnerEnrollmentResponse) Reset() {
 	*x = GetRunnerEnrollmentResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[9]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1097,7 +1647,7 @@ func (x *GetRunnerEnrollmentResponse) String() string {
 func (*GetRunnerEnrollmentResponse) ProtoMessage() {}
 
 func (x *GetRunnerEnrollmentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[9]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1110,7 +1660,7 @@ func (x *GetRunnerEnrollmentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunnerEnrollmentResponse.ProtoReflect.Descriptor instead.
 func (*GetRunnerEnrollmentResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetRunnerEnrollmentResponse) GetLocal() bool {
@@ -1180,7 +1730,7 @@ type SetRunnerAccessRequest struct {
 
 func (x *SetRunnerAccessRequest) Reset() {
 	*x = SetRunnerAccessRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[10]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1742,7 @@ func (x *SetRunnerAccessRequest) String() string {
 func (*SetRunnerAccessRequest) ProtoMessage() {}
 
 func (x *SetRunnerAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[10]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1755,7 @@ func (x *SetRunnerAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerAccessRequest.ProtoReflect.Descriptor instead.
 func (*SetRunnerAccessRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SetRunnerAccessRequest) GetAddress() string {
@@ -1224,7 +1774,7 @@ type SetRunnerAccessResponse struct {
 
 func (x *SetRunnerAccessResponse) Reset() {
 	*x = SetRunnerAccessResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[11]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1236,7 +1786,7 @@ func (x *SetRunnerAccessResponse) String() string {
 func (*SetRunnerAccessResponse) ProtoMessage() {}
 
 func (x *SetRunnerAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[11]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1249,7 +1799,7 @@ func (x *SetRunnerAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerAccessResponse.ProtoReflect.Descriptor instead.
 func (*SetRunnerAccessResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{20}
 }
 
 // CreateRunnerTokenRequest confirms exactly where the runner will connect.
@@ -1265,7 +1815,7 @@ type CreateRunnerTokenRequest struct {
 
 func (x *CreateRunnerTokenRequest) Reset() {
 	*x = CreateRunnerTokenRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[12]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1277,7 +1827,7 @@ func (x *CreateRunnerTokenRequest) String() string {
 func (*CreateRunnerTokenRequest) ProtoMessage() {}
 
 func (x *CreateRunnerTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[12]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1290,7 +1840,7 @@ func (x *CreateRunnerTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunnerTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunnerTokenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateRunnerTokenRequest) GetConfirmedAddress() string {
@@ -1325,7 +1875,7 @@ type CreateRunnerTokenResponse struct {
 
 func (x *CreateRunnerTokenResponse) Reset() {
 	*x = CreateRunnerTokenResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[13]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1337,7 +1887,7 @@ func (x *CreateRunnerTokenResponse) String() string {
 func (*CreateRunnerTokenResponse) ProtoMessage() {}
 
 func (x *CreateRunnerTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[13]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1350,7 +1900,7 @@ func (x *CreateRunnerTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunnerTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateRunnerTokenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CreateRunnerTokenResponse) GetTokenId() string {
@@ -1390,7 +1940,7 @@ type RevokeRunnerTokenRequest struct {
 
 func (x *RevokeRunnerTokenRequest) Reset() {
 	*x = RevokeRunnerTokenRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[14]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1402,7 +1952,7 @@ func (x *RevokeRunnerTokenRequest) String() string {
 func (*RevokeRunnerTokenRequest) ProtoMessage() {}
 
 func (x *RevokeRunnerTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[14]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1415,7 +1965,7 @@ func (x *RevokeRunnerTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRunnerTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeRunnerTokenRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RevokeRunnerTokenRequest) GetTokenId() string {
@@ -1433,7 +1983,7 @@ type RevokeRunnerTokenResponse struct {
 
 func (x *RevokeRunnerTokenResponse) Reset() {
 	*x = RevokeRunnerTokenResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[15]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1445,7 +1995,7 @@ func (x *RevokeRunnerTokenResponse) String() string {
 func (*RevokeRunnerTokenResponse) ProtoMessage() {}
 
 func (x *RevokeRunnerTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[15]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1458,7 +2008,7 @@ func (x *RevokeRunnerTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRunnerTokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeRunnerTokenResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{24}
 }
 
 type ApproveRunnerRequest struct {
@@ -1476,7 +2026,7 @@ type ApproveRunnerRequest struct {
 
 func (x *ApproveRunnerRequest) Reset() {
 	*x = ApproveRunnerRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[16]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +2038,7 @@ func (x *ApproveRunnerRequest) String() string {
 func (*ApproveRunnerRequest) ProtoMessage() {}
 
 func (x *ApproveRunnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[16]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +2051,7 @@ func (x *ApproveRunnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRunnerRequest.ProtoReflect.Descriptor instead.
 func (*ApproveRunnerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ApproveRunnerRequest) GetId() string {
@@ -1541,7 +2091,7 @@ type ApproveRunnerResponse struct {
 
 func (x *ApproveRunnerResponse) Reset() {
 	*x = ApproveRunnerResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[17]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1553,7 +2103,7 @@ func (x *ApproveRunnerResponse) String() string {
 func (*ApproveRunnerResponse) ProtoMessage() {}
 
 func (x *ApproveRunnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[17]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1566,7 +2116,7 @@ func (x *ApproveRunnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRunnerResponse.ProtoReflect.Descriptor instead.
 func (*ApproveRunnerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ApproveRunnerResponse) GetRunner() *Runner {
@@ -1587,7 +2137,7 @@ type RenameRunnerRequest struct {
 
 func (x *RenameRunnerRequest) Reset() {
 	*x = RenameRunnerRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[18]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1599,7 +2149,7 @@ func (x *RenameRunnerRequest) String() string {
 func (*RenameRunnerRequest) ProtoMessage() {}
 
 func (x *RenameRunnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[18]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1612,7 +2162,7 @@ func (x *RenameRunnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameRunnerRequest.ProtoReflect.Descriptor instead.
 func (*RenameRunnerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RenameRunnerRequest) GetId() string {
@@ -1637,7 +2187,7 @@ type RenameRunnerResponse struct {
 
 func (x *RenameRunnerResponse) Reset() {
 	*x = RenameRunnerResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[19]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1649,7 +2199,7 @@ func (x *RenameRunnerResponse) String() string {
 func (*RenameRunnerResponse) ProtoMessage() {}
 
 func (x *RenameRunnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[19]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1662,7 +2212,7 @@ func (x *RenameRunnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameRunnerResponse.ProtoReflect.Descriptor instead.
 func (*RenameRunnerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{28}
 }
 
 type ScanRunnerHarnessesRequest struct {
@@ -1674,7 +2224,7 @@ type ScanRunnerHarnessesRequest struct {
 
 func (x *ScanRunnerHarnessesRequest) Reset() {
 	*x = ScanRunnerHarnessesRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[20]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1686,7 +2236,7 @@ func (x *ScanRunnerHarnessesRequest) String() string {
 func (*ScanRunnerHarnessesRequest) ProtoMessage() {}
 
 func (x *ScanRunnerHarnessesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[20]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1699,7 +2249,7 @@ func (x *ScanRunnerHarnessesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanRunnerHarnessesRequest.ProtoReflect.Descriptor instead.
 func (*ScanRunnerHarnessesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ScanRunnerHarnessesRequest) GetId() string {
@@ -1717,7 +2267,7 @@ type ScanRunnerHarnessesResponse struct {
 
 func (x *ScanRunnerHarnessesResponse) Reset() {
 	*x = ScanRunnerHarnessesResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[21]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1729,7 +2279,7 @@ func (x *ScanRunnerHarnessesResponse) String() string {
 func (*ScanRunnerHarnessesResponse) ProtoMessage() {}
 
 func (x *ScanRunnerHarnessesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[21]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1742,7 +2292,7 @@ func (x *ScanRunnerHarnessesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScanRunnerHarnessesResponse.ProtoReflect.Descriptor instead.
 func (*ScanRunnerHarnessesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{30}
 }
 
 type RecheckLocalAccountsRequest struct {
@@ -1755,7 +2305,7 @@ type RecheckLocalAccountsRequest struct {
 
 func (x *RecheckLocalAccountsRequest) Reset() {
 	*x = RecheckLocalAccountsRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[22]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1767,7 +2317,7 @@ func (x *RecheckLocalAccountsRequest) String() string {
 func (*RecheckLocalAccountsRequest) ProtoMessage() {}
 
 func (x *RecheckLocalAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[22]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1780,7 +2330,7 @@ func (x *RecheckLocalAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecheckLocalAccountsRequest.ProtoReflect.Descriptor instead.
 func (*RecheckLocalAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RecheckLocalAccountsRequest) GetId() string {
@@ -1798,7 +2348,7 @@ type RecheckLocalAccountsResponse struct {
 
 func (x *RecheckLocalAccountsResponse) Reset() {
 	*x = RecheckLocalAccountsResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[23]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1810,7 +2360,7 @@ func (x *RecheckLocalAccountsResponse) String() string {
 func (*RecheckLocalAccountsResponse) ProtoMessage() {}
 
 func (x *RecheckLocalAccountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[23]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1823,7 +2373,7 @@ func (x *RecheckLocalAccountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecheckLocalAccountsResponse.ProtoReflect.Descriptor instead.
 func (*RecheckLocalAccountsResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{32}
 }
 
 type ReconnectRunnerRequest struct {
@@ -1835,7 +2385,7 @@ type ReconnectRunnerRequest struct {
 
 func (x *ReconnectRunnerRequest) Reset() {
 	*x = ReconnectRunnerRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[24]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1847,7 +2397,7 @@ func (x *ReconnectRunnerRequest) String() string {
 func (*ReconnectRunnerRequest) ProtoMessage() {}
 
 func (x *ReconnectRunnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[24]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1860,7 +2410,7 @@ func (x *ReconnectRunnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectRunnerRequest.ProtoReflect.Descriptor instead.
 func (*ReconnectRunnerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ReconnectRunnerRequest) GetId() string {
@@ -1878,7 +2428,7 @@ type ReconnectRunnerResponse struct {
 
 func (x *ReconnectRunnerResponse) Reset() {
 	*x = ReconnectRunnerResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[25]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1890,7 +2440,7 @@ func (x *ReconnectRunnerResponse) String() string {
 func (*ReconnectRunnerResponse) ProtoMessage() {}
 
 func (x *ReconnectRunnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[25]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1903,7 +2453,7 @@ func (x *ReconnectRunnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectRunnerResponse.ProtoReflect.Descriptor instead.
 func (*ReconnectRunnerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{34}
 }
 
 type RemoveRunnerRequest struct {
@@ -1915,7 +2465,7 @@ type RemoveRunnerRequest struct {
 
 func (x *RemoveRunnerRequest) Reset() {
 	*x = RemoveRunnerRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[26]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1927,7 +2477,7 @@ func (x *RemoveRunnerRequest) String() string {
 func (*RemoveRunnerRequest) ProtoMessage() {}
 
 func (x *RemoveRunnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[26]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1940,7 +2490,7 @@ func (x *RemoveRunnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRunnerRequest.ProtoReflect.Descriptor instead.
 func (*RemoveRunnerRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RemoveRunnerRequest) GetId() string {
@@ -1958,7 +2508,7 @@ type RemoveRunnerResponse struct {
 
 func (x *RemoveRunnerResponse) Reset() {
 	*x = RemoveRunnerResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[27]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1970,7 +2520,7 @@ func (x *RemoveRunnerResponse) String() string {
 func (*RemoveRunnerResponse) ProtoMessage() {}
 
 func (x *RemoveRunnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[27]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1983,7 +2533,7 @@ func (x *RemoveRunnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRunnerResponse.ProtoReflect.Descriptor instead.
 func (*RemoveRunnerResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{36}
 }
 
 // SetRunnerAgentLimitRequest sets the limit of agents of a runner. Stage 2, part 9.
@@ -1999,7 +2549,7 @@ type SetRunnerAgentLimitRequest struct {
 
 func (x *SetRunnerAgentLimitRequest) Reset() {
 	*x = SetRunnerAgentLimitRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[28]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2011,7 +2561,7 @@ func (x *SetRunnerAgentLimitRequest) String() string {
 func (*SetRunnerAgentLimitRequest) ProtoMessage() {}
 
 func (x *SetRunnerAgentLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[28]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2024,7 +2574,7 @@ func (x *SetRunnerAgentLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerAgentLimitRequest.ProtoReflect.Descriptor instead.
 func (*SetRunnerAgentLimitRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SetRunnerAgentLimitRequest) GetId() string {
@@ -2050,7 +2600,7 @@ type SetRunnerAgentLimitResponse struct {
 
 func (x *SetRunnerAgentLimitResponse) Reset() {
 	*x = SetRunnerAgentLimitResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[29]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2062,7 +2612,7 @@ func (x *SetRunnerAgentLimitResponse) String() string {
 func (*SetRunnerAgentLimitResponse) ProtoMessage() {}
 
 func (x *SetRunnerAgentLimitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[29]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2075,7 +2625,7 @@ func (x *SetRunnerAgentLimitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerAgentLimitResponse.ProtoReflect.Descriptor instead.
 func (*SetRunnerAgentLimitResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{38}
 }
 
 // SetRunnerRolesRequest sets the roles of a runner. Stage 2, part 11.
@@ -2095,7 +2645,7 @@ type SetRunnerRolesRequest struct {
 
 func (x *SetRunnerRolesRequest) Reset() {
 	*x = SetRunnerRolesRequest{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[30]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2107,7 +2657,7 @@ func (x *SetRunnerRolesRequest) String() string {
 func (*SetRunnerRolesRequest) ProtoMessage() {}
 
 func (x *SetRunnerRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[30]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2120,7 +2670,7 @@ func (x *SetRunnerRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerRolesRequest.ProtoReflect.Descriptor instead.
 func (*SetRunnerRolesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SetRunnerRolesRequest) GetId() string {
@@ -2160,7 +2710,7 @@ type SetRunnerRolesResponse struct {
 
 func (x *SetRunnerRolesResponse) Reset() {
 	*x = SetRunnerRolesResponse{}
-	mi := &file_lgtm_v1_runners_proto_msgTypes[31]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2172,7 +2722,7 @@ func (x *SetRunnerRolesResponse) String() string {
 func (*SetRunnerRolesResponse) ProtoMessage() {}
 
 func (x *SetRunnerRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_runners_proto_msgTypes[31]
+	mi := &file_lgtm_v1_runners_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2185,7 +2735,7 @@ func (x *SetRunnerRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRunnerRolesResponse.ProtoReflect.Descriptor instead.
 func (*SetRunnerRolesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_runners_proto_rawDescGZIP(), []int{40}
 }
 
 var File_lgtm_v1_runners_proto protoreflect.FileDescriptor
@@ -2273,7 +2823,42 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"\x06change\"7\n" +
 	"\n" +
 	"RunnerList\x12)\n" +
-	"\arunners\x18\x01 \x03(\v2\x0f.lgtm.v1.RunnerR\arunners\"\x1c\n" +
+	"\arunners\x18\x01 \x03(\v2\x0f.lgtm.v1.RunnerR\arunners\"\x8c\x02\n" +
+	"\x10RunnerInvitation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
+	"\thost_name\x18\x02 \x01(\tR\bhostName\x12\x19\n" +
+	"\bhost_key\x18\x03 \x01(\fR\ahostKey\x124\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x1e.lgtm.v1.RunnerInvitationStateR\x05state\x12=\n" +
+	"\frequested_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\x12;\n" +
+	"\vcanceled_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"canceledAt\"n\n" +
+	"\x1eRequestRunnerInvitationRequest\x12\x1b\n" +
+	"\thost_name\x18\x01 \x01(\tR\bhostName\x12\x19\n" +
+	"\bhost_key\x18\x02 \x01(\fR\ahostKey\x12\x14\n" +
+	"\x05again\x18\x03 \x01(\bR\x05again\"y\n" +
+	"\x1fRequestRunnerInvitationResponse\x129\n" +
+	"\n" +
+	"invitation\x18\x01 \x01(\v2\x19.lgtm.v1.RunnerInvitationR\n" +
+	"invitation\x12\x1b\n" +
+	"\trunner_id\x18\x02 \x01(\tR\brunnerId\"\x1e\n" +
+	"\x1cListRunnerInvitationsRequest\"\\\n" +
+	"\x1dListRunnerInvitationsResponse\x12;\n" +
+	"\vinvitations\x18\x01 \x03(\v2\x19.lgtm.v1.RunnerInvitationR\vinvitations\"\x84\x01\n" +
+	"\x1eApproveRunnerInvitationRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
+	"\vruns_agents\x18\x03 \x01(\bR\n" +
+	"runsAgents\x12\x1d\n" +
+	"\n" +
+	"runs_tests\x18\x04 \x01(\bR\trunsTests\"\x8c\x01\n" +
+	"\x1fApproveRunnerInvitationResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\"/\n" +
+	"\x1dCancelRunnerInvitationRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\" \n" +
+	"\x1eCancelRunnerInvitationResponse\"\x1c\n" +
 	"\x1aGetRunnerEnrollmentRequest\"\xc4\x02\n" +
 	"\x1bGetRunnerEnrollmentResponse\x12\x14\n" +
 	"\x05local\x18\x01 \x01(\bR\x05local\x12\x1c\n" +
@@ -2358,13 +2943,21 @@ const file_lgtm_v1_runners_proto_rawDesc = "" +
 	"!RUNNER_STATE_WAITING_FOR_APPROVAL\x10\x01\x12\x18\n" +
 	"\x14RUNNER_STATE_JOINING\x10\x02\x12\x17\n" +
 	"\x13RUNNER_STATE_ONLINE\x10\x03\x12\x18\n" +
-	"\x14RUNNER_STATE_OFFLINE\x10\x042\x8a\t\n" +
+	"\x14RUNNER_STATE_OFFLINE\x10\x04*\x88\x01\n" +
+	"\x15RunnerInvitationState\x12'\n" +
+	"#RUNNER_INVITATION_STATE_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cRUNNER_INVITATION_STATE_OPEN\x10\x01\x12$\n" +
+	" RUNNER_INVITATION_STATE_CANCELED\x10\x022\xb9\f\n" +
 	"\rRunnerService\x12M\n" +
 	"\fWatchRunners\x12\x1c.lgtm.v1.WatchRunnersRequest\x1a\x1d.lgtm.v1.WatchRunnersResponse0\x01\x12`\n" +
 	"\x13GetRunnerEnrollment\x12#.lgtm.v1.GetRunnerEnrollmentRequest\x1a$.lgtm.v1.GetRunnerEnrollmentResponse\x12T\n" +
 	"\x0fSetRunnerAccess\x12\x1f.lgtm.v1.SetRunnerAccessRequest\x1a .lgtm.v1.SetRunnerAccessResponse\x12Z\n" +
 	"\x11CreateRunnerToken\x12!.lgtm.v1.CreateRunnerTokenRequest\x1a\".lgtm.v1.CreateRunnerTokenResponse\x12Z\n" +
-	"\x11RevokeRunnerToken\x12!.lgtm.v1.RevokeRunnerTokenRequest\x1a\".lgtm.v1.RevokeRunnerTokenResponse\x12N\n" +
+	"\x11RevokeRunnerToken\x12!.lgtm.v1.RevokeRunnerTokenRequest\x1a\".lgtm.v1.RevokeRunnerTokenResponse\x12l\n" +
+	"\x17RequestRunnerInvitation\x12'.lgtm.v1.RequestRunnerInvitationRequest\x1a(.lgtm.v1.RequestRunnerInvitationResponse\x12f\n" +
+	"\x15ListRunnerInvitations\x12%.lgtm.v1.ListRunnerInvitationsRequest\x1a&.lgtm.v1.ListRunnerInvitationsResponse\x12l\n" +
+	"\x17ApproveRunnerInvitation\x12'.lgtm.v1.ApproveRunnerInvitationRequest\x1a(.lgtm.v1.ApproveRunnerInvitationResponse\x12i\n" +
+	"\x16CancelRunnerInvitation\x12&.lgtm.v1.CancelRunnerInvitationRequest\x1a'.lgtm.v1.CancelRunnerInvitationResponse\x12N\n" +
 	"\rApproveRunner\x12\x1d.lgtm.v1.ApproveRunnerRequest\x1a\x1e.lgtm.v1.ApproveRunnerResponse\x12K\n" +
 	"\fRenameRunner\x12\x1c.lgtm.v1.RenameRunnerRequest\x1a\x1d.lgtm.v1.RenameRunnerResponse\x12`\n" +
 	"\x13ScanRunnerHarnesses\x12#.lgtm.v1.ScanRunnerHarnessesRequest\x1a$.lgtm.v1.ScanRunnerHarnessesResponse\x12c\n" +
@@ -2386,100 +2979,124 @@ func file_lgtm_v1_runners_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_runners_proto_rawDescData
 }
 
-var file_lgtm_v1_runners_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_v1_runners_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_lgtm_v1_runners_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_lgtm_v1_runners_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_lgtm_v1_runners_proto_goTypes = []any{
-	(RunnerIsolationKind)(0),             // 0: lgtm.v1.RunnerIsolationKind
-	(RunnerIsolationState)(0),            // 1: lgtm.v1.RunnerIsolationState
-	(FailedRunnerRequestKind)(0),         // 2: lgtm.v1.FailedRunnerRequestKind
-	(RunnerState)(0),                     // 3: lgtm.v1.RunnerState
-	(*Runner)(nil),                       // 4: lgtm.v1.Runner
-	(*RunnerIsolation)(nil),              // 5: lgtm.v1.RunnerIsolation
-	(*RunnerIsolationLimits)(nil),        // 6: lgtm.v1.RunnerIsolationLimits
-	(*FailedRunnerRequest)(nil),          // 7: lgtm.v1.FailedRunnerRequest
-	(*InstalledHarness)(nil),             // 8: lgtm.v1.InstalledHarness
-	(*WatchRunnersRequest)(nil),          // 9: lgtm.v1.WatchRunnersRequest
-	(*WatchRunnersResponse)(nil),         // 10: lgtm.v1.WatchRunnersResponse
-	(*RunnerList)(nil),                   // 11: lgtm.v1.RunnerList
-	(*GetRunnerEnrollmentRequest)(nil),   // 12: lgtm.v1.GetRunnerEnrollmentRequest
-	(*GetRunnerEnrollmentResponse)(nil),  // 13: lgtm.v1.GetRunnerEnrollmentResponse
-	(*SetRunnerAccessRequest)(nil),       // 14: lgtm.v1.SetRunnerAccessRequest
-	(*SetRunnerAccessResponse)(nil),      // 15: lgtm.v1.SetRunnerAccessResponse
-	(*CreateRunnerTokenRequest)(nil),     // 16: lgtm.v1.CreateRunnerTokenRequest
-	(*CreateRunnerTokenResponse)(nil),    // 17: lgtm.v1.CreateRunnerTokenResponse
-	(*RevokeRunnerTokenRequest)(nil),     // 18: lgtm.v1.RevokeRunnerTokenRequest
-	(*RevokeRunnerTokenResponse)(nil),    // 19: lgtm.v1.RevokeRunnerTokenResponse
-	(*ApproveRunnerRequest)(nil),         // 20: lgtm.v1.ApproveRunnerRequest
-	(*ApproveRunnerResponse)(nil),        // 21: lgtm.v1.ApproveRunnerResponse
-	(*RenameRunnerRequest)(nil),          // 22: lgtm.v1.RenameRunnerRequest
-	(*RenameRunnerResponse)(nil),         // 23: lgtm.v1.RenameRunnerResponse
-	(*ScanRunnerHarnessesRequest)(nil),   // 24: lgtm.v1.ScanRunnerHarnessesRequest
-	(*ScanRunnerHarnessesResponse)(nil),  // 25: lgtm.v1.ScanRunnerHarnessesResponse
-	(*RecheckLocalAccountsRequest)(nil),  // 26: lgtm.v1.RecheckLocalAccountsRequest
-	(*RecheckLocalAccountsResponse)(nil), // 27: lgtm.v1.RecheckLocalAccountsResponse
-	(*ReconnectRunnerRequest)(nil),       // 28: lgtm.v1.ReconnectRunnerRequest
-	(*ReconnectRunnerResponse)(nil),      // 29: lgtm.v1.ReconnectRunnerResponse
-	(*RemoveRunnerRequest)(nil),          // 30: lgtm.v1.RemoveRunnerRequest
-	(*RemoveRunnerResponse)(nil),         // 31: lgtm.v1.RemoveRunnerResponse
-	(*SetRunnerAgentLimitRequest)(nil),   // 32: lgtm.v1.SetRunnerAgentLimitRequest
-	(*SetRunnerAgentLimitResponse)(nil),  // 33: lgtm.v1.SetRunnerAgentLimitResponse
-	(*SetRunnerRolesRequest)(nil),        // 34: lgtm.v1.SetRunnerRolesRequest
-	(*SetRunnerRolesResponse)(nil),       // 35: lgtm.v1.SetRunnerRolesResponse
-	(*timestamppb.Timestamp)(nil),        // 36: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                 // 37: lgtm.v1.FeedPosition
+	(RunnerIsolationKind)(0),                // 0: lgtm.v1.RunnerIsolationKind
+	(RunnerIsolationState)(0),               // 1: lgtm.v1.RunnerIsolationState
+	(FailedRunnerRequestKind)(0),            // 2: lgtm.v1.FailedRunnerRequestKind
+	(RunnerState)(0),                        // 3: lgtm.v1.RunnerState
+	(RunnerInvitationState)(0),              // 4: lgtm.v1.RunnerInvitationState
+	(*Runner)(nil),                          // 5: lgtm.v1.Runner
+	(*RunnerIsolation)(nil),                 // 6: lgtm.v1.RunnerIsolation
+	(*RunnerIsolationLimits)(nil),           // 7: lgtm.v1.RunnerIsolationLimits
+	(*FailedRunnerRequest)(nil),             // 8: lgtm.v1.FailedRunnerRequest
+	(*InstalledHarness)(nil),                // 9: lgtm.v1.InstalledHarness
+	(*WatchRunnersRequest)(nil),             // 10: lgtm.v1.WatchRunnersRequest
+	(*WatchRunnersResponse)(nil),            // 11: lgtm.v1.WatchRunnersResponse
+	(*RunnerList)(nil),                      // 12: lgtm.v1.RunnerList
+	(*RunnerInvitation)(nil),                // 13: lgtm.v1.RunnerInvitation
+	(*RequestRunnerInvitationRequest)(nil),  // 14: lgtm.v1.RequestRunnerInvitationRequest
+	(*RequestRunnerInvitationResponse)(nil), // 15: lgtm.v1.RequestRunnerInvitationResponse
+	(*ListRunnerInvitationsRequest)(nil),    // 16: lgtm.v1.ListRunnerInvitationsRequest
+	(*ListRunnerInvitationsResponse)(nil),   // 17: lgtm.v1.ListRunnerInvitationsResponse
+	(*ApproveRunnerInvitationRequest)(nil),  // 18: lgtm.v1.ApproveRunnerInvitationRequest
+	(*ApproveRunnerInvitationResponse)(nil), // 19: lgtm.v1.ApproveRunnerInvitationResponse
+	(*CancelRunnerInvitationRequest)(nil),   // 20: lgtm.v1.CancelRunnerInvitationRequest
+	(*CancelRunnerInvitationResponse)(nil),  // 21: lgtm.v1.CancelRunnerInvitationResponse
+	(*GetRunnerEnrollmentRequest)(nil),      // 22: lgtm.v1.GetRunnerEnrollmentRequest
+	(*GetRunnerEnrollmentResponse)(nil),     // 23: lgtm.v1.GetRunnerEnrollmentResponse
+	(*SetRunnerAccessRequest)(nil),          // 24: lgtm.v1.SetRunnerAccessRequest
+	(*SetRunnerAccessResponse)(nil),         // 25: lgtm.v1.SetRunnerAccessResponse
+	(*CreateRunnerTokenRequest)(nil),        // 26: lgtm.v1.CreateRunnerTokenRequest
+	(*CreateRunnerTokenResponse)(nil),       // 27: lgtm.v1.CreateRunnerTokenResponse
+	(*RevokeRunnerTokenRequest)(nil),        // 28: lgtm.v1.RevokeRunnerTokenRequest
+	(*RevokeRunnerTokenResponse)(nil),       // 29: lgtm.v1.RevokeRunnerTokenResponse
+	(*ApproveRunnerRequest)(nil),            // 30: lgtm.v1.ApproveRunnerRequest
+	(*ApproveRunnerResponse)(nil),           // 31: lgtm.v1.ApproveRunnerResponse
+	(*RenameRunnerRequest)(nil),             // 32: lgtm.v1.RenameRunnerRequest
+	(*RenameRunnerResponse)(nil),            // 33: lgtm.v1.RenameRunnerResponse
+	(*ScanRunnerHarnessesRequest)(nil),      // 34: lgtm.v1.ScanRunnerHarnessesRequest
+	(*ScanRunnerHarnessesResponse)(nil),     // 35: lgtm.v1.ScanRunnerHarnessesResponse
+	(*RecheckLocalAccountsRequest)(nil),     // 36: lgtm.v1.RecheckLocalAccountsRequest
+	(*RecheckLocalAccountsResponse)(nil),    // 37: lgtm.v1.RecheckLocalAccountsResponse
+	(*ReconnectRunnerRequest)(nil),          // 38: lgtm.v1.ReconnectRunnerRequest
+	(*ReconnectRunnerResponse)(nil),         // 39: lgtm.v1.ReconnectRunnerResponse
+	(*RemoveRunnerRequest)(nil),             // 40: lgtm.v1.RemoveRunnerRequest
+	(*RemoveRunnerResponse)(nil),            // 41: lgtm.v1.RemoveRunnerResponse
+	(*SetRunnerAgentLimitRequest)(nil),      // 42: lgtm.v1.SetRunnerAgentLimitRequest
+	(*SetRunnerAgentLimitResponse)(nil),     // 43: lgtm.v1.SetRunnerAgentLimitResponse
+	(*SetRunnerRolesRequest)(nil),           // 44: lgtm.v1.SetRunnerRolesRequest
+	(*SetRunnerRolesResponse)(nil),          // 45: lgtm.v1.SetRunnerRolesResponse
+	(*timestamppb.Timestamp)(nil),           // 46: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                    // 47: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_runners_proto_depIdxs = []int32{
 	3,  // 0: lgtm.v1.Runner.state:type_name -> lgtm.v1.RunnerState
-	36, // 1: lgtm.v1.Runner.last_seen:type_name -> google.protobuf.Timestamp
-	36, // 2: lgtm.v1.Runner.connected_at:type_name -> google.protobuf.Timestamp
-	8,  // 3: lgtm.v1.Runner.harnesses:type_name -> lgtm.v1.InstalledHarness
-	7,  // 4: lgtm.v1.Runner.failed_requests:type_name -> lgtm.v1.FailedRunnerRequest
-	8,  // 5: lgtm.v1.Runner.test_tools:type_name -> lgtm.v1.InstalledHarness
-	5,  // 6: lgtm.v1.Runner.isolation:type_name -> lgtm.v1.RunnerIsolation
+	46, // 1: lgtm.v1.Runner.last_seen:type_name -> google.protobuf.Timestamp
+	46, // 2: lgtm.v1.Runner.connected_at:type_name -> google.protobuf.Timestamp
+	9,  // 3: lgtm.v1.Runner.harnesses:type_name -> lgtm.v1.InstalledHarness
+	8,  // 4: lgtm.v1.Runner.failed_requests:type_name -> lgtm.v1.FailedRunnerRequest
+	9,  // 5: lgtm.v1.Runner.test_tools:type_name -> lgtm.v1.InstalledHarness
+	6,  // 6: lgtm.v1.Runner.isolation:type_name -> lgtm.v1.RunnerIsolation
 	0,  // 7: lgtm.v1.RunnerIsolation.kind:type_name -> lgtm.v1.RunnerIsolationKind
 	1,  // 8: lgtm.v1.RunnerIsolation.state:type_name -> lgtm.v1.RunnerIsolationState
-	36, // 9: lgtm.v1.RunnerIsolation.probed_at:type_name -> google.protobuf.Timestamp
-	6,  // 10: lgtm.v1.RunnerIsolation.limits:type_name -> lgtm.v1.RunnerIsolationLimits
+	46, // 9: lgtm.v1.RunnerIsolation.probed_at:type_name -> google.protobuf.Timestamp
+	7,  // 10: lgtm.v1.RunnerIsolation.limits:type_name -> lgtm.v1.RunnerIsolationLimits
 	1,  // 11: lgtm.v1.RunnerIsolation.private_network:type_name -> lgtm.v1.RunnerIsolationState
 	2,  // 12: lgtm.v1.FailedRunnerRequest.kind:type_name -> lgtm.v1.FailedRunnerRequestKind
-	36, // 13: lgtm.v1.FailedRunnerRequest.failed_at:type_name -> google.protobuf.Timestamp
-	11, // 14: lgtm.v1.WatchRunnersResponse.all:type_name -> lgtm.v1.RunnerList
-	4,  // 15: lgtm.v1.WatchRunnersResponse.saved:type_name -> lgtm.v1.Runner
-	37, // 16: lgtm.v1.WatchRunnersResponse.position:type_name -> lgtm.v1.FeedPosition
-	4,  // 17: lgtm.v1.RunnerList.runners:type_name -> lgtm.v1.Runner
-	36, // 18: lgtm.v1.CreateRunnerTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	4,  // 19: lgtm.v1.ApproveRunnerResponse.runner:type_name -> lgtm.v1.Runner
-	9,  // 20: lgtm.v1.RunnerService.WatchRunners:input_type -> lgtm.v1.WatchRunnersRequest
-	12, // 21: lgtm.v1.RunnerService.GetRunnerEnrollment:input_type -> lgtm.v1.GetRunnerEnrollmentRequest
-	14, // 22: lgtm.v1.RunnerService.SetRunnerAccess:input_type -> lgtm.v1.SetRunnerAccessRequest
-	16, // 23: lgtm.v1.RunnerService.CreateRunnerToken:input_type -> lgtm.v1.CreateRunnerTokenRequest
-	18, // 24: lgtm.v1.RunnerService.RevokeRunnerToken:input_type -> lgtm.v1.RevokeRunnerTokenRequest
-	20, // 25: lgtm.v1.RunnerService.ApproveRunner:input_type -> lgtm.v1.ApproveRunnerRequest
-	22, // 26: lgtm.v1.RunnerService.RenameRunner:input_type -> lgtm.v1.RenameRunnerRequest
-	24, // 27: lgtm.v1.RunnerService.ScanRunnerHarnesses:input_type -> lgtm.v1.ScanRunnerHarnessesRequest
-	26, // 28: lgtm.v1.RunnerService.RecheckLocalAccounts:input_type -> lgtm.v1.RecheckLocalAccountsRequest
-	28, // 29: lgtm.v1.RunnerService.ReconnectRunner:input_type -> lgtm.v1.ReconnectRunnerRequest
-	30, // 30: lgtm.v1.RunnerService.RemoveRunner:input_type -> lgtm.v1.RemoveRunnerRequest
-	32, // 31: lgtm.v1.RunnerService.SetRunnerAgentLimit:input_type -> lgtm.v1.SetRunnerAgentLimitRequest
-	34, // 32: lgtm.v1.RunnerService.SetRunnerRoles:input_type -> lgtm.v1.SetRunnerRolesRequest
-	10, // 33: lgtm.v1.RunnerService.WatchRunners:output_type -> lgtm.v1.WatchRunnersResponse
-	13, // 34: lgtm.v1.RunnerService.GetRunnerEnrollment:output_type -> lgtm.v1.GetRunnerEnrollmentResponse
-	15, // 35: lgtm.v1.RunnerService.SetRunnerAccess:output_type -> lgtm.v1.SetRunnerAccessResponse
-	17, // 36: lgtm.v1.RunnerService.CreateRunnerToken:output_type -> lgtm.v1.CreateRunnerTokenResponse
-	19, // 37: lgtm.v1.RunnerService.RevokeRunnerToken:output_type -> lgtm.v1.RevokeRunnerTokenResponse
-	21, // 38: lgtm.v1.RunnerService.ApproveRunner:output_type -> lgtm.v1.ApproveRunnerResponse
-	23, // 39: lgtm.v1.RunnerService.RenameRunner:output_type -> lgtm.v1.RenameRunnerResponse
-	25, // 40: lgtm.v1.RunnerService.ScanRunnerHarnesses:output_type -> lgtm.v1.ScanRunnerHarnessesResponse
-	27, // 41: lgtm.v1.RunnerService.RecheckLocalAccounts:output_type -> lgtm.v1.RecheckLocalAccountsResponse
-	29, // 42: lgtm.v1.RunnerService.ReconnectRunner:output_type -> lgtm.v1.ReconnectRunnerResponse
-	31, // 43: lgtm.v1.RunnerService.RemoveRunner:output_type -> lgtm.v1.RemoveRunnerResponse
-	33, // 44: lgtm.v1.RunnerService.SetRunnerAgentLimit:output_type -> lgtm.v1.SetRunnerAgentLimitResponse
-	35, // 45: lgtm.v1.RunnerService.SetRunnerRoles:output_type -> lgtm.v1.SetRunnerRolesResponse
-	33, // [33:46] is the sub-list for method output_type
-	20, // [20:33] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	46, // 13: lgtm.v1.FailedRunnerRequest.failed_at:type_name -> google.protobuf.Timestamp
+	12, // 14: lgtm.v1.WatchRunnersResponse.all:type_name -> lgtm.v1.RunnerList
+	5,  // 15: lgtm.v1.WatchRunnersResponse.saved:type_name -> lgtm.v1.Runner
+	47, // 16: lgtm.v1.WatchRunnersResponse.position:type_name -> lgtm.v1.FeedPosition
+	5,  // 17: lgtm.v1.RunnerList.runners:type_name -> lgtm.v1.Runner
+	4,  // 18: lgtm.v1.RunnerInvitation.state:type_name -> lgtm.v1.RunnerInvitationState
+	46, // 19: lgtm.v1.RunnerInvitation.requested_at:type_name -> google.protobuf.Timestamp
+	46, // 20: lgtm.v1.RunnerInvitation.canceled_at:type_name -> google.protobuf.Timestamp
+	13, // 21: lgtm.v1.RequestRunnerInvitationResponse.invitation:type_name -> lgtm.v1.RunnerInvitation
+	13, // 22: lgtm.v1.ListRunnerInvitationsResponse.invitations:type_name -> lgtm.v1.RunnerInvitation
+	46, // 23: lgtm.v1.ApproveRunnerInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	46, // 24: lgtm.v1.CreateRunnerTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	5,  // 25: lgtm.v1.ApproveRunnerResponse.runner:type_name -> lgtm.v1.Runner
+	10, // 26: lgtm.v1.RunnerService.WatchRunners:input_type -> lgtm.v1.WatchRunnersRequest
+	22, // 27: lgtm.v1.RunnerService.GetRunnerEnrollment:input_type -> lgtm.v1.GetRunnerEnrollmentRequest
+	24, // 28: lgtm.v1.RunnerService.SetRunnerAccess:input_type -> lgtm.v1.SetRunnerAccessRequest
+	26, // 29: lgtm.v1.RunnerService.CreateRunnerToken:input_type -> lgtm.v1.CreateRunnerTokenRequest
+	28, // 30: lgtm.v1.RunnerService.RevokeRunnerToken:input_type -> lgtm.v1.RevokeRunnerTokenRequest
+	14, // 31: lgtm.v1.RunnerService.RequestRunnerInvitation:input_type -> lgtm.v1.RequestRunnerInvitationRequest
+	16, // 32: lgtm.v1.RunnerService.ListRunnerInvitations:input_type -> lgtm.v1.ListRunnerInvitationsRequest
+	18, // 33: lgtm.v1.RunnerService.ApproveRunnerInvitation:input_type -> lgtm.v1.ApproveRunnerInvitationRequest
+	20, // 34: lgtm.v1.RunnerService.CancelRunnerInvitation:input_type -> lgtm.v1.CancelRunnerInvitationRequest
+	30, // 35: lgtm.v1.RunnerService.ApproveRunner:input_type -> lgtm.v1.ApproveRunnerRequest
+	32, // 36: lgtm.v1.RunnerService.RenameRunner:input_type -> lgtm.v1.RenameRunnerRequest
+	34, // 37: lgtm.v1.RunnerService.ScanRunnerHarnesses:input_type -> lgtm.v1.ScanRunnerHarnessesRequest
+	36, // 38: lgtm.v1.RunnerService.RecheckLocalAccounts:input_type -> lgtm.v1.RecheckLocalAccountsRequest
+	38, // 39: lgtm.v1.RunnerService.ReconnectRunner:input_type -> lgtm.v1.ReconnectRunnerRequest
+	40, // 40: lgtm.v1.RunnerService.RemoveRunner:input_type -> lgtm.v1.RemoveRunnerRequest
+	42, // 41: lgtm.v1.RunnerService.SetRunnerAgentLimit:input_type -> lgtm.v1.SetRunnerAgentLimitRequest
+	44, // 42: lgtm.v1.RunnerService.SetRunnerRoles:input_type -> lgtm.v1.SetRunnerRolesRequest
+	11, // 43: lgtm.v1.RunnerService.WatchRunners:output_type -> lgtm.v1.WatchRunnersResponse
+	23, // 44: lgtm.v1.RunnerService.GetRunnerEnrollment:output_type -> lgtm.v1.GetRunnerEnrollmentResponse
+	25, // 45: lgtm.v1.RunnerService.SetRunnerAccess:output_type -> lgtm.v1.SetRunnerAccessResponse
+	27, // 46: lgtm.v1.RunnerService.CreateRunnerToken:output_type -> lgtm.v1.CreateRunnerTokenResponse
+	29, // 47: lgtm.v1.RunnerService.RevokeRunnerToken:output_type -> lgtm.v1.RevokeRunnerTokenResponse
+	15, // 48: lgtm.v1.RunnerService.RequestRunnerInvitation:output_type -> lgtm.v1.RequestRunnerInvitationResponse
+	17, // 49: lgtm.v1.RunnerService.ListRunnerInvitations:output_type -> lgtm.v1.ListRunnerInvitationsResponse
+	19, // 50: lgtm.v1.RunnerService.ApproveRunnerInvitation:output_type -> lgtm.v1.ApproveRunnerInvitationResponse
+	21, // 51: lgtm.v1.RunnerService.CancelRunnerInvitation:output_type -> lgtm.v1.CancelRunnerInvitationResponse
+	31, // 52: lgtm.v1.RunnerService.ApproveRunner:output_type -> lgtm.v1.ApproveRunnerResponse
+	33, // 53: lgtm.v1.RunnerService.RenameRunner:output_type -> lgtm.v1.RenameRunnerResponse
+	35, // 54: lgtm.v1.RunnerService.ScanRunnerHarnesses:output_type -> lgtm.v1.ScanRunnerHarnessesResponse
+	37, // 55: lgtm.v1.RunnerService.RecheckLocalAccounts:output_type -> lgtm.v1.RecheckLocalAccountsResponse
+	39, // 56: lgtm.v1.RunnerService.ReconnectRunner:output_type -> lgtm.v1.ReconnectRunnerResponse
+	41, // 57: lgtm.v1.RunnerService.RemoveRunner:output_type -> lgtm.v1.RemoveRunnerResponse
+	43, // 58: lgtm.v1.RunnerService.SetRunnerAgentLimit:output_type -> lgtm.v1.SetRunnerAgentLimitResponse
+	45, // 59: lgtm.v1.RunnerService.SetRunnerRoles:output_type -> lgtm.v1.SetRunnerRolesResponse
+	43, // [43:60] is the sub-list for method output_type
+	26, // [26:43] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_runners_proto_init() }
@@ -2496,15 +3113,15 @@ func file_lgtm_v1_runners_proto_init() {
 		(*WatchRunnersResponse_Saved)(nil),
 		(*WatchRunnersResponse_RemovedId)(nil),
 	}
-	file_lgtm_v1_runners_proto_msgTypes[10].OneofWrappers = []any{}
-	file_lgtm_v1_runners_proto_msgTypes[12].OneofWrappers = []any{}
+	file_lgtm_v1_runners_proto_msgTypes[19].OneofWrappers = []any{}
+	file_lgtm_v1_runners_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_runners_proto_rawDesc), len(file_lgtm_v1_runners_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   32,
+			NumEnums:      5,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
