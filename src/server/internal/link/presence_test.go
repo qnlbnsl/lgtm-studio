@@ -358,3 +358,28 @@ func TestForget(t *testing.T) {
 		}
 	}
 }
+
+// Only a heartbeat brings a new reading of the load. Other reports show that the machine is
+// there, and they must not make an old reading look current.
+func TestAnotherReportKeepsTheAgeOfTheLoad(t *testing.T) {
+	f := newPresenceFixture(t, nil)
+	m := f.machine(t, bytes.Repeat([]byte{1}, 32), "station")
+	a := f.admit(t, m.ID, 1)
+	if err := f.state.Heartbeat(t.Context(), m.ID, a.ID, &linkv1.Heartbeat{MemoryPercent: proto.Uint32(15)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.current(t, m.ID).CurrentMemoryPercent(); !sameLoad(got, proto.Uint32(15)) {
+		t.Fatalf("The new reading was %v.", got)
+	}
+	if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE link_connections SET load_at = $2, last_heard_at = clock_timestamp()
+WHERE machine_id = $1`, m.ID, time.Now().Add(-time.Minute))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.current(t, m.ID)
+	if got := p.CurrentMemoryPercent(); got != nil || !sameLoad(p.MemoryPercent, proto.Uint32(15)) {
+		t.Fatalf("The old reading counted as current: %v, saved %v.", got, p.MemoryPercent)
+	}
+}

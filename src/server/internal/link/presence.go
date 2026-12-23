@@ -129,7 +129,7 @@ VALUES ($1, $2, $3, $4, $4, $5, $6)
 ON CONFLICT (machine_id) DO UPDATE SET
     stream_id = EXCLUDED.stream_id, generation = EXCLUDED.generation,
     connected_at = EXCLUDED.connected_at, last_heard_at = EXCLUDED.last_heard_at,
-    address = EXCLUDED.address, cpu_percent = NULL, memory_percent = NULL,
+    address = EXCLUDED.address, cpu_percent = NULL, memory_percent = NULL, load_at = NULL,
     facts_received = false, harnesses_received = false,
     fresh_report_after = EXCLUDED.fresh_report_after,
     agent_starts_received = false, repository_root_received = false`,
@@ -250,8 +250,8 @@ func (s *State) Heartbeat(ctx context.Context, machineID, streamID string, hb *l
 			return ErrInvalidMessage
 		}
 		_, err = tx.Exec(ctx, `
-UPDATE link_connections SET cpu_percent = $2, memory_percent = $3, last_heard_at = clock_timestamp()
-WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent)
+UPDATE link_connections SET cpu_percent = $2, memory_percent = $3, last_heard_at = clock_timestamp(), load_at = $4
+WHERE machine_id = $1`, machineID, hb.CpuPercent, hb.MemoryPercent, time.Now())
 		if err != nil {
 			return err
 		}
@@ -326,7 +326,7 @@ func (s *State) Presence(ctx context.Context, q machines.Querier, ids []string) 
 	}
 	rows, err := q.Query(ctx, `
 SELECT m.machine_id, COALESCE(c.stream_id, ''), COALESCE(c.generation, 0),
-       c.connected_at, c.last_heard_at, COALESCE(c.address, ''), c.cpu_percent, c.memory_percent,
+       c.connected_at, c.last_heard_at, COALESCE(c.address, ''), c.cpu_percent, c.memory_percent, c.load_at,
        COALESCE(c.facts_received, false), COALESCE(c.harnesses_received, false)
 FROM link_machines m
 LEFT JOIN link_connections c ON c.machine_id = m.machine_id
@@ -341,7 +341,7 @@ WHERE m.machine_id = ANY($1)`, ids)
 		var p machines.Presence
 		var connectedAt, lastHeardAt *time.Time
 		if err := rows.Scan(&id, &p.StreamID, &p.Generation, &connectedAt, &lastHeardAt, &p.Address,
-			&p.CPUPercent, &p.MemoryPercent, &p.FactsReceived, &p.HarnessesReceived); err != nil {
+			&p.CPUPercent, &p.MemoryPercent, &p.LoadAt, &p.FactsReceived, &p.HarnessesReceived); err != nil {
 			return nil, err
 		}
 		if p.StreamID != "" {

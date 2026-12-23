@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,7 +206,7 @@ LIMIT 200`)
 		}
 		for id, seen := range presence {
 			online[id] = seen.Held && seen.FactsReceived
-			usage[id] = seen.MemoryPercent
+			usage[id] = seen.CurrentMemoryPercent()
 		}
 		held, err := collectStrings(ctx, tx, `SELECT DISTINCT machine_id FROM test_jobs WHERE (state = 'sent' OR (stop_requested AND NOT stop_sent)) AND machine_id IS NOT NULL`)
 		for _, id := range held {
@@ -455,7 +456,8 @@ SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued' AND (mac
 		if err != nil {
 			return err
 		}
-		slots := runnerFor(machine).parallelism(suite, presence[machineID].MemoryPercent, cost)
+		used := presence[machineID].CurrentMemoryPercent()
+		slots := runnerFor(machine).parallelism(suite, used, cost)
 		if slots == 0 {
 			return nil
 		}
@@ -510,6 +512,7 @@ UPDATE test_legs SET state = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 			job.RunID, job.SuiteKey, job.OS, legState); err != nil {
 			return err
 		}
+		slog.InfoContext(ctx, "test_job_sent", "job_id", job.ID, "kind", job.Kind, "machine_id", machineID, "workers", slots, "memory_known", used != nil)
 		sent = true
 		return recordRun(tx, repositoryID, job.RunID)
 	})

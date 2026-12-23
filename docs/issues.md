@@ -6465,7 +6465,8 @@ Studio ran at most two items of a suite of the kind `command` side by side, on e
 A first run of the kind `playwright` had the same limit.
 Since 2026-12-23 the server sizes both by the processors and the free memory of the machine.
 A command suite and a first run use at most a quarter of the processors, and a measured Playwright suite at most half.
-The number of test slots of the machine still limits every suite. Without a live memory report the limit stays at two.
+Each worker of a command suite or of a first run counts as two gibibytes, and the run waits when the next worker does not fit.
+The number of test slots of the machine still limits every suite. Without a memory reading of the last 30 seconds the limit stays at two.
 What remains: each item starts its own Playwright and builds the interface again.
 What must hold: a full browser run through Studio takes minutes on a large machine.
 Where: `parallelism` in `src/server/internal/testruns/memory.go` and `.lgtm/tests.json`.

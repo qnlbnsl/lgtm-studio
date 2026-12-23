@@ -83,7 +83,7 @@ GROUP BY j.machine_id`, job.RunID, ids, coldPrepMilliseconds)
 	var choices []plannedPart
 	for _, runner := range runners {
 		seen := presence[runner.ID]
-		slots := runner.parallelism(suite, seen.MemoryPercent, cost)
+		slots := runner.parallelism(suite, seen.CurrentMemoryPercent(), cost)
 		if !seen.Held || !seen.FactsReceived || slots == 0 {
 			continue
 		}
