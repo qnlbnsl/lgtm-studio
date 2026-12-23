@@ -27169,4 +27169,6 @@ Found on 2026-12-23 when Studio was used to change Studio. State: closed.
 What happened: a Codex worker's own sandbox shows the Git data of a worktree read-only, so `git commit` needs an approval.
 The instructions said to commit in the worker's own worktree, and also never to ask for a run outside the sandbox.
 The worker did not ask, and handed its work back without a commit.
-What changed: the builder and the test writer may request approval for `git add` and `git commit` in their own worktree, and for nothing else.
+What changed: the builder and the test writer may request a one-time approval for a single `git add` or `git commit` in their own worktree, when file permissions of the sandbox block it.
+A check never qualifies. They may not request a standing rule or a combined command, and they hand the task back when the approval is denied.
+A sprint keeps the instructions that it started with, so only a sprint planned after this change receives the new text.

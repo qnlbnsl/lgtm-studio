@@ -35,6 +35,13 @@ func workerFootprint(suite Suite, measured uint64) uint64 {
 	return measured
 }
 
+// unmeasuredWorkers sizes the first run of a browser or command suite by its
+// free memory, as if each worker needed two gibibytes.
+func (r runner) unmeasuredWorkers(used uint32) uint32 {
+	free := r.MemoryBytes / 100 * uint64(100-min(used, 100))
+	return uint32(min(uint64(r.Processors), free/(2<<30)))
+}
+
 // Never exceed the machine's configured slots. Keep headroom for other
 // processes and pad measured peaks for workload variation. A cold runner
 // can still take work when no memory facts have arrived.
@@ -42,11 +49,17 @@ func (r runner) parallelism(suite Suite, used *uint32, cost uint64) uint32 {
 	slots := r.Slots
 	nested := suite.Kind == "playwright" || suite.Kind == "command"
 	if nested {
-		// A command may launch a pool of its own. Playwright runs one
-		// worker per file. Only expand it with both history and live load.
-		if suite.Kind == "command" || cost == 0 || used == nil || r.MemoryBytes == 0 {
+		// Playwright runs one worker per file. A command may launch a pool
+		// of its own, and a suite without history has no measured cost, so
+		// both get a smaller share. Without live load, stay at two.
+		switch {
+		case used == nil || r.MemoryBytes == 0:
 			slots = min(slots, 2)
-		} else {
+		case cost == 0:
+			slots = min(slots, max(2, min(r.Processors/4, r.unmeasuredWorkers(*used))))
+		case suite.Kind == "command":
+			slots = min(slots, max(2, r.Processors/4))
+		default:
 			slots = min(slots, max(2, r.Processors/2))
 		}
 	}

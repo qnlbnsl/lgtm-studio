@@ -97,9 +97,9 @@ func (j *job) runItems(ctx context.Context, ws *prepared, items []string, report
 	}
 	var failed []itemResult
 	slots := j.slots
-	if suite := ws.work.suite; suite != nil && (suite.Kind == kindCommand || (suite.Kind == kindPlaywright && j.spec.maxParallel == 0)) {
-		// An older server has no memory estimate. Keep its conservative
-		// browser limit. Generic commands may start their own pools.
+	if suite := ws.work.suite; suite != nil && (suite.Kind == kindCommand || suite.Kind == kindPlaywright) && j.spec.maxParallel == 0 {
+		// The server sizes these pools by the machine's processors and free
+		// memory. Without its number, stay at two.
 		slots = min(2, slots)
 	}
 	runPool(ctx, items, slots, run, func(result itemResult) {
