@@ -7,13 +7,20 @@ import shutil
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[2]
+root = Path(__file__).resolve().parents[3]
 with tempfile.TemporaryDirectory(prefix="lgtm-debug-removal-") as folder:
     copy = Path(folder)
     for name in ("go.mod", "go.sum"):
         shutil.copy2(root / name, copy / name)
     for name in ("src/runner", "src/server", "src/contracts", "src/internal", "third_party", "tools/ui-capture"):
         shutil.copytree(root / name, copy / name, ignore=shutil.ignore_patterns("node_modules"))
+    for name in (
+        "src/internal/debuglog",
+        "src/server/internal/diagnostics",
+        "src/server/cmd/lgtm-log-collector",
+        "src/server/cmd/lgtm-log-capture",
+    ):
+        shutil.rmtree(copy / name)
     for name in ("runner", "server"):
         for path in (copy / "src" / name).rglob("debug_shipping*.go"):
             path.unlink()

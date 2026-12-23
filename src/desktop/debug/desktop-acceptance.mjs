@@ -9,14 +9,17 @@ import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { PRODUCT, WEB_CONTRACT } from '../contract.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// The folder that holds the built lgtm-debug-collector and lgtm-debug-forwarder.
+const programs = process.env.LGTM_DEBUG_PROGRAMS || '/tmp';
 const root = resolve(import.meta.dirname, '../../..');
 const desktop = process.env.LGTM_ACCEPTANCE_DESKTOP_ROOT || join(root, 'src/desktop');
 const require = createRequire(join(desktop, 'package.json'));
 const electron = require('electron');
 const directory = await mkdtemp(join(tmpdir(), 'lgtm-desktop-acceptance-'));
-let collector = spawn('/tmp/lgtm-debug-collector', ['--dir', join(directory, 'logs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+let collector = spawn(join(programs,'lgtm-debug-collector'), ['--dir', join(directory, 'logs')], { stdio: ['ignore', 'pipe', 'pipe'] });
 let announcement = '', collectorErrors = '';
 collector.stdout.on('data', b => announcement += b);
 collector.stderr.on('data', b => collectorErrors += b);
@@ -36,7 +39,7 @@ try {
  server = createServer(async (request, response) => {
   if (request.url.startsWith('/lgtm.v1.SessionService/')) {
    response.setHeader('content-type', 'application/json');
-   if (request.url.endsWith('GetServer')) return response.end(JSON.stringify({ signedIn: request.headers.cookie?.includes('session=synthetic-cookie') || false }));
+   if (request.url.endsWith('GetServer')) return response.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: request.headers.cookie?.includes('session=synthetic-cookie') || false }));
    let body = ''; for await (const chunk of request) body += chunk;
    assert.equal(JSON.parse(body).password, password); signIns++;
    response.setHeader('set-cookie', 'session=synthetic-cookie; HttpOnly; SameSite=Strict; Path=/');
@@ -90,7 +93,7 @@ app.on('browser-window-created',(_event,win)=>{
   const report = join(directory, name + '.json');
   const userData=join(directory,name);
   const child = spawn(electron, ['--no-sandbox', '--disable-gpu', '--ozone-platform=headless', '--user-data-dir='+userData, fixture, '--', ...flags], {
-   cwd: desktop, env: { ...process.env, LGTM_DESKTOP_URL: `http://127.0.0.1:${server.address().port}`, LGTM_DESKTOP_PASSWORD_FILE: passwordFile, LGTM_DEBUG_FORWARDER: process.env.LGTM_DESKTOP_FAILURE==='blocked'?'/tmp/lgtm-debug-blocked-helper':'/tmp/lgtm-debug-forwarder', LGTM_DEBUG_DESTINATION: destination, LGTM_DEBUG_PIN: pin, LGTM_DEBUG_CREDENTIAL_FILE: tokenFile, TEST_TEXT: process.env.LGTM_DESKTOP_OUTAGE==='1'||process.env.LGTM_DESKTOP_FAILURE?'':text, TEST_REPORT: report, TEST_DURATION: String(duration), TEST_PRODUCE: name==='active'?(process.env.LGTM_DESKTOP_FAILURE?'1':process.env.LGTM_DESKTOP_OUTAGE || ''):'', TEST_FAILURE:process.env.LGTM_DESKTOP_FAILURE||'',TEST_NOQUIT:name==='active'&&process.env.LGTM_DESKTOP_FAILURE==='kill'?'1':'',TEST_RECOVER:name==='active'&&process.env.LGTM_DESKTOP_OUTAGE!=='1'&&!process.env.LGTM_DESKTOP_FAILURE?'1':'' }, stdio: ['ignore', 'pipe', 'pipe'],
+   cwd: desktop, env: { ...process.env, LGTM_DESKTOP_URL: `http://127.0.0.1:${server.address().port}`, LGTM_DESKTOP_PASSWORD_FILE: passwordFile, LGTM_DEBUG_FORWARDER: process.env.LGTM_DESKTOP_FAILURE==='blocked'?join(programs,'lgtm-debug-blocked-helper'):join(programs,'lgtm-debug-forwarder'), LGTM_DEBUG_DESTINATION: destination, LGTM_DEBUG_PIN: pin, LGTM_DEBUG_CREDENTIAL_FILE: tokenFile, TEST_TEXT: process.env.LGTM_DESKTOP_OUTAGE==='1'||process.env.LGTM_DESKTOP_FAILURE?'':text, TEST_REPORT: report, TEST_DURATION: String(duration), TEST_PRODUCE: name==='active'?(process.env.LGTM_DESKTOP_FAILURE?'1':process.env.LGTM_DESKTOP_OUTAGE || ''):'', TEST_FAILURE:process.env.LGTM_DESKTOP_FAILURE||'',TEST_NOQUIT:name==='active'&&process.env.LGTM_DESKTOP_FAILURE==='kill'?'1':'',TEST_RECOVER:name==='active'&&process.env.LGTM_DESKTOP_OUTAGE!=='1'&&!process.env.LGTM_DESKTOP_FAILURE?'1':'' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let secondary;
   if(name==='active'&&process.env.LGTM_DESKTOP_OUTAGE!=='1'&&!process.env.LGTM_DESKTOP_FAILURE)setTimeout(()=>{
@@ -120,7 +123,7 @@ app.on('browser-window-created',(_event,win)=>{
 
  if(process.env.LGTM_DESKTOP_OUTAGE==='1'){
    collector.kill('SIGTERM');await new Promise(resolve=>collector.once('exit',resolve));
-   reconnect=setTimeout(()=>{collector=spawn('/tmp/lgtm-debug-collector',['--listen',destination,'--dir',join(directory,'logs')],{stdio:['ignore','ignore','pipe']});collector.stderr.on('data',b=>collectorErrors+=b)},31000);
+   reconnect=setTimeout(()=>{collector=spawn(join(programs,'lgtm-debug-collector'),['--listen',destination,'--dir',join(directory,'logs')],{stdio:['ignore','ignore','pipe']});collector.stderr.on('data',b=>collectorErrors+=b)},31000);
  }
  if(process.env.LGTM_DESKTOP_INVALID==='1') {
   for(const [name,flags,error] of [

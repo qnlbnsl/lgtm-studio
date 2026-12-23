@@ -23,7 +23,7 @@ try {
   const path=join(copy,'src',part,name);
   let text=await readFile(path,'utf8');
   text=text.replace(/^import \{ installDebugShipping \} from .*;\n/m,'').replace(/^installDebugShipping\(.*\);\n/m,'');
-  if(part==='desktop') text=text.replace(/^import \{ debugPanel \} from .*;\n/m,'').replace(/^    debug = debugPanel\(.*\);$/m,'    debug = { attach() {} };');
+  if(part==='desktop') text=text.replace(/^import \{ debugPanel \} from .*;\n/m,'').replace(/^    debug = debugPanel\(.*\);$/m,'    debug = { attach() {}, registerSecret() {}, service() {} };');
   await writeFile(path,text);
  }
  await rm(join(copy,'src/desktop/debug-shipping.mjs'));

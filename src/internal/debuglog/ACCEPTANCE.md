@@ -58,7 +58,8 @@ Both failures were reproduced with the original matcher restored from the base r
 They are `TestBoardToolResults` and `TestRepositoryToolSchemas`.
 They are outside this assignment.
 
-Build the two disposable acceptance executables before running Electron:
+Build the two disposable acceptance executables before running Electron.
+Set `LGTM_DEBUG_PROGRAMS` when they are in a folder other than `/tmp`.
 
 ```sh
 go build -o /tmp/lgtm-debug-forwarder ./src/internal/debuglog/cmd/lgtm-log-forwarder

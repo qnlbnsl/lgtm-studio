@@ -2451,7 +2451,7 @@ The collector prints the complete command that provisions the laptop credential 
 `TestFragmentRedactionAndLateSecrets`, `TestInputChunkRedaction`, and the headless desktop acceptance check fail without the shipping implementation.
 The tooling applies to the current development desktop in every deployment mode.
 It does not start or instrument the server, client, or native services.
-Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/debuglog/`, and `src/contracts/proto/lgtm/debug/v1/`.
+Where: `src/desktop/debug-shipping.mjs`, `src/frontend/src/debug-shipping.ts`, `src/internal/debuglog/`, `src/server/internal/diagnostics/`, and `src/contracts/proto/lgtm/debug/v1/`.
 
 ## 2120. Terminal sign-in truncates Claude Code tokens and exposes continuation rows
 
@@ -6324,4 +6324,14 @@ When the one remaining account is at the limit, the refusal says that the model 
 The refusal does not name the account or its limit.
 What must hold: the refusal says that the remaining account is at its usage limit.
 Where: `resumeModelRefusal` in `src/server/internal/agents/model_resume.go`.
+It does not block the move.
+
+## 2539. The debug shipping of the desktop drops a message of 96 kibibytes
+
+Found on 2026-12-23 by `src/client/electron/debug/desktop-acceptance.mjs`. State: open.
+The desktop and the page each print one message of 96 kibibytes, and the collector receives neither.
+The window title reports 8 input chunks and 196,643 bytes as lost.
+The loss is the same before the split of the client and the runner.
+What must hold: a message under the input limit reaches a connected collector whole.
+Where: `boundedInput` in `src/client/electron/debug-shipping.mjs`.
 It does not block the move.

@@ -5,6 +5,8 @@ import { cp,mkdir,mkdtemp,readFile,readdir,rm,symlink,writeFile } from 'node:fs/
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { dirname,join,resolve } from 'node:path';
+// The folder that holds the built lgtm-debug-collector and lgtm-debug-forwarder.
+const programs = process.env.LGTM_DEBUG_PROGRAMS || '/tmp';
 const root=resolve(import.meta.dirname,'../../..'), copy=await mkdtemp('/tmp/lgtm-launcher-');
 const npm=process.env.LGTM_LAUNCHER_SMOKE_NPM||join(dirname(process.execPath),'npm');
 let collector,child,server;
@@ -29,7 +31,7 @@ await import('./main.mjs');
 app.on('browser-window-created',(_event,win)=>win.webContents.once('did-finish-load',()=>{console.log('launcher main smoke');setTimeout(()=>{writeFileSync(process.env.SMOKE_REPORT,win.getTitle());app.quit()},Number(process.env.SMOKE_DURATION||2500))}));
 `);
  server=createServer((req,res)=>{res.setHeader('content-type','text/html');res.end('<html><title>Smoke</title><script>console.log('+JSON.stringify('launcher renderer smoke\n')+')</script></html>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));
- collector=spawn('/tmp/lgtm-debug-collector',['--dir',join(copy,'logs')],{stdio:['ignore','pipe','pipe']});let announcement='';collector.stdout.on('data',b=>announcement+=b);
+ collector=spawn(join(programs,'lgtm-debug-collector'),['--dir',join(copy,'logs')],{stdio:['ignore','pipe','pipe']});let announcement='';collector.stdout.on('data',b=>announcement+=b);
  const end=Date.now()+10000;while(!announcement.includes('LGTM_DEBUG_CREDENTIAL\n')){if(Date.now()>end)throw Error('collector startup timed out');await new Promise(r=>setTimeout(r,25))}
  const destination=/--debug='([^']+)'/.exec(announcement)[1],pin=/--debug-pin='([^']+)'/.exec(announcement)[1],credential=/LGTM_DEBUG_CREDENTIAL'\n([^\n]+)/.exec(announcement)[1];
  await writeFile(join(copy,'src/desktop/local.json'),JSON.stringify({debugDestination:destination,debug:{enabled:true,destination}}));
