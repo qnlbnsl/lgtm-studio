@@ -647,16 +647,14 @@ func (f *signInFixture) stop(t *testing.T, agentID string) {
 // unavailable while it checks its running agents, and the website tries again.
 func (f *signInFixture) resume(t *testing.T, agentID string) {
 	t.Helper()
+	var refused error
 	waitFor(t, signInWait, "the machine to accept the resume", func() bool {
-		_, err := f.agents.ResumeAgent(t.Context(), keyed(&webv1.ResumeAgentRequest{AgentId: agentID}))
-		if connect.CodeOf(err) == connect.CodeUnavailable {
-			return false
-		}
-		if err != nil {
-			t.Fatalf("ResumeAgent failed (%s: %v).", connect.CodeOf(err), err)
-		}
-		return true
+		_, refused = f.agents.ResumeAgent(t.Context(), keyed(&webv1.ResumeAgentRequest{AgentId: agentID}))
+		return connect.CodeOf(refused) != connect.CodeUnavailable
 	})
+	if refused != nil {
+		t.Fatalf("ResumeAgent failed (%s: %v).", connect.CodeOf(refused), refused)
+	}
 }
 
 // idle waits until an agent is idle.

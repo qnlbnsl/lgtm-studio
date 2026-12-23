@@ -376,6 +376,9 @@ func TestSignInOwnerManagesSignIns(t *testing.T) {
 	studio.setUsage(t, 10, 5)
 	f.check(t, first)
 	f.waitAccount(t, first, "the first sign-in below the threshold", 1000, 500)
+	// Both sign-ins read the machine's one usage figure, so the second may have stored the high one.
+	f.check(t, second)
+	f.waitAccount(t, second, "the second sign-in below the threshold", 1000, 500)
 	named := studio.createLead(t, studio.addRepository(t), "named goal", &first)
 	if _, start := studio.latestStart(t, named, 0); start.GetSignInId() != first {
 		t.Fatal("New project did not start the lead with the chosen sign-in.")

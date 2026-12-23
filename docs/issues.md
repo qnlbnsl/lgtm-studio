@@ -6315,3 +6315,13 @@ A name of 82 characters with slightly wider letters takes one more line, and the
 What must hold: a phase card shows its whole name, or ends it with an ellipsis and offers the full name.
 Where: `.wfb-map-node` on the Workflows diagram, and the stress case in `src/frontend/e2e/workflow-builder.spec.ts`.
 It does not block the move.
+
+## 2538. A resume refused for an account at its limit tells the owner to start a new worker
+
+Found on 2026-12-23 by a paired test that removed one of two sign-ins. State: open.
+A lead can only resume on an account below its usage limit.
+When the one remaining account is at the limit, the refusal says that the model assignment is stale and names a new worker.
+The refusal does not name the account or its limit.
+What must hold: the refusal says that the remaining account is at its usage limit.
+Where: `resumeModelRefusal` in `src/server/internal/agents/model_resume.go`.
+It does not block the move.
