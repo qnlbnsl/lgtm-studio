@@ -82,7 +82,17 @@ func (s *Service) ReportAddonCatalog(ctx context.Context, r *connect.Request[web
 		for i, p := range r.Msg.Packages {
 			m := manifests[i]
 			a, src := d.find(m.Id), d.Sources[m.Id]
-			if a.GetInstalled() == nil || src.Origin != "git" || src.Path != p.GitLink || !newer(m.Version, a.Manifest.Version) {
+			if a.GetInstalled() == nil || src.Origin != "git" || src.Path != p.GitLink {
+				continue
+			}
+			known, err := knownCommit(a, src, p.Commit)
+			if err != nil {
+				return err
+			}
+			if known != nil && !proto.Equal(known, m) {
+				return refused("The downloaded package does not match the known one.")
+			}
+			if known != nil || !newer(m.Version, a.Manifest.Version) {
 				continue
 			}
 			src.Commit, src.Digest = p.Commit, p.Sha256
@@ -94,6 +104,19 @@ func (s *Service) ReportAddonCatalog(ctx context.Context, r *connect.Request[web
 		return nil
 	})
 	return connect.NewResponse(&web.ReportAddonCatalogResponse{}), err
+}
+
+// knownCommit returns the manifest of a commit that is installed or offered, or nil for another
+// commit. A commit names its content, so its manifest never changes.
+func knownCommit(a *web.Addon, src source, commit string) (*web.Manifest, error) {
+	if commit == a.Installed.GetRevision() {
+		return a.Manifest, nil
+	}
+	if a.Offer == nil || commit != src.Commit {
+		return nil, nil
+	}
+	m := &web.Manifest{}
+	return m, proto.Unmarshal(src.Pending, m)
 }
 
 func newer(next, prev string) bool {

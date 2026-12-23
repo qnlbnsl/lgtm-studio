@@ -26,11 +26,11 @@ test('community add-ons stay off on this device until its owner turns them on', 
   await expect(row).toContainText('Off on this device');
 });
 
-test('a community dashboard leaves Home while the switch is off, and returns with it', async ({ page, studio }) => {
+test('a community dashboard leaves Home while the switch is off, and returns with it', async ({ page, studio }, info) => {
   await desktopAddons(page, { on: true });
   await openStudio(page, studio, '/settings?section=addons');
   await page.getByRole('button', { name: 'Add Night shift', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'Night shift', exact: true });
+  const panel = page.getByRole(info.project.name === 'phone' ? 'dialog' : 'complementary', { name: 'Night shift', exact: true });
   await expect(panel.getByRole('switch')).toBeChecked();
   const tab = page.locator('.hc-tabs').getByRole('link', { name: /^Night shift/ });
   const community = page.getByRole('switch', { name: 'Community add-ons on this device' });

@@ -262,6 +262,19 @@ func TestGitPackageOffersItsNewRevision(t *testing.T) {
 	id := added.Msg.Id
 	_, err = s.AddAddon(ctx, connect.NewRequest(&web.AddAddonRequest{Id: id, Approve: &added.Msg.Staged.Digest}))
 	requireOK(t, err)
+	// check compares the installed and the offered revision after a report.
+	check := func(what, version, revision, offered, offeredRevision string) {
+		t.Helper()
+		a := catalogFor(t, s).find(id)
+		if a.Manifest.Version != version || a.Installed.GetRevision() != revision || a.Offer.GetVersion() != offered || a.Offer.GetRevision() != offeredRevision {
+			t.Fatalf("%s left %v", what, a)
+		}
+	}
+	if report(t, s, "off", "", widgetPackage(t, firstCommit, "0.2.0")) == nil {
+		t.Fatal("another manifest was accepted for the installed commit")
+	}
+	requireOK(t, report(t, s, "off", "", widgetPackage(t, firstCommit, "0.1.0")))
+	check("The installed commit", "0.1.0", firstCommit, "", "")
 	elsewhere := widgetPackage(t, secondCommit, "0.3.0")
 	elsewhere.GitLink = "https://github.com/someone/widget"
 	requireOK(t, report(t, s, "off", "", widgetPackage(t, secondCommit, "0.2.0"), elsewhere))
@@ -269,12 +282,23 @@ func TestGitPackageOffersItsNewRevision(t *testing.T) {
 	if a.Manifest.Version != "0.1.0" || a.Installed.GetRevision() != firstCommit || a.Offer.GetVersion() != "0.2.0" || a.Offer.GetRevision() != secondCommit {
 		t.Fatal("the new revision replaced the approved one", a)
 	}
+	for _, version := range []string{"0.1.0", "0.3.0"} {
+		if report(t, s, "off", "", widgetPackage(t, secondCommit, version)) == nil {
+			t.Fatal("another manifest was accepted for the offered commit", version)
+		}
+	}
+	requireOK(t, report(t, s, "off", "", widgetPackage(t, secondCommit, "0.2.0")))
+	check("The offered commit", "0.1.0", firstCommit, "0.2.0", secondCommit)
 	_, err = s.UpdateAddon(ctx, connect.NewRequest(&web.UpdateAddonRequest{Id: id}))
 	requireOK(t, err)
 	a = catalogFor(t, s).find(id)
 	if a.Manifest.Version != "0.2.0" || a.Installed.GetRevision() != secondCommit || a.Offer != nil {
 		t.Fatal(a)
 	}
+	// A new commit is offered again after the update.
+	third := strings.Repeat("c", 40)
+	requireOK(t, report(t, s, "off", "", widgetPackage(t, third, "0.3.0")))
+	check("The next commit", "0.2.0", secondCommit, "0.3.0", third)
 }
 
 func TestCallerScopeAndRevocation(t *testing.T) {
