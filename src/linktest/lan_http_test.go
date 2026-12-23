@@ -64,8 +64,15 @@ func TestEnrollmentOverPlainHTTPOnTheNetwork(t *testing.T) {
 		t.Fatalf("The token names %q, want the page's address %q.", issued.Msg.GetAddress(), address)
 	}
 
+	// The machine watch spans both starts of the client, so it has its own bound. Every other call
+	// of the page keeps the page's timeout.
 	streams := lgtmv1connect.NewStreamServiceClient(page, address)
-	shared, err := streams.OpenStreams(t.Context(), connect.NewRequest(&webv1.OpenStreamsRequest{}))
+	watching := *page
+	watching.Timeout = 0
+	watchCtx, stopWatching := fixtureContext(t, 100*time.Second)
+	defer stopWatching()
+	shared, err := lgtmv1connect.NewStreamServiceClient(&watching, address).
+		OpenStreams(watchCtx, connect.NewRequest(&webv1.OpenStreamsRequest{}))
 	if err != nil {
 		t.Fatalf("The page could not open its shared stream: %v.", err)
 	}

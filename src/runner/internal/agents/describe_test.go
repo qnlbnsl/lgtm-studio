@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -370,7 +371,7 @@ func (b acpFixtureBuild) describe(t *testing.T, script acpScript, filter *Output
 	}
 	// The fixture never exits by itself, so the return must follow the guard's
 	// exit proof even when setup failed or the description was cut.
-	launch := b.launch(t, root, "describe.json", version, script.wait("never-release-description"))
+	launch := b.launch(t, root, "describe.json", version, slices.Clip(script).wait("never-release-description"))
 	f.describer.resolve = func(_ context.Context, install bool) (adapterLaunch, error) {
 		f.install = install
 		return launch, nil

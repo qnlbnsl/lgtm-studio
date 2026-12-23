@@ -136,7 +136,7 @@ func plantPinned(t *testing.T, cache, name string) []agents.PinnedEntry {
 // installation that stopped leaves it, does not count.
 func TestPinnedInCacheFindsPublishedParts(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ harness, version string }{{"claude", "2.1.331"}, {"codex", "0.172.0"}} {
+	for _, tc := range []struct{ harness, version string }{{"claude", "2.1.355"}, {"codex", "0.172.0"}} {
 		t.Run(tc.harness, func(t *testing.T) {
 			t.Parallel()
 			cache := filepath.Join(t.TempDir(), "adapter")
