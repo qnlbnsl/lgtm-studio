@@ -1768,8 +1768,14 @@ func (f *sprintFiveOutputFixture) thread(t *testing.T, agentID string) ([]*webv1
 func (f *sprintFiveOutputFixture) waitThread(t *testing.T, agentID, description string, ready func([]*webv1.ThreadItem) bool) []*webv1.ThreadItem {
 	t.Helper()
 	var items []*webv1.ThreadItem
+	var ok bool
+	// A failed watch and an incomplete thread look the same from outside, so a timeout says which one it was (issue 2575).
+	defer func() {
+		if t.Failed() {
+			t.Logf("The last thread watch succeeded: %t, with %d items. The runner had sent %d output pieces.", ok, len(items), len(f.tap.outputs(agentID)))
+		}
+	}()
 	waitFor(t, 45*time.Second, description, func() bool {
-		var ok bool
 		items, ok = f.thread(t, agentID)
 		return ok && ready(items)
 	})

@@ -27244,7 +27244,8 @@ A review with another commit or with changed files still needs one.
 Found on 2026-12-23 in full browser runs with many workers. Closed on 2026-12-23.
 The page showed "No LGTM Studio server answers", although the test server was listening.
 The browser had refused the certificate that the test server signs itself.
-Two shared test files left the setting that accepts it to a call that reaches only the first spec of a worker.
+The shared file `workflow-server.ts` set the option that accepts it with a call that reaches only the first spec of a worker.
+The shared function `studioTest` had no such option, and got it only by loading `workflow-server.ts` through `workspace.ts`.
 A second spec in the same worker therefore failed in its first test, and passed in the next worker.
 Both shared files now carry the setting in the test itself.
 Two workflow specs in one worker failed before the repair and pass after it.
