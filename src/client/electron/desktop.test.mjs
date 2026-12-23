@@ -20,7 +20,7 @@ function fixture(t, { dir, answers = [], refuse = new Set() } = {}) {
   const personal = { ...site('http://127.0.0.1:18878/'), key: PERSONAL, close: undefined };
   const stopping = new AbortController();
   const desktop = createDesktop({
-    settings: { profile: 'local', role: 'single', runnerDir: join(dir, 'native'), resources: dir, runnerFolder: folder => join(dir, folder) },
+    settings: { profile: 'local', role: 'single', url: new URL('http://127.0.0.1:18878'), serverURL: new URL('http://127.0.0.1:18877'), runnerDir: join(dir, 'native'), resources: dir, runnerFolder: folder => join(dir, folder) },
     choice: savedChoice(join(dir, 'studio.json')), signal: stopping.signal,
     dialog: { async showMessageBox(options) { prompts.push(options); return { response: answers.shift() ?? 0 }; }, showErrorBox: (_title, text) => errors.push(text) },
     choiceSite: async () => site(null), personalSite: () => personal,
@@ -164,4 +164,14 @@ test('a service that ends by itself leaves the list', async t => {
   f.exits.get(PERSONAL)('The local server stopped.');
   assert.deepEqual(f.desktop.running(), []);
   assert.match(f.errors[0], /The local server stopped/);
+});
+
+test('an address of Personal does not open it a second time as a server', async t => {
+  const f = fixture(t);
+  await f.desktop.begin();
+  f.take();
+  for (const address of ['http://127.0.0.1:18878', 'http://localhost:18877', 'http://[::1]:18878/']) {
+    assert.deepEqual(await f.command('server', address), { error: 'This address is Personal on this computer.' });
+  }
+  assert.deepEqual(f.take(), []);
 });

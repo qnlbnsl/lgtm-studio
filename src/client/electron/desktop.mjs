@@ -14,6 +14,13 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
 
   const name = key => key === PERSONAL ? 'Personal' : URL.parse(key).host;
 
+  // Personal listens on two loopback ports: its page and the server behind it.
+  const isPersonal = key => {
+    const { protocol, hostname, port } = new URL(key);
+    return protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname) &&
+      [settings.url, settings.serverURL].some(own => own.port === port);
+  };
+
   /** What work.mjs needs to describe or to stop one installation. */
   function work(entry) {
     const { key, service } = entry;
@@ -152,7 +159,7 @@ export function createDesktop({ settings, choice, root, session, dialog, macMedi
     async server(address) {
       const key = serverAddress(address);
       if (!key) throw new Error('Enter the full server address, including the protocol and port.');
-      if (personalSite().owns(key)) throw new Error('This address is Personal on this computer.');
+      if (isPersonal(key)) throw new Error('This address is Personal on this computer.');
       const open = active?.key === key;
       await openSite(key);
       return { open };
