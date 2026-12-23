@@ -161,6 +161,21 @@ SELECT EXISTS (
 	if err != nil {
 		return "", err
 	}
+	// A registry account only accepts a new model list from a profile
+	// command bound to its delivered revision. An ordinary description
+	// would update the machine card while leaving the account stale.
+	if signIn != nil && signIn.Revision > 0 {
+		var nativeProfile bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT FROM sign_ins WHERE id=$1 AND harness=$2 AND document_revision=$3
+			AND registry_id IN ($2,$4) AND enabled
+		)`, signIn.ID, harness, signIn.Revision, harness+"-acp").Scan(&nativeProfile); err != nil {
+			return "", err
+		}
+		if nativeProfile {
+			return s.queueRegistryProfile(ctx, tx, machineID, harness, signIn.ID, uint64(signIn.Revision))
+		}
+	}
 	return s.queueHarnessDescription(ctx, tx, machineID, harness, startSignInID(signIn), true)
 }
 
@@ -170,9 +185,14 @@ func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, mach
 	if !leadHarness(harness) || (registryID != harness && registryID != harness+"-acp") {
 		return nil
 	}
+	_, err := s.queueRegistryProfile(ctx, tx, machineID, harness, account, revision)
+	return err
+}
+
+func (s *Service) queueRegistryProfile(ctx context.Context, tx *store.Tx, machineID, harness, account string, revision uint64) (string, error) {
 	commandID, err := s.queueProfileDescription(ctx, tx, machineID, &linkv1.DescribeHarness{Harness: harness, SignInId: &account, AccountRevision: revision, Install: true})
 	if err != nil {
-		return err
+		return "", err
 	}
 	// A result can arrive before the command receipt. For a missing profile,
 	// mark this attempt pending until the result records its revision, even
@@ -181,9 +201,9 @@ func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, mach
 		description_revision=CASE WHEN harness_description IS NULL THEN 0 ELSE description_revision END
 		WHERE sign_in_id=$1 AND machine_id=$2`, account, machineID, commandID)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: account, Change: store.Saved})
+	return commandID, tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: account, Change: store.Saved})
 }
 
 func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) (string, error) {
