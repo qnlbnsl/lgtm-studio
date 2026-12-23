@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { attachConnect } from './connect.mjs';
+import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 
-function fixture(available = true, media = {}, server = 'https://studio.example.org') {
+function fixture(available = true, media = {}, server = 'https://studio.example.org', { root, discovery = {} } = {}) {
   const local = 'http://127.0.0.1:45678/';
   const frame = { url: local };
   let open, window, owned, fetches = 0;
@@ -18,7 +19,7 @@ function fixture(available = true, media = {}, server = 'https://studio.example.
       assert.equal(url, server + '/lgtm.v1.SessionService/GetServer');
       assert.equal(options.credentials, 'omit');
       assert.equal(options.redirect, 'error');
-      return { ok: true, json: async () => ({ services: available ? ['lgtm.v1.ProjectService'] : [] }) };
+      return { ok: true, json: async () => ({ product: PRODUCT, contract: WEB_CONTRACT, services: available ? ['lgtm.v1.ProjectService'] : [], ...discovery }) };
     },
   };
   const primary = {
@@ -44,7 +45,7 @@ function fixture(available = true, media = {}, server = 'https://studio.example.
     show() {}
     destroy() { this.emit('closed'); }
   }
-  attachConnect(primary, { ...media, BrowserWindow, attachBrowser(child, matches, target, loopback) {
+  attachConnect(primary, { ...media, root, BrowserWindow, attachBrowser(child, matches, target, loopback) {
     assert.equal(child, window);
     assert.equal(matches(local), false);
     assert.equal(target.origin, server);
@@ -172,7 +173,24 @@ test('a plain HTTP network server opens at a loopback address and still names it
   assert.deepEqual(await f.isolated.redirect(server + '/'), {});
 });
 
-test('a secure server opens at its own address', async () => {
+test('Connect refuses another product or revision before it leaves Personal', async () => {
+  for (const discovery of [{ product: 'other' }, { product: undefined }, { contract: WEB_CONTRACT - 1 }, { contract: undefined }]) {
+    const f = fixture(true, {}, 'https://studio.example.org', { discovery });
+    assert.equal(await f.connect('https://studio.example.org/'), false);
+    assert.equal(f.child(), undefined);
+  }
+});
+
+test('the packaged interface opens a secure server from loopback', async t => {
+  const f = fixture(true, {}, 'https://studio.example.org', { root: import.meta.dirname });
+  assert.equal(await f.connect('https://studio.example.org/'), true);
+  t.after(() => f.child().destroy());
+  assert.match(f.child().url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.equal(f.child().title, 'LGTM Studio · https://studio.example.org');
+  assert.deepEqual(f.child().preferences.additionalArguments, ['--studio-server=studio.example.org']);
+});
+
+test('without a packaged interface, a secure server opens at its own address', async () => {
   const f = fixture();
   assert.equal(await f.connect('https://studio.example.org/'), true);
   assert.equal(f.child().url, 'https://studio.example.org/');

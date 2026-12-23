@@ -1,9 +1,18 @@
 import { createHash } from 'node:crypto';
 import { Agent, createServer, request } from 'node:http';
 import { connect } from 'node:net';
+import * as tls from 'node:tls';
+import { serveInterface, servicePath } from './hosting.mjs';
 
 const SECURE_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'upgrade']);
+
+// Studio accepts the authorities of this computer as well as the ones that Node carries.
+let known;
+const authorities = () => known ??= [...tls.getCACertificates('default'), ...tls.getCACertificates('system')];
+
+/** A certificate's fingerprint as Chromium writes it, such as "sha256/…". */
+export const fingerprint = certificate => 'sha256/' + createHash('sha256').update(certificate.raw).digest('base64');
 
 /** True for a plain HTTP address that Chromium does not treat as a secure context. */
 export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.test(url.hostname);
@@ -13,13 +22,19 @@ export const needsLoopback = url => url.protocol === 'http:' && !SECURE_HOST.tes
 // gets a loopback port of its own, so the website and its preview frames stay on
 // one site and keep their same-site cookies. The server still sees its own
 // address in Host, Origin and Referer.
-export function openLoopback(target) {
+//
+// With a root, the packaged interface answers at the website's port, and only the routes of the
+// service reach the server. A server over HTTPS gets the one port of its website: its preview frames
+// carry cookies that work from another site, so they load at their own addresses.
+export function openLoopback(target, { root, trust } = {}) {
+  const secure = target.protocol === 'https:', usualPort = secure ? 443 : 80;
+  const website = Number(target.port) || usualPort;
   const host = target.hostname.replace(/^\[|\]$/g, '');
   // A connection per call: a kept connection that the server has closed would fail the next call.
   const agent = new Agent();
   const ports = new Map(), real = new Map(), tunnels = new Set();
   let closed = false;
-  const realOrigin = port => new URL(`http://${target.hostname}:${port}`).origin;
+  const realOrigin = port => new URL(`${target.protocol}//${target.hostname}:${port}`).origin;
   // The website keeps its settings by origin. A server's port therefore gets the same loopback
   // port at every launch, and another free port only while that one is taken.
   const usual = port => 20000 + createHash('sha256').update(realOrigin(port)).digest().readUInt32BE(0) % 40000;
@@ -57,8 +72,9 @@ export function openLoopback(target) {
   async function local(address) {
     let url;
     try { url = new URL(address); } catch { return; }
-    if (closed || url.protocol !== 'http:' || url.hostname !== target.hostname) return;
-    const { origin } = await listen(Number(url.port) || 80);
+    const port = Number(url.port) || usualPort;
+    if (closed || url.protocol !== target.protocol || url.hostname !== target.hostname || (secure && port !== website)) return;
+    const { origin } = await listen(port);
     return origin + url.pathname + url.search + url.hash;
   }
 
@@ -84,9 +100,35 @@ export function openLoopback(target) {
   // Only this window's pages call a forwarder by its own loopback address.
   const own = req => req.headers.host === '127.0.0.1:' + req.socket.localPort;
 
+  // A connection carries nothing before the server's certificate is accepted.
+  function dial(port, done) {
+    if (!secure) {
+      const socket = connect(port, host);
+      socket.once('error', done).once('connect', () => { socket.off('error', done); done(null, socket); });
+      return socket;
+    }
+    const socket = tls.connect({ host, port, servername: /^[\d.]+$|:/.test(host) ? undefined : host, ca: authorities(),
+      ALPNProtocols: ['http/1.1'], rejectUnauthorized: false });
+    socket.once('error', done).once('secureConnect', async () => {
+      const known = socket.authorized || (trust && await Promise.resolve(trust(socket.getPeerX509Certificate())).catch(() => false));
+      socket.off('error', done);
+      if (known && !socket.destroyed) return done(null, socket);
+      // The caller may already be gone, so the end of this connection has no other listener.
+      socket.on('error', () => {}).destroy();
+      done(new Error('The certificate of the server is not trusted.'));
+    });
+    return socket;
+  }
+
   function forward(port, req, res) {
     if (!own(req)) { res.writeHead(421).end(); return; }
-    const out = request({ host, port, method: req.method, path: req.url, headers: toServer(req, port, false), agent });
+    const path = req.url.split('?', 1)[0];
+    if (root && port === website && !servicePath(path)) {
+      serveInterface(root, path, req, res).catch(() => { if (res.headersSent) res.destroy(); else res.writeHead(502).end(); });
+      return;
+    }
+    const out = request({ host, port, method: req.method, path: req.url, headers: toServer(req, port, false),
+      ...(secure ? { createConnection: (_options, done) => { dial(port, done); } } : { agent }) });
     out.on('response', async answer => {
       const head = [];
       for (let i = 0; i < answer.rawHeaders.length; i += 2) {
@@ -94,7 +136,7 @@ export function openLoopback(target) {
         let value = answer.rawHeaders[i + 1];
         // The page's connection to the forwarder is not the forwarder's connection to the server.
         if (lower === 'connection' || lower === 'keep-alive') continue;
-        if (lower === 'location' && /^http:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
+        if (lower === 'location' && /^https?:\/\//i.test(value)) value = await local(value).catch(() => {}) ?? value;
         head.push(name, value);
       }
       res.writeHead(answer.statusCode, answer.statusMessage, head);
@@ -112,11 +154,13 @@ export function openLoopback(target) {
 
   function tunnel(port, req, socket, head) {
     if (!own(req)) { socket.destroy(); return; }
-    const up = connect(port, host);
-    const end = () => { tunnels.delete(end); up.destroy(); socket.destroy(); };
+    const end = () => { tunnels.delete(end); up?.destroy(); socket.destroy(); };
+    let up;
     tunnels.add(end);
-    for (const side of [up, socket]) side.on('error', end).on('close', end);
-    up.on('connect', () => {
+    socket.on('error', end).on('close', end);
+    up = dial(port, error => {
+      if (error || socket.destroyed) return end();
+      up.on('error', end).on('close', end);
       const sent = toServer(req, port, true);
       let text = `${req.method} ${req.url} HTTP/1.1\r\n`;
       for (let i = 0; i < sent.length; i += 2) text += `${sent[i]}: ${sent[i + 1]}\r\n`;
@@ -135,7 +179,7 @@ export function openLoopback(target) {
     owns: address => { try { return real.has(new URL(address).origin); } catch { return false; } },
     /** Sends a session's other requests for the server's host to its loopback ports. */
     route(session) {
-      session.webRequest.onBeforeRequest({ urls: ['http://*/*'] }, (details, answer) => {
+      session.webRequest.onBeforeRequest({ urls: [target.protocol + '//*/*'] }, (details, answer) => {
         void local(details.url).then(redirectURL => answer(redirectURL ? { redirectURL } : {}), () => answer({}));
       });
     },
@@ -145,7 +189,7 @@ export function openLoopback(target) {
       contents.on('will-frame-navigate', event => {
         let to;
         try { to = new URL(event.url); } catch { return; }
-        if (event.isMainFrame || to.protocol !== 'http:' || to.hostname !== target.hostname) return;
+        if (event.isMainFrame || secure || to.protocol !== 'http:' || to.hostname !== target.hostname) return;
         event.preventDefault();
         const frame = event.frame;
         void local(event.url).then(address => address && frame?.executeJavaScript(`location.replace(${JSON.stringify(address)})`)).catch(() => {});

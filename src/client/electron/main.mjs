@@ -10,7 +10,8 @@ import { privateFile, startNative } from './native.mjs';
 import { attachConnect } from './connect.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
-import { needsLoopback, openLoopback } from './loopback.mjs';
+import { packagedInterface } from './hosting.mjs';
+import { fingerprint, needsLoopback, openLoopback } from './loopback.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
@@ -28,7 +29,7 @@ const debugLabel = process.env.LGTM_DESKTOP_DEBUG === 'true';
 const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
-let debug, settings, tray, primary, loading, service, loopback, ready = false;
+let debug, settings, tray, primary, loading, service, loopback, root, ready = false;
 let startup, attachMicrophone, animated = Promise.resolve();
 
 /** True for an address of the website itself. */
@@ -41,12 +42,14 @@ const ownAddress = (address) => {
  * Every other certificate gets Chromium's own verification.
  */
 function trustOwnCertificate(ses, verifyLocal) {
+  // The window may load from a loopback address. The certificate belongs to the server behind it.
+  const { hostname } = settings.server ?? settings.url;
   ses.setCertificateVerifyProc((request, callback) => {
-    if (verifyLocal && request.hostname === settings.url.hostname) {
+    if (verifyLocal && request.hostname === hostname) {
       void verifyLocal(request.certificate).then(ok => callback(ok ? 0 : -2), () => callback(-2));
       return;
     }
-    const own = request.hostname === settings.url.hostname && Boolean(settings.certificate)
+    const own = request.hostname === hostname && Boolean(settings.certificate)
       && request.certificate.fingerprint === settings.certificate;
     callback(own ? 0 : -3);
   });
@@ -116,7 +119,7 @@ function createWindow(show, launch) {
   const destination = studioDestination({ ...settings, editorURL: service?.editorURL });
   const blocked = url => destination(url) || !!loopback?.owns(url);
   loopback?.frames(win.webContents);
-  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia,
+  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, root,
     attachBrowser(child, matches, target, owned = () => false) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
@@ -311,10 +314,12 @@ async function launch() {
   if (!app.requestSingleInstanceLock()) return app.exit(0);
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
-    // A configured website at a plain HTTP network address opens from a loopback address, where
-    // Chromium offers the microphone. The runner still joins the server at its own address.
-    if (['client', 'dedicated'].includes(settings.profile) && needsLoopback(settings.url)) {
-      loopback = openLoopback(settings.url);
+    // The packaged interface opens from a loopback address and reaches the configured server from
+    // there. So does a website at a plain HTTP network address, because Chromium offers the
+    // microphone there. The runner still joins the server at its own address.
+    root = await packagedInterface(settings.resources, app.isPackaged);
+    if (['client', 'dedicated'].includes(settings.profile) && (root || needsLoopback(settings.url))) {
+      loopback = openLoopback(settings.url, { root, trust: certificate => Boolean(settings.certificate) && fingerprint(certificate) === settings.certificate });
       settings = { ...settings, server: settings.url, url: new URL(await loopback.local(settings.url.href)) };
     }
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });

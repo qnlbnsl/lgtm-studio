@@ -37,6 +37,29 @@ async function bundle(resources, name) {
   return root;
 }
 
+// The routes that a Studio server answers itself. Every other path is a file of the packaged interface.
+const publicPath = path => path === '/healthz' || /^\/install\/[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(path);
+export const servicePath = path => publicPath(path) || path === '/mcp' || /^\/lgtm\.v1\.\w+\/\w+$/.test(path) ||
+  /^\/github\/app\/(created|installed|authorized)$/.test(path);
+
+/**
+ * The folder of the packaged interface. An unpackaged desktop without one opens the website that the
+ * server or the development server gives, so an edit reloads.
+ */
+export async function packagedInterface(resources, packaged) {
+  if (!packaged && !await asset(await realpath(join(resources, 'web')).catch(() => '/nonexistent'), '/')) return;
+  return bundle(resources, 'web');
+}
+
+/** Answers a path of the interface: the return from GitHub, a file of the bundle, or 404. */
+export async function serveInterface(root, path, req, res) {
+  if (path === '/settings') {
+    const query = new URL(req.url, 'http://studio.invalid').searchParams;
+    if (query.get('section') === 'connections') return res.writeHead(302, { location: '/#/settings?' + query }).end();
+  }
+  await serve(root, path, req, res);
+}
+
 async function serve(root, path, req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.writeHead(405, { allow: 'GET, HEAD' }).end();
@@ -122,7 +145,7 @@ async function website(root, backend, authorize, path, req, res) {
   const host = req.headers.host;
   const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
   // The Add runner screen probes the installer at its own origin before offering a command.
-  const publicRoute = path === '/healthz' || /^\/install\/[\w-][\w.-]*$/.test(path);
+  const publicRoute = publicPath(path);
   if (!publicRoute) {
     // Match Caddy's website admission check, including the effective website port.
     const admission = await upstream(backend, res, '/internal/website-access', forwarded);
@@ -145,13 +168,7 @@ async function website(root, backend, authorize, path, req, res) {
     await pipeline(reply, res);
     return;
   }
-  if (path === '/settings') {
-    const query = new URL(req.url, 'http://' + host).searchParams;
-    if (query.get('section') === 'connections') {
-      return res.writeHead(302, { location: '/#/settings?' + query }).end();
-    }
-  }
-  await serve(root, path, req, res);
+  await serveInterface(root, path, req, res);
 }
 
 // Only the Studio website can upgrade the single authenticated voice route.

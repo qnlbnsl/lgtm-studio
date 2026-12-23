@@ -1,21 +1,35 @@
 // Run from a repository checkout with the desktop dependencies installed.
 import { PRODUCT, WEB_CONTRACT } from './contract.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { _electron } from '@playwright/test';
 import executablePath from 'electron';
+import { fingerprint } from './loopback.mjs';
 
-async function start(t, serve, debug, address = '127.0.0.1') {
+async function start(t, serve, debug, address = '127.0.0.1', packaged) {
   const profile = mkdtempSync(join(tmpdir(), 'studio-launch-'));
   const passwordFile = join(profile, 'password');
   writeFileSync(passwordFile, 'test-only', { mode: 0o600 });
-  const server = createServer(serve);
+  let server = createServer(serve), env = {};
+  if (packaged) {
+    // A server over HTTPS with its own certificate, and an interface that only the desktop holds.
+    const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(profile, name));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
+      '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    mkdirSync(join(profile, 'resources/web'), { recursive: true });
+    writeFileSync(join(profile, 'resources/web/index.html'), packaged);
+    server = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, serve);
+    env = { LGTM_DESKTOP_RESOURCES: join(profile, 'resources'), LGTM_DESKTOP_CERTIFICATE: fingerprint(new X509Certificate(readFileSync(cert))) };
+  }
   await new Promise((resolve) => server.listen(0, address, resolve));
-  const url = `http://${address}:${server.address().port}`;
+  const url = `${packaged ? 'https://localhost' : 'http://' + address}:${server.address().port}`;
   let desktop;
   t.after(async () => {
     await desktop?.close();
@@ -36,6 +50,7 @@ async function start(t, serve, debug, address = '127.0.0.1') {
       LGTM_DESKTOP_URL: url,
       LGTM_DESKTOP_DEBUG: String(debug),
       LGTM_DESKTOP_PASSWORD_FILE: passwordFile,
+      ...env,
     },
   });
   const launch = await desktop.firstWindow({ timeout: 8000 });
@@ -182,4 +197,28 @@ test('a configured website at a plain HTTP network address opens from a loopback
   const signIn = seen.find(([path]) => path.endsWith('/SignIn'));
   assert.deepEqual(signIn?.slice(1), [server.host, server.origin]);
   assert.equal(seen.every(([, host]) => host === server.host), true);
+});
+
+test('the packaged interface signs in to a secure server that serves no website', async (t) => {
+  const seen = [];
+  const { launch, desktop, url } = await start(t, (req, res) => {
+    seen.push([req.url, req.headers.host, req.headers.origin]);
+    if (req.url.endsWith('/GetServer')) {
+      return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, signedIn: /__Host-session=s/.test(req.headers.cookie ?? '') }));
+    }
+    if (req.url.endsWith('/SignIn')) {
+      return res.writeHead(200, { 'set-cookie': '__Host-session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('{"result":"SIGN_IN_RESULT_SIGNED_IN"}');
+    }
+    res.writeHead(404).end();
+  }, false, '127.0.0.1', '<!doctype html><title>Studio</title><main id="app"><h1>Packaged Studio</h1></main>');
+  await launch.waitForEvent('close', { timeout: 10000 });
+  const [site] = desktop.windows();
+  await site.locator('h1', { hasText: 'Packaged Studio' }).waitFor();
+  const server = new URL(url);
+  assert.equal(new URL(site.url()).hostname, '127.0.0.1');
+  assert.equal(await site.evaluate(() => window.studioServer?.host), server.host);
+  assert.equal(await site.evaluate(() => fetch('/lgtm.v1.SessionService/GetServer', { method: 'POST' }).then((r) => r.json()).then((r) => r.signedIn)), true);
+  // Only calls of the service reached the server, each with the server's own address.
+  assert.equal(seen.every(([path]) => path.startsWith('/lgtm.v1.')), true, JSON.stringify(seen));
+  assert.deepEqual(seen.find(([path]) => path.endsWith('/SignIn')).slice(1), [server.host, server.origin]);
 });

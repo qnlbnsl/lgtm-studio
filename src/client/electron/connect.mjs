@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { guardStudioNavigation } from './navigation.mjs';
 import { needsLoopback, openLoopback } from './loopback.mjs';
+import { checkContract } from './contract.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
-// A server at a plain HTTP network address opens at a loopback address, where
-// Chromium offers the microphone. See loopback.mjs.
-export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser }, ownAddress, signal) {
+// The packaged interface opens at a loopback address and reaches the server from there, and so does
+// a server at a plain HTTP network address, where Chromium offers the microphone. See loopback.mjs.
+export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser, root }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
   host.ipc.handle('studio:connect', async (event, address) => {
@@ -35,9 +36,12 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         method: 'POST', redirect: 'error', credentials: 'omit', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' }, body: '{}',
       });
-      if (!response.ok || !(await response.json()).services?.includes('lgtm.v1.ProjectService') || !trusted()) return false;
-      if (needsLoopback(target)) {
-        bridge = openLoopback(target);
+      if (!response.ok) return false;
+      const server = await response.json();
+      checkContract(server);
+      if (!server.services?.includes('lgtm.v1.ProjectService') || !trusted()) return false;
+      if (root || needsLoopback(target)) {
+        bridge = openLoopback(target, { root });
         page = new URL(await bridge.local(target.href));
         // The server names its own host in what it hands the page. Those requests go to its loopback ports.
         bridge.route(isolated);

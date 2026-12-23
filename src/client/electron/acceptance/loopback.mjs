@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { networkInterfaces, tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { PRODUCT, WEB_CONTRACT } from '../contract.mjs';
 import { mkdtempSync, rmSync, writeSync } from 'node:fs';
 
 const profile = mkdtempSync(join(tmpdir(), 'studio-loopback-check-'));
@@ -27,7 +28,7 @@ async function run() {
   const site = createServer((req, res) => {
     const own = req.headers.host === new URL(origin).host && (!req.headers.origin || req.headers.origin === origin);
     seen.push(`${req.method} ${req.url} ${own ? 'own' : 'foreign ' + req.headers.host + ' ' + req.headers.origin}`);
-    if (req.url === '/lgtm.v1.SessionService/GetServer') return res.end('{"services":["lgtm.v1.ProjectService"]}');
+    if (req.url === '/lgtm.v1.SessionService/GetServer') return res.end(JSON.stringify({ product: PRODUCT, contract: WEB_CONTRACT, services: ['lgtm.v1.ProjectService'] }));
     if (!own) return res.writeHead(403).end();
     if (req.url === '/sign-in') return res.writeHead(200, { 'set-cookie': 'lgtm_session=s; Path=/; HttpOnly; SameSite=Strict' }).end('in');
     if (req.url === '/who') return res.end(/lgtm_session=s/.test(req.headers.cookie ?? '') ? 'signed in' : 'signed out');

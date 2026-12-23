@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { connect } from 'node:net';
 import { test } from 'node:test';
-import { needsLoopback, openLoopback } from './loopback.mjs';
+import { fingerprint, needsLoopback, openLoopback } from './loopback.mjs';
 
 // The stand-in server listens on loopback under another name, so the forwarders'
 // rewriting of Host, Origin and Referer is visible in what it receives.
@@ -212,4 +218,62 @@ test('a server keeps its loopback port across launches when the port is free', a
   t.after(() => again.close());
   assert.equal(await again.local(target.href), page);
   assert.notEqual(await again.local(`http://localhost:${site.address().port + 1}/`), page);
+});
+
+test('the packaged interface answers itself, and a secure server receives only its own routes', async t => {
+  const work = mkdtempSync(join(tmpdir(), 'studio-loopback-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const key = join(work, 'key.pem'), cert = join(work, 'cert.pem'), root = join(work, 'web');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  mkdirSync(root);
+  writeFileSync(join(root, 'index.html'), 'packaged interface');
+  const seen = [];
+  const site = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+    seen.push([req.url, req.headers.host, req.headers.origin]);
+    res.writeHead(200, { 'set-cookie': '__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict' }).end('server');
+  });
+  site.on('upgrade', (req, socket) => { seen.push([req.url, req.headers.host, req.headers.origin]); socket.end('HTTP/1.1 101 Switching Protocols\r\n\r\n'); });
+  site.listen(0, '127.0.0.1');
+  await once(site, 'listening');
+  t.after(() => { site.close(); site.closeAllConnections(); });
+  const target = new URL(`https://localhost:${site.address().port}/`);
+  const pin = fingerprint(new X509Certificate(readFileSync(cert)));
+  const bridge = openLoopback(target, { root, trust: certificate => fingerprint(certificate) === pin });
+  t.after(() => bridge.close());
+  const origin = new URL(await bridge.local(target.href)).origin;
+
+  assert.equal((await call(origin + '/')).text, 'packaged interface');
+  assert.equal((await call(origin + '/index.html')).text, 'packaged interface');
+  for (const path of ['/missing.js', '/internal/website-access', '/lgtm.link.v1.LinkService/Open', '/install/a/../../internal/secret', '/%2e%2e/key.pem']) {
+    assert.equal((await call(origin + path)).status, 404, path);
+  }
+  assert.equal((await call(origin + '/settings?section=connections&state=x')).headers.location, '/#/settings?section=connections&state=x');
+  assert.deepEqual(seen, [], 'no interface path reaches the server');
+
+  const reply = await call(origin + '/lgtm.v1.SessionService/SignIn', { method: 'POST', body: '{}', headers: { origin } });
+  assert.equal(reply.text, 'server');
+  assert.deepEqual(reply.headers['set-cookie'], ['__Host-lgtm_session=s; Path=/; HttpOnly; Secure; SameSite=Strict']);
+  for (const path of ['/healthz', '/install/lgtm-runner.sh', '/install/' + 'a'.repeat(64) + '/lgtm-runner.sh', '/mcp', '/github/app/created?code=c']) {
+    assert.equal((await call(origin + path)).text, 'server', path);
+  }
+  assert.deepEqual(seen[0], ['/lgtm.v1.SessionService/SignIn', target.host, target.origin]);
+  // Preview frames of a secure server load at their own addresses.
+  assert.equal(await bridge.local('https://localhost:1/frame'), undefined);
+
+  const socket = connect(new URL(origin).port, '127.0.0.1');
+  socket.write(`GET /lgtm.v1.Voice/Call HTTP/1.1\r\nHost: ${new URL(origin).host}\r\nOrigin: ${origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`);
+  assert.match(String((await once(socket, 'data'))[0]), /^HTTP\/1\.1 101 /);
+  assert.deepEqual(seen.at(-1), ['/lgtm.v1.Voice/Call', target.host, target.origin]);
+
+  // A certificate that nobody vouches for gets no request, and so no cookie and no password.
+  const before = seen.length;
+  for (const trust of [undefined, () => false, () => Promise.reject(Error('unreadable'))]) {
+    const stranger = openLoopback(target, { root, trust });
+    const page = new URL(await stranger.local(target.href)).origin;
+    assert.equal((await call(page + '/')).text, 'packaged interface');
+    assert.equal((await call(page + '/lgtm.v1.SessionService/SignIn', { method: 'POST', body: 'secret' })).status, 502);
+    await stranger.close();
+  }
+  assert.equal(seen.length, before);
 });
