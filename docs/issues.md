@@ -6332,6 +6332,9 @@ A tenth test, in `website-access`, passes since the split.
 Six of them fail at both sizes, and three fail only at the desktop size.
 They are in `agent-create`, `agent-views` (two), `mock-lines`, `settings`, `sprint-six-thread` (two), `stage-two-leftovers` and `terminal-dialog`.
 Each one needs a decision whether the screen or the test is wrong.
+The test in `agent-create` forbids an example in the Goal field, and the New project composer of 2026-12-19 shows the word "Goal" there.
+The test in `settings` enters 8193 as an agent limit and expects the old value to return.
+By reading, the test sends the input and the change together, so the field is not drawn again. This cause is not confirmed.
 What must hold: a full browser run passes, so a new failure is visible.
 Where: `src/client/ui/e2e/`.
 It does not block the move.
@@ -6454,3 +6457,15 @@ A Codex agent at the level Automatic review has no network, and a new worktree h
 Two agents tried to start a browser from their checkout, and both stopped without evidence.
 Studio's test runs install the packages and have a browser. The agents used them only after the owner said so.
 What must hold: a lead and its workers know from their instructions that a check in a browser runs through `run_tests`.
+
+## 2562. Studio runs this repository's browser suite two files at a time
+
+Found on 2026-12-23 when a team of agents ran the browser suite through Studio. State: open.
+The suite in `.lgtm/tests.json` has the kind `command`, and Studio runs at most two items of that kind side by side.
+Each item starts its own Playwright and builds the interface again.
+The first three of 176 files took between 55 and 91 seconds each on a machine with 78 processors.
+A direct run of the whole suite takes about six minutes there.
+The kind `playwright` can run more files side by side, but it needs a Playwright configuration in the root of the repository.
+What must hold: a full browser run through Studio uses the processors of the machine and takes minutes.
+Where: `runItems` in `src/runner/internal/testrun/rerun.go`, `parallelism` in `src/server/internal/testruns/memory.go` and `.lgtm/tests.json`.
+It does not block the split of the client and the server.
