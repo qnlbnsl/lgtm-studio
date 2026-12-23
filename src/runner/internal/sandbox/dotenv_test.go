@@ -3,6 +3,8 @@
 package sandbox
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,11 +140,12 @@ func TestDotenvRecheckOnNextStart(t *testing.T) {
 	}
 }
 
-// Tests that run side by side delete their temporary files while the next one starts. A name that
-// is gone holds nothing to hide. A folder that is gone as a whole still refuses the start.
-func TestDotenvScanSurvivesDeletedFiles(t *testing.T) {
-	root := t.TempDir()
-	for _, name := range []string{"a/.env", "a/.env.local", "b/deep/file", "c/.env"} {
+// environmentScan makes files in a new folder and scans it. It deletes one name at the first file
+// that the scan hides, when the scan has already read that name.
+func environmentScan(t *testing.T, gone string, files ...string) (root string, hidden []string, err error) {
+	t.Helper()
+	root = t.TempDir()
+	for _, name := range files {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -151,23 +154,28 @@ func TestDotenvScanSurvivesDeletedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var hidden []string
-	err := walkEnvironment(t.Context(), Row{Target: root}, func(path string) error {
-		if len(hidden) == 0 {
-			// The scan has already read these names.
-			for _, name := range []string{"a/.env.local", "b"} {
-				if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
-					return err
-				}
-			}
-		}
+	err = walkEnvironment(t.Context(), Row{Target: root}, func(path string) error {
 		hidden = append(hidden, path)
-		return nil
+		return os.RemoveAll(filepath.Join(root, gone))
 	})
+	return root, hidden, err
+}
+
+// Tests that run side by side delete their temporary folders while the next one starts.
+func TestDotenvScanSkipsADeletedFolder(t *testing.T) {
+	root, hidden, err := environmentScan(t, "b", "a/.env", "b/deep/file", "c/.env")
 	if want := []string{filepath.Join(root, "a/.env"), filepath.Join(root, "c/.env")}; err != nil || !slices.Equal(hidden, want) {
 		t.Fatalf("The scan hid %v with error %v, want %v.", hidden, err, want)
 	}
 	if err := walkEnvironment(t.Context(), Row{Target: filepath.Join(root, "b")}, func(string) error { return nil }); err == nil {
-		t.Fatal("The scan accepted a folder that does not exist.")
+		t.Fatal("The scan accepted a root that does not exist.")
+	}
+}
+
+// The scan knows this private name, and it could come back without a mask.
+func TestDotenvScanRefusesADeletedPrivateFile(t *testing.T) {
+	_, _, err := environmentScan(t, "a/.env.local", "a/.env", "a/.env.local")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("The scan ended with %v after a private file vanished.", err)
 	}
 }

@@ -27187,6 +27187,8 @@ What changed: the copy keeps the number, and a test fails when the copy of a lis
 Found on 2026-12-23 when Studio was used to change Studio. State: closed.
 What happened: 17 of 176 browser files failed with "openat tmp/...: no such file or directory", and none of their tests ran.
 Before each start the runner looks for environment files in the folder of the job, so that the sandbox can hide them.
-The tests of a job share a temporary folder, and the search stopped with an error when a name was deleted during it.
+The tests of a job share a temporary folder, and the search stopped with an error when a folder was deleted during it.
 It was rare with two files side by side and common with nineteen.
-What changed: the search skips a name that no longer exists. Every other error, and a missing job folder, still refuses the start.
+What changed: the search skips a folder inside the job that no longer exists.
+A private file that vanishes after the search has seen its name still refuses the start, as do a missing job folder and every other error.
+Issue 2373 stays open for private files that appear after the search.
