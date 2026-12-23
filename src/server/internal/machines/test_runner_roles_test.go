@@ -59,7 +59,7 @@ func TestLiveTestRunnerRescansWithoutHarnessAccess(t *testing.T) {
 	}
 	svc := machines.NewService(f.s, nil, f.reg, f.tokens).WithLink(f.presence)
 	if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
-		if err := svc.CheckHarnessInstall(ctx, tx, id, "codex"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		if err := svc.CheckHarnessInstall(ctx, tx, id, "codex", false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("install on test-only machine returned %v", err)
 		}
 		return nil

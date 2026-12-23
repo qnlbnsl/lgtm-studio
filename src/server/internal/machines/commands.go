@@ -65,9 +65,9 @@ func (s *Service) queueConnectedAction(ctx context.Context, write store.Request,
 	})
 }
 
-// CheckHarnessInstall locks an online machine and requires the harness to be absent from its
-// inventory. The caller queues the installation under this lock.
-func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, harness string) error {
+// CheckHarnessInstall checks the requested operation against the current inventory.
+// The caller queues the installation while still holding the machine lock.
+func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, harness string, update bool) error {
 	precondition := func(message string) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
 	}
@@ -99,10 +99,16 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 		return err
 	}
 	for _, found := range inventory.GetHarnesses() {
-		// An Antigravity scan can see an executable outside the verified pin cache.
-		if harness != "antigravity" && found.GetName() == harness && found.GetVersion() != "" {
-			return precondition("This harness is already installed on the machine.")
+		if found.GetName() == harness && found.GetVersion() != "" {
+			// An Antigravity scan can see an executable outside the verified pin cache.
+			if !update && harness != "antigravity" {
+				return precondition("This harness is already installed on the machine.")
+			}
+			return nil
 		}
+	}
+	if update {
+		return precondition("This harness is no longer installed. Scan the machine again.")
 	}
 	return nil
 }

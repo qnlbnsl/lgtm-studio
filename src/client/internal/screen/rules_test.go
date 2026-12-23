@@ -10,7 +10,7 @@ import (
 func TestClaudeRulesOnRecordedScreens(t *testing.T) {
 	t.Parallel()
 	rules := ForHarness("claude")
-	if rules.Version() != "2.1.331" {
+	if rules.Version() != "2.1.355" {
 		t.Fatalf("unexpected version %q", rules.Version())
 	}
 	for _, tc := range []struct {

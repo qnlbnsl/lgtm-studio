@@ -5,6 +5,11 @@ import "testing"
 func TestVersionedAdapterIdentity(t *testing.T) {
 	t.Parallel()
 	l := shipped(t)
+	for alias, want := range map[string]string{"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"} {
+		if h, ok := l.AdvertisedIdentity("claude", "0.119.2", alias); !ok || h.ModelID != want || h.Canonical != want {
+			t.Fatalf("New adapter maps %s to %q, want %s", alias, h.ModelID, want)
+		}
+	}
 	for _, family := range []string{"opus", "sonnet", "haiku"} {
 		canonical := "claude-" + family + "-5-5"
 		if h, ok := l.AdvertisedIdentity("claude", "0.113.0", family); !ok || h.ModelID != canonical || h.Canonical != canonical {

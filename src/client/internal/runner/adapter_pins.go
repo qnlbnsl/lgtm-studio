@@ -7,16 +7,16 @@ import (
 )
 
 // The pinned release of the Agent Client Protocol (ACP) adapter for Claude Code.
-// The preflight of 2026-11-28 and 2026-11-29 accepted this release on Linux and macOS.
+// The release archives and both members were verified on 2026-12-22.
 const (
 	adapterReleaseRepository = "agentclientprotocol/claude-agent-acp"
-	adapterReleaseTag        = "v0.113.0"
-	adapterReleaseVersion    = "0.113.0"
+	adapterReleaseTag        = "v0.119.2"
+	adapterReleaseVersion    = "0.119.2"
 	adapterMemberName        = "claude-agent-acp"
 	adapterCompanionName     = "claude"
 )
 
-// adapterBuiltinsForVersion returns the plugins and skills that the companion of version 0.113.0
+// adapterBuiltinsForVersion returns the plugins and skills that the companion of version 0.119.2
 // carries inside its own binary.
 //
 // The clean-session preflight observed only a part of them. Which built-ins a session reports
@@ -30,7 +30,7 @@ const (
 // disabled account sync. The only optional settings source is the managed
 // user profile. startBuiltins adds the skills supplied for this start.
 func adapterBuiltinsForVersion(version string) acpBuiltins {
-	if version != "0.113.0" {
+	if version != "0.119.2" {
 		return acpBuiltins{}
 	}
 	return acpBuiltins{
@@ -75,29 +75,29 @@ type adapterPinRow struct {
 // The rows are the table of item 3 of the plan go-s5-client-runner.
 var adapterPinRows = []adapterPinRow{
 	{"darwin-arm64.zip",
-		"68064a101b35cb4b671861270909435c083fdcd35701043394d6e376b192b482",
-		"bf613014aa60443a256a2d8168544c02694f1015e09bbbd9c928955b331f63d9",
-		"4874591dc39bff1188921b82cbeb8a44e3a33b0f92c888b3d43639b9344101f7", 92_660_610, 381_464_176},
+		"0a17566de066e66845f328516ac9aa0bb9831c9abc3232efdf8762359d4ef294",
+		"749646540a2e459b093ad2d83d9bad4d540eae75f7452ac4e97488f7536a280d",
+		"6242fc4c883d615fa49ad051efe64b5879bc8d580252cf5e85ebb6860ee64853", 143_343_954, 339_611_984},
 	{"darwin-x64.zip",
-		"3ecfe12daa3171bc9a2dbdb07b616ac053e360aa548f69c61f051b8450d9078b",
-		"a4d625c2d5c3cac926865b94673d6f98f3ec8240ccb5d3c85f79773d1ab8da60",
-		"b5248771cfdcdb2907f7382b748590c976439daffb4bb1f32f2888fc12a06eba", 101_724_464, 396_717_152},
+		"f6fe77f61ccb7c2e723fcd554c1c244cdce3332d2817c32ccbc7a6eb61d52021",
+		"347f415e02afa78c4227c6e18ef764cc12a5ad2df0d1137a0f3e87af41b2f54f",
+		"fe99e8b15d56c7411accf28e98ad0d72975520690b4f609ff44e0438d7347ec9", 154_534_416, 318_132_368},
 	{"linux-arm64.tar.gz",
-		"b695145e2ef07bb8ff9ce8aa9277e5538ff834a6c625fc4b5710116ded228abf",
-		"252c45f913e0ceb5c89d9f8af27006e21d9c326641e145824cb12fe921718931",
-		"3e5afea76cf6ed53f42076d8b175c4ee3d9ab34cd9b90452da115d21ad0d5d31", 112_708_600, 397_534_392},
+		"aabd21e155e23adcc9ee79eb832ea5da3f7a5abf163638472b762c7c2a47cf64",
+		"07c913aae636108ef2e402b358be43e89923403867bbfabda5ae5d5d71b64285",
+		"9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947", 148_426_160, 350_545_480},
 	{"linux-x64.tar.gz",
-		"493595c4caef6dfb5d20f187ae96f887188262a281b0db95bb794d1977ddaf02",
-		"08c37743b14eb0b1c0624be581fa50e5c88771ebce990576498baafd756f9379",
-		"4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1", 112_679_088, 398_622_992},
+		"ab2a823c1f5d6c724b2fdea075ee8c7998f4a0507357d574c94f01cd71d36979",
+		"f3bf3361fda9202a42e05ada4134de00297ed654821ca91ec973273a1556472e",
+		"74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2", 164_964_880, 326_361_776},
 	{"linux-arm64-musl.tar.gz",
-		"1d0bc41870ea7eab5cd1c0d499143fc6ee8a47bdfa59cad0daf467166c32a04f",
-		"c8fc9c46ab100d1d0a9bca9fc6e9b331a36eee6e29d969f609ac6a1a94a64d6d",
-		"36bd0de0054eb2deff83d62b883e342a443aa3a82d030ec80dc7f9554df2a8d1", 105_127_128, 380_261_080},
+		"f608095ad8607143fdddb5b4ddb9153c0bebe5f8a3fa1f46e50aa973fe7000bf",
+		"35add35580ba9ba24ac431875d8d49a5e7114c15ace0db8f5d11e85a26b03887",
+		"5e2998af7aca24fd14b62700389a056dcced847ebafc610a09e73c5002436b1c", 137_489_936, 341_865_496},
 	{"linux-x64-musl.tar.gz",
-		"f57b8a21a9519f7864449f835a9d99dddebd630d94c352ebd23b946569f1a9b8",
-		"618ccaf1b50fe6a65be0cfb64534d8325ab8e891da1c8b21777ff84d257877db",
-		"731c86a34566a159eafcf612ecbf2263f70e46519919dd078a0b6fda0d0241a9", 106_272_280, 383_247_112},
+		"1dcbdc0f06caa7123a9ce8fc17dbed25965ce3e2b8ca01cc40af0ded644d0fd8",
+		"8d043acb57a0983116e50a23b8209df9aa18516a39e569235f97d2dce77531dc",
+		"9379e8d2af9f9c0f5ee053d18facf0b6eac6b230fbf2333a519a030e4aff2b18", 151_027_280, 317_002_960},
 }
 
 // adapterPinForPlatform selects the pinned asset of a target.

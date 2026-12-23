@@ -7,10 +7,9 @@ The repository's tests never start a harness.
 
 ## How the Claude Code fixtures were made
 
-The builder of item K1 ran `scripts/preflight/claude-interactive.sh` on 2026-12-04 on a Linux host.
-The shell that ran it loaded the key from the repository's `.env` file and nothing else.
-The script verified the pinned adapter archive 0.113.0 of the Agent Client Protocol (ACP) and both of its members by their digests in `adapter_pins.go`.
-The native program is the adapter's companion, Claude Code 2.1.331.
+On 2026-12-22 the Linux preflight ran `scripts/preflight/interactive.py claude` with the verified Agent Client Protocol (ACP) adapter 0.119.2.
+The release archive and both executables matched the digests in `adapter_pins.go`.
+The native program is the adapter's companion, Claude Code 2.1.355.
 Every run used a disposable home folder that the script deleted afterwards.
 
 The script runs four phases.
@@ -36,7 +35,7 @@ Session identifiers read `session-1` and `session-2`, and the scratch folder rea
 
 ## What the preflight did not prove
 
-- **A normal end of a native turn.** Every native turn on the key ended with the API's error "Credit balance too low". The adapter's turns on the same key and the same program ended normally. The error came both through `apiKeyHelper` and through `ANTHROPIC_API_KEY`, with the default model and with Haiku. A `Stop` hook after a normal answer is therefore unobserved. The script reports which hook ended the native turns.
+- **A normal end of a native turn.** The native prompts ended with a `StopFailure` hook. The adapter completed its turns. The fixture verifies the handover and leaves the cause of the native errors unverified.
 - **macOS.** The run was on Linux only.
 - **A subscription sign-in.** The keeper of the product may receive `CLAUDE_CODE_OAUTH_TOKEN` instead of a key. Its dialogs are unobserved.
 

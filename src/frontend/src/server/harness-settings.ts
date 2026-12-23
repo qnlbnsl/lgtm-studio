@@ -76,8 +76,8 @@ export async function setHarnessSettings(scope: SessionScope, settings: HarnessS
   }
 }
 
-export const installHarness = (scope: SessionScope, clientId: string, harness: string) =>
-  mutate(scope, ['install', clientId, harness], (options) => scope.clients.harnessSettings.installHarness({ clientId, harness }, options));
+export const installHarness = (scope: SessionScope, clientId: string, harness: string, update = false) =>
+  mutate(scope, [update ? 'update' : 'install', clientId, harness], (options) => scope.clients.harnessSettings.installHarness({ clientId, harness, update }, options));
 
 /** Each opening reads a full snapshot, so reconnecting continues without repeating output. */
 export async function followHarnessInstall(scope: SessionScope, installId: string, signal: AbortSignal,

@@ -3874,3 +3874,12 @@ Connect stops a local server that the app started, enrolls a local client with t
 The app remembers the choice for the next launch.
 It stops only processes that it started.
 See [the design](specs/2026-12-20-desktop-startup-sequence.md), which lists the decisions still open and the behavior in each deployment mode.
+
+## Update a harness beside Add account
+
+On 2026-12-22 the owner chose to put Update harness beside Add account on the Harnesses page.
+The button is available for a supported harness on a connected machine that runs agents.
+When several machines qualify, the owner chooses one.
+The client verifies its pinned bundle and reports the available models again.
+An update preserves saved accounts, settings and separate installations.
+A newer bundle becomes available through a newer Studio client.

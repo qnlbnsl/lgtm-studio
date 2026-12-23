@@ -90,8 +90,8 @@ func TestInteractivePreflightClaudeCode(t *testing.T) {
 	}
 
 	pin := one("pin", "pin", "")
-	if pin.Adapter != adapterReleaseVersion || pin.Program != "2.1.331" {
-		t.Fatalf("preflight ran adapter %q with program %q, want the pinned %s with 2.1.331", pin.Adapter, pin.Program, adapterReleaseVersion)
+	if pin.Adapter != adapterReleaseVersion || pin.Program != adapterCompanionVersion {
+		t.Fatalf("preflight ran adapter %q with program %q, want the pinned %s with %s", pin.Adapter, pin.Program, adapterReleaseVersion, adapterCompanionVersion)
 	}
 
 	// Creation: the keeper chooses the session identifier, and the program starts on it.

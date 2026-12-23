@@ -8,7 +8,7 @@ func TestEmbeddedModelListIsDetachedFromLegacyLaunches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list.ListVersion != "2026-12-08.1" || len(list.Guide) != 256 {
+	if list.ListVersion != "2026-12-22.1" || len(list.Guide) != 256 {
 		t.Fatal("embedded release is incomplete")
 	}
 	list.Models[0].Vendor = "changed"

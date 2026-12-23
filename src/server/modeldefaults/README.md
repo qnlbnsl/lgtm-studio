@@ -99,23 +99,19 @@ Those operations belong to the later stages.
 
 The correction dated 2026-12-08 keeps canonical policy identifiers separate from adapter launch options.
 The shipped registry records each alias under its harness model with an exact `adapter_version`.
-The mappings for Claude Agent Client Protocol (ACP) adapter 0.113.0 are as follows.
+The 2026-12-22 list supports two Claude Agent Client Protocol (ACP) adapter releases.
 
-| Adapter option | Canonical policy identifier |
-|---|---|
-| `opus` | `claude-opus-5-5` |
-| `sonnet` | `claude-sonnet-5-5` |
-| `haiku` | `claude-haiku-5-5` |
+| Adapter option | Adapter 0.119.2 | Adapter 0.113.0 |
+|---|---|---|
+| `opus` | `claude-opus-5-6` | `claude-opus-5-5` |
+| `sonnet` | `claude-sonnet-5-6` | `claude-sonnet-5-5` |
+| `haiku` | `claude-haiku-5-5` | `claude-haiku-5-5` |
 
-The source is the [recorded exchange of the verified pinned adapter and its companion](../../client/internal/runner/testdata/interactive/claude/acp.jsonl).
-Its initialization identifies adapter 0.113.0.
-Its model options identify all three 5.5 families.
-Its usage reports retain the concrete Opus and Haiku identifiers.
-The [preflight record](../../client/internal/runner/testdata/interactive/README.md) identifies the verified archive and Claude Code companion 2.1.331.
-The upstream release documents the [alias and full-identifier interface](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.113.0/docs/model-configuration.md).
-It also documents the [resolved-model metadata behind the picker](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.113.0/docs/air-extensions.md).
-The Models design fixes the [canonical meanings of Opus, Sonnet, and Haiku](../../../docs/specs/2026-12-08-models-step-design.md).
-These mappings apply only to the pinned release.
+The [recorded exchange](../../client/internal/runner/testdata/interactive/claude/acp.jsonl) shows the model options on adapter 0.119.2.
+The [preflight record](../../client/internal/runner/testdata/interactive/README.md) identifies its Claude Code companion 2.1.355.
+The shipped order places each provisional 5.6 choice before its 5.5 counterpart.
+The Guide retains its earlier evaluations.
+The list leaves explicit saved choices unchanged.
 Labels, prefixes, and a runtime claim of canonical identity do not establish another mapping.
 The `default` option has no approved alias mapping.
 

@@ -23,7 +23,7 @@ func shipped(t *testing.T) *List {
 func TestShippedSeparationAndCoverage(t *testing.T) {
 	t.Parallel()
 	l := shipped(t)
-	if l.SchemaVersion != 2 || l.ListVersion != "2026-12-08.1" {
+	if l.SchemaVersion != 2 || l.ListVersion != "2026-12-22.1" {
 		t.Fatal("wrong release")
 	}
 	if len(l.Guide) != 4*64 || len(l.GroupDefaults) != 35 {
@@ -35,7 +35,7 @@ func TestShippedSeparationAndCoverage(t *testing.T) {
 		t.Fatal("Guide must retain evaluated Opus high")
 	}
 	seed := l.Seed(key)
-	if seed.Rungs[0].Effort != "medium" || seed.Rungs[1].Harness != "codex" {
+	if seed.Rungs[0].Effort != "medium" || seed.Rungs[0].ModelID != "claude-opus-5-6" || seed.Rungs[1].ModelID != "claude-opus-5-5" || seed.Rungs[2].Harness != "codex" {
 		t.Fatal("owner preference must stay separate")
 	}
 	for _, h := range []string{"claude", "codex", "cursor", "antigravity"} {
@@ -166,7 +166,7 @@ func TestFallbackExhaustsRungsAndPlacementsThenRestartsAtTop(t *testing.T) {
 	}
 	req.Inventory = req.Inventory[:len(req.Inventory)-1]
 	r = resolve(t, l, req)
-	if r.Selection.Rank != 2 || r.Selection.Source.Kind != "project" || !hasReason(r, "quota_exhausted") {
+	if r.Selection.Rank != 3 || r.Selection.Source.Kind != "project" || !hasReason(r, "quota_exhausted") {
 		t.Fatal("later rung of same scope must win")
 	}
 	for i := range req.Inventory {
@@ -228,7 +228,7 @@ func TestReviewAllRefusalReasonsSurviveSuccessfulShippedFallback(t *testing.T) {
 	if result.Selection == nil || result.Selection.Source.Kind != "shipped" || result.Selection.Rung.Harness != "codex" {
 		t.Fatalf("expected the available shipped Codex fallback: %+v", result)
 	}
-	if len(result.UnavailableSuggestions) != 1 {
+	if len(result.UnavailableSuggestions) != 2 {
 		t.Errorf("unexpected skipped suggestions: %+v", result.UnavailableSuggestions)
 	}
 	assertShippedPlacementRefusals(t, l, req, result)
@@ -244,7 +244,7 @@ func TestReviewShippedFailurePreservesPlacementReasons(t *testing.T) {
 		}
 	}
 	result := resolve(t, l, req)
-	if result.Selection != nil || result.Failure == "" || len(result.UnavailableSuggestions) != 2 {
+	if result.Selection != nil || result.Failure == "" || len(result.UnavailableSuggestions) != 3 {
 		t.Fatalf("expected every shipped suggestion to be unavailable: %+v", result)
 	}
 	assertShippedPlacementRefusals(t, l, req, result)
@@ -316,7 +316,7 @@ func TestLeadAreasAndGroupEditsKeepExactOverrides(t *testing.T) {
 			scope := groupScope("project", key, ladder)
 			scope.Work = []WorkOverride{{Key: key, Ladder: cloneLadder(ladder)}}
 			changed := cloneLadder(ladder)
-			changed.Rungs = changed.Rungs[1:]
+			changed.Rungs = changed.Rungs[2:]
 			updated := WithGroup(scope, Slot{Group: Leads, Area: Any, Complexity: ComplexityNone, Ladder: changed})
 			req.Scopes = []Scope{updated}
 			r := resolve(t, l, req)
@@ -344,7 +344,7 @@ func TestPrefillAndGuideRemainIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ladder.Rungs) != 2 || ladder.Rungs[0].Harness != "claude" || ladder.Rungs[0].Effort != "medium" {
+	if len(ladder.Rungs) != 3 || ladder.Rungs[0].Harness != "claude" || ladder.Rungs[0].Effort != "medium" {
 		t.Fatal("owner-preferred lead order lost")
 	}
 	req.Inventory[0].SignedIn = false
@@ -535,7 +535,7 @@ func TestRepositoryGroupMasksServiceWorkAndUnavailableFallsBack(t *testing.T) {
 	key := Key{ProjectLead, None, ComplexityNone}
 	seed := l.Seed(key)
 	a := Ladder{Rungs: []Rung{seed.Rungs[0]}}
-	b := Ladder{Rungs: []Rung{seed.Rungs[1]}}
+	b := Ladder{Rungs: []Rung{seed.Rungs[2]}}
 	req := request(l, key)
 	service := workScope("service", key, a)
 	req.Scopes = []Scope{service, groupScope("repository", key, b)}

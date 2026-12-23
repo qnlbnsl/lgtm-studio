@@ -234,7 +234,7 @@ func (r *Rules) editor(s *Screen, lines []string, footer int) (first, last int, 
 	return first, last, Empty
 }
 
-// Claude 2.1.331 draws an editor hint in faint text with its first character
+// Claude 2.1.355 draws an editor hint in faint text with its first character
 // under the inverse cursor. A draft at the start of the line also inverts that
 // character, so the rest of the hint must be faint.
 func claudeEditorHint(cells []cell) bool {

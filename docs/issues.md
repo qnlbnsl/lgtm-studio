@@ -2117,17 +2117,6 @@ The server case of `guided-first-run` fails without the dialog recipe at both sc
 Where: `src/frontend/src/harnesses.tsx`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/server/internal/machines/commands.go`, the link migrations, and `src/client/internal/runner/adapter_cursor.go`.
 It does not block the move.
 
-## 2104. A refused harness installation reports a database outage
-
-Found on 2026-12-08 while checking issue 2101. State: open.
-An installation request for an unsupported harness is refused by `CheckHarnessInstall` with `failed_precondition`.
-The store sanitizes that error inside the transaction.
-The website receives `unavailable` with a message that the server cannot reach its database.
-What must hold: a refused installation reports the actual precondition without implying a database outage.
-Changing the error mapping is outside the bounded fix for Cursor installation.
-An assertion for `failed_precondition` after the unsupported harness request in `TestServerInstallsAHarnessReportedWithoutAVersion` fails with `unavailable`.
-Where: `CheckHarnessInstall` in `src/server/internal/machines/commands.go`, `write` in `src/server/internal/harnesssettings/service.go`, and `sanitizeError` in `src/server/internal/store/pool.go`.
-It does not block the move.
 ## 2102. Every sandbox shares the same general home folder
 
 Found on 2026-12-08 in the client's sandbox launch. State: fixed on 2026-12-08 on branch `wt/fix-agent-homes`.
@@ -6303,3 +6292,10 @@ An agent whose terminal holds an unsent draft can therefore keep running after t
 A stop during the installation of a development tool in the handover also waits for the installer.
 What must hold: a stop reaches the keeper that runs the agent, whatever the state of the handover.
 Where: `admitKept`, `handOverLocked` and `respawnKeeper` in `src/client/internal/runner/keeper_client.go`.
+
+## 2535. The managed Claude adapter could only offer the older model list
+
+Found and fixed on 2026-12-22.
+A separate installation of Claude Code could report a new version while Studio still offered Opus and Sonnet 5.5.
+The managed adapter now offers 5.6 and the server resolves aliases by adapter version.
+The Harnesses page can request a fresh installation check and model report.

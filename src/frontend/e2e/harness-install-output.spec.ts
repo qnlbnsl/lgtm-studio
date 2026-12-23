@@ -37,6 +37,7 @@ async function peer(pageOrigin: string) {
   const install = controlledWatch<MessageInitShape<typeof FollowHarnessInstallResponseSchema>>();
   const signIns = controlledWatch<MessageInitShape<typeof WatchSignInsResponseSchema>>();
   const watched: string[] = [];
+  const updates: boolean[] = [];
   const server = await serveAgentServer({ pageOrigin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: WEB_CONTRACT, signedIn: true,
@@ -60,7 +61,8 @@ async function peer(pageOrigin: string) {
     });
     router.rpc(ClientService.method.watchClients, (_, { signal }) => inventory.read(signal));
     router.rpc(SignInService.method.watchSignIns, (_, { signal }) => signIns.read(signal));
-    router.rpc(HarnessSettingsService.method.installHarness, ({ clientId, harness }) => {
+    router.rpc(HarnessSettingsService.method.installHarness, ({ clientId, harness, update }) => {
+      updates.push(update);
       expect([clientId, harness]).toEqual([machine.id, 'codex']);
       return { installId };
     });
@@ -69,7 +71,7 @@ async function peer(pageOrigin: string) {
       return install.read(signal);
     });
   } });
-  return { server, inventory, install, signIns, watched };
+  return { server, inventory, install, signIns, watched, updates };
 }
 
 function untilAborted(signal: AbortSignal): Promise<void> {
@@ -120,6 +122,28 @@ installTest('a machine without the harness reports that it is not installed and 
   await page.getByRole('button', { name: 'Show details for Studio', ...exact }).click();
   const codexDetail = page.locator('.svc-lines li').filter({ has: page.getByText('Codex', exact) });
   await expect(codexDetail.getByText('Not checked · Not installed', exact)).toBeVisible();
+});
+
+installTest('Update harness verifies the installed bundle and waits for a new receipt', async ({ page, rig }) => {
+  await page.goto(rig.website + '/#/harnesses');
+  await expect.poll(() => rig.inventory.attempts.length).toBeGreaterThan(0);
+  rig.inventory.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [
+    { ...machine, harnesses: [{ harness: 'codex', version: '0.170.0', path: '/usr/bin/codex' }] },
+  ] } } });
+  const card = page.getByRole('region', { name: 'Codex', ...exact });
+  await card.getByRole('button', { name: 'Update harness', ...exact }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Studio');
+  await expect(dialog).toContainText('0.172.0');
+  await expect(dialog).toContainText('0.170.0');
+  expect(rig.updates).toEqual([]);
+  await dialog.getByRole('button', { name: 'Update harness', ...exact }).click();
+  await expect.poll(() => rig.watched).toEqual([installId]);
+  expect(rig.updates).toEqual([true]);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toHaveCount(0);
+  rig.install.attempts[0]!.send({ state: HarnessInstallState.INSTALLED });
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Import/ })).toHaveCount(0);
 });
 
 installTest('Install on shows growing output and keeps it at the final import step', async ({ page, rig }) => {
