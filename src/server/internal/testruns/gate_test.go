@@ -128,6 +128,10 @@ SELECT $1, project_id, sprint_id, 2, 'Tests', 'Write the tests.', $3, '{}', '{}'
 	req.Commit, req.FilesChanged = reviewed, []string{"api/data.go"}
 	refuse("A review that changed a file")
 	req.FilesChanged = nil
+	tree := req.TreeId
+	req.TreeId = nil
+	refuse("A review whose checkout is changed or at another commit")
+	req.TreeId = tree
 	if err := finish(); err != nil {
 		t.Fatalf("A review that names the reviewed commit gave %v.", err)
 	}

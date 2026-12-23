@@ -69,7 +69,7 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,subj
 			return err
 		}
 		refused("a start that was cancelled before its attempt ended")
-		if err = s.EndAttempt(ctx, tx, replacement.Id); err != nil {
+		if _, err = s.EndAttempt(ctx, tx, replacement.Id); err != nil {
 			return err
 		}
 		refused("an unobserved author whose attempt ended")

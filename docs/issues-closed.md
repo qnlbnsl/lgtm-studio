@@ -27235,4 +27235,5 @@ A reviewer passed a tests task and named the reviewed commit in its finish.
 Studio treated that commit as the reviewer's own work and asked for a passing test run.
 The tests of a tests task fail on purpose until the build is done, so no such run could exist.
 What changed: a review that changed no file and names exactly the commit of its subject needs no run of its own.
+The runner must also confirm that this commit was the clean head of the reviewer's checkout.
 A review with another commit or with changed files still needs one.

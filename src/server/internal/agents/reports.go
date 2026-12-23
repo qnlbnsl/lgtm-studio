@@ -274,10 +274,11 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 			return err
 		}
 		if selection != nil {
-			if err = s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.Id); err != nil {
+			ended, err := s.modelPolicy.EndAttempt(ctx, tx, selection.Requested.Id)
+			if err != nil {
 				return err
 			}
-			if reason == "worktree_refused" && report.ObservedSelection == nil {
+			if ended && reason == "worktree_refused" && report.ObservedSelection == nil {
 				if err = s.modelPolicy.CancelRefusedStart(ctx, tx, report.AgentId, report.StartId); err != nil {
 					return err
 				}
@@ -306,7 +307,8 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		if errors.Is(err, errResumeSessionChanged) {
 			// A chat cannot take a retry on a different model or account.
 			// Keep the definitive failure and slot release from the old start.
-			return s.modelPolicy.EndAttempt(ctx, tx, r.Id)
+			_, err = s.modelPolicy.EndAttempt(ctx, tx, r.Id)
+			return err
 		}
 		return err
 	}

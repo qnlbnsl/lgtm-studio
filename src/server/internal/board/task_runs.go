@@ -31,9 +31,12 @@ func testGateInstalled(ctx context.Context, q querier) (bool, error) {
 
 // namesReviewedCommit reports whether a reviewer changed no file and named the very commit that it
 // reviewed. That commit is its author's work, which passed its own gate, so the review needs no run
-// of its own. The commit of a tests task fails its tests on purpose (issue 2569).
+// of its own. The commit of a tests task fails its tests on purpose (issue 2569). The runner names
+// the tree only when that commit is the clean head of the reviewer's checkout, so a missing tree
+// means that the reviewer may have read something else.
 func namesReviewedCommit(ctx context.Context, q querier, task taskRow, req *linkv1.FinishTaskRequest) (bool, error) {
-	if task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW || task.SubjectID == nil || req.GetCommit() == "" || len(req.GetFilesChanged()) > 0 {
+	if task.Kind != linkv1.TaskKind_TASK_KIND_REVIEW || task.SubjectID == nil || req.GetCommit() == "" ||
+		!commitForm.MatchString(req.GetTreeId()) || len(req.GetFilesChanged()) > 0 {
 		return false, nil
 	}
 	var same bool

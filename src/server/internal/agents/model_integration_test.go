@@ -248,13 +248,15 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		reason   linkv1.AgentReportReason
+		attempt  string
 		observed bool
 		want     string
 	}{
-		{"worktree refused", linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, false, "cancelled"},
-		{"worktree refused after an observation", linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, true, "active"},
-		{"other", linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, false, "active"},
-		{"start timed out", linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT, false, "active"},
+		{"worktree refused", linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, "uncertain", false, "cancelled"},
+		{"worktree refused after an observation", linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, "uncertain", true, "active"},
+		{"worktree refused after the attempt ended", linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, "ended", false, "active"},
+		{"other", linkv1.AgentReportReason_AGENT_REPORT_REASON_OTHER, "uncertain", false, "active"},
+		{"start timed out", linkv1.AgentReportReason_AGENT_REPORT_REASON_START_TIMED_OUT, "uncertain", false, "active"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -272,7 +274,7 @@ func TestRefusedWorktreeReleasesItsAssignment(t *testing.T) {
 				t.Fatal(err)
 			}
 			storetest.Exec(t, f.observer, "UPDATE model_policy_assignments SET task_id='task' WHERE agent_id=$1", worker.ID)
-			storetest.Exec(t, f.observer, "UPDATE model_policy_attempts SET state='uncertain' WHERE resolution_id=$1", worker.Resolution.Id)
+			storetest.Exec(t, f.observer, "UPDATE model_policy_attempts SET state=$2 WHERE resolution_id=$1", worker.Resolution.Id, tc.attempt)
 			failure := &linkv1.AgentStartFailed{AgentId: worker.ID, StartId: worker.StartID, RunId: f.workerReport(t, worker).run, Reason: tc.reason}
 			if tc.observed {
 				failure.ObservedSelection = &v1.ModelObservedSelection{ResolutionId: worker.Resolution.Id, Selection: proto.CloneOf(worker.Resolution.Selection), Placement: proto.CloneOf(worker.Resolution.Placement)}

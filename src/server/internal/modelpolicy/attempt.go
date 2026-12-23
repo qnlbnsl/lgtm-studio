@@ -135,12 +135,16 @@ func (s *Service) applyAttemptRefusals(ctx context.Context, q Querier, launch st
 }
 
 // EndAttempt records numbered cleanup without inferring an eligibility failure or advancing a ladder.
-func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution string) error {
+// It reports whether this call ended the attempt.
+func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution string) (bool, error) {
 	if err := Lock(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
-	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
-	return err
+	result, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
+	if err != nil {
+		return false, err
+	}
+	return result.RowsAffected() == 1, nil
 }
 
 // CancelUndispatchedStart releases only an exact reservation rejected before
