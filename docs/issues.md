@@ -6340,7 +6340,7 @@ It does not block the move.
 
 Found on 2026-12-23 by a full browser run before and after the move of the website. State: open.
 The same ten tests fail with the same messages on the commit before the split of the client and the runner.
-Six of them fail at both sizes, and four fail only at the desktop size.
+Seven of them fail at both sizes, and three fail only at the desktop size.
 They are in `agent-create`, `agent-views` (two), `mock-lines`, `settings`, `sprint-six-thread` (two), `stage-two-leftovers`, `terminal-dialog` and `website-access`.
 Each one needs a decision whether the screen or the test is wrong.
 What must hold: a full browser run passes, so a new failure is visible.
