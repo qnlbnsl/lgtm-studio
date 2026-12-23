@@ -70,7 +70,7 @@ function end(session: Shell, reason: string): void {
   session.ended = reason; session.terminal.options.disableStdin = true; session.cancel?.(); notify();
 }
 export function observe(patch: ShellPatch): void {
-  if (patch.chatEvent?.event?._tag === 'runner.WebSettingsChanged') { enabled = patch.chatEvent.event.settings!.terminalEnabled === true; notify(); }
+  if (patch.chatEvent?.event?._tag === 'client.WebSettingsChanged') { enabled = patch.chatEvent.event.settings!.terminalEnabled === true; notify(); }
   if (patch.conn && patch.conn.status !== 'live' || patch.session && patch.session.status !== 'in') {
     for (const project of projects.values()) for (const session of project.sessions) end(session, t('live.terminal.observe.the_connection_ended_reconnecting_checks_for'));
   }

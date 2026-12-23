@@ -8,7 +8,7 @@ import type { LiveMaps } from '../engine';
 import type { Agent, Attachment, Id, Request, State, ThreadItem } from '../types';
 import { t } from '../texts';
 
-/** An item on the engine's stream: an event in an envelope, or a notice such as runner.Oversized. */
+/** An item on the engine's stream: an event in an envelope, or a notice such as client.Oversized. */
 interface EngineEvent { _tag: string; agentId?: Id; [field: string]: unknown }
 interface Envelope { sequence: number; event: EngineEvent; [field: string]: unknown }
 interface StreamNotice { _tag: string; tag?: string; agentId: Id; sequence: number; bytes?: number }
@@ -82,7 +82,7 @@ export function receive(item: StreamItem | null | undefined): void {
   if (!mapping || !item) return;
   if ('event' in item) {
     put(item);
-    if (readers && ['runner.AlertPromptDismissed', 'runner.AlertCarrierChanged'].includes(item.event._tag)) void readPhoneOffer();
+    if (readers && ['client.AlertPromptDismissed', 'client.AlertCarrierChanged'].includes(item.event._tag)) void readPhoneOffer();
     if (readers && item.event._tag.startsWith('Account')) void readAccountNames();
     if (item.event._tag.startsWith('roles.')) {
       actions.push({ ...item.event, sequence: item.sequence }); engineWrite(enrich({ agents: S().agents }));
@@ -90,7 +90,7 @@ export function receive(item: StreamItem | null | undefined): void {
     if (readers && /Question|Permission|AgentStart|AgentStopped/.test(item.event._tag)) void readRequests();
     if ('agentId' in item.event && histories.has(item.event.agentId!)
       && (['TurnEnded', 'SessionOpened'].includes(item.event._tag) || item.event._tag.startsWith('AgentConfiguration'))) void readDetails(item.event.agentId!);
-  } else if (item._tag === 'runner.Oversized') {
+  } else if (item._tag === 'client.Oversized') {
     const epoch = generation;
     // Content stays an explicit placeholder until the owner loads it.
     if (item.tag === 'ThreadItem' && histories.has(item.agentId)) {
@@ -98,14 +98,14 @@ export function receive(item: StreamItem | null | undefined): void {
       oversized.get(item.agentId)!.set(item.sequence, { id: String(item.sequence), ts: null as unknown as number,
         type: 'large', title: item.tag, size: `${item.bytes} B`, sequence: item.sequence });
       publishThread(item.agentId);
-    } else engine.request('runner.event', { sequence: item.sequence }).then((reply) => {
+    } else engine.request('client.event', { sequence: item.sequence }).then((reply) => {
       if (epoch === generation && reply.envelope) receive(reply.envelope);
     }).catch((e) => { if (epoch === generation) notice(e); });
   }
 }
 async function source(sequence: number): Promise<Envelope> {
   if (sources.has(sequence)) return sources.get(sequence)!;
-  const reply = await engine.request('runner.event', { sequence });
+  const reply = await engine.request('client.event', { sequence });
   if (!reply.envelope || reply.envelope.sequence !== sequence) throw new Error(t('live.chat.requests.unavailable'));
   return reply.envelope;
 }
@@ -129,7 +129,7 @@ async function readRequests(): Promise<void> {
       version = requestVersion;
       const rows: { sourceSequence: number }[] = []; let after = 0;
       for (;;) {
-        const reply = await engine.request('runner.requests', { after, limit: 100 });
+        const reply = await engine.request('client.requests', { after, limit: 100 });
         if (epoch !== generation) return;
         rows.push(...reply.items);
         if (reply.next === undefined) break;
@@ -157,7 +157,7 @@ export function watchThread(agentId: Id): (() => void) | undefined {
   void attempt('thread:' + agentId, async () => {
     let after = 0;
     for (;;) {
-      const reply = await engine.request('runner.thread', { agentId, after, limit: 100 });
+      const reply = await engine.request('client.thread', { agentId, after, limit: 100 });
       if (epoch !== generation) return;
       if (!reply.items) throw new Error(t('live.chat.thread.unavailable'));
       for (const item of reply.items) put(item);
@@ -182,7 +182,7 @@ async function readDetails(agentId: Id): Promise<void> {
   void readAccountNames();
   const epoch = generation;
   try {
-    const [configuration, context] = await Promise.all([engine.request('runner.agent.configuration', { agentId }), engine.request('runner.agent.context', { agentId })]);
+    const [configuration, context] = await Promise.all([engine.request('client.agent.configuration', { agentId }), engine.request('client.agent.context', { agentId })]);
     if (epoch !== generation) return;
     details.set(agentId, mapping!.mapAgentDetails({ ...configuration, ...context }));
     engineWrite(enrich({ agents: S().agents }));
@@ -209,7 +209,7 @@ export function watchRoster(projectId: Id): (() => void) | undefined {
         if (!histories.has(a.id)) histories.set(a.id, new Map());
         let cursor = Math.max(0, ...histories.get(a.id)!.keys());
         for (;;) {
-          const reply = await engine.request('runner.thread', { agentId: a.id, after: cursor, limit: 100 });
+          const reply = await engine.request('client.thread', { agentId: a.id, after: cursor, limit: 100 });
           if (!active || epoch !== generation) return;
           if (!reply.items) throw new Error(t('live.chat.thread.unavailable'));
           for (const item of reply.items) put(item);
@@ -279,7 +279,7 @@ export async function searchContext(agent: Agent, query: string): Promise<any[]>
 export function loadLarge(item: ThreadItem): Promise<boolean> {
   return attempt('large:' + item.sequence, async () => {
     const epoch = generation;
-    const reply = await engine.request('runner.event', { sequence: item.sequence });
+    const reply = await engine.request('client.event', { sequence: item.sequence });
     if (epoch !== generation) return;
     if (!reply.envelope) throw new Error('The event is unavailable.');
     put(reply.envelope);

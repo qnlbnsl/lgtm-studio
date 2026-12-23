@@ -46,7 +46,7 @@ const SCANS: Record<string, Record<string, SampleRepository>> = {
   code: {
     'design-system': { name: 'design-system', branch: 'main', clean: true, remote: 'github.com/acme/design-system' },
     'mobile-app': { name: 'mobile-app', branch: 'develop', clean: true },
-    'runners/acme-portal': { name: 'acme-portal', branch: 'main', clean: false },
+    'clients/acme-portal': { name: 'acme-portal', branch: 'main', clean: false },
   },
 };
 // The linked Git worktrees in each folder, which a scan counts and leaves out.

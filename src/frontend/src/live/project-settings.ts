@@ -36,7 +36,7 @@ export function loadLead(agentId: Id, { afterWrite = false } = {}): Promise<unkn
     versions.set(agentId, version);
     const current = () => valid(state, connection) && versions.get(agentId) === version;
     try {
-      const report = await engine.request('runner.agent.configuration', { agentId });
+      const report = await engine.request('client.agent.configuration', { agentId });
       if (current()) engineWrite({ projectLeadSettings: { ...state.projectLeadSettings, [agentId]: mapping!.mapLeadSettings(report) } });
       return report;
     } catch (error) {

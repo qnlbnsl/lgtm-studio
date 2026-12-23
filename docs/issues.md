@@ -6306,3 +6306,12 @@ Found and fixed on 2026-12-23.
 An update could refresh the machine card while the preferred registry account kept its old model list.
 The server now binds the update to the current account revision on that machine.
 The regression test checks the account after replacing a previously working profile on both database engines.
+
+## 2537. A long phase name is cut off in the workflow diagram
+
+Found on 2026-12-23 by a change of one word in the stress sample of the diagram. State: open.
+A phase card in the diagram has a fixed height and wraps its name.
+A name of 82 characters with slightly wider letters takes one more line, and the card then hides its last line.
+What must hold: a phase card shows its whole name, or ends it with an ellipsis and offers the full name.
+Where: `.wfb-map-node` on the Workflows diagram, and the stress case in `src/frontend/e2e/workflow-builder.spec.ts`.
+It does not block the move.

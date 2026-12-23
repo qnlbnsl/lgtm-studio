@@ -170,7 +170,7 @@ async function loadService(name: string | undefined, refreshHarnesses = false) {
     const items: unknown[] = []; let after = 0;
     for (;;) { const page = await request('client.alerts.list', { after, limit: 200 }); items.push(...page.items); if (page.next === undefined || page.next <= after) break; after = page.next; }
     const requests: unknown[] = []; after = 0;
-    for (;;) { const page = await request('runner.requests', { after, limit: 200 }); requests.push(...page.items); if (page.next === undefined || page.next <= after) break; after = page.next; }
+    for (;;) { const page = await request('client.requests', { after, limit: 200 }); requests.push(...page.items); if (page.next === undefined || page.next <= after) break; after = page.next; }
     if (!currentRead()) return;
     settingsPatch(mapping!.mapAlertSettings(settings));
     engineWrite({ notifications: mapping!.mapAlerts(items, S().agents, requests), phoneOffer: mapping!.mapPhoneOffer(settings) });
@@ -187,7 +187,7 @@ async function loadService(name: string | undefined, refreshHarnesses = false) {
   }));
   if (!currentRead()) return;
   service = { harnesses: harnessReply.harnesses, project: project.settings, roles: roles.settings, web, roleFile: roleFile.file };
-  const checkedSnapshot = await request('runner.snapshot');
+  const checkedSnapshot = await request('client.snapshot');
   if (!currentRead()) return;
   accounts = accountReply.accounts; statuses = checkedSnapshot.accounts;
   Object.keys(HARNESSES).forEach((k) => { delete HARNESSES[k]; });

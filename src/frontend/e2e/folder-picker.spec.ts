@@ -20,7 +20,7 @@ test('the folder picker browses the selected machine and adds an opened folder',
   await picker.getByLabel('Show hidden folders', exact).check();
   await expect(picker.getByRole('button', { name: 'Open .config', ...exact })).toBeVisible();
   await picker.getByRole('button', { name: 'Open code', ...exact }).click();
-  await picker.getByRole('button', { name: 'Open runners', ...exact }).click();
+  await picker.getByRole('button', { name: 'Open clients', ...exact }).click();
   await picker.getByRole('navigation', { name: 'Folder breadcrumbs', ...exact }).getByRole('button', { name: 'code', ...exact }).click();
   await picker.getByLabel('Folder on Workstation', exact).fill('~/missing');
   await picker.getByRole('button', { name: 'Go', ...exact }).click();

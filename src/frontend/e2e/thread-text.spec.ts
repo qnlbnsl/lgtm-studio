@@ -224,7 +224,7 @@ textTest('chat renders a Markdown report with headings, aligned columns and lite
   const snippet = 'const ready = left || right;\n  console.log("<b>ok</b>");';
   const text = [
     '## Test **results**', 'Two clients reported.',
-    '| Runner | Status | Time |', '| :--- | :---: | ---: |',
+    '| Client | Status | Time |', '| :--- | :---: | ---: |',
     '| **Local** | *Passed* | 3 s |',
     '| Remote \\| test | `a | b` | 11 s |',
     'After the table.', '> See `run.ts` for details.', '---',

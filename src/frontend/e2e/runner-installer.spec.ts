@@ -144,7 +144,7 @@ test('a local invitation enables only the selected interface, persists on cancel
     await button('Disable runner access').click();
     await expect(dialog).toContainText('may interrupt');
     expect(requests().filter((m) => m === 'access')).toHaveLength(1);
-    await button('Disconnect clients').click();
+    await button('Disconnect runners').click();
     await expect(dialog).toHaveCount(0);
     await page.clock.runFor(3700); // Dismiss the toast over the button.
     await add.click();
@@ -164,7 +164,7 @@ test('a missing interface never switches to another one, and the saved address c
     await expect(button('Enable runner access')).toHaveCount(0);
     await button('Disable runner access').click();
     expect(requests()).toEqual([]);
-    await button('Disconnect clients').click();
+    await button('Disconnect runners').click();
     await expect(dialog).toHaveCount(0);
     expect(requests()).toEqual(['access']);
   } finally { await stop(); }
